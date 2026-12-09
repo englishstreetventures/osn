@@ -1,12 +1,3 @@
-/**
- * `FileInput`, measured in Chromium against cire's two ramps.
- *
- * The button is `::file-selector-button`, a pseudo-element: no box of its own
- * to measure, so its height is read from the input it sets, and its paint from
- * the pseudo-element's computed style — which the first case proves is the
- * button's and not the input's, by giving the two different inks.
- */
-
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -24,7 +15,6 @@ afterEach(cleanup);
 
 const button = (input: Element) => getComputedStyle(input, "::file-selector-button");
 
-/** A token's colour as the page resolves it, read off a probe's own style. */
 function token(name: string): string {
   const probe = document.createElement("span");
   probe.style.color = `var(${name})`;
@@ -34,13 +24,11 @@ function token(name: string): string {
   return color;
 }
 
-/** The button's word against what it sits on (it has no fill of its own). */
 function buttonInk(input: Element): number {
   const under = backdropLayers(input);
   return ratio(composite([...under, button(input).color]), composite(under));
 }
 
-/** The file name's ink against what it sits on. */
 function nameInk(input: Element): number {
   const under = backdropLayers(input);
   return ratio(composite([...under, getComputedStyle(input).color]), composite(under));
@@ -67,11 +55,9 @@ describe("FileInput", () => {
     expect(Number.parseFloat(b.borderTopLeftRadius)).toBeGreaterThanOrEqual(17);
     expect(b.fontSize).toBe(getComputedStyle(input).fontSize);
     expect(b.marginRight).toBe("12px");
-    // The body face on the button and the file name, as a `Button` draws it.
     render(() => <Button>Crop</Button>);
     const face = getComputedStyle(screen.getByRole("button")).fontFamily;
     expect([b.fontFamily, getComputedStyle(input).fontFamily]).toEqual([face, face]);
-    // `Button`'s colour fade, on the app's `--dur-fast` (90ms here).
     expect(b.transitionProperty).toContain("border-color");
     expect(b.transitionDuration).toBe("0.09s");
   });

@@ -3,10 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { EventSummary } from "../../src/components/types";
 
-// `hasRunOfShow` and `hasGuestPolicy` are the rule the organiser's Events list
-// mirrors (`cire/host/src/lib/invite-emptiness.ts`), so the details panel must
-// render the two blocks by them and nothing else. Answering "empty" for an
-// event full of both proves it does.
 vi.mock("../../src/components/invite-emptiness", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/components/invite-emptiness")>()),
   hasRunOfShow: () => false,
@@ -45,7 +41,6 @@ describe("DetailsPanel's run of show and guest policy blocks", () => {
     expect(queryByText("Guest policy")).toBeNull();
     expect(container.textContent).not.toContain("Tea is poured");
     expect(container.textContent).not.toContain("Adults only");
-    // The rest of the sheet is unaffected.
     expect(queryByText("High tea on the lawn.")).not.toBeNull();
   });
 });

@@ -53,7 +53,6 @@ export interface AccountLinking {
   memberStepExcludedWeddings?: ReadonlySet<string>;
 }
 
-/** A wedding id as `weddingsService` mints it, or the reserved bootstrap one. */
 const WEDDING_ID = /^wed_(?:[0-9a-f]{32}|bootstrap)$/;
 
 /** The parsed `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS`. */

@@ -45,8 +45,6 @@ export function SettingsRow(props: {
       padding="sm"
       class="flex items-center justify-between gap-3 max-md:flex-col max-md:items-stretch"
     >
-      {/* The words give way, so a long name wraps and the row's actions stay
-          inside the card on a phone. */}
       <div class="flex min-w-0 flex-1 flex-col gap-0.5">
         <Show
           when={props.editing}

@@ -16,7 +16,7 @@ related:
   - "[[event-access]]"
   - "[[devloop-urls]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-09
 ---
 
 # Pulse
@@ -43,6 +43,16 @@ Pulse is OSN's event management app. Users create, discover, and RSVP to events 
 ### `@pulse/api` and `@osn/api`
 
 `@pulse/api` runs its own Elysia process on port 3001 and exposes `@pulse/api/client` (an Eden treaty wrapper) for the Pulse frontend. It imports `@pulse/db` and reaches OSN identity / graph data only through the bridge in `services/graphBridge.ts` (HTTP + ARC → `@osn/api` on port 4000). See [[s2s-patterns]].
+
+### `@pulse/web`
+
+The web app is client-rendered (`solidStart({ ssr: false })` in `pulse/web/vite.config.ts`). `authFetch` renews the session from an HttpOnly cookie on `id.musubi.social`, which a server-side fetch does not carry, so a server render would draw every signed-in page signed out.
+
+The RSVP, series, venue, calendar and close-friends calls in `pulse/web/src/lib/` use plain `fetch` through `authFetch` and `publicFetch`, not the Eden treaty client: Elysia infers a route chain's types left to right, and adding routes in separate pull requests kept breaking it.
+
+### The OpenAPI document
+
+pulse-api serves its OpenAPI document on local and dev only. It decides per request from the Worker's `env` (`OSN_ENV`), never from `process.env`, which workerd leaves empty while modules load; an unknown tier serves none. The document is OpenAPI 3.1. `swift-openapi-generator`, which builds the iOS client, refuses any operation with no responses, and `@elysiajs/openapi` drops `detail.responses` once a route declares `response:`, so the auth routes (`routes/auth.ts`) write their responses by hand. A type array is the only nullable spelling the generator keeps. `Event` and `Rsvp` are named models under `components/schemas` that every route `$ref`s, so a generated client gets one type each; `routes/series.ts` registers them too, so its document resolves on its own.
 
 ## Key Features
 
@@ -72,9 +82,13 @@ A cancelled event records who cancelled it in `cancellationReason`, with `cancel
 
 `updateSeries` refuses a cancelled series (422), including one cancelled after the request read it: the template write matches only an open series, and its result is what the request returns. The instance write skips every instance that is cancelled, `host_left` or has a `hardDeleteAt`, as well as those the organiser edited on their own. A `this_and_following` edit takes its cutoff from the `from` instance only when that instance belongs to the series; any other `from` is refused (422) before anything is written.
 
+`cancelSeries` cancels the instances before it closes the series, so an edit that races the cancel skips them. Each statement matches only rows still in their from-state, so a repeat writes nothing.
+
 When the host leaves, one UPDATE cancels their events that are neither finished nor cancelled (`host_left`) and gives them, and every one the host had already cancelled, the same 14-day `hardDeleteAt`. `cancelErasure` clears `hardDeleteAt` from every hosted event that has one, whatever its status, since that is the column the sweeper deletes by. A series cancel takes over a future `host_left` instance (reason becomes `organiser`, `cancelledAt` and `hardDeleteAt` kept), so cancelling the erasure leaves it cancelled.
 
 Transitions are derived when an event is read and written back by `applyTransition` (one event) or `applyTransitions` (a list page, one `UPDATE` per from → to pair). Each write applies only while the row is neither `cancelled` nor `finished`, so a cancel or early close committed between the read and the write is left as it is.
+
+Discovery does not write transitions back. A discovery page may show an `ongoing` label a little late, which costs less than one `UPDATE` per row on every page. Direct-fetch routes write them.
 
 Events created **without an explicit `endTime`** follow a tighter ladder so they do not stay `ongoing` for ever:
 
@@ -130,7 +144,10 @@ Observability: `pulse.discovery.search` span wraps the whole query with a nested
 
 ### iCal Export
 
-Events export in iCal format for calendar apps.
+Events export in iCal format for calendar apps (`GET /events/:id/ics`, `services/calendar.ts`).
+
+- **Caching.** The answer carries `Cache-Control: private, no-cache` and a weak `ETag` built from `updatedAt`, never a `max-age`. A browser's private cache keys on the URL alone, so any freshness window would replay a 200 after a sign-out or a profile switch without running the visibility gate again.
+- **RFC 5545.** Lines fold at 75 octets, so the writer counts each character's UTF-8 bytes (an emoji is four) and never splits a code point. TEXT values escape only backslash, semicolon, comma and newline, and drop a lone CR. `GEO` is not escaped: its semicolon separates the pair.
 
 ### Pricing
 
@@ -147,23 +164,25 @@ Max price: `99999.99` in major units (= `9_999_999` minor for 2dp currencies; = 
 
 Currency allowlist and caps live in `pulse/api/src/lib/currency.ts` — see `SUPPORTED_CURRENCIES`, `MAX_PRICE_MAJOR`, and `toMinorUnits` / `fromMinorUnits`.
 
+The route schemas in `routes/events.ts` spell the currencies and the interest categories as static unions of literals, so the Eden client can narrow the body type. Keep them in step with `SUPPORTED_CURRENCIES` and with `INTEREST_CATEGORIES` in `services/onboarding.ts`.
+
 ### Venues & Lineups
 
 Org-scoped venue pages (`/venues/:orgHandle/:venueHandle`) with a lineup timeline, event carousel, timezone-aware open/closed badge, and a clickable venue pin layer on the Explore map. Backed by the `venues` + `event_lineup` tables and the public `/venues` route group. See [[venues]] for the full contract.
 
 ### Communications
 
-Event organisers can send communications to attendees.
+Event organisers can send communications to attendees. `services/comms.ts` logs nothing about a blast: bodies often hold venue codes and addresses.
 
 ### Event Chat (Placeholder)
 
-Event group chats are planned on the Zap messaging backend. Users will not need a Zap install to join event group chats -- the messaging backend is a shared service.
+Event group chats are planned on the Zap messaging backend. Users will not need a Zap install to join event group chats -- the messaging backend is a shared service. `events.chat_id` names a `@zap/db` chat by id alone. It is not a foreign key, since the chat lives in another database.
 
 ## Cross-Service Integration
 
 ### Graph Bridge
 
-Pulse's reads of OSN identity and graph data go through one file, `pulse/api/src/services/graphBridge.ts`; the leave-Pulse calls (step-up verify, app-enrollment join and leave) go through [`lib/osn-bridge.ts`](../../pulse/api/src/lib/osn-bridge.ts). Every call is HTTP + [[arc-tokens|ARC token]].
+Pulse's reads of OSN identity and graph data go through one file, `pulse/api/src/services/graphBridge.ts`; the leave-Pulse calls (step-up verify) and the enrolment calls (app-enrollment join and leave, [[#Enrolment notices]]) go through [`lib/osn-bridge.ts`](../../pulse/api/src/lib/osn-bridge.ts). Every call is HTTP + [[arc-tokens|ARC token]].
 
 Exports:
 
@@ -172,7 +191,14 @@ getConnectionIds(profileId)                   // accepted connections set
 getProfileDisplays(profileIds[])              // handle, display name, avatar per profile
 getAccountIdForProfile(profileId)             // the owning account, for onboarding
 startKeyRotation()                            // the ARC key's registration (Bun server)
+registerNewGraphKey()                         // a new ARC key's registration (Worker)
 ```
+
+The Worker keeps both of pulse-api's ARC keys, the bridge's and the leave-app key, registered from the requests each isolate serves ([`lib/worker-arc-keys.ts`](../../pulse/api/src/lib/worker-arc-keys.ts)): a new isolate holds each request until both register or 3 s pass. See [[s2s-patterns#The Worker]].
+
+On the Bun host the leave-app key ([`lib/outbound-arc.ts`](../../pulse/api/src/lib/outbound-arc.ts)) retries a failed registration with backoff. Each try registers a fresh key, so a retry never sends a key an outage has aged, and a registration with no answer in 10 seconds counts as failed. On the Worker, whose timers do not outlive a request, the requests drive registration instead.
+
+Pulse does not check step-up tokens itself: `lib/osn-bridge.ts` sends them to osn-api's `/internal/step-up/verify`, which spends each token's id and applies the rules on how the person signed in. A leave takes the account id from that answer's verified `sub`, never from the request body ([`routes/account.ts`](../../pulse/api/src/routes/account.ts)), and no response carries it, so nobody outside can tie two profiles to one account.
 
 Close-friend lookups are no longer routed through the bridge — they live in the Pulse-local table (see [[pulse-close-friends]]).
 
@@ -184,7 +210,7 @@ Benefits:
 
 See [[s2s-patterns]] for the full cross-service architecture.
 
-osn-api's origin is `OSN_API_URL`, read at each call by `osnFetch()` ([`lib/osn-api-url.ts`](../../pulse/api/src/lib/osn-api-url.ts)), the one function in pulse-api that calls osn-api, never while a module loads: workerd fills `process.env` only inside a handler. Outside local development — `OSN_ENV` set to anything but `local`, the test `index.ts` applies to the JWKS and issuer URLs, or `NODE_ENV=production` — an origin that is not `https:` fails the call. A deployed Worker is never local: `wrangler deploy` compiles `NODE_ENV` in as `production` when the shell sets none, as Alchemy's bundler does. The Bun host is local unless `OSN_ENV` names another tier. `osnFetch()` sets `redirect: "manual"` over whatever its caller passes, so every call goes to that origin alone, and a 3xx answer fails it. `pulse/api/wrangler.toml` sets neither `OSN_API_URL` nor `nodejs_compat_populate_process_env`, and its compatibility date (2025-03-01) predates the date that flag became the default, so the Worker declaration that deploys pulse-api (englishstreetventures/osn#2084) must set both, beside `OSN_ENV`.
+osn-api's origin is `OSN_API_URL`, read at each call by `osnFetch()` ([`lib/osn-api-url.ts`](../../pulse/api/src/lib/osn-api-url.ts)), the one function in pulse-api that calls osn-api, never while a module loads: workerd fills `process.env` only inside a handler. An origin that is not `https:` fails the call, except `http:` to `localhost`, `127.0.0.1` or `[::1]` in local development: `OSN_ENV` unset or `local`, the test `index.ts` applies to the JWKS and issuer URLs, and `NODE_ENV` not `production`. `wrangler deploy` compiles the shell's `NODE_ENV` into the bundle, and `production` when the shell sets none, as Alchemy's bundler does; so a Worker deployed from a shell that sets another `NODE_ENV`, with no `OSN_ENV`, reads as local, and the loopback rule is what keeps its secret off plain http. The Bun host is local unless `OSN_ENV` names another tier or `NODE_ENV` is `production`. `osnFetch()` sets `redirect: "manual"` over whatever its caller passes, so every call goes to that origin alone, and a 3xx answer fails it. `pulse/api/wrangler.toml` sets `nodejs_compat_populate_process_env`, since its compatibility date (2025-03-01) predates the date that flag became the default, but not `OSN_API_URL`. The Worker declaration that deploys pulse-api (englishstreetventures/osn#2084) sets its own flags, so it must set that flag, `OSN_API_URL`, `OSN_ENV` and the `INTERNAL_SERVICE_SECRET` secret.
 
 ### Names from OSN
 
@@ -194,6 +220,18 @@ Where Pulse records or shows a profile's handle and display name, it asks osn-ap
 - **The web session cookie** resolves to claims with no display name ([`lib/caller.ts`](../../pulse/api/src/lib/caller.ts)), so no route can record the session row's copy.
 - **The web session row** (`pulse_web_sessions`) keeps the handle, display name and avatar for the header, with `profile_checked_at`, when osn-api last gave them. `GET /api/auth/session` asks osn-api again once they are five minutes old (`webSessionService.refreshProfile`, [`services/webSession.ts`](../../pulse/api/src/services/webSession.ts)), so a rename on musubi shows on the next page load after that. When osn-api does not answer, the stored values are served and the next try is five minutes on. cire's organiser session works the same way ([[cire-auth#The profile columns]]).
 
+### Web sign-in
+
+The web app signs in through the OSN issuer as an OIDC relying party ([`routes/auth.ts`](../../pulse/api/src/routes/auth.ts), [`lib/oidc.ts`](../../pulse/api/src/lib/oidc.ts)), and pulse-api keeps the session in the `pulse_web_session` cookie ([`lib/cookie.ts`](../../pulse/api/src/lib/cookie.ts)).
+
+- **Token checks.** On a deployed tier pulse-api refuses to start without an `https` `OSN_JWKS_URL` and an `OSN_ISSUER_URL`. The issuer must equal osn-api's own `OSN_ISSUER_URL` byte for byte, so change both in one deploy. `index.ts` reads it with `||`, so an empty var counts as unset and never reaches the verifier.
+- **The caller's id** ([`lib/caller.ts`](../../pulse/api/src/lib/caller.ts)) is the token's `osn_profile_id`, not its pairwise `sub`: the graph is keyed on the profile, and the two values differ by design ([[oidc-provider]]).
+- **The cookie** is host-only and `SameSite=Lax`, so the Pulse API host and the web origin must share a registrable domain; a web origin on another domain never receives it. Never add `Domain=`.
+- **A session lasts seven days**, as cire's does. While the person's 30-day OSN session lives, the OIDC round trip renews it with no prompt. The cached profile columns refresh after an access token's life, so a bearer caller and a cookie caller see a rename in the same window.
+- **The transaction cookie** (`pulse_oidc_tx`) is HMAC-signed with a key derived under a Pulse-only HKDF `info`, `pulse-oidc-tx-hmac-v1`. Two relying parties that ever shared an OSN client secret therefore cannot verify each other's transaction cookies and plant a sign-in across products. Changing the value breaks only sign-ins in flight, which last ten minutes.
+- **`/api/auth/oidc/start`** forwards `prompt=create` and drops any other `prompt`, so a link cannot turn a sign-in into `prompt=none`. The issuer's error text is never echoed, and a failed sign-in goes back to an allowlisted page. Sign-out answers 200 whether or not the session was live, so it tells no caller which tokens are live.
+- **The CSRF origin guard** ([`lib/origin-guard.ts`](../../pulse/api/src/lib/origin-guard.ts)) refuses a state-changing request with a missing or unlisted `Origin` only when it carries `pulse_web_session`. cire-api and osn-api guard every write; Pulse cannot, since the iOS app sends no `Origin` and the share and exposure pings come with no session. A request with an `Authorization` header is not a simple request, so CORS preflight already stops a cross-site page sending one.
+
 ### Account deletion
 
 pulse-api takes ARC calls from osn-api only, verified against the keys osn-api publishes ([[arc-tokens#osn-api as issuer — published outbound keys]]); it keeps no key registry and has no `register-service` route. For an OSN account deletion ([[account-deletion#The app contract]]):
@@ -202,9 +240,39 @@ pulse-api takes ARC calls from osn-api only, verified against the keys osn-api p
 |---|---|---|
 | `POST /internal/account-deletion-preview` | `account:deletion-preview` | `{ profileIds, deletesAt }`: the upcoming events the person hosts, grouped in one read of at most 101 rows: one action per series and per other event, soonest first, or one `pulse:events:all` past 100. Choices `cancel` (default: cancelled, `host_left`, and kept 14 days for its guests) and `delete`. |
 | `POST /internal/account-sessions/revoke` | `account:sessions-revoke` | `{ profileIds }`: ends the person's web sessions when the deletion is asked for. |
-| `POST /internal/account-deleted` | `account:erase` | At the end of the window, with the answers ([`services/accountErasure.ts`](../../pulse/api/src/services/accountErasure.ts), `purgeAccount`): each upcoming hosted event takes its own answer, else its series', else `pulse:events:all`'s, else `cancel`, and every one is deleted under `deleteEverything`; a kept event leaves its series. Finished and cancelled events, the person's series, RSVPs, close friends, messages sent, Pulse profile, onboarding and web sessions go. Each write checks the event when it runs: one a guest's visit marked finished since the read is deleted, one cancelled since keeps that cancellation. Answers one kept item, read back from the events as written: how many events stay and the date the last is deleted. A repeat, or a second call that overlaps the first, writes nothing more and answers the same. The body carries no email address. |
+| `POST /internal/account-deleted` | `account:erase` | At the end of the window, with the answers ([`services/accountErasure.ts`](../../pulse/api/src/services/accountErasure.ts), `purgeAccount`): each upcoming hosted event takes its own answer, else its series', else `pulse:events:all`'s, else `cancel`, and every one is deleted under `deleteEverything`; a kept event leaves its series. Finished and cancelled events, the person's series, RSVPs, close friends, messages sent, Pulse profile, onboarding, the enrolment notice and web sessions go. Each write checks the event when it runs: one a guest's visit marked finished since the read is deleted, one cancelled since keeps that cancellation. Answers one kept item, read back from the events as written: how many events stay and the date the last is deleted. A repeat, or a second call that overlaps the first, writes nothing more and answers the same. The body carries no email address. |
 
 A leave-Pulse cancel unschedules the host's events only while its leave job still stands, before it deletes that job; the account erasure deletes the job in the batch that keeps events for their guests, so a cancel never puts those back.
+
+`purgeAccount` writes its replay ledger row as the last statement of its batch, so a run that stops part way never marks an account done. D1 has no interactive transaction, so each write checks again what the read found, and every id list binds as one JSON parameter ([[d1-limits]]). SQLite reads a `SET` expression against the row as it was, so its `CASE`s see the old status. `cancelErasure` deletes the leave job last and reads the result back: it restored only if it deleted the job, which the hard delete or the deadline may have taken since its read. Leaving Pulse also deletes the account's `pulse_profile_accounts` rows ([[pulse-onboarding]]); keeping them would keep the tie between profile and account that the privacy rule forbids.
+
+### Enrolment notices
+
+osn-api keeps an `app_enrollments` row for each app an account uses: an OSN account deletion closes them and its cancel reopens them, while the deletion's fan-out reaches every app whatever they say ([[account-deletion]]). Pulse tells it the account joined (the first onboarding completion, a restore) or left (a leave), from one row per account in `pulse_enrollment_notices` ([`services/enrollmentNotices.ts`](../../pulse/api/src/services/enrollmentNotices.ts)):
+
+| Column | Holds |
+|---|---|
+| `account_id` | The OSN account; server-side only, never in a response |
+| `state` | `joined` or `left`: the enrolment osn-api should hold |
+| `requested_at` | When the ask was written, unix seconds; each ask for the account writes a greater value than the last |
+| `sent_at` | When osn-api answered a call that settles the ask; NULL until then |
+
+- **Asking.** Each ask is written in the batch of the change it reports and replaces the row's last ask, so a leave sent late cannot undo a later restore. Onboarding asks only when it stores the account's first onboarding row, no leave job of the account stands and Pulse has not erased the account (`pulse_account_purges`); a restore asks only while its leave job stands before its hard-delete date, and answers `cancelled: true` only when it deleted that job.
+- **Sending.** The route, or onboarding, sends the ask at once in the background. Every send reads the row just before it calls osn-api and gives up after 10 seconds, aborting the request.
+- **Settling.** osn-api records whichever call reaches it last, and a call Pulse gave up on can still land. So an ask is settled only by a 2xx to a call that started at least 15 minutes after it (`ENROLLMENT_NOTICE_SETTLE_SECONDS`); the immediate send delivers the state but does not settle it. A settling call lands after every older call unless osn-api takes about 14 minutes to finish one it has received.
+- **A turn during a call.** When osn-api answers and the row now holds the other state, asked before the answer, Pulse sends the row's ask once more, after that ask's own call has had its 10 seconds, so the two are never in flight together.
+- **The sweep.** `runLeaveSweeps` first sends up to 100 unsettled asks at least 15 minutes old, oldest first, four at a time; a refused ask is sent again on each pass. Then the hard delete runs, even when the asks could not be read, which is logged.
+- **Retention and access.** A `left` row goes with the account's last leave job, settled or not; a `joined` row stays while the account uses Pulse, like its onboarding row. The account erasure (`purgeAccount`) deletes the row ([[retention]]). The account's export carries it as `pulse.enrolment`, without the id ([[dsar]]).
+- **Signals.** `pulse.enrollment.notice.outcome` counts each call by `state` and `result` (`ok`, `error`, `timeout`), and each `left` row the hard delete's own statement removed before it settled (`abandoned`). Warnings name the state, never an id.
+
+Limits:
+
+- Only the Bun host runs the sweep, every six hours by default and not at boot; the Worker runs none (englishstreetventures/osn#644). A host restarted more often than that settles nothing, and its leaves reach the hard delete unsettled and count as `abandoned` though osn-api may have them.
+- osn-api answers a join for an account whose OSN deletion is pending with 2xx and `enrolled: false`, and Pulse settles it. A cancel of that deletion reopens only the enrolments the deletion closed.
+- A leave is per profile and the ask per account: one profile's leave closes the account's Pulse enrolment while another of its profiles still uses Pulse (englishstreetventures/osn#2726). Two joins at once can open two osn-api rows (englishstreetventures/osn#2727).
+- On bun:sqlite a batch runs one statement at a time, so a crash between a leave job's write and its ask can leave them apart; a D1 batch is atomic.
+
+The Bun host (`src/local.ts`) runs the sweepers in one process. Their writes are per row and idempotent, so one host is safe; several would need a lock between them. The E2E stack binds the host to a loopback address, since the secrets it hands it are committed placeholders.
 
 ### Close Friends UI
 
@@ -240,7 +308,7 @@ bun run --cwd tools/e2e e2e pulse-event-rsvp  # The Pulse end-to-end flow
 
 Route tests use `createEventsRoutes(createTestLayer())` in `beforeEach` for full isolation.
 
-The web app's screens are proved end to end by `pulse-event-rsvp` ([[testing-patterns#The end-to-end suite]]), on its host's and guest's sign-ins: onboarding (the host skips, the guest walks all six steps), the explore page's layout, search, chips and More filters, creating events through the form (open, guest-list and private), an RSVP from a shared link with its counts and guest list, the calendar, a refused RSVP on a guest-list event, a private event hidden from a stranger, cancelling events and a series, and the attendance setting; each write is read back from pulse-api's database. A web unit test stays only for what that flow cannot reach: refusals and role gates, error and denied-permission paths, the venue pages (no production code writes a venue, so the suite seeds none), close friends and the map.
+The web app's screens are proved end to end by `pulse-event-rsvp` ([[testing-patterns#The end-to-end suite]]), on its host's and guest's sign-ins: onboarding (the host skips, the guest walks all six steps, and osn-api then holds the account's Pulse enrolment), the explore page's layout, search, chips and More filters, creating events through the form (open, guest-list and private), an RSVP from a shared link with its counts and guest list, the calendar, a refused RSVP on a guest-list event, a private event hidden from a stranger, cancelling events and a series, a restore that reopens the guest's enrolment at osn-api, and the attendance setting; each write is read back from pulse-api's database. A web unit test stays only for what that flow cannot reach: refusals and role gates, error and denied-permission paths, the venue pages (no production code writes a venue, so the suite seeds none), close friends and the map.
 
 ## Related
 

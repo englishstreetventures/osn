@@ -1,16 +1,3 @@
-// A `weddingId`-keyed cache of a wedding's seats (`GET …/hosts`), for the
-// checklist: it names and pictures who holds each task, and its assign popover
-// offers them. The sibling of `tasks-store.ts`, with the same stale-while-
-// revalidate contract (wiki/cire/cire-host-portal-layout.md §Organiser client
-// caches) and the same lifetime, dropped with the wedding's other caches.
-//
-// The co-host panel keeps its own list, because it writes that list a row at
-// a time. It hands this cache the list it reads on opening, and marks this one
-// stale after each seat it adds, re-roles or removes. It also keeps the whole
-// read it opened on — every row's details, the total and the people limit — in
-// a second cache here (`setFreshHostsPanel`), so it reopens without a request;
-// that one goes stale with the seats, after any panel write, and once a minute
-// old. Effect is deliberately NOT imported (frontend code).
 import { type Accessor, type Setter } from "solid-js";
 
 import type { PeopleLimit } from "./people-limit";
@@ -52,10 +39,8 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<boolean>>();
-/** Bumped by every invalidate and drop, so a load started before one caches nothing. */
 const generation = new Map<string, number>();
 const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
-/** Weddings whose seats are known out of date but still worth showing. */
 const stale = new Set<string>();
 
 function entryFor(weddingId: string): CacheEntry {

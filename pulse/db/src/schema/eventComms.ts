@@ -14,15 +14,13 @@ import { events } from "./events";
 export const eventComms = sqliteTable(
   "event_comms",
   {
-    id: text("id").primaryKey(), // "evtcomm_" prefix
+    id: text("id").primaryKey(),
     eventId: text("event_id")
       .notNull()
       .references(() => events.id),
     channel: text("channel", { enum: ["sms", "email"] }).notNull(),
     body: text("body").notNull(),
-    // Who triggered the blast (organiser). References osn-db users cross-DB.
     sentByProfileId: text("sent_by_profile_id").notNull(),
-    // Null while queued; filled once the provider stub records dispatch.
     sentAt: integer("sent_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
@@ -30,9 +28,6 @@ export const eventComms = sqliteTable(
   },
   (t) => [
     index("event_comms_event_idx").on(t.eventId),
-    // Account-erasure sweeps delete by sender. Without this index
-    // each per-row sweeper transaction does a full table scan over a hot
-    // growing table while holding the write lock.
     index("event_comms_sent_by_idx").on(t.sentByProfileId),
   ],
 );

@@ -40,7 +40,6 @@ function makeEvent(overrides: Partial<Event> = {}): Event {
   };
 }
 
-/** Undo 75-octet folding, so a test can assert on a whole property value. */
 function unfold(ics: string): string {
   return ics.replaceAll("\r\n ", "");
 }
@@ -60,7 +59,7 @@ describe("buildIcs", () => {
   it("uses CRLF line endings (RFC 5545)", () => {
     const ics = buildIcs(makeEvent());
     expect(ics.split("\r\n").length).toBeGreaterThan(5);
-    expect(ics).not.toMatch(/[^\r]\n/); // no bare LF
+    expect(ics).not.toMatch(/[^\r]\n/);
   });
 
   it("formats DTSTART as UTC timestamp", () => {
@@ -75,8 +74,6 @@ describe("buildIcs", () => {
         endTime: null,
       }),
     );
-    // RFC 5545 §3.6.1 allows a VEVENT with DTSTART and no DTEND. A default
-    // duration would show the guest a finish time the host never set.
     expect(ics).not.toContain("DTEND");
   });
 
@@ -120,12 +117,9 @@ describe("buildIcs", () => {
     for (const line of ics.split("\r\n")) {
       expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
     }
-    // Folding is a transport detail — unfolding gives the value back whole.
     expect(unfold(ics)).toContain(`SUMMARY:${longTitle}`);
   });
 
-  // The limit counts octets, so a line of emoji must break four times sooner
-  // than a line of ASCII — and never through a character.
   it("counts octets, not string length, when folding", () => {
     const title = "🎉".repeat(40);
     const ics = buildIcs(makeEvent({ title }));
@@ -133,8 +127,6 @@ describe("buildIcs", () => {
       expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
     }
     expect(unfold(ics)).toContain(`SUMMARY:${title}`);
-    // A fold through a surrogate pair would leave a replacement character
-    // behind once the file round-trips through UTF-8.
     expect(ics).not.toContain("�");
   });
 

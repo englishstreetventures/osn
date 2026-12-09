@@ -9,27 +9,6 @@ import {
   Show,
 } from "solid-js";
 
-/**
- * Cloudflare Turnstile widget — KEY-OPTIONAL Solid island for the guest site.
- *
- * Mirrors the maps-embed key-optional pattern (`MapPreview`): the sitekey is
- * read from `import.meta.env.PUBLIC_TURNSTILE_SITEKEY`, statically inlined by
- * Vite at build time. When it is absent (no key configured yet), the component
- * renders NOTHING and the form behaves exactly as before — so this ships safely
- * before the widget exists. When present, it lazily injects Cloudflare's small
- * `api.js` script (only on first use, never unconditionally), renders the
- * widget explicitly, and reports the token via `onToken`.
- *
- * The sitekey is public by design (it is embedded in client HTML); the secret
- * lives only on the Worker. The `data-action` carries the Spin telemetry marker.
- *
- * Contract for the parent form:
- *  - Read `PUBLIC_TURNSTILE_SITEKEY` (via {@link turnstileEnabled}) to decide
- *    whether a token is REQUIRED before submit. When the key is unset, submit
- *    proceeds with no token (server skips siteverify too).
- *  - When the key is set, gate submit on a non-null token from `onToken`.
- */
-
 const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 const SCRIPT_ID = "cf-turnstile-script";
 
@@ -44,7 +23,6 @@ export function turnstileEnabled(): boolean {
   return turnstileSiteKey() !== undefined;
 }
 
-/** Minimal shape of the global `turnstile` object we call. */
 interface TurnstileApi {
   render(
     el: HTMLElement,
@@ -66,7 +44,6 @@ function getTurnstile(): TurnstileApi | undefined {
   return (globalThis as { turnstile?: TurnstileApi }).turnstile;
 }
 
-/** Inject Cloudflare's api.js once; resolve when `window.turnstile` is ready. */
 let scriptPromise: Promise<void> | null = null;
 function loadTurnstileScript(): Promise<void> {
   if (getTurnstile()) return Promise.resolve();
@@ -74,7 +51,6 @@ function loadTurnstileScript(): Promise<void> {
   scriptPromise = new Promise<void>((resolve, reject) => {
     const existing = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null;
     const onReady = () => {
-      // api.js may set `window.turnstile` slightly after `load`; poll briefly.
       const start = Date.now();
       const tick = () => {
         if (getTurnstile()) return resolve();
@@ -144,7 +120,6 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   const labelId = createUniqueId();
   let container: HTMLDivElement | undefined;
   let widgetId: string | undefined;
-  // True from a token's arrival to its expiry, a reset or the next draw.
   let solved = false;
 
   async function draw() {
@@ -158,7 +133,6 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
       }
       widgetId = ts.render(container, {
         sitekey: siteKey,
-        // Spin telemetry marker (account-level aggregate; carries no PII).
         action: "turnstile-spin-v1",
         theme: props.theme ?? "auto",
         callback: (token) => {
@@ -180,9 +154,6 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
           props.onToken(null);
         },
       });
-      // Hand the parent its reset lever now that `widgetId` exists. Reported
-      // only on the success path — a widget that never rendered has nothing to
-      // reset, and the parent's `?.()` call sites degrade to a no-op.
       props.controls?.({
         reset: () => {
           const api = getTurnstile();
@@ -190,19 +161,11 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
           solved = false;
           try {
             api.reset(widgetId);
-          } catch {
-            // Widget already torn down — nothing to re-challenge.
-          }
-          // Drop the spent token immediately rather than waiting for the fresh
-          // `callback`, so submit is gated for the gap in between.
+          } catch {}
           props.onToken(null);
         },
       });
     } catch {
-      // Network failure loading api.js — or a synchronous render() throw.
-      // Surface a hint; the parent keeps submit disabled because no token
-      // ever arrives (fail-closed on the UX side too — the server enforces
-      // the real gate).
       setFailed(true);
       props.onToken(null);
     }
@@ -213,9 +176,7 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
     if (ts && widgetId) {
       try {
         ts.remove(widgetId);
-      } catch {
-        // Widget already torn down — ignore.
-      }
+      } catch {}
     }
     widgetId = undefined;
   }
@@ -224,18 +185,11 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
     draw();
   });
 
-  // Turnstile fixes the theme at render time and has no call to change it, so
-  // a new theme means drawing the challenge again. A challenge the guest has
-  // passed stays as it is: a theme change never throws away a solved check.
-  // Before the first draw lands there is nothing to replace; that draw reads
-  // the current theme itself.
   createEffect(
     on(
       () => props.theme,
       () => {
         if (widgetId === undefined || solved) return;
-        // Focus inside the frame would fall to the page when it goes.
-        // A widget id exists only once a draw has rendered into the container.
         if (container!.contains(document.activeElement)) container!.focus();
         setFailed(false);
         props.onToken(null);
@@ -250,10 +204,6 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   return (
     <Show when={siteKey}>
       <div class={props.class}>
-        {/* A group named by the label below, and where focus waits while a
-            theme change replaces the frame: `tabindex="-1"` takes it from
-            code, never from Tab, and it draws no mark, since it is where focus
-            is put, not a control. */}
         <div
           ref={container}
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: Cloudflare renders its widget into this element, and a fieldset brings its own border, padding and minimum width.

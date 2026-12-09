@@ -117,56 +117,40 @@ interface RegistrySettingsViewProps {
   canManage?: boolean;
 }
 
-/** What the money panel says about the connected account, in one word. */
 type StripeState = "none" | "incomplete" | "ready";
 
-/**
- * An account this owner connected on another wedding of theirs, as
- * `GET …/stripe/accounts` lists it: named by the weddings it takes gifts for,
- * never by its id.
- */
 interface ReusableAccount {
   fromWeddingId: string;
   weddingNames: string[];
   chargesEnabled: boolean;
   currencyKnown: boolean;
-  /** Why it cannot take this wedding's gifts; `null` when it can. */
   blockedBy: "currency_mismatch" | "stripe_owners_differ" | null;
 }
 
-/** The answer in the account question that means "have Stripe make one". */
 const NEW_ACCOUNT = "new";
-/** The answer that means "connect a Stripe account I already have". */
 const EXISTING_ACCOUNT = "existing";
 
-/** Where the holder of their own Stripe account runs it. */
 const STRIPE_DASHBOARD_URL = "https://dashboard.stripe.com/";
 
-/** What connecting an account of their own means for the couple: the fees and
- *  the disputes are theirs, on their own Stripe account. */
 const EXISTING_ACCOUNT_TERMS =
   "You sign in to Stripe and choose the account. Gifts are charged on it as your own sales: Stripe’s fees come out of each gift at your account’s rates, and refunds and disputes are yours to handle in your Stripe Dashboard.";
 
-/** The accounts in a list body; anything else reads as none. */
 function reusableAccounts(body: unknown): ReusableAccount[] {
   const list = (body as { accounts?: unknown } | null)?.accounts;
   return Array.isArray(list) ? (list as ReusableAccount[]) : [];
 }
 
-/** "Beach", "Beach and Ceremony", "Beach, Ceremony and Party". */
 function namesInWords(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 }
 
-/** What Stripe can do with a listed account, as the line under its radio. */
 function reusableStateWords(account: ReusableAccount): string {
   if (!account.chargesEnabled) return "Stripe still wants something before it can take payments.";
   if (!account.currencyKnown) return "Stripe hasn’t said which currency it pays out in yet.";
   return "Stripe can take payments on it.";
 }
 
-/** Why a listed account cannot take this wedding's gifts, in a sentence. */
 function blockedWords(account: ReusableAccount, currency: string): string {
   const names = namesInWords(account.weddingNames);
   return account.blockedBy === "currency_mismatch"
@@ -174,7 +158,6 @@ function blockedWords(account: ReusableAccount, currency: string): string {
     : `The account you use for ${names} can’t be used here: this wedding has an owner who isn’t an owner of ${names}.`;
 }
 
-/** The six fields this form edits, in the shape the server stores them. */
 type FormFields = Pick<
   RegistrySettings,
   | "published"
@@ -194,20 +177,8 @@ const FORM_FIELDS = [
   "shippingVisibleFrom",
 ] as const satisfies readonly (keyof FormFields)[];
 
-/** Empty means "I wrote nothing", which is null on the wire, not "" — the
- *  guest surface reads null as "use the built-in default", and an empty string
- *  would beat it. */
 const textOrNull = (value: string): string | null => (value.trim() === "" ? null : value.trim());
 
-/**
- * Stripe's own hosted onboarding, and nowhere else.
- *
- * The twin of `isStripeCheckoutUrl` on the guest site. The API hands back a URL
- * and this button navigates to it, so the response body decides where a signed-in
- * owner's browser goes next. One parse closes the whole class — a compromised
- * API, a proxy in the middle, a refactor that lets some other value reach the
- * field — where that becomes `javascript:` or a page dressed up as Stripe.
- */
 function isStripeConnectUrl(raw: string): boolean {
   try {
     return new URL(raw).origin === "https://connect.stripe.com";
@@ -216,11 +187,6 @@ function isStripeConnectUrl(raw: string): boolean {
   }
 }
 
-/**
- * The publish notice's last sentence on a list with funds: why the funds do not
- * count yet, from the server's reason. One it has no words for still says they
- * do not count.
- */
 function fundsDontCountWords(reason: MoneyGiftsBlock | null | undefined, currency: string): string {
   switch (reason) {
     case "payments_unavailable":
@@ -240,28 +206,17 @@ function fundsDontCountWords(reason: MoneyGiftsBlock | null | undefined, currenc
   }
 }
 
-/** Why an owner who did not connect the account cannot continue it. Names no
- *  one: the settings carry the connector's profile id, not their name. */
 const CONNECTOR_ONLY =
   "Only the person who connected this Stripe account can continue its setup or change it.";
 
-/** What a press of "Check again" found: the toast, and whether it is good news. */
 interface StripeCheckWords {
   ready: boolean;
   text: string;
 }
 
-/** Why guests can't give money while the account's holder is no owner here, as
- *  the panel's status line says it to an owner. */
 const HOLDER_ABSENT =
   "Guests can’t give money right now. This Stripe account isn’t held by a current owner of this wedding, so gifts would be paid to someone who no longer runs it. Use your own account to take gifts again, or leave money gifts off.";
 
-/**
- * What a press of "Check again" found, as a toast. "Ready" only when nothing
- * on Stripe's side keeps guests from giving: an account that can charge but
- * pays out in another currency, or has not said which, is not, and nor is one
- * no current owner holds, whatever Stripe says of it.
- */
 function stripeCheckWords(
   status: {
     chargesEnabled: boolean;
@@ -308,46 +263,21 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
   const [loadError, setLoadError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
   const [connecting, setConnecting] = createSignal(false);
-  /** The accounts the owner was offered after pressing Connect; `null` while
-   *  nothing is being asked. */
   const [offered, setOffered] = createSignal<ReusableAccount[] | null>(null);
-  /** Their answer: a wedding to take the account from, `NEW_ACCOUNT`, or `""`. */
   const [chosen, setChosen] = createSignal("");
-  /**
-   * Where focus goes as the account question opens and closes: the question,
-   * when the button that opened it disappears; the Connect (or, once there is
-   * an account, Continue) button, when the question does.
-   */
   let questionEl: HTMLFieldSetElement | undefined;
   let connectButtonEl: HTMLButtonElement | undefined;
-  /** Where focus goes when the question closes onto an account whose row
-   *  draws no button: the status line that says what is connected. */
   let statusEl: HTMLParagraphElement | undefined;
-  /**
-   * Close the account question and give focus back to the panel's button,
-   * which a request still in flight leaves disabled and so unfocusable: the
-   * question is closed only once there is nothing left to wait for.
-   */
   function closeQuestion(): void {
     setConnecting(false);
     setOffered(null);
     setChosen("");
-    // Drawn first: the panel's button comes back with the question gone. An
-    // account connected meanwhile may be one whose row has no button at all —
-    // the couple's own, or another owner's — so the old ref can point at
-    // nothing in the page.
     flush();
     if (connectButtonEl?.isConnected) connectButtonEl.focus();
     else statusEl?.focus();
   }
   const [checking, setChecking] = createSignal(false);
-  /** `null` until the first snapshot lands; the form seeds from it once. */
   const [seeded, setSeeded] = createSignal(false);
-  /**
-   * The settings the form was last seeded from. A save sends only the fields
-   * that differ from these, and names what it saw for each, so a tab left open
-   * while a co-host saves cannot put back what they changed.
-   */
   const [base, setBase] = createSignal<RegistrySettings | null>(null);
 
   const [published, setPublished] = createSignal(false);
@@ -362,33 +292,15 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     apiUrl(weddingPath(props.weddingId, `/registry/stripe/${leaf}`));
 
   const settings = (): RegistrySettings | null => snapshot()?.settings ?? null;
-  /** Whether this site can take a money gift at all, whatever the settings say. */
   const siteTakesPayments = () => snapshot()?.takesPayments === true;
-  /** Whether this site lets an owner connect a Stripe account they already have. */
   const connectsExisting = () => snapshot()?.connectsExistingStripe === true;
-  /** The couple's own Stripe account, run in their own Dashboard. */
   const accountIsTheirOwn = () => settings()?.stripeAccountType === "standard";
-  /** Why guests cannot give money, as the server says; `null` when they can. */
   const moneyBlock = () => settings()?.moneyGiftsBlockedBy;
-  /** The wedding's currency — every gift is charged in it. */
   const currency = () => snapshot()?.currency ?? "AUD";
-  /**
-   * Whether a published list would show a guest anything. A cash fund counts
-   * only while the server says guests can give money (`null`), as saved:
-   * guests see a fund only then, so a list of funds alone otherwise would
-   * publish an empty page. Publishing an empty list is blocked — see the notice
-   * this drives.
-   */
   const canPublish = createMemo(() => {
     const fundsShow = moneyBlock() === null;
     return (snapshot()?.items ?? []).some((it) => it.kind !== "cash_fund" || fundsShow);
   });
-  /**
-   * The money switch can be turned on only where this site takes money gifts,
-   * Stripe can charge, and a current owner holds the account. A switch saved
-   * on stays usable whatever else holds, so the couple, an editor included,
-   * can always turn it off: the API never refuses that.
-   */
   const cashGiftsLocked = () => {
     if (!props.canEdit) return true;
     if (settings()?.cashGiftsEnabled === true) return false;
@@ -402,54 +314,26 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     return s.stripeChargesEnabled ? "ready" : "incomplete";
   });
 
-  /**
-   * The account's holder is no owner of this wedding now, or nobody is on
-   * record, as the API tells owners alone. Only `true` means it: a missing
-   * connector id, which a 403 or an older API leaves, never does.
-   */
   const holderAbsent = () =>
     props.canManage === true && stripeState() !== "none" && settings()?.payoutHolderAbsent === true;
 
-  /** Which way this owner may stop the wedding using its account, or none. */
   const payoutMode = (): PayoutAccountMode | null => {
     if (!props.canManage || stripeState() === "none") return null;
     if (holderAbsent()) return "absent";
     return canOpenStripe() ? "holder" : "other";
   };
 
-  /**
-   * Moved by every retire, so a Stripe read sent before one, which may still
-   * name the retired account, is dropped when it answers.
-   */
   let retireSeq = 0;
 
-  /**
-   * Whether this organiser may open Stripe's onboarding — the API's rule: an
-   * owner, and once an account is connected, the owner who connected it. A
-   * session still loading, or an account with nobody on record, matches no one.
-   */
   const canOpenStripe = () => {
     if (!props.canManage) return false;
     if (stripeState() === "none") return true;
     const me = activeProfileId();
     return me !== null && settings()?.stripeConnectedByOsnProfileId === me;
   };
-  /** An owner looking at an account they did not connect, or nobody's on record.
-   *  (An owner can always open a wedding with no account, so none is included.) */
   const accountIsAnotherOwners = () => props.canManage === true && !canOpenStripe();
-  /** The reason the onboarding button is not this organiser's, by its id. */
   const stripeReasonId = () => (props.canManage ? "stripe-connector-only" : "stripe-owner-only");
 
-  /**
-   * Fill the form from a settings row and make that row the new base, in one
-   * update. Every caller reaches this past an `await`, which is outside Solid's
-   * automatic batching, so without `batch` the setters are that many separate
-   * renders of the whole form.
-   *
-   * `keep` names fields the couple has typed into and that must stay as typed:
-   * after a refused save the form takes the other organiser's values for
-   * everything else, and the couple's own edits survive to be saved again.
-   */
   function seed(s: RegistrySettings, keep: ReadonlySet<keyof FormFields> = new Set()): void {
     if (!keep.has("published")) setPublished(s.published);
     if (!keep.has("headline")) setHeadline(s.headline ?? "");
@@ -461,7 +345,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     setSeeded(true);
   }
 
-  /** What the form holds now, in the shape the server stores. */
   function formValues(): FormFields {
     return {
       published: published(),
@@ -473,7 +356,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     };
   }
 
-  /** The fields that differ from the base — typed and then typed back is no change. */
   function changedFields(): (keyof FormFields)[] {
     const from = base();
     if (!from) return [];
@@ -481,21 +363,12 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     return FORM_FIELDS.filter((field) => now[field] !== (from[field] ?? null));
   }
 
-  /**
-   * Write a fresh settings row into the shared snapshot, list untouched.
-   *
-   * Deliberately does NOT re-seed the form. The Stripe refresh runs while a
-   * couple is typing — on mount, and from a button inside the same fieldset —
-   * and seeding from it would silently wipe an address they were half way
-   * through. `stripeState()` reads the snapshot, so the panel still updates.
-   */
   function patchCache(next: RegistrySettings): void {
     const current = snapshot();
     if (!current) return;
     setCachedRegistry(props.weddingId, { ...current, settings: next } as RegistrySnapshot);
   }
 
-  /** A save: the server row is now the truth, so the form takes it too. */
   function patchSettings(next: RegistrySettings): void {
     patchCache(next);
     seed(next);
@@ -515,28 +388,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
         });
         const s = settings();
         if (s) seed(s);
-        // ONE live Stripe read per page load, and only for a couple
-        // mid-onboarding, or one whose Stripe can charge but has not yet named
-        // the currency it pays out in. These are the states where the answer
-        // genuinely may have changed since the page was cached — they have
-        // just come back from Stripe and the `account.updated` webhook can be
-        // seconds behind them. A couple ready in the wedding's currency, or
-        // with no account at all, cost nothing.
-        //
-        // `claimStripeCheck` is what keeps it to one. This panel is
-        // behind a `<Show>`, so every list→settings switch remounts it, and
-        // `incomplete` is not a seconds-long state: Stripe can hold an account
-        // there for days pending documents. Without the guard, idle tab
-        // flipping would spend a Stripe round-trip and a D1 write each time,
-        // against the same per-organiser limiter that guards the Connect
-        // button the couple actually needs. Coming back from Stripe is a fresh
-        // page load, which is exactly when the guard is empty.
-        //
-        // `canManage` first: the route behind this is owner-only, so for a
-        // co-host the call can only ever come back 403. `claimStripeCheck`
-        // stays last because it SPENDS the one-shot token — checking it ahead
-        // of a gate that refuses would burn the owner's single check of the
-        // page load on a request that never happens.
         if (
           props.canManage &&
           s?.stripeConnected &&
@@ -558,12 +409,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     event.preventDefault();
     if (saving() || !props.canEdit) return;
     setSaving(true);
-    // Only what the couple changed goes on the wire, with what they saw before
-    // they changed it. A field left alone is never sent, so a tab opened an hour
-    // ago cannot re-publish a list or restore an address a co-host has since
-    // withdrawn; a field someone else HAS changed since is refused by the API
-    // rather than overwritten. Nothing changed sends `{}`, which still answers
-    // with the row as it stands.
     const now = formValues();
     const from = base();
     const patch: Partial<FormFields> = {};
@@ -588,10 +433,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
             } | null)
           : null;
       if (refusal?.error === "settings_changed" && refusal.settings) {
-        // A co-host saved one of the same fields since this form was seeded.
-        // Show their values for everything the couple did not touch, keep what
-        // the couple typed, and make the row as it stands the new base — so
-        // saving again is a choice made with the other change in view.
         haptic("reject");
         const current = refusal.settings;
         const typed = new Set(changedFields());
@@ -603,16 +444,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
         return;
       }
       if (res.status === 409) {
-        // One of the API's money-gift refusals. Each says what is true rather
-        // than "check the fields": nothing in the form is wrong.
-        //  - `stripe_not_ready`: the switch below is disabled until Stripe can
-        //    charge, so reaching this means the account changed under the page.
-        //  - `currency_mismatch`: every gift is charged in the wedding's
-        //    currency, and this account would pay it out in another.
-        //  - `stripe_currency_unknown`: Stripe has not yet said which currency
-        //    the account pays out in. Only an owner may ask it again.
-        //  - `payout_holder_absent`: to an owner, the account's holder is no
-        //    owner of the wedding now (an editor is sent `stripe_not_ready`).
         haptic("reject");
         setCashGifts(false);
         const code = refusal?.error;
@@ -627,14 +458,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                   : "Stripe hasn’t told us which currency your account pays out in yet, so money gifts stay off. Ask an owner to check the Stripe connection, then try again."
                 : "Stripe can’t take a payment for this wedding yet, so money gifts stay off.",
         );
-        // The page is out of date about Stripe, and about why guests cannot
-        // give money. The refusal carries the row as it stands, which patches
-        // both; an owner also asks Stripe again, which only an owner may. Only
-        // the settings are patched — NOT `invalidateRegistry`: nothing on this
-        // tab re-fetches the whole registry, and a refetch that failed would
-        // drop the snapshot and leave the form rendering off `null` — no items,
-        // so "add a gift before publishing" over a full list; no settings, so
-        // "connect an account" to a connected couple.
         if (refusal?.settings) patchCache(refusal.settings);
         if (props.canManage) void refreshStripe(true);
         return;
@@ -661,12 +484,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     }
   }
 
-  /**
-   * The Connect button. With an account already, back to Stripe to continue it.
-   * Without one, first ask which account the owner wants: one they connected on
-   * another wedding, or a new one. Only when they have none to offer does the
-   * press go straight on to Stripe.
-   */
   async function connectStripe(): Promise<void> {
     if (connecting() || !canOpenStripe()) return;
     if (stripeState() !== "none") return openOnboarding();
@@ -690,8 +507,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
       if (accounts.length > 0 || connectsExisting()) {
         setChosen("");
         setOffered(accounts);
-        // The button that was pressed is gone; the question takes its focus,
-        // once drawn, and a screen reader reads it out.
         flush();
         questionEl?.focus();
         asked = true;
@@ -707,8 +522,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     if (!asked) await openOnboarding();
   }
 
-  /** The account question's action: give this wedding the chosen account, or
-   *  go on to Stripe for a new one. Nothing chosen does nothing. */
   async function answerAccountQuestion(): Promise<void> {
     const answer = chosen();
     if (answer === "" || connecting()) return;
@@ -717,13 +530,11 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     await reuseAccount(answer);
   }
 
-  /** Drop one offered account, after the API refused it. */
   function dropOffered(fromWeddingId: string): void {
     setOffered((list) => list?.filter((a) => a.fromWeddingId !== fromWeddingId) ?? null);
     setChosen("");
   }
 
-  /** Give this wedding the account the owner connected on `fromWeddingId`. */
   async function reuseAccount(fromWeddingId: string): Promise<void> {
     const account = offered()?.find((a) => a.fromWeddingId === fromWeddingId);
     const names = namesInWords(account?.weddingNames ?? []);
@@ -747,7 +558,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
         return;
       }
       haptic("reject");
-      // The page is out of date about this wedding, or about that account.
       if (body?.settings) patchCache(body.settings);
       switch (body?.error) {
         case "stripe_already_connected":
@@ -784,12 +594,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     }
   }
 
-  /**
-   * Send the owner to sign in at Stripe and choose an account they already
-   * have. The API mints a state bound to them and this wedding; cire-api's own
-   * callback finishes the connect and brings them back here with a word saying
-   * how it went (`lib/stripe-connect-return.ts`).
-   */
   async function openOAuth(): Promise<void> {
     setConnecting(true);
     try {
@@ -824,7 +628,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
         toast.error("Couldn’t reach Stripe just now. Try again in a moment.");
         return;
       }
-      // Leaving the portal; coming back re-reads the settings.
       invalidateRegistry(props.weddingId);
       window.location.assign(body.url);
     } catch (err) {
@@ -836,26 +639,18 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     }
   }
 
-  /** Start (or resume) Stripe onboarding, then hand the couple to Stripe. */
   async function openOnboarding(): Promise<void> {
     setConnecting(true);
     try {
       const res = await authFetch(stripeUrl("session"), { method: "POST" });
       if (res.status === 401) return redirectToLogin();
       if (res.status === 404) {
-        // The routes are not mounted, which means this deployment has no Stripe
-        // configuration at all. Not the couple's problem, and not a fault they
-        // can act on — say so plainly.
         haptic("reject");
         toast.error("Money gifts aren’t available on this site yet.");
         return;
       }
       if (!res.ok) {
         haptic("reject");
-        // Two 403s: the role gate's, and the account being another owner's —
-        // which this page, loaded before someone else connected it, did not
-        // know. And a 409 when the wedding's account was connected and
-        // retired while this owner's was being made.
         const refusal =
           res.status === 403 || res.status === 409
             ? ((await res.json().catch(() => null)) as { error?: unknown } | null)
@@ -864,7 +659,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
           toast.error(
             "This wedding’s Stripe account changed while you were connecting. Check what it shows now, then try again.",
           );
-          // The refusal carries no settings: read them, and patch only them.
           const fresh = await readSettings();
           if (fresh) patchCache(fresh);
           return;
@@ -876,10 +670,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
               ? "Only the wedding’s owner can connect the account gifts are paid into."
               : "Couldn’t reach Stripe just now. Try again in a moment.",
         );
-        // The wedding has an account and it is not this owner's, whatever the
-        // page loaded with. Say so until the next read names who connected it,
-        // rather than offer the button again. Its holder is not taken to be
-        // absent: only the API's own word says that.
         const current = settings();
         if (refusal?.error === "stripe_connector_only" && current) {
           patchCache({
@@ -897,8 +687,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
         toast.error("Couldn’t reach Stripe just now. Try again in a moment.");
         return;
       }
-      // Leaving the portal. The snapshot is dropped first so coming back
-      // re-reads rather than showing the state from before onboarding.
       invalidateRegistry(props.weddingId);
       window.location.assign(body.url);
     } catch (err) {
@@ -910,15 +698,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     }
   }
 
-  /**
-   * Ask Stripe what the account can do now.
-   *
-   * `quiet` is the on-mount call for a couple mid-onboarding: it updates the
-   * panel and says nothing, because nobody pressed anything. Pressed by hand,
-   * it reports what it found — including "still not ready", which is the answer
-   * a couple staring at a disabled switch actually needs, and a payout currency
-   * that still keeps guests from giving, which "ready" would hide.
-   */
   async function refreshStripe(quiet = false): Promise<void> {
     if (checking() || !props.canManage) return;
     setChecking(true);
@@ -926,8 +705,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     try {
       const res = await authFetch(stripeUrl("refresh"), { method: "POST" });
       if (res.status === 401) return redirectToLogin();
-      // A retire committed while this was out: what it read may name the
-      // retired account, so it says nothing and changes nothing.
       if (sentAt !== retireSeq) return;
       if (!res.ok) {
         if (!quiet) {
@@ -945,13 +722,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
       if (sentAt !== retireSeq) return;
       const current = settings();
       if (current) {
-        // `patchCache`, never `patchSettings`: this read changes Stripe state
-        // the form does not own, and re-seeding would discard whatever the
-        // couple has typed since the page loaded. `connected` as well as the
-        // charge flag, so an account Stripe has since revoked reads as "connect
-        // one" rather than as unfinished onboarding; the reason, which the
-        // payout currency Stripe just reported may have changed; and whether
-        // a current owner holds the account.
         patchCache({
           ...current,
           stripeConnected: status.connected,
@@ -976,12 +746,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     }
   }
 
-  /**
-   * The settings as they stand, read again with the whole registry, or `null`
-   * when the read failed. Only the settings are used: the snapshot is never
-   * dropped from this tab, since a refetch that failed would leave the form
-   * rendering from nothing (see the save's refusals).
-   */
   async function readSettings(): Promise<RegistrySettings | null> {
     try {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/registry")));
@@ -998,7 +762,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     }
   }
 
-  /** What follows a retire, once its dialog has closed. */
   function afterRetire(next: AfterRetire): void {
     if (next === "connect") return void connectStripe();
     if (connectButtonEl?.isConnected) connectButtonEl.focus();
@@ -1007,7 +770,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
 
   const hintClass = "font-body text-text-muted text-ui-sm leading-ui-normal";
 
-  /** The status line: what is connected, and whether it can take payments. */
   const statusWords = () =>
     holderAbsent()
       ? HOLDER_ABSENT
@@ -1052,16 +814,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
         </Show>
 
         <form class="flex flex-col gap-8" novalidate onSubmit={(event) => void save(event)}>
-          {/* ── Visibility ─────────────────────────────────────────────── */}
-          {/* The description hangs off the RADIO GROUP, not off the blocked
-              radio. A `disabled` radio is out of the tab order and skipped by a
-              screen reader in forms mode, so a description on it would be
-              unreachable by the one person who needs it; a group description
-              is announced on entering the group, and the Draft radio beside it
-              is always reachable. Making the radio `aria-disabled` instead
-              would let a click flip the DOM's checked state while the signal
-              stayed put. The fieldset only disables every control at once: it
-              takes no role, so the group's name, the legend, is said once. */}
           <fieldset role="none" class="flex flex-col gap-3 border-0 p-0" disabled={!props.canEdit}>
             <Eyebrow as="legend" id="registry-visibility-label" class="mb-1">
               Visibility
@@ -1093,7 +845,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
             </RadioGroup>
           </fieldset>
 
-          {/* ── The couple's own words ─────────────────────────────────── */}
           <fieldset class="flex flex-col gap-4 border-0 p-0" disabled={!props.canEdit}>
             <Eyebrow as="legend" class="mb-1">
               What it says
@@ -1129,7 +880,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
             </Field>
           </fieldset>
 
-          {/* ── Where parcels go ───────────────────────────────────────── */}
           <fieldset class="flex flex-col gap-4 border-0 p-0" disabled={!props.canEdit}>
             <Eyebrow as="legend" class="mb-1">
               Where to send things
@@ -1164,15 +914,11 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
             </Field>
           </fieldset>
 
-          {/* ── Money ──────────────────────────────────────────────────── */}
           <fieldset class="flex flex-col gap-3 border-0 p-0">
             <Eyebrow as="legend" class="mb-1">
               Money gifts
             </Eyebrow>
 
-            {/* The site, not the couple or Stripe: the API cannot record a gift
-                here, so guests are offered none whatever is set below. A
-                standing note, so `info` and no alert. */}
             <Show when={!siteTakesPayments()}>
               <Notice tone="info" data-testid="money-gifts-unavailable">
                 Money gifts aren’t available on this site yet, so guests won’t be offered them
@@ -1180,10 +926,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
               </Notice>
             </Show>
 
-            {/* The payout currency, which only the server can judge: every gift
-                is charged in the wedding's, so an account that pays out in
-                another — or has not said which — is offered to no guest, with
-                the switch on or off. A standing note, so `info` and no alert. */}
             <Show when={moneyBlock() === "currency_mismatch"}>
               <Notice tone="info" data-testid="money-gifts-currency">
                 Guests aren’t offered money gifts, cash funds or group gifts: your Stripe account
@@ -1200,11 +942,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
               </Notice>
             </Show>
 
-            {/* An owner who did not connect the account is not told it is
-                theirs: it carries the identity and bank of whoever connected it.
-                An account no current owner holds closed money gifts without
-                anyone here doing anything, and only an owner can act on it, so
-                its line is a `warn` note: a standing one, so no alert. */}
             <Show
               when={holderAbsent()}
               fallback={
@@ -1226,10 +963,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
               </Notice>
             </Show>
 
-            {/* The account question, after an owner with accounts on other
-                weddings pressed Connect. Nothing is chosen for them. An account
-                that cannot take this wedding's gifts is a line, not a disabled
-                radio, whose words a screen reader in forms mode would skip. */}
             <Show when={stripeState() === "none" ? offered() : null}>
               {(accounts) => (
                 <fieldset
@@ -1295,8 +1028,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                     {(account) => <p class={hintClass}>{blockedWords(account, currency())}</p>}
                   </For>
                   <div class="flex flex-wrap items-center gap-3">
-                    {/* `aria-disabled` until something is chosen, so the reason
-                        stays reachable; `answerAccountQuestion` refuses too. */}
                     <Button
                       type="button"
                       variant="outline"
@@ -1331,21 +1062,8 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
               )}
             </Show>
 
-            {/* While the account question is open its own buttons stand in for these. */}
             <Show when={!(stripeState() === "none" && offered() !== null)}>
               <div class="flex flex-wrap items-center gap-3">
-                {/* Not `disabled` for an editor, or for an owner who did not
-                  connect the account: the whole point of showing this panel to
-                  them is that they read WHY it is not theirs, and a disabled
-                  button takes its description out of reach. It stays focusable
-                  and `connectStripe` refuses on `canOpenStripe`, as does the
-                  route behind it. `connecting()` is a passing state with
-                  nothing to explain, so that one stays `disabled`. */}
-                {/* Their own Stripe account has no onboarding of cire's: the person
-                  who connected it runs it in their own Dashboard, a page on
-                  Stripe's site, so this is a link, not a button. Anyone else
-                  is told whose it is below. An account no current owner holds
-                  is no one's to continue, so it draws neither. */}
                 <Show when={!holderAbsent()}>
                   <Show
                     when={accountIsTheirOwn() && stripeState() !== "none"}
@@ -1381,9 +1099,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                     </Show>
                   </Show>
                 </Show>
-                {/* Changing whose account it is: kept mounted for an owner
-                  whatever the account, so a dialog whose retire has just
-                  cleared it still closes as it should. */}
                 <Show when={props.canManage}>
                   <PayoutAccountActions
                     weddingId={props.weddingId}
@@ -1400,10 +1115,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                   />
                 </Show>
                 <Show when={stripeState() !== "none"}>
-                  {/* Same owner-only route as its neighbour, so the same gate and
-                    the same reason. Ungated, a co-host pressing it met "Couldn't
-                    reach Stripe just now" — a 403 dressed up as an outage,
-                    which is an answer to a question they did not ask. */}
                   <Button
                     type="button"
                     variant="quiet"
@@ -1423,8 +1134,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                 Only the wedding’s owner can connect the account gifts are paid into.
               </p>
             </Show>
-            {/* Their own account draws no disabled button for this to describe:
-                the status line above already says whose it is. */}
             <Show
               when={props.canManage && !canOpenStripe() && !accountIsTheirOwn() && !holderAbsent()}
             >
@@ -1441,8 +1150,6 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
               onChange={setCashGifts}
               label="Let guests give money"
               description={
-                // Saved on, it says when guests get the option, not that the
-                // switch will become available: it already is, to turn off.
                 <Show
                   when={holderAbsent()}
                   fallback={

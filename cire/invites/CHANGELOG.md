@@ -1,5 +1,39 @@
 # @cire/invites
 
+## 0.35.35
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+  - @shared/rp-auth@0.2.19
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+  - @cire/theme@0.3.13
+  - @cire/ui@0.6.21
+
+## 0.35.34
+
+### Patch Changes
+
+- 5d337e7: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [7434743]
+- Updated dependencies [5d337e7]
+  - @cire/dietary@0.1.8
+  - @cire/envelope@0.1.9
+  - @cire/guest-email@0.0.4
+  - @cire/invite-designs@0.2.15
+  - @cire/ui@0.6.20
+  - @cire/theme@0.3.12
+
+## 0.35.33
+
+### Patch Changes
+
+- Updated dependencies [be28952]
+  - @cire/ui@0.6.19
+
 ## 0.35.32
 
 ### Patch Changes

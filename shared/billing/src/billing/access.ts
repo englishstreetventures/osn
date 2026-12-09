@@ -1,12 +1,3 @@
-/**
- * Deciding access, and applying it through the consumer's `onAccess` hook.
- *
- * Applying runs under the customer's access lease, and the lease holder checks
- * on release that no write landed while it decided (the access version). A
- * write that lands mid-decision bumps the version, so the holder reads again
- * and calls the hook again: the last call always carries the current decision.
- */
-
 import { Duration, Effect } from "effect";
 
 import { AccessBusy, AccessHookError } from "../errors";
@@ -21,7 +12,13 @@ import {
 } from "../policy";
 import type { GrantRecord, SubscriptionRecord } from "../storage/port";
 import { after, type BillingContext } from "./context";
-import type { AccessDecision, ApplyError, BillingStatus, SubscriptionStatus } from "./types";
+import type {
+  AccessDecision,
+  ApplyError,
+  BillingStatus,
+  ForgetError,
+  SubscriptionStatus,
+} from "./types";
 
 const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
 
@@ -117,7 +114,6 @@ export const readState = (ctx: BillingContext, customerRef: string) =>
     concurrency: 2,
   });
 
-/** Runs the hook under its timeout; a timeout aborts the signal the hook was given. */
 const runHook = (ctx: BillingContext, decision: AccessDecision) => {
   const hook = ctx.onAccess;
   if (!hook) return Effect.void;
@@ -175,8 +171,6 @@ export const applyAccess = (
       const lease = yield* storage.acquireAccess({ customerRef, now, until: token });
       if (lease === null) {
         if (wait === "never") return yield* Effect.fail(new AccessBusy());
-        // A caller after a write reads at once, so the version its write must
-        // see applied is fixed before anyone else's write can raise it.
         let readNow = wait === "write" && target === null;
         for (;;) {
           if (!readNow) {
@@ -205,9 +199,7 @@ export const applyAccess = (
       yield* runHook(ctx, decision).pipe(
         Effect.tapError((error) =>
           error.reason === "timeout"
-            ? // The hook may still be writing: keep the lease until it expires,
-              // so no newer holder's write can land before this one.
-              storage.markAccessDue({ customerRef, ...due })
+            ? storage.markAccessDue({ customerRef, ...due })
             : storage.releaseAccess({ customerRef, token, ...due }),
         ),
       );
@@ -220,7 +212,6 @@ export const applyAccess = (
       if (yield* storage.completeAccess({ customerRef, token, version: lease.version, boundary })) {
         return "applied" as const;
       }
-      // A write landed while deciding: free the lease and decide again.
       yield* storage.releaseAccess({ customerRef, token, dueAt: now, retry: null });
       if (performance.now() >= deadline) return yield* Effect.fail(new AccessBusy());
       yield* backOff;
@@ -258,32 +249,47 @@ export const applyAccess = (
 /**
  * Erasure. Under the customer's lease, so no other application's hook runs
  * meanwhile: hands the hook a final decision that denies every feature, at a
- * version above every earlier one, then deletes the customer's rows while the
- * lease still holds. `null` when the package holds no row for the ref.
+ * version above every earlier one, deletes the customer at the provider, and
+ * only then deletes the customer's rows, while the lease still holds and the
+ * row still names the provider customer just deleted. A failure at any step
+ * leaves the rows, so a repeat finds the provider customer again; a checkout
+ * that records a provider customer meanwhile sends the loop round to delete
+ * that one too. True when the ref held a row and now holds none; false when it
+ * held none.
  */
 export const forgetCustomer = (
   ctx: BillingContext,
   customerRef: string,
-): Effect.Effect<{ readonly providerCustomerId: string | null } | null, ApplyError> =>
+): Effect.Effect<boolean, ForgetError> =>
   Effect.gen(function* () {
     const { storage, tuning } = ctx;
     const deadline = performance.now() + tuning.accessBudgetMs;
+    let found = false;
     for (;;) {
-      if ((yield* storage.findCustomer(customerRef)) === null) return null;
+      const row = yield* storage.findCustomer(customerRef);
+      if (row === null) return found;
+      found = true;
       const now = ctx.now();
       const token = after(now, tuning.leaseMs);
       const lease = yield* storage.acquireAccess({ customerRef, now, until: token });
       if (lease !== null) {
+        const release = storage.releaseAccess({ customerRef, token, dueAt: now, retry: null });
         const denied = yield* decideStatus(ctx, customerRef, [], [], now);
         yield* runHook(ctx, { ...denied, version: lease.version, decidedAt: now }).pipe(
           Effect.tapError((error) =>
             error.reason === "timeout"
               ? storage.markAccessDue({ customerRef, dueAt: now, retry: null })
-              : storage.releaseAccess({ customerRef, token, dueAt: now, retry: null }),
+              : release,
           ),
         );
-        const forgotten = yield* storage.forgetCustomer({ customerRef, token });
-        if (forgotten !== null) return forgotten;
+        const providerCustomerId = row.providerCustomerId;
+        if (providerCustomerId !== null) {
+          yield* ctx.provider
+            .deleteCustomer(providerCustomerId)
+            .pipe(Effect.tapError(() => release));
+        }
+        if (yield* storage.forgetCustomer({ customerRef, token, providerCustomerId })) return true;
+        yield* release;
       }
       if (performance.now() >= deadline) return yield* Effect.fail(new AccessBusy());
       yield* Effect.sleep(Duration.millis(tuning.backoffMs));

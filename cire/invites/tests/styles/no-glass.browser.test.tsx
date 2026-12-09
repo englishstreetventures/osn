@@ -4,15 +4,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";
 
-/*
- * The guest site draws no glass: it leaves `@cire/ui`'s `lib/glass.ts` out of
- * its Tailwind scan, beside `segmented-tabs.tsx`, so none of the portals'
- * frosted rules reaches an invite's stylesheet. Measured under the site's own
- * stylesheet: an element wearing every glass class paints none of them. It
- * goes red the moment the `@source not` line goes, or a guest file starts
- * spelling a glass class.
- */
-
 afterEach(cleanup);
 
 describe("the guest site's stylesheet", () => {

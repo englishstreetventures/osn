@@ -56,13 +56,6 @@ async function parsedFromCsv(): Promise<{ ev: ParsedEvent[]; fam: ParsedFamily[]
   return { ev, fam: fam as ParsedFamily[] };
 }
 
-/**
- * Seed a fully-populated second wedding (event + family + guest + link). Its
- * rows must stay invisible to a diff scoped to a different wedding. Names are
- * configurable so tests can probe cross-tenant *name collisions* — the
- * families-join is the only thing keeping same-named rows in separate tenants
- * apart.
- */
 function seedOtherWedding(
   db: Db,
   opts: {
@@ -132,7 +125,6 @@ function seedOtherWedding(
 describe("applyImport + re-diff (idempotent)", () => {
   it("applying twice yields a no-op second plan", async () => {
     const { ev, fam } = await parsedFromCsv();
-    // One database under the apply and both diffs.
     const sharedDb = createDb(":memory:");
     seedBootstrapWedding(sharedDb);
     const sharedLayer = Layer.succeed(DbService, sharedDb);
@@ -162,7 +154,6 @@ describe("applyImport + re-diff (idempotent)", () => {
 
     await Effect.runPromise(
       Effect.gen(function* () {
-        // Populate the wedding, then provision the host preview family.
         const plan = yield* diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID);
         yield* applyImport("import-1", plan, BOOTSTRAP_WEDDING_ID);
         const { publicId } = yield* hostCodeService.ensureForWedding(
@@ -170,13 +161,10 @@ describe("applyImport + re-diff (idempotent)", () => {
           "cire-wedding",
         );
 
-        // The host family is invisible to the diff — never removed, never churned.
         const rediff = yield* diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID);
         expect(rediff.familyRemoves).toHaveLength(0);
         expect(rediff.eventLinkRemoves).toHaveLength(0);
 
-        // Apply the (no-op) re-diff, then confirm the host code still resolves
-        // to every event.
         yield* applyImport("import-2", rediff, BOOTSTRAP_WEDDING_ID);
         const claimed = yield* claimService.lookup(publicId);
         expect(claimed.preview).toBe(true);
@@ -217,10 +205,6 @@ describe("diff: family rename = remove + create", () => {
   });
 
   it("a name-matched case/whitespace variant emits NO familyUpdate (no-id plan unchanged)", async () => {
-    // `familyUpdates` is emitted only on the ID-matched path. A plain (id-less)
-    // sheet whose family name differs from the DB only in case/whitespace still
-    // NAME-matches — and must not start rewriting the stored casing, or the
-    // historical no-id plan would stop being byte-identical.
     const sharedDb = createDb(":memory:");
     seedBootstrapWedding(sharedDb);
     const sharedLayer = Layer.succeed(DbService, sharedDb);
@@ -269,16 +253,13 @@ describe("diff: guest first-name change = remove + create", () => {
       diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(sharedLayer)),
     );
 
-    // Bo → Jim: remove + create.
     expect(plan.guestRemoves.map((g) => g.firstName)).toContain("Bo");
     expect(plan.guestCreates.map((g) => g.firstName)).toContain("Jim");
-    // Ada: last-name change only → guestUpdate.
     expect(plan.guestUpdates.find((g) => g.lastName === "Testfamily-Placeholder")).toBeDefined();
   });
 });
 
 describe("diff: scope — single-sheet (partial) changes", () => {
-  /** A populated wedding both scoped diffs run against. */
   function seededLayer() {
     const db = createDb(":memory:");
     seedDb(db);
@@ -289,9 +270,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
     const { layer } = seededLayer();
     const ev = await Effect.runPromise(parseEventsCsv(FOUR_EVENTS_CSV));
 
-    // The same call with the default scope would read the empty family list as
-    // "every household is gone" and emit a removal for each — that difference is
-    // the whole point of the scope.
     const scoped = await Effect.runPromise(
       diffAgainstDb(ev, [], BOOTSTRAP_WEDDING_ID, { scope: "events" }).pipe(Effect.provide(layer)),
     );
@@ -308,7 +286,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
   it("scope='guests': emits no event op, and still resolves attendance to existing events", async () => {
     const { layer } = seededLayer();
     const ev = await Effect.runPromise(parseEventsCsv(FOUR_EVENTS_CSV));
-    // Ada loses every invitation she had; the events themselves are not in play.
     const csv = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,Catholic Ceremony,Mehendi,Hindu Ceremony,Reception",
       "1,Testfamily,Ada,Testfamily,no,no,no,no",
@@ -324,12 +301,9 @@ describe("diff: scope — single-sheet (partial) changes", () => {
       diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID, { scope: "guests" }).pipe(Effect.provide(layer)),
     );
 
-    // No event churn — not even a no-op update (which would bump updated_at and
-    // re-resolve every Pinterest link at apply time).
     expect(plan.eventCreates).toHaveLength(0);
     expect(plan.eventUpdates).toHaveLength(0);
     expect(plan.eventRemoves).toHaveLength(0);
-    // The guest half still reconciles fully: the withdrawn invites come through.
     expect(plan.eventLinkRemoves.length).toBeGreaterThan(0);
   });
 
@@ -338,8 +312,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
     const eventsBefore = db.select().from(events).all().length;
     expect(eventsBefore).toBeGreaterThan(0);
 
-    // Pass an EMPTY event list under scope='guests'. Under the default scope
-    // this would remove every event; scoped, the schedule is not in play at all.
     const plan = await Effect.runPromise(
       diffAgainstDb([], [], BOOTSTRAP_WEDDING_ID, { scope: "guests", removeManual: true }).pipe(
         Effect.provide(layer),
@@ -352,9 +324,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
     const { db, layer } = seededLayer();
     const now = new Date();
     const emptyFamilyId = crypto.randomUUID();
-    // A household with zero guests — the case the /guests read alone would
-    // never surface, which is exactly why the old code also had to load
-    // /households before it was safe to diff a partial draft.
     db.insert(families)
       .values({
         id: emptyFamilyId,
@@ -367,11 +336,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
       .run();
 
     const ev = await Effect.runPromise(parseEventsCsv(FOUR_EVENTS_CSV));
-    // With the provenance toggle the events editor actually ships: it saves
-    // `removeManual: true`, which lifts the source filter entirely. The fixture
-    // above sets no `source`, so it takes the column default `'import'`
-    // (`cire/db/src/schema.ts`) — removable either way. Nothing but the scope
-    // stands between this household and a cascade.
     const plan = await Effect.runPromise(
       diffAgainstDb(ev, [], BOOTSTRAP_WEDDING_ID, {
         scope: "events",
@@ -388,8 +352,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
     const CATHOLIC_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000001";
     const { db, layer } = seededLayer();
 
-    // Ada already has a seeded guest_events link to the catholic ceremony; give
-    // her an RSVP for it too, so both child tables have a real row to lose.
     const [ada] = db.select().from(guests).where(eq(guests.firstName, "Ada")).all();
     db.insert(rsvps)
       .values({
@@ -405,7 +367,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
     ).not.toHaveLength(0);
     expect(db.select().from(rsvps).where(eq(rsvps.eventId, CATHOLIC_ID)).all()).toHaveLength(1);
 
-    // Desired schedule = every current event except the catholic ceremony.
     const currentEvents = await Effect.runPromise(
       currentEventsAsParsed(BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
@@ -417,8 +378,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
       ),
     );
     expect(plan.eventRemoves.map((e) => e.id)).toContain(CATHOLIC_ID);
-    // The safety property scope="events" exists for: no household is removed
-    // just because the guest half of the draft was never loaded.
     expect(plan.familyRemoves).toHaveLength(0);
 
     await Effect.runPromise(
@@ -432,8 +391,6 @@ describe("diff: scope — single-sheet (partial) changes", () => {
       db.select().from(guestEvents).where(eq(guestEvents.eventId, CATHOLIC_ID)).all(),
     ).toHaveLength(0);
     expect(db.select().from(rsvps).where(eq(rsvps.eventId, CATHOLIC_ID)).all()).toHaveLength(0);
-    // And the household that was never in the (guest-less) desired state is
-    // still there — the data-loss case scope="events" prevents.
     expect(
       db.select().from(families).where(eq(families.familyName, "Testfamily")).all(),
     ).toHaveLength(1);
@@ -445,7 +402,6 @@ describe("diff: warning when removing a guest with non-default RSVP", () => {
     const sharedDb = createDb(":memory:");
     seedDb(sharedDb);
 
-    // Add an RSVP for Bo Sampleton (will be renamed → removed).
     const [james] = sharedDb.select().from(guests).where(eq(guests.firstName, "Bo")).all();
     sharedDb
       .insert(rsvps)
@@ -482,7 +438,6 @@ describe("diff: warning when removing a guest with non-default RSVP", () => {
     expect(warning).toContain("Bo");
     expect(warning).toContain("attending");
     expect(warning).toContain("vegan");
-    // No surnames in warning text:
     expect(warning).not.toContain("Sampleton");
   });
 });
@@ -490,12 +445,8 @@ describe("diff: warning when removing a guest with non-default RSVP", () => {
 describe("diff: wedding scoping (multi-tenant isolation)", () => {
   it("ignores another wedding's events/families/guests/links", async () => {
     const db = createDb(":memory:");
-    seedBootstrapWedding(db); // empty target wedding (the bootstrap scope)
+    seedBootstrapWedding(db);
 
-    // A second, fully-populated wedding whose rows must stay invisible to a
-    // bootstrap-scoped diff. A read not scoped by the join would flag every one
-    // of these for removal (none appear in the bootstrap sheet) and applyImport
-    // would wipe the other tenant.
     const other = seedOtherWedding(db);
 
     const layer = Layer.succeed(DbService, db);
@@ -505,7 +456,6 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
       diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
 
-    // All creates for the bootstrap scope; zero cross-tenant removals.
     expect(plan.eventCreates).toHaveLength(4);
     expect(plan.eventRemoves).toHaveLength(0);
     expect(plan.familyCreates).toHaveLength(4);
@@ -514,7 +464,6 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
     expect(plan.guestRemoves).toHaveLength(0);
     expect(plan.eventLinkRemoves).toHaveLength(0);
 
-    // Apply, then assert the other wedding's rows survived untouched.
     await Effect.runPromise(
       applyImport("imp-scope", plan, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
@@ -528,12 +477,8 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
 
   it("does not match a same-named family/guest/event from another wedding", async () => {
     const db = createDb(":memory:");
-    seedBootstrapWedding(db); // empty target wedding
+    seedBootstrapWedding(db);
 
-    // The other wedding shares a family name + guest first-name + event name
-    // with the bootstrap sheet. The families-join is the only thing keeping
-    // these apart — a dropped `WHERE families.weddingId` would let the diff
-    // match (or remove) the wrong tenant's rows despite distinct ids.
     const other = seedOtherWedding(db, {
       familyName: "Testfamily",
       guestFirstName: "Ada",
@@ -548,8 +493,6 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
       diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
 
-    // Bootstrap scope still sees an empty DB → everything is a create; nothing
-    // matched the same-named foreign rows into an update/remove.
     expect(plan.eventCreates).toHaveLength(4);
     expect(plan.familyCreates.map((f) => f.familyName)).toContain("Testfamily");
     expect(plan.guestCreates.map((g) => g.firstName)).toContain("Ada");
@@ -558,7 +501,6 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
     expect(plan.familyRemoves).toHaveLength(0);
     expect(plan.guestRemoves).toHaveLength(0);
 
-    // The other tenant's ids must never surface in any mutating slice.
     const touchedIds = [
       ...plan.familyRemoves.map((f) => f.id),
       ...plan.guestRemoves.map((g) => g.id),
@@ -577,7 +519,6 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
     const other = seedOtherWedding(db);
     const layer = Layer.succeed(DbService, db);
 
-    // Populate the bootstrap wedding from the full sheet first.
     const { ev, fam } = await parsedFromCsv();
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -586,9 +527,6 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
       }).pipe(Effect.provide(layer)),
     );
 
-    // Re-diff with Ada (Testfamily) dropped from every event → the bootstrap
-    // wedding now yields real eventLinkRemoves, exercising the link-remove
-    // branch with a second tenant's links present in guest_events.
     const shrunk = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,Catholic Ceremony,Mehendi,Hindu Ceremony,Reception",
       "1,Testfamily,Ada,Testfamily,no,no,no,no",
@@ -605,7 +543,6 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
     );
 
     expect(plan.eventLinkRemoves.length).toBeGreaterThan(0);
-    // None of the removed pairs reference the other tenant's guest or event.
     for (const link of plan.eventLinkRemoves) {
       expect(link.guestId).not.toBe(other.guestId);
       expect(link.eventId).not.toBe(other.eventId);
@@ -618,9 +555,6 @@ describe("applyImport: chunks a large diff into ≤50-statement batches", () => 
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
 
-    // Seed one event so the new guests have something to link to — exercises a
-    // parent (guest insert) → child (guest_events insert) dependency the chunker
-    // must keep ordered even when a chunk boundary falls between them.
     const eventId = crypto.randomUUID();
     db.insert(events)
       .values({
@@ -641,12 +575,6 @@ describe("applyImport: chunks a large diff into ≤50-statement batches", () => 
       })
       .run();
 
-    // bun:sqlite has no native `.batch()`, so the importer's chunking branch is
-    // never reached on it. Install a counting `.batch` shim that executes its
-    // statements sequentially (faithful to D1's in-order batch semantics) so we
-    // can assert (a) the write set is split into ≤50-statement chunks and
-    // (b) every row still lands. Running on bun:sqlite keeps this fast + free of
-    // the Miniflare cold-start flake the real-D1 suite has.
     const chunkSizes: number[] = [];
     const chunkSql: string[][] = [];
     (db as unknown as { batch: (stmts: unknown[]) => Promise<unknown> }).batch = async (
@@ -659,7 +587,6 @@ describe("applyImport: chunks a large diff into ≤50-statement batches", () => 
       return out;
     };
 
-    // 40 families × (family + guest + link) = 120 statements.
     const N = 40;
     const familyCreates = Array.from({ length: N }, (_, i) => ({
       id: `bigfam_${i}`,
@@ -700,23 +627,16 @@ describe("applyImport: chunks a large diff into ≤50-statement batches", () => 
     );
     expect(summary).toMatchObject({ familiesCreated: N, guestsCreated: N });
 
-    // ceil(120 / 50) = 3 chunks of 50, 50, 20 — no chunk exceeds the cap.
     expect(chunkSizes).toEqual([50, 50, 20]);
     expect(Math.max(...chunkSizes)).toBeLessThanOrEqual(50);
 
-    // Each batch that adds guests checks the guest cap once, on its last guest
-    // insert, so D1 commits no batch that ends past the cap. The guests sit at
-    // statements 40-79: the check rides on 49 and 79, the last of each batch.
     const guestInserts = (sqls: string[]) =>
       sqls.flatMap((q, i) => (q.startsWith('insert into "guests"') ? [i] : []));
-    // The cap check is the insert that counts the wedding's guests.
     const capChecks = (sqls: string[]) =>
       guestInserts(sqls).filter((i) => sqls[i]!.includes("count(*)"));
     expect(chunkSql.map(capChecks)).toEqual([[49], [29], []]);
     expect(chunkSql.map((sqls) => guestInserts(sqls).at(-1) ?? null)).toEqual([49, 29, null]);
 
-    // Every row landed — ordering held across chunk boundaries (each guest's
-    // guest_events link still committed after the guest insert, even split).
     expect(db.select().from(families).all()).toHaveLength(N);
     expect(db.select().from(guests).all()).toHaveLength(N);
     expect(db.select().from(guestEvents).all()).toHaveLength(N);
@@ -731,9 +651,6 @@ describe("applyImport: chunks a large diff into ≤50-statement batches", () => 
 });
 
 describe("applyImport: optional End, Location → venue name, Description", () => {
-  // End is optional in the events sheet: a blank End stores the "" no-stated-end
-  // sentinel. Location is the venue's name and fills `venue_name`; it no longer
-  // stands in for a blank Address, which stays NULL.
   const MINIMAL_EVENTS_CSV = [
     "Event Name,Start,Timezone,Location,Address",
     "Ceremony,2026-10-31T10:00:00+11:00,Australia/Sydney,Example Parish,",
@@ -741,7 +658,6 @@ describe("applyImport: optional End, Location → venue name, Description", () =
     "Afterparty,2026-11-01T00:00:00+11:00,Australia/Sydney,,",
   ].join("\n");
 
-  /** One wedding with nothing in it, and a way to run against it. */
   function emptyWedding() {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
@@ -756,7 +672,6 @@ describe("applyImport: optional End, Location → venue name, Description", () =
     return { db, run, row };
   }
 
-  /** Parse an events sheet and apply it, events only. */
   const importEvents = (csv: string, id: string) =>
     Effect.gen(function* () {
       const parsed = yield* parseEventsCsv(csv);
@@ -773,7 +688,6 @@ describe("applyImport: optional End, Location → venue name, Description", () =
       venueName: "Sample House",
       address: "126 Example Road",
     });
-    // Neither ⇒ both NULL (the invite hides the "Where" row).
     expect(row("Afterparty")).toMatchObject({ venueName: null, address: null });
   });
 
@@ -798,7 +712,6 @@ describe("applyImport: optional End, Location → venue name, Description", () =
           yield* diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID),
           BOOTSTRAP_WEDDING_ID,
         );
-        // Re-import the Catholic Ceremony with a blank Address but a Location.
         yield* importEvents(
           [
             "Event Name,Start,Timezone,Location,Address",
@@ -867,19 +780,12 @@ describe("applyImport: optional End, Location → venue name, Description", () =
   });
 });
 
-// ── diffAgainstDb capacity warning (non-blocking) ───────────────────────────
-
 describe("diffAgainstDb — non-blocking capacity warning", () => {
   it("adds a warning when the resulting headcount exceeds the cap, but does NOT fail", async () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
     const layer = Layer.succeed(DbService, db);
 
-    // Seed 95 real guests directly so the next import of 10 guests
-    // produces a resulting count of 105, which exceeds the default cap of 100.
-    // Use source='manual' so the CSV import (removeManual=false by default)
-    // leaves these guests in place — they count toward existingGuests.length
-    // without being added to guestRemoves.
     const now = new Date();
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
@@ -908,7 +814,6 @@ describe("diffAgainstDb — non-blocking capacity warning", () => {
         .run();
     }
 
-    // diffAgainstDb a plan that adds 10 new guests → resulting = 95 + 10 = 105 > 100.
     const parsedFamily: ParsedFamily = {
       familyName: "WarnTestFamily",
       guests: Array.from({ length: 10 }, (_, i) => ({
@@ -919,33 +824,24 @@ describe("diffAgainstDb — non-blocking capacity warning", () => {
       })),
     };
 
-    // Must succeed (non-blocking) — no exception or failure.
     const plan = await Effect.runPromise(
       diffAgainstDb([], [parsedFamily], BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
 
-    // The warning must be present and contain the stable "capped at 100" phrase.
     expect(plan.warnings.length).toBeGreaterThan(0);
     const capacityWarning = plan.warnings.find((w) => /capped at 100/i.test(w));
     expect(capacityWarning).toBeDefined();
 
-    // The plan still contains the creates (diff is not blocked).
     expect(plan.guestCreates).toHaveLength(10);
   });
 });
 
-// ── Capacity enforcement ──────────────────────────────────────────────────────
-
-/**
- * Build a minimal ParsedFamily with N guests (no events), for capacity tests.
- */
 function planCreatingNGuests(
   db: ReturnType<typeof createDb>,
   n: number,
   weddingId = BOOTSTRAP_WEDDING_ID,
 ): Effect.Effect<ImportPlan, StaleDesiredState | InvalidEventFields, never> {
   return Effect.gen(function* () {
-    // One family, N guests, no events.
     const parsedFamily: ParsedFamily = {
       familyName: "CapTestFamily",
       guests: Array.from({ length: n }, (_, i) => ({
@@ -963,7 +859,6 @@ describe("applyImport — capacity enforcement", () => {
   it("applyImport fails with CapacityExceeded when net-new guests breach the derived cap, writing nothing", async () => {
     const db = createDb();
     seedBootstrapWedding(db);
-    // cap 100 (Ivory), plan creates 101 guests
     const plan = await Effect.runPromise(planCreatingNGuests(db, 101));
     const exit = await Effect.runPromiseExit(
       applyImport("imp_cap_1", plan, BOOTSTRAP_WEDDING_ID).pipe(
@@ -971,7 +866,6 @@ describe("applyImport — capacity enforcement", () => {
       ),
     );
     expect(Exit.isFailure(exit)).toBe(true);
-    // Atomic: no guests were written.
     const n = (db.$client.query("SELECT COUNT(*) AS n FROM guests").get() as { n: number }).n;
     expect(n).toBe(0);
   });
@@ -991,16 +885,10 @@ describe("applyImport — capacity enforcement", () => {
   });
 
   it("host-preview family guests do NOT count toward the cap", async () => {
-    // Seed 99 real guests directly (bypassing diff so they aren't removed by
-    // subsequent diffAgainstDb calls). Then create a host family with 1 guest.
-    // The capacity check must exclude host guests from the count:
-    //   real=99, host=1 → adding 1 real guest = 100 (≤100) → OK
-    //   then adding 1 more real guest = 101 (>100) → CapacityExceeded
     const db = createDb();
     seedBootstrapWedding(db);
     const now = new Date();
 
-    // Insert 99 real guests directly.
     const realFamilyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -1028,14 +916,12 @@ describe("applyImport — capacity enforcement", () => {
         .run();
     }
 
-    // Provision a host family (kind='host') with its synthetic guest.
     await Effect.runPromise(
       hostCodeService
         .ensureForWedding(BOOTSTRAP_WEDDING_ID, "cire-wedding")
         .pipe(Effect.provideService(DbService, db)),
     );
 
-    // Adding 1 real guest → 99+1=100 ≤ 100 → should succeed.
     const oneMoreFamilyId = crypto.randomUUID();
     const addOnePlan: import("../../src/schemas/import").ImportPlan = {
       eventCreates: [],
@@ -1067,7 +953,6 @@ describe("applyImport — capacity enforcement", () => {
     );
     expect(Exit.isSuccess(exit1)).toBe(true);
 
-    // Now adding 1 more real guest → 100+1=101 > 100 → should fail.
     const overflowFamilyId = crypto.randomUUID();
     const overflowPlan: import("../../src/schemas/import").ImportPlan = {
       eventCreates: [],
@@ -1099,7 +984,6 @@ describe("applyImport — capacity enforcement", () => {
     );
     expect(Exit.isFailure(exit2)).toBe(true);
 
-    // The overflow guest must NOT have been persisted (atomic).
     const n = (
       db.$client
         .query(
@@ -1109,7 +993,6 @@ describe("applyImport — capacity enforcement", () => {
         )
         .get() as { n: number }
     ).n;
-    // 99 real + 1 "Last" from the succeeded import = 100.
     expect(n).toBe(100);
   });
 
@@ -1121,7 +1004,6 @@ describe("applyImport — capacity enforcement", () => {
 
     await Effect.runPromise(
       Effect.gen(function* () {
-        // 101 guests under Gold's cap of 500 → succeeds.
         const plan = yield* planCreatingNGuests(db, 101, BOOTSTRAP_WEDDING_ID);
         const exit = yield* Effect.exit(applyImport("imp_cap_up", plan, BOOTSTRAP_WEDDING_ID));
         expect(Exit.isSuccess(exit)).toBe(true);
@@ -1129,15 +1011,11 @@ describe("applyImport — capacity enforcement", () => {
     );
   });
 
-  // SWAP-AT-CAP: remove K guests and add K guests when already at the cap.
-  // Net delta = 0, so the capacity check admits it: the removals are written
-  // before the new guests, so every new guest finds a place.
   it("swap-at-cap: remove K and add K at exactly cap → succeeds (net delta = 0)", async () => {
     const db = createDb();
     seedBootstrapWedding(db);
     const now = new Date();
 
-    // Seed exactly 100 real guests (= default cap) directly as import-sourced.
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -1169,7 +1047,6 @@ describe("applyImport — capacity enforcement", () => {
     }
 
     const K = 5;
-    // Build a plan that removes K existing guests and adds K new guests (net = 0).
     const swapPlan: import("../../src/schemas/import").ImportPlan = {
       eventCreates: [],
       eventUpdates: [],
@@ -1192,7 +1069,6 @@ describe("applyImport — capacity enforcement", () => {
       warnings: [],
     };
 
-    // Net delta = 0 → must succeed even at cap.
     const exit = await Effect.runPromiseExit(
       applyImport("imp_swap_at_cap", swapPlan, BOOTSTRAP_WEDDING_ID).pipe(
         Effect.provideService(DbService, db),
@@ -1200,7 +1076,6 @@ describe("applyImport — capacity enforcement", () => {
     );
     expect(Exit.isSuccess(exit)).toBe(true);
 
-    // Still at cap: 100 - K + K = 100.
     const n = (db.$client.query("SELECT COUNT(*) AS n FROM guests").get() as { n: number }).n;
     expect(n).toBe(100);
   });
@@ -1210,7 +1085,6 @@ describe("applyImport — capacity enforcement", () => {
     seedBootstrapWedding(db);
     const now = new Date();
 
-    // Seed exactly 100 real guests.
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -1242,7 +1116,6 @@ describe("applyImport — capacity enforcement", () => {
     }
 
     const K = 5;
-    // Remove K, add K+1 → net delta = +1, which breaches the cap.
     const overPlan: import("../../src/schemas/import").ImportPlan = {
       eventCreates: [],
       eventUpdates: [],
@@ -1272,15 +1145,11 @@ describe("applyImport — capacity enforcement", () => {
     );
     expect(Exit.isFailure(exit)).toBe(true);
 
-    // Atomic: still 100 guests (no partial write).
     const n = (db.$client.query("SELECT COUNT(*) AS n FROM guests").get() as { n: number }).n;
     expect(n).toBe(100);
   });
 });
 
-// ── The cap inside the write ──────────────────────────────────────────────────
-
-/** A household of `n` guests on the bootstrap wedding, written straight to the table. */
 function seedHousehold(db: TestDb, familyId: string, n: number): string[] {
   const now = new Date();
   db.insert(families)
@@ -1309,7 +1178,6 @@ function seedHousehold(db: TestDb, familyId: string, n: number): string[] {
   return ids;
 }
 
-/** One more guest in `familyId`, as another writer's plus-one would land. */
 function addGuest(db: TestDb, familyId: string, id: string): void {
   const now = new Date();
   db.insert(guests)
@@ -1348,7 +1216,6 @@ function newGuests(familyId: string, n: number) {
 
 const guestCount = (db: TestDb) => db.select().from(guests).all().length;
 
-/** The error `applyImport` fails with; rejects when it succeeds. */
 function applyError(db: TestDb, plan: ImportPlan) {
   return Effect.runPromise(
     Effect.flip(applyImport("imp_cap_write", plan, BOOTSTRAP_WEDDING_ID)).pipe(
@@ -1362,8 +1229,6 @@ describe("applyImport — the guest cap holds inside the write", () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
     seedHousehold(db, "fam_cap", 97);
-    // 97 + 3 = 100 passes the check before the write. A household names a
-    // plus-one between that check and the first guest insert.
     beforeStatement(db, /^insert into "guests"/, () => addGuest(db, "fam_cap", "late_1"));
 
     const error = await applyError(db, planOf({ guestCreates: newGuests("fam_cap", 3) }));
@@ -1374,9 +1239,6 @@ describe("applyImport — the guest cap holds inside the write", () => {
       current: 100,
       requiredTier: "gold",
     });
-    // bun:sqlite runs a batch's statements one at a time with no transaction,
-    // so the batch's first two guests stay; D1 rolls the whole batch back. The
-    // third, which would have been the 101st, is never written.
     expect(guestCount(db)).toBe(100);
   });
 
@@ -1405,8 +1267,6 @@ describe("applyImport — the guest cap holds inside the write", () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
     seedHousehold(db, "fam_taken", 99);
-    // A hand-built plan: the diff would mint a fresh code for a taken one. The
-    // household insert fails on its code, after a guest has filled the last place.
     beforeStatement(db, /^insert into "families"/, () => addGuest(db, "fam_taken", "late_2"));
     const plan = planOf({
       familyCreates: [{ id: "fam_dup", publicId: "FAM_TAKEN-CODE", familyName: "Dup" }],
@@ -1423,7 +1283,6 @@ describe("applyImport — the guest cap holds inside the write", () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
     const seeded = seedHousehold(db, "fam_over", 105);
-    // Net zero: five out, five in. The wedding stays five past Ivory's 100.
     const plan = planOf({
       guestRemoves: seeded.slice(0, 5).map((id) => ({ id, firstName: "Guest" })),
       guestCreates: newGuests("fam_over", 5),
@@ -1454,7 +1313,6 @@ describe("applyImport — the guest cap holds inside the write", () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
     const seeded = seedHousehold(db, "fam_down", 105);
-    // Ten out, one in: 96 at the end.
     const plan = planOf({
       guestRemoves: seeded.slice(0, 10).map((id) => ({ id, firstName: "Guest" })),
       guestCreates: newGuests("fam_down", 1),
@@ -1485,8 +1343,6 @@ describe("event slugs: tenant-scoped uniqueness", () => {
   });
 
   it("two weddings can each import an event with the same name", async () => {
-    // Event slugs are unique per wedding: a global UNIQUE(events.slug) would
-    // fail the second wedding's apply for the same event name.
     const sharedDb = createDb(":memory:");
     seedBootstrapWedding(sharedDb);
     const other = seedOtherWedding(sharedDb);
@@ -1658,8 +1514,6 @@ describe("applyImport: finalize statements commit with the write set or not at a
     seedBootstrapWedding(sharedDb);
     const sharedLayer = Layer.succeed(DbService, sharedDb);
 
-    // Two family creates share a publicId — the second insert trips the UNIQUE
-    // index and fails the commit partway through.
     const plan: ImportPlan = {
       eventCreates: [],
       eventUpdates: [],
@@ -1678,8 +1532,6 @@ describe("applyImport: finalize statements commit with the write set or not at a
       warnings: [],
     };
 
-    // The finalize statement is what the apply route uses to flip the change
-    // row's status; here a visible sentinel write stands in for it.
     const finalize = [
       sharedDb
         .update(weddings)
@@ -1694,9 +1546,6 @@ describe("applyImport: finalize statements commit with the write set or not at a
     );
     expect(Exit.isFailure(exit)).toBe(true);
 
-    // The finalize write must not have run — it rides AFTER the data writes,
-    // so a failed commit leaves it unexecuted (the apply route relies on this
-    // to keep a failed apply's change row in `preview`).
     const [w] = sharedDb
       .select({ displayName: weddings.displayName })
       .from(weddings)
@@ -1729,7 +1578,6 @@ describe("applyImport: event timestamps", () => {
     const reception = created.find((r) => r.name === "Reception")!;
     const originalCreatedAt = reception.createdAt!.getTime();
 
-    // Re-import with a changed Reception sort order → an event UPDATE.
     const evTweaked = ev.map((e) =>
       e.name === "Reception" ? Object.assign({}, e, { sortOrder: (e.sortOrder ?? 0) + 10 }) : e,
     );
@@ -1746,7 +1594,6 @@ describe("applyImport: event timestamps", () => {
       .from(events)
       .all()
       .find((r) => r.name === "Reception")!;
-    // created_at is immutable through updates; updated_at is (re)stamped.
     expect(after.createdAt!.getTime()).toBe(originalCreatedAt);
     expect(after.updatedAt).not.toBeNull();
   });

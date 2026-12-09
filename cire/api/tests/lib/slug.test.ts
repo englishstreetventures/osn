@@ -25,8 +25,6 @@ describe("slugifyDisplayName", () => {
   });
 
   it("drops a hyphen the cut leaves at the end", () => {
-    // The 60th character is the separator, so the cut ends on a hyphen; left
-    // there, the guest link would read `…x--<suffix>`.
     expect(slugifyDisplayName(`${"x".repeat(59)} y`)).toBe("x".repeat(59));
   });
 });

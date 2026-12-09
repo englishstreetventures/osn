@@ -1,35 +1,13 @@
-/**
- * `bun run test:e2e`: boots the stack, runs the flows, tears everything down.
- *
- *  1. Refuse to start if any fixed port is taken, leaving the last run's artifacts.
- *  2. Clear `e2e-artifacts/` — no state or artifact survives from a previous run.
- *  3. Prove the shared clock reaches a Bun and a Node child.
- *  4. Seed fresh databases.
- *  5. Start the mail, Stripe and issuer stand-ins, then every app: osn-api before
- *     pulse-api, the rest alongside them.
- *  6. Stop the run if any API answers at this machine's network address.
- *  7. Run Playwright, which writes traces, screenshots and `results.json`.
- *  8. Stop every process group, the runner's included, whatever happened above
- *     and on SIGINT or SIGTERM.
- *
- * Exits with Playwright's code, or 1 when the stack never came up or an API
- * listens beyond loopback.
- *
- * `launch` is also the run against Stripe's test mode
- * (`src/stripe-test-mode-launcher.ts`), which boots fewer apps, starts
- * `stripe listen` before them and gives cire-api its Stripe settings, and the
- * guests-speed timing run (`src/perf-launcher.ts`), which boots fewer apps
- * and serves the organiser portal from a production build.
- */
-
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { resolve } from "node:path";
 
+import { startBillingServer, type BillingServer } from "./billing";
 import {
   ARTIFACT_DIR,
+  BILLING_ACTIVE_AT_BOOT,
   CLOCK_T0,
   DB_FILES,
   LOG_DIR,
@@ -62,6 +40,7 @@ import {
   type StripeTestModeSettings,
 } from "./stack";
 import { startStripeServer, type StripeServer } from "./stripe";
+import { startZapServer, type ZapServer } from "./zap";
 
 const PACKAGE_DIR = resolve(import.meta.dirname, "..");
 const READY_TIMEOUT_MS = 120_000;
@@ -70,11 +49,6 @@ const say = (line: string): void => {
   process.stderr.write(`e2e: ${line}\n`);
 };
 
-/**
- * What a child reports about its clock: `Date.now()`, `new Date()`, `Date()`,
- * whether `new Date()` is still a `Date`, and whether an explicit date is left
- * alone. One line per trap in `clock.mjs`.
- */
 const CLOCK_PROBE = [
   "const d = new Date();",
   "process.stdout.write(JSON.stringify({",
@@ -90,7 +64,6 @@ interface ClockReport {
   readonly explicit: number;
 }
 
-/** Within a minute of the suite's start instant: the clock ticks from the launcher's start. */
 const onSuiteClock = (ms: number): boolean => ms >= CLOCK_T0 - 1000 && ms < CLOCK_T0 + 60_000;
 
 /**
@@ -117,7 +90,6 @@ export function clockReaches(env: Record<string, string>): string[] {
     if (!onSuiteClock(report.constructed)) {
       failures.push(`${runtime}: new Date() is ${report.constructed}`);
     }
-    // `Date()` has whole-second resolution.
     if (!onSuiteClock(report.called)) failures.push(`${runtime}: Date() is ${report.called}`);
     if (!report.isDate) failures.push(`${runtime}: new Date() is not instanceof Date`);
     if (report.explicit !== 0) failures.push(`${runtime}: new Date(0) is ${report.explicit}`);
@@ -143,15 +115,8 @@ export async function prepareRun(
   return [];
 }
 
-/**
- * The keys pulse-api registers with osn-api at boot: its graph-bridge key
- * (`startKeyRotation`) and its leave-app key (`registerLeaveAppKeyWithOsnApi`),
- * both in `pulse/api/src/local.ts`. Rotation adds a row and revocation never
- * deletes one, so the count only grows.
- */
 const PULSE_API_KEYS = 2;
 
-/** How many `pulse-api` key rows osn-api's database at `dbPath` holds. */
 function pulseKeyCount(dbPath: string): number {
   const sqlite = new Database(dbPath, { readonly: true });
   try {
@@ -169,11 +134,6 @@ export function pulseKeysRegistered(dbPath: string): boolean {
   return pulseKeyCount(dbPath) >= PULSE_API_KEYS;
 }
 
-/**
- * Waits for pulse-api's keys. A failed wait names how many arrived, because
- * pulse-api swallows a failed leave-app registration and keeps running, and
- * the wait would otherwise end with no reason.
- */
 async function pulseKeysReady(proc: Started): Promise<void> {
   try {
     await waitUntilReady(proc, async () => pulseKeysRegistered(DB_FILES.osn), READY_TIMEOUT_MS);
@@ -258,8 +218,6 @@ async function bootStack(
   };
   const ready = (spec: (typeof specs)[number], proc: Started) =>
     waitUntilReady(proc, () => httpAnswers(spec.readyUrl), READY_TIMEOUT_MS);
-  // A spec's build runs to the end before its server starts, logging where the
-  // server will; a build that fails stops the run.
   const built = async (spec: (typeof specs)[number]): Promise<void> => {
     if (!spec.build) return;
     say(`building ${spec.name}`);
@@ -277,11 +235,6 @@ async function bootStack(
     }
   };
 
-  // One ordering matters: pulse-api registers its two service keys with
-  // osn-api once, at boot, so it starts after osn-api answers and counts as
-  // ready only once both keys are in osn-api's database. Everything else boots
-  // alongside.
-  // A run that boots no pulse-api waits on osn-api alone.
   const [osn, pulse] = [
     specs.find((s) => s.name === "osnApi"),
     specs.find((s) => s.name === "pulseApi"),
@@ -294,9 +247,6 @@ async function bootStack(
     await ready(pulse, pulseProc);
     await pulseKeysReady(pulseProc);
   };
-  // A frontend's readiness probe fetches its root page, so the dev server is up
-  // and has compiled its client entry; a route the root redirects away from
-  // (cire invites' `/<slug>`) still compiles on the flow's first visit.
   await Promise.all([
     identityChain(),
     ...specs
@@ -308,13 +258,6 @@ async function bootStack(
   ]);
 }
 
-/**
- * Every API the stack starts holds secrets committed to the repository as
- * placeholders, so each must listen on loopback alone (`API_HOSTNAME` in
- * `stack.ts`). Throws, naming each API that accepts a connection at this
- * machine's network address. A machine with no such address has nothing on
- * the network to refuse, and the check says it was skipped.
- */
 async function apisOnLoopbackAlone(): Promise<void> {
   const address = networkAddress(networkInterfaces());
   if (address === null) {
@@ -355,10 +298,14 @@ export async function launch(options: LaunchOptions): Promise<number> {
   let mail: MailServer | null = null;
   let stripe: StripeServer | null = null;
   let issuer: IssuerServer | null = null;
+  let billing: BillingServer | null = null;
+  let zap: ZapServer | null = null;
   const stopMail = async (): Promise<void> => {
     await mail?.stop();
     await stripe?.stop();
     await issuer?.stop();
+    await billing?.stop();
+    await zap?.stop();
   };
   stopOnSignal(procs, stopMail);
 
@@ -367,20 +314,22 @@ export async function launch(options: LaunchOptions): Promise<number> {
     stripe = startStripeServer(PORTS.stripe, {
       platformWebhookSecret: STRIPE_PLATFORM_WEBHOOK_SECRET,
       connectWebhookSecret: STRIPE_CONNECT_WEBHOOK_SECRET,
-      // The suite clock, which cire-api checks an event's signature against.
       now: () => CLOCK_T0 + (Date.now() - realStart),
     });
     issuer = await startIssuerServer(PORTS.issuer, () => CLOCK_T0 + (Date.now() - realStart));
+    billing = startBillingServer(PORTS.billing, BILLING_ACTIVE_AT_BOOT);
+    zap = startZapServer(
+      PORTS.zap,
+      () => CLOCK_T0 + (Date.now() - realStart),
+      CLOCK_T0 - 24 * 60 * 60 * 1000,
+    );
     await bootStack(realStart, procs, options);
     await apisOnLoopbackAlone();
     say("stack ready; running flows");
-    // In `procs` like every server, so a signal or a failure stops it too.
     const runner = startProcess({
       name: "playwright",
       command: ["bunx", "playwright", "test", ...options.playwrightArgs],
       cwd: PACKAGE_DIR,
-      // The runner keeps the real clock (its own timeouts run on it); each
-      // browser context is put on the suite's clock by the fixtures.
       env: {
         ...Object.fromEntries(
           Object.entries(process.env).filter(

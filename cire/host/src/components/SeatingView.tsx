@@ -68,10 +68,8 @@ import ReorderControls from "./ReorderControls";
 
 const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
-/** The drop zone that unseats a guest dropped on it. Table ids are `stb_…`. */
 const NOT_SEATED = "not-seated";
 
-/** A word on every badge, so the colour never carries the meaning alone. */
 const BADGE_TONE = {
   Declined: "danger",
   "Invite withdrawn": "danger",
@@ -116,8 +114,6 @@ export default function SeatingView(props: SeatingViewProps) {
   const [loadFailed, setLoadFailed] = createSignal(false);
   const [status, setStatus] = createSignal("");
 
-  /** A live region speaks only when its text changes; clear it first so a
-   *  repeated sentence is said again. */
   const say = (message: string) => {
     setStatus("");
     setStatus(message);
@@ -139,7 +135,6 @@ export default function SeatingView(props: SeatingViewProps) {
     (events() ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder),
   );
 
-  // The first event, once the list is in, unless one is already chosen.
   createEffect(
     () => (eventId() === null ? sortedEvents()[0]?.id : undefined),
     (first) => {
@@ -147,12 +142,7 @@ export default function SeatingView(props: SeatingViewProps) {
     },
   );
 
-  /** Bumped on each load, so a slow answer for an event or plan no longer on
-   *  screen is dropped rather than painted over the current one. */
   let loadGeneration = 0;
-  /** The event's chart in `planId`, or in its plan in use when `planId` is
-   *  `null`, and nothing for any event but the one on screen: the chart drawn,
-   *  and the plan the next write goes to, are always the on-screen event's. */
   const load = async (id: string, planId: string | null = null) => {
     if (eventId() !== id) return;
     const generation = ++loadGeneration;
@@ -169,7 +159,6 @@ export default function SeatingView(props: SeatingViewProps) {
     if (id) void load(id);
   });
 
-  /** The plan on screen, and the event's plan in use. */
   const shownPlan = createMemo(() => {
     const now = chart();
     return now?.plans.find((plan) => plan.id === now.planId) ?? null;
@@ -180,10 +169,6 @@ export default function SeatingView(props: SeatingViewProps) {
     (chart()?.tables ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder),
   );
   const tableById = createMemo(() => new Map(tables().map((t) => [t.id, t])));
-  /** The tables' ids in order. Both lists iterate these and look each table up
-   *  through `sameButOrder`, so a re-order moves a card or a row rather than
-   *  rebuilding it (and a rename form left open stays open); any other change
-   *  to a table rebuilds it, as an edit always has. */
   const tableIds = createMemo(() => tables().map((t) => t.id), {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   });
@@ -215,16 +200,12 @@ export default function SeatingView(props: SeatingViewProps) {
         : now,
     );
 
-  /** Seat, move or unseat a guest in the plan on screen: shown at once, then
-   *  saved; a refusal puts them back and says why. */
   async function seat(guest: SeatingGuest, tableId: string | null) {
     const id = eventId();
     if (!id || guest.tableId === tableId) return;
     const from = guest.tableId;
     const to = tableId === null ? null : (tableById().get(tableId) ?? null);
     const name = guestName(guest);
-    // A full table is refused here, as the menu refuses it, rather than sent
-    // for the server to refuse.
     if (to && seatedCount(to.id) >= to.capacity) {
       haptic("reject");
       say(refusalMessage("table_full", name, to.name));
@@ -248,12 +229,9 @@ export default function SeatingView(props: SeatingViewProps) {
     }
   }
 
-  // ── Tables ───────────────────────────────────────────────────────────────
-
   const [newName, setNewName] = createSignal("");
   const [newCapacity, setNewCapacity] = createSignal("10");
 
-  /** Where the view's table, order and seat writes go: see `PlanScope`. */
   const scope = (id: string): PlanScope => ({ eventId: id, planId: chart()?.planId ?? null });
 
   async function addTable(e: Event) {
@@ -270,8 +248,6 @@ export default function SeatingView(props: SeatingViewProps) {
       });
       setChart((now) => (now ? { ...now, tables: [...now.tables, table] } : now));
       setNewName("");
-      // The event's first table made its plan in use: read the chart again
-      // to show that plan.
       if (where.planId === null) await load(id);
       haptic("commit");
       say(`${table.name} added.`);
@@ -285,17 +261,10 @@ export default function SeatingView(props: SeatingViewProps) {
     }
   }
 
-  // ── Plans ────────────────────────────────────────────────────────────────
-
-  /** A plan write is in flight: every plan control is locked until it
-   *  answers, so a double press makes one plan, not two. Locked with
-   *  `aria-disabled`, never `disabled`: a disabled button drops the focus to
-   *  `<body>`, and the keyboard user who pressed it loses their place. */
   const [planBusy, setPlanBusy] = createSignal(false);
   const [renaming, setRenaming] = createSignal(false);
   const [planName, setPlanName] = createSignal("");
 
-  /** Runs one plan write with the controls held, and says a refusal. */
   async function planWrite(write: () => Promise<void>, failed: string) {
     setPlanBusy(true);
     try {
@@ -318,7 +287,6 @@ export default function SeatingView(props: SeatingViewProps) {
     }
   }
 
-  /** The control that takes the focus next; see `focusNext`. */
   let pendingFocus: (() => HTMLElement | undefined) | null = null;
   function flushFocus() {
     const target = pendingFocus;
@@ -326,15 +294,12 @@ export default function SeatingView(props: SeatingViewProps) {
     if (target) queueMicrotask(() => target()?.focus());
   }
 
-  /** Opens another plan from the picker. The picker is hidden while a rename
-   *  form is open, so none is left open here. */
   function openPlan(planId: string) {
     const id = eventId();
     if (!id || planId === chart()?.planId) return;
     void load(id, planId);
   }
 
-  /** A blank plan, opened. */
   const newPlan = () =>
     planWrite(async () => {
       const id = eventId();
@@ -344,9 +309,6 @@ export default function SeatingView(props: SeatingViewProps) {
         name: nextPlanName(now.plans),
       });
       if (eventId() !== id) return;
-      // A blank plan needs no read: no tables, and every guest the chart holds
-      // unseated, less the withdrawn, whom a plan shows only while seated. A
-      // load still in flight is dropped rather than painted over it.
       ++loadGeneration;
       setChart({
         ...now,
@@ -360,7 +322,6 @@ export default function SeatingView(props: SeatingViewProps) {
       say(`${plan.name} added, with no tables.`);
     }, "Could not add a plan.");
 
-  /** A copy of the plan on screen, opened. */
   const duplicatePlan = () =>
     planWrite(async () => {
       const id = eventId();
@@ -374,15 +335,9 @@ export default function SeatingView(props: SeatingViewProps) {
       say(`${plan.name} made from ${source.name}. Changes to it leave ${source.name} as it is.`);
     }, "Could not copy that plan.");
 
-  // A plan control that goes away hands the focus to the control that takes
-  // its place, so a keyboard user keeps their place: the name field when the
-  // rename form opens, Rename when it closes, the plan picker when Use this
-  // plan or Delete plan has done its work.
   let planPicker: HTMLSelectElement | undefined;
   let planNameField: HTMLInputElement | undefined;
   let renameButton: HTMLButtonElement | undefined;
-  /** Focuses what `target` names once the controls are drawn and no plan write
-   *  holds them disabled; a write in flight hands it on as it finishes. */
   const focusNext = (target: () => HTMLElement | undefined) => {
     pendingFocus = target;
     if (!planBusy()) flushFocus();
@@ -419,7 +374,6 @@ export default function SeatingView(props: SeatingViewProps) {
     }, `Could not rename ${plan.name}.`);
   };
 
-  /** Make the plan on screen the one in use, after the host says so. */
   const usePlan = () => {
     const id = eventId();
     const plan = shownPlan();
@@ -447,8 +401,6 @@ export default function SeatingView(props: SeatingViewProps) {
     }, `Could not start using ${plan.name}.`);
   };
 
-  /** Delete the plan on screen, which is not the one in use, after the host
-   *  says so; the plan in use opens. */
   const deletePlan = () => {
     const id = eventId();
     const plan = shownPlan();
@@ -465,7 +417,6 @@ export default function SeatingView(props: SeatingViewProps) {
     }, `Could not delete ${plan.name}.`);
   };
 
-  /** What the plan on screen asks a host to look at. */
   const review = createMemo(() => planReview(chart()?.guests ?? []));
   const reviewCount = () =>
     review().declinedSeated.length +
@@ -537,7 +488,6 @@ export default function SeatingView(props: SeatingViewProps) {
       const [moved] = order.splice(from, 1);
       order.splice(to, 0, moved!);
       const rank = new Map(order.map((tableId, i) => [tableId, i]));
-      // Only a table whose place changed gets a new object.
       setChart((now) =>
         now
           ? {
@@ -558,23 +508,12 @@ export default function SeatingView(props: SeatingViewProps) {
     },
   });
 
-  // ── Print ────────────────────────────────────────────────────────────────
-
-  // Printing the page while the chart is on screen prints the chart. The sheet
-  // is built when the page starts printing and dropped when it stops, so a
-  // chart on screen keeps no hidden copy of itself current; <html> carries the
-  // mark for the same span, and the stylesheet then hides every other child of
-  // <body>. The button and the browser's own print both fire the pair.
   const [printing, setPrinting] = createSignal(false);
   onSettled(() => {
     const before = () => {
-      // With no chart on screen (loading, failed, no events) the page prints
-      // as it looks.
       if (!chart()) return;
       document.documentElement.setAttribute("data-print-sheet", "");
       setPrinting(true);
-      // Drawn now: `window.print()` fires this and lays the page out before
-      // the next flush would run.
       flush();
     };
     const after = () => {
@@ -591,9 +530,6 @@ export default function SeatingView(props: SeatingViewProps) {
     };
   });
 
-  // One download at a time, as every page download runs: the button is
-  // `aria-disabled` until this settles, so a second press spends no second
-  // call from the owner's export rate limit.
   const [downloading, setDownloading] = createSignal(false);
   async function downloadCsv() {
     setDownloading(true);
@@ -634,9 +570,6 @@ export default function SeatingView(props: SeatingViewProps) {
                 onChange={(e) => setEventId(e.currentTarget.value)}
                 class="min-w-56"
               >
-                {/* Each option carries its own selection, so a refreshed event
-                    list, which rebuilds the options, keeps showing the event
-                    whose chart is on screen. */}
                 <For each={sortedEvents()}>
                   {(event) => (
                     <option value={event.id} selected={event.id === eventId()}>
@@ -647,9 +580,6 @@ export default function SeatingView(props: SeatingViewProps) {
               </FilterSelect>
             )}
           </Field>
-          {/* The event picker is a filter — which chart to show — so it is a 28px
-              pill, and the bar's actions beside it are its height (DESIGN.md
-              §4, "One form-field height"). */}
           <div class="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => window.print()}>
               Print
@@ -668,10 +598,6 @@ export default function SeatingView(props: SeatingViewProps) {
         <Show when={chart()?.plans.length ? chart() : null}>
           {(current) => (
             <section aria-label="Seating plans" class="flex flex-col gap-2">
-              {/* Which plan to show is a filter, as the event is: a 28px pill
-                  with its actions at its height. Renaming edits a value, so the
-                  name field and its buttons are 34px (DESIGN.md §4, "One
-                  form-field height"). */}
               <Show
                 when={renaming()}
                 fallback={
@@ -681,8 +607,6 @@ export default function SeatingView(props: SeatingViewProps) {
                         <FilterSelect
                           {...field}
                           ref={planPicker}
-                          // With no plan open, the first shows, as a select
-                          // shows it by default.
                           value={current().planId ?? current().plans[0]?.id ?? ""}
                           onChange={(e) => openPlan(e.currentTarget.value)}
                           class="min-w-56"
@@ -800,16 +724,11 @@ export default function SeatingView(props: SeatingViewProps) {
               {summary()}
             </p>
           </Show>
-          {/* The live region: every seat, move, refusal and table change is said
-              here, and shown, so a sighted host sees what a screen reader hears. */}
           <output aria-live="polite" class="font-body text-gold-ink text-ui-sm block min-h-5">
             {status()}
           </output>
         </div>
 
-        {/* What changed among the guests since the plan was arranged. A
-            standing note, not an alert: it was there before the host looked,
-            and nothing here moves a seat. */}
         <Show when={chart() && reviewCount() > 0}>
           <Notice tone="warn">
             <section aria-labelledby="seating-review-heading" class="flex flex-col gap-1">
@@ -832,8 +751,6 @@ export default function SeatingView(props: SeatingViewProps) {
           {(current) => (
             <>
               <Show when={props.canEdit}>
-                {/* On a card bar (`FIELD_BAR_CLASS`), as the Budget, Registry,
-                    Vendors and Checklist add forms are. */}
                 <form class={FIELD_BAR_CLASS} onSubmit={addTable}>
                   <Field label="Table name">
                     {(field) => (
@@ -955,7 +872,6 @@ export default function SeatingView(props: SeatingViewProps) {
               </DragDropProvider>
 
               <Show when={printing()}>
-                {/* The one child of <body> that prints. */}
                 <Portal>
                   <div data-print-sheet="">
                     <PrintSheet
@@ -975,8 +891,6 @@ export default function SeatingView(props: SeatingViewProps) {
   );
 }
 
-/** One kind of thing a plan asks a host to look at, with the guests it names;
- *  nothing when it names nobody. */
 function ReviewLine(props: { label: string; guests: SeatingGuest[] }) {
   return (
     <Show when={props.guests.length > 0}>
@@ -1008,10 +922,6 @@ function ArrangeRow(props: {
   );
 }
 
-/**
- * The "Not seated" list or one table: a drop zone holding guest rows. A table
- * also carries its count and, for an editor, its rename and delete.
- */
 function Place(props: {
   id: string;
   title: string;
@@ -1146,20 +1056,14 @@ function Place(props: {
   );
 }
 
-/** A guest's "Seat" or "Move": a word that opens a menu, so `subtle`'s text
- *  action, with padding kept so the word is a 24px target. */
 const menuTriggerClass = `${buttonClass({ variant: "subtle", size: "sm" })} shrink-0 px-2 py-1`;
 
-/** The seat menu's trigger, with the plain button's look it replaces: the
- *  menu's trigger renders as it (`as`), as it would a `Button`. */
 function SeatButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" {...props} class={menuTriggerClass} />;
 }
 
-/** The keys a menu button opens on, as Kobalte's trigger takes them. */
 const MENU_OPEN_KEYS = new Set(["Enter", " ", "ArrowDown", "ArrowUp"]);
 
-/** Hands the event that opened a guest's menu to the menu's own trigger. */
 type MenuOpener = (trigger: HTMLElement) => void;
 
 function GuestRow(props: {
@@ -1182,8 +1086,6 @@ function GuestRow(props: {
       ]}
     >
       <Show when={props.canEdit && !props.guest.withdrawn}>
-        {/* Pointer only. The menu beside it is the keyboard path, so the
-            handle stays out of the tab order and out of the accessibility tree. */}
         <button
           type="button"
           tabindex="-1"
@@ -1215,16 +1117,6 @@ function GuestRow(props: {
   );
 }
 
-/**
- * A guest's seat menu. Until it is first used it is a plain button that looks
- * like the menu's trigger, so a chart of a thousand guests builds no menu state
- * nobody opens. The event that opens it is replayed on Kobalte's own trigger,
- * so the menu opens as Kobalte's would: on a mouse press; on a tap's click, and
- * on a click no press came before (a screen reader's or voice control's); and
- * on the keys of a menu button, where Enter, Space and ArrowDown focus the
- * first item and ArrowUp the last. The state is the menu's own, so a menu
- * mounted again (an editor's role restored) starts closed.
- */
 function GuestMenu(props: {
   guest: SeatingGuest;
   tables: SeatingTable[];
@@ -1236,7 +1128,6 @@ function GuestMenu(props: {
   const choices = () => (props.guest.withdrawn ? [] : props.tables);
   const [opener, setOpener] = createSignal<MenuOpener | null>(null);
   const replay = (handOver: MenuOpener) => setOpener(() => handOver);
-  // A click no press came before; the trigger below opens on one.
   const click: MenuOpener = (trigger) => trigger.click();
   return (
     <Show
@@ -1250,23 +1141,18 @@ function GuestMenu(props: {
           class={menuTriggerClass}
           onPointerDown={(e) => {
             if (e.pointerType === "touch" || e.button !== 0) return;
-            // Kobalte opens on a press of anything but a touch.
             replay((trigger) =>
               trigger.dispatchEvent(
                 new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }),
               ),
             );
           }}
-          // A mouse press has already swapped this button out by its click, so
-          // a click that reaches it is a tap's or one no press came before.
           onClick={() => replay(click)}
           onKeyDown={(e) => {
             if (!MENU_OPEN_KEYS.has(e.key)) return;
             e.preventDefault();
             const key = e.key;
             replay((trigger) => {
-              // Focus moves from this button to the trigger in the same task,
-              // so assistive tech hears one move, not one to the page between.
               trigger.focus({ preventScroll: true });
               trigger.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
             });
@@ -1288,7 +1174,6 @@ function GuestMenu(props: {
               ref={trigger}
               aria-label={label()}
               onClick={(e: MouseEvent & { currentTarget: HTMLButtonElement }) => {
-                // A click no press came before opens the menu, as a tap's does.
                 if (e.detail === 0) e.currentTarget.dataset.pointerType = "touch";
               }}
             >
@@ -1311,7 +1196,6 @@ function GuestMenu(props: {
                       <DropdownMenuRadioItem value={table.id} disabled={full()}>
                         <span class="min-w-0 flex-1 truncate">{table.name}</span>
                         <span class="sr-only">, </span>
-                        {/* The secondary ink: `--text-faint` reads under 4.5:1. */}
                         <span class="text-text-muted" data-numeric>
                           {`${seated()} of ${table.capacity}`}
                         </span>
@@ -1328,8 +1212,6 @@ function GuestMenu(props: {
   );
 }
 
-/** What the page prints while the chart is on screen: every table of the
- *  event with the guests at it, for the venue. Seated guests only. */
 function PrintSheet(props: {
   chart: SeatingChart;
   planName: string | null;

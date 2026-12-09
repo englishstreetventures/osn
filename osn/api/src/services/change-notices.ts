@@ -1,35 +1,3 @@
-/**
- * Sending a change notice to every account, one batch a call.
- *
- * The audience is every account created at or before the run started and not
- * under a processing restriction: active accounts and those inside their
- * deletion window, which can still restore. An erased account has no row, so
- * it is never mailed; one created after the start signed up under the page
- * already live.
- *
- * A run walks `accounts` in id order. Its row in `change_notice_runs` holds a
- * cursor, the last account a confirmed batch covered, and the batch in hand:
- * an idempotency key the mail provider dedupes on for 24 hours, the highest
- * account id the batch covers, and how many sends under the key were begun
- * and how many were refused. The rules that keep a run from skipping anyone or
- * mailing anyone twice:
- *
- * - The cursor passes an account only after the provider accepted a batch
- *   holding it (or refused its address on its own).
- * - A key is dropped without that only when every send under it was refused,
- *   which sends nothing. A send that timed out, failed in transit, got a 5xx or
- *   was cut off never counts as refused, so the next call sends the same batch
- *   under the same key, and the provider delivers it once.
- * - What cannot be known — the provider saying the key carried another payload,
- *   or a key older than the provider keeps it with a send not refused — is
- *   marked `unconfirmed` and left to the operator, who may send that batch
- *   again under a new key.
- *
- * Every write that moves the run names the state it read, so two calls at once
- * cannot both claim a batch or both move the cursor. No address is stored or
- * logged; logs carry the notice id, counts and the provider's status.
- */
-
 import { accounts, changeNoticeRuns } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import {
@@ -112,11 +80,9 @@ const query = <A>(run: () => Promise<A>): Effect.Effect<A, ChangeNoticeDbError> 
  */
 export const CHANGE_NOTICE_AUDIENCE_MARGIN_SECONDS = 60;
 
-/** The latest `created_at` in the audience of a run that started at `startedAt`, as a Date. */
 const audienceCutoff = (startedAt: number) =>
   new Date((startedAt - CHANGE_NOTICE_AUDIENCE_MARGIN_SECONDS) * 1_000);
 
-/** The run's accounts: created a minute or more before it started, and not restricted. */
 const inAudience = (startedAt: number) =>
   and(lte(accounts.createdAt, audienceCutoff(startedAt)), isNull(accounts.processingRestrictedAt));
 
@@ -184,7 +150,6 @@ export const changeNoticeCounts = (
     Effect.withSpan("change_notice.dry_run", { attributes: { "change_notice.id": noticeId } }),
   );
 
-/** How a provider answer moves the batch in hand. */
 type Answer =
   | { readonly kind: "accepted"; readonly accepted: number; readonly refused: number }
   | { readonly kind: "unconfirmed"; readonly status: number }
@@ -193,14 +158,6 @@ type Answer =
   | { readonly kind: "refused"; readonly status: number | undefined }
   | { readonly kind: "unknown"; readonly status: number | undefined };
 
-/**
- * Reads the provider's answer. Every 409 keeps the key: a named
- * `invalid_idempotent_request` means the key carried another payload, which
- * may have gone; anything else (another send in flight, or a body that could
- * not be read) is busy. A 429, any other 4xx and a render failure sent
- * nothing. Everything else — a 5xx, a network error, a timeout, a defect —
- * may have sent, so the outcome is unknown.
- */
 function readAnswer(
   exit: Exit.Exit<
     Option.Option<{ readonly accepted: number; readonly refused: number }>,
@@ -227,7 +184,6 @@ function readAnswer(
   if (error.status !== undefined && error.status >= 400 && error.status < 500) {
     return { kind: "refused", status: error.status };
   }
-  // A keyed batch over the limit fails before any request, with no status.
   if (error.reason === "dispatch_failed" && error.status === undefined) {
     return { kind: "refused", status: undefined };
   }
@@ -268,21 +224,16 @@ export const sendChangeNoticeBatch = (
     let last: string;
     let count: number;
     let recipients: ReadonlyArray<{ readonly id: string; readonly email: string }>;
-    // This call sends an unconfirmed batch again under a new key, as the
-    // operator asked: it takes the batch's range as it now stands.
     let resending = false;
 
     const inHand = row.pendingKey;
     if (inHand !== null) {
-      // The batch in hand: never more than this call may send.
       count = row.pendingCount ?? 0;
       if (count > limit) return { kind: "pending_exceeds_limit", count } as const;
       const stale =
         now - (row.pendingSince ?? now) > CHANGE_NOTICE_KEY_STALE_SECONDS &&
         (row.pendingAttempts ?? 0) > (row.pendingRefused ?? 0);
       if (row.pendingState === "unconfirmed" || stale) {
-        // Marked only when the operator has not asked to send it again: a
-        // re-key below overwrites the mark in the same call.
         if (row.pendingState !== "unconfirmed" && !request.resendUnconfirmed) {
           const marked = yield* query(() =>
             db
@@ -291,7 +242,6 @@ export const sendChangeNoticeBatch = (
               .where(and(ofNotice, eq(changeNoticeRuns.pendingKey, inHand)))
               .returning({ noticeId: changeNoticeRuns.noticeId }),
           );
-          // Another call moved the batch on: nothing is left to confirm.
           if (marked.length === 0) return { kind: "busy" } as const;
         }
         if (!request.resendUnconfirmed) {
@@ -340,11 +290,6 @@ export const sendChangeNoticeBatch = (
       }
       last = row.pendingLast ?? "";
       const pendingLast = last;
-      // The batch as claimed, less any account erased or restricted since.
-      // No account should join it (the audience margin above); one more row
-      // than the batch held means one did, and the route cannot tell which
-      // address was in the batch the provider may have taken, so it will not
-      // guess.
       recipients = yield* query(() =>
         db
           .select({ id: accounts.id, email: accounts.email })
@@ -447,7 +392,6 @@ export const sendChangeNoticeBatch = (
       );
 
     if (recipients.length === 0) {
-      // Every account in the batch was erased or restricted since it was claimed.
       const moved = yield* advance(0, 0);
       const counts = moved[0];
       return counts === undefined
@@ -475,8 +419,6 @@ export const sendChangeNoticeBatch = (
     if (answer.kind === "accepted") {
       const moved = yield* advance(answer.accepted, answer.refused);
       const counts = moved[0];
-      // Another call moved the run past this batch first, or the key was
-      // replaced: nothing is counted twice.
       if (counts === undefined) return { kind: "busy" } as const;
       metricChangeNoticeBatch("sent");
       metricChangeNoticeEmails(answer.accepted, answer.refused);
@@ -519,9 +461,6 @@ export const sendChangeNoticeBatch = (
         : ({ kind: "unconfirmed", count } as const);
     }
     if (answer.kind === "rate_limited" || answer.kind === "refused") {
-      // Counted refused, in one statement that also drops the batch when
-      // every send under its key was refused: then nothing under it went.
-      // SQLite evaluates each SET against the row as it stood.
       const allRefused = sql`${changeNoticeRuns.pendingRefused} + 1 = ${changeNoticeRuns.pendingAttempts}`;
       const unlessAllRefused = (column: SQLiteColumn) =>
         sql`CASE WHEN ${allRefused} THEN NULL ELSE ${column} END`;

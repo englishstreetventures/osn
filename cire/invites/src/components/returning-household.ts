@@ -9,18 +9,6 @@ export const WELCOME_BACK = "Welcome back to your invite";
 /** Shown to that household while it still owes replies and may still give them. */
 export const REPLIES_OWED = "You still have replies to give";
 
-/**
- * Whether the household this page holds has replied before — the hero's half
- * of the welcome panel's greeting.
- *
- * The hero and the panel are separate islands with no shared Solid root, but
- * both import this module and a page loads one instance of it, so this one
- * signal reaches both. `CLAIM_SESSION_EVENT` is not used for it: that event
- * carries nothing and asks its listeners to re-read the server, which here
- * would spend a request on every returning visit, and a hero that hydrated
- * after the event would miss it. The panel (`LoginSection`) is the only
- * writer.
- */
 const [returning, setReturning] = createSignal(false);
 
 export const returningHousehold: Accessor<boolean> = returning;

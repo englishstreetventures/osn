@@ -19,11 +19,6 @@ import { PULSE } from "./lib/pulse";
  */
 export default function Loading(props: { label: string }) {
   // oxlint-disable jsx-a11y/prefer-tag-over-role -- `<output>` is the tag that
-  // carries this implicit role, and it is the wrong element: it is
-  // form-associated and means "the result of a calculation", which is what its
-  // `form` and `for` attributes are for. This is a paragraph saying a fetch is
-  // in flight. A block rather than the next-line form because the attribute is
-  // not on the line the element opens on, and bun fmt is what decides that.
   return (
     <p
       role="status"

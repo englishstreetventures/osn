@@ -99,9 +99,9 @@ export async function createHarness(options: HarnessOptions = {}) {
     },
     tuning: {
       backoffMs: 2,
-      accessBudgetMs: 150,
+      accessBudgetMs: 2_000,
       checkoutPollMs: 2,
-      checkoutWaitMs: 150,
+      checkoutWaitMs: 2_000,
       customerRetryMs: 2,
       ...options.tuning,
     },

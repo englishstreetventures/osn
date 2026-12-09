@@ -1,0 +1,191 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/billing-worker",
+    "base_sha": "33e5c8e522a64771c79c051beb99c0445400c663",
+    "head_sha": "b225db19e4db1748367eb0da5de3272d99b85a89",
+    "generated_at": "2026-12-04T19:17:51.577Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2683,
+    "type": null,
+    "labels": [
+      "complexity:8",
+      "product:musubi"
+    ]
+  },
+  "complexity": {
+    "declared": 8,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-04T16:31:59.001Z",
+    "last_ts": "2026-12-04T19:17:46.802Z",
+    "span_seconds": 9948,
+    "active_seconds": 8438,
+    "compactions": 3
+  },
+  "spend": {
+    "usd_equivalent": 97.91583319999982,
+    "tokens": {
+      "input": 2043,
+      "output": 691741,
+      "thinking": 271876,
+      "cache_write_5m": 2460894,
+      "cache_write_1h": 243665,
+      "cache_read": 186856903
+    },
+    "by_model": {
+      "claude-sonnet-5-5": {
+        "tokens": {
+          "input": 181,
+          "output": 50952,
+          "thinking": 9319,
+          "cache_write_5m": 0,
+          "cache_write_1h": 243665,
+          "cache_read": 17195840
+        },
+        "usd_equivalent": 4.923710000000001,
+        "messages": 91
+      },
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1862,
+          "output": 640789,
+          "thinking": 262557,
+          "cache_write_5m": 2460894,
+          "cache_write_1h": 0,
+          "cache_read": 169661063
+        },
+        "usd_equivalent": 92.9921231999999,
+        "messages": 925
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 181,
+          "output": 50952,
+          "thinking": 9319,
+          "cache_write_5m": 0,
+          "cache_write_1h": 243665,
+          "cache_read": 17195840
+        },
+        "usd_equivalent": 4.923710000000001,
+        "messages": 91
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1862,
+          "output": 640789,
+          "thinking": 262557,
+          "cache_write_5m": 2460894,
+          "cache_write_1h": 0,
+          "cache_read": 169661063
+        },
+        "usd_equivalent": 92.9921231999999,
+        "messages": 925
+      }
+    },
+    "effort": {
+      "medium": 91,
+      "xhigh": 694,
+      "high": 231
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 35,
+      "docs": 12,
+      "config": 4,
+      "source": 42
+    },
+    "loc": {
+      "generated": {
+        "added": 33,
+        "deleted": 0
+      },
+      "test": {
+        "added": 2106,
+        "deleted": 38
+      },
+      "docs": {
+        "added": 326,
+        "deleted": 48
+      },
+      "config": {
+        "added": 94,
+        "deleted": 7
+      },
+      "source": {
+        "added": 1277,
+        "deleted": 63
+      }
+    },
+    "packages": [
+      "musubi/billing-api",
+      "musubi/infra",
+      "shared/billing",
+      "shared/infra"
+    ],
+    "touches_migration": true,
+    "commits": 4
+  },
+  "interaction": {
+    "user_turns": 1,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 717873,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 852,
+      "Read": 186,
+      "Edit": 171,
+      "Write": 87,
+      "Skill": 15,
+      "Agent": 7,
+      "SubagentHandback": 7,
+      "ToolSearch": 2,
+      "EnterWorktree": 1,
+      "AskUserQuestion": 1,
+      "Grep": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 21,
+      "max_edits_one_file": 16
+    },
+    "skills": {
+      "new-feat": 3,
+      "stress-plan": 1,
+      "write-wiki": 2,
+      "obsidian:obsidian-markdown": 2,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-security": 1,
+      "review-performance": 1,
+      "review-state": 1,
+      "write-pr": 1,
+      "retro": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "implementer": 2,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 91,
+      "subagent": 925,
+      "with_tools": 1005,
+      "with_one_tool": 786,
+      "context_median": 172925,
+      "context_p90": 319591
+    }
+  },
+  "review": null
+}

@@ -1,25 +1,3 @@
-/**
- * Passkey-less sign-in for the `local` and `dev` tiers.
- *
- * A passkey is the only primary login factor, which makes any seeded fixture
- * account unreachable: nobody can enrol a WebAuthn credential on behalf of a
- * row a seed script wrote. This route mints a real OSN session for one fixed
- * principal, so everything downstream — the OIDC authorize/token chain, the
- * organiser portal, the vendor portal, `@musubi/social` — runs completely
- * untouched. There is no bypass anywhere else in the stack.
- *
- * Two gates, both enforced in `build-deps.ts`, both fail-closed:
- *  - tier: `local` or `dev` only;
- *  - `DEV_LOGIN_SECRET`: unset ⇒ these routes are never mounted, so the
- *    surface answers 404 rather than a 401 that admits it exists.
- *
- * `GET` is the primary entry point on purpose. The origin guard rejects a POST
- * without a matching `Origin` header, so a GET is what works from a browser
- * address bar, `curl`, and headless Chrome — and it keeps the secret out of
- * every public frontend bundle, since nothing but the operator's URL carries
- * it.
- */
-
 import { accounts, organisationMembers, organisations, passkeys, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
@@ -83,15 +61,9 @@ export interface DevLoginConfig {
   allowedReturnOrigins: readonly string[];
 }
 
-/** Idempotent across every sign-in and every deploy — `osn-db-dev` is never reset. */
 const provision = Effect.gen(function* () {
   const { db } = yield* Db;
   const now = new Date();
-  // `tryPromise`, not `promise`. `promise` declares the batch infallible, and
-  // it is not: every insert here references a row another insert may have
-  // skipped through `onConflictDoNothing`, so with foreign keys enforced the
-  // batch can reject. Declared infallible, that arrived as a defect and
-  // escaped the caller's handling entirely.
   yield* Effect.tryPromise(() =>
     commitBatch(db, [
       db
@@ -111,8 +83,6 @@ const provision = Effect.gen(function* () {
           accountId: DEV_PRINCIPAL.accountId,
           handle: DEV_PRINCIPAL.handle,
           displayName: DEV_PRINCIPAL.displayName,
-          // The account's default unless it already has one: an account holds
-          // one default profile, and a second is refused by its index.
           isDefault: sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${users} WHERE ${users.accountId} = ${DEV_PRINCIPAL.accountId} AND ${users.isDefault} = 1))`,
           createdAt: now,
           updatedAt: now,
@@ -143,14 +113,6 @@ const provision = Effect.gen(function* () {
   );
 });
 
-/**
- * Gives the dev principal its passkey when it holds none by that id: one
- * statement, idempotent. Runs on every sign-in once the account exists (the
- * row references it), not only when provisioning ran, since a database
- * provisioned before the principal had a passkey holds the account already.
- * Only the id's conflict is ignored: another account's row holding the
- * credential id fails the insert, and the sign-in answers 500.
- */
 const ensurePasskey = Effect.gen(function* () {
   const { db } = yield* Db;
   yield* Effect.tryPromise(() =>
@@ -170,7 +132,6 @@ const ensurePasskey = Effect.gen(function* () {
   );
 });
 
-/** `true` when `target` parses and its origin is on the allowlist. */
 function returnToAllowed(target: string, allowed: readonly string[]): boolean {
   try {
     return allowed.includes(new URL(target).origin);
@@ -179,7 +140,6 @@ function returnToAllowed(target: string, allowed: readonly string[]): boolean {
   }
 }
 
-/** Minimal HTML escaping for the one attribute the page writes: `return_to`. */
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -189,7 +149,6 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-/** The dev sign-in page. It carries no secret; the form posts the secret to /dev/login/form. */
 function devLoginPage(returnTo: string): string {
   const hidden = returnTo
     ? `<input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">`
@@ -200,58 +159,23 @@ function devLoginPage(returnTo: string): string {
 export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConfig) {
   const { auth, run, handleError, resolveIp, socketIpOf, sessionMetaFrom, replaceSession } = ctx;
 
-  /**
-   * Own limiter rather than `ctx.rateLimit`: that one denies outright on an
-   * unresolved IP (correct for a public credential surface), and this route is
-   * reached by `curl` and by tests driving `app.handle` with no socket peer and
-   * no XFF chain — where the IP is always the unresolved sentinel. Unresolved
-   * callers therefore share one bucket instead of being denied, which is fine
-   * because the surface only exists on `local`/`dev`. Per route instance, not
-   * per module, so each app gets its own budget (`createDefaultAuthRateLimiters`
-   * does the same). No metric is emitted: `AuthRateLimitedEndpoint` is a
-   * bounded union and this endpoint has no business appearing on the production
-   * auth dashboards.
-   */
   const limiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
   const UNRESOLVED_BUCKET = "dev-login:unresolved";
 
-  /**
-   * Read first, provision only on a miss, issue the session — all inside one
-   * `run()` so a sign-in crosses the Effect boundary once instead of three
-   * times. Returns `null` when the row is still absent after provisioning, or
-   * the principal's passkey could not be written, which the caller turns into
-   * a 500.
-   */
   const signInEffect = (headers: Record<string, string | undefined>, socketIp: string | null) =>
     Effect.gen(function* () {
-      // No `security_events` row: `SecurityEventKind` is a bounded union and
-      // this event has no place in the real account-security UI. The session
-      // row this call creates is the audit trail.
       yield* Effect.logWarning("dev-login: minting a session for the dev principal", {
         profileId: DEV_PRINCIPAL.profileId,
       });
 
       let profile = yield* auth.findProfileById(DEV_PRINCIPAL.profileId);
       if (!profile) {
-        // A provisioning failure is caught, not propagated, so it lands on the
-        // same path as a provision that ran but left no row: re-read, find
-        // nothing, return `null`, and let the caller answer 500
-        // `provisioning_failed`. That is what this function's contract already
-        // says, and it was only true while the batch could not fail — with
-        // foreign keys enforced it can, because a handle squatter makes the
-        // `users` insert a no-op and the `organisations` row that references
-        // that profile then has no owner to point at. Letting the error escape
-        // gave a 400, which says the caller sent something wrong when the
-        // truth is that the server could not provision.
         yield* provision.pipe(
           Effect.catch((cause) => Effect.logError("dev-login: provisioning failed", { cause })),
         );
         profile = yield* auth.findProfileById(DEV_PRINCIPAL.profileId);
       }
       if (!profile) return null;
-      // A session written without the passkey would be refused at its first
-      // `/token` and `/authorize`, so a failure here is a provisioning failure:
-      // the caller answers 500 `provisioning_failed`, as for a missing row.
       const keyed = yield* ensurePasskey.pipe(
         Effect.as(true),
         Effect.catch((cause) =>
@@ -262,7 +186,6 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
       );
       if (!keyed) return null;
 
-      // `findProfileById` finds no account whose deletion is pending.
       const session = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -276,11 +199,6 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
       return { profile, session };
     });
 
-  /**
-   * Shared body for both verbs. Returns either the session payload or a
-   * sentinel the verb handler turns into the right status — GET can redirect,
-   * POST always answers JSON.
-   */
   async function signIn(
     secret: string | undefined,
     headers: Record<string, string | undefined>,
@@ -325,7 +243,6 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
     .get(
       "/login",
       ({ query, set }) => {
-        // The page holds no secret: the operator types it into the form.
         set.headers["referrer-policy"] = "no-referrer";
         set.headers["cache-control"] = "no-store";
         const returnTo = query.return_to ?? "";
@@ -334,8 +251,6 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
           return { error: "invalid_return_to" };
         }
         set.headers["content-type"] = "text/html; charset=utf-8";
-        // A form submit follows its redirect under `form-action`, so the return
-        // origin must be allowed here or the browser stops at the form.
         const formActions = returnTo ? `'self' ${new URL(returnTo).origin}` : "'self'";
         set.headers["content-security-policy"] =
           `default-src 'none'; style-src 'unsafe-inline'; form-action ${formActions}`;

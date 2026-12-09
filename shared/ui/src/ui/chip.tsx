@@ -99,15 +99,10 @@ const LOOK = {
 
 const TONE = {
   filled: {
-    /** Nothing has happened yet: a draft, a closed thread. */
     neutral: "base:bg-ui-surface/60 base:text-ui-ink-secondary",
-    /** Done, published, confirmed. */
     success: "base:bg-ui-success/8 base:text-ui-success",
-    /** Waiting on someone. */
     pending: "base:bg-ui-warn/8 base:text-ui-warn",
-    /** Progressed, but not finished — the state worth drawing the eye to. */
     accent: "base:bg-ui-accent/8 base:text-ui-accent-ink",
-    /** Gone or refused: declined, withdrawn, no longer available. */
     danger: "base:bg-ui-danger/10 base:text-ui-danger",
   },
   outline: {
@@ -134,7 +129,6 @@ export type ChipProps = {
 
 type DataAttribute = `data-${string}`;
 
-/** A `data-*` attribute name: lower-case letters, digits and hyphens. */
 function isDataAttribute(key: string): key is DataAttribute {
   return /^data-[a-z0-9-]+$/.test(key);
 }

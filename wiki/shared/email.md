@@ -25,7 +25,7 @@ packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-09
 ---
 
 # Email Transport
@@ -112,11 +112,13 @@ it from `AuthConfig.instanceName`, set in `osn/api/src/build-deps.ts`, and
 | `account-data-link` | `{ instanceName, url }` — a link to the download page, never the data | `POST /account/data-link` |
 | `change-notice` | `{ instanceName, document, changes, takesEffect, url }` — the page that changes, what changes, the UTC day it takes effect, the page's link; the same message for every recipient; no unsubscribe link or header | the operator's change-notice run, `POST /internal/change-notices/:noticeId/send`, through `sendKeyedBatch` — see [[change-notices]] |
 
+An email names an organisation by its handle alone, never its free-text name: any of its admins can rewrite the name, and a mail client turns a URL in it into a link.
+
 cire-api sends from the same catalogue:
 
 | Template | Data shape | Call site |
 |---|---|---|
-| `enquiry-new`, `enquiry-reply`, `enquiry-quote` | `EnquiryNewData` / `EnquiryReplyData` / `EnquiryQuoteData` | the vendor-enquiry service |
+| `enquiry-new`, `enquiry-reply`, `enquiry-quote` | `EnquiryNewData` / `EnquiryReplyData` / `EnquiryQuoteData` | the vendor-enquiry service; `enquiry-new`'s email-only form also the claim-review sweep |
 | `vendor-claim-invite` | `{ claimUrl, vendorName }` | the vendor directory's claim invite |
 | `registry-gift-summary` | `RegistryGiftSummaryData` — counts, a total per currency and each money gift's amount and day, already formatted by cire; no names | the retention sweep, as it deletes a wedding's guest data |
 | `rsvp-change-digest` | `{ weddingName, households, counts, rsvpUrl }` — counts per kind of change, no guest name | the daily RSVP digest cron — see [[cire-rsvp-changes]] |
@@ -177,7 +179,8 @@ Content-Type: application/json
 }
 ```
 
-`headers` is present only when the template returns some.
+`headers` is present only when the template returns some, and `"reply_to":
+"couple@example.com"` only when the send names `replyTo`.
 
 ### Cloudflare Email API wire format (legacy fallback)
 
@@ -194,7 +197,8 @@ Content-Type: application/json
 }
 ```
 
-`from.name` is present only when the configured sender has a display name. An
+`from.name` is present only when the configured sender has a display name, and
+`reply_to`, a plain address string, only when the send names `replyTo`. An
 address object takes `address` and an optional `name`; the Workers binding's
 `email` key is not part of the REST body. The shape is checked against
 Cloudflare's [REST API page](https://developers.cloudflare.com/email-service/api/send-emails/rest-api/)
@@ -261,6 +265,13 @@ sends one test message first.
   Cloudflare and log transports drop them. The RSVP digest uses this for
   `List-Unsubscribe` / `List-Unsubscribe-Post`. A renderer strips line breaks
   from any value it puts there, as it does from the subject.
+- **Reply-to.** `SendEmailInput.replyTo` names the address a recipient's
+  Reply goes to. Resend and Cloudflare send it as `reply_to`, and the log
+  transport records it. It must be one bare address: a value with no `@`, a
+  second `@`, whitespace, a control or format character, a comma, `;`, `<`,
+  `>` or `"` fails `render_failed` before any request (`replyToProblem` in
+  [`service.ts`](../../shared/email/src/service.ts)). cire's email-only
+  enquiry sets it to the couple's address ([[cire-vendor-billing#The vendor gate]]).
 - `makeLogEmailLive()` — dev + test. Renders the template in-process,
   records the payload into an in-memory ring buffer (exposed via
   `recorded()`), emits a single `Effect.logDebug` line with `template`

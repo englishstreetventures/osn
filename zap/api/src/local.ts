@@ -1,4 +1,5 @@
-import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { r2DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { memoryDeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { initObservability, PrettyLoggerLive } from "@shared/observability";
 import { Effect } from "effect";
 
@@ -7,29 +8,23 @@ import { assertCorsOriginsConfigured, isNonLocalEnv, resolveCorsOrigins } from "
 import { DEFAULT_JWKS_URL, DEFAULT_VERIFICATION } from "./lib/jwks";
 import { registerWithOsnApi } from "./services/zapGraphBridge";
 
-// `local` environment entry point: long-lived Bun.serve process backed by
-// bun:sqlite (the default `DbLive` layer inside `createApp`). The `dev` /
-// `staging` / `prod` environments run the Workers entry (`index.ts`) over D1.
 const { layer: observabilityLayer } = initObservability({ serviceName: SERVICE_NAME });
 
 const nonLocal = isNonLocalEnv(process.env);
 
-// S-H (mirrors pulse-api): fetching JWKS over plaintext HTTP in a deployed env
-// lets any process with network access serve a forged key set. Fail fast.
 if (nonLocal && DEFAULT_JWKS_URL.startsWith("http://")) {
   throw new Error("OSN_JWKS_URL must use HTTPS in non-local environments");
 }
 
-// Restrict CORS to a known origin allowlist instead of the open
-// reflect-any default. Fail closed in non-local envs (empty allowlist throws).
 const corsOrigins = resolveCorsOrigins(process.env);
 assertCorsOriginsConfigured(corsOrigins, nonLocal);
 
-// No bucket in a local run: the records of erasures are kept in this process.
+const bucket = memoryDeletionRecordBucket();
 const app = createApp({
   verification: DEFAULT_VERIFICATION,
   corsOrigins,
-  deletionRecords: memoryDeletionRecordStore(),
+  deletionRecords: r2DeletionRecordStore(bucket),
+  deletionRecordBucket: bucket,
 });
 
 const port = process.env.PORT || 3002;
@@ -44,10 +39,6 @@ void Effect.runPromise(
   ),
 );
 
-// Register our ARC public key with osn/api so social-graph consent checks
-// can authenticate. Best-effort in local dev (a missing
-// INTERNAL_SERVICE_SECRET logs a warning and boots); throws in non-local envs
-// via the helper so a misconfigured deploy is caught at boot.
 void registerWithOsnApi()
   .then((registered) => {
     if (registered) return;

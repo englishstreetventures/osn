@@ -1,34 +1,8 @@
-/**
- * Musubi: the operator's display-name run applies the rule to names stored
- * before it.
- *
- * The production operator workflow drives `POST
- * /internal/display-names/normalise` on osn-api with its bearer, one page of
- * profiles a call, until the route says the run is finished; this flow makes
- * the same calls against the stack's osn-api. It plants six profiles straight
- * into the database, as names stored before the rule would sit there: one with
- * a right-to-left override, one of 150 letters, one of over 300 bytes, one of
- * spaces, one with a space at either end, and one the rule accepts.
- *
- * Without the bearer the route answers 401. A dry run counts each planted name
- * under its reason and changes no row. Every other profile in the stack was
- * written through a route that applies the rule, or by a seed that refuses a
- * name it would change, so the counts are the planted ones alone. An applied
- * run stores none for the four refused or blank names, trims the padded one,
- * and leaves the accepted one as it was, `updated_at` included. A second
- * applied run writes nothing.
- *
- * Every check is of the planted rows or of counts that do not depend on what
- * earlier flows left, never `scanned` or `kept`, so the results are the same
- * on every run.
- */
-
 import { CHANGE_NOTICE_SECRET, CLOCK_T0, DB_FILES, ORIGINS } from "../../src/config";
 import { queryOne, test, writeRow } from "../support/fixtures";
 
 const RUN_URL = `${ORIGINS.osnApi}/internal/display-names/normalise`;
 
-/** The reasons the route counts a name under, besides `kept`. */
 const REASONS = [
   "trimmed",
   "blanked",
@@ -45,7 +19,6 @@ interface Answer {
   readonly body: Readonly<Record<string, unknown>>;
 }
 
-/** A day older than the suite clock, so no other write's `updated_at` matches it. */
 const DAY_BEFORE = Math.floor(CLOCK_T0 / 1_000) - 86_400;
 
 const PLANTED = [
@@ -57,7 +30,6 @@ const PLANTED = [
   { key: "kept", name: "Kai Sørensen", after: "Kai Sørensen" },
 ] as const;
 
-/** Each reason's count over the planted names, the rest of the stack conforming. */
 const EXPECTED: Readonly<Record<(typeof REASONS)[number], number>> = {
   trimmed: 1,
   blanked: 1,
@@ -87,7 +59,6 @@ test("musubi-display-name-sweep", async ({ flow }) => {
     return { status: response.status, body: (await response.json()) as Answer["body"] };
   }
 
-  /** Calls until the route says the run is finished; every answer, in order. */
   async function wholeRun(dryRun: boolean): Promise<Answer[]> {
     const answers: Answer[] = [];
     let runId: unknown;

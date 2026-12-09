@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   archivedPlaceholder,
+  BILLING_SERVICE,
   FREEZE_MIGRATION,
   migrationFiles,
   type MigrationSources,
@@ -16,7 +17,10 @@ import {
   stageHosts,
   tierSecrets,
 } from "@shared/infra";
-import { Redacted } from "effect";
+import * as Alchemy from "alchemy";
+import * as Output from "alchemy/Output";
+import { InMemoryService, State, type ResourceState } from "alchemy/State";
+import { Effect, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SURFACES, type SurfaceKey } from "../../../scripts/deploy-surfaces";
@@ -51,13 +55,18 @@ import {
   type SiteFixtures,
 } from "./evaluate";
 
+interface LoweredServiceBinding {
+  readonly type?: string;
+  readonly name?: string;
+  readonly service?: unknown;
+  readonly entrypoint?: string;
+}
+
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const packageDir = fileURLToPath(new URL("../", import.meta.url));
 
-/** The chain every squash moves out of cire/db/migrations, which dev and production recorded. */
 const LONG_LIVED = "cire/db/migrations-archive/long-lived";
 
-/** Each of `names` in the flattened `dir` holds the bytes of the same file under `from`, repo-relative. */
 function expectBytes(dir: string, from: string, names: readonly string[]): void {
   for (const name of names) {
     expect({
@@ -70,11 +79,6 @@ function expectBytes(dir: string, from: string, names: readonly string[]): void 
   }
 }
 
-/**
- * Every file `before` lists is in `after`'s listing with the same text, and
- * `after` adds only migrations written after the baseline: what a squash must
- * leave a long-lived database's directory.
- */
 function expectKept(before: MigrationSources, after: MigrationSources): void {
   const kept = new Map(migrationFiles(before, packageDir).map((file) => [file.name, file.sql]));
   const now = migrationFiles(after, packageDir);
@@ -85,18 +89,12 @@ function expectKept(before: MigrationSources, after: MigrationSources): void {
   expect(added).toEqual(listMigrations(join(repoRoot, "cire/db/migrations")).slice(1));
 }
 
-/** Every secret name a Worker holds on either tier: required, optional and forbidden. */
 const tierSecretNames = (worker: "cire-api" | "cire-invites"): string[] =>
   (["dev", "production"] as const).flatMap((tier) => {
     const row = tierSecrets(worker, tier);
     return row.secrets.concat(row.optional, row.forbidden);
   });
 
-/**
- * The bucket cire-api's reconcile alerts name for `label` on dev. Its module
- * is loaded when the test runs, not imported: type-checking cire-api's
- * source needs the Workers types, which this package does not install.
- */
 async function reconcileBucketName(label: "sheets" | "assets"): Promise<string> {
   const cireApi = (await import(join(repoRoot, "cire/api/src/lib/reconcile-alert-email.ts"))) as {
     readonly reconcileBucketName: (label: "sheets" | "assets", env: "dev" | "production") => string;
@@ -104,15 +102,9 @@ async function reconcileBucketName(label: "sheets" | "assets"): Promise<string> 
   return cireApi.reconcileBucketName(label, "dev");
 }
 
-/** `text` with its block comments and its `//` comments blanked. */
 const withoutComments = (text: string): string =>
   text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|\s)\/\/.*$/gm, "$1");
 
-/**
- * Each dev surface of the cire stack and the logical id of the Worker it
- * deploys: the smoke check's snapshot, compare and rollback act on that
- * surface's dev target.
- */
 const SURFACE_WORKERS = [
   ["cire_api", "CireApi"],
   ["cire_invites", "CireInvites"],
@@ -121,21 +113,11 @@ const SURFACE_WORKERS = [
   ["cire_landing", "CireLanding"],
 ] as const satisfies readonly (readonly [SurfaceKey, string])[];
 
-/** cire/db's dev seed, as the stack names it from its working directory. */
 const DEV_SEED = "../db/seed/dev-seed.sql";
 
 const WORKERS = ["CireApi", "CireInvites", "CireHost", "CireVendor", "CireLanding"];
 const STORAGE = ["CireDb", "CireAssets", "CireSheets", "CireDeletionRecords"];
 
-/**
- * The origins each cire site's dev build bakes in, under `cire/`: found by
- * building each with deploy.yml's dev values for example.test and searching
- * its output. The guest site's client output names cire-api only in its
- * `_headers` CSP; its server output names cire-api, itself and the marketing
- * site. The organiser portal names cire-api, the account app and the guest
- * site; the vendor portal cire-api and the account app; the marketing site
- * itself (SITE) and the organiser portal.
- */
 const SITE_ORIGINS = [
   {
     site: "@cire/invites client",
@@ -188,7 +170,6 @@ describe("the cire stack, evaluated offline", () => {
   test("K1: each Worker, database and bucket takes today's dev name, and each Worker its host under DEV_DOMAIN", async () => {
     const resources = resourcesOf(dev);
     expect(dev.fetches).toEqual([]);
-    // Logical ids key the state rows, so they never change once deployed.
     expect(Object.keys(resources).toSorted()).toEqual([...WORKERS, ...STORAGE].toSorted());
     expect(
       Object.fromEntries(
@@ -231,7 +212,6 @@ describe("the cire stack, evaluated offline", () => {
       OSN_API_URL: env.OSN_API_URL,
     }).toEqual({
       OSN_ENV: "dev",
-      // Guest site, organiser portal, vendor portal: cire-api reads the entries by position.
       WEB_ORIGIN: [
         `https://invite.cire.${DEV_DOMAIN}`,
         `https://host.cire.${DEV_DOMAIN}`,
@@ -246,12 +226,9 @@ describe("the cire stack, evaluated offline", () => {
       CIRE_R2_RECONCILE_DISABLED: "false",
       OSN_API_URL: `https://id.musubi.${DEV_DOMAIN}`,
     });
-    // Each storage binding is the resource this stack declares, so cire-api
-    // reaches the dev database and dev buckets and nothing else.
     expect(env.DB).toBe(resources.CireDb);
     expect(env.ASSETS).toBe(resources.CireAssets);
     expect(env.SHEETS).toBe(resources.CireSheets);
-    // The buckets cire-api's reconcile alerts name on dev are the ones the stack creates.
     expect({
       sheets: resources.CireSheets?.Props.name,
       assets: resources.CireAssets?.Props.name,
@@ -261,8 +238,6 @@ describe("the cire stack, evaluated offline", () => {
     });
     expect(resources.CireInvites?.Props.env).toEqual({});
 
-    // An investigation stage derives every name and host from its own name
-    // and keeps the dev posture.
     const investigation = resourcesOf(await evaluateCire({ stage: "probe", env: stackEnv() }));
     expect(
       Object.fromEntries(
@@ -315,8 +290,6 @@ describe("the cire stack, evaluated offline", () => {
 
   test("K14: each site uploads its build: the guest site Astro's server output, staged with its source maps and unbundled, with its client output as assets; the others their output alone", () => {
     const props = resourcesOf(dev).CireInvites?.Props;
-    // cire/invites's Astro config sets no output directory or server entry,
-    // so Astro's defaults name the files its build writes.
     const config = withoutComments(
       readFileSync(join(repoRoot, "cire/invites/astro.config.mjs"), "utf8"),
     );
@@ -334,7 +307,6 @@ describe("the cire stack, evaluated offline", () => {
     const outDir = posix.join("../invites", value(defaults, "outDir"));
     const staged = join(dev.generatedDir, "invites-server");
 
-    // The stack stages what the Astro build writes, and uploads the staged copy.
     const declared = cireDeclaration({
       stage: "dev",
       hosts: stageHosts(DEV_DOMAIN, "dev"),
@@ -357,8 +329,6 @@ describe("the cire stack, evaluated offline", () => {
       assets: props?.assets,
     }).toEqual({
       main: join(staged, value(build, "serverEntry")),
-      // A prebuilt Worker takes no bundler options; its rules upload the
-      // staged source maps beside its modules.
       bundle: false,
       build: undefined,
       rules: PREBUILT_MODULE_RULES,
@@ -370,10 +340,6 @@ describe("the cire stack, evaluated offline", () => {
       },
     });
 
-    // The organiser portal, vendor portal and marketing site are static
-    // output, and a `_redirects` they build applies. The two portals route in
-    // the browser, so an unknown path serves the portal's page, as their Pages
-    // projects do; the marketing site answers it 404.
     const resources = resourcesOf(dev);
     for (const [logicalId, directory, notFoundHandling] of [
       ["CireHost", "../host/dist", "single-page-application"],
@@ -417,9 +383,6 @@ describe("the cire stack, evaluated offline", () => {
 
   test("K6: the dev buckets take production's settings; cire-db-dev takes production's read replication in oc, migrated from the long-lived chain; an investigation stage from the baseline", async () => {
     const resources = resourcesOf(dev);
-    // Production's cire-assets and cire-sheets: Standard, default
-    // jurisdiction, ENAM, no CORS, no custom domains, r2.dev off, and one
-    // rule aborting incomplete multipart uploads after 7 days.
     for (const [logicalId, name] of [
       ["CireAssets", "cire-assets-dev"],
       ["CireSheets", "cire-sheets-dev"],
@@ -452,20 +415,14 @@ describe("the cire stack, evaluated offline", () => {
     expect(db?.primaryLocationHint).toBe("oc");
     const migrations = join(dev.generatedDir, "migrations", "cire-db");
     expect(db?.migrations).toEqual({ dir: migrations, table: "__alchemy_migrations" });
-    // Dev's database recorded the long-lived chain by name and hash: it is
-    // handed that chain as written, then each migration after the baseline;
-    // no archived name and no freeze, which are production's.
     const longLived = listMigrations(join(repoRoot, LONG_LIVED));
     const after = listMigrations(join(repoRoot, "cire/db/migrations")).slice(1);
     expect(readdirSync(migrations).toSorted()).toEqual([...longLived, ...after].toSorted());
     expectBytes(migrations, LONG_LIVED, longLived);
     expectBytes(migrations, "cire/db/migrations", after);
     expect(cireDbMigrations("dev")).toEqual(CIRE_DB_LONG_LIVED_MIGRATIONS);
-    // What dev held before the squash, its live directory then, is all still
-    // there, byte for byte: the squash hands dev nothing new.
     expectKept({ source: `../db/migrations-archive/long-lived` }, CIRE_DB_LONG_LIVED_MIGRATIONS);
 
-    // An investigation stage's new database is built from the baseline.
     const investigation = await evaluateCire({ stage: "probe", env: stackEnv() });
     const fresh = join(investigation.generatedDir, "migrations", "cire-db");
     const chain = listMigrations(join(repoRoot, "cire/db/migrations"));
@@ -477,11 +434,9 @@ describe("the cire stack, evaluated offline", () => {
 
   test("S6: an invalid CIRE_DEV_OWNER_PROFILE_ID refuses the run and writes nothing; unset or empty seeds no owner seat; a valid one seeds it after the dev seed", async () => {
     const ownerSeat = join(dev.generatedDir, "seeds", "cire-owner-seat.sql");
-    // Unset, as the evaluation above ran.
     expect(resourcesOf(dev).CireDb?.Props.importFiles).toEqual([DEV_SEED]);
     expect(existsSync(ownerSeat)).toBe(false);
 
-    // An unset GitHub variable reaches the step as an empty string.
     const empty = await evaluateCire({
       stage: "dev",
       env: { ...stackEnv(), CIRE_DEV_OWNER_PROFILE_ID: "" },
@@ -567,7 +522,6 @@ describe("the cire stack, evaluated offline", () => {
       expect(existsSync(refused.generatedDir)).toBe(false);
       expect(refused.fetches).toEqual([]);
     }
-    // Every origin counts: output lacking any one is refused, naming its site.
     for (const entry of SITE_ORIGINS) {
       for (const lacking of entry.origins) {
         const refused = await evaluateCire({
@@ -588,7 +542,6 @@ const PRODUCTION_SITES = ["CireHost", "CireVendor", "CireLanding"];
 const PRODUCTION_APIS = ["CireApi", "CireInvites"];
 const PRODUCTION_STORAGE = ["CireDb", "CireAssets", "CireSheets", "CireDeletionRecords"];
 
-/** Each declared Worker's custom domain, by logical id. */
 const domainsOf = (evaluation: Evaluation): Record<string, unknown> =>
   Object.fromEntries(
     Object.entries(resourcesOf(evaluation))
@@ -627,7 +580,6 @@ describe("the cire stack on production", () => {
       CireVendor: ["Cloudflare.Worker", "cire-vendor", "retain"],
       CireLanding: ["Cloudflare.Worker", "cire-landing", "retain"],
     });
-    // The plan guard knows each one by its kind.
     expect(PRODUCTION_RESOURCE_KINDS).toEqual({
       CireApi: "api-worker",
       CireInvites: "api-worker",
@@ -675,10 +627,6 @@ describe("the cire stack on production", () => {
       jurisdiction: "default",
       migrations: { dir: migrations, table: "__alchemy_migrations" },
     });
-    // The long-lived chain as written, each migration after the baseline, a
-    // refusing placeholder under every name of the original chain the
-    // long-lived chain lacks (production's ledger holds them all), and the
-    // freeze.
     const longLived = listMigrations(join(repoRoot, LONG_LIVED));
     const after = listMigrations(join(repoRoot, "cire/db/migrations")).slice(1);
     const archived = listMigrations(join(repoRoot, "cire/db/migrations-archive")).filter(
@@ -693,8 +641,6 @@ describe("the cire stack on production", () => {
     }
     expectBytes(migrations, LONG_LIVED, longLived);
     expectBytes(migrations, "cire/db/migrations", after);
-    // What production held before the squash, whose live directory was the
-    // long-lived chain, is all still there, byte for byte.
     expectKept(
       {
         source: "../db/migrations-archive/long-lived",
@@ -797,8 +743,6 @@ describe("the cire stack on production", () => {
   });
 
   test("KP7: on production, an unknown path serves the portal's page on the organiser and vendor portals, as their Pages projects do, and 404s on the marketing site", () => {
-    // cire-api's enquiry emails link the organiser portal at
-    // `/vendors/enquiries/<id>`, a path no file answers.
     const resources = resourcesOf(production);
     expect(
       Object.fromEntries(PRODUCTION_SITES.map((id) => [id, resources[id]?.Props.assets])),
@@ -834,7 +778,6 @@ describe("the cire stack on production", () => {
       "migrations",
     ]);
     expect(readdirSync(join(production.generatedDir, "migrations"))).toEqual(["cire-db"]);
-    // An env holding every cire secret, both tiers', and the dev domain declares the same, and uploads none of them.
     const withSecrets = await evaluateCire({
       stage: "production",
       env: {
@@ -884,7 +827,6 @@ describe("the cire stack on production", () => {
       expect(refused.fetches).toEqual([]);
       expect(existsSync(refused.generatedDir)).toBe(false);
     }
-    // Each site's build is checked for the production origins it bakes in.
     expect(
       cireProductionSites({
         modes: PRODUCTION_SITE_MODES,
@@ -912,7 +854,6 @@ describe("the cire stack on production", () => {
         origins: [`https://cire.${DEV_DOMAIN}`, `https://host.cire.${DEV_DOMAIN}`],
       },
     ]);
-    // The guest site's production build is checked for what production-release.yml bakes in.
     expect(
       cireProductionApis({ hosts: PRODUCTION_STAGE_HOSTS, generatedDir: ".generated" }).prebuilt,
     ).toEqual([
@@ -931,7 +872,6 @@ describe("the cire stack on production", () => {
         ],
       },
     ]);
-    // An off site's build is neither required nor checked.
     expect(
       cireProductionSites({
         modes: { ...PRODUCTION_SITE_MODES, cire_host: "off" },
@@ -951,7 +891,6 @@ describe("the cire stack on production", () => {
     });
     expect(upload("CireApi", prod)).toEqual(upload("CireApi", devs));
     expect(prod.CireApi?.Props.build).toBeDefined();
-    // The directory differs by tier (each stages its own build); the routing does not.
     const routing = (resources: typeof prod) => {
       const assets: unknown = resources.CireInvites?.Props.assets;
       return typeof assets === "object" && assets !== null
@@ -981,7 +920,6 @@ describe("the cire stack on production", () => {
         name: worker.name,
         crons: worker.crons,
       });
-      // Every declared name, and besides them only those the provider adds.
       const declaredNames = Object.keys(props?.env ?? {}).toSorted();
       expect(worker.envNames.filter((name) => declaredNames.includes(name))).toEqual(declaredNames);
       expect(
@@ -996,14 +934,12 @@ describe("the cire stack on production", () => {
       REALTIME_HUB: "TopicHub",
     });
     expect(Object.keys(PRODUCTION_ADOPTED.databases)).toEqual(["CireDb"]);
-    // The live read counts the ledger against the files the stack hands Alchemy.
     expect(PRODUCTION_ADOPTED.databases.CireDb?.migrations).toEqual(CIRE_DB_PRODUCTION_MIGRATIONS);
     expect(
       migrationFiles(CIRE_DB_PRODUCTION_MIGRATIONS)
         .map((file) => file.name)
         .toSorted(),
     ).toEqual(readdirSync(join(production.generatedDir, "migrations", "cire-db")).toSorted());
-    // The stack job's migrate step deploys this database alone.
     expect(
       (
         JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
@@ -1031,9 +967,6 @@ describe("the cire stack's deletion-record bucket", () => {
     production = await evaluateCire({ stage: "production", env: productionEnv() });
   });
 
-  // Where cire-api records each erasure request it accepts, outside cire-db.
-  // It holds the ids of people who asked to be erased: private, bound to
-  // cire-api alone, and each record deleted 31 days after it is written.
   test("KD1: on dev and production it is private, expires its records at 31 days, and is bound to cire-api alone as DELETION_RECORDS", () => {
     for (const [evaluation, name] of [
       [dev, "cire-deletion-records-dev"],
@@ -1057,15 +990,7 @@ describe("the cire stack's deletion-record bucket", () => {
     }
   });
 
-  // cire-api keeps two kinds of object there: the records (`records/`,
-  // shared/db-utils/src/deletion-records.ts) and the marker that a wedding's
-  // remaining owners were told an erasure took their payout account's holder
-  // (`owner-notices/`, cire/api/src/lib/owner-notice-markers.ts). Both hold an
-  // erased person's ids, so a rule narrowed to one prefix must not leave the
-  // other kept for ever.
   test("KD2: every prefix cire-api writes there is deleted within 31 days", async () => {
-    // Loaded when the test runs, as `reconcileBucketName` is, so a renamed
-    // prefix is the one checked.
     const markers = (await import(join(repoRoot, "cire/api/src/lib/owner-notice-markers.ts"))) as {
       readonly OWNER_NOTICE_MARKER_PREFIX: string;
     };
@@ -1087,9 +1012,70 @@ describe("the cire stack's deletion-record bucket", () => {
   });
 });
 
+describe("cire-api's binding to the billing Worker", () => {
+  const serviceBindings = (evaluation: Evaluation) =>
+    (evaluation.bindings.CireApi ?? [])
+      .flatMap(
+        (entry) =>
+          (entry.data as { readonly bindings?: readonly LoweredServiceBinding[] }).bindings ?? [],
+      )
+      .filter((binding) => binding.type === "service");
+
+  const BILLING_FLAGS = [
+    "VENDOR_BILLING_CHECKOUT_ENABLED",
+    "VENDOR_BILLING_ENFORCED",
+    "VENDOR_BILLING_INR_ENABLED",
+  ] as const;
+
+  test("KB1: on dev and an investigation stage, BILLING is a service binding to BillingService on the musubi stack's BillingApi, with the routes on, the gate off and INR hidden", async () => {
+    const investigation = await evaluateCire({ stage: "probe", env: stackEnv() });
+    for (const [evaluation, stage, billingName] of [
+      [dev, "dev", "billing-api-dev"],
+      [investigation, "probe", "billing-api-probe"],
+    ] as const) {
+      expect(Object.keys(resourcesOf(evaluation))).not.toContain(BILLING_SERVICE.worker);
+      const [binding, ...others] = serviceBindings(evaluation);
+      expect(others).toEqual([]);
+      expect(binding).toMatchObject({
+        type: "service",
+        name: "BILLING",
+        entrypoint: "BillingService",
+      });
+
+      const state: Record<string, Record<string, Record<string, ResourceState>>> = {
+        musubi: {
+          [stage]: {
+            BillingApi: { attr: { workerName: billingName } } as unknown as ResourceState,
+          },
+        },
+      };
+      const service = await Effect.runPromise(
+        Output.evaluate(binding?.service, {}).pipe(
+          Effect.provideService(State, InMemoryService(state)),
+          Effect.provideService(Alchemy.Stage, stage),
+        ),
+      );
+      expect(service).toBe(billingName);
+
+      const env = resourcesOf(evaluation).CireApi?.Props.env ?? {};
+      expect(Object.fromEntries(BILLING_FLAGS.map((flag) => [flag, env[flag]]))).toEqual({
+        VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+        VENDOR_BILLING_ENFORCED: "false",
+        VENDOR_BILLING_INR_ENABLED: "false",
+      });
+    }
+  });
+
+  test("KB2: production cire-api has no service binding and none of the billing flags", async () => {
+    const production = await evaluateCire({ stage: "production", env: productionEnv() });
+    expect(serviceBindings(production)).toEqual([]);
+    const env = resourcesOf(production).CireApi?.Props.env ?? {};
+    expect(Object.keys(env)).not.toContain("BILLING");
+    for (const flag of BILLING_FLAGS) expect(Object.keys(env)).not.toContain(flag);
+  });
+});
+
 describe("the test cache", () => {
-  // turbo replays this package's tests from its cache unless an input changed,
-  // so every migrations directory a stage's database is handed from is one.
   test("K-cache: the test task reruns when any directory the cire-db migration sources name changes", () => {
     const inputs =
       (

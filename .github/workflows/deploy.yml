@@ -23,8 +23,9 @@ name: Deploy
 # per stack from the push diff, so a landing-page tweak deploys one stack.
 #
 # Each stack job deploys one Alchemy stack whole, at stage `dev`: musubi/infra
-# (osn-api, musubi social, musubi landing), cire/infra (cire-api and the four
-# cire sites), zap/infra (zap-api), pulse/infra (pulse landing). In order, it
+# (osn-api, the billing Worker, musubi social, musubi landing), cire/infra
+# (cire-api and the four cire sites), zap/infra (zap-api), pulse/infra (pulse
+# landing). In order, it
 #   1. derives every dev host from the dev Environment's DEV_DOMAIN variable
 #      (`dev-hosts`) and builds the stack's sites against those hosts;
 #   2. checks that the dev token reaches the dev account alone, acts on no
@@ -118,6 +119,7 @@ jobs:
       cire_vendor: ${{ steps.filter.outputs.cire_vendor }}
       cire_landing: ${{ steps.filter.outputs.cire_landing }}
       osn_api: ${{ steps.filter.outputs.osn_api }}
+      billing_api: ${{ steps.filter.outputs.billing_api }}
       osn_social: ${{ steps.filter.outputs.osn_social }}
       musubi_landing: ${{ steps.filter.outputs.musubi_landing }}
       zap_api: ${{ steps.filter.outputs.zap_api }}
@@ -208,10 +210,12 @@ jobs:
       - name: D1 integration tests
         run: bun run test:d1
 
-  # ═══ musubi stack: osn-api, musubi social, musubi landing ══════════════════
+  # ═══ musubi stack: osn-api, billing, musubi social, musubi landing ═════════
   # osn-api is the identity issuer, with its own D1 database, seeded with the
   # cire OIDC client and cire-api's ARC key from what the cire_seed step
-  # derives from three cire secrets.
+  # derives from three cire secrets. The billing Worker holds Stripe
+  # subscriptions in its own D1 database; products reach it over service
+  # bindings, and Stripe at its one public route, /webhook.
   # musubi social's host is the WebAuthn RP ID and osn-api's cookie domain, so
   # a dev passkey is a separate credential from a production one and no dev
   # sign-in can touch a real account.
@@ -238,6 +242,7 @@ jobs:
       # version may not have uploaded must not record success.
       deployed: ${{ steps.deploy.outcome == 'success' && steps.deployments.outcome == 'success' }}
       osn_api_healthy: ${{ steps.smoke_osn_api.outcome == 'success' }}
+      billing_api_healthy: ${{ steps.smoke_billing_api.outcome == 'success' }}
       osn_social_healthy: ${{ steps.smoke_osn_social.outcome == 'success' }}
       musubi_landing_healthy: ${{ steps.smoke_musubi_landing.outcome == 'success' }}
     steps:
@@ -367,7 +372,7 @@ jobs:
       - name: Record each Worker's newest deployment
         id: snapshot
         if: ${{ steps.order.outputs.deploy == 'true' }}
-        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" osn_api billing_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
@@ -411,9 +416,9 @@ jobs:
           DEV_DOMAIN: ${{ vars.DEV_DOMAIN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
-          # osn-api's dev Worker secrets; CIRE_INTERNAL_REVOKE_SECRET (shared
-          # with cire-api), OSN_ARC_KID_SECRET (shared with cire-api and
-          # zap-api) and OSN_TOTP_ENCRYPTION_KEY_PREVIOUS are declared only
+          # osn-api's dev Worker secrets. OSN_ARC_KID_SECRET is shared with
+          # cire-api and zap-api; CIRE_INTERNAL_REVOKE_SECRET (shared with
+          # cire-api) and OSN_TOTP_ENCRYPTION_KEY_PREVIOUS are declared only
           # while they hold a value.
           CIRE_INTERNAL_REVOKE_SECRET: ${{ secrets.CIRE_INTERNAL_REVOKE_SECRET }}
           DEV_LOGIN_SECRET: ${{ secrets.DEV_LOGIN_SECRET }}
@@ -426,6 +431,10 @@ jobs:
           OSN_TOTP_ENCRYPTION_KEY: ${{ secrets.OSN_TOTP_ENCRYPTION_KEY }}
           OSN_TOTP_ENCRYPTION_KEY_PREVIOUS: ${{ secrets.OSN_TOTP_ENCRYPTION_KEY_PREVIOUS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          # The billing Worker's dev Worker secrets: its own test-mode Stripe
+          # key and the signing secret of its Stripe webhook endpoint.
+          BILLING_STRIPE_SECRET_KEY: ${{ secrets.BILLING_STRIPE_SECRET_KEY }}
+          STRIPE_BILLING_WEBHOOK_SECRET: ${{ secrets.STRIPE_BILLING_WEBHOOK_SECRET }}
           # Read by the stack for osn-api's seed, never uploaded, and none of
           # them secret: the cire_seed step's outputs.
           CIRE_API_ARC_KEY_ID: ${{ steps.cire_seed.outputs.key_id }}
@@ -448,7 +457,7 @@ jobs:
         id: deployments
         if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
         continue-on-error: true
-        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" osn_api billing_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
@@ -467,6 +476,20 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
           INTERNAL_SERVICE_SECRET: ${{ secrets.INTERNAL_SERVICE_SECRET }}
+
+      # POST /webhook with no signature, which answers 400 only once the
+      # Worker holds its secrets and database.
+      - name: Smoke check musubi/billing-api, rolling back on failure
+        id: smoke_billing_api
+        if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bun run scripts/smoke-check.ts billing_api dev
+        env:
+          SMOKE_ORIGIN: ${{ steps.hosts.outputs.billing_api_origin }}
+          SMOKE_DEPLOYMENT: ${{ steps.deployments.outputs.billing_api_deployment }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
 
       # The browser hosts sit behind Cloudflare Access. The check sends the
       # service token when both values are set, and fails without rolling
@@ -501,7 +524,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
 
       - name: Fail when any check failed
-        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.smoke_osn_api.outcome == 'failure' || steps.smoke_osn_social.outcome == 'failure' || steps.smoke_musubi_landing.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.smoke_osn_api.outcome == 'failure' || steps.smoke_billing_api.outcome == 'failure' || steps.smoke_osn_social.outcome == 'failure' || steps.smoke_musubi_landing.outcome == 'failure') }}
         run: |
           echo "::error::A smoke check failed, or the deployments could not be read; see the steps above."
           exit 1
@@ -520,6 +543,17 @@ jobs:
     steps:
       - name: Record the dev deploy
         run: echo "osn-api-dev deployed and passed its smoke check in this run's musubi stack job."
+
+  deploy-billing-api-dev:
+    name: Deploy musubi/billing-api — dev
+    needs: [stack-musubi-dev]
+    if: ${{ !cancelled() && needs.stack-musubi-dev.outputs.deployed == 'true' && needs.stack-musubi-dev.outputs.billing_api_healthy == 'true' }}
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 2
+    steps:
+      - name: Record the dev deploy
+        run: echo "billing-api-dev deployed and passed its smoke check in this run's musubi stack job."
 
   deploy-osn-social-dev:
     name: Deploy musubi/social — dev
@@ -804,9 +838,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
           # The profile given the seeded weddings' owner seat; empty seeds none.
           CIRE_DEV_OWNER_PROFILE_ID: ${{ vars.CIRE_DEV_OWNER_PROFILE_ID }}
-          # cire-api's dev Worker secrets; CIRE_INTERNAL_REVOKE_SECRET (shared
-          # with osn-api), CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS,
-          # OSN_ARC_KID_SECRET (shared with osn-api and zap-api) and
+          # cire-api's dev Worker secrets. OSN_ARC_KID_SECRET is shared with
+          # osn-api and zap-api; CIRE_INTERNAL_REVOKE_SECRET (shared with
+          # osn-api), CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS and
           # STRIPE_CONNECT_CLIENT_ID are declared only while they hold a value.
           # The guest site holds none.
           CIRE_API_ARC_KEY_ID: ${{ secrets.CIRE_API_ARC_KEY_ID }}
@@ -1140,7 +1174,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
           # zap-api's dev Worker secrets: the one osn-api holds, which zap-api
           # registers its ARC key with, and OSN_ARC_KID_SECRET (shared with
-          # osn-api and cire-api), declared only while it holds a value.
+          # osn-api and cire-api).
           INTERNAL_SERVICE_SECRET: ${{ secrets.INTERNAL_SERVICE_SECRET }}
           OSN_ARC_KID_SECRET: ${{ secrets.OSN_ARC_KID_SECRET }}
 

@@ -50,21 +50,10 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * A host removes their Cire data and keeps their Musubi account
- * (`routes/organiser-account.ts`). Read by whoever changes those routes, the
- * account erasure's `host` scope, or the step-up request they spend. Each
- * case names the failure it guards in `NEW-FEAT.md` (C1…C13), and every
- * destructive case seeds a second account whose weddings, seats and sessions
- * must come through untouched.
- */
-
 const PORTAL = "https://host.example.test";
-/** The person: two profiles of one account. */
 const ACCOUNT = "acc_person";
 const P = "usr_person";
 const P2 = "usr_person_second";
-/** Someone else, on another account. */
 const OTHER_ACCOUNT = "acc_other";
 const O = "usr_other";
 const REQUEST = "req_0123456789abcdef";
@@ -93,11 +82,6 @@ interface BridgeLog {
   verified: { profileId: string; requestId: string; binding: string; code: string }[];
 }
 
-/**
- * osn-api, as the removal sees it: a begin records the binding it was sent;
- * a verify holds when the request, binding and code are the ones begun and
- * confirmed, and the profile is of the person's account.
- */
 function stubBridge(log: BridgeLog, overrides: Partial<OsnRemovalBridge> = {}): OsnRemovalBridge {
   return {
     begin: async (input) => {
@@ -144,17 +128,9 @@ function seat(
     .run();
 }
 
-/**
- * The person alone owns `w_alone`; their second profile alone owns
- * `w_sibling`; they share `w_shared` with someone else, and hold an editor's
- * seat on `w_theirs_edit`, which someone else owns. `w_theirs` is someone
- * else's alone.
- */
 async function setup(
   overrides: Partial<AppOptions> & { bridgeOverrides?: Partial<OsnRemovalBridge> } = {},
 ) {
-  // Every members-changed signal the removal sends: its wedding topic, and
-  // the profiles whose sockets it closes.
   const signalled: { topic: string; revoked: readonly string[] }[] = [];
   const realtimeHub: HubNamespace = {
     getByName: (topic) => ({
@@ -234,7 +210,6 @@ const call = (
   return appRequest(h.app, `/api/organiser${path}`, init);
 };
 
-/** Asks for a confirmation, as the portal does; answers the cookie the browser keeps. */
 async function confirmation(h: Setup): Promise<string> {
   const res = await call(h, "POST", "/account/removal/confirmation");
   expect(res.status).toBe(200);
@@ -265,7 +240,6 @@ type Removal = Extract<DeletionRecord, { kind: "organiser_data_removed" }>;
 const bySeat = (a: { weddingId: string; profileId: string }, b: typeof a) =>
   `${a.weddingId} ${a.profileId}`.localeCompare(`${b.weddingId} ${b.profileId}`);
 
-/** A removal record's outcome, its lists in a fixed order. */
 const outcomeOf = (record: DeletionRecord | undefined) => {
   const outcome = (record as Removal | undefined)?.outcome;
   return (
@@ -277,7 +251,6 @@ const outcomeOf = (record: DeletionRecord | undefined) => {
   );
 };
 
-/** Seats as an outcome lists them, in the order {@link outcomeOf} puts them. */
 const seatsList = (...seats: [weddingId: string, profileId: string][]) =>
   seats.map(([weddingId, profileId]) => ({ weddingId, profileId })).toSorted(bySeat);
 
@@ -288,7 +261,6 @@ const sessionsOf = (db: TestDb, profileId: string) =>
     .where(eq(organiserSessions.osnProfileId, profileId))
     .all().length;
 
-/** Nothing of the removal happened: every wedding live, every seat in place, every session. */
 function untouched(db: TestDb) {
   for (const id of ["w_alone", "w_sibling", "w_shared", "w_theirs", "w_theirs_edit"]) {
     expect({ id, deletedAt: deletedAt(db, id) }).toEqual({ id, deletedAt: null });
@@ -435,7 +407,6 @@ describe("a host's removal of their Cire data: refusals", () => {
     expect(body.openActions.map((a) => a.weddingId).toSorted()).toEqual(["w_alone", "w_sibling"]);
     expect(body.weddings.find((w) => w.weddingId === "w_sibling")?.soleOwner).toBe(true);
     expect(body.weddings.some((w) => w.weddingId === "w_theirs")).toBe(false);
-    // No answers at all is the same refusal, never an error.
     expect((await remove(h, cookie, {})).status).toBe(409);
     untouched(h.db);
   });
@@ -474,16 +445,7 @@ describe("a host's removal of their Cire data: refusals", () => {
   });
 });
 
-/**
- * The person who connected a wedding's Stripe account holds it in their own
- * name. While they sit there as an owner beside another owner, removing their
- * Cire data would leave the couple's money gifts paid into the account of
- * someone who no longer runs the wedding, so the removal is refused until they
- * hand the account over or disconnect it. The owner weighed that this holds
- * up a request to erase data, and chose it.
- */
 describe("a host's removal of their Cire data: the holder of a payout account", () => {
-  /** `weddingId`'s settings name a Stripe account `profile` connected. */
   function holds(db: TestDb, weddingId: string, profile: string) {
     const now = new Date();
     db.insert(registrySettings)
@@ -522,8 +484,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       message: string;
       weddings: { weddingId: string; name: string }[];
     };
-    // Exactly these keys: the wedding by its id and name, which the person
-    // sees as one of its owners, and nothing about anyone else.
     expect(Object.keys(body).toSorted()).toEqual(["error", "message", "weddings"]);
     expect(body.error).toBe("holds_payout_account");
     expect(body.weddings).toEqual([{ weddingId: "w_shared", name: "Shared" }]);
@@ -577,12 +537,8 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
   it("H1d: an account connected after the route's read keeps the holder's seat; the portal's next call is refused", async () => {
     const store = memoryDeletionRecordStore();
     const h = await setup({ deletionRecords: store });
-    // The account's other profile has a lower seat on the shared wedding,
-    // which goes in that wedding's batch.
     seat(h.db, "w_shared", P2, "viewer");
     const cookie = await confirmation(h);
-    // The route's read finds nothing held; the person connects the shared
-    // wedding's account before its batch runs.
     beforeStatement(h.db, /^update "weddings" set "deleted_at"/i, () => holds(h.db, "w_shared", P));
 
     const first = await remove(h, cookie, ANSWERS);
@@ -592,15 +548,10 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       { profile: P, role: "owner" },
     ]);
     expect(connectorOf(h.db, "w_shared")).toBe(P);
-    // The shared wedding's tabs re-read its members, and the holder, who
-    // keeps a seat there, keeps listening.
     expect(h.signalled.find((sig) => sig.topic === "cire:wedding:w_shared")?.revoked).toEqual([]);
-    // Only the weddings this call took a seat from are signalled.
     expect(h.signalled.map((sig) => sig.topic).toSorted()).toEqual(
       ["w_alone", "w_shared", "w_sibling"].map((id) => `cire:wedding:${id}`),
     );
-    // Its record lists the second profile's seat on the shared wedding and
-    // not the holder's: a replay takes the one and keeps the other.
     expect(store.records()).toHaveLength(1);
     expect(outcomeOf(store.records()[0])).toEqual({
       deletedWeddings: ["w_alone", "w_sibling"],
@@ -609,7 +560,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       cleanUp: "not_run",
       finished: false,
     });
-    // The account's clean-up never ran: the person is still signed in.
     expect(sessionsOf(h.db, P)).toBe(1);
     expect(sessionsOf(h.db, O)).toBe(1);
     expect(seatsOf(h.db, "w_theirs")).toEqual([{ profile: O, role: "owner" }]);
@@ -622,7 +572,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
   });
 
   it("H1e: a removal the payout race stops keeps its record when it removed a seat, and drops it when it removed none", async () => {
-    // Part way: the other weddings' seats went before the shared one's batch.
     const partStore = memoryDeletionRecordStore();
     const part = await setup({ deletionRecords: partStore });
     const partCookie = await confirmation(part);
@@ -631,8 +580,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
     );
     expect((await remove(part, partCookie, ANSWERS)).status).toBe(202);
     expect(seatsOf(part.db, "w_alone")).toEqual([]);
-    // It says what the call did: a replay deletes the two it deleted, takes
-    // no seat on the shared one, and runs no clean-up.
     expect(partStore.records().map(({ kind }) => kind)).toEqual(["organiser_data_removed"]);
     expect(outcomeOf(partStore.records()[0])).toEqual({
       deletedWeddings: ["w_alone", "w_sibling"],
@@ -642,8 +589,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       finished: false,
     });
 
-    // Nothing: the shared wedding is the only one the account owns, and the
-    // guard keeps its seat.
     const noneStore = memoryDeletionRecordStore();
     const none = await setup({ deletionRecords: noneStore });
     none.db
@@ -701,8 +646,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
     const h = await setup();
     seat(h.db, "w_shared", P2, "viewer");
     const cookie = await confirmation(h);
-    // After the call's first read, the second profile is made an owner and
-    // the person connects the shared wedding's payout account.
     beforeStatement(h.db, /^update "weddings" set "deleted_at"/i, () => {
       holds(h.db, "w_shared", P);
       h.db
@@ -712,9 +655,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
         .run();
     });
     expect((await remove(h, cookie, ANSWERS)).status).toBe(202);
-    // The holder keeps their seat, and the call stops before the account's
-    // clean-up: the holder keeps listening on the wedding, and the person's
-    // seat below owner elsewhere is still there.
     expect(seatsOf(h.db, "w_shared")).toEqual([
       { profile: O, role: "owner" },
       { profile: P, role: "owner" },
@@ -745,8 +685,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
     const h = await setup({ deletionRecords: store });
     seat(h.db, "w_shared", P2, "owner");
     const cookie = await confirmation(h);
-    // Another request demotes the second profile's owner seat between the
-    // call's first read and the shared wedding's batch.
     beforeStatement(h.db, /^update "weddings" set "deleted_at"/i, () =>
       h.db
         .update(weddingHosts)
@@ -754,11 +692,8 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
         .where(and(eq(weddingHosts.weddingId, "w_shared"), eq(weddingHosts.osnProfileId, P2)))
         .run(),
     );
-    // Both seats the first read found went, so nothing reads as kept and the
-    // removal finishes.
     expect((await remove(h, cookie, ANSWERS)).status).toBe(200);
     expect(seatsOf(h.db, "w_shared")).toEqual([{ profile: O, role: "owner" }]);
-    // Both of the account's seats there went, and the record lists both.
     expect(outcomeOf(store.records()[0])).toEqual({
       deletedWeddings: ["w_alone", "w_sibling"],
       removedSeats: seatsList(
@@ -775,7 +710,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
   });
 
   it("H1f: a removal for an account that owns no wedding keeps its record", async () => {
-    // Only the lower seat on someone else's wedding is left to remove.
     const store = memoryDeletionRecordStore();
     const h = await setup({ deletionRecords: store });
     h.db
@@ -790,7 +724,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
   it("H2: asks for the confirmation first, and names the holder ahead of unanswered weddings", async () => {
     const h = await setup();
     holds(h.db, "w_shared", P);
-    // No confirmation cookie: refused before anything is read.
     expect((await remove(h, null, ANSWERS)).status).toBe(403);
 
     const cookie = await confirmation(h);
@@ -801,16 +734,12 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
   });
 
   it("H3: refuses no one who holds no account there as an owner beside another", async () => {
-    // Someone else holds the shared wedding's account.
     const theirs = await setup();
     holds(theirs.db, "w_shared", O);
     expect((await remove(theirs, await confirmation(theirs), ANSWERS)).status).toBe(200);
     expect(seatsOf(theirs.db, "w_shared")).toEqual([{ profile: O, role: "owner" }]);
     expect(connectorOf(theirs.db, "w_shared")).toBe(O);
 
-    // The person holds the account of a wedding they alone own, which goes
-    // with the removal; of one they sit below owner on, already closed to
-    // money; and of a deleted one.
     const own = await setup();
     holds(own.db, "w_alone", P);
     holds(own.db, "w_theirs_edit", P);
@@ -827,8 +756,6 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
 describe("a host's removal of their Cire data: what it removes", () => {
   it("C6: removes every seat of both profiles, deletes the weddings left with no owner, ends the person's sessions, and touches no one else's", async () => {
     const h = await setup();
-    // What a host keeps when they leave: a vendor listing they claimed, and
-    // their link as a guest to their account.
     h.db
       .insert(directoryVendors)
       .values({
@@ -842,7 +769,6 @@ describe("a host's removal of their Cire data: what it removes", () => {
         updatedAt: new Date(),
       })
       .run();
-    // A wedding of someone else's where the person is a guest, linked.
     for (const statement of fullWeddingStatements("wed_guest", { owner: O, now: new Date() })) {
       h.db.run(statement);
     }
@@ -865,7 +791,6 @@ describe("a host's removal of their Cire data: what it removes", () => {
     expect(await counterValue(CIRE_METRICS.accountRemovalRequests, { result: "done" })).toBe(
       doneBefore + 1,
     );
-    // The host scope: the vendor listing's claim and review stay.
     const listing = h.db
       .select()
       .from(directoryVendors)
@@ -875,7 +800,6 @@ describe("a host's removal of their Cire data: what it removes", () => {
     expect(
       h.db.select().from(guestAccountLinks).where(eq(guestAccountLinks.osnProfileId, P)).all(),
     ).toHaveLength(1);
-    // Each wedding a seat went from is signalled, closing both profiles' sockets.
     expect(h.signalled.map((sig) => sig.topic).toSorted()).toEqual(
       ["w_alone", "w_shared", "w_sibling", "w_theirs_edit"].map((id) => `cire:wedding:${id}`),
     );
@@ -890,7 +814,6 @@ describe("a host's removal of their Cire data: what it removes", () => {
     expect(seatsOf(h.db, "w_theirs_edit")).toEqual([{ profile: O, role: "owner" }]);
     expect(sessionsOf(h.db, P)).toBe(0);
 
-    // The other person's weddings, seats and session.
     expect(deletedAt(h.db, "w_theirs")).toBeNull();
     expect(seatsOf(h.db, "w_theirs")).toEqual([{ profile: O, role: "owner" }]);
     expect(sessionsOf(h.db, O)).toBe(1);
@@ -923,7 +846,6 @@ describe("a host's removal of their Cire data: what it removes", () => {
     expect(first.status).toBe(202);
     expect(await jsonBody(first)).toEqual({ status: "not_finished" });
     expect(sessionsOf(h.db, P)).toBe(1);
-    // Only the weddings this call took are signalled; the lower seat waits.
     expect(h.signalled).toHaveLength(MAX_OWNED_WEDDINGS_PER_CALL);
     expect(h.signalled.some((sig) => sig.topic === "cire:wedding:w_theirs_edit")).toBe(false);
 
@@ -956,8 +878,6 @@ describe("a host's removal of their Cire data: what it removes", () => {
   });
 
   it("C9b: a wedding a sibling profile shared is told that profile left, never the signed-in one", async () => {
-    // Red on naming the profile that asked: the other owners would learn the
-    // two profiles are one person.
     const h = await setup();
     insertWedding(h.db, {
       id: "w_sibling_shared",
@@ -966,11 +886,8 @@ describe("a host's removal of their Cire data: what it removes", () => {
       owners: [P2, O],
       createdAt: new Date(Date.now() - 86_400_000),
     });
-    // The signed-in profile holds a lower seat there too: it left no owner's
-    // seat, so no notice names it.
     seat(h.db, "w_sibling_shared", P, "editor");
     const cookie = await confirmation(h);
-    // Four owned weddings: a second call finishes.
     expect((await remove(h, cookie, ANSWERS)).status).toBe(202);
     expect((await remove(h, cookie, ANSWERS)).status).toBe(200);
     const told = h.mail.recorded().filter((m) => m.text?.includes("Sibling Shared"));
@@ -981,7 +898,6 @@ describe("a host's removal of their Cire data: what it removes", () => {
 
   it("C13: the worst case, three owned weddings each told to another owner, stays inside 50 D1 statements", async () => {
     const h = await setup();
-    // Three owned weddings, each shared, so each sends a notice.
     h.db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, P2)).run();
     h.db.delete(weddingHosts).where(eq(weddingHosts.weddingId, "w_alone")).run();
     seat(h.db, "w_alone", O, "owner");
@@ -1055,7 +971,6 @@ describe("a host's removal of their Cire data: the preview and the confirmation"
   });
 
   it("C10b: a code osn-api refuses, or a code with no cookie, lists only the signed-in profile's weddings; osn-api down is 503", async () => {
-    // Red on the preview widening to every profile before a confirmation holds.
     const h = await setup();
     const cookie = await confirmation(h);
     for (const opts of [
@@ -1120,7 +1035,6 @@ describe("a host's removal of their Cire data: the preview and the confirmation"
   });
 
   it("C11c: on an https tier the cookie is __Host-prefixed and Secure, lasts 15 minutes, and is cleared the same way", async () => {
-    // The origin guard admits the app's own web origin.
     const SITE = "https://invites.example.test";
     const h = await setup({ webOrigin: SITE });
     const res = await call(h, "POST", "/account/removal/confirmation", { origin: SITE });
@@ -1135,7 +1049,6 @@ describe("a host's removal of their Cire data: the preview and the confirmation"
     ]) {
       expect(set).toMatch(attribute);
     }
-    // The plain name is not read on an https tier.
     const plain = `cire_removal=${set.split(";")[0]!.split("=")[1]}`;
     const removeFrom = (removal: string) =>
       call(h, "DELETE", "/account", { removal, body: { code: CODE, ...ANSWERS }, origin: SITE });
@@ -1154,7 +1067,6 @@ describe("a host's removal of their Cire data: the preview and the confirmation"
     ]) {
       expect(cleared).toMatch(attribute);
     }
-    // A clear without `Secure` cannot replace the session cookie set with it.
     const session = removed.headers.getSetCookie().find((c) => c.startsWith("cire_org_session=;"));
     expect(session).toMatch(/; Secure/);
     expect(session).toMatch(/Max-Age=0/);
@@ -1177,12 +1089,6 @@ describe("a host's removal of their Cire data: the preview and the confirmation"
   });
 });
 
-/**
- * A removal is recorded outside the database once it is accepted and before
- * anything is erased (`lib/deletion-records.ts`), with the weddings the person
- * answered `delete` for, so a D1 restore cannot lose it. The other account's
- * weddings, seats and sessions are checked untouched each time.
- */
 describe("a host's removal of their Cire data: the deletion record", () => {
   it("records the removal it accepts: the account, its profiles, and the weddings answered delete", async () => {
     const store = memoryDeletionRecordStore();
@@ -1207,7 +1113,6 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       deleteActions: ["cire:wedding:w_alone", "cire:wedding:w_sibling"],
       outcome: {
         deletedWeddings: ["w_alone", "w_sibling"],
-        // The clean-up's seat below owner is listed beside the weddings'.
         removedSeats: seatsList(
           ["w_alone", P],
           ["w_sibling", P2],
@@ -1235,7 +1140,6 @@ describe("a host's removal of their Cire data: the deletion record", () => {
     const store = memoryDeletionRecordStore();
     const h = await setup({ deletionRecords: store });
     const cookie = await confirmation(h);
-    // Every wedding's batch commits; the account's clean-up then fails.
     const failing = failStatements(h.db, (statement) =>
       /^delete from "registry_stripe_oauth_states"/i.test(statement),
     );
@@ -1250,7 +1154,6 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       deletedWeddings: ["w_alone", "w_sibling"],
       removedSeats: seatsList(["w_alone", P], ["w_sibling", P2], ["w_shared", P]),
       unsettledWeddings: [],
-      // The clean-up's batch was sent when the call failed.
       cleanUp: "unsettled",
       finished: false,
     });
@@ -1261,8 +1164,6 @@ describe("a host's removal of their Cire data: the deletion record", () => {
     const h = await setup({ deletionRecords: store });
     seat(h.db, "w_theirs", P2, "viewer");
     const cookie = await confirmation(h);
-    // Just before the account's clean-up, another request makes the person
-    // an owner of the wedding they sat on as an editor.
     beforeStatement(
       h.db,
       /^delete from "host_rsvp_notices" where \(\("host_rsvp_notices"."osn_profile_id" in/i,
@@ -1274,15 +1175,11 @@ describe("a host's removal of their Cire data: the deletion record", () => {
           .run(),
     );
     expect((await remove(h, cookie, ANSWERS)).status).toBe(202);
-    // The clean-up committed: the second profile's seat below owner is gone.
     expect(seatsOf(h.db, "w_theirs")).toEqual([{ profile: O, role: "owner" }]);
     expect(outcomeOf(store.records()[0])).toEqual({
       deletedWeddings: ["w_alone", "w_sibling"],
-      // The seat below owner the clean-up took is listed; the seat made owner
-      // before it, which the call kept, is not.
       removedSeats: seatsList(["w_alone", P], ["w_sibling", P2], ["w_shared", P], ["w_theirs", P2]),
       unsettledWeddings: [],
-      // A replay runs this call's clean-up, though the erasure did not finish.
       cleanUp: "done",
       finished: false,
     });
@@ -1298,7 +1195,6 @@ describe("a host's removal of their Cire data: the deletion record", () => {
     }
     const cookie = await confirmation(h);
     expect((await remove(h, cookie, ANSWERS)).status).toBe(202);
-    // Seats are left, so the person keeps their session to call again with.
     expect(sessionsOf(h.db, P)).toBe(1);
     expect(outcomeOf(store.records()[0])).toEqual(
       expect.objectContaining({ cleanUp: "done", finished: false }),
@@ -1325,14 +1221,11 @@ describe("a host's removal of their Cire data: the deletion record", () => {
     });
     failing.restore();
     expect(res!.status).toBe(500);
-    // Seats went before the failure: the weddings' own batches committed.
     expect(deletedAt(h.db, "w_alone")).not.toBeNull();
 
     const people = [P, P2, O, ACCOUNT];
     const weddingIds = ["w_alone", "w_sibling", "w_shared", "w_theirs", "w_theirs_edit"];
     for (const named of people) expect(logs).not.toContain(named);
-    // The failure's own lines name no wedding either. (Each wedding the
-    // erasure reached is logged by its id as it goes, by design.)
     const entries = logs.split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/);
     const failures = entries.filter((entry) => /failed/.test(entry));
     expect(failures.length).toBeGreaterThan(0);
@@ -1349,6 +1242,44 @@ describe("a host's removal of their Cire data: the deletion record", () => {
     for (const span of failed) {
       for (const named of weddingIds) expect(values(span)).not.toContain(named);
     }
+  });
+
+  it("finishes with a wedding the person alone owned and deleted already, which needs no answer", async () => {
+    const h = await setup();
+    insertWedding(h.db, {
+      id: "w_gone",
+      slug: "slug-w_gone",
+      displayName: "Gone",
+      owners: [P],
+      createdAt: new Date(Date.now() - 2 * 86_400_000),
+      deletedAt: new Date(Date.now() - 86_400_000),
+    });
+    const cookie = await confirmation(h);
+    expect((await remove(h, cookie, ANSWERS)).status).toBe(202);
+    expect((await remove(h, cookie, ANSWERS)).status).toBe(200);
+    expect(seatsOf(h.db, "w_gone")).toEqual([]);
+  });
+
+  it("keeps a wedding left to the account alone since the answers were read, and asks about it on the next call", async () => {
+    const h = await setup();
+    beforeStatement(h.db, /^update "weddings" set "deleted_at"/i, () => {
+      h.db
+        .delete(weddingHosts)
+        .where(and(eq(weddingHosts.weddingId, "w_shared"), eq(weddingHosts.osnProfileId, O)))
+        .run();
+    });
+    const cookie = await confirmation(h);
+    const first = await remove(h, cookie, ANSWERS);
+    expect(first.status).toBe(202);
+    expect(deletedAt(h.db, "w_shared")).toBeNull();
+    expect(seatsOf(h.db, "w_shared")).toEqual([{ profile: P, role: "owner" }]);
+
+    const next = await remove(h, cookie, ANSWERS);
+    expect(next.status).toBe(409);
+    expect(await jsonBody(next)).toMatchObject({
+      error: "open_actions",
+      openActions: [{ id: "cire:wedding:w_shared", weddingId: "w_shared" }],
+    });
   });
 
   it("records nothing for a removal refused for an unanswered wedding", async () => {
@@ -1374,22 +1305,11 @@ describe("a host's removal of their Cire data: the deletion record", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// A guest removes their Cire data: the links between their account and
-// Cire's guest seats, and the "signed in" mark on the replies those seats
-// sent. Each case names the failure it guards in NEW-FEAT.md (F10…F22).
-// ---------------------------------------------------------------------------
-
 type GuestSeat = {
   guestId: string;
-  /** The account and profile the seat is linked to; none for a seat never linked. */
   link?: { accountId: string; profileId: string };
 };
 
-/**
- * A household on `weddingId`, each seat with a reply it sent itself, signed
- * in: the mark set, whatever the seat's link.
- */
 function household(db: TestDb, weddingId: string, familyId: string, seats: GuestSeat[]) {
   const s = Math.floor(Date.now() / 1000);
   db.run(
@@ -1423,12 +1343,6 @@ function household(db: TestDb, weddingId: string, familyId: string, seats: Guest
   }
 }
 
-/**
- * The person's guest seats: on "Theirs", beside a seat someone else linked
- * and one never linked; on "Theirs, edited", from their second profile; on
- * "Shared", from their second profile under an account id that no longer
- * matches; and on "Gone", under the account but a profile it no longer lists.
- */
 async function guestSetup(overrides: Parameters<typeof setup>[0] = {}) {
   const h = await setup(overrides);
   household(h.db, "w_theirs", "fam_g1", [
@@ -1469,7 +1383,6 @@ const linksLeft = (db: TestDb) =>
     .map((row) => row.guestId)
     .toSorted();
 
-/** Each seat's reply: its mark, and the answers the wedding keeps. */
 const replies = (db: TestDb) =>
   Object.fromEntries(
     db
@@ -1484,7 +1397,6 @@ const replies = (db: TestDb) =>
       .map((row) => [row.guestId, row]),
   );
 
-/** Nothing of a guest removal happened: every link and every mark in place. */
 function guestUntouched(db: TestDb) {
   expect(linksLeft(db)).toEqual(["gst_gone", "gst_o", "gst_p", "gst_p2", "gst_p2_stale"]);
   for (const reply of Object.values(replies(db))) expect(reply.viaLink).toBe(true);
@@ -1545,7 +1457,6 @@ describe("a guest's removal of their Cire data: refusals", () => {
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "error" })).toBe(
       before + 1,
     );
-    // The confirmation stays for a retry.
     expect(res.headers.get("set-cookie")).toBeNull();
     guestUntouched(h.db);
   });
@@ -1569,7 +1480,6 @@ describe("a guest's removal of their Cire data: refusals", () => {
         body: { error: "unavailable" },
       });
     }
-    // The removal counts its refusal; the preview, which counts nothing, adds none.
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "unavailable" })).toBe(
       before + 1,
     );
@@ -1590,12 +1500,10 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       status: 200,
       body: { removedLinks: 4, clearedReplies: 4 },
     });
-    // The confirmation is spent here: the host removal asks for its own.
     expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "done" })).toBe(
       before + 1,
     );
-    // The other account's link and mark, and the mark of a seat never linked, stay.
     expect(linksLeft(h.db)).toEqual(["gst_o"]);
     const after = replies(h.db);
     expect(
@@ -1608,7 +1516,6 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       gst_o: true,
       gst_never: true,
     });
-    // The answers belong to the wedding.
     for (const [id, reply] of Object.entries(after)) {
       expect({ status: reply.status, dietary: reply.dietary }).toEqual({
         status: kept[id]!.status,
@@ -1646,8 +1553,6 @@ describe("a guest's removal of their Cire data: what it removes", () => {
     const store = memoryDeletionRecordStore();
     const h = await guestSetup({ deletionRecords: store });
     const removal = await confirmation(h);
-    // Another tab's removal, or an unlink of each seat, lands after this
-    // request counted the links and wrote its record, before its batch.
     beforeStatement(h.db, /^update "rsvps" set "submitted_via_link"/i, () => {
       h.db
         .delete(guestAccountLinks)
@@ -1717,8 +1622,6 @@ describe("a guest's removal of their Cire data: the preview", () => {
         confirmed: false,
       },
     });
-    // No body at all, or the confirmation cookie without a code, reads the
-    // same: osn-api is asked only when there is a code to verify.
     const removal = await confirmation(h);
     for (const again of [
       await call(h, "POST", "/account/guest-removal/preview", { removal: null }),
@@ -1754,9 +1657,6 @@ describe("a guest's removal of their Cire data: the preview", () => {
         confirmed: true,
       },
     });
-    // "Gone" is listed by the account alone: its link names a profile the
-    // account no longer lists, so the signed-in profile's list leaves it out.
-    // A code this browser cannot use falls back to the signed-in profile's list.
     const refused = await guestPreview(h, null, { code: CODE });
     expect(((await jsonBody(refused)) as { confirmed?: boolean }).confirmed).toBe(false);
   });
@@ -1903,7 +1803,6 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
   it("F38: on an https tier the guest removal clears __Host-cire_removal", async () => {
     const origin = "https://cireweddings.test";
     const h = await guestSetup({ webOrigin: origin });
-    // The origin guard allows the web origin only, so each write names it.
     const begun = await call(h, "POST", "/account/removal/confirmation", { origin });
     expect(begun.status).toBe(200);
     const cookie = (begun.headers.get("set-cookie") ?? "").split(";")[0]!;

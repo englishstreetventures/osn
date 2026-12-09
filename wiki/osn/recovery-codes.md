@@ -13,7 +13,7 @@ packages:
   - "@osn/api"
   - "@osn/client"
   - "@osn/auth-ui"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-09
 ---
 # Recovery Codes
 
@@ -146,6 +146,8 @@ so two concurrent presentations cannot both pass the check and both revoke.
 - Storage: only `SHA-256(normalised code)` lives in the DB. Raw codes are returned **once** at generation time, never retrievable again.
 
 Normalisation strips whitespace and ASCII separators before hashing, and lowercases — so `ABCD-1234-5678-EF00` and `abcd 1234 5678 ef00` both match the same stored hash.
+
+The hash takes no salt and no slow KDF: each code is a uniformly random secret, and neither adds anything against one. Sixty-four bits behind one fast hash is a known residual risk; 128-bit codes would take longer to type, so the change waits. Cire's unlock codes use the same format and hash, through the Worker-safe `@shared/crypto/recovery` subpath ([recovery.ts](../../shared/crypto/src/recovery.ts)).
 
 ## Schema
 

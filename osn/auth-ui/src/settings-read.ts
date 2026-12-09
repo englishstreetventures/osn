@@ -83,15 +83,11 @@ export interface SettingsRead<T> {
  * `Loading` boundary.
  */
 export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
-  // The read's own state, written wherever a read is sent: the first goes
-  // out as the view is made.
   const [value, setValueSignal] = createSignal<T | undefined>(undefined, { ownedWrite: true });
   const [state, setState] = createSignal<"pending" | "ready" | "errored">("pending", {
     ownedWrite: true,
   });
   const [error, setError] = createSignal<unknown>(undefined, { ownedWrite: true });
-  // The rows as last written, read here: a signal shows a write only once
-  // Solid flushes it, and a write and a send can come in one run.
   let rows: T | undefined;
   function setValue(next: T | undefined) {
     rows = next;
@@ -122,7 +118,6 @@ export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
         setState("ready");
       } catch (err) {
         if (mine !== seq) return;
-        // No rows left behind a failure.
         setValue(undefined);
         setError(err);
         setState("errored");
@@ -135,7 +130,6 @@ export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
     return settled;
   }
 
-  /** Waits until no read is out, the ones sent while waiting included. */
   const quiet = async (): Promise<void> => {
     const out = inFlight;
     if (!out) return;

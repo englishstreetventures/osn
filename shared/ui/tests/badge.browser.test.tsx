@@ -1,17 +1,3 @@
-/**
- * `Badge`'s weight in real Chromium: the label reads `--ui-weight-title`, the
- * contract's title weight, and falls back to 600 where no app sets it.
- *
- * A DOM shim can see that the class is there; only a stylesheet can show that
- * Tailwind built a rule for it, that the rule won, and that the token is read
- * at the badge rather than once at the root, so a subtree that sets it is
- * followed. Every variant runs in both treatments, since the eyebrow treatment
- * is pulse's category pill and must not set a weight of its own.
- *
- * The frozen look of the unset case, every computed style and not just the
- * weight, is held apart in `badge-default.browser.test.tsx`.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
@@ -38,7 +24,6 @@ const CASES = VARIANTS.flatMap((variant) =>
   TREATMENTS.map((treatment) => ({ variant, treatment })),
 );
 
-/** Every variant in every treatment, each with a label, under one parent. */
 function AllBadges(props: { testId: string; style?: string }) {
   return (
     <div data-testid={props.testId} style={props.style} class="flex flex-col gap-2 p-3">

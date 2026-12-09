@@ -29,8 +29,6 @@ export interface OxlintReport {
 
 export interface WarningCount {
   readonly total: number;
-  // Highest count first, so the guard's over-ceiling message can print the
-  // rules most likely to be the new addition without the caller sorting.
   readonly byRule: ReadonlyArray<readonly [string, number]>;
 }
 

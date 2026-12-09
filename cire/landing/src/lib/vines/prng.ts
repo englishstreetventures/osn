@@ -1,10 +1,3 @@
-// Deterministic, seedable PRNG utilities for the procedural vine system. Every
-// random choice in a vine flows from one of these so the SAME seed always yields
-// the SAME vine — that's what lets the server prerender the roots and the client
-// regrow an identical (or, with a fresh seed, a newly unique) plant without any
-// Date.now()/Math.random() leaking nondeterminism in.
-
-/** Hash an arbitrary string into a well-mixed 32-bit seed (xmur3). */
 function xmur3(str: string): () => number {
   let h = 1779033703 ^ str.length;
   for (let i = 0; i < str.length; i++) {
@@ -19,7 +12,6 @@ function xmur3(str: string): () => number {
   };
 }
 
-/** mulberry32 — tiny, fast, well-distributed 32-bit PRNG. Returns floats in [0,1). */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

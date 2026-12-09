@@ -1,13 +1,3 @@
-// The repository's Solid test helper: the surface of `@solidjs/testing-library`
-// that the tests use. `renderAt`, which mounts route definitions at a path in an
-// in-memory router, is on `@tools/solid-testing/router`. Tests import from here
-// rather than from a library pinned to one Solid major, so a Solid upgrade
-// changes this package and not every test.
-//
-// Solid 2 applies a setter's value at the next microtask flush, not at once.
-// `render` and every `fireEvent` call run `flush()` before they return, so a
-// test reads what the tree draws straight after them, as it did on Solid 1.
-
 import { render as solidRender, type JSX } from "@solidjs/web";
 import {
   fireEvent as domFireEvent,
@@ -22,10 +12,7 @@ import { createComponent, flush, type Component } from "solid-js";
 
 export { isInaccessible, screen, waitFor, within } from "@testing-library/dom";
 
-// happy-dom's `textContent` setter writes no text for a falsy value, so `0`
-// leaves the element empty where a browser writes "0". Solid 2 draws a lone
-// number child that way, and its next write then finds no text node to
-// change. Under happy-dom the value goes in as the string the DOM makes of it.
+// WARNING: happy-dom writes no text for a falsy `textContent`, so Solid 2's lone `0` child would draw nothing.
 if (typeof navigator !== "undefined" && navigator.userAgent.includes("HappyDOM")) {
   const text = Object.getOwnPropertyDescriptor(Element.prototype, "textContent");
   if (text?.set && text.get) {
@@ -49,7 +36,6 @@ function flushed<Args extends unknown[], R>(fire: (...args: Args) => R): (...arg
 
 const fireOnce: FireFunction = domFireEvent;
 
-// `Object.keys` lists exactly `domFireEvent`'s event methods, one per `EventType`.
 const fireMethods = Object.fromEntries(
   Object.keys(domFireEvent).map((name) => [name, flushed(domFireEvent[name as EventType])]),
 ) as FireObject;
@@ -77,7 +63,6 @@ export type RenderResult = BoundFunctions<typeof queries> & {
 
 type Mounted = { container: HTMLElement; dispose: () => void };
 
-/** Runs `dispose` once however often it is called: `unmount` and then `cleanup` both call it. */
 function once(dispose: () => void): () => void {
   let done = false;
   return () => {
@@ -123,7 +108,5 @@ export function cleanup(): void {
   mounted.clear();
 }
 
-// Clean up after each test when the runner exposes `afterEach` as a global, as
-// `@solidjs/testing-library` does; without globals each test file calls it.
 const runner = globalThis as { afterEach?: (fn: () => void) => void };
 if (typeof runner.afterEach === "function") runner.afterEach(cleanup);

@@ -37,6 +37,7 @@ import {
 import { createCspReportRoutes } from "./routes/csp-report";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
 import {
   createInviteImageServeRoutes,
@@ -106,6 +107,7 @@ import { createStripeWebhookRoutes } from "./routes/stripe-webhook";
 import { createTaskReadRoutes, createTaskWriteRoutes } from "./routes/tasks";
 import { createUnlockCodeRoutes } from "./routes/unlock-code";
 import { createUpgradeRoutes } from "./routes/upgrade";
+import { createVendorBillingRoutes } from "./routes/vendor-billing";
 import {
   createVendorDirectoryReadRoutes,
   createVendorDirectoryWriteRoutes,
@@ -114,6 +116,7 @@ import { createVendorEnquiriesRoutes } from "./routes/vendor-enquiries";
 import { createVendorPortalRoutes } from "./routes/vendor-portal";
 import { createVendorReadRoutes, createVendorWriteRoutes } from "./routes/vendors";
 import { createWeddingArchiveRoutes } from "./routes/wedding-archive";
+import { type BillingBinding, createBillingClient } from "./services/billing";
 import { createDirectoryService } from "./services/directory";
 import { createEnquiryService } from "./services/enquiries";
 import type { AssetsBucket } from "./services/invite-assets";
@@ -140,323 +143,50 @@ import { createUpgradeCatalogue, type UpgradePriceConfig } from "./services/upgr
 import { createUpgradeService } from "./services/upgrades";
 import type { ZapChatClient } from "./services/zap-bridge";
 
-/** Default per-IP rate limiter for the claim endpoint: 5 attempts per minute. */
 const defaultClaimLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the guest session RESTORE read: 60 req/min — the
- * same budget as the organiser's `oidcSessionLimiter`, which it mirrors. It must
- * not share `defaultClaimLimiter`'s 5/min: that budget is sized for a credential
- * surface, while this route is hit on every invite page load by guests who
- * already hold a session, so a household behind one NAT would 429 on reload.
- */
 const defaultClaimSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
-/**
- * Default per-IP rate limiter for the account-link surface: 20 req/min.
- * Higher than claim because a household legitimately polls GET link-status, but
- * still caps the POST's ARC-sign + S2S amplifier and the membership-probe oracle.
- */
 const defaultAccountLinkLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-/**
- * Default per-IP limiter for organiser invite-builder writes. An
- * authenticated organiser could otherwise drive unbounded 5 MB R2 image writes;
- * 30 req/min is generous for hand-editing while capping the storage/cost
- * amplifier.
- */
 const defaultInviteLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the host preview-code endpoint. The route is
- * member-gated — `weddingMember`, so ANY wedding role including a read-only
- * `viewer`, not owner-only; previewing the invite is part of the read
- * experience (see `createOrganiserPreviewRoutes`). The limiter is mounted ahead
- * of osnAuth and that gate, so every request spends it, signed in or not. It
- * caps the find-or-create + event-relink write amplifier; 30/min is generous
- * for clicking "Preview invite".
- */
 const defaultPreviewLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the organiser wedding-create endpoint, mounted
- * ahead of osnAuth, so every request spends it, signed in or not. It caps the
- * unbounded-insert amplifier; 10/min is generous for hand-creating weddings in
- * the portal.
- */
 const defaultWeddingCreateLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the organiser remint + mark-shared endpoints,
- * mounted ahead of osnAuth and their owner and editor gates, so every request
- * spends it, signed in or not. It caps the destructive bulk-write amplifier
- * (remint rotates every family code + revokes sessions) and the high-frequency
- * mark-shared writes; 30/min is generous for hand-driving the dashboard.
- */
 const defaultRemintLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the CSV + JSON RSVP export routes.
- * An authenticated organiser (or a compromised organiser token) could otherwise
- * loop these reads and burn D1 read quota / Worker CPU on the Free tier.
- * 10 exports/min is generous for hand-use while capping the D1 amplifier.
- * Keys on `osnProfileId` (not IP) so each organiser has an independent bucket.
- */
 const defaultExportLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the gift-log download (`gifts.csv`), checked
- * before the shared one above, which the download also spends. It is the
- * heaviest export: one read of up to `MAX_GIFT_EXPORT_ROWS` + 1 gift rows
- * across two tables, then the whole file serialised close to the Worker's CPU
- * ceiling (`services/gift-export.ts`). Three a minute is more than an owner
- * taking their own record needs, and a stuck retry loop on it spends at most
- * three of the shared allowance. Keys on `osnProfileId`. Counts per isolate,
- * as every in-memory limiter here does.
- */
 const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the whole-wedding archive
- * (`POST …/archive`), checked before the shared export one, which an archive
- * also spends. An archive reads what every CSV download reads together, and
- * up to 900 R2 objects, so it is counted by the day: ten a day is more than an
- * owner taking their wedding away needs, retries included, and adds about 1%
- * to the reads the shared limiter already admits. Keys on `osnProfileId`;
- * counts per isolate, as every export limiter here does.
- */
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
-/**
- * Default per-USER limiter for the co-host add/remove endpoints, behind the
- * owner gate. It caps the ARC-sign + S2S handle-resolve amplifier on add (and
- * the management churn / handle-probe oracle); 20/min is generous for
- * hand-managing a wedding's hosts.
- */
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-/**
- * Default per-USER limiter for an organiser's recorded RSVPs
- * (`PUT …/guests/:guestId/rsvps/:eventId`), mounted after osnAuth and before
- * the editor gate, so a refused request costs the session lookup alone. Each
- * status-only save also adds an RSVP change-log row kept 90 days, so this caps
- * a scripted loop at what a person saving replies by hand could send. The
- * portal sends one request per save.
- */
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the checklist's writes (create, edit, tick,
- * delete, reorder, starter apply, holders, and the starter preview that shares
- * their group), mounted after the editor and tier gates. Every accepted task
- * write publishes `tasks-changed`, and every open tab showing the tasks reads
- * them again, so one seat's write rate is multiplied by the tabs listening, up
- * to 50. 120 a minute is two a second for a whole minute: a person ticking,
- * dragging and assigning by hand sends a burst of a few, then reads, so no
- * editing session reaches it, while a script is held to it.
- */
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the day-of run sheet's read, mounted after its
- * role and tier gates. A read may look up the names of the people on it over
- * ARC, and every publish of `tasks-changed` sends each open run sheet to read
- * again, so this bounds what one seat — a helper's included, who has no other
- * limited surface — can make the Worker do. 120 a minute is two a second, far
- * past what reading the day by hand sends.
- */
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
-/**
- * Default per-USER limiter for making and deleting seating plans
- * (`POST …/seating/events/:eventId/plans`, `DELETE …/seating/plans/:planId`).
- * A copy writes a plan, up to 100 tables and a seat for every guest seated in
- * the source, and a delete removes as many, so each call can cost thousands of
- * rows written, index entries included; 10 a minute is more plans than anyone
- * copies or deletes by hand. It counts in each isolate's memory, so it bounds
- * a burst; the day's total is bounded by the D1-kept copy ceiling
- * (`MAX_COPIED_ROWS_PER_DAY`), which every isolate reads. Mounted after
- * osnAuth and before the editor gate.
- */
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-/**
- * Default per-USER limiter shared by an owner's wedding delete and restore.
- * Owner-gated already, so this only caps a scripted toggle; 5/min is more than
- * anyone deletes or restores weddings by hand.
- */
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 
-/**
- * Default per-user limiter for the removal of a person's Cire data: the host
- * removal's preview, its confirmation and the removal, and a guest's preview
- * and removal of their links, share it. A person removes their data once; a
- * removal of more than three owned weddings calls again a few times, and the
- * screen reads both previews on each step. Each call can reach osn-api.
- */
 const defaultAccountRemovalLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 
-/**
- * Default per-IP limiter for the co-host autocomplete, mounted ahead of
- * osnAuth, so every request spends it, signed in or not. It caps the
- * per-keystroke ARC-sign + S2S amplifier (the route debounces client-side, but
- * a scripted caller wouldn't).
- *
- * **30/min, halved from 60 when the route gained its second source.** The 60
- * was set against a route that made ONE ARC signature + ONE subrequest per
- * request; it now fans out to two (connections + global handle search), so the
- * old number silently authorised twice the backend work it was chosen to
- * permit. 30 restores the ceiling the limit was actually signed off with, and
- * is still far above what a 280 ms client debounce can produce from real
- * typing. Per-IP means a NAT'd office shares the bucket — moving to
- * `rateLimitMiddlewareByUser` is tracked as P-I in the backlog.
- */
 const defaultHandleSearchLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the vendor portal routes. Covers both the
- * unauthenticated claim preview (DB-query amplifier) and the ARC-calling consume
- * endpoint; 20 req/min is generous for hand-use while bounding amplification.
- */
 const defaultVendorPortalLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the PUBLIC CSP report collector. The endpoint is
- * unauthenticated (browsers POST here with no creds), so this is a generous
- * bucket purely to cap a log-spam DoS — a real visitor emits a handful of
- * reports per page load. Fail-OPEN at the route (a limiter miss just drops the
- * report; it still 204s).
- */
+const defaultVendorBillingLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultCspReportLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the public realtime fallback beacon. In memory,
- * per isolate, like the CSP collector's. A tab sends at most one beacon per
- * subscription, so 10/min is far above real use. Beacons past it are dropped;
- * each one within it costs one log line and one count.
- */
 const defaultRealtimeFallbackLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the vendor directory browse route. 60 reads/min
- * is generous for a paginated listing UI while capping the D1 query amplifier
- * from a scripted caller with a valid organiser token.
- */
 const defaultDirectoryLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the couple-side enquiry write routes (spam
- * control §96). An authenticated organiser opening/replying to vendor
- * threads drives an ARC-signed S2S provision + message into zap-api plus a
- * transactional email — 20 writes/min is generous for hand-use while capping the
- * amplifier. Keys on `osnProfileId` so each organiser has an independent bucket.
- */
 const defaultEnquiryLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the registry link preview. Tighter than any other
- * organiser write (10/min) because it is the only one that spends an OUTBOUND
- * fetch on a URL the caller chose: without a cap, one authenticated organiser
- * turns the Worker into a request amplifier aimed wherever they like. Ten is
- * well past hand-use — an organiser pastes a shop link, looks at the images and
- * picks one.
- */
+const defaultEnquiryReachLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultRegistryPreviewLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-/**
- * Default per-USER limiter for saving a registry item's image — an upload from
- * the organiser's machine, or a copy of one candidate the preview offered.
- *
- * Same 10/min as the preview and for the same reason on the from-url leg: it
- * spends an outbound fetch on a caller-chosen URL. The upload leg shares the
- * bucket rather than getting a looser one of its own, because both legs end in
- * an R2 write, and a picture per item at hand-speed never approaches ten a
- * minute. A stricter cap than the preview would be wrong the other way: the
- * organiser has to preview before they can pick.
- */
 const defaultRegistryImageLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-/**
- * Default per-USER limiter for the link picker's thumbnails. Its own budget,
- * not the preview's: one preview offers up to six candidates and the picker
- * asks for a thumbnail of each, so 60/min is six for every preview the
- * preview's own 10/min allows.
- */
 const defaultRegistryThumbLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the two GUEST registry writes (claim / release).
- *
- * Per-IP, not per-user: a guest has no user, only a household cookie — the same
- * shape as `defaultClaimLimiter` and for the same reason. The budget is 20/min,
- * sized like the account-link writes: a household picking gifts claims a few
- * things, changes its mind about one, marks another purchased weeks later. It is
- * deliberately looser than the 5/min claim-code budget (that one guards a
- * guessable credential; these writes need that credential to succeed) and
- * tighter than the 60/min session probe (that one is a page load; these are
- * writes). The limiter runs before the session check, so a refused request
- * costs no D1 read; the price is that a caller with no valid cookie spends the
- * same per-IP budget, which on a shared address is everyone's.
- *
- * A NAT'd venue-wifi household shares an IP, hence 20 rather than 10 — still far
- * below what it costs anyone else, since the conditional INSERT behind it is one
- * indexed statement.
- */
 const defaultRegistryGuestLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-/**
- * Per-IP limiter for the guest RSVP write (`POST /api/rsvp`), the same shape
- * and budget as the registry guest writes behind the same household cookie. A
- * submit carries up to 200 replies and writes an upsert plus a change-log row
- * for each one that changed, so without it one household code could spend the
- * account's daily D1 write budget in a loop. A household answering its invite
- * never comes near 20 submits a minute.
- */
 const defaultRsvpLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the household's plus-one writes (name, rename,
- * remove). Same shape and budget as the guest registry writes, for the same
- * reasons: it runs ahead of the household cookie check, and a household names a
- * plus-one once and fixes a typo or two. Without it, naming and removing in a
- * loop writes a guest row and its invitations, then cascade-deletes them, as
- * fast as a client can send — a cheap way to spend the D1 write quota every
- * wedding shares.
- */
 const defaultPlusOneLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-// Per-organiser, and sized like the image limiter beside it: an authenticated
-// couple at hand-speed, whose every press costs an outbound Stripe call.
 const defaultRegistryStripeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-// The Stripe Connect OAuth callback, per IP: a page load from Stripe that only
-// a valid state lets spend a Stripe call, and each needs a limited start.
 const defaultStripeOAuthCallbackLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-// Per-organiser, same shape and budget as the Connect limiter above and for the
-// same reason: starting a purchase spends an outbound Stripe call — two when it
-// probes an existing session — against the PLATFORM's quota, so one tenant's
-// credentials must not be able to exhaust it for everyone.
 const defaultUpgradeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-// Per-organiser, behind the owner gate. A code is typed by hand, so five
-// tries a minute covers every typo; what keeps a code from being guessed is its
-// 64 bits. Like every in-memory limiter here it counts in each isolate, so it
-// slows a loop of D1 batches from one caller rather than capping an account.
 const defaultUnlockCodeLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
-// Per-IP, like the claim limiter, and sized the same way for the same reason:
-// a NAT'd venue or hotel wifi is ONE address for a whole reception, and the
-// budget has to cover the room rather than a household. Five would have
-// the sixth guest of an evening meet a 429 on their way to paying, which is the
-// highest-value action in the product. It is the one per-IP limiter that
-// answers AFTER `sessionAuth`, so only a request carrying a live guest session
-// spends it: venue wifi shares one address, every call the route admits is an
-// outbound Stripe request, and a caller with no session costs no Stripe call,
-// so letting that caller spend the room's budget would buy nothing. A session
-// for any wedding's household spends it, the host preview's included: the
-// household-in-wedding check runs after the limiter.
 const defaultRegistryContributeLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the pre-auth OIDC redirect legs (`/oidc/start`,
- * `/oidc/callback`). Tighter than the session probe below — these are the
- * issuer-facing, unauthenticated legs, and a single sign-in only spends two of
- * them. 15/min leaves generous headroom for a human retrying while capping a
- * script hammering the issuer through us.
- */
 const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the OIDC session probe + sign-out. `GET /session`
- * runs on every organiser page load, so this bucket is deliberately loose
- * (60/min) — its job is only to cap a scripted flood, not normal navigation.
- */
 const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the internal back-channel revoke endpoint. Only a
- * caller refused for a wrong or missing secret spends it, so it slows probing
- * of the URL and never limits osn-api.
- */
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
-/**
- * Default per-IP limiter for the digest's one-click stop link. A person clicks
- * once; a mail provider's one-click POSTs come from its own servers, so the
- * bucket is generous enough that several recipients behind one provider never
- * meet it. Every request is also refused before any read without a valid
- * signed token.
- */
+const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
-/** Derives the stop-link key on the first stop request and keeps it for the
- *  isolate, so no other route pays for the derivation. */
 function digestStopKeyOnce(secret: string): () => Promise<CryptoKey> {
   let key: Promise<CryptoKey> | undefined;
   return () => (key ??= deriveDigestStopKey(secret));
@@ -612,7 +342,7 @@ export interface AppOptions {
    */
   internalRevokeSecret?: string | null;
   /**
-   * The secret osn-api keys one of its ARC kid MACs with for that alone
+   * The secret osn-api keys its ARC kid MAC with for that alone
    * (`OSN_ARC_KID_SECRET`, read in `index.ts` and `local.ts`). Set, the
    * account-deletion and export calls refuse a kid with no MAC that verifies
    * under it before fetching osn-api's keys (`lib/osn-arc.ts`). Absent, or
@@ -621,6 +351,16 @@ export interface AppOptions {
   osnArcKidSecret?: string;
   /** Override the internal revoke rate limiter (useful for testing). */
   internalRevokeLimiter?: RateLimiterBackend;
+  /**
+   * The bearer an operator presents to erase a payout account holder's Cire
+   * data, all but the held seat (`POST /internal/erase-cire-data`). Built
+   * from `CIRE_OPERATOR_ERASURE_SECRET`, which the operator puts on the Worker
+   * for a run and deletes after. Absent, or shorter than 32 characters ⇒ the
+   * route answers 503.
+   */
+  operatorErasureSecret?: string | null;
+  /** Override the operator erasure's rate limiter (useful for testing). */
+  operatorErasureLimiter?: RateLimiterBackend;
   /**
    * The secret the digest's stop-link key is derived from — the OIDC client
    * secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts`), under its own HKDF
@@ -754,6 +494,8 @@ export interface AppOptions {
   enquiryEmailLayer?: Layer.Layer<EmailService>;
   /** Override the couple-side enquiry write rate limiter (useful for testing). */
   enquiryLimiter?: RateLimiterBackend;
+  /** Override the enquiry composer's listing-read rate limiter (useful for testing). */
+  enquiryReachLimiter?: RateLimiterBackend;
   /** Override the registry link-preview rate limiter (useful for testing). */
   registryPreviewLimiter?: RateLimiterBackend;
   /** Override the registry image-save rate limiter (useful for testing). */
@@ -861,9 +603,23 @@ export interface AppOptions {
    * inject a stub or rely on the default.
    */
   flags?: FeatureFlags;
+  /**
+   * The `BILLING` service binding to the billing Worker
+   * (`@musubi/billing-api`). The app builds its billing client from it and
+   * the OSN issuer. KEY-OPTIONAL: omitted, the billing routes are not mounted,
+   * and the enquiry gate, when enforced, finds billing unavailable.
+   */
+  billingBinding?: BillingBinding;
+  /** `VENDOR_BILLING_CHECKOUT_ENABLED`: mount the vendor billing routes (with a binding). */
+  vendorBillingCheckoutEnabled?: boolean;
+  /** `VENDOR_BILLING_ENFORCED`: route each enquiry by whether its vendor holds `vendor_pro`. */
+  vendorBillingEnforced?: boolean;
+  /** `VENDOR_BILLING_INR_ENABLED`: list INR prices on the billing routes. */
+  vendorBillingInrEnabled?: boolean;
+  /** Override the vendor billing routes' per-profile limiter (useful for testing). */
+  vendorBillingLimiter?: RateLimiterBackend;
 }
 
-/** `[origin]` of a URL, or `[]` when it does not parse. */
 function originOf(url: string): string[] {
   try {
     return [new URL(url).origin];
@@ -926,6 +682,11 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     cspReportLimiter = defaultCspReportLimiter,
     vendorPortalLimiter = defaultVendorPortalLimiter,
     directoryLimiter = defaultDirectoryLimiter,
+    billingBinding,
+    vendorBillingCheckoutEnabled = false,
+    vendorBillingEnforced = false,
+    vendorBillingInrEnabled = false,
+    vendorBillingLimiter = defaultVendorBillingLimiter,
     r2,
     deletionRecords,
     ownerNoticeMarkers,
@@ -937,6 +698,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     internalRevokeSecret = null,
     osnArcKidSecret,
     internalRevokeLimiter = defaultInternalRevokeLimiter,
+    operatorErasureSecret = null,
+    operatorErasureLimiter = defaultOperatorErasureLimiter,
     digestStopSecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
     resolveOsnAccountId,
@@ -956,6 +719,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     enquiryZapClient = null,
     enquiryEmailLayer: enquiryEmailLayerOption,
     enquiryLimiter = defaultEnquiryLimiter,
+    enquiryReachLimiter = defaultEnquiryReachLimiter,
     registryPreviewLimiter = defaultRegistryPreviewLimiter,
     registryImageLimiter = defaultRegistryImageLimiter,
     registryThumbLimiter = defaultRegistryThumbLimiter,
@@ -978,29 +742,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     registryLinkPreviewOptions,
     realtimeHub,
     realtimeFallbackLimiter = defaultRealtimeFallbackLimiter,
-    // Key-optional default: an inert provider that serves registry defaults with
-    // no network, so an app built without GrowthBook config behaves exactly as
-    // it did before flags existed.
     flags = createFeatureFlags({}),
   } = options;
   const corsOrigins = allowedOrigins ?? [webOrigin];
   const corsOriginSet = new Set(corsOrigins);
 
-  // A signing secret of nothing but whitespace counts as unset: anyone could
-  // sign a delivery with it, so neither webhook route may mount on one. The
-  // Connect value also serves the money gate below, so the webhook mount and
-  // the gate can never disagree about whether gifts get recorded.
   const connectWebhookSecret = stripeWebhookSecret?.trim() || null;
   const platformWebhookSecret = stripePlatformWebhookSecret?.trim() || null;
-  // The Stripe client the guest money routes may use: only where the Connect
-  // webhook exists to record what they take.
   const giftStripe = connectWebhookSecret ? stripe : null;
-  // Whether a guest can give money on this deployment at all. The guest list,
-  // a fund's picture and the organiser's registry read all take it, so the
-  // guest surface and the portal agree with the contribute route's mount.
   const takesPayments = giftStripe !== null;
-  // Connecting an account the couple already have needs the OAuth client and
-  // the API client both: the callback reads the account it connected.
   const oauthDeps =
     stripe && stripeConnectOAuth
       ? {
@@ -1013,8 +763,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         }
       : null;
   if (stripe && !connectWebhookSecret) {
-    // Once per app build: per isolate on the Worker, once at boot locally.
-    // Names the variables, never their values.
     runCireSync(
       Effect.logWarning(
         "money gifts disabled: STRIPE_SECRET_KEY is set without STRIPE_WEBHOOK_SECRET",
@@ -1027,8 +775,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   }
 
   if (osnArcKidSecret !== undefined && arcKidMacSecret(osnArcKidSecret) === undefined) {
-    // Once per app build. Names the variable, never its value. A value this
-    // short is treated as unset, as osn-api treats its own.
     runCireSync(
       Effect.logWarning(
         "osn-api's ARC key ids are not checked: OSN_ARC_KID_SECRET is shorter than 32 characters",
@@ -1040,52 +786,44 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     );
   }
 
-  // Vendor CRM deps — use injected instances (tests) or module-level defaults
-  // (production). The email layer defaults to LogEmailLive so tests that don't
-  // inject one still work without network access.
   const vendorDirectoryService =
     directoryServiceOption ?? createDirectoryService({ vendorPortalOrigin });
   const vendorEmailLayer = emailLayerOption ?? makeLogEmailLive().layer;
-  // Fail-closed default: no ARC key means no org membership can be verified.
   const vendorOrgMembership = orgMembership ?? (() => Promise.resolve(null));
-  // Fail-closed default: no ARC key ⇒ caller resolves to no orgs ⇒ the vendor
-  // enquiry list is empty (never an unscoped cross-tenant scan).
   const vendorProfileOrgs = profileOrgs ?? (() => Promise.resolve([]));
 
-  // Couple-side enquiry BFF service. Its zap client + email sender
-  // are injected (tests) or built from env (index.ts). The email layer reuses the
-  // vendor email layer unless a dedicated one is supplied. `sendEmail` is
-  // pre-wrapped with error channel `never`: an `EmailError` is caught, logged as
-  // a warning, and swallowed so a broken transport never fails an enquiry.
+  const osnAuthOptions = organiserAuthOptions(db, options);
+  const osnIssuerUrl = osnAuthOptions.issuer;
+
+  const billingClient = billingBinding ? createBillingClient(billingBinding, osnIssuerUrl) : null;
+
   const enquiryEmailLayer = enquiryEmailLayerOption ?? vendorEmailLayer;
-  const enquirySendEmail = (msg: SendEmailInput): Effect.Effect<void, never, never> =>
+  const enquirySendEmail = (msg: SendEmailInput): Effect.Effect<boolean, never, never> =>
     EmailService.pipe(
       Effect.flatMap((email) => email.send(msg)),
+      Effect.as(true),
       Effect.provide(enquiryEmailLayer),
       Effect.catch((error) =>
         Effect.logWarning("[enquiries] email send failed — swallowing", {
           template: msg.template,
           reason: error.reason,
-        }),
+        }).pipe(Effect.as(false)),
       ),
       Effect.catchDefect((cause) =>
         Effect.logWarning("[enquiries] email send defected — swallowing", {
           template: msg.template,
           reason: String(cause),
-        }),
+        }).pipe(Effect.as(false)),
       ),
     );
   const enquiryService = createEnquiryService({
     zap: enquiryZapClient,
     sendEmail: enquirySendEmail,
-    // Organiser portal thread deep-link base. The enquiry thread is an
-    // ORGANISER surface, so it must live on the organiser origin
-    // (host.cireweddings.com) — NOT `webOrigin`, which is the guest invite site.
     threadBaseUrl: `${organiserOrigin.replace(/\/+$/, "")}/vendors/enquiries`,
+    gate: { billing: billingClient, enforced: vendorBillingEnforced },
+    organiserEmail: organiserEmailLookup,
   });
 
-  // Owner notices need a way to ask osn-api for the owners' addresses and a
-  // real transport passed in; without either, none are sent.
   const ownerNotices =
     organiserEmailLookup && emailLayerOption
       ? createOwnerNotices({
@@ -1097,594 +835,353 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         })
       : undefined;
 
-  // `db` turns on the organiser session cookie path in `osnAuth` — the way every
-  // browser authenticates now that the passkey ceremony lives on musubi.social.
-  const osnAuthOptions = organiserAuthOptions(db, options);
-  const osnIssuerUrl = osnAuthOptions.issuer;
-
-  // What decides whether a household is offered account linking. The claim and
-  // restore responses report it, and a link can only complete with a resolver.
-  // The run sheet's name lookup, cached for this app's life — one Worker
-  // isolate. Every open run sheet reads again on each publish, and most
-  // publishes are task writes, which change no name. The host list keeps the
-  // uncached resolver: it is read once a panel, not once a publish.
   const runSheetDisplays =
     resolveOsnProfileDisplays && cacheProfileDisplayResolver(resolveOsnProfileDisplays);
 
   const accountLinking: AccountLinking = {
     flags,
     canLink: resolveOsnAccountId !== undefined,
-    // Cached: the member match runs on every claim and restore, and a
-    // profile's account never changes. The RSVP stamp, the link POST and the
-    // unlink check keep the uncached resolver: each records or authorises on
-    // the answer, so an erased profile must stop matching at once.
     resolveAccountId: resolveOsnAccountId && cacheAccountResolver(resolveOsnAccountId),
     resolveAccountIdFresh: resolveOsnAccountId,
-    // musubi serves profile pictures from its own identity host, the OIDC
-    // issuer; no other avatar host is shown on the guest site.
     avatarOrigins: originOf(osnIssuerUrl),
-    // Uncached: the session row is the cache, five minutes long, and a second
-    // one in front would add its own life to that.
     resolveProfileDisplays: resolveOsnProfileDisplays,
     memberStepExcludedWeddings: options.memberStepExcludedWeddings,
   };
 
-  // One publisher for the co-host, checklist, schedule-change and settings
-  // writes. No hub bound ⇒ every signal is a counted no-op and the writes
-  // behave exactly as they did before push.
   const weddingSignals = createWeddingSignals(realtimeHub);
 
-  // The Stripe mounts below extend this chain.
-  const app =
-    // `aot: false` — Elysia's ahead-of-time compilation builds handlers via
-    // `new Function`, which Cloudflare Workers forbids (no dynamic code
-    // evaluation). The dynamic handler is plenty for this API's traffic.
-    new Elysia({ aot: false })
-      // `nosniff` on every response the app builds, so a browser never reads a
-      // JSON or CSV body as script or markup. Elysia starts each request's
-      // `set.headers` from these, so the header reaches a handler's return, a
-      // gate's or limiter's refusal, the origin guard's 403, the CORS
-      // preflight, and the error handler's 404 and 500. A Response a handler
-      // builds gets it too: Elysia copies these onto it, keeping any value the
-      // Response already sets, so a route that sets its own never sends two.
-      .headers({ "x-content-type-options": "nosniff" })
-      // Feature flags on the request context. Routes call
-      // `await flags.forRequest({ id }).then(f => f.isOn("cire.some-flag"))`.
-      // Decorated (not derived) — one provider per isolate; the per-request
-      // attribute binding happens in `forRequest`.
-      .decorate("flags", flags)
-      .use(
-        cors({
-          // Echo the request origin verbatim when it's in the allowlist — never
-          // `*` — so the browser will include credentials. Any mismatch gets no
-          // `Access-Control-Allow-Origin` header. Exact membership, the same
-          // rule as `originGuard`: a plain string list would go through the
-          // plugin's own matcher, which strips anything up to `://` and
-          // consults a plain object's inherited keys.
-          origin: (request) => corsOriginSet.has(request.headers.get("origin") ?? ""),
-          // Every method a route answers, and no other. The portals call this
-          // API cross-origin with credentials, so each non-GET call is
-          // preflighted and the browser refuses a method this list leaves out.
-          // `tests/app.test.ts` fails unless it matches the mounted routes.
-          methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-          allowedHeaders: ["Content-Type", "Authorization"],
-          credentials: true,
-        }),
-      )
-      .onError(({ code, error, set }) => {
-        if (code === "NOT_FOUND") {
-          set.status = 404;
-          return { error: "Not found" };
-        }
-        // Elysia's default error renderer puts `error.message` in the
-        // response body, which leaks internals (D1 error strings, Effect
-        // causes, table names) to callers — the claim endpoint is pre-auth.
-        // Log the detail, return a generic body.
-        //
-        // Log only NON-SENSITIVE identifiers — the Elysia error
-        // `code`, the error `name`, and (for `Data.TaggedError` defects) the
-        // tagged `_tag`. We deliberately do NOT log the free-form
-        // `error.message`: `redact()` scrubs by object KEY, not by substring
-        // inside a string value, so a rare unhandled message echoing guest
-        // input or a D1 internal would land verbatim in operator logs. The
-        // name/_tag are enough to triage the failure class without that risk.
-        const errorName = error instanceof Error ? error.name : typeof error;
-        const errorTag =
-          typeof error === "object" && error !== null && "_tag" in error
-            ? String((error as { _tag: unknown })._tag)
-            : undefined;
-        const errorFields = { code, name: errorName };
-        runCireSync(
-          Effect.logError(
-            "unhandled request error",
-            errorTag ? { ...errorFields, tag: errorTag } : errorFields,
-          ),
-        );
-        set.status = 500;
-        return { error: "Internal error" };
-      })
-      // Public CSP violation-report collector. Mounted BEFORE the origin guard:
-      // browsers POST CSP reports as an automated, creds-less request with a
-      // cross-origin (or null) `Origin` and no claim code, so the CSRF origin
-      // guard would 403 every real report. The route is unauthenticated, does no
-      // D1 write, and always 204s — there is no state to protect here. (Elysia
-      // `onBeforeHandle({ as: "global" })` applies to routes mounted after it on
-      // the chain, so ordering this `.use` first keeps the guard off this route.)
-      // A report's site label comes from the same three origins the rest of the
-      // app uses for the guest site, the organiser portal and the vendor portal.
-      .use(
-        createCspReportRoutes({
-          limiter: cspReportLimiter,
-          siteOrigins: { invites: webOrigin, host: organiserOrigin, vendor: vendorPortalOrigin },
-        }),
-      )
-      // Internal back-channel organiser-session revocation (osn-api → cire when
-      // an account signs out everywhere else or revokes cire's connection).
-      // Mounted BEFORE the origin guard for
-      // the same reason as the CSP collector: it is a server-to-server POST with
-      // no browser `Origin`, so the CSRF guard would 403 it. It is authenticated
-      // by a shared bearer secret (constant-time compared), not by Origin, and
-      // is disabled (503) when no secret is configured.
-      .use(
-        createInternalRevokeRoutes(db, {
-          revokeSecret: internalRevokeSecret,
-          limiter: internalRevokeLimiter,
-        }),
-      )
-      // osn-api's account-deletion preview and erasure. Mounted BEFORE the
-      // origin guard for the same reason: server-to-server, no browser
-      // `Origin`. ARC authenticates each call (lib/osn-arc.ts). The owner
-      // notices tell a wedding's remaining owners when the erasure takes its
-      // payout account's holder.
-      .use(
-        createInternalAccountDeletionRoutes(db, {
-          osnArc: { osnIssuer: osnIssuerUrl, kidSecret: osnArcKidSecret },
-          organiserOrigin,
-          ownerNotices,
-          deletionRecords,
-          ownerNoticeMarkers,
-        }),
-      )
-      // osn-api's account export, cire's section of it: the same reasons.
-      .use(
-        createInternalAccountExportRoutes(db, {
-          osnArc: { osnIssuer: osnIssuerUrl, kidSecret: osnArcKidSecret },
-          organiserOrigin,
-        }),
-      )
-      // The digest's one-click stop link. Mounted BEFORE the origin guard: a
-      // mail provider's one-click POST has no Origin, and the confirm page's
-      // form posts from this API's own origin. A signed token authorises it.
-      .use(
-        createRsvpDigestStopRoutes(db, {
-          key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
-          limiter: digestStopLimiter,
-        }),
-      )
-      // The guest site's fixed-path lookup. Mounted BEFORE the origin guard: its
-      // caller is the guest Worker's server render, whose fetch has no Origin.
-      // It reads public invite data only — no cookie, no write.
-      .use(createInviteResolveRoutes(db))
-      // CSRF origin guard on every state-changing method, using the
-      // same allowlist CORS echoes. Mounted before the route factories so it
-      // gates the whole app. Empty allowlist (dev) disables it.
-      .use(originGuard(corsOrigins))
-      // Organiser sign-in (OIDC relying party) + the session probe and sign-out.
-      // Mounted early: it is the one authenticated surface that must work before
-      // the caller has any session at all. `secure` tracks `webOrigin`'s scheme,
-      // the same test the guest session cookie uses.
-      .use(
-        createAuthOidcRoutes(db, {
-          oidc,
-          secureCookies: webOrigin.startsWith("https://"),
-          // Where a terminal callback/start failure lands when there is no
-          // trusted `return_to` — the organiser login page (an allowlisted
-          // origin), so the SPA can render a friendly message from `?auth_error`.
-          loginFallbackUrl: `${organiserOrigin.replace(/\/+$/, "")}/login/`,
-          portalOrigins: [new URL(organiserOrigin).origin, new URL(vendorPortalOrigin).origin],
-          startLimiter: oidcStartLimiter,
-          sessionLimiter: oidcSessionLimiter,
-          // Uncached, as for account linking above.
-          resolveProfileDisplays: resolveOsnProfileDisplays,
-        }),
-      )
-      .use(
-        createClaimRoutes(db, {
-          webOrigin,
-          limiter: claimLimiter,
-          turnstileVerifier,
-          accountLinking,
-        }),
-      )
-      // Session RESTORE for a household that already claimed. A sibling instance
-      // so it gets its own (page-load-sized) limiter instead of the claim
-      // endpoint's brute-force budget — same split as the hosts read/write pair.
-      .use(
-        createClaimSessionRoutes(db, {
-          webOrigin,
-          limiter: claimSessionLimiter,
-          accountLinking,
-        }),
-      )
-      .use(createClaimSignoutRoutes(db, { webOrigin, limiter: claimSessionLimiter }))
-      // "Who are you?": choose or clear the household member this session
-      // says it is. The restore's page-load-sized limiter; after the origin
-      // guard, like every route here.
-      .use(
-        createClaimMemberRoutes(db, {
-          limiter: claimSessionLimiter,
-          accountLinking,
-          deletionRecords,
-        }),
-      )
-      // No Turnstile on RSVP: guests reach it only with a valid `cire_session`
-      // cookie minted by a Turnstile-gated `/api/claim`, so a second bot check
-      // here is pure friction. Claim + organiser login keep the gate.
-      .use(createRsvpRoutes(db, { limiter: rsvpLimiter, accountLinking }))
-      // The household's plus-ones: same cookie, same no-Turnstile argument, and
-      // a per-IP limiter like the guest registry writes.
-      .use(createPlusOneRoutes(db, { limiter: plusOneLimiter, accountLinking }))
-      // Guest gift registry, four sibling instances by gate class: the gift
-      // IMAGE read takes no auth (a per-save uuid name, and a session lookup on
-      // every image on a page of dozens is the wrong trade — see the route);
-      // the LIST read and `/registry/mine` both need the household cookie, and
-      // both check the family against the wedding; the two writes need that
-      // cookie PLUS a per-IP limiter an Elysia guard would otherwise spread
-      // over the reads. Same no-Turnstile argument as RSVP above — the cookie
-      // came from a Turnstile-gated `/api/claim`.
-      //
-      // Every route here is invisible for a wedding below Gold: they answer
-      // 404 `registry_not_found`, not 402, because no caller — anonymous, or
-      // holding a cookie for some other wedding — may learn which weddings
-      // have bought which tier.
-      //
-      // `takesPayments` is the contribute route's own mount condition below:
-      // the list offers money and cash funds, and a fund's picture serves,
-      // only where a guest's press can reach a payment page and the gift it
-      // pays for will be recorded.
-      .use(createRegistryGuestImageRoutes(db, { assets, images, takesPayments }))
-      .use(createRegistryGuestListRoutes(db, { takesPayments }))
-      .use(createRegistryGuestMineRoutes(db))
-      .use(createRegistryGuestClaimRoutes(db, { limiter: registryGuestLimiter }))
-      // Giving money. Mounted only with the Stripe client AND the Connect
-      // webhook secret — a guest must never be offered a button that cannot
-      // lead anywhere, nor pay for a gift nothing will record. Its own limiter,
-      // apart from the claim one: every call is an outbound Stripe request.
-      .use(
-        giftStripe
-          ? createRegistryContributeRoutes(db, {
-              stripe: giftStripe,
-              limiter: registryContributeLimiter,
-              guestOrigin: webOrigin,
-            })
-          : new Elysia(),
-      )
-      .use(createOrganiserWeddingsRoutes(db, osnAuthOptions))
-      .use(createOrganiserExportRoutes(db, osnAuthOptions, exportLimiter, options.effectDb))
-      // The gift-log download: its own tighter per-user limiter, then the
-      // shared export one.
-      .use(
-        createOrganiserGiftExportRoutes(
-          db,
-          osnAuthOptions,
-          giftExportLimiter,
-          exportLimiter,
-          options.effectDb,
+  const app = new Elysia({ aot: false })
+    .headers({ "x-content-type-options": "nosniff" })
+    .decorate("flags", flags)
+    .use(
+      cors({
+        origin: (request) => corsOriginSet.has(request.headers.get("origin") ?? ""),
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allowedHeaders: ["Content-Type", "Authorization"],
+        credentials: true,
+      }),
+    )
+    .onError(({ code, error, set }) => {
+      if (code === "NOT_FOUND") {
+        set.status = 404;
+        return { error: "Not found" };
+      }
+      const errorName = error instanceof Error ? error.name : typeof error;
+      const errorTag =
+        typeof error === "object" && error !== null && "_tag" in error
+          ? String((error as { _tag: unknown })._tag)
+          : undefined;
+      const errorFields = { code, name: errorName };
+      runCireSync(
+        Effect.logError(
+          "unhandled request error",
+          errorTag ? { ...errorFields, tag: errorTag } : errorFields,
         ),
-      )
-      // The whole wedding as one archive: its own daily limiter, then the
-      // shared export one. After the origin guard, since it is a POST.
-      .use(
-        createWeddingArchiveRoutes(db, osnAuthOptions, {
-          archiveLimiter,
-          exportLimiter,
-          effectDb: options.effectDb,
-          assets,
-          sheets: r2,
-        }),
-      )
-      .use(createOrganiserWeddingCreateRoute(db, osnAuthOptions, weddingCreateLimiter))
-      .use(createOrganiserPreviewRoutes(db, osnAuthOptions, previewLimiter))
-      .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter))
-      // Co-host management. Reads (list hosts) admit owner OR co-host; writes
-      // (add, remove, role) are owner-only, leaving is any seat holder's own,
-      // and all of them sit behind a per-user limiter — split into sibling
-      // instances so the read isn't gated by the write limiter.
-      .use(createOrganiserHostsReadRoutes(db, osnAuthOptions, resolveOsnProfileDisplays))
-      .use(
-        createOrganiserHostsWriteRoutes(
-          db,
-          osnAuthOptions,
-          hostLimiter,
-          resolveOsnProfileByHandle,
-          osnBlockCheck,
-          ownerNotices,
-          weddingSignals,
-        ),
-      )
-      // Co-host autocomplete, sourced from the caller's OSN connections first
-      // and the global handle search second. osnAuth-only (not wedding-scoped) —
-      // any signed-in organiser can search while typing a co-host. Sibling
-      // instance so its limiter doesn't gate the host read/write routes.
-      .use(
-        createOrganiserHandleSearchRoutes(
-          osnAuthOptions,
-          handleSearchLimiter,
-          resolveOsnHandleSearch,
-          resolveOsnConnectionSearch,
-        ),
-      )
-      // General change API (the guest and event editor). Both front doors
-      // (DesiredState JSON + `{eventsCsv, guestsCsv}`) funnel into one pipeline.
-      .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
-      // Wedding-profile Settings. Reads admit owner OR
-      // co-host; the profile save is owner-only. No event location config —
-      // an event's place is its venue name and free-text `address`.
-      .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
-      // Organiser-recorded RSVPs. Editor records a
-      // phone/paper RSVP on a guest's behalf into the SAME `rsvps` table the
-      // invite writes to (upsert, last-writer-wins); stamped
-      // `consent_source='organiser_attested'` unless the save is status-only,
-      // which keeps the stored dietary answer's source. osnAuth, then a
-      // per-user limiter, then weddingEditor().
-      .use(createOrganiserRsvpRoutes(db, osnAuthOptions, organiserRsvpLimiter))
-      // Guest-side RSVP changes since each organiser last looked, their read
-      // marker, and their daily digest switch. Feed + marker admit every role
-      // that reads RSVPs (weddingMember); the switch is editor or owner
-      // (weddingEditor), the roles the digest goes to. Sibling instances, as
-      // for tasks below.
-      .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
-      .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
-      // Plus-one permission, per guest or per household. weddingEditor()-gated.
-      .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
-      // Checklist tasks. Reads admit any member role
-      // (weddingMember); writes require editor or owner (weddingEditor; viewer
-      // gets 403 read_only_role), then spend a per-user limiter. Split into
-      // sibling instances so the read gate never cross-contaminates with the
-      // write gate.
-      .use(createTaskReadRoutes(db, osnAuthOptions))
-      .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
-      // The day-of run sheet: read-only, for every role, a helper's included —
-      // so behind `weddingRunSheet()`, never `weddingMember()` — then Gold, then
-      // a per-user limiter. Narrowed on the server to the reader's scope.
-      .use(createRunSheetRoutes(db, osnAuthOptions, runSheetReadLimiter, runSheetDisplays))
-      .use(createBudgetReadRoutes(db, osnAuthOptions))
-      .use(createBudgetWriteRoutes(db, osnAuthOptions))
-      // Gift registry. Same read/write gate split as the modules above, and the
-      // same Gold tier gate: a wedding below Gold gets 402 `payment_required`
-      // from every route here, and the portal fades that module's nav row and
-      // offers the upgrade rather than opening it. Mounting it unconditionally
-      // is deliberate — the lock is the tier, not the absence of a route, so
-      // moving one wedding to Gold opens it with no deploy. The read, a
-      // settings save and a Stripe refresh all take `takesPayments`, so the
-      // reason they give for guests not giving money (`moneyGiftsBlockedBy`)
-      // is the guest list's own, and the portal never says guests can give
-      // money where the guest list offers none.
-      .use(
-        createRegistryReadRoutes(db, osnAuthOptions, {
-          takesPayments,
-          connectsExistingStripe: oauthDeps !== null,
-        }),
-      )
-      // `assets` goes to the write factory for ONE reason: deleting an item has to
-      // reap the R2 object its `image_key` pointed at, and D1's cascade stops at
-      // the row.
-      .use(createRegistryWriteRoutes(db, osnAuthOptions, { takesPayments, assets }))
-      // Stripe Connect onboarding — its own instance because its gate is
-      // `weddingOwner`, not `weddingEditor`: it names the bank account the money
-      // lands in. Mounted only when Stripe is configured at all.
-      .use(
-        stripe
-          ? createRegistryStripeRoutes(db, osnAuthOptions, {
-              stripe,
-              limiter: registryStripeLimiter,
-              organiserOrigin,
-              defaultCountry: stripeAccountCountry,
-              takesPayments,
-            })
-          : new Elysia(),
-      )
-      // Retiring the wedding's Stripe account: owner-only, behind the same
-      // per-organiser limiter, and mounted on every deployment and tier — it
-      // calls Stripe for nothing and only clears cire's own row.
-      .use(
-        createRegistryStripeRetireRoutes(db, osnAuthOptions, {
-          limiter: registryStripeLimiter,
-          takesPayments,
-          ownerNotices,
-        }),
-      )
-      // Stripe Connect OAuth: the start, behind the same owner, tier and
-      // per-organiser gates as onboarding, and the callback Stripe redirects
-      // the browser to. Mounted only when OAuth is configured.
-      .use(
-        oauthDeps ? createRegistryStripeOAuthRoutes(db, osnAuthOptions, oauthDeps) : new Elysia(),
-      )
-      .use(
-        oauthDeps ? createStripeOAuthCallbackRoutes(db, osnAuthOptions, oauthDeps) : new Elysia(),
-      )
-      // Link preview is another sibling instance, not part of the write group:
-      // it carries its own per-organiser limiter (it makes an outbound fetch,
-      // as the Stripe routes above now do), and an Elysia guard would spread
-      // that limiter across every write above.
-      .use(
-        createRegistryLinkPreviewRoutes(db, osnAuthOptions, {
-          limiter: registryPreviewLimiter,
-          linkPreviewOptions: registryLinkPreviewOptions,
-        }),
-      )
-      // The picker's thumbnails are their own sibling for the same reason: an
-      // outbound fetch per call, and a budget sized for six per preview.
-      .use(
-        createRegistryLinkThumbRoutes(db, osnAuthOptions, {
-          limiter: registryThumbLimiter,
-          images,
-          requireTransform: registryThumbRequireTransform,
-          linkPreviewOptions: registryLinkPreviewOptions,
-        }),
-      )
-      // Image saves are a fourth sibling for the same reason as the preview —
-      // their own outbound-fetch limiter — and the SERVE route is a fifth,
-      // because it admits any member role while the saves need an editor.
-      .use(
-        createRegistryImageRoutes(db, osnAuthOptions, {
-          limiter: registryImageLimiter,
-          assets,
-          imageOptions: registryLinkPreviewOptions,
-        }),
-      )
-      .use(createRegistryImageServeRoutes(db, osnAuthOptions, { assets, images }))
-      // Vendor CRM. Reads admit any member role (weddingMember);
-      // writes require editor or owner (weddingEditor; viewer gets 403
-      // read_only_role). Split into sibling instances so the read gate never
-      // cross-contaminates with the write gate. Write factory carries
-      // directoryService + emailLayer for the list-in-directory endpoint.
-      .use(createVendorReadRoutes(db, osnAuthOptions))
-      .use(
-        createVendorWriteRoutes(db, osnAuthOptions, {
+      );
+      set.status = 500;
+      return { error: "Internal error" };
+    })
+    .use(
+      createCspReportRoutes({
+        limiter: cspReportLimiter,
+        siteOrigins: { invites: webOrigin, host: organiserOrigin, vendor: vendorPortalOrigin },
+      }),
+    )
+    .use(
+      createInternalRevokeRoutes(db, {
+        revokeSecret: internalRevokeSecret,
+        limiter: internalRevokeLimiter,
+      }),
+    )
+    .use(
+      createInternalOperatorErasureRoutes(db, {
+        secret: operatorErasureSecret,
+        limiter: operatorErasureLimiter,
+        bridge: accountRemovalBridge,
+        organiserOrigin,
+        deletionRecords,
+        signals: weddingSignals,
+      }),
+    )
+    .use(
+      createInternalAccountDeletionRoutes(db, {
+        osnArc: { osnIssuer: osnIssuerUrl, kidSecret: osnArcKidSecret },
+        organiserOrigin,
+        ownerNotices,
+        deletionRecords,
+        ownerNoticeMarkers,
+      }),
+    )
+    .use(
+      createInternalAccountExportRoutes(db, {
+        osnArc: { osnIssuer: osnIssuerUrl, kidSecret: osnArcKidSecret },
+        organiserOrigin,
+      }),
+    )
+    .use(
+      createRsvpDigestStopRoutes(db, {
+        key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
+        limiter: digestStopLimiter,
+      }),
+    )
+    .use(createInviteResolveRoutes(db))
+    // WARNING: originGuard covers only the routes mounted after it.
+    .use(originGuard(corsOrigins))
+    .use(
+      createAuthOidcRoutes(db, {
+        oidc,
+        secureCookies: webOrigin.startsWith("https://"),
+        loginFallbackUrl: `${organiserOrigin.replace(/\/+$/, "")}/login/`,
+        portalOrigins: [new URL(organiserOrigin).origin, new URL(vendorPortalOrigin).origin],
+        startLimiter: oidcStartLimiter,
+        sessionLimiter: oidcSessionLimiter,
+        resolveProfileDisplays: resolveOsnProfileDisplays,
+      }),
+    )
+    .use(
+      createClaimRoutes(db, {
+        webOrigin,
+        limiter: claimLimiter,
+        turnstileVerifier,
+        accountLinking,
+      }),
+    )
+    .use(
+      createClaimSessionRoutes(db, {
+        webOrigin,
+        limiter: claimSessionLimiter,
+        accountLinking,
+      }),
+    )
+    .use(createClaimSignoutRoutes(db, { webOrigin, limiter: claimSessionLimiter }))
+    .use(
+      createClaimMemberRoutes(db, {
+        limiter: claimSessionLimiter,
+        accountLinking,
+        deletionRecords,
+      }),
+    )
+    .use(createRsvpRoutes(db, { limiter: rsvpLimiter, accountLinking }))
+    .use(createPlusOneRoutes(db, { limiter: plusOneLimiter, accountLinking }))
+    .use(createRegistryGuestImageRoutes(db, { assets, images, takesPayments }))
+    .use(createRegistryGuestListRoutes(db, { takesPayments }))
+    .use(createRegistryGuestMineRoutes(db))
+    .use(createRegistryGuestClaimRoutes(db, { limiter: registryGuestLimiter }))
+    .use(
+      giftStripe
+        ? createRegistryContributeRoutes(db, {
+            stripe: giftStripe,
+            limiter: registryContributeLimiter,
+            guestOrigin: webOrigin,
+          })
+        : new Elysia(),
+    )
+    .use(createOrganiserWeddingsRoutes(db, osnAuthOptions))
+    .use(createOrganiserExportRoutes(db, osnAuthOptions, exportLimiter, options.effectDb))
+    .use(
+      createOrganiserGiftExportRoutes(
+        db,
+        osnAuthOptions,
+        giftExportLimiter,
+        exportLimiter,
+        options.effectDb,
+      ),
+    )
+    .use(
+      createWeddingArchiveRoutes(db, osnAuthOptions, {
+        archiveLimiter,
+        exportLimiter,
+        effectDb: options.effectDb,
+        assets,
+        sheets: r2,
+      }),
+    )
+    .use(createOrganiserWeddingCreateRoute(db, osnAuthOptions, weddingCreateLimiter))
+    .use(createOrganiserPreviewRoutes(db, osnAuthOptions, previewLimiter))
+    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter))
+    .use(createOrganiserHostsReadRoutes(db, osnAuthOptions, resolveOsnProfileDisplays))
+    .use(
+      createOrganiserHostsWriteRoutes(
+        db,
+        osnAuthOptions,
+        hostLimiter,
+        resolveOsnProfileByHandle,
+        osnBlockCheck,
+        ownerNotices,
+        weddingSignals,
+      ),
+    )
+    .use(
+      createOrganiserHandleSearchRoutes(
+        osnAuthOptions,
+        handleSearchLimiter,
+        resolveOsnHandleSearch,
+        resolveOsnConnectionSearch,
+      ),
+    )
+    .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
+    .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
+    .use(createOrganiserRsvpRoutes(db, osnAuthOptions, organiserRsvpLimiter))
+    .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
+    .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
+    .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
+    .use(createTaskReadRoutes(db, osnAuthOptions))
+    .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
+    .use(createRunSheetRoutes(db, osnAuthOptions, runSheetReadLimiter, runSheetDisplays))
+    .use(createBudgetReadRoutes(db, osnAuthOptions))
+    .use(createBudgetWriteRoutes(db, osnAuthOptions))
+    .use(
+      createRegistryReadRoutes(db, osnAuthOptions, {
+        takesPayments,
+        connectsExistingStripe: oauthDeps !== null,
+      }),
+    )
+    .use(createRegistryWriteRoutes(db, osnAuthOptions, { takesPayments, assets }))
+    .use(
+      stripe
+        ? createRegistryStripeRoutes(db, osnAuthOptions, {
+            stripe,
+            limiter: registryStripeLimiter,
+            organiserOrigin,
+            defaultCountry: stripeAccountCountry,
+            takesPayments,
+          })
+        : new Elysia(),
+    )
+    .use(
+      createRegistryStripeRetireRoutes(db, osnAuthOptions, {
+        limiter: registryStripeLimiter,
+        takesPayments,
+        ownerNotices,
+      }),
+    )
+    .use(oauthDeps ? createRegistryStripeOAuthRoutes(db, osnAuthOptions, oauthDeps) : new Elysia())
+    .use(oauthDeps ? createStripeOAuthCallbackRoutes(db, osnAuthOptions, oauthDeps) : new Elysia())
+    .use(
+      createRegistryLinkPreviewRoutes(db, osnAuthOptions, {
+        limiter: registryPreviewLimiter,
+        linkPreviewOptions: registryLinkPreviewOptions,
+      }),
+    )
+    .use(
+      createRegistryLinkThumbRoutes(db, osnAuthOptions, {
+        limiter: registryThumbLimiter,
+        images,
+        requireTransform: registryThumbRequireTransform,
+        linkPreviewOptions: registryLinkPreviewOptions,
+      }),
+    )
+    .use(
+      createRegistryImageRoutes(db, osnAuthOptions, {
+        limiter: registryImageLimiter,
+        assets,
+        imageOptions: registryLinkPreviewOptions,
+      }),
+    )
+    .use(createRegistryImageServeRoutes(db, osnAuthOptions, { assets, images }))
+    .use(createVendorReadRoutes(db, osnAuthOptions))
+    .use(
+      createVendorWriteRoutes(db, osnAuthOptions, {
+        directoryService: vendorDirectoryService,
+        emailLayer: vendorEmailLayer,
+      }),
+    )
+    .use(createVendorDirectoryReadRoutes(db, osnAuthOptions, directoryLimiter))
+    .use(createVendorDirectoryWriteRoutes(db, osnAuthOptions, directoryLimiter))
+    .use(
+      createOrganiserEnquiriesRoutes(db, osnAuthOptions, {
+        enquiryService,
+        limiter: enquiryLimiter,
+        reachLimiter: enquiryReachLimiter,
+        directoryService: vendorDirectoryService,
+      }),
+    )
+    .use(createInvitePublicRoutes(db, assets, images))
+    .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteDesigns))
+    .use(createInviteFaqRoutes(db, osnAuthOptions, inviteLimiter))
+    .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking))
+    .use(
+      createAccountLinkPostRoute(
+        db,
+        osnAuthOptions,
+        accountLinkLimiter,
+        flags,
+        resolveOsnAccountId,
+        webOrigin,
+      ),
+    )
+    .use(
+      createVendorPortalRoutes(
+        db,
+        {
           directoryService: vendorDirectoryService,
-          emailLayer: vendorEmailLayer,
-        }),
-      )
-      // Vendor directory browse. Admits
-      // any wedding member (weddingMember). Per-user rate limiter to cap the
-      // D1 query amplifier from scripted callers with valid organiser tokens.
-      .use(createVendorDirectoryReadRoutes(db, osnAuthOptions, directoryLimiter))
-      // Vendor directory add-from-directory write route.
-      // weddingEditor-gated (viewer gets 403 read_only_role).
-      .use(createVendorDirectoryWriteRoutes(db, osnAuthOptions, directoryLimiter))
-      // Couple-side vendor enquiries. Reads (list + messages) admit
-      // any member (weddingMember); writes (open / reply / add-to-budget) require
-      // editor or owner (weddingEditor; viewer → 403 read_only_role) behind a
-      // per-user limiter. The enquiry service was built once above with its zap
-      // client + email sender; if zap is null, open/reply degrade to 503.
-      .use(
-        createOrganiserEnquiriesRoutes(db, osnAuthOptions, {
-          enquiryService,
-          limiter: enquiryLimiter,
-          directoryService: vendorDirectoryService,
-        }),
-      )
-      // Invite builder. Public reads (guest site) + organiser writes split into
-      // sibling instances so the guest GET isn't behind osnAuth.
-      .use(createInvitePublicRoutes(db, assets, images))
-      .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteDesigns))
-      // The invite FAQ's writes. Same limiter instance as the builder's other
-      // writes, so an organiser's invite edits share one per-IP budget.
-      .use(createInviteFaqRoutes(db, osnAuthOptions, inviteLimiter))
-      // Account linking. Two sibling instances on the same prefix: DELETE needs
-      // only the guest session; the POST link additionally requires an OSN
-      // token. Splitting them is what method-gates the OSN check to POST without
-      // gating the guest-only unlink (same sibling pattern as rsvp + organiser).
-      // The household's link state is read through the claim and restore
-      // responses, not here.
-      .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking))
-      .use(
-        createAccountLinkPostRoute(
-          db,
-          osnAuthOptions,
-          accountLinkLimiter,
-          flags,
-          resolveOsnAccountId,
-          webOrigin,
-        ),
-      )
-      // Vendor-facing portal: listing self-management + claim redemption.
-      // Mounted at /api/vendor (NOT under the wedding/organiser group). A
-      // redeemed claim is held for an operator; the enquiries buffered against
-      // the listing are handed over by the daily cron once one confirms it.
-      .use(
-        createVendorPortalRoutes(
-          db,
-          {
-            directoryService: vendorDirectoryService,
-            orgMembership: vendorOrgMembership,
-            profileOrgs: vendorProfileOrgs,
-          },
-          osnAuthOptions,
-          vendorPortalLimiter,
-        ),
-      )
-      // Vendor-side enquiry routes: list + thread + reply + quote,
-      // mounted at /api/vendor. osnAuth()-gated; the per-enquiry org gate
-      // resolves the owning org from the enquiry's listing and 404s on a
-      // cross-tenant id (no enumeration). Writes behind the shared per-user
-      // enquiry limiter.
-      .use(
-        createVendorEnquiriesRoutes(db, osnAuthOptions, {
-          enquiryService,
           orgMembership: vendorOrgMembership,
           profileOrgs: vendorProfileOrgs,
-          limiter: enquiryLimiter,
-        }),
-      )
-      // The seating chart.
-      .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter))
-      // The portal's read of the invite images. The organiser-facing customisation
-      // links the closing image here, because the public route keeps it for claimed
-      // households. A sibling of the invite builder's writes, with no limiter — see
-      // `createInviteImageServeRoutes`.
-      .use(createInviteImageServeRoutes(db, osnAuthOptions, { assets, images }))
-      // An owner's wedding delete and restore, and redeeming an unlock code.
-      .use(
-        createOrganiserWeddingDeleteRoute(
-          db,
-          osnAuthOptions,
-          weddingLifecycleLimiter,
-          ownerNotices,
-          weddingSignals,
-          deletionRecords,
-        ),
-      )
-      .use(
-        createOrganiserWeddingRestoreRoute(
-          db,
-          osnAuthOptions,
-          weddingLifecycleLimiter,
-          deletionRecords,
-        ),
-      )
-      // A host removing their Cire data and keeping their Musubi account.
-      .use(
-        createOrganiserAccountRoutes(db, osnAuthOptions, {
-          limiter: accountRemovalLimiter,
-          bridge: accountRemovalBridge,
-          ownerNotices,
-          signals: weddingSignals,
-          organiserOrigin,
-          secureCookies: webOrigin.startsWith("https://"),
-          deletionRecords,
-        }),
-      )
-      .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))
-      // The realtime fallback beacon.
-      .use(createRealtimeFallbackRoutes({ limiter: realtimeFallbackLimiter }));
-  // Widened before the conditional Stripe mounts below. `secret ? app.use(…) :
-  // app` makes TypeScript compare the chain's type with that type plus one
-  // `.use()`, and the comparison fails `typecheck` with TS2589. No type limit
-  // keeps the Stripe webhooks after the chain: inside it, `.use(secret ? routes
-  // : new Elysia())` type-checks.
+        },
+        osnAuthOptions,
+        vendorPortalLimiter,
+      ),
+    )
+    .use(
+      vendorBillingCheckoutEnabled && billingClient
+        ? createVendorBillingRoutes(osnAuthOptions, {
+            billing: billingClient,
+            orgMembership: vendorOrgMembership,
+            vendorPortalOrigin,
+            inrEnabled: vendorBillingInrEnabled,
+            limiter: vendorBillingLimiter,
+          })
+        : new Elysia(),
+    )
+    .use(
+      createVendorEnquiriesRoutes(db, osnAuthOptions, {
+        enquiryService,
+        orgMembership: vendorOrgMembership,
+        profileOrgs: vendorProfileOrgs,
+        limiter: enquiryLimiter,
+      }),
+    )
+    .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter))
+    .use(createInviteImageServeRoutes(db, osnAuthOptions, { assets, images }))
+    .use(
+      createOrganiserWeddingDeleteRoute(
+        db,
+        osnAuthOptions,
+        weddingLifecycleLimiter,
+        ownerNotices,
+        weddingSignals,
+        deletionRecords,
+      ),
+    )
+    .use(
+      createOrganiserWeddingRestoreRoute(
+        db,
+        osnAuthOptions,
+        weddingLifecycleLimiter,
+        deletionRecords,
+      ),
+    )
+    .use(
+      createOrganiserAccountRoutes(db, osnAuthOptions, {
+        limiter: accountRemovalLimiter,
+        bridge: accountRemovalBridge,
+        ownerNotices,
+        signals: weddingSignals,
+        organiserOrigin,
+        secureCookies: webOrigin.startsWith("https://"),
+        deletionRecords,
+      }),
+    )
+    .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))
+    .use(createRealtimeFallbackRoutes({ limiter: realtimeFallbackLimiter }));
   const rootApp: AnyElysia = app;
-  // Stripe's own deliveries. Mounted only with a signing secret: nothing else
-  // authenticates this endpoint, so without one it must not exist.
   const withStripeWebhook: AnyElysia = connectWebhookSecret
     ? rootApp.use(createStripeWebhookRoutes(db, { webhookSecret: connectWebhookSecret }))
     : rootApp;
-  // Self-serve upgrades, and the platform webhook that grants them: both or
-  // neither. The routes open a platform checkout, and only the webhook moves a
-  // purchase off `pending`, so where it cannot mount (no signing secret) no
-  // tier is sold — an owner would pay and never get it. Both use one upgrade
-  // service, which needs the Stripe client. No client, no purchase surface.
-  //
-  // A deployed tier's two webhooks are two dashboard endpoints, each with its
-  // own signing secret, so one value in both means one of them verifies
-  // nothing — and this one may be it. Locally one `stripe listen` signs both.
   const sharesConnectSecret =
     requireDistinctStripeSecrets &&
     platformWebhookSecret !== null &&
     platformWebhookSecret === connectWebhookSecret;
-  // Each once per app build: per isolate on the Worker, once at boot locally.
-  // Each names variables, never their values.
   if (stripe && sharesConnectSecret) {
     runCireSync(
       Effect.logError(
@@ -1698,8 +1195,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   } else if (
     stripe &&
     !platformWebhookSecret &&
-    // A blank Price id sells nothing, as the catalogue reads it: a deployment
-    // with no Price sells no tier anyway, and the secret would change nothing.
     Object.values(upgradePrices).some((priceId) => Boolean(priceId?.trim()))
   ) {
     runCireSync(
@@ -1713,15 +1208,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     );
   }
   if (!stripe || !platformWebhookSecret || sharesConnectSecret) return withStripeWebhook;
-  // ONE catalogue, shared by the routes and the service. Two would mean two
-  // price caches in the same isolate, so every cached read would be paid for
-  // twice against the platform's Stripe quota.
   const upgradeCatalogue = createUpgradeCatalogue({ stripe, prices: upgradePrices });
   const upgrades = createUpgradeService({
     stripe,
     catalogue: upgradeCatalogue,
-    // A refund cire makes is told to the wedding's owners where cire can send
-    // owner mail.
     notifyRefund: ownerNotices?.refundIssued,
   });
   return withStripeWebhook
@@ -1734,8 +1224,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(
-      // The platform endpoint, on its own secret: a different Stripe endpoint
-      // from the Connect one above.
       createStripePlatformWebhookRoutes(db, {
         webhookSecret: platformWebhookSecret,
         upgrades,

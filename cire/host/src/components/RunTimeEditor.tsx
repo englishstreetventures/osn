@@ -40,12 +40,8 @@ export interface RunTimeEditorProps {
   eventsFailed?: boolean;
 }
 
-/** The longest a linked task may sit from its event's start, as the API holds
- *  it (`MAX_RUN_OFFSET_MINUTES`): a day. */
 const MAX_OFFSET_MINUTES = 1440;
 
-/** What a refused save says, in the popover. A signed-out answer is not here:
- *  it sends the organiser to sign in. */
 const REFUSED = {
   not_saved: "This time wasn't saved — reload and try again.",
   event_not_in_wedding: "That event is gone — pick another.",
@@ -53,7 +49,6 @@ const REFUSED = {
   failed: "Couldn't save the time.",
 } as const satisfies Record<Exclude<RunTimeRefusal, "signed_out">, string>;
 
-/** An event the editor offers, with its start read on its own clock. */
 interface OfferedEvent {
   event: EventRow;
   start: ZonedTime | null;
@@ -61,12 +56,8 @@ interface OfferedEvent {
 
 const NO_EVENTS: readonly OfferedEvent[] = [];
 
-/** Each events list the editor has offered, by start: worked out once per list,
- *  however many checklist rows offer it. */
 const offered = new WeakMap<readonly EventRow[], readonly OfferedEvent[]>();
 
-/** The events by start, each with its start on its own clock. Read only when a
- *  popover opens, and shared by every row given the same list. */
 function eventsByStart(events: readonly EventRow[] | null): readonly OfferedEvent[] {
   if (!events) return NO_EVENTS;
   let sorted = offered.get(events);
@@ -83,29 +74,19 @@ function eventsByStart(events: readonly EventRow[] | null): readonly OfferedEven
   return sorted;
 }
 
-/** A task's time as its row shows it, or null when it has none. */
 function shownTime(task: TaskRow): ZonedTime | null {
   return task.runAt ? zonedTime(task.runAt, task.runTimezone ?? null) : null;
 }
 
-/** The empty slot: a dotted circle holding a clock, like the holders' +. It
- *  is the boundary of an unfilled control, so `--border-strong`, and gold on
- *  hover and while its popover is open. */
 const SLOT =
   "border-border-strong bg-bg text-text-muted hover:border-gold hover:text-text data-[expanded]:border-gold data-[expanded]:text-gold-ink flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dotted transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
-/** A time: a pill holding a clock and the time. */
 const PILL =
   "font-body text-ui-xs inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-medium whitespace-nowrap tabular-nums";
-/** The pill's ink: a time, or one whose event was removed. */
 const PILL_INK = "border-border-strong text-text";
 const PILL_INK_REMOVED = "border-warn/60 text-warn";
-/** The pill as a control. */
 const PILL_CONTROL =
   "hover:border-gold data-[expanded]:border-gold transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
 
-/** What the trigger and the read-only chip both show: a glyph, the time, and
- *  what a screen reader needs to know which task's time it is. The time is
- *  on the task's own clock; when that is not the reader's, its zone says so. */
 function TimeFace(props: { task: TaskRow; time: ZonedTime }) {
   const away = () => {
     const here = props.task.runAt ? zonedTime(props.task.runAt, browserTimeZone()) : null;
@@ -163,7 +144,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   let trigger: HTMLButtonElement | undefined;
 
   const [open, setOpen] = createSignal(false);
-  // The panel stays drawn while its droplet exit runs (`exit-hold.ts`).
   const exit = createExitHold(open);
   const openedBy = createOpenedBy();
   const [saving, setSaving] = createSignal(false);
@@ -176,31 +156,22 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   const [date, setDate] = createSignal("");
   const [time, setTime] = createSignal("");
   const [zone, setZone] = createSignal("");
-  /** The organiser has set these themselves; a default arriving late (the
-   *  events loading after the popover opened) leaves them alone. */
   let dateTouched = false;
   let zoneTouched = false;
 
   const shown = () => shownTime(props.task);
   const hasTime = () => props.task.runAt !== null || (props.task.eventId ?? null) !== null;
 
-  /** The events by start, each with its start on its own clock: read when the
-   *  popover asks, never as the row mounts. */
   const events = () => eventsByStart(props.events);
   const chosen = () => events().find((e) => e.event.id === eventId()) ?? null;
-  /** The linked event's name, or how to speak of it while the events load or
-   *  once it is gone. */
   const eventName = () => chosen()?.event.name ?? "the event";
 
-  /** The zone every event shares, else the browser's. */
   const defaultZone = () => {
     const zones = new Set((props.events ?? []).map((e) => e.timezone).filter(Boolean));
     return zones.size === 1 ? [...zones][0]! : browserTimeZone();
   };
-  /** The first event's date on its own clock: the day, for a new time. */
   const defaultDate = () => events().find((e) => e.start !== null)?.start?.date ?? "";
 
-  /** The form, from the task as it is now. */
   const reset = () => {
     const task = props.task;
     const linked = (task.eventId ?? null) !== null && (task.runOffsetMinutes ?? null) !== null;
@@ -217,8 +188,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
     zoneTouched = !linked && Boolean(task.runTimezone);
   };
 
-  // The events can land after the popover opened on an empty list: the
-  // defaults they decide follow them, unless the organiser has set their own.
   createEffect(
     () => props.events,
     () => {
@@ -236,7 +205,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
     if (start && !dateTouched) setDate(start.date);
   };
 
-  /** Minutes as typed: a whole number within a day, or null. */
   const typedMinutes = (): number | null => {
     const raw = minutes().trim();
     if (!/^\d{1,4}$/.test(raw)) return null;
@@ -244,7 +212,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
     return n <= MAX_OFFSET_MINUTES ? n : null;
   };
 
-  /** Where an offset lands, on the event's clock: "Sat 20 Jun, 2:30 pm". */
   const lands = () => {
     const picked = chosen();
     const n = typedMinutes();
@@ -256,7 +223,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
     return at ? `${at.day}, ${at.time}` : null;
   };
 
-  /** The write the form describes, or what is missing from it. */
   const patch = (): RunTimePatch | string => {
     const picked = eventId();
     if (picked && mode() === "offset") {
@@ -284,8 +250,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
     if (result.ok) {
       haptic("commit");
       setOpen(false);
-      // The popover hands the focus back as it closes; said here too, so it
-      // lands on the trigger even when the popover was already closing.
       trigger?.focus({ preventScroll: true });
       return;
     }
@@ -360,8 +324,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
             novalidate
             aria-busy={saving() ? "true" : undefined}
           >
-            {/* The heading alone in sight. The task's title is said to a
-                screen reader, which cannot see the row the popover grew from. */}
             <Popover.Title class={eyebrowClass({ tone: "muted" })}>Set task time</Popover.Title>
             <Popover.Description class="sr-only">{props.task.title}</Popover.Description>
 
@@ -385,17 +347,11 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
                       Loading the events…
                     </option>
                   </Show>
-                  {/* The task's event before the list holds it: still loading,
-                      or taken off the schedule since the task was read. */}
                   <Show when={eventId() !== "" && chosen() === null}>
                     <option value={eventId()} selected>
                       {props.events === null ? "Its event" : "An event no longer on the schedule"}
                     </option>
                   </Show>
-                  {/* `selected` on each option as well as `value` on the
-                      select: the events can be read again under an open
-                      popover, and a select sets its value only when the
-                      value changes, not when its options do. */}
                   <For each={events()}>
                     {(entry) => (
                       <option value={entry.event.id} selected={entry.event.id === eventId()}>
@@ -548,8 +504,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
                 <Button variant="subtle" onClick={() => setOpen(false)}>
                   Cancel
                 </Button>
-                {/* Not `disabled` while saving: a disabled button drops the
-                    focus it holds, and the focus has to survive the save. */}
                 <Button
                   type="submit"
                   variant="primary"
@@ -567,7 +521,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   );
 }
 
-/** A date and a time, side by side. */
 function DateAndTime(props: {
   date: string;
   time: string;

@@ -25,7 +25,6 @@ describe("hostCodeService.ensureForWedding", () => {
           "cire-wedding",
         );
         expect(publicId).toMatch(/^HOST-[A-F0-9]{32}$/);
-        // Hands back the slug it was given, for the path-routed preview link.
         expect(slug).toBe("cire-wedding");
 
         const allEvents = yield* claimService.listEvents(BOOTSTRAP_WEDDING_ID, "cire-wedding");
@@ -35,7 +34,6 @@ describe("hostCodeService.ensureForWedding", () => {
           allEvents.map((e) => e.id).toSorted(),
         );
 
-        // Exactly one host family exists for the wedding.
         const hostFamilies = yield* Effect.promise(() =>
           Promise.resolve(
             db
@@ -86,7 +84,6 @@ describe("hostCodeService.ensureForWedding", () => {
           "cire-wedding",
         );
 
-        // A new event lands (e.g. via a later spreadsheet import).
         yield* Effect.promise(() =>
           Promise.resolve(
             db
@@ -106,7 +103,6 @@ describe("hostCodeService.ensureForWedding", () => {
           ),
         );
 
-        // Before re-ensuring, the host doesn't see it yet.
         const before = yield* claimService.lookup(publicId);
         expect(before.events.some((e) => e.id === "evt_after_host")).toBe(false);
 
@@ -118,8 +114,6 @@ describe("hostCodeService.ensureForWedding", () => {
   );
 
   it("fails with HostCodeError when a DB write throws", async () => {
-    // A Db whose reads pass through to a seeded DB but whose writes throw, so
-    // the family insert fails inside the service's `write` wrapper.
     const real = createDb(":memory:");
     seedDb(real);
     const failing = new Proxy(real, {

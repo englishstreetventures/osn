@@ -1,47 +1,13 @@
-// Types only, through the package's own export: a consumer's type check reads
-// `orb-api.ts` there and stops, rather than following `orb.tsx` into the
-// vendored engine (`component-library.md` §Orb).
 import type { OrbProps } from "@shared/ui/ui/orb";
 import type { ComponentProps, JSX } from "@solidjs/web";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
 import { createSignal, omit, onSettled, Show, type Component } from "solid-js";
 
-/**
- * The press: while a pointer or a held Space presses the button, it scales to
- * 0.97, and eases back when let go. Not while it is disabled, nor while it
- * says it is unavailable (`aria-disabled`, which `busy` sets, so a busy button
- * that keeps keyboard focus does not press either), and not at all under
- * `prefers-reduced-motion: reduce`.
- *
- * It sets `scale`, not `transform`, so a transform a call site sets is never
- * overwritten: the two compose. It belongs to the box, so `inline` does not
- * press: an `<a>` at `display: inline` cannot be transformed, and the
- * `<button>` spelling of the same link should not press where the `<a>` cannot.
- * `TRANSITION` eases it.
- */
 const PRESS = "base:motion-safe:active:not-disabled:not-aria-disabled:scale-97";
 
-/**
- * The box every size but `inline` draws: one centred row, glyph and label, at
- * the control weight, and the press. `inline` draws none, so it takes the
- * sentence's type and wraps with it; that is why these live in each size rather
- * than in the base, where an `inline` override would tie with them. The type
- * step is not here either: each size names its own, so no two `base:`
- * utilities set one property on one button and none depends on the order
- * Tailwind emits them in.
- */
 const BOX = `base:inline-flex base:items-center base:justify-center base:gap-2 base:whitespace-nowrap base:font-medium ${PRESS}`;
 
-/**
- * The colours fade as Tailwind's `transition-colors` fades them — the same ten
- * properties, its default duration and curve — and the press eases on the
- * contract's press tokens, `--ui-dur-fast` on `--ui-ease-out`. A transition
- * takes one list per longhand, matched by position, so the press's timing is
- * the eleventh entry of each. Written as arbitrary properties rather than
- * `duration-*` and `ease-*`, which would also set `--tw-duration` and
- * `--tw-ease` on every button.
- */
 const TRANSITION =
   "base:[transition-property:color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,--tw-gradient-from,--tw-gradient-via,--tw-gradient-to,scale] " +
   "base:[transition-duration:var(--default-transition-duration),var(--default-transition-duration),var(--default-transition-duration),var(--default-transition-duration),var(--default-transition-duration),var(--default-transition-duration),var(--default-transition-duration),var(--default-transition-duration),var(--default-transition-duration),var(--default-transition-duration),var(--ui-dur-fast)] " +
@@ -153,39 +119,20 @@ type ButtonProps = ComponentProps<"button"> &
     | { variant: "link"; size: "inline"; busy?: never }
   );
 
-/** `ButtonProps` with the union flattened: what the component reads. */
 type Flat = ComponentProps<"button"> & {
   variant?: Variant | null;
   size?: "default" | "sm" | "lg" | "icon" | "inline";
   busy?: boolean;
 };
 
-/**
- * Dimmed as a disabled button is, and passed through by the pointer. A busy
- * button keeps keyboard focus, and its focus ring is a box shadow that the
- * button's own opacity would fade below 3:1, so while focused from the keyboard
- * it stays at full strength; the orb and its label still say it is busy.
- */
 const BUSY = "base:pointer-events-none base:opacity-50 base:focus-visible:opacity-100";
 
-/** The room the 20px orb takes, held while its module loads. */
 const ROOM = "base:inline-block base:size-5 base:shrink-0";
 
-// The orb's module is fetched the first time a page needs it, and only then,
-// so an app none of whose buttons is ever busy fetches it never. Its own
-// export, so the bundler gives it a chunk of its own, and a consumer's type
-// check stops at the types above.
 const [loadedOrb, setLoadedOrb] = createSignal<Component<OrbProps>>();
 let loading: Promise<unknown> | undefined;
-// Set by the first button that queues the idle-time fetch, so a page of such
-// buttons queues one.
 let prefetchQueued = false;
 
-/**
- * Fetch the orb's module once. A failed fetch leaves the room the orb would
- * take, and is forgotten, so the next button to turn busy asks again; Chromium
- * then fetches the module anew (`button-busy-failed.browser.test.tsx`).
- */
 function loadOrb() {
   loading ??= import("@shared/ui/ui/orb").then(
     (module) => setLoadedOrb(() => module.Orb),
@@ -195,13 +142,11 @@ function loadOrb() {
   );
 }
 
-/** Run `task` when the page is next idle, or soon where there is no idle callback. */
 function whenIdle(task: () => void) {
   if (typeof requestIdleCallback === "function") requestIdleCallback(task, { timeout: 2000 });
   else setTimeout(task, 1);
 }
 
-/** The orb, or the room for it until its module arrives. */
 const BusyMark: Component = () => {
   onSettled(() => {
     loadOrb();
@@ -227,19 +172,12 @@ const Button: Component<ButtonProps> = (props) => {
     "children",
   );
 
-  // A button that takes `busy` will likely wait on something, so fetch the
-  // orb once the page is idle, and its first wait draws it at once. One idle
-  // fetch per page: after a failed one, the orb is asked for again only when a
-  // button turns busy.
   onSettled(() => {
     if (own.busy === undefined || prefetchQueued || loadedOrb()) return;
     prefetchQueued = true;
     whenIdle(loadOrb);
   });
 
-  // Attached whether or not the caller passed `onClick`: a submit button
-  // usually has none, and a click is how a key press or a form's implicit
-  // submission reaches it too, so cancelling the click refuses all of them.
   const click: JSX.EventHandler<HTMLButtonElement, MouseEvent> = (event) => {
     if (own.busy) {
       event.preventDefault();

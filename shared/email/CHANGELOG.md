@@ -1,5 +1,19 @@
 # @shared/email
 
+## 0.25.1
+
+### Patch Changes
+
+- b7848e3: Delete every comment `landmines-style/no-comments` reports in `shared/` and `musubi/infra`, keeping TSDoc on exports and one-line `// WARNING:` and `// DEFER:` notes. Happy-dom tests move to `*.dom.test.ts(x)` and a `unit-dom` Vitest project, and `notAHost(…)` from `@shared/infra` replaces the `// not a host` comment the literal-host scan read.
+- Updated dependencies [b7848e3]
+  - @shared/observability@0.28.4
+
+## 0.25.0
+
+### Minor Changes
+
+- a83dff2: `SendEmailInput` takes an optional `replyTo`: Resend and Cloudflare send it as `reply_to`, and the log transport records it. A value that is not one bare address fails `render_failed` before any request. `enquiry-new` gains an email-only form, `{ emailOnly: true, vendorName, weddingName, message, coupleEmail? }`, for a vendor who receives the whole enquiry by email. With `coupleEmail` the vendor replies to the couple directly; without it the email says the couple's contact details are not included and asks the vendor to subscribe to reply in Cire.
+
 ## 0.24.6
 
 ### Patch Changes

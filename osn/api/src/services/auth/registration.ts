@@ -1,9 +1,3 @@
-/**
- * Account creation: the legacy direct `registerProfile`, sign-up through an
- * emailed link (begin, resend, status), and the public handle-availability
- * check.
- */
-
 import { accounts, organisations, users } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
@@ -53,11 +47,6 @@ import type {
 import type { TokensModule } from "./tokens";
 import type { ProfileWithEmail, SessionMeta } from "./types";
 
-/**
- * What a taken address's request parks: no address and no handle, so nothing
- * is ever mailed for it and no claim can finish it. A request that carries no
- * sign-up parks the same.
- */
 const DECOY_SIGN_UP: PendingSignUp = { email: "", handle: "", displayName: null };
 
 /** What a sign-up status poll answers. */
@@ -82,9 +71,6 @@ export type RegistrationStatus =
 
 export function createRegistrationModule(
   ctx: AuthContext,
-  // Uniqueness probes run as a single inline UNION ALL query, so the profiles
-  // module is not consulted. The parameter stays (underscore-prefixed) so the
-  // module factory wiring in index.ts stays uniform.
   _profiles: ProfilesModule,
   tokens: TokensModule,
   links: EmailLinkModule,
@@ -102,11 +88,6 @@ export function createRegistrationModule(
   } = ctx;
   const { issueSignUpSession } = tokens;
 
-  /**
-   * An `'email'` row if an account has `email`, and a `'handle'` row for each
-   * of {@link handleArms}: one UNION ALL of four terms, within D1's limit of
-   * five (`wiki/shared/d1-limits.md`).
-   */
   const collisionProbe = (db: DbService["db"], email: string, handle: string) =>
     unionAll(
       db
@@ -116,12 +97,6 @@ export function createRegistrationModule(
       ...handleArms(db, heldHandleDigest, handle),
     );
 
-  /**
-   * Registers a new profile (and its owning account) directly, with no proof of
-   * the address. Fails if the email or handle is already taken. Seed scripts
-   * and tests use it; people sign up through the emailed link below.
-   * The email is stored and returned lower-cased, as `beginRegistration` stores it.
-   */
   const registerProfile = (
     typedEmail: string,
     handle: string,
@@ -148,7 +123,6 @@ export function createRegistrationModule(
         try: () => collisionProbe(db, email, handle),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      // The email error takes priority.
       if (collisions.some((c) => c.field === "email")) {
         return yield* Effect.fail(new AuthError({ message: "Email already registered" }));
       }
@@ -161,9 +135,6 @@ export function createRegistrationModule(
       const ts = now();
 
       yield* Effect.tryPromise({
-        // Account + default profile inserted atomically (batch on D1, sequential
-        // on bun:sqlite). Uniqueness is pre-checked above and backstopped by the
-        // UNIQUE constraints on accounts.email / users.handle.
         try: () =>
           commitBatch(db, [
             db.insert(accounts).values({
@@ -197,15 +168,10 @@ export function createRegistrationModule(
         isDefault: true,
         createdAt: ts,
         updatedAt: ts,
-        // The account was created a statement ago; it has never been recovered.
         lastRecoveredAt: null,
       };
     });
 
-  /**
-   * Whether an account has `email`, or `handle` is taken or held (see
-   * {@link handleArms}), in one round trip. Answers the same for either.
-   */
   const isTaken = (email: string, handle: string): Effect.Effect<boolean, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -216,36 +182,6 @@ export function createRegistrationModule(
       return collision.length > 0;
     });
 
-  /**
-   * Mails the sign-up link for `handle` to `address`, after the answer: the
-   * caller forks it. Everything it reads costs the answer nothing. The mail
-   * goes to `address` as typed:
-   *
-   *  - no link goes while an account has the address or the handle is taken
-   *    or held — begin's probe, run again here, first, because the request may
-   *    have parked since begin ran it: a request that found the address held
-   *    parks on a Resend once the sign-up holding it ends, and that sign-up
-   *    may have ended by making the account. So the limits below are reached
-   *    only where a link goes out, never for a taken address;
-   *  - no link goes to an address whose sign-up links drew three wrong picks
-   *    today, counted under the address exactly as typed, lowercased;
-   *  - a Resend's link counts against the hourly cap of the address's
-   *    mailbox (`mailboxKey`: every `+tag` variant of a local part shares
-   *    one), and goes no further past it. A begin's first link does not
-   *    count, so the newest sign-up always gets its first link whatever
-   *    Resends came before it;
-   *  - a begin's first link counts against the mailbox's first-link window
-   *    (`registrationFirstLinkCap`, the same mailbox key), and goes no further
-   *    past it, whatever form of the address was typed. The mailbox's first
-   *    link of the hour is the window's first count, so it always goes. A
-   *    begin that carried `previous`, or that follows a decline, is a first
-   *    link like any other and counts the same.
-   *
-   * The probe or either store failing to answer sends nothing. A held-back
-   * or failed send is counted and goes no further; the transport has already
-   * logged why a send failed. The request stays live either way, and Resend
-   * on it is the retry.
-   */
   const sendLink = (
     address: string,
     handle: string,
@@ -256,8 +192,6 @@ export function createRegistrationModule(
     Effect.gen(function* () {
       const standing = yield* isTaken(address, handle).pipe(
         Effect.map((taken) => (taken ? "taken" : "free")),
-        // The driver's error carries the query's parameters, the address
-        // among them, so it is not logged.
         Effect.catchTag("DatabaseError", () => Effect.succeed("unknown" as const)),
       );
       if (standing === "taken") {
@@ -292,65 +226,6 @@ export function createRegistrationModule(
         );
     });
 
-  /**
-   * Step 1 of sign-up. Validates input, normalises the email to lowercase,
-   * opens an emailed-link request and parks the sign-up beside it, then mails
-   * the link. No account row is created yet.
-   *
-   * Answers `{ requestId, claimSecret, retireSecret, pairingCode, expiresAt }`
-   * to the tab that began. The tab keeps the claim secret and polls
-   * `registrationStatus` with it, and shows the pairing code, which the
-   * confirm step requires; the link goes only to the address. The retire
-   * secret can only end the request, as a later begin's `previous`: no poll,
-   * Resend or confirm accepts it.
-   *
-   * Security properties:
-   *  - Every branch — the address or handle taken, a sign-up already pending
-   *    for the address, a link sent — answers the same shape after the same
-   *    two store calls (the link request's write, then a swap from nothing on
-   *    the pending entry), and mails after the answer. Neither the body, the
-   *    status nor the time to answer says whether an address has an account.
-   *    A taken address gets a request whose link is never sent. Its poll and
-   *    Resend answer as a free address's do while nobody acts on the free
-   *    one's link: `pending` and `sent` until the request expires.
-   *    "Is this handle free?" is answered by the public `/handle/:handle`.
-   *  - A swap from nothing refuses to replace a live pending entry, so a
-   *    second begin for someone's address cannot take over the request their
-   *    link belongs to unless it carries that request's retire secret; of two
-   *    begins at once, one parks and the other sends nothing until a Resend
-   *    finds the address free.
-   *  - `previous`, the request and retire secret of a sign-up begun before in
-   *    this browser, retires that request and frees its address first when
-   *    it is for the address this begin is for, so a person who goes back to
-   *    fix their handle, or starts again from another tab, can begin again
-   *    at once. The browser keeps the retire secret where every tab and
-   *    every user of it can read it, so it is held to ending one request, for
-   *    a begin for that request's address; the new request's link still needs
-   *    its number picked, and wrong picks count against the address. A wrong
-   *    retire secret, the claim secret in its place, an
-   *    unknown request or one for another address retires nothing, costs the
-   *    one read and answers as a begin with no `previous` does, alike. Its
-   *    first link counts against the mailbox's first-link window as every
-   *    begin's does.
-   *  - The pending store is self-bounding (CEREMONY_STORE_MAX in memory,
-   *    per-entry TTL on the Durable Object store).
-   *  - The local-only debug line with the link is gated on `OSN_ENV` being
-   *    unset or `"local"`.
-   *  - `emailVerification`, a browser Email Verification API token with the
-   *    tab's nonce secret, is read only while the flag is on
-   *    (`config.emailVerification`). It is checked after the age gate and the
-   *    handle checks and before the taken probe, so every address pays the
-   *    same lookups. One that verifies makes one more write on the request
-   *    whatever the address: a free address's request is confirmed then, as
-   *    its link would be, and nothing is mailed; a taken or held one's is
-   *    written back unchanged and goes on exactly as without a token. Any
-   *    refusal is silent: the link path runs. The account is still made by
-   *    the status poll, and the first passkey after it.
-   *
-   * Validation errors (bad email format, bad handle format, reserved handle)
-   * are still surfaced as ValidationError / AuthError because they're not
-   * enumeration leaks — the same input would fail client-side too.
-   */
   const beginRegistration = (
     email: string,
     handle: string,
@@ -383,11 +258,6 @@ export function createRegistrationModule(
         Effect.mapError((cause) => new ValidationError({ cause })),
       );
 
-      // COPPA: hard-reject under-13 BEFORE any personal information is
-      // collected — before the link is sent and before we even probe for
-      // email/handle collisions. The birthdate is used transiently here and is
-      // never written to any store or table, so a rejected (or accepted)
-      // registration leaves no date-of-birth behind. See [[compliance/coppa]].
       if (ageInYears(birthdate) < MIN_AGE_YEARS) {
         return yield* Effect.fail(new AgeRestrictionError());
       }
@@ -396,13 +266,9 @@ export function createRegistrationModule(
         return yield* Effect.fail(new AuthError({ message: "Handle is reserved" }));
       }
 
-      // Normalise email to lowercase — the canonical form is what we
-      // persist and what we key the pending-registrations map by.
       const normalisedEmail = email.toLowerCase();
 
       if (previous) {
-        // Only a request for the address typed now is retired: its parked
-        // address, or a taken address's probe key, keyed as this begin's.
         const typedKey = serverMac.probeKey(normalisedEmail);
         yield* links.retire("registration", previous.requestId, previous.retireSecret, (entry) => {
           const parked = entry.signUp?.email ?? "";
@@ -411,28 +277,17 @@ export function createRegistrationModule(
         });
       }
 
-      // A browser's proof that the person controls the address, checked
-      // before the taken probe so a taken and a free address cost the same.
       const verified = emailVerificationInput
         ? yield* emailVerification.verify(normalisedEmail, emailVerificationInput)
         : false;
 
-      // The user can use the login flow if they already have an account; we
-      // don't confirm or deny their existence over an unauthenticated channel.
-      // The taken branch below responds identically for the address or the
-      // handle, so no per-field distinction is needed.
       const taken = yield* isTaken(normalisedEmail, handle);
 
-      // A taken address parks at its probe key, which no live sign-up uses,
-      // and its pending entry holds no address, so nothing is ever mailed for
-      // it and no claim can finish it.
       const key = taken ? serverMac.probeKey(normalisedEmail) : normalisedEmail;
       const ttlMs = otpTtl * 1000;
       const signUp: PendingSignUp = taken
         ? DECOY_SIGN_UP
         : { email: normalisedEmail, handle, displayName: dn };
-      // The request carries the sign-up too, so a begin that finds the
-      // address held can park it on a Resend once the address is free.
       const opened = yield* links.openRetirable("registration", key, ttlMs, { signUp });
       const parked: PendingRegistration = {
         ...signUp,
@@ -449,58 +304,16 @@ export function createRegistrationModule(
         pairingCode: opened.pairingCode,
         expiresAt: Math.floor(opened.expiresAt / 1000),
       };
-      // A verified begin confirms a free address's request now, and writes a
-      // taken or held one's back unchanged, so all three make this call.
       if (verified && (yield* links.markVerified(opened, !taken && written))) return answer;
-      // A request whose entry did not park sends no link now; its Resend
-      // parks it once the address is free.
       if (taken || !written) return answer;
 
       yield* logDevLink("registration", opened.url);
 
-      // The send runs after the answer, forked with a timeout. Awaiting it
-      // would make this branch answer a mail round trip later than the taken
-      // and pending branches, and the response time would say whether the
-      // address has an account. `forkBackground` registers the fibre with the
-      // request's `waitUntil`, so the send still runs on workerd once the
-      // response is out.
       yield* forkBackground(sendLink(normalisedEmail, handle, opened.url, otpTtl / 60, "first"));
 
       return answer;
     }).pipe(withAuthRegister("begin"));
 
-  /**
-   * Sends another link for a sign-up, to the tab that holds its claim secret.
-   * Every link sent stays usable until the request ends; at most
-   * `EMAIL_LINK_MAX_SENDS` in all. Answers:
-   *
-   *  - `sent` — another link is on its way; also for a taken address's request
-   *    (nothing goes out), for a request whose address another live sign-up
-   *    holds or an account has taken since begin (nothing goes out), for a
-   *    request its link's reader ended (nothing goes out: the tab is answered
-   *    as a taken address's would be), and for a request already confirmed
-   *    (the next poll finishes it, so nothing more is needed);
-   *  - `limit` — the request has sent all the links it may;
-   *  - `expired` — no live request matches.
-   *
-   * A request whose begin found the address held parks its sign-up here, by a
-   * swap from nothing, once the sign-up that held it has ended; its link then
-   * goes, unless an account has the address or the handle by then (the send
-   * checks). Every request makes that swap, which cannot win where an entry is
-   * live, so a free address's request, a taken one's and a held one's make the
-   * same store calls. A request its reader ended parks a decoy at the probe
-   * key of its subject instead, never at the address, so it never holds a
-   * free address again; that swap is the same call. Like begin, it mails
-   * after the answer.
-   *
-   * A request that parks at an address an account has since taken stays
-   * parked. Its entry blocks nobody: while an account has the address, every
-   * begin for it parks at the address's probe key instead. No link was mailed
-   * for it, so nothing can confirm it, and it ends at its own expiry or when
-   * retired, declined or wiped. Should the account give the address up
-   * meanwhile, this request is the address's live sign-up, and its next
-   * Resend mails as any free address's does.
-   */
   const resendRegistration = (
     requestId: string,
     claimSecret: string,
@@ -541,24 +354,6 @@ export function createRegistrationModule(
       return { status: "sent" } as const;
     }).pipe(withAuthRegister("resend"));
 
-  /**
-   * Inserts the account and default profile a claim names, with the sign-up
-   * it parked. True when they are in place after the call: inserted now, or
-   * already committed by an earlier try for the same claim. False when they
-   * are not this claim's own and either a UNIQUE index refused them for
-   * someone else's account, or the guard below wrote nothing because the
-   * handle is held or an organisation has it. False, writing nothing, for a
-   * reserved handle: a sign-up begun before a name was reserved is refused
-   * here. Any other failure is a DatabaseError.
-   *
-   * Both inserts are `INSERT … SELECT` under the same guard: no live hold on
-   * the handle and no organisation with it. `users.handle` is UNIQUE, but
-   * neither a hold nor an organisation is a `users` row, so without the
-   * guard either could take the handle between begin and this call and the
-   * account would still be created. On D1 the two inserts commit together and
-   * read the guard in one transaction, so both rows land or neither does;
-   * bun:sqlite, local only, runs them one after the other.
-   */
   const insertClaimed = (
     claim: Pick<EmailLinkClaim, "accountId" | "profileId">,
     signUp: PendingSignUp,
@@ -591,8 +386,6 @@ export function createRegistrationModule(
           .from(sql`(SELECT 1)`)
           .where(handleFree),
       );
-      // Selected from the account row this claim names, so a profile is never
-      // written without its account.
       const profile = db.insert(users).select(
         db
           .select({
@@ -617,8 +410,6 @@ export function createRegistrationModule(
           } catch (e) {
             if (!UNIQUE_CONSTRAINT_ERROR.test(driverErrorText(e))) throw e;
           }
-          // The claim's ids are random and fixed when it was made, so a
-          // profile under them is this request's own, from an earlier try.
           const own = await db
             .select({ id: users.id })
             .from(users)
@@ -630,30 +421,6 @@ export function createRegistrationModule(
       });
     });
 
-  /**
-   * Creates the account for a confirmed request and hands the caller — the
-   * tab that holds the claim secret — a restricted session to enrol its first
-   * passkey with, or finishes a request an earlier poll
-   * claimed and could not finish.
-   *
-   *  - The first claim needs the pending entry to still name this request and
-   *    hold an address; a taken address's never does. It fixes the account
-   *    and profile ids every later try uses. Of two polls at once one claims
-   *    it, and the other answers `expired`, as does a poll that finds the
-   *    request held by another poll.
-   *  - Insert relies on the DB-level UNIQUE constraints on email/handle as the
-   *    source of truth. A clash with rows an earlier try for this claim
-   *    committed goes on to the session. A clash with someone else's account
-   *    (the handle went to someone else while the person waited) ends the
-   *    request and frees the pending entry, and fails as a conflict, so the
-   *    person can begin again with another handle.
-   *  - The session is answered only once this poll has spent the request, so
-   *    of all the polls that ever hold it exactly one delivers. Any failure
-   *    before that keeps the claim and lets go of it, so the next poll takes
-   *    over at once and finishes on the same account.
-   *  - The pending entry is removed after the answer: the account exists
-   *    whatever happens to that call, and an entry left behind expires.
-   */
   const finishRegistration = (
     requestId: string,
     link: EmailLinkChallenge,
@@ -665,8 +432,6 @@ export function createRegistrationModule(
         stores.pendingRegistrations.get(link.subject),
       );
       const parkedHere = pending?.requestId === requestId;
-      // A claimed request passed this check when it was claimed; its pending
-      // entry going since does not stop it finishing.
       const parked = link.status === "claimed" || (parkedHere && pending.email !== "");
       if (!signUp?.email || !parked) return { status: "expired" } as const;
       const claimed = yield* links.claim(requestId, link, {
@@ -681,9 +446,6 @@ export function createRegistrationModule(
           yield* links.spend(requestId, claimed);
           return { kind: "conflict" } as const;
         }
-        // Restricted until the account has a passkey, so only enrolment
-        // takes this session (`issueSignUpSession`). The account was created
-        // just now, so no deletion is pending.
         const issued = yield* issueSignUpSession(
           profileId,
           accountId,
@@ -696,7 +458,6 @@ export function createRegistrationModule(
         return { kind: "complete", issued } as const;
       }).pipe(Effect.tapError(() => links.letGo(requestId, claimed).pipe(Effect.ignore)));
 
-      // Another poll took the request over and delivers it.
       if (finished.kind === "lost") return { status: "expired" } as const;
 
       if (parkedHere) {
@@ -726,26 +487,6 @@ export function createRegistrationModule(
       } as const;
     }).pipe(withAuthRegister("complete"));
 
-  /**
-   * Step 2 of sign-up, polled by the tab that began with its claim secret.
-   * Answers `pending` until the link is confirmed, with the request's number
-   * so a reloaded tab can show it again without keeping it, then creates the
-   * account and answers `complete` with a session, once. `expired` for every refusal:
-   * an unknown or expired request, a wrong claim secret, or a poll that lost
-   * the claim to another or found another holding it. `conflict` when the
-   * handle was taken while the person waited. A poll that fails after the
-   * claim leaves the request claimed, and the next one finishes it.
-   *
-   * The session is a restricted one until the account has a passkey
-   * (`issueSignUpSession`): its token reaches only `/passkey/register/*`, which
-   * the UI drives with it to enrol the first passkey, and its cookie signs the
-   * browser in to nothing else. Enrolling lifts the restriction;
-   * `deletePasskey` refuses to drop below 1.
-   *
-   * No attempts counter: a waiting tab polls every few seconds and would bury
-   * the sign-up funnel. The span is `auth.register.status`; the finishing part
-   * counts as the funnel's `complete` step.
-   */
   const registrationStatus = (
     requestId: string,
     claimSecret: string,
@@ -766,10 +507,6 @@ export function createRegistrationModule(
       );
     }).pipe(Effect.withSpan("auth.register.status"));
 
-  /**
-   * Checks whether a handle is valid format, not reserved, and not taken or
-   * held: available exactly when sign-up would accept it.
-   */
   const checkHandle = (
     handle: string,
   ): Effect.Effect<{ available: boolean }, ValidationError | DatabaseError, Db> =>
@@ -782,9 +519,6 @@ export function createRegistrationModule(
         metricAuthHandleCheck("taken");
         return { available: false };
       }
-      // Availability only needs existence: one round trip over the three
-      // single-column arms, with no account join. Keeps this high-frequency,
-      // debounced endpoint as light as possible.
       const { db } = yield* Db;
       const existing = yield* Effect.tryPromise({
         try: () => unionAll(...handleArms(db, heldHandleDigest, handle)),

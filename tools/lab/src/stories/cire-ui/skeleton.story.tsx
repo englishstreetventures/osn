@@ -20,12 +20,6 @@ const THEME_OPTIONS = ["both", "dark", "light"] as const;
 const themesFor = (choice: ThemeChoice): CireTheme[] =>
   choice === "both" ? ["dark", "light"] : [choice];
 
-/**
- * The motion tokens the pulse reads beyond the contract, as every cire app
- * declares them (`cire/host/src/styles/global.css`): the scale and the house
- * in-out curve. The lab declares neither, and Tailwind's own `--ease-in-out`
- * is a different curve.
- */
 const MOTION = {
   "--motion-scale": "1",
   "--ease-in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
@@ -66,10 +60,6 @@ interface ThemeArgs extends StoryArgs {
 }
 const themeControl = { cireTheme: { kind: "select" as const, options: THEME_OPTIONS } };
 
-/**
- * One block, captioned with the corner and the fill the browser painted. The
- * ref is on a wrapper, since `Skeleton` takes none; the block is its child.
- */
 function Measured(props: { standsFor: SkeletonStandIn; class: string; use: string }) {
   let wrap: HTMLDivElement | undefined;
   const block = () => wrap?.firstElementChild ?? undefined;
@@ -197,7 +187,6 @@ export const InPlace: Story<ThemeArgs> = {
             <Section title="Overview">
               <div class="flex flex-col gap-4">
                 <Skeleton class="h-47" />
-                {/* The host's `auto-grid` at a 15rem minimum, written out. */}
                 <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-4">
                   <For each={[1, 2, 3]}>{() => <Skeleton class="h-86" />}</For>
                 </div>
@@ -216,7 +205,6 @@ export const InPlace: Story<ThemeArgs> = {
   ),
 };
 
-/** Tailwind writes only the classes it finds in source, so each height is a literal here. */
 const HEIGHTS = {
   "28px (h-7)": "h-7",
   "56px (h-14)": "h-14",

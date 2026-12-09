@@ -26,16 +26,6 @@ import EnvelopePicker from "../../src/components/invite/EnvelopePicker";
 import RemintPanel from "../../src/components/RemintPanel";
 import SecurityPanel from "../../src/components/SecurityPanel";
 
-/*
- * A block pressed to choose (DESIGN.md §4, One pill language): the
- * code-style radio cards on a new wedding and in the re-mint panel are marked
- * as `choice` marks an answer, at their own 14px corner — a gold edge and a 2px
- * ring at 60%, no wash — and an unchosen card under the pointer goes halfway,
- * a 1px ring and an edge apart from the chosen one's, so a hover never reads
- * as a choice made. At rest an unchosen card moves on the quick step. And Security's heading and link take the portal's section
- * heading (the display face, light) and secondary action (`outline`).
- */
-
 afterEach(() => {
   cleanup();
   authFetch.mockReset();
@@ -50,7 +40,6 @@ const paint = (property: "color" | "backgroundColor", value: string) => {
   return color;
 };
 
-/** The spread of the one visible ring a `box-shadow` draws, in px, or 0. */
 function ringSpread(el: Element): number {
   const shadow = getComputedStyle(el).boxShadow;
   if (shadow === "none") return 0;
@@ -62,7 +51,6 @@ function ringSpread(el: Element): number {
 
 const settled = (el: Element) => Promise.all(el.getAnimations().map((a) => a.finished));
 
-/** The duration `var(--dur-fast)` computes to: the clock a block rests on. */
 function quickStep(): string {
   const probe = document.createElement("div");
   probe.style.transitionDuration = "var(--dur-fast)";
@@ -72,7 +60,6 @@ function quickStep(): string {
   return value;
 }
 
-/** What a chosen card and an unchosen one paint, at rest and under the pointer. */
 async function measure(chosen: HTMLElement, idle: HTMLElement) {
   await settled(chosen);
   const style = getComputedStyle(chosen);
@@ -131,15 +118,7 @@ describe("a code-style card", () => {
   });
 });
 
-/*
- * A design or an envelope card is not itself the control: it holds a radio,
- * and a design's card a "Preview live" link beside it. So an unchosen card goes
- * halfway only while the pointer is on its radio and a press there would
- * choose it — never over the card's padding or its link, which choose nothing,
- * and never on a locked choice (DESIGN.md §4, One pill language; §7, Card).
- */
 describe("a picker card", () => {
-  /** The card's ring spread with the pointer at `target`, once it has moved. */
   async function ringWith(card: HTMLElement, target: HTMLElement, x?: number, y?: number) {
     await userEvent.hover(target, x === undefined ? undefined : { position: { x, y: y ?? x } });
     await settled(card);
@@ -189,12 +168,6 @@ describe("a picker card", () => {
   });
 });
 
-/*
- * The filter parts' own type and clock, measured here rather than in the RSVP
- * page's suite, which turns every transition off to read colours: a filter's
- * words on the small step, and its edge moving on the hover clock with no
- * outline in the list, so the focus ring lands at once.
- */
 describe("a filter part", () => {
   it("sets its words on the small step and moves its edge on the hover clock", () => {
     render(() => (
@@ -238,8 +211,6 @@ describe("Security", () => {
     const heading = screen.getByRole("heading", { name: /devices & passkeys/i });
     expect(getComputedStyle(heading).fontWeight).toBe("300");
     const link = screen.getByRole("link", { name: /manage on musubi/i });
-    // `outline`: a gold word in a gold edge, not the hairline and the
-    // secondary ink a quiet pill rests in.
     expect(getComputedStyle(link).color).toBe(paint("color", "var(--gold-ink)"));
     expect(getComputedStyle(link).borderTopColor).not.toBe(paint("color", "var(--border)"));
     const rest = getComputedStyle(link).backgroundColor;

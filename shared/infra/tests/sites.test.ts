@@ -14,7 +14,6 @@ afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-/** A fresh directory beside nothing else, holding each file of `files` at its relative path. */
 function directoryWith(files: Readonly<Record<string, string | Uint8Array>>): string {
   const root = mkdtempSync(join(tmpdir(), "infra-sites-"));
   roots.push(root);
@@ -27,7 +26,6 @@ function directoryWith(files: Readonly<Record<string, string | Uint8Array>>): st
   return dist;
 }
 
-/** The SiteBuildError `run` throws; fails the test when it throws nothing or anything else. */
 function refusalOf(run: () => void): SiteBuildError {
   try {
     run();

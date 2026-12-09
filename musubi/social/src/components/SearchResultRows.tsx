@@ -34,13 +34,8 @@ import { OrgAvatar, ProfileAvatar } from "./Avatars";
 export function useSearchActions(controller: SearchController) {
   const [pending, setPending] = createSignal<Set<string>>(new Set());
   const [failure, setFailure] = createSignal<string | null>(null);
-  /** Counts dismisses; a refusal speaks only if none came since its press. */
   let dismissals = 0;
 
-  /**
-   * Runs `run` for `handle` unless one is already running for it, handing it
-   * what says this press's refusal.
-   */
   function withPending(
     handle: string,
     run: (refused: (lead: string, err: unknown) => void) => Promise<void>,
@@ -67,7 +62,6 @@ export function useSearchActions(controller: SearchController) {
         await graphClient.sendConnectionRequest(handle);
         controller.setConnectionStatus(handle, "pending_sent");
         toast.success(`Request sent to @${handle}`);
-        // The pages these change, by name: the shell does not load their queries.
         invalidatePages(PAGE_DATA.sentRequests, PAGE_DATA.suggestions);
       } catch (err) {
         refused(`Couldn't send a request to @${handle}.`, err);
@@ -88,14 +82,12 @@ export function useSearchActions(controller: SearchController) {
     });
   }
 
-  /** What Enter on an active row does: connect, or accept if they asked first. */
   function activate(person: ProfileSearchResult) {
     const status = controller.connectionStatus(person.handle, person.connectionStatus);
     if (status === "none") connect(person.handle);
     else if (status === "pending_received") accept(person.handle);
   }
 
-  /** Takes the line away, and silences every refusal still out: the rail's panel does as it closes. */
   function dismiss() {
     dismissals += 1;
     setFailure(null);
@@ -126,10 +118,6 @@ export function SearchFailure(props: { actions: SearchActions; class?: string })
   );
 }
 
-/**
- * The label for a person row's affordance, given the caller's state with them.
- * While its request runs it names the wait.
- */
 function actionLabel(status: SearchConnectionState, busy: boolean): string {
   if (busy) return status === "pending_received" ? "Accepting…" : "Sending…";
   switch (status) {
@@ -144,16 +132,6 @@ function actionLabel(status: SearchConnectionState, busy: boolean): string {
   }
 }
 
-/**
- * The right-hand affordance for a person row.
- *
- * `interactive: false` renders it as plain text rather than a `<Button>`. That
- * is not cosmetic — inside the rail's ARIA listbox the row *is* the activation
- * target, and a listbox option may not contain operable descendants (assistive
- * tech flattens an option to its accessible name, so a nested button is
- * announced as text and can't be triggered). The `/search` page is a plain
- * list, so it keeps real buttons.
- */
 function PersonAction(props: {
   status: SearchConnectionState;
   busy: boolean;

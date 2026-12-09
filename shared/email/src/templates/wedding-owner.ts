@@ -1,30 +1,10 @@
-/**
- * Wedding owner notices.
- *
- * Cire lets every owner of a wedding act alone: any owner may make someone an
- * owner, remove or demote another, step down, or delete the wedding. These two emails are how the
- * others find out. Each names who acted, so an owner who did not expect the
- * change knows whom to ask, and an owner whose session someone else is using
- * sees the change made in their name.
- *
- * No guest data, by construction: the wedding's name, the people involved (by
- * the name and handle they chose on OSN), and a link to the portal.
- */
-
 import type { RenderedEmail } from "./index";
 
 /** The role a demoted owner now holds. */
 export type WeddingOwnerNewRole = "editor" | "viewer" | "helper";
 
 /** Who this copy of the notice is for. */
-export type WeddingOwnerAudience =
-  /** The person removed or demoted — the actor too, when they stepped down.
-   *  Never sent for an add or a promotion. */
-  | "subject"
-  /** The owner who made the change to someone else's seat. */
-  | "actor"
-  /** Every other remaining owner. */
-  | "owner";
+export type WeddingOwnerAudience = "subject" | "actor" | "owner";
 
 export interface WeddingOwnerChangeData {
   /** The wedding as the couple named it, e.g. "Ama & Jonah". */
@@ -68,7 +48,6 @@ const esc = (s: string): string =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
-/** A line break in a subject header would start a new header. */
 const oneLine = (s: string): string => s.replaceAll(/[\r\n]+/g, " ");
 
 const wrap = (bodyHtml: string): string =>
@@ -76,7 +55,6 @@ const wrap = (bodyHtml: string): string =>
 
 const article = (role: WeddingOwnerNewRole): string => (role === "editor" ? "an" : "a");
 
-/** The lead sentence and the closing advice for one owner-change notice. */
 interface OwnerChangeCopy {
   readonly lead: string;
   readonly advice: string;
@@ -85,7 +63,6 @@ interface OwnerChangeCopy {
 function ownerChangeCopy(data: WeddingOwnerChangeData): OwnerChangeCopy {
   const wedding = data.weddingName;
   const actor = data.actorName ?? "Another owner";
-  // What happened to the subject, worded so an unknown name still reads well.
   const removedSubject = data.subjectName
     ? `removed ${data.subjectName} as an owner of ${data.weddingName}`
     : `removed one of the owners of ${data.weddingName}`;

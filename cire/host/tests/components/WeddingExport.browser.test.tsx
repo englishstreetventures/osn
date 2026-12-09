@@ -5,21 +5,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * Settings › Export, as painted, at a phone and a desktop width in both themes
- * (`DESIGN.md` §7, "The whole wedding as one download").
- *
- * Three guarantees only a stylesheet and a layout engine can give:
- *
- * - every notice is no wider than the prose measure, so the saved line, a
- *   failure and the non-owner's note read as one column, not a band;
- * - the panel never scrolls sideways, even with the longest file name a slug
- *   can make (60 letters, no hyphen, so no place to break);
- * - every word clears 4.5:1 on what it sits on, the accent link in the info
- *   notice on the card included, and the delete dialog's link on the raised
- *   `Modal` plane.
- */
-
 const state = vi.hoisted(() => ({ value: { phase: "idle" } as unknown }));
 vi.mock("../../src/lib/wedding-archive", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/wedding-archive")>()),
@@ -33,7 +18,6 @@ import WeddingExport from "../../src/components/WeddingExport";
 
 const THEMES = ["light", "dark"] as const;
 const WIDTHS = [390, 1280] as const;
-/** The longest slug `slugifyDisplayName` makes: 60 letters, nothing to break at. */
 const LONG_SLUG = "a".repeat(60);
 
 type Case = { name: string; canManage: boolean; state: unknown };
@@ -57,7 +41,6 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-/** Paint `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -70,8 +53,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** What `element` paints its word over: the page ground, then every background
- *  from the outermost ancestor in, its own last. */
 function backdropOf(element: Element): string {
   const layers: string[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {
@@ -86,7 +67,6 @@ function ratioOf(element: Element): number {
   return contrastRatio(composite([under, getComputedStyle(element).color]), under)!;
 }
 
-/** Every element in `root` that holds words of its own, with its ratio. */
 function wordRatios(root: Element): [string, number][] {
   const out: [string, number][] = [];
   for (const el of root.querySelectorAll("*")) {
@@ -116,7 +96,6 @@ function mount(c: Case) {
   ));
 }
 
-/** The loader pulses; read it at rest. */
 async function still() {
   await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
 }
@@ -129,7 +108,6 @@ for (const theme of THEMES) {
           document.documentElement.dataset.theme = theme;
           await page.viewport(width, 900);
           const { container } = mount(c);
-          // The loader's line pulses; its words are read at rest.
           for (const a of document.getAnimations()) a.cancel();
 
           const panel = container.firstElementChild!.firstElementChild as HTMLElement;
@@ -138,8 +116,6 @@ for (const theme of THEMES) {
             : [panel.children[1]!];
           expect(notices.length, `${c.name} notices`).toBe(c.name === "preparing" ? 0 : 1);
           for (const notice of notices) {
-            // The notice, or the region it sits in, carries the prose cap; the
-            // notice is no wider than the box that carries it.
             const cap = [notice, notice.parentElement!].find(
               (el) => getComputedStyle(el).maxWidth !== "none",
             );

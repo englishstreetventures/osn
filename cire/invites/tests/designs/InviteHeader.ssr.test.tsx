@@ -22,16 +22,10 @@ const initial: InviteCustomisation = {
   theme: { headingFont: null, bodyFont: null, palette: null, tones: null },
 };
 
-/**
- * Render the way Astro's Solid renderer does for a hydrated island:
- * `renderToStringAsync` around a `Suspense`, which awaits any resource the
- * island starts. A fetch made here is a Worker subrequest the HTML waits on.
- */
 function serverRender(island: () => JSX.Element): Promise<string> {
   return renderToStringAsync(() => <Loading>{island()}</Loading>);
 }
 
-/** The opening tag of the element whose text is `text`, from server HTML. */
 function openingTagOf(html: string, text: string): string {
   const at = html.indexOf(`>${text}<`);
   expect(at, `"${text}" is in the HTML as an element's whole text`).toBeGreaterThan(-1);
@@ -44,8 +38,6 @@ const packs = [
 ] as const;
 
 it("covers every design in the catalog", () => {
-  // A new pack fails here until it is listed above, and so until its hero is
-  // checked for the scroll cue below.
   expect(packs.map(([id]) => id).toSorted()).toEqual(DESIGNS.map((d) => d.id).toSorted());
 });
 
@@ -58,8 +50,6 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
       <InviteHeader apiUrl="https://api.test" slug="anita-and-ben" initial={initial} />
     ));
 
-    // The route already fetched this payload and passed it in; a second request
-    // for it from inside the render would only delay the HTML.
     expect(html).toContain("Anita &amp; Ben");
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -72,8 +62,6 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
       <InviteHeader apiUrl="https://api.test" slug="anita-and-ben" initial={null} />
     ));
 
-    // The route's own fetch just failed; asking again from the Worker would hold
-    // the shell back on an API that is already failing.
     expect(html).not.toContain("Anita &amp; Ben");
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -85,18 +73,11 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
       <InviteHeader apiUrl="https://api.test" slug="anita-and-ben" initial={initial} />
     ));
 
-    // Its entry and drift are CSS, so they play from the server's HTML; only
-    // the hide on scroll waits for the island.
     expect(html).toContain('data-scroll-cue="shown"');
     expect(html).toContain("animate-scroll-cue");
   });
 
   it("serves the first-visit title even when the store says the household is returning", async () => {
-    // The Worker never learns the household, and the store ignores writes
-    // there; force it true to prove the hero's own guard. The hero's first
-    // render must match this HTML, since hydration keeps the server's
-    // attributes. Both strings are in it — the welcome-back one held hidden,
-    // so it reserves its room from the first paint.
     vi.stubGlobal("window", {});
     setReturningHousehold(true);
     vi.unstubAllGlobals();
@@ -108,7 +89,6 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
         <InviteHeader
           apiUrl="https://api.test"
           slug="anita-and-ben"
-          // No couple title, so the hero draws its fallback.
           initial={{ ...initial, hero: { title: null, subtitle: "Lisbon", imageUrl: null } }}
         />
       ));

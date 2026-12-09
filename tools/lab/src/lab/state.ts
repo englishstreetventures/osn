@@ -1,11 +1,5 @@
 import { createSignal, type Accessor, type Setter } from "solid-js";
 
-/**
- * Preferences are per-browser and worth keeping across reloads — losing the
- * dark background every time Vite restarts is a papercut you feel forty times
- * an hour. Storage failures (private mode, disabled cookies) degrade to
- * in-memory rather than throwing.
- */
 function persistedSignal<T extends string>(
   key: string,
   fallback: T,
@@ -14,10 +8,6 @@ function persistedSignal<T extends string>(
 ): [Accessor<T>, Setter<T>] {
   let initial = override ?? fallback;
   try {
-    // Whatever is in storage was written by an older build of this file, so it
-    // may name a backdrop or viewport that no longer exists. An unchecked read
-    // reaches the class maps as a missing key and paints `class="undefined"`
-    // and `max-width: undefinedpx` until the user picks again.
     const stored = localStorage.getItem(key);
     if (
       override === undefined &&
@@ -25,17 +15,13 @@ function persistedSignal<T extends string>(
       (allowed as readonly string[]).includes(stored)
     )
       initial = stored as T;
-  } catch {
-    /* no storage — defaults are fine */
-  }
+  } catch {}
   const [get, set] = createSignal<T>(initial);
   const wrapped = ((value: unknown) => {
     const next = set(value as never);
     try {
       localStorage.setItem(key, String(next));
-    } catch {
-      /* no storage */
-    }
+    } catch {}
     return next;
   }) as Setter<T>;
   return [get, wrapped];
@@ -64,17 +50,11 @@ export function readTheme(): Theme {
 
 const THEMES: readonly Theme[] = ["light", "dark"];
 
-/** `?theme=` if it is set, else undefined — see the override note below. */
 function requestedTheme(): Theme | undefined {
   const value = new URLSearchParams(location.search).get("theme");
   return value === "dark" || value === "light" ? value : undefined;
 }
 
-// The URL parameter has to be an override rather than a fallback. As a fallback
-// a stored preference beats it, and the signal then disagrees with the class
-// the pre-paint script already set: right pixels, wrong toggle state, first
-// click a no-op. It also must not be written back — a screenshot run asking for
-// `?theme=dark` would otherwise overwrite whatever the person had chosen.
 const [theme, setThemeSignal] = persistedSignal<Theme>(
   THEME_KEY,
   "light",
@@ -118,9 +98,6 @@ export function currentHash(): string {
   try {
     return decodeURIComponent(raw);
   } catch {
-    // `decodeURIComponent` throws on a stray percent (`#/%zz`). This runs at
-    // module scope, so an unhandled throw here is a blank page rather than a
-    // story that fails to select.
     return raw;
   }
 }

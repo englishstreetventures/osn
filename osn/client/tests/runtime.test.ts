@@ -8,13 +8,6 @@ import { Storage, createEphemeralStorage } from "../src/storage";
 import { extractJwtSub, type ProfileToken } from "../src/tokens";
 import { fakeSleeps, untilSettled } from "./helpers/fake-sleeps";
 
-/**
- * The page's one auth runtime: every authenticated client sends through its
- * `authFetch`. One test per way the renewal can fail that the E2E flow cannot
- * reach (F19's provider half is in `solid/context.test.tsx`, and what the
- * stored account holds is in `token-storage.test.ts`).
- */
-
 const ISSUER = "https://osn.example.com";
 const API = `${ISSUER}/thing`;
 const KEY = "@osn/client:account_session";
@@ -27,7 +20,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Moves `Date.now()` forward; timers stay real, so Effect's sleeps still run. */
 function advanceClock(ms: number) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.now() + ms);
@@ -35,37 +27,28 @@ function advanceClock(ms: number) {
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-/** An unsigned JWT: the client reads `sub`, `iat` and `exp` without verifying. */
 function jwt(claims: { sub: string; iat?: number; exp?: number; n?: number }): string {
   const enc = (o: object) =>
     btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
   return `${enc({ alg: "none" })}.${enc(claims)}.sig`;
 }
 
-/** A held token for `sub` that expires in `ms`, with a 300 s lifetime in its claims. */
 function token(sub: string, ms: number, n = 0): ProfileToken {
   const exp = nowSec() + Math.round(ms / 1000);
   return { accessToken: jwt({ sub, iat: exp - 300, exp, n }), expiresAt: Date.now() + ms };
 }
 
-/**
- * The page before the test: the profile it is on, from the stored account, and
- * the token it holds in memory for that profile, if any. With no token, the
- * first call renews, as after a reload or once the token has expired.
- */
 interface Seed {
   readonly active: string;
   readonly token?: ProfileToken;
 }
 
-/** What storage holds for a signed-in page: never a token. */
 interface StoredAccount {
   readonly hasSession: boolean;
   readonly activeProfileId: string;
   readonly signInId?: string;
 }
 
-/** The stored account for `active`, under whatever sign-in id the page gave it. */
 const storedFor = (active: string) => ({
   hasSession: true,
   activeProfileId: active,
@@ -84,17 +67,10 @@ interface Call {
   init: RequestInit;
 }
 
-/** The `profile_id` a `/token` call named, if any. */
 const namedProfile = (call: Call | undefined) =>
   call ? new URLSearchParams(String(call.init.body)).get("profile_id") : null;
 
 let grants = 0;
-/**
- * What `/token` answers: a fresh token for the profile the grant named, as
- * osn-api does for a profile the account owns, or for the default profile.
- * `sub` overrides it, standing for an issuer that renews another profile than
- * the one named.
- */
 function grant(call?: Call, claims?: { sub?: string }): Response {
   grants += 1;
   const sub = claims ? claims.sub : (namedProfile(call) ?? DEFAULT);
@@ -113,7 +89,6 @@ function grant(call?: Call, claims?: { sub?: string }): Response {
 
 type Route = (call: Call) => Response | Promise<Response>;
 
-/** Stubs `fetch` with one handler per path; records every call. */
 function stubFetch(routes: { token?: Route; api?: Route }) {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -144,7 +119,6 @@ interface Harness {
   stored: () => StoredAccount | null;
 }
 
-/** A page on `storage`. A seed token reaches the runtime the way a sign-in hands it one. */
 async function harness(
   seed?: Seed,
   storage = createEphemeralStorage(),
@@ -195,27 +169,16 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 
 const tagOf = (err: unknown) => (err as { _tag?: string })._tag;
 
-/** The only profile of the account another cookie belongs to. */
 const STRANGER = "usr_stranger0001";
 
-/** osn-api's refusal of a grant naming a profile the cookie's account does not own. */
 const refused = () =>
   json(400, { error: "invalid_grant", message: "AuthError: Invalid or expired session" });
 
-/**
- * `/token` while the cookie belongs to another account, whose one profile is
- * `STRANGER` (a sign-up held at its passkey step): a grant naming no profile
- * is minted that account's default, one naming any other profile is refused.
- */
 const strangersCookie: Route = (call) => {
   const named = namedProfile(call);
   return named === null || named === STRANGER ? grant(call, { sub: STRANGER }) : refused();
 };
 
-/**
- * Every other route: `/profiles/delete` answers `body` (by default, as osn-api
- * does, the account's default profile once the deleted one is gone).
- */
 const deleteAnswer =
   (body: object = { deleted: true, default_profile_id: DEFAULT }): Route =>
   (call) =>
@@ -287,8 +250,6 @@ describe("authFetch on the page's runtime", () => {
   });
 
   it("F5: a grant for the default profile when another was named resets to it and sends nothing", async () => {
-    // osn-api does this for a restricted recovery session, or an account
-    // scheduled for deletion, naming a profile the account owns.
     const fetches = stubFetch({ token: (call) => grant(call, { sub: DEFAULT }) });
     const { runtime, changes, stored } = await harness({ active: OTHER });
 
@@ -302,11 +263,6 @@ describe("authFetch on the page's runtime", () => {
     expect(stored()?.activeProfileId).toBe(DEFAULT);
   });
 
-  /**
-   * A renewal that leaves on a 401, while the held token is still valid, and
-   * a switch to `THIRD` that sends with that token and lands before the grant
-   * answers. `answer` is what `/token` sends once the switch has landed.
-   */
   async function renewalAcrossASwitch(answer: (call: Call) => Response) {
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
@@ -351,7 +307,6 @@ describe("authFetch on the page's runtime", () => {
 
     expect(namedProfile(fetches.to("/token")[0])).toBe(OTHER);
     expect("res" in outcome && outcome.res.status).toBe(200);
-    // The retry goes out as the profile the request was made as.
     expect(bearerSub(fetches.api()[1])).toBe(OTHER);
     expect(changes).toEqual([]);
     expect(stored()?.activeProfileId).toBe(THIRD);
@@ -386,9 +341,6 @@ describe("authFetch on the page's runtime", () => {
   });
 
   it("F7b: a grant for another profile is not joined; it waits for the one in flight", async () => {
-    // A held session's grant names no profile while a renewal wants OTHER.
-    // Joining that grant would hand the renewal the default profile's token;
-    // sending both at once would race the cookie's rotation.
     const fetches = stubFetch({
       token: (call) => new Promise((resolve) => setTimeout(() => resolve(grant(call)), 10)),
     });
@@ -454,8 +406,6 @@ describe("authFetch on the page's runtime", () => {
   });
 
   it("F9b: a refusal whose body says nothing ends the session, whatever the marker cookie says", async () => {
-    // The marker is a cookie other origins can write; it must not keep a
-    // refused session alive.
     vi.stubGlobal("document", { cookie: "osn_has_session=1" });
     const fetches = stubFetch({
       token: () => json(400, { error: "invalid_grant", message: "AuthError: something else" }),
@@ -549,7 +499,6 @@ describe("authFetch on the page's runtime", () => {
       api: (call) => {
         if (fetches.api().length === 1) return json(401);
         retry = call;
-        // As `fetch` does: pending until aborted, then the signal's reason.
         return new Promise<Response>((_, reject) => {
           call.init.signal?.addEventListener("abort", () => reject(call.init.signal?.reason), {
             once: true,
@@ -570,7 +519,6 @@ describe("authFetch on the page's runtime", () => {
   });
 
   it("F43: a second runtime on the same storage never sends the first one's token", async () => {
-    // Tokens stay in each page's memory, so another tab renews for itself.
     const fetches = stubFetch({});
     const storage = createEphemeralStorage();
     const first = await harness({ active: DEFAULT, token: token(DEFAULT, 10_000) }, storage);
@@ -618,9 +566,6 @@ describe("authFetch on the page's runtime", () => {
   });
 
   it("F18: a stored account that names no profile renews naming the empty id, which is refused", async () => {
-    // osn-api refuses `profile_id=` before any grant, as it refuses a profile
-    // the account does not own (`osn/api/tests/routes/token-grant-profile.test.ts`),
-    // rather than minting the cookie account's default profile.
     const fetches = stubFetch({
       token: (call) => (namedProfile(call) === "" ? refused() : grant(call)),
     });
@@ -698,14 +643,12 @@ describe("authFetch on the page's runtime", () => {
 
     expect(tagOf(await rejection(runtime.authFetch(API)))).toBe("TokenRefreshError");
     expect(fetches.to("/token")).toHaveLength(1);
-    // Inside the first pause (2 s): no grant.
     expect(tagOf(await rejection(runtime.authFetch(API)))).toBe("TokenRefreshError");
     expect(fetches.to("/token")).toHaveLength(1);
 
     advanceClock(2_001);
     expect(tagOf(await rejection(runtime.authFetch(API)))).toBe("TokenRefreshError");
     expect(fetches.to("/token")).toHaveLength(2);
-    // The second pause is 4 s.
     advanceClock(3_000);
     await rejection(runtime.authFetch(API));
     expect(fetches.to("/token")).toHaveLength(2);
@@ -742,7 +685,6 @@ describe("authFetch on the page's runtime", () => {
 
   it("F28: a renewal that fails without a refusal sends the token in hand while it is valid", async () => {
     const fetches = stubFetch({ token: () => json(429, { error: "rate_limited" }) });
-    // Inside its 30 s lead, 10 s from expiry.
     const live = token(DEFAULT, 10_000);
     const { runtime, changes } = await harness({ active: DEFAULT, token: live });
 
@@ -792,7 +734,6 @@ describe("authFetch on the page's runtime", () => {
     const { runtime } = await harness({ active: DEFAULT, token: ours }, storage);
     await runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.getSession()));
 
-    // Another tab, on the same sign-in, switched to OTHER.
     write(storage, { ...read(storage)!, activeProfileId: OTHER });
     await runtime.authFetch(API);
 
@@ -811,7 +752,6 @@ describe("authFetch on the page's runtime", () => {
     );
     const other = await harness(undefined, storage);
 
-    // The other tab signs out, and someone signs in there before this tab sends.
     await other.runtime.run(
       Effect.flatMap(OsnAuth, (auth) => auth.logout()).pipe(Effect.catch(() => Effect.void)),
     );
@@ -832,7 +772,6 @@ describe("authFetch on the page's runtime", () => {
     expect(fetches.api()).toHaveLength(0);
     expect(fetches.to("/token")).toHaveLength(0);
     expect(changes).toEqual([{ kind: "ended" }]);
-    // The new sign-in's account is left where it is.
     expect(read(storage)).toEqual(theirs);
     expect(theirs?.activeProfileId).toBe(OTHER);
   });
@@ -853,7 +792,6 @@ describe("authFetch on the page's runtime", () => {
     await runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.getSession()));
     write(storage, { hasSession: true, activeProfileId: OTHER, signInId: "another-sign-in" });
 
-    // An unrelated key changes nothing, though the stored account already has.
     onStorage?.({ key: "osn-theme" });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(changes).toEqual([]);
@@ -915,7 +853,6 @@ describe("authFetch on the page's runtime", () => {
   ])(
     "F46: a delete answer that %s drops the deleted profile's token, and its next grant names it and is refused",
     async (_name, body) => {
-      // osn-api refuses a grant naming a profile that is gone.
       const fetches = stubFetch({
         token: (call) => (namedProfile(call) === OTHER ? refused() : grant(call)),
         api: deleteAnswer(body),
@@ -937,7 +874,6 @@ describe("authFetch on the page's runtime", () => {
   );
 
   it("F47: a renewal for a profile deleted while it was out keeps no token for it, and its request is not sent", async () => {
-    // The issuer minted for the profile before the delete committed.
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
     const defaults = [THIRD, DEFAULT];
@@ -965,8 +901,6 @@ describe("authFetch on the page's runtime", () => {
 
     expect(tagOf(err)).toBe("ActiveProfileResetError");
     expect(fetches.api()).toHaveLength(1);
-    // Had the renewal kept its token, deleting the active profile now would
-    // make the deleted one active again, as the profile it holds a token for.
     await deleteProfile(runtime, THIRD);
     expect(await runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.getActiveProfile()))).toBe(
       DEFAULT,
@@ -974,7 +908,6 @@ describe("authFetch on the page's runtime", () => {
   });
 
   it("F48: a switch to a profile deleted while the switch was out keeps no token for it and changes nothing", async () => {
-    // The issuer minted for the profile before the delete committed.
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
     const fetches = stubFetch({

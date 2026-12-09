@@ -1,23 +1,6 @@
-/**
- * Helpers for the holistic event-details view. Pure, framework-free, and
- * timezone-aware — the modal stays declarative and these stay unit-testable.
- *
- * Cire stores `startAt` / `endAt` as ISO strings (with offset) plus an IANA
- * `timezone`, and a venue as an optional name, a free-form `address` and an
- * optional `mapsUrl`. There are NO stored lat/lng coordinates, so every
- * "where" affordance below is derived from those alone — no map API key, no
- * network call.
- */
 import { invitedMembers } from "./plus-one";
 import type { EventSummary, FamilyMember } from "./types";
 
-/**
- * One `Intl.DateTimeFormat` per locale and set of options, the zone included.
- * Building a formatter costs far more than calling one, and a sheet's lines ask
- * for the same few again and again. The map is bounded: a zone that does not
- * exist throws before anything is stored, so its keys come from the IANA zones
- * times the handful of option sets in this file.
- */
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
@@ -30,7 +13,6 @@ function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.Da
   return cached;
 }
 
-/** The trimmed text, or null when there is none. */
 function text(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
@@ -102,14 +84,12 @@ export function formatEventDay(event: Pick<EventSummary, "startAt" | "timezone">
   }).format(date);
 }
 
-/** A parsed instant, or null for an empty or unparseable string. */
 function instant(iso: string): Date | null {
   if (!iso) return null;
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** A wall-clock time in `timeZone`, e.g. "4:00 pm". */
 function clock(date: Date, timeZone: string): string {
   return formatter("en-AU", {
     timeZone,
@@ -119,7 +99,6 @@ function clock(date: Date, timeZone: string): string {
   }).format(date);
 }
 
-/** The calendar day of an instant in `timeZone`, as a sortable `YYYY-MM-DD`. */
 function dayKey(date: Date, timeZone: string): string {
   return formatter("en-CA", {
     timeZone,
@@ -129,12 +108,10 @@ function dayKey(date: Date, timeZone: string): string {
   }).format(date);
 }
 
-/** Whole calendar days from one `YYYY-MM-DD` to another. */
 function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
-/** "Fri", or "Fri, 13 Nov" once a weekday alone could name two days. */
 function dayLabel(date: Date, timeZone: string, withDate: boolean): string {
   const options: Intl.DateTimeFormatOptions = { timeZone, weekday: "short" };
   if (withDate) {
@@ -144,7 +121,6 @@ function dayLabel(date: Date, timeZone: string, withDate: boolean): string {
   return formatter("en-AU", options).format(date);
 }
 
-/** The short name of `timeZone` at `date`, e.g. "AEDT" or "GMT+5:30". */
 function zoneLabel(date: Date, timeZone: string): string {
   return (
     formatter("en-AU", { timeZone, timeZoneName: "short" })
@@ -159,11 +135,6 @@ export function timezoneLabel(event: Pick<EventSummary, "startAt" | "timezone">)
   return date ? zoneLabel(date, event.timezone) : "";
 }
 
-/**
- * The place an IANA zone is named after — "Australia/Sydney" → "Sydney",
- * "America/Argentina/Buenos_Aires" → "Buenos Aires". Null for a zone named
- * after no place: "UTC", and the fixed offsets under `Etc/`.
- */
 function zoneCity(timeZone: string): string | null {
   const parts = timeZone.split("/");
   const place = parts.at(-1);
@@ -331,9 +302,6 @@ export function guestLocalTime(
   }
 }
 
-// ── The run of show ──────────────────────────────────────────────────────────
-
-/** A 24-hour wall clock, `HH:MM`: what cire-api stores for an item's time. */
 const CLOCK_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 /** One run-of-show item as the payload carries it. */
@@ -361,17 +329,10 @@ export function isRunOfShowItem(item: unknown): item is RunOfShowItem {
   return "label" in item && typeof item.label === "string" && item.label.trim().length > 0;
 }
 
-/** Minutes past midnight of an `HH:MM` clock time. */
 function minutesOf(time: string): number {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 }
 
-/**
- * Minutes past midnight of the event's start on its own zone's clock, or null
- * when there is no start to read. The stored offset is a derived detail, so
- * the zone is asked first; the stored value's own clock stands in when the
- * zone does not resolve, rather than letting the render throw.
- */
 function startMinutes(event: Pick<EventSummary, "startAt" | "timezone">): number | null {
   const start = instant(event.startAt);
   if (start) {
@@ -385,16 +346,12 @@ function startMinutes(event: Pick<EventSummary, "startAt" | "timezone">): number
       const hour = parts.find((p) => p.type === "hour")?.value;
       const minute = parts.find((p) => p.type === "minute")?.value;
       if (hour && minute) return Number(hour) * 60 + Number(minute);
-    } catch {
-      // A zone this runtime does not know: the stored clock below.
-    }
+    } catch {}
   }
   const stored = /T(\d{2}):(\d{2})/.exec(event.startAt);
   return stored ? Number(stored[1]) * 60 + Number(stored[2]) : null;
 }
 
-/** An `HH:MM` time on a 12-hour clock, "4:00 pm". Written out rather than
- *  through `Intl`, so a server render and the browser's always agree. */
 function twelveHour(time: string): string {
   const hours = Number(time.slice(0, 2));
   const suffix = hours < 12 ? "am" : "pm";
@@ -416,8 +373,6 @@ export function runOfShowLines(
   const items = (event.runOfShow as unknown[]).filter(isRunOfShowItem);
   const start = startMinutes(event) ?? 0;
   const fromStart = (time: string) => (minutesOf(time) - start + 1440) % 1440;
-  // A stable insertion by distance from the start: a list holds at most 40
-  // items, and the browser floor predates `toSorted`.
   const ordered: { item: RunOfShowItem; at: number }[] = [];
   for (const item of items) {
     const at = fromStart(item.time);
@@ -432,8 +387,6 @@ export function runOfShowLines(
   }));
 }
 
-// ── The guest policy ─────────────────────────────────────────────────────────
-
 /** The guest policy as one household reads it. */
 interface GuestPolicyLines {
   /** The presets in words, children first. */
@@ -441,7 +394,6 @@ interface GuestPolicyLines {
   note: string | null;
 }
 
-/** The children preset in words, or null for none this build knows. */
 function childrenWords(policy: string | null | undefined): string | null {
   if (policy === "adults_only") return "Adults only";
   if (policy === "children_welcome") return "Children welcome";
@@ -499,6 +451,5 @@ export function invitedNames(members: readonly Invitee[], eventId: string): stri
       ? `${first(m)} ${m.lastName.trim()}`.trim()
       : first(m),
   );
-  // The default list is the long conjunction: "Alex, Sam and Priya".
   return new Intl.ListFormat("en-AU").format(names);
 }

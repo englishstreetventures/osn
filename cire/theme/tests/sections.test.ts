@@ -2,11 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import { isVisibilitySection, sectionState, VISIBILITY_SECTIONS } from "../src/index";
 
-/**
- * The switch vocabulary the API, the organiser builder and the guest site all
- * read. The builder's badge and the guest render decide from the same function,
- * so these cases are the contract both sides are held to.
- */
 describe("sectionState", () => {
   it("is shown when switched on and the section has content", () => {
     expect(sectionState(true, false)).toBe("shown");
@@ -21,9 +16,6 @@ describe("sectionState", () => {
     expect(sectionState(true, true)).toBe("empty");
   });
 
-  // A payload from an API older than the switches carries no flag. It has to
-  // render as it did before the switches existed, where a section with content
-  // always showed — reading "absent" as off would hide every such section.
   it("reads an absent switch as on", () => {
     expect(sectionState(undefined, false)).toBe("shown");
     expect(sectionState(null, false)).toBe("shown");

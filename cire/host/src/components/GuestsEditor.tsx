@@ -83,14 +83,8 @@ import { Plus } from "./icons";
 import SectionIntro from "./SectionIntro";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
-/** Below this panel width the bar's controls show their icons alone, and a
- *  card's stuck header holds the household's name and nothing else. The same
- *  line as the shell's sub-tabs (`ModuleShell.tsx`). */
 const NARROW_BAR_REM = 36;
 
-/** The editor table's fixed columns, in rem: names, nickname, email, one per
- *  event, then the remove button. Shared by each card's table and its head
- *  strip, so the two line up. */
 const COLUMNS = { first: 9, last: 9, nickname: 8, email: 14, event: 8, actions: 6.5 } as const;
 
 const tableWidth = (events: number) =>
@@ -103,41 +97,19 @@ const tableWidth = (events: number) =>
     COLUMNS.event * events
   }rem)`;
 
-/**
- * The stuck stack a card's header sits under: the top bar and the view bar.
- * Set once, as `--edit-stack`, on the box round the cards: a card's header
- * sticks at it, a focused field's scroll margin counts from it, and the cards
- * drawn near the screen read where they meet the stack from it, so the three
- * cannot part.
- */
 const EDIT_STACK_VAR = "[--edit-stack:calc(var(--chrome-h)+var(--bar-h,0px))]";
 
-/** Where a focused field in a card's rows must stay below: the stuck stack,
- *  and the card's stuck header and head strip. */
 const ROWS_SCROLL_MARGIN =
   "[&_:is(button,input,a)]:scroll-mt-[calc(var(--edit-stack)+var(--card-head-h)+var(--head-strip-h)+0.5rem)]";
 
-/**
- * A card's height before it is drawn, per layout: its header, Add guest and
- * the 24px after it, plus each guest's row. Fitted to every card of the
- * 300-household test wedding (`tests/test-support/guests-300.ts`, five
- * events): a one-guest card is 230px wide and 276px narrow, each guest's row
- * 59px, and a row holding an address the guest gave 25px more. The list fits
- * its own numbers from the first cards it measures; these only stand in until
- * then.
- */
 const CARD_GUESS = {
   wide: { fixed: 175, perPart: 61 },
   compact: { fixed: 221, perPart: 61 },
 } as const;
 
-/** A card's identity in the list drawn near the screen: the household's id,
- *  which holds across a reload, or, for one not saved yet, its draft key. */
 const cardKey = (family: DraftFamily) => family.id ?? family.key;
 
-/** Where to take focus in a card once it is drawn. */
 type FocusPick = (card: HTMLElement) => HTMLElement | null;
-/** A card waiting for focus, and what ends the list's wait for it. */
 interface PendingFocus {
   key: string;
   pick: FocusPick;
@@ -148,10 +120,7 @@ interface PreviewResponse {
   plan: ChangePlan;
   warnings: string[];
   baseRevision: string;
-  /** Set when the save removes every household; apply echoes it back. */
   clears: ClearedHalves | null;
-  /** How many guest addresses the save sets on the organiser's word. Absent
-   *  from an API older than addresses. */
   emailAttestations?: number;
 }
 
@@ -176,8 +145,6 @@ export default function GuestsEditor(props: {
 }) {
   const { authFetch } = useAuth();
   const store = createGuestEventDraft(untrack(cachedRows));
-  /** The box that holds the rows. The unsaved-changes bar writes its height
-   *  here, so a control focused behind the bar scrolls clear of it. */
   let rowsBox!: HTMLDivElement;
   const { compact } = createCompact(
     () => NARROW_BAR_REM,
@@ -185,18 +152,7 @@ export default function GuestsEditor(props: {
   );
   const ready = holdUntilReady();
 
-  // ── Taking focus to a card ──────────────────────────────────────────────
-  // The cards are drawn near the screen, so the one Add household or "Fix N
-  // errors" means may not be in the page. Drawn, it takes focus at once, and
-  // the browser brings the field on screen. Not drawn, it waits here: the
-  // page moves to it, and focus is taken once the card is drawn and the page
-  // has come to rest, so the browser's own scroll — which keeps a field
-  // clear of the stack and the save bar — has the last word. The wait ends
-  // when it is taken, when the host scrolls, presses or types meanwhile,
-  // when the card leaves the list, and on a reload; however it ends, the
-  // list stops reading the page for it.
   const [pendingFocus, setPendingFocus] = createSignal<PendingFocus | null>(null);
-  /** The cards drawn near the screen, while they are. */
   let cards:
     | {
         drawn: (key: string) => HTMLElement | undefined;
@@ -235,7 +191,6 @@ export default function GuestsEditor(props: {
       want.stop.abort();
     };
   });
-  // A wait whose card has left the draft ends.
   createEffect(
     () => {
       const want = pendingFocus();
@@ -246,10 +201,8 @@ export default function GuestsEditor(props: {
     },
   );
 
-  /** Add a household at the end of the list, and hand focus to its name. */
   function addHousehold() {
     const key = store.addFamily();
-    // Once the new household is drawn: the write shows on the next flush.
     onFlush(() =>
       focusCard(key, (card) =>
         card.querySelector<HTMLElement>("input[aria-label='Household name']"),
@@ -257,11 +210,6 @@ export default function GuestsEditor(props: {
     );
   }
 
-  // Each card's head strip follows its table's sideways scroll. One listener
-  // for the whole editor, in the capture phase because `scroll` does not
-  // bubble; it finds the strip from the box that scrolled. Where each card's
-  // table was scrolled to is kept by card, so a card drawn again — after the
-  // page took it out of the document — opens where it was left.
   const sideways = new Map<string, number>();
   function restoreSideways(row: HTMLElement) {
     const left = sideways.get(row.dataset.familyKey ?? "");
@@ -288,10 +236,6 @@ export default function GuestsEditor(props: {
     return () => document.removeEventListener("scroll", follow, { capture: true });
   });
 
-  // Which event heads do not fit their column, read from the first card's
-  // strip drawn: every strip has the same columns, so one answer serves all.
-  // Those heads become buttons that show the whole name. Read again from
-  // another card's once the one it was read from has left the page.
   const [clipped, setClipped] = createSignal<ReadonlySet<string>>(new Set());
   let firstStrip: HTMLElement | undefined;
   function measureHeads() {
@@ -312,23 +256,16 @@ export default function GuestsEditor(props: {
   }
   let headObserver: ResizeObserver | undefined;
   onCleanup(() => headObserver?.disconnect());
-  // The words change width when the face arrives, the columns do not.
   onSettled(() => {
     void document.fonts?.ready.then(measureHeads);
   });
 
-  // One popover for every cut-short head in every card: a head is a plain
-  // button that opens it at itself, so a long event name on a 300-household
-  // draft mounts one popover, not one per card. Its card stays drawn while it
-  // is open, wherever the page goes.
   const [openHead, setOpenHead] = createSignal<{
     el: HTMLElement;
     name: string;
     key: string;
   } | null>(null);
   const shownHead = heldWhileClosing(openHead);
-  // Each head button's key for `createSelected`, so a toggle re-runs only the
-  // two buttons whose answer flips.
   const headKeys = new WeakMap<HTMLElement, number>();
   let headCount = 0;
   const headKey = (el: HTMLElement) => {
@@ -346,17 +283,11 @@ export default function GuestsEditor(props: {
     setOpenHead((now) => (now?.el === el ? null : { el, name, key }));
   }
 
-  /** What belongs to the cards as drawn, dropped when the draft is read
-   *  again: the card waiting for focus, the open head, and each card's
-   *  sideways scroll. */
   function dropCardState() {
     setPendingFocus(null);
     setOpenHead(null);
     sideways.clear();
   }
-  // The popover is not modal, so Kobalte moves the focus neither into it as it
-  // opens nor back to the head as it closes. A close the host made elsewhere —
-  // a press or focus outside — leaves the focus where they took it.
   const headFocus = createPanelFocus(() => openHead() !== null, {
     trigger: () => shownHead()?.el,
     giveBack: () => shownHead()?.el.isConnected ?? false,
@@ -371,36 +302,14 @@ export default function GuestsEditor(props: {
   );
   const [saveError, setSaveError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  // Set when a save is refused because someone else's change landed after
-  // this draft was loaded; offers to reload with the unsaved edits kept.
   const [stale, setStale] = createSignal(false);
-  // What the last keep-edits reload could not keep, or wants checked.
   const [replayNotes, setReplayNotes] = createSignal<string[]>([]);
   const [preview, setPreview] = createSignal<PreviewResponse | null>(null);
   const shownPreview = heldWhileClosing(preview);
 
   const changesUrl = (op: string) => apiUrl(weddingPath(props.weddingId, `/changes/${op}`));
 
-  /** Read the change head, then load events + guests + households and seed the
-   *  draft at that head.
-   *
-   *  The head comes FIRST and the rows after it, fetched fresh: the shared
-   *  caches may hold rows loaded long before, and a row a co-host committed in
-   *  between would be missing from the draft while the head already counted it
-   *  — the save would read it as a removal and the API could not tell. Dropping
-   *  the cached rows here makes every row the draft sees at least as new as the
-   *  head it sends back.
-   *
-   *  Households are read separately because the guest rows only describe
-   *  households that HOLD a guest — see `buildDraft`. The draft-save posts the
-   *  WHOLE DesiredState, so a slice that resolves without filling the cache (a
-   *  generation-discarded load, e.g. an invalidate landing mid-fetch) must not
-   *  fall back to `?? []` — that reads as "delete everything in this slice".
-   *  The `!fresh` checks below throw instead, so the load error is surfaced
-   *  rather than seeding an empty draft. */
   async function fetchRows(knownRevision?: string) {
-    // After a save, the apply response already names the head its own commit
-    // left, and it was read before the rows below are: no second request.
     const revision = knownRevision ?? (await loadHeadRevision(authFetch, props.weddingId));
     invalidateEvents(props.weddingId);
     invalidateGuests(props.weddingId);
@@ -450,9 +359,6 @@ export default function GuestsEditor(props: {
     return { revision, events, guests, households };
   }
 
-  /** The rows the shared caches hold, when they were read after a head this
-   *  editor read and have not changed since (`change-basis.ts`): a draft built
-   *  from them may carry that head, so a visit draws at once. */
   function cachedRows() {
     const events = eventsAccessor(props.weddingId)();
     const guests = guestsAccessor(props.weddingId)();
@@ -473,8 +379,6 @@ export default function GuestsEditor(props: {
     store.load(rows.events, rows.guests, rows.households, rows.revision);
   }
 
-  /** Reload the rows after someone else's change and put the organiser's
-   *  unsaved edits back on top, so the next save is built on the new head. */
   async function handleKeepEdits() {
     setSaveError(null);
     setBusy(true);
@@ -493,15 +397,6 @@ export default function GuestsEditor(props: {
     }
   }
 
-  // Drawn at once from the caches when they hold rows read after a head, then
-  // checked against the head once drawn. The check acts only on the draft it
-  // started from: a save or a reload that moved the draft's head meanwhile, or
-  // one still running, owns the draft. Moved by someone else's change, an
-  // edited draft says it is stale. An untouched one reloads with Save held
-  // until the rows land, and edits made meanwhile go back on top of the new
-  // rows as "Reload and keep my edits" puts them; the rows are drawn again, so
-  // a field being typed in loses focus.
-  // The draft was seeded from them as it was made.
   const cached = untrack(store.loaded);
   let gone = false;
   onCleanup(() => {
@@ -532,9 +427,6 @@ export default function GuestsEditor(props: {
       }
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
-      // Refused: this seat may no longer edit, so the rows drawn from the
-      // cache stop being shown. Any other failure leaves the draft as drawn:
-      // a save still carries its head.
       if (err instanceof HeadRefusedError && !gone) {
         store.reset();
         setLoadError(
@@ -545,11 +437,6 @@ export default function GuestsEditor(props: {
   }
 
   onSettled(() => {
-    // A dirty draft is guarded twice: the dashboard's SPA navigation asks before
-    // switching module/tab (unsaved-guard), and the browser asks on tab close /
-    // reload. Without this, every unsaved edit — including a deletion — was
-    // dropped silently by a stray sidebar click, which reads exactly like "the
-    // guest I deleted came back".
     const unregister = registerUnsavedGuard(() => store.dirty());
     void (async () => {
       if (cached) {
@@ -566,9 +453,6 @@ export default function GuestsEditor(props: {
     return unregister;
   });
 
-  // The beforeunload listener exists ONLY while dirty — a persistently
-  // registered one makes the page ineligible for the back/forward cache in
-  // Firefox/Safari even with a clean draft (same rule as the invite builder).
   createEffect(store.dirty, (dirty) => {
     if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -576,10 +460,8 @@ export default function GuestsEditor(props: {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   });
 
-  // The draft's event list drives the attendance-matrix columns.
   const eventColumns = () => store.draft.events;
 
-  /** Field errors indexed by the offending row's draft key, for inline display. */
   const errorsByKey = createMemo(() => {
     const map = new Map<string, string[]>();
     for (const e of store.errors()) {
@@ -592,15 +474,9 @@ export default function GuestsEditor(props: {
 
   const hasErrors = () => store.errors().length > 0;
 
-  // Whether any error sits on a card — a household's or a guest's — rather
-  // than on an event, which this editor does not show. Only then is there a
-  // field for "Fix N errors" to take the host to.
   const eventKeys = createMemo(() => new Set(store.draft.events.map((e) => e.key)));
   const errorsOnCards = () => store.errors().some((e) => !eventKeys().has(e.key));
 
-  /** Take focus to the first error on a card, in list order: the household's
-   *  name, or the guest's field — the Email field when the address is all
-   *  that is wrong, otherwise the first field marked invalid. */
   function fixFirstError() {
     const errors = errorsByKey();
     for (const family of store.draft.families) {
@@ -625,17 +501,6 @@ export default function GuestsEditor(props: {
     }
   }
 
-  /**
-   * The cards, drawn near the screen (`lib/window-list.ts`, DESIGN.md §Long
-   * lists draw near the screen): a box as tall as every card, with those near
-   * the screen drawn at their places, 24px apart. A card whose cut-short head
-   * has the popover open stays drawn wherever the page goes. The list is
-   * drawn within the update that adds its first household, so it is in place
-   * before Add household asks it for the new card. A card the host edits
-   * grows or shrinks at its foot, and a household put back or taken away
-   * above them leaves the card they are reading where it was. A line for a
-   * screen reader says which are drawn and that there are more.
-   */
   function WindowedCards() {
     const windowed = createWindowList<DraftFamily>({
       items: () => store.draft.families,
@@ -685,8 +550,6 @@ export default function GuestsEditor(props: {
             <div
               ref={(el) => {
                 measure(el);
-                // The strip the heads were read from may have left with its
-                // card: read them from one in the page.
                 queueMicrotask(() => {
                   if (!firstStrip?.isConnected) measureHeads();
                 });
@@ -723,9 +586,6 @@ export default function GuestsEditor(props: {
       const res = await authFetch(changesUrl("preview"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // `scope: "guests"`: this editor never changes the schedule, so its save
-        // carries no authority over it — the events ride along only so the
-        // attendance columns can name them.
         body: JSON.stringify({
           desiredState: store.toWire("guests"),
           scope: "guests",
@@ -752,8 +612,6 @@ export default function GuestsEditor(props: {
     }
   }
 
-  /** The apply body: the change, the counts a clear needs echoed back, and
-   *  the address attestation once ticked. */
   function applyBody(p: PreviewResponse, choice: ChangeChoice): ApplyChangeBody {
     const body: ApplyChangeBody = { changeId: p.changeId };
     if (p.clears) body.confirmClears = p.clears;
@@ -770,19 +628,11 @@ export default function GuestsEditor(props: {
       const res = await authFetch(changesUrl("apply"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // Removing every household is applied only with the count the preview
-        // showed echoed back.
         body: JSON.stringify(applyBody(p, choice)),
       });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
-        // 409 = a co-host applied in between; the previewed diff is stale, so
-        // the modal is dismissed — re-confirming it could only 409 again, and
-        // the error itself renders in the sticky bar the modal was covering.
-        // Another save still being written, or a preview too old to apply, are
-        // the 409s that are not stale: say so, since the same edit will save
-        // once that change finishes, or from a fresh preview.
         if (res.status === 409) {
           setPreview(null);
           if (isHeadMoved(body)) {
@@ -800,13 +650,6 @@ export default function GuestsEditor(props: {
               : "The guest list changed elsewhere. Re-open Save to preview afresh.",
           );
         }
-        // 402 = the save would take the wedding past its tier's guest cap.
-        // Refused while writing, its first batches are saved and the head has
-        // moved: the preview is spent and the draft stale, as with a 409
-        // head_moved, and the shared guest and household caches lack what was
-        // saved. A guests save writes no event row, so the events cache holds.
-        // Refused before writing, nothing was saved and the modal stays, since
-        // the same preview applies after an upgrade.
         if (res.status === 402) {
           if (isHeadMoved(body)) {
             setPreview(null);
@@ -820,9 +663,6 @@ export default function GuestsEditor(props: {
         throw new Error(body.error ?? `Apply failed (${res.status})`);
       }
       const applied: unknown = await res.json().catch(() => null);
-      // The roster changed — drop the caches, refetch, and re-seed the draft so
-      // the editor reflects server-assigned ids (new households/guests) and the
-      // baseline resets (dirty ⇒ false).
       invalidateGuests(props.weddingId);
       invalidateEvents(props.weddingId);
       invalidateHouseholds(props.weddingId);
@@ -834,12 +674,6 @@ export default function GuestsEditor(props: {
         setStale(false);
         setReplayNotes([]);
       } catch (err) {
-        // The save went through, so the draft describes rows the server has
-        // since given ids the draft never received: saving it again would post
-        // every new household as new a second time, and the server would
-        // remove and re-create them under fresh claim codes. So the draft is dropped — before
-        // any redirect too, since the tab-close guard would otherwise hold a
-        // dirty draft open — and the editor stays shut until it reloads.
         store.reset();
         if (isAuthExpired(err)) return redirectToLogin();
         setLoadError("Saved, but the editor could not reload. Refresh to continue.");
@@ -860,10 +694,6 @@ export default function GuestsEditor(props: {
     <div class="flex flex-col gap-8 pb-24">
       <SectionIntro title="Edit households & guests" />
 
-      {/* Add household, in the view bar beside the mode switch, so it is to
-          hand however far down the list the host is. 28px, the height of the
-          search box the Households tab puts in the same place: a bar's action
-          is the height of its filters (DESIGN.md §4, "One form-field height"). */}
       <Show when={store.loaded()}>
         <ViewBar slot="end">
           <Show
@@ -897,17 +727,12 @@ export default function GuestsEditor(props: {
         </Notice>
       </Show>
 
-      {/* Busy while the first read is out: it holds the placeholders and what
-          replaces them, never a form or the heading. Hidden when empty, so it
-          adds no gap. */}
       <div
         ref={rowsBox}
         class={`flex flex-col gap-8 empty:hidden ${EDIT_STACK_VAR} ${CLEAR_OF_SAVE_BAR}`}
         aria-busy={!store.loaded() && !loadError() ? "true" : undefined}
       >
         <Show when={!store.loaded() && !loadError()}>
-          {/* Household cards at the height and spacing a loaded card draws
-            (DESIGN.md §4, Skeletons). */}
           <div class="flex flex-col gap-6">
             <For each={[1, 2, 3]}>{() => <Skeleton class="h-58" />}</For>
           </div>
@@ -933,9 +758,6 @@ export default function GuestsEditor(props: {
         </Show>
       </div>
 
-      {/* The cut-short heads' one popover, at whichever head was pressed. It
-          goes when that head does — a card removed, or its column grown to
-          fit — rather than stay open over nothing. */}
       <Popover
         open={openHead() !== null}
         onOpenChange={(open) => {
@@ -952,7 +774,6 @@ export default function GuestsEditor(props: {
           ref={headFocus.panel}
           aria-label={`Event: ${shownHead()?.name ?? ""}`}
           onInteractOutside={(e) => {
-            // A second press on the open head closes it through its own click.
             if (openHead()?.el.contains(e.target as Node)) e.preventDefault();
             else headFocus.onInteractOutside();
           }}
@@ -961,18 +782,6 @@ export default function GuestsEditor(props: {
         </PopoverContent>
       </Popover>
 
-      {/* Preview modal (the shared ChangePreview) — shown after a successful
-          preview, gates the apply. */}
-      {/* Was a `fixed inset-0 z-50` scrim in a `<Portal>`, portalled because the
-          dashboard shell sets `container-type` on its layout boxes, which brings
-          `contain: layout` and makes them the containing block for
-          `position: fixed` descendants. A top-layer dialog is outside every
-          stacking context, so there is nothing to escape and nothing to portal
-          past — and it brings the focus trap and Escape this never had.
-
-          `heldWhileClosing` because the body cannot render without a plan, and
-          confirming sets `preview()` null: without it the modal would fade out
-          as an empty box. */}
       <Modal
         open={preview() !== null}
         onClose={() => setPreview(null)}
@@ -992,9 +801,6 @@ export default function GuestsEditor(props: {
                 onConfirm={(choice) => void handleApply(choice)}
                 onCancel={() => setPreview(null)}
               />
-              {/* An apply error has to render HERE as well as in the sticky
-                  bar: the bar sits behind this dialog, so a failed apply
-                  otherwise looked like nothing happened at all. */}
               <Show when={saveError()}>
                 <Notice tone="danger" alert class="mt-4">
                   {saveError()}
@@ -1005,14 +811,9 @@ export default function GuestsEditor(props: {
         </Show>
       </Modal>
 
-      {/* Sticky unsaved-changes bar (§8) — only while dirty. */}
       <Show when={store.loaded() && store.dirty()}>
         {(_shown) => {
           const saveBar = saveBarHeight(() => rowsBox);
-          // Portalled for the same containment reason as the preview modal
-          // above — a `fixed` bar inside a `container-type` box pins to that
-          // box, not the viewport, so it would ride inside the panel instead
-          // of the window.
           return (
             <Portal>
               <div
@@ -1021,10 +822,6 @@ export default function GuestsEditor(props: {
               >
                 <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
                   <span class="font-body text-text-muted text-ui-sm">
-                    {/* With an error on a card, "Fix N errors" is the way to it: a
-                    button in the line's own ink that takes focus to the first,
-                    wherever it is in the list — the page draws only the cards
-                    near the screen, so find in page cannot. */}
                     <Show when={hasErrors()} fallback="You have unsaved changes.">
                       <span class="text-error">
                         <Show
@@ -1061,9 +858,6 @@ export default function GuestsEditor(props: {
                     >
                       Undo
                     </Button>
-                    {/* Danger, where the card's "Delete household" is quiet: this
-                    one throws away every unsaved edit at once and there is no
-                    preview between the click and the loss. */}
                     <Button
                       variant="danger"
                       size="sm"
@@ -1086,9 +880,6 @@ export default function GuestsEditor(props: {
                     </Button>
                   </div>
                 </div>
-                {/* The bar's own error, in its own box rather than a full-bleed
-                strip: the strip shared the bar's background and read as part of
-                the chrome instead of as something that just failed. */}
                 <Show when={saveError()}>
                   <div class="page-frame pb-3">
                     <Notice tone="danger" alert>
@@ -1116,12 +907,9 @@ export default function GuestsEditor(props: {
   );
 }
 
-/** The ground a card sits on — `bg-surface/30` over the page — as one opaque
- *  paint, for the card's stuck header, which rows scroll beneath. */
 const CARD_GROUND =
   "bg-bg bg-[image:linear-gradient(color-mix(in_oklab,var(--color-surface)_30%,transparent),color-mix(in_oklab,var(--color-surface)_30%,transparent))]";
 
-/** The column widths, one `<col>` each, for a card's table and its strip. */
 function EditorColumns(props: { events: { key: string }[] }) {
   return (
     <colgroup>
@@ -1135,13 +923,6 @@ function EditorColumns(props: { events: { key: string }[] }) {
   );
 }
 
-/** An event head cut short by its column: a button that opens the whole name
- *  in the editor's one popover. Dotted underline, the portal's mark for "there
- *  is more here".
- *
- *  No spread on the button: Solid sets a plain `ref` after a spread, and the
- *  spread reads `aria-expanded` at once, so the head would ask about no
- *  element and never be asked again. */
 function ClippedHead(props: {
   eventHead: string;
   label: string;
@@ -1169,18 +950,6 @@ function ClippedHead(props: {
 const STRIP_HEAD =
   "font-body text-gold-ink text-ui-xs tracking-ui-wider h-(--head-strip-h) px-4 py-0 align-middle font-normal whitespace-nowrap uppercase";
 
-/**
- * One editable household card: its header — the name field, the claim code
- * and delete, then the column heads — and its guests as rows in a per-guest ×
- * per-event attendance matrix, plus an "Add guest" action.
- *
- * The header sticks under the view bar while the card is on screen and lets
- * go at its end; it paints the card's ground opaque, so the rows pass beneath.
- * Its column heads are a copy of the table's in a table of their own with the
- * same columns, kept level with the rows as the table scrolls sideways (the
- * editor's one scroll listener). The table's own heads stay for assistive
- * technology, their words hidden and their row given no height.
- */
 function FamilyCard(props: {
   family: DraftFamily;
   events: { key: string; name: string }[];
@@ -1213,10 +982,6 @@ function FamilyCard(props: {
     </Show>
   );
 
-  // Quiet, not danger: nothing is destroyed on this click. It marks the
-  // household for removal, and `ChangePreview` spells out the cost before
-  // anything is applied. A red button per card would shout louder than what
-  // the button does.
   const remove = () => (
     <Button
       variant="quiet"
@@ -1231,7 +996,6 @@ function FamilyCard(props: {
 
   return (
     <div
-      // Drawn by hand, not `cardClass`: the stuck head sits flush with the top edge, and no padding step leaves the top at 0.
       data-edit-card
       class="border-border bg-surface/30 rounded-ui-lg flex flex-col overflow-clip border px-4 pb-4"
       style={{ "--edit-table-w": width() }}
@@ -1240,9 +1004,6 @@ function FamilyCard(props: {
         data-card-head
         class={`border-border sticky top-(--edit-stack) z-10 -mx-4 border-b px-4 ${CARD_GROUND}`}
       >
-        {/* One fixed-height row. On a narrow panel it holds the name alone,
-            its label carried by the field itself; the code and delete move
-            under the header. */}
         <div class="flex h-(--card-head-h) items-center gap-3">
           <Show when={!props.compact()}>
             <span
@@ -1266,12 +1027,6 @@ function FamilyCard(props: {
             {remove()}
           </Show>
         </div>
-        {/* The column heads, for the eye; the table below names its own for
-            assistive technology, so the strip is no table to it and its words
-            are hidden. An event name too long for its column is cut short
-            here, and becomes a button that shows the whole name — by touch or
-            keyboard, not hover alone. Scrolled to match the table by the
-            editor. */}
         <div data-head-strip class="-mx-4 overflow-hidden">
           <table
             role="presentation"
@@ -1315,9 +1070,7 @@ function FamilyCard(props: {
                     </th>
                   )}
                 </For>
-                <th class={STRIP_HEAD} aria-hidden="true">
-                  {/* The remove buttons' column has no head. */}
-                </th>
+                <th class={STRIP_HEAD} aria-hidden="true"></th>
               </tr>
             </thead>
           </table>
@@ -1333,17 +1086,12 @@ function FamilyCard(props: {
 
       <For each={famErrors()}>{(msg) => <p class="text-error text-ui-sm pt-2">{msg}</p>}</For>
 
-      {/* The shared `Table`, which also makes the sideways scroll reachable from
-          a keyboard — this is the one table in the portal that grows a column
-          per event, so it scrolls in its own box at any width. */}
       <Table
         label={`Guests in ${props.family.familyName || "this household"}`}
         frame="none"
         class={`-mx-4 [&>table]:w-(--edit-table-w) [&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
       >
         <EditorColumns events={props.events} />
-        {/* The real heads: in the table's layout, their words hidden and the
-            row given no height. The strip above is what the eye reads. */}
         <thead>
           <tr>
             <Th srOnly>First name</Th>
@@ -1374,10 +1122,6 @@ function FamilyCard(props: {
         </tbody>
       </Table>
 
-      {/* A household CAN legitimately hold no guests — one added but not yet
-          filled in, or emptied by an earlier save. It stays in the list (and
-          keeps its claim code) until it is deleted on purpose, so say so rather
-          than rendering a bare header row. */}
       <Show when={props.family.guests.length === 0}>
         <p class="font-body text-text-muted text-ui-sm pt-3">
           No guests in this household yet — its invite code won’t show anyone.
@@ -1396,20 +1140,10 @@ function FamilyCard(props: {
   );
 }
 
-/**
- * A guest's address in the editor. The organiser types one for a guest who
- * has none, or changes one an organiser added; saving asks them to confirm
- * the guest agreed. An address the guest gave themselves on the invite is
- * theirs: it shows as text with Remove, never as a field, and a removal can be
- * undone until the save. With no `email` on the draft row (an API older than
- * addresses) the cell is empty and the draft sends nothing.
- */
 function GuestEmailCell(props: {
   guest: DraftGuest;
   store: ReturnType<typeof createGuestEventDraft>;
-  /** The row's address is not one address. */
   invalid: boolean;
-  /** The id of the row's error list, when it has one. */
   describedBy: string | undefined;
 }) {
   const guestsOwn = () => props.guest.emailSource === "guest" && Boolean(props.guest.emailLoaded);
@@ -1471,8 +1205,6 @@ function GuestEmailCell(props: {
   );
 }
 
-/** One guest row: editable name/nickname fields + an attendance checkbox per
- *  event column + a delete action. */
 function GuestRow(props: {
   guest: DraftGuest;
   events: { key: string; name: string }[];
@@ -1484,9 +1216,6 @@ function GuestRow(props: {
     <>
       <tr data-guest-key={props.guest.key} class="hover:[&>td]:bg-surface/50">
         <Td>
-          {/* No `Field` around these: the column heading names the control, so a
-              visible label per cell would repeat it 200 times down the page.
-              `aria-label` carries the name instead. */}
           <Input
             size="form-compact"
             value={props.guest.firstName}
@@ -1508,10 +1237,6 @@ function GuestRow(props: {
           />
         </Td>
         <Td>
-          {/* The muted text colour is gone on purpose: it set `color`, which
-              `Input` also sets, and two utilities on one property resolve by
-              stylesheet order rather than by class order. The em-dash
-              placeholder already says the field is optional. */}
           <Input
             size="form-compact"
             value={props.guest.nickname ?? ""}

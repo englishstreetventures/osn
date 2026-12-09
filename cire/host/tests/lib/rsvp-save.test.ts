@@ -3,11 +3,6 @@ import { describe, expect, it } from "vitest";
 import { mergeRows } from "../../src/lib/rsvp-filter";
 import { applySavedReply, isSavedReply, type SavedReply } from "../../src/lib/rsvp-save";
 
-/**
- * Folding the organiser PUT's stored row into one event of the view: the row
- * and the header counts move, nothing else does.
- */
-
 const household = (guestId: string, firstName: string, familyCode: string) => ({
   guestId,
   firstName,

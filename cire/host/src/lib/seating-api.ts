@@ -1,9 +1,3 @@
-// The seating chart's requests and the few rules the view reads from them.
-//
-// `authFetch` is a PARAMETER, never an import, as in `upgrade-api.ts`: it lives
-// in the AuthProvider context so the session cookie rides along. Every path is
-// built with `weddingPath` + `apiUrl`, and the ids past the wedding are encoded
-// here (`wiki/cire/cire-development.md` §Organiser API paths).
 import { apiUrl, redirectToLogin, weddingPath } from "./api";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;

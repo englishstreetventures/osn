@@ -4,22 +4,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * "Remove my Cire data", painted: the real top bar and the page measure, as
- * `OrganiserApp` draws them, round the screen in each of its states, and the
- * signed-out page the person lands on when it is done.
- *
- * Only a real engine can say that nothing runs past a phone's width: a
- * wedding's name is the host's own words and can be one 100-letter word, and
- * the rows hold a name, a line, two links and a box.
- *
- * Every case leaves a screenshot under `__screenshots__/` beside this file
- * (gitignored), at 390 and 1280px in both ramps.
- *
- * The factories below are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const { authFetch, navigateTo } = vi.hoisted(() => ({
   authFetch: vi.fn(),
   navigateTo: vi.fn(),
@@ -67,7 +51,6 @@ const actionOf = (weddingId: string): RemovalAction => ({
 });
 
 const ROSA = wedding("wed_rosa", "Rosa & Viktor", "owner", { soleOwner: true });
-/** A host's own words, with nowhere to break. */
 const LONG = wedding(
   "wed_long",
   "AleksandraPetronellaWilhelminaVonHohenzollernSigmaringenAndBartholomewsGardenParty",
@@ -78,9 +61,7 @@ const MIA = wedding("wed_mia", "Mia & Theo", "owner");
 const PRIYA = wedding("wed_priya", "Priya & Sam", "editor");
 const JO = wedding("wed_jo", "Jo & Lee's day on the farm", "helper");
 const ANA = wedding("wed_ana", "Ana & Ben", "owner", { deleted: true });
-/** A wedding another profile of the account owns, listed once the person has confirmed. */
 const KAI = wedding("wed_kai", "Kai & Noor", "owner", { soleOwner: true });
-/** A wedding the person owns with someone else, whose Stripe account they hold. */
 const HANA = wedding("wed_hana", "Hana & Leo", "owner", { payoutHolder: true });
 
 const SIGNED_IN: RemovalPlan = {
@@ -95,7 +76,6 @@ const CONFIRMED: RemovalPlan = {
   openActions: [...SIGNED_IN.openActions, actionOf(KAI.weddingId)],
   confirmed: true,
 };
-/** Past 100 weddings the person alone owns: one action stands for them all. */
 const MANY: RemovalPlan = {
   weddings: [{ ...ROSA, soleOwner: false }, MIA, PRIYA],
   more: 140,
@@ -107,7 +87,6 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const never = () => new Promise<Response>(() => {});
 
-/** Invitations the person's account is linked to, as the guest part lists them. */
 const GUEST = {
   weddings: [
     { name: "Lake & Jun", seats: 1 },
@@ -125,7 +104,6 @@ interface Answers {
   guestRemove?: () => Response | Promise<Response>;
 }
 
-/** Answer each call by path; the guest preview lists nothing unless asked to. */
 function serve(answers: Answers) {
   authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
     const path = String(input).replace("https://api.test", "");
@@ -158,7 +136,6 @@ async function painted() {
   await document.fonts.ready;
 }
 
-/** The screen in the page as `OrganiserApp` draws it. */
 function show(props: { code?: string } = {}) {
   render(() => (
     <div class="@container/frame">
@@ -189,7 +166,6 @@ function show(props: { code?: string } = {}) {
   ));
 }
 
-/** Nothing scrolls sideways, and nothing inside the screen runs past it. */
 function expectLaidOut(width: number) {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
   const screenBox = document.querySelector<HTMLElement>(
@@ -480,7 +456,6 @@ describe("Remove my Cire data, painted", () => {
         expect(await screen.findByText("Lake & Jun")).toBeTruthy();
         fireEvent.click(button("Remove my guest links"));
         const done = await screen.findByText(/Your guest links are removed\./);
-        // Announced: focus goes to the part's heading, which names no result.
         expect(done.closest('[role="alert"]')).not.toBeNull();
         await waitFor(() => expect(button("Confirm on Musubi")).toBeTruthy());
         await shot("18-guest-done", viewport, theme);
@@ -497,8 +472,6 @@ describe("Remove my Cire data, painted", () => {
         await open();
         expect(await screen.findByText("Checking your weddings…")).toBeTruthy();
         await painted();
-        // The host list has answered and the guest list has not: no card is
-        // drawn yet for the guest part to push down.
         expect(screen.queryByRole("heading", { name: /What happens/ })).toBeNull();
         answer(json(GUEST));
         expect(await screen.findByText("Lake & Jun")).toBeTruthy();

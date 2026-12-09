@@ -2,12 +2,6 @@ import { describe, it, expect } from "bun:test";
 
 import { isSafeCssColor } from "../src/index";
 
-/**
- * Direct behavioural pin for the single source of truth. The
- * consumer suites (`cire/invites` dress-code-render, `cire/api` invite 400s)
- * verify only the re-export plumbing; this file keeps the validator
- * self-verifying even if a consumer's wiring changes.
- */
 describe("isSafeCssColor", () => {
   const accepted = [
     "#fff",
@@ -46,7 +40,7 @@ describe("isSafeCssColor", () => {
     "#",
     "#gg",
     "#ff",
-    "#fffffffff", // 9 hex chars
+    "#fffffffff",
     "rgb 255 0 0",
     "oklch 50% 0 0",
     "rgb(0,0,0); background: url(x)",

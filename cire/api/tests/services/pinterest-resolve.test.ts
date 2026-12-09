@@ -119,9 +119,6 @@ describe("resolvePinUrl", () => {
   });
 
   it("follows the real pin.it → api.pinterest.com url_shortener → board chain", async () => {
-    // The live redirect shape: pin.it 308s through Pinterest's first-party url_shortener (api.pinterest.com)
-    // before landing on the regional board host. The middle hop must be
-    // followed, not abandoned.
     const fetched: string[] = [];
     const fetchImpl = ((input: string) => {
       fetched.push(input);
@@ -149,7 +146,6 @@ describe("resolvePinUrl", () => {
     expect(await resolvePinUrl("https://pin.it/EXAMPLE99", { fetchImpl })).toBe(
       "https://www.pinterest.com.au/example/catholic-wedding-guest-moodboard/",
     );
-    // Both first-party hops were followed; tracking query params are stripped.
     expect(fetched).toEqual([
       "https://pin.it/EXAMPLE99",
       "https://api.pinterest.com/url_shortener/EXAMPLE99/redirect/",
@@ -179,7 +175,6 @@ describe("resolvePinUrl", () => {
       throw new Error(`SSRF: must not fetch off-allowlist host ${input}`);
     }) as unknown as typeof fetch;
     expect(await resolvePinUrl("https://pin.it/xyz", { fetchImpl })).toBe("https://pin.it/xyz");
-    // Only the first-party pin.it short link is ever fetched; evil.com is not.
     expect(fetched).toEqual(["https://pin.it/xyz"]);
   });
 
@@ -221,7 +216,6 @@ describe("resolvePinUrl", () => {
       return Promise.resolve(
         new Response(null, {
           status: 302,
-          // Always redirects to another pin.it — never lands on a board.
           headers: { location: "https://pin.it/loop" },
         }),
       );
@@ -229,19 +223,16 @@ describe("resolvePinUrl", () => {
     expect(await resolvePinUrl("https://pin.it/start", { fetchImpl, maxRedirects: 3 })).toBe(
       "https://pin.it/start",
     );
-    // maxRedirects=3 → at most 4 attempts (hop 0..3).
     expect(hops).toBeLessThanOrEqual(4);
   });
 
   it("canonicalises a terminal (non-redirect) board response", async () => {
     const fetchImpl = ((input: string) => {
-      // pin.it returns the board directly with a 200 (no redirect).
       if (input === "https://pin.it/direct") {
         return Promise.resolve(new Response("ok", { status: 200 }));
       }
       throw new Error(`unexpected: ${input}`);
     }) as unknown as typeof fetch;
-    // The terminal URL is still pin.it, which is not a board → keep original.
     expect(await resolvePinUrl("https://pin.it/direct", { fetchImpl })).toBe(
       "https://pin.it/direct",
     );

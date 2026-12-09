@@ -1,15 +1,3 @@
-/**
- * Test helpers for the consent framework.
- *
- * One shared module rather than inlined into each spec because three
- * separate suites (the gate, the banner, and every gated component) all need to
- * put the store into a known state, and a copy-pasted cookie-poke in each one
- * would quietly drift from the real encoding the moment the record shape
- * changes. These call the SAME `makeConsentRecord` / `encodeConsentRecord` the
- * production path uses, so a test that says "this guest consented" is asserting
- * against a record the application would actually have written — not a
- * hand-rolled approximation of one that might no longer parse.
- */
 import type { ConsentCategory } from "@cire/ui/consent-categories";
 
 import { CONSENT_COOKIE_NAME, PREFIXED_CONSENT_COOKIE_NAME } from "../../src/lib/consent/cookie";

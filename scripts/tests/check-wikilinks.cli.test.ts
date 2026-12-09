@@ -1,8 +1,3 @@
-// The real script, run as a subprocess from the root of a throwaway git
-// repository, the way the prep-pr and review-docs skills run it. The pure
-// tests in check-wikilinks.test.ts never reach the `import.meta.main` block,
-// which decides the exit code and which files count as pages.
-
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,7 +18,6 @@ function git(...args: string[]): void {
 }
 
 function run(): { exitCode: number; stdout: string; stderr: string } {
-  // The ceiling stops git from finding a repository above the temp folder.
   const result = Bun.spawnSync(["bun", SCRIPT], {
     cwd: root,
     env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(root) },

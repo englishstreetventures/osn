@@ -10,11 +10,6 @@ const TEXTAREA_RESIZE = {
   none: "base:resize-none",
 } satisfies Readonly<Record<TextareaResize, string>>;
 
-/**
- * A textarea's padding at each size. The fixed-height sizes give `Input` no top
- * or bottom padding, since the engine centres one line; a textarea grows with
- * its rows and needs both.
- */
 const TEXTAREA_PAD = {
   sm: "base:px-2 base:py-1",
   md: "base:px-3 base:py-2",

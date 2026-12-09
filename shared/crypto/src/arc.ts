@@ -13,9 +13,6 @@ import {
   metricArcTokenIssued,
   metricArcTokenVerification,
 } from "./arc-metrics";
-// Pure ES256 key/JWK helpers + the metric-free ARC signer live in ./jwk so
-// Worker consumers can import them without the @osn/db → bun:sqlite chain
-// above. Re-exported by the barrel.
 import {
   ArcTokenError,
   ARC_ALG,
@@ -27,13 +24,6 @@ import {
 } from "./jwk";
 import type { ArcTokenClaims } from "./jwk";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-// `ArcTokenClaims` moved to ./jwk (so the Worker-safe signer can share it);
-// re-exported here to keep `import { ArcTokenClaims } from "./arc"` call sites
-// and the barrel export unchanged.
 export type { ArcTokenClaims } from "./jwk";
 
 /** Verified payload claims returned from verifyArcToken. Does not include `kid` (a JWT header field). */
@@ -45,20 +35,8 @@ export interface ArcTokenPayload {
   readonly exp: number;
 }
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 const CACHE_REISSUE_BUFFER_SECONDS = 30;
 const MAX_CACHE_SIZE = 1000;
-
-// Scope helpers, TTL validation, and the pure JWT signer (`signArcToken`) all
-// live in ./jwk now so the Worker-safe subpath can mint tokens. `createArcToken`
-// below layers the issuance metric on top for the bun/node services.
-
-// ---------------------------------------------------------------------------
-// Token creation
-// ---------------------------------------------------------------------------
 
 /**
  * Creates a signed ARC token (ES256 JWT) and records the issuance metric.
@@ -81,10 +59,6 @@ export async function createArcToken(
   return token;
 }
 
-// ---------------------------------------------------------------------------
-// Token verification
-// ---------------------------------------------------------------------------
-
 /**
  * Verifies an ARC token's signature, expiry, audience, and scope.
  *
@@ -105,24 +79,13 @@ export async function verifyArcToken(
   requiredScope?: string,
   expectedIssuer?: string,
 ): Promise<ArcTokenPayload> {
-  // We don't know the issuer until we've parsed the token, so we record
-  // the metric once we have it. On early failure (bad signature, etc.)
-  // we label with "unknown" so the counter still increments.
   let issForMetric = "unknown";
   try {
     const verifyOptions: JWTVerifyOptions = {
       algorithms: [ARC_ALG],
       audience: expectedAudience,
-      // Defense-in-depth: require the temporal + identity claims to be present
-      // so a token minted without `exp` can never be treated as non-expiring.
-      // We deliberately keep clock tolerance at jose's default (0): ARC tokens
-      // are ≤5-min first-party S2S bearer tokens between NTP-synced Cloudflare
-      // services, so a tolerance window would only widen a stolen token's life
-      // for no real drift benefit.
       requiredClaims: ["exp", "iat", "iss", "aud"],
     };
-    // When expectedIssuer is set, jose enforces that `iss` matches —
-    // cryptographically binding the signed issuer to the kid→issuer DB row.
     if (expectedIssuer) verifyOptions.issuer = expectedIssuer;
     const { payload } = await jwtVerify(token, publicKey, verifyOptions).catch((cause) => {
       throw new ArcTokenError({ message: "ARC token verification failed", cause });
@@ -159,48 +122,17 @@ export async function verifyArcToken(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Public key resolution (Effect-based, requires Db)
-// ---------------------------------------------------------------------------
-
-/**
- * In-memory cache for resolved CryptoKeys.
- * `allowedScopes` is stored as a pre-parsed `Set<string>` to avoid
- * re-splitting the comma string on every cache-hit scope check.
- */
 const publicKeyCache = new Map<
   string,
   { key: CryptoKey; allowedScopes: Set<string>; expiresAt: number }
 >();
-/**
- * Access order for LRU eviction.
- * Updated on every cache hit; scanned only at insert time (DB-miss path).
- * Avoids the Map delete+re-insert on the hot cache-hit path.
- *
- * The value is a logical clock, not a timestamp. `Date.now()` counts
- * milliseconds, and several cache accesses routinely land inside one: the
- * eviction scan below then sees a tie, keeps the first key it iterated, and
- * throws away an entry that was just used instead of the oldest one. A counter
- * gives a total order for free — and costs less than a clock read on the hot
- * path, which is where the touch happens.
- */
 const publicKeyAccessOrder = new Map<string, number>();
 let publicKeyAccessClock = 0;
 
-/** Record `key` as the most recently used entry. */
 function touchPublicKey(key: string): void {
   publicKeyAccessOrder.set(key, ++publicKeyAccessClock);
 }
 
-/**
- * Composite cache key. Keying by `kid` ALONE would let a cache hit return a key
- * for whatever `issuer` the caller passed — silently skipping the
- * `serviceId == issuer` DB binding that only runs on the miss path, so a token
- * whose signed `iss` differs from the kid's registered owner would be rejected
- * on a cache miss but accepted on a cache hit. Keying by `(issuer, kid)` makes
- * the binding hold on both paths. The `\n` separator can appear in neither a
- * kid (RFC 7638 thumbprint / UUID) nor a service id, so keys are unambiguous.
- */
 const pkCacheKey = (issuer: string, kid: string): string => `${issuer}\n${kid}`;
 
 /**
@@ -219,7 +151,6 @@ export const PUBLIC_KEY_CACHE_TTL_SECONDS = (() => {
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 300;
 })();
 
-// Mutable cap — overrideable in tests via _setPublicKeyCacheMaxSizeForTest.
 let _publicKeyCacheMaxSize = MAX_CACHE_SIZE;
 
 /**
@@ -239,8 +170,6 @@ export const resolvePublicKey = (
   Effect.gen(function* () {
     const now = Math.floor(Date.now() / 1000);
 
-    // Cache hit path — validate scopes against stored allowedScopes so we
-    // never skip scope enforcement even when tokenScopes is omitted.
     const pkKey = pkCacheKey(issuer, kid);
     const cached = publicKeyCache.get(pkKey);
     if (cached && cached.expiresAt > now) {
@@ -255,16 +184,11 @@ export const resolvePublicKey = (
           }
         }
       }
-      // LRU touch. Side-map write is O(1) and avoids Map
-      // delete+re-insert on the hot cache-hit path.
       touchPublicKey(pkKey);
       metricArcPublicKeyCacheHit(issuer);
       return cached.key;
     }
 
-    // Do NOT record the miss metric yet — `kid` and `issuer` are
-    // attacker-controlled (unverified JWT fields). Defer until the DB
-    // lookup confirms the key exists and belongs to the issuer.
     const { db } = yield* Db;
 
     const rows = yield* Effect.tryPromise({
@@ -290,19 +214,16 @@ export const resolvePublicKey = (
     });
 
     if (rows.length === 0) {
-      // Unknown or revoked/expired key — record against "unknown" bucket.
       metricArcPublicKeyCacheMiss("unknown");
       return yield* Effect.fail(
         new ArcTokenError({ message: `Unknown or invalid key: ${kid} for service: ${issuer}` }),
       );
     }
 
-    // Key verified against DB — safe to record the metric.
     metricArcPublicKeyCacheMiss(issuer);
 
     const { publicKeyJwk, allowedScopes } = rows[0];
 
-    // Validate token scopes against registered allowedScopes
     if (tokenScopes && tokenScopes.length > 0) {
       const allowed = normaliseScopes(allowedScopes);
       for (const s of tokenScopes) {
@@ -321,10 +242,6 @@ export const resolvePublicKey = (
       catch: (cause) => new ArcTokenError({ message: `Invalid public key for ${issuer}`, cause }),
     });
 
-    // Cache the resolved CryptoKey. Store allowedScopes as a Set for O(1)
-    // hit-path scope checks. LRU eviction scans the access-order map
-    // to find the least-recently-used entry — O(n) but only on the
-    // slow DB-miss path.
     if (publicKeyCache.size >= _publicKeyCacheMaxSize) {
       let lruKid: string | undefined;
       let lruRank = Infinity;
@@ -405,44 +322,18 @@ export function _publicKeyAccessRankForTest(issuer: string, kid: string): number
   return publicKeyAccessOrder.get(pkCacheKey(issuer, kid));
 }
 
-// ---------------------------------------------------------------------------
-// In-memory token cache (bounded)
-// ---------------------------------------------------------------------------
-
 interface CachedToken {
   readonly token: string;
-  readonly expiresAt: number; // Unix timestamp in seconds
+  readonly expiresAt: number;
 }
 
 const tokenCache = new Map<string, CachedToken>();
 const tokenLastAccess = new Map<string, number>();
 
-/**
- * Canonicalises a comma-separated scope string the same way it is normalised
- * at signing time (`normaliseScopes` in ./jwk: trim + lowercase + drop empties,
- * joined back with commas). Used for the token cache key so that
- * semantically-identical scope strings (e.g. " Graph:Read " vs "graph:read")
- * map to the same cache entry — matching the value that `signArcToken` (via
- * `createArcToken`) actually signs.
- *
- * NOTE: scopes are NOT sorted. "graph:read,graph:write" and
- * "graph:write,graph:read" remain distinct cache keys because they also sign
- * distinct `scope` claims (the signer preserves order). Sorting would collapse
- * those into one entry but would change the signed claim ordering too — so it
- * is left as a deliberate non-change here rather than a silent semantic shift.
- */
 function canonicaliseScope(raw: string): string {
   return normaliseScopes(raw).join(",");
 }
 
-/**
- * Builds the token-cache key. Includes `ttl` so a token requested with a
- * shorter TTL never reuses a longer-lived cached entry whose remaining life
- * exceeds the caller's intent. The scope is canonicalised — same
- * normalisation the signer applies — so cache hits line up with what is
- * actually signed and minor formatting differences don't fork the cache.
- * Scope is NOT sorted; see {@link canonicaliseScope}.
- */
 function cacheKey(kid: string, iss: string, aud: string, scope: string, ttl: number): string {
   return `${kid}:${iss}:${aud}:${canonicaliseScope(scope)}:${ttl}`;
 }
@@ -462,7 +353,6 @@ export async function getOrCreateArcToken(
   const key = cacheKey(claims.kid, claims.iss, claims.aud, claims.scope, ttl);
   const now = Math.floor(Date.now() / 1000);
 
-  // Debounced eviction — avoid O(n) scan on every outbound S2S request.
   maybeSweepExpiredTokens();
 
   const cached = tokenCache.get(key);
@@ -475,7 +365,6 @@ export async function getOrCreateArcToken(
   metricArcTokenCacheMiss(claims.iss);
   const token = await createArcToken(privateKey, claims, ttl);
 
-  // Enforce max cache size — evict LRU entry if full.
   if (tokenCache.size >= MAX_CACHE_SIZE) {
     let lruKey: string | undefined;
     let lruTime = Infinity;
@@ -502,17 +391,12 @@ export async function getOrCreateArcToken(
 export function clearTokenCache(): void {
   tokenCache.clear();
   tokenLastAccess.clear();
-  _lastEvictionMs = 0; // reset debounce so the next auto-sweep fires immediately
+  _lastEvictionMs = 0;
 }
 
 let _lastEvictionMs = 0;
-const EVICTION_DEBOUNCE_MS = 30_000; // internal sweep at most once every 30 s
+const EVICTION_DEBOUNCE_MS = 30_000;
 
-/**
- * Internal debounced sweep — called by getOrCreateArcToken on every access
- * but runs at most once per 30 s to avoid O(n) scanning on the hot S2S
- * request path.
- */
 function maybeSweepExpiredTokens(): void {
   const nowMs = Date.now();
   if (nowMs - _lastEvictionMs < EVICTION_DEBOUNCE_MS) return;

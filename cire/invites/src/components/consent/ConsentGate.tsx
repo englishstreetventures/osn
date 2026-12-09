@@ -53,20 +53,10 @@ interface ConsentGateProps {
  * anyway.
  */
 export function ConsentGate(props: ConsentGateProps) {
-  // Read the persisted decision on mount. Every gate does this rather than
-  // depending on a banner having mounted first, so an embed behaves correctly
-  // on any page — including one that never shows the banner because the guest
-  // already decided. Until this runs the store sits at the required-only floor,
-  // so a stored refusal is never briefly overridden by a default.
   onSettled(() => {
     hydrateConsent();
   });
 
-  // Which vendor's code this gate actually ran decides whether a later refusal
-  // needs a reload to tear it down — see `noteGatedContentLoaded`. Read inside
-  // the `Show`'s children so it runs when children render, not on the
-  // placeholder branch. The store decides from the vendor registry whether that
-  // vendor needs a reload at all.
   const noteLoaded = () => {
     noteGatedContentLoaded(props.category, props.vendor);
     return props.children;
@@ -84,18 +74,6 @@ export function ConsentGate(props: ConsentGateProps) {
   );
 }
 
-/**
- * The standard blocked-content notice: what would be here, who it comes from,
- * and two ways to act on it. The default for a gate given no fallback of its
- * own; both embeds on the invite today pass one.
- *
- * It shows both to a guest who refused and to one who has not answered yet,
- * so the copy says what the guest is not seeing and how to allow it, without
- * claiming which of the two they are — and it does not nag. Both routes are
- * offered on purpose: "Allow" turns just this switch on, so a guest who
- * changes their mind about the moodboard isn't sent through a settings sheet
- * to get it; "Privacy choices" opens both switches together.
- */
 function ConsentPlaceholder(props: { category: ConsentCategory; vendor: string }) {
   const vendor = () => vendorById(props.vendor);
   const vendorName = () => vendor()?.name ?? "This content";
@@ -103,9 +81,6 @@ function ConsentPlaceholder(props: { category: ConsentCategory; vendor: string }
 
   return (
     <div class="border-border/70 bg-surface-raised/60 mt-2 rounded-sm border px-4 py-4 text-center">
-      {/* The purpose is written in the third person for the privacy notice
-          ("Shows the couple's…"), so it follows "It" here rather than "would",
-          which would need the bare verb. */}
       <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
         <Show when={vendor()?.purpose} fallback={<>Content from {vendorName()} is switched off.</>}>
           {(purpose) => (
@@ -120,9 +95,6 @@ function ConsentPlaceholder(props: { category: ConsentCategory; vendor: string }
         It's switched off until you allow it. It loads from {vendorName()}'s servers, which lets
         them see your IP address and browser.
       </p>
-      {/* Allowing is offered, not urged: `quiet`, not the call-to-action shape.
-          Both controls take a 44px target, as everything a thumb has to hit on
-          the invite does. */}
       <div class="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
         <Button
           variant="quiet"

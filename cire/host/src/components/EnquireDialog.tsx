@@ -3,11 +3,18 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Modal } from "@shared/ui/ui/modal";
+import { Notice } from "@shared/ui/ui/notice";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createSignal, createUniqueId } from "solid-js";
+import { createEffect, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
-import { enquiryErrorMessage, EnquiryApiError, openEnquiry } from "../lib/enquiries-api";
+import {
+  enquiryErrorMessage,
+  EnquiryApiError,
+  type EnquiryReach,
+  fetchEnquiryReach,
+  openEnquiry,
+} from "../lib/enquiries-api";
 import { type EnquiryListItem, upsertCachedEnquiry } from "../lib/enquiries-store";
 import { haptic } from "../lib/touch-feedback";
 
@@ -25,11 +32,38 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const { authFetch } = useAuth();
   const [message, setMessage] = createSignal("");
   const [sending, setSending] = createSignal(false);
+  const [reach, setReach] = createSignal<EnquiryReach | null>(null);
+  const [refusedForEmail, setRefusedForEmail] = createSignal(false);
+  createEffect(
+    on(
+      () => [props.open, props.weddingId, props.directoryVendorId] as const,
+      ([open, weddingId, directoryVendorId]) => {
+        setReach(null);
+        setRefusedForEmail(false);
+        if (!open) return;
+        const controller = new AbortController();
+        let current = true;
+        onCleanup(() => {
+          current = false;
+          controller.abort();
+        });
+        const load = async () => {
+          const answer = await fetchEnquiryReach(
+            authFetch,
+            weddingId,
+            directoryVendorId,
+            controller.signal,
+          );
+          if (current) setReach(answer);
+        };
+        void load();
+      },
+    ),
+  );
+  const repliesByEmail = () => refusedForEmail() || reach()?.repliesByEmail === true;
+  const canReceive = () => reach()?.canReceive !== false;
+  const noticeId = createUniqueId();
 
-  /** Close without sending. Every path that abandons the dialog — the scrim,
-   *  the Cancel button — goes through here, so the "nothing happened" buzz is
-   *  written once. The send path closes without it: a successful send already
-   *  confirmed itself, and two buzzes in a row would read as two events. */
   const dismiss = () => {
     haptic("dismiss");
     props.onClose();
@@ -45,10 +79,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         category: props.category,
         message: text,
         vendorName: props.vendorName,
+        repliesByEmailShown: repliesByEmail(),
       });
       upsertCachedEnquiry(props.weddingId, item);
-      // Sent. The dialog is about to vanish and the toast sits at the edge of
-      // vision, so the buzz is what tells the host the message actually left.
       haptic("commit");
       toast.success("Enquiry sent");
       props.onSent?.(item);
@@ -58,10 +91,12 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       if (err instanceof EnquiryApiError && err.status === 401) {
         redirectToLogin();
       } else {
-        // The dialog stays open with the message still in it — buzz so the
-        // host doesn't read the unchanged dialog as "nothing happened yet".
         haptic("reject");
-        toast.error(enquiryErrorMessage(err));
+        if (err instanceof EnquiryApiError && err.code === "replies_by_email") {
+          setRefusedForEmail(true);
+        } else {
+          toast.error(enquiryErrorMessage(err));
+        }
       }
     } finally {
       setSending(false);
@@ -71,11 +106,6 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const titleId = createUniqueId();
 
   return (
-    // Was a `fixed inset-0 z-50` scrim in a `<Portal>`, portalled because the
-    // dashboard shell sets `container-type` on its layout boxes — which brings
-    // `contain: layout` and makes them the containing block for `position:
-    // fixed` descendants. The top layer is outside every stacking context, so
-    // there is nothing left to escape and nothing to portal past.
     <Modal
       open={props.open}
       onClose={dismiss}
@@ -92,6 +122,12 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         {(field) => (
           <Textarea
             {...field}
+            aria-describedby={
+              [!canReceive() || repliesByEmail() ? noticeId : undefined, field["aria-describedby"]]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            disabled={!canReceive()}
             value={message()}
             onInput={(e) => setMessage(e.currentTarget.value)}
             placeholder="Introduce yourselves and ask your question…"
@@ -100,11 +136,23 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         )}
       </Field>
 
+      <Show when={!canReceive()}>
+        <Notice tone="info" size="sm" id={noticeId}>
+          This vendor can't take enquiries yet: their listing has no email address.
+        </Notice>
+      </Show>
+      <Show when={canReceive() && repliesByEmail()}>
+        <Notice tone="info" size="sm" id={noticeId} alert={refusedForEmail()}>
+          This vendor replies by email and will receive your email address.
+          {refusedForEmail() ? " Send again to go ahead." : ""}
+        </Notice>
+      </Show>
+
       <div class="flex items-center gap-3">
         <Button
           variant="primary"
           size="sm"
-          disabled={sending() || message().trim() === ""}
+          disabled={sending() || message().trim() === "" || !canReceive()}
           onClick={() => void handleSend()}
         >
           {sending() ? "Sending…" : "Send"}

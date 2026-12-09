@@ -7,15 +7,6 @@ import { Gallery, Mono } from "../design-system/chrome.tsx";
 
 export const meta = { title: "osn/auth-ui/TurnstileWidget", layout: "padded" as const };
 
-/**
- * The verification challenge on the sign-up, sign-in and recovery forms, when
- * it cannot load. The lab loads nothing from Cloudflare: each story stands in
- * a `window.turnstile` whose challenge reports an error, as Cloudflare's does
- * when a content blocker or a network filter stops it, and puts the real one
- * back, or none, when the story goes. Press Try again: the stand-in's next
- * challenge passes, drawn as a plain box, and the line goes.
- */
-
 type StandIn = {
   render: (
     el: HTMLElement,
@@ -25,7 +16,6 @@ type StandIn = {
   remove: () => void;
 };
 
-/** A challenge that fails `failures` times, then passes and draws a box. */
 function standIn(failures: number): StandIn {
   let left = failures;
   return {
@@ -49,7 +39,6 @@ function standIn(failures: number): StandIn {
   };
 }
 
-/** Stands `api` in as `window.turnstile` while the story is up. */
 function WithStandIn(props: { api: StandIn; children: JSX.Element }) {
   const host = globalThis as { turnstile?: unknown };
   const before = host.turnstile;
@@ -60,7 +49,6 @@ function WithStandIn(props: { api: StandIn; children: JSX.Element }) {
   return props.children;
 }
 
-/** The form's column, as the auth dialog draws it, with the token a host would hold. */
 function Form(props: { alternative?: string }) {
   const [token, setToken] = createSignal<string | null>(null);
   return (

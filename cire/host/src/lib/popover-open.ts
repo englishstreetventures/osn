@@ -62,8 +62,6 @@ export function createPanelFocus(
           to?.focus({ preventScroll: true });
         });
       } else if (!outside && (options.giveBack?.() ?? true)) {
-        // Once every write the close made is drawn, so what the trigger's
-        // focus shows (a tooltip, say) reads the page as it now stands.
         onFlush(() => (options.trigger?.() ?? trigger)?.focus({ preventScroll: true }));
       }
     },

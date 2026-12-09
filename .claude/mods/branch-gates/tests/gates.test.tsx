@@ -17,7 +17,6 @@ import type { Answer, Spawn } from "./world";
 
 const SHORT = HEAD.slice(0, 7);
 
-// Which of the three checks a spawn is, by the script it runs.
 const checkOf = (spawn: Spawn) => {
   const line = spawn.argv.join(" ");
   if (line.endsWith("verify-vendored.sh tools/oxlint/anti-slop && bun run lint")) return "lint";
@@ -125,7 +124,6 @@ test("a new HEAD or a changed git status makes the rows stale", async ($, on) =>
   await fake.clock.settle();
   await $.command.run(GATES);
 
-  // A commit made outside the session, seen by the next measure.
   fake.git.set(
     "rev-parse HEAD --abbrev-ref HEAD",
     "ffff000011112222333344445555666677778888\nfeat/example",
@@ -140,7 +138,6 @@ test("a new HEAD or a changed git status makes the rows stale", async ($, on) =>
   ]);
   await ui.unmount();
 
-  // The same for the working tree: run again, then change only git status.
   await $.command.run(GATES);
   fake.git.set("--no-optional-locks status --porcelain", " M NEW-FEAT.md\n?? new.ts");
   await $.session.start(START);

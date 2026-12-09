@@ -18,36 +18,21 @@ import { memoryLimiter, MINUTE_MS, OSN_RATE_LIMITS } from "../../src/routes/auth
 import { KEY_BY_ID_SQL } from "../helpers/arc-key-sql";
 import { createCapturingTestLayer } from "../helpers/db";
 
-/**
- * `GET /.well-known/arc-jwks.json?kid=<kid>`: an app asks osn-api for the one
- * key a token names. osn-api checks the kid's MACs itself, answers a kid it
- * can verify from memory, reads the database for it at most once a minute per
- * isolate, and keeps no budget a sender can spend through an app. Every read
- * here is counted: what the guarantee bounds is the database reads and the
- * fetches a sender can cause.
- */
-
-const SERVICE_SECRET = "test-internal-secret-of-32-chars!";
 const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
-const OTHER_SERVICE_SECRET = "another-internal-secret-of-32-chars";
 
-/** What osn-api or an app can hold, named by the rollout state table. */
 const HOLDS = {
-  nothing: { kidSecret: undefined, serviceSecret: undefined },
-  "the service secret": { kidSecret: undefined, serviceSecret: SERVICE_SECRET },
-  "the kid secret": { kidSecret: KID_SECRET, serviceSecret: undefined },
-  "both secrets": { kidSecret: KID_SECRET, serviceSecret: SERVICE_SECRET },
+  nothing: { kidSecret: undefined },
+  "the kid secret": { kidSecret: KID_SECRET },
+  "another value": { kidSecret: "another-kid-secret-also-of-32-chars" },
 } as const satisfies Record<string, ArcKidSecrets>;
 type Holds = keyof typeof HOLDS;
 
-/** The address every Worker's cross-zone subrequest arrives from. */
 const WORKER_ADDRESS = "2a06:98c0:3600::103";
 const APP = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "cire.example" };
 const ADDRESS = { "cf-connecting-ip": "203.0.113.50" };
 
 type Line = { message: unknown; annotations?: unknown };
 
-/** A limiter on `budget` that counts the checks it is asked. */
 function counted(budget: Parameters<typeof memoryLimiter>[0]) {
   const inner = memoryLimiter(budget);
   const counter = { checks: 0 };
@@ -57,8 +42,7 @@ function counted(budget: Parameters<typeof memoryLimiter>[0]) {
   };
 }
 
-/** osn-api's key routes on a fresh database, isolate memory and limiters, holding `osnHolds`. */
-function osnApi(osnHolds: ArcKidSecrets = HOLDS["both secrets"]) {
+function osnApi(osnHolds: ArcKidSecrets = HOLDS["the kid secret"]) {
   const { layer, db, captured } = createCapturingTestLayer();
   const lines: Line[] = [];
   const minute = counted(OSN_RATE_LIMITS.arcJwksIp);
@@ -72,7 +56,6 @@ function osnApi(osnHolds: ArcKidSecrets = HOLDS["both secrets"]) {
     ["api.cire.example"],
     osnHolds,
   );
-  /** Reads of one key by id: the only statement the key-by-id path runs. */
   const keyReads = () => captured.filter((statement) => statement.sql === KEY_BY_ID_SQL).length;
   const ask = async (kid: string, headers: Record<string, string> = APP) => {
     const res = await routes.handle(
@@ -87,10 +70,14 @@ function osnApi(osnHolds: ArcKidSecrets = HOLDS["both secrets"]) {
     routes
       .handle(new Request("http://localhost/.well-known/arc-jwks.json", { headers }))
       .then((res) => res.status);
-  /** Writes a key minted as osn-api mints one holding `minter`, and answers its kid. */
-  const publish = async (minter: ArcKidSecrets = osnHolds, expiresAt = nowSec() + 3_600) => {
+  const publish = async (
+    minter: ArcKidSecrets = osnHolds,
+    expiresAt = nowSec() + 3_600,
+    { secondMac = false }: { secondMac?: boolean } = {},
+  ) => {
     const pair = await generateArcKeyPair();
-    const kid = await mintArcKid(minter, expiresAt);
+    const minted = await mintArcKid(minter, expiresAt);
+    const kid = secondMac ? `${minted}.${"Y".repeat(22)}` : minted;
     await db.insert(arcOutboundKeys).values({
       keyId: kid,
       publicKeyJwk: await exportKeyToJwk(pair.publicKey),
@@ -104,7 +91,6 @@ function osnApi(osnHolds: ArcKidSecrets = HOLDS["both secrets"]) {
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-/** A kid shaped as osn-api mints one, with a MAC no secret keyed. */
 const madeUp = (parts: 3 | 4 = 4) => {
   const mac = () => crypto.randomUUID().replace(/-/g, "").slice(0, 22);
   return [
@@ -115,7 +101,6 @@ const madeUp = (parts: 3 | 4 = 4) => {
   ].join(".");
 };
 
-/** `kid` with part `index` replaced by 22 base64url characters no secret keyed. */
 const swapped = (kid: string, index: 2 | 3) => {
   const parts = kid.split(".");
   parts[index] = "Z".repeat(22);
@@ -161,7 +146,6 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
     expect((await api.ask(madeUp(), APP)).status).toBe(429);
     expect(api.keyReads()).toBe(OSN_RATE_LIMITS.arcJwksIp.maxRequests);
     expect(api.hour.counter.checks).toBe(0);
-    // The same made-up kid again is read again: nothing a sender names is held.
     const again = osnApi();
     const kid = madeUp();
     await again.ask(kid);
@@ -169,8 +153,8 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
     expect(again.keyReads()).toBe(2);
   });
 
-  it("reads a real kid once a minute however often it is asked, and a copy with a part swapped costs nothing more", async () => {
-    const api = osnApi(HOLDS["both secrets"]);
+  it("reads a real kid once a minute however often it is asked, and a copy with its MAC swapped or a part added costs nothing more", async () => {
+    const api = osnApi();
     const kid = await api.publish();
     const start = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(start);
@@ -250,9 +234,9 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [] });
   });
 
-  it("answers a three-part ask with the four-part kid it stored", async () => {
-    const api = osnApi(HOLDS["both secrets"]);
-    const kid = await api.publish();
+  it("answers a three-part ask with the four-part kid an earlier osn-api stored", async () => {
+    const api = osnApi();
+    const kid = await api.publish(HOLDS["the kid secret"], undefined, { secondMac: true });
     const [uuid, expiry, v2, v1] = kid.split(".") as [string, string, string, string];
     expect(await api.ask(`${uuid}.${expiry}.${v2}`)).toEqual({ status: 200, kids: [kid] });
     expect(await api.ask(`${uuid}.${expiry}.${v1}`)).toEqual({ status: 200, kids: [kid] });
@@ -272,8 +256,8 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
   });
 
   it("answers a key minted under a secret value it does not hold from memory once read, past a spent budget", async () => {
-    const api = osnApi({ kidSecret: undefined, serviceSecret: OTHER_SERVICE_SECRET });
-    const kid = await api.publish(HOLDS["the service secret"]);
+    const api = osnApi(HOLDS["another value"]);
+    const kid = await api.publish(HOLDS["the kid secret"]);
     vi.spyOn(Date, "now").mockReturnValue(Date.now());
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [kid] });
     for (let i = 1; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
@@ -310,7 +294,6 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
     const full = () =>
       api.lines.filter((line) => JSON.stringify(line.message).includes("key memory is full"));
     await vi.waitFor(() => expect(full()).toHaveLength(1));
-    // Once the held keys lapse they make room again.
     clock.mockReturnValue(start + MINUTE_MS + 1_000);
     const last = kids[KEY_MEMORY_MAX + 1]!;
     await api.ask(last);
@@ -371,12 +354,6 @@ describe("GET /.well-known/arc-jwks.json?kid= — budgets", () => {
   });
 });
 
-/**
- * osn-api signs a call to an app with its real outbound key, and the app
- * verifies it as Pulse, Zap and cire-api do, with `verifyOsnArcToken`, asking
- * osn-api's key route over HTTP. Each cell counts the app's fetches and
- * osn-api's reads.
- */
 describe("an app verifying osn-api's calls by asking for one key", () => {
   const AUDIENCE = "zap-api";
   const SCOPE = "account:erase";
@@ -390,10 +367,6 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
     for (const stop of stops) stop();
   });
 
-  /**
-   * osn-api's key route over HTTP, and the requests it served. Each request
-   * arrives as from `from` (a direct caller's address unless told otherwise).
-   */
   function serve(
     api: ReturnType<typeof osnApi>,
     options: { ignoreKid?: boolean; from?: Record<string, string> } = {},
@@ -404,8 +377,6 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
       fetch: (request) => {
         fetches += 1;
         const url = new URL(request.url);
-        // No kid reaches the route: an app on the code before key-by-id asks
-        // for none, and an osn-api on that code reads none.
         if (options.ignoreKid) url.search = "";
         return api.routes.handle(
           new Request(url.toString(), { headers: { ...(options.from ?? ADDRESS) } }),
@@ -416,7 +387,6 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
     return { issuer: `http://localhost:${server.port}`, fetches: () => fetches };
   }
 
-  /** An osn-api route with budgets no test here reaches. */
   function roomyApi(osnHolds: ArcKidSecrets) {
     const api = osnApi(osnHolds);
     const roomy = { store: "arc.test", maxRequests: 100_000, windowMs: MINUTE_MS } as const;
@@ -432,7 +402,6 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
     return { ...api, routes };
   }
 
-  /** osn-api's real signer, as an isolate holding `osnHolds`: publish, then sign. */
   const signed = async (api: ReturnType<typeof osnApi>, osnHolds: ArcKidSecrets) => {
     const key = await Effect.runPromise(
       publishOutboundKey(osnHolds).pipe(Effect.provide(api.layer)),
@@ -448,18 +417,15 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
     );
 
   const cells: readonly (readonly [Holds, Holds, boolean])[] = [
-    ["the service secret", "nothing", true],
-    ["the service secret", "the service secret", true],
-    ["the service secret", "the kid secret", false],
-    ["the service secret", "both secrets", true],
-    ["both secrets", "nothing", true],
-    ["both secrets", "the service secret", true],
-    ["both secrets", "the kid secret", true],
-    ["both secrets", "both secrets", true],
+    ["the kid secret", "nothing", true],
+    ["the kid secret", "the kid secret", true],
+    ["the kid secret", "another value", false],
+    ["nothing", "nothing", true],
+    ["nothing", "the kid secret", false],
   ];
 
   it.each(cells)(
-    "osn-api holding %s, an app holding %s: admitted %s, as the rollout table says",
+    "osn-api holding %s, an app holding %s: admitted %s",
     async (osnHolds, appHolds, admitted) => {
       const api = roomyApi(HOLDS[osnHolds]);
       const { issuer, fetches } = serve(api);
@@ -469,12 +435,12 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
     },
   );
 
-  it.each(["nothing", "the service secret", "the kid secret", "both secrets"] as const)(
+  it.each(["nothing", "the kid secret"] as const)(
     "an app holding %s: made-up kids cost osn-api no budget and at most one read each; a real kid replayed at twenty app isolates costs one read",
     async (appHolds) => {
-      const api = roomyApi(HOLDS["both secrets"]);
+      const api = roomyApi(HOLDS["the kid secret"]);
       const { issuer, fetches } = serve(api);
-      const real = await signed(api, HOLDS["both secrets"]);
+      const real = await signed(api, HOLDS["the kid secret"]);
       const reads = api.keyReads();
 
       const pair = await generateArcKeyPair();
@@ -485,8 +451,6 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
         // eslint-disable-next-line no-await-in-loop -- one verdict at a time
         expect((await verify(header, issuer, HOLDS[appHolds])).ok).toBe(false);
       }
-      // An app holding a secret refuses before it asks; one holding none asks,
-      // and osn-api reads once for each, holding none.
       const askedForMadeUp = appHolds === "nothing" ? 10 : 0;
       expect(fetches()).toBe(askedForMadeUp);
       expect(api.keyReads() - reads).toBe(askedForMadeUp);
@@ -499,46 +463,47 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
       expect(fetches()).toBe(askedForMadeUp + 20);
       expect(api.keyReads() - reads).toBe(askedForMadeUp + 1);
 
-      // A key another isolate wrote a moment ago verifies at once.
       _resetOutboundKeyForTests();
-      const fresh = await signed(api, HOLDS["both secrets"]);
+      const fresh = await signed(api, HOLDS["the kid secret"]);
       expect(fresh.kid).not.toBe(real.kid);
       expect((await verify(fresh.header, issuer, HOLDS[appHolds])).ok).toBe(true);
     },
   );
 
-  it.each([
-    [
-      "minted holding both secrets, asked of an isolate holding the service secret alone",
-      HOLDS["both secrets"],
-      HOLDS["the service secret"],
-      ["nothing", "the service secret", "the kid secret", "both secrets"],
-    ],
-    [
-      "minted under one service secret, asked of an isolate holding another",
-      HOLDS["the service secret"],
-      { kidSecret: undefined, serviceSecret: OTHER_SERVICE_SECRET },
-      ["nothing"],
-    ],
-  ] as const)("a key %s still verifies", async (_label, minter, routeHolds, appStates) => {
-    const api = roomyApi(routeHolds);
+  it("a key minted under one value of the kid secret, asked of an isolate holding another, still verifies at an app that checks nothing", async () => {
+    const api = roomyApi(HOLDS["another value"]);
     const { issuer } = serve(api);
-    const { header } = await signed(api, minter);
-    for (const appHolds of appStates) {
-      clearJwksCache();
-      // eslint-disable-next-line no-await-in-loop -- one app at a time
-      expect({ appHolds, ok: (await verify(header, issuer, HOLDS[appHolds])).ok }).toEqual({
-        appHolds,
-        ok: true,
-      });
-    }
+    const { header } = await signed(api, HOLDS["the kid secret"]);
+    expect((await verify(header, issuer, HOLDS.nothing)).ok).toBe(true);
   });
 
+  it.each(["nothing", "the kid secret"] as const)(
+    "a 4-part kid an earlier osn-api published verifies at an app holding %s, from the isolate's memory after one read",
+    async (appHolds) => {
+      const api = roomyApi(HOLDS["the kid secret"]);
+      const { issuer, fetches } = serve(api);
+      const pair = await generateArcKeyPair();
+      const minted = await mintArcKid(HOLDS["the kid secret"], nowSec() + 3_600);
+      const kid = `${minted}.${"Y".repeat(22)}`;
+      await api.db.insert(arcOutboundKeys).values({
+        keyId: kid,
+        publicKeyJwk: await exportKeyToJwk(pair.publicKey),
+        createdAt: nowSec(),
+        expiresAt: nowSec() + 3_600,
+      });
+      const header = `ARC ${await signArcToken(pair.privateKey, { iss: "osn-api", aud: AUDIENCE, scope: SCOPE, kid })}`;
+      for (let isolate = 0; isolate < 3; isolate++) {
+        clearJwksCache();
+        // eslint-disable-next-line no-await-in-loop -- one app isolate at a time
+        expect((await verify(header, issuer, HOLDS[appHolds])).ok).toBe(true);
+      }
+      expect(fetches()).toBe(3);
+      expect(api.keyReads()).toBe(1);
+    },
+  );
+
   it("refuses no real call once strangers spend the whole list's shared hour budget", async () => {
-    // osn-api's real budgets. Only an app on the code before key-by-id reads
-    // the whole list, and it arrives in the app lane; an app on this code asks
-    // by kid, which no hour budget covers, from whichever lane it arrives in.
-    const api = osnApi(HOLDS["the service secret"]);
+    const api = osnApi(HOLDS["the kid secret"]);
     vi.spyOn(Date, "now").mockReturnValue(Date.now());
     for (const address of ["203.0.113.70", "203.0.113.71", "203.0.113.72"]) {
       for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
@@ -547,26 +512,24 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
       }
     }
     expect(await api.list({ "cf-connecting-ip": "203.0.113.73" })).toBe(429);
-    const { header } = await signed(api, HOLDS["the service secret"]);
+    const { header } = await signed(api, HOLDS["the kid secret"]);
     const verdict = async (from: Record<string, string>, ignoreKid: boolean) => {
       clearJwksCache();
       const { issuer } = serve(api, { from, ignoreKid });
       return (await verify(header, issuer, HOLDS.nothing)).ok;
     };
-    // An app on this code, in the app lane and in the address lane.
     expect(await verdict(APP, false)).toBe(true);
     expect(await verdict({ "cf-connecting-ip": "203.0.113.74" }, false)).toBe(true);
-    // An app on the code before key-by-id, in the app lane: its zone's own budget.
     expect(await verdict(APP, true)).toBe(true);
   });
 
-  it.each(["nothing", "the service secret", "the kid secret", "both secrets"] as const)(
+  it.each(["nothing", "the kid secret"] as const)(
     "an app holding %s verifies against an osn-api that ignores the kid and answers the whole list",
     async (appHolds) => {
-      const api = roomyApi(HOLDS["both secrets"]);
+      const api = roomyApi(HOLDS["the kid secret"]);
       const { issuer } = serve(api, { ignoreKid: true });
       await api.publish();
-      const { header } = await signed(api, HOLDS["both secrets"]);
+      const { header } = await signed(api, HOLDS["the kid secret"]);
       expect((await verify(header, issuer, HOLDS[appHolds])).ok).toBe(true);
     },
   );

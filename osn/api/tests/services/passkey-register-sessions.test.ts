@@ -8,10 +8,6 @@ import { beforeAll, vi } from "vitest";
 
 import { signUpCaller } from "../helpers/passkey-row";
 
-// `completePasskeyRegistration` runs a real WebAuthn attestation through
-// `@simplewebauthn/server`, which we cannot produce in a unit test. We stub the
-// verifier so the function reaches the session-invalidation branch this test
-// pins. `generateRegistrationOptions` is left to produce a normal challenge.
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   return {
@@ -33,7 +29,6 @@ vi.mock("@simplewebauthn/server", async (importOriginal) => {
   };
 });
 
-// Imported AFTER the mock is registered.
 const { createAuthService } = await import("../../src/services/auth");
 const { makeTestAuthConfig } = await import("../helpers/auth-config");
 const { settle } = await import("../helpers/background");
@@ -60,7 +55,6 @@ describe("completePasskeyRegistration session invalidation", () => {
   it.effect("with a caller session: keeps the caller, revokes other sessions", () =>
     Effect.gen(function* () {
       const alice = yield* auth.registerProfile("pkreg-keep@example.com", "pkregkeep");
-      // Begin plants the challenge the stubbed complete needs.
       const current = yield* auth.issueTokens(
         alice.id,
         alice.accountId,
@@ -87,17 +81,12 @@ describe("completePasskeyRegistration session invalidation", () => {
         auth.hashSessionToken(current.refreshToken),
       );
 
-      // Caller session survives; the other session is revoked.
       yield* auth.verifyRefreshToken(current.refreshToken);
       const err = yield* Effect.flip(auth.verifyRefreshToken(other.refreshToken));
       expect(err._tag).toBe("AuthError");
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The Bearer-only enrolment: no cookie reaches us, so the route resolves
-  // the caller's session from the access token's `osn_sid` binding and hands the
-  // hash straight in. That caller must survive the sweep just like the cookie
-  // one.
   it.effect("cookieless but sid-bound: keeps the caller, revokes other sessions", () =>
     Effect.gen(function* () {
       const dave = yield* auth.registerProfile("pkreg-sid@example.com", "pkregsid");
@@ -116,7 +105,6 @@ describe("completePasskeyRegistration session invalidation", () => {
         dave.displayName,
       );
       const claims = yield* auth.verifyAccessToken(current.accessToken);
-      // Exactly what the route does on a cookieless call.
       const caller = yield* auth.classifyCallerSession(dave.accountId, dave.id, {
         cookieSessionHash: null,
         sessionBinding: claims.sessionBinding,
@@ -159,7 +147,6 @@ describe("completePasskeyRegistration session invalidation", () => {
         undefined,
         yield* signUpCaller(bob.accountId),
       );
-      // No caller session: every session on the account is revoked.
       yield* auth.completePasskeyRegistration(bob.accountId, fakeAttestation(), null);
 
       const e1 = yield* Effect.flip(auth.verifyRefreshToken(s1.refreshToken));
@@ -167,19 +154,14 @@ describe("completePasskeyRegistration session invalidation", () => {
       expect(e1._tag).toBe("AuthError");
       expect(e2._tag).toBe("AuthError");
 
-      // No sessions remain for the account.
       const { db } = yield* Db;
       const rows = yield* Effect.promise(() =>
         db.select().from(passkeys).where(eq(passkeys.accountId, bob.accountId)),
       );
-      // Sanity: the passkey was actually inserted (proves we reached the branch).
       expect(rows.length).toBeGreaterThanOrEqual(1);
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // This test pins the per-call-site template/kind wiring of the shared
-  // notifySecurityEventByAccountId helper — a swapped template here would
-  // pass every other test silently.
   it.effect("sends the passkey-added notification email on successful enrolment", () => {
     const email = makeLogEmailLive();
     const layer = Layer.merge(createTestLayer(), email.layer);
@@ -190,7 +172,6 @@ describe("completePasskeyRegistration session invalidation", () => {
         undefined,
         yield* signUpCaller(carol.accountId),
       );
-      // The notice is sent in the background; `settle` waits for it.
       yield* settle(auth.completePasskeyRegistration(carol.accountId, fakeAttestation(), null));
 
       const sent = email

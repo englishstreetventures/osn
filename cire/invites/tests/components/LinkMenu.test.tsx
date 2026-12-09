@@ -1,15 +1,3 @@
-/**
- * The link menu's keys, how it closes, and where it is placed.
- *
- * jsdom has no popover API, and neither do Firefox 114 and Safari 16.4, the
- * floor `.browserslistrc` names. There the menu is a fixed box placed as it
- * opens, from its estimated size since it has not yet been measured, and placed
- * again on a scroll or a resize: the placement the "is placed" cases read.
- * Where Chromium puts it, in the top layer and measured, is
- * `DetailsPanel.browser.test.tsx`'s ("the calendar menu"), and so are the keys
- * a guest presses there: opening on the arrows, moving between the items, and
- * closing on Escape and Tab. This tier keeps what only it reaches.
- */
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -39,16 +27,10 @@ function renderMenu() {
 const trigger = () => screen.getByRole("button", { name: "Add to calendar" });
 const menu = () => screen.queryByRole("menu");
 const items = () => screen.getAllByRole("menuitem");
-/** Where focus is, as an item's index: -1 for anywhere else. */
 const focusedItem = () => items().indexOf(document.activeElement as HTMLElement);
 
-/**
- * A key pressed where focus is. True when the menu left the key's default
- * alone: false is a key the sheet around the menu never acts on.
- */
 const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
 
-/** Opened as Enter or Space opens it: a click with no pointer, on the first item. */
 async function openByKey() {
   fireEvent.click(trigger());
   await Promise.resolve();
@@ -75,9 +57,6 @@ describe("LinkMenu, keys in the menu", () => {
 
 describe("LinkMenu, closing", () => {
   it("stays open for a press inside it, and closes on a second press of its trigger", () => {
-    // A press is a mousedown, then a click. Closed on the mousedown, the menu
-    // would be gone before the click reached an item; closed there by its own
-    // trigger, the click would open it again.
     renderMenu();
     fireEvent.click(trigger(), { detail: 1 });
 
@@ -104,8 +83,6 @@ describe("LinkMenu, closing", () => {
   });
 
   it("leaves Escape to the page when it is unmounted open", async () => {
-    // The sheet closing with the menu still open unmounts it; a key listener
-    // left behind would swallow every later Escape on the page.
     const { unmount } = renderMenu();
     await openByKey();
     unmount();
@@ -130,22 +107,17 @@ describe("LinkMenu's items", () => {
   });
 });
 
-/** The trigger's box: 120 by 44, its top-left corner at (`left`, `top`). */
 function box(top: number, left: number): DOMRect {
   const r = { top, left, bottom: top + 44, right: left + 120, width: 120, height: 44 };
   return { ...r, x: left, y: top, toJSON: () => r } as DOMRect;
 }
 
-/** The menu's `top` and `left`, as placed. */
 function placed() {
   const el = menu()!;
   return { top: el.style.top, left: el.style.left };
 }
 
 describe("LinkMenu is placed", () => {
-  // Three items: 3 × 44px, two 4px gaps, 8px padding and a 1px border each
-  // side, so 158px before it is measured; 224px wide (`min-w-56`). The gutter
-  // round it is 8px.
   it.each([
     ["under its trigger, at its left edge, with room both ways", 300, 40, [1024, 768], 352, 40],
     ["over its trigger when only that fits", 558, 40, [1024, 768], 392, 40],
@@ -177,8 +149,6 @@ describe("LinkMenu is placed", () => {
   });
 
   it("again when a scrollport inside the page scrolls, and when the window resizes", async () => {
-    // A scroll does not bubble: only a listener on the capture path hears the
-    // sheet's own scrollport move the trigger under the menu.
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     renderMenu();
     const rect = vi.spyOn(trigger(), "getBoundingClientRect").mockReturnValue(box(300, 40));

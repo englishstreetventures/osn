@@ -1,19 +1,3 @@
-/**
- * Put already-created issues on the Project board.
- *
- * The Project's "auto-add" workflow only adds issues created or updated after
- * it is enabled, and this migration created its issues first -- creating the Project
- * needs the `project` OAuth scope, and `gh auth refresh` is interactive. So the
- * issues that went in ahead of the board are added here, once.
- *
- * The two repos are the source of truth, not the migration's own records. The
- * checklists those records were parsed from have been deleted, so anything that
- * re-reads them now sees an empty manifest and quietly does nothing -- and an
- * issue filed by hand since the migration belongs on the board just as much as
- * a migrated one.
- *
- * Re-runnable: it reads what is already on the board and adds only the rest.
- */
 import { $ } from "bun";
 
 import { Throttle } from "./throttle";
@@ -119,8 +103,6 @@ if (import.meta.main) {
     process.exit(0);
   }
 
-  // Adding a board item is an ordinary mutation, not content creation, so it
-  // needs nothing like the gap between two `issue create` calls.
   const throttle = new Throttle(1_500);
   let done = 0;
   let already = 0;
@@ -130,13 +112,6 @@ if (import.meta.main) {
       await gh(["project", "item-add", project, "--owner", OWNER, "--url", url]);
       done += 1;
     } catch (error) {
-      // `item-list` pages, and a long run races the board it is reading, so an
-      // issue can be on the board and absent from the listing that decided this
-      // set. Adding it again is the no-op it sounds like -- the add is what makes
-      // the run idempotent, and dying on it strands every issue after this one.
-      // The GraphQL allowance is hourly and every add spends from it, so a big
-      // board can outlast it. Nothing is lost -- what went on stays on -- so say
-      // how much is left and stop, rather than printing a stack trace.
       if (rateLimited(error)) {
         console.log(`rate limit reached after ${done + already} of ${todo.length}; re-run later`);
         break;

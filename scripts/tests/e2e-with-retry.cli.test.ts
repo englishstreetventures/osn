@@ -1,16 +1,8 @@
-// scripts/e2e-with-retry.sh, one test per way it can fail. It is CI's E2E
-// step: a wrong exit code turns a red suite green, a lost directory loses the
-// failed run's traces, and a missing warning hides a flake behind a green
-// check. Each command here is a small bash script standing in for the
-// launcher: it counts its runs, clears e2e-artifacts/ as the launcher does,
-// writes its run number there, and exits as the case says.
-
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Each case runs bash, retry.sh and one bash per run; none waits on a limit.
 setDefaultTimeout(15_000);
 
 const SCRIPT = join(import.meta.dir, "..", "e2e-with-retry.sh");
@@ -23,17 +15,11 @@ afterAll(() => {
 
 let next = 0;
 
-/** A working directory of the case's own, standing in for the checkout. */
 function dir(): string {
   next += 1;
   return mkdtempSync(join(scratch, `case-${next}-`));
 }
 
-/**
- * A stand-in for the suite: adds one to `<at>/runs`, clears and refills
- * `e2e-artifacts/` with its run number, then exits with `codes[run - 1]`
- * (the last code serves every run after it).
- */
 function suite(at: string, codes: readonly number[]): string[] {
   const cases = codes
     .map((code, i) => (i === codes.length - 1 ? `*) exit ${code} ;;` : `${i + 1}) exit ${code} ;;`))
@@ -52,7 +38,6 @@ esac`,
 const runsIn = (at: string): number =>
   existsSync(join(at, "runs")) ? Number(readFileSync(join(at, "runs"), "utf8").trim()) : 0;
 
-/** The run number a stand-in left in `<at>/<artifacts>/run`, or null. */
 const runIn = (at: string, artifacts: string): number | null => {
   const path = join(at, artifacts, "run");
   return existsSync(path) ? Number(readFileSync(path, "utf8").trim()) : null;
@@ -93,8 +78,6 @@ describe("e2e-with-retry.sh", () => {
     const at = dir();
     const { exitCode, output, summary } = await attempt(at, ["2", "10", ...suite(at, [1, 0])]);
     expect({ exitCode, runs: runsIn(at) }, output).toEqual({ exitCode: 0, runs: 2 });
-    // The second run clears e2e-artifacts/ as it starts, so the first run's
-    // survive only where the script moved them.
     expect(runIn(at, "e2e-artifacts-attempt-1")).toBe(1);
     expect(runIn(at, "e2e-artifacts")).toBe(2);
     const flagged = output.split("\n").filter((line) => line.startsWith("::warning::E2E "));
@@ -133,8 +116,6 @@ describe("e2e-with-retry.sh", () => {
     expect(summary).toBe("");
   });
 
-  // A missing command must not reach `exec` with nothing to run, which bash
-  // treats as success.
   test("no command is a usage error: exit 2, and nothing runs", async () => {
     const at = dir();
     const { exitCode, output, summary } = await attempt(at, ["2", "10"]);

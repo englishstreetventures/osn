@@ -7,7 +7,6 @@ import {
   type CalendarEntry,
 } from "../../src/lib/calendar";
 
-// Build a minimal CalendarEntry for a given local start (and optional end).
 function entry(title: string, start: Date, end: Date | null = null): CalendarEntry {
   return {
     event: {

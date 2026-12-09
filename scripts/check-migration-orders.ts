@@ -1,34 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Check that a pull request's new migrations apply in every order a database
- * can meet them, and leave the same schema either way.
- *
- * Usage, from the CI script-tests job: `check-migration-orders.ts --base <sha>`,
- * where `<sha>` is the commit the pull request or merge group lands on. It must
- * be present in the clone (`git fetch --depth=1 origin <sha>`); without it the
- * check fails rather than pass on nothing.
- *
- * A migration is named by when it was generated, not when it merged, so one
- * generated before another can merge after it. A database that already holds
- * the base chain (the dev tier, deployed on every merge) then applies the new
- * files after everything else, while a database built from zero, or one that
- * catches up several merges at once (production, in a daily release), applies
- * the whole chain in name order. Both must work, and both must leave the same
- * tables, columns, indexes and foreign keys. Column order is not compared: two
- * columns added to one table land in a different order on the two paths, and
- * nothing here reads columns by position.
- *
- * In the directories Alchemy migrates (`ALCHEMY_DIRS`), every new file must
- * also sort after every file already on the base: Alchemy, from 2.0.0-beta.86,
- * refuses a pending migration that sorts before one the database already applied, so a late
- * file would stop the dev deploy and the production migrate step. For cire,
- * "already on the base" includes the chain a squash moved out of
- * `cire/db/migrations` (`ALCHEMY_ALSO_HELD`), which dev and production still
- * hold and the production plan guard counts.
- *
- * Imports nothing but Node built-ins and sibling scripts, so the CI job that
- * runs it needs no install.
- */
 
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
@@ -40,13 +10,19 @@ import { listMigrations, migrationStatements, sortMigrationNames } from "./migra
 /** The directories wrangler applies migrations from. */
 export const LIVE_DIRS = [
   "cire/db/migrations",
+  "musubi/billing-api/migrations",
   "osn/db/drizzle",
   "pulse/db/drizzle",
   "zap/db/drizzle",
 ];
 
 /** The directories Alchemy migrates on every deployed database. */
-export const ALCHEMY_DIRS = ["cire/db/migrations", "osn/db/drizzle", "zap/db/drizzle"];
+export const ALCHEMY_DIRS = [
+  "cire/db/migrations",
+  "musubi/billing-api/migrations",
+  "osn/db/drizzle",
+  "zap/db/drizzle",
+];
 
 /**
  * For a directory in `ALCHEMY_DIRS`, the directory of migrations the same
@@ -86,7 +62,6 @@ function replay(dir: string, files: readonly string[]): Database {
   return db;
 }
 
-/** A column as `pragma_table_info` reports it. */
 interface ColumnInfo {
   readonly name: string;
   readonly type: string;
@@ -95,7 +70,6 @@ interface ColumnInfo {
   readonly pk: number;
 }
 
-/** A foreign key as `pragma_foreign_key_list` reports it. */
 interface ForeignKeyInfo {
   readonly from: string;
   readonly table: string;
@@ -104,11 +78,6 @@ interface ForeignKeyInfo {
   readonly on_delete: string;
 }
 
-/**
- * The database's schema as comparable lines, one per table, index, view or
- * trigger: a table by its columns (in name order) and foreign keys, the rest
- * by their SQL.
- */
 function schemaLines(db: Database): string[] {
   const objects = db
     .query(

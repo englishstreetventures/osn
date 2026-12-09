@@ -85,17 +85,12 @@ function ownerGet(app: ReturnType<typeof buildApp>["app"], path: string) {
   return appRequest(app, path, { method: "GET", headers: { Authorization: `Bearer ${bearer}` } });
 }
 
-/** The head revision an editor reads before it loads the rows it seeds a draft from. */
 async function headOf(app: ReturnType<typeof buildApp>["app"]): Promise<string> {
   const res = await ownerGet(app, `${CHANGES_BASE}/head`);
   expect(res.status).toBe(200);
   return ((await res.json()) as { revision: string }).revision;
 }
 
-/**
- * POST an editor draft the way the editor does: stating `removeManual` and
- * carrying the head it was loaded at (read just now unless the body names one).
- */
 async function editorPreview(app: ReturnType<typeof buildApp>["app"], body: object) {
   return ownerPost(app, `${CHANGES_BASE}/preview`, {
     removeManual: true,
@@ -103,8 +98,6 @@ async function editorPreview(app: ReturnType<typeof buildApp>["app"], body: obje
     ...body,
   });
 }
-
-// ── Dress-code palette colours ─────────────────────────────────────────────
 
 describe("dress-code palette colours are checked on the server", () => {
   const BEACON = "url(https://attacker.example/p.gif)";
@@ -185,11 +178,8 @@ describe("dress-code palette colours are checked on the server", () => {
   });
 });
 
-// ── An event's description and venue name ──────────────────────────────────
-
 describe("an event's description and venue name", () => {
   const LONG = "x".repeat(10_001);
-  /** The events editor's event, as the current host sends it. */
   const editorEvent = (extra: object = {}) => ({
     name: "Kitchen Tea",
     startAt: "2026-11-20T16:00:00+11:00",
@@ -259,8 +249,6 @@ describe("an event's description and venue name", () => {
     expect(stored(db)[0]).toMatchObject({ description: "", venueName: null });
   });
 
-  // An older host sends `location: null` and neither field. Its save must not
-  // wipe what a newer host (or a sheet) stored.
   it("keeps both when an older host's save carries neither", async () => {
     const { app, db } = buildApp();
     await previewAndApply(app, {
@@ -283,8 +271,6 @@ describe("an event's description and venue name", () => {
     });
   });
 
-  // One event, so the body is far under the 1 MB caps and the field check is
-  // what answers.
   for (const field of ["description", "venueName"] as const) {
     it(`400s an editor draft whose ${field} is over 10,000 characters, and stores nothing`, async () => {
       const { app, db } = buildApp();
@@ -303,8 +289,6 @@ describe("an event's description and venue name", () => {
     });
   }
 
-  // A sheet previewed before this change re-parses at apply, so it takes the
-  // new rule: its Location is the venue's name, and a blank Address stays blank.
   it("applies a sheet's Location to the venue name, leaving a blank Address NULL", async () => {
     const { app, db } = buildApp();
     const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, {
@@ -323,9 +307,6 @@ describe("an event's description and venue name", () => {
     });
   });
 
-  // A download made before the venue name existed has a Location column that
-  // is always blank and no Description column. Re-uploading one clears what
-  // the editor set since, and the preview is where the organiser can see that.
   it("warns when a sheet's blank cells would clear an event's venue name or description, and not when the columns are left out", async () => {
     const { app, db } = buildApp();
     await previewAndApply(app, {
@@ -367,8 +348,6 @@ describe("an event's description and venue name", () => {
       ),
     ).toEqual([]);
 
-    // Nothing to lose, nothing to warn about: blank cells beside an event
-    // that has no venue name and no description.
     await previewAndApply(app, {
       desiredState: {
         events: [editorEvent({ id: stored(db)[0]!.id, description: "", venueName: null })],
@@ -383,9 +362,6 @@ describe("an event's description and venue name", () => {
     ).toEqual([]);
   });
 
-  // A cire-api older than the venue name requires `location` on every editor
-  // event. What a preview stores is what apply decodes, so it keeps the key
-  // and a change previewed here still applies after a rollback.
   it("keeps the editor's location: null in the change it stores", async () => {
     const { app, r2 } = buildApp();
     const res = await editorPreview(app, {
@@ -393,7 +369,6 @@ describe("an event's description and venue name", () => {
       scope: "events",
     });
     expect(res.status).toBe(200);
-    // The editor's JSON rides in the events slot; the guests slot is "".
     const changes = [...r2._store.values()]
       .filter((text) => text !== "")
       .map((text) => JSON.parse(text) as { events: object[] });
@@ -402,10 +377,7 @@ describe("an event's description and venue name", () => {
   });
 });
 
-// ── An event's run of show, getting-there notes and guest policy ──────────
-
 describe("an event's run of show, getting-there notes and guest policy", () => {
-  /** The events editor's event, as the current host sends it. */
   const editorEvent = (extra: object = {}) => ({
     name: "Kitchen Tea",
     startAt: "2026-11-20T16:00:00+11:00",
@@ -483,8 +455,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
       .orderBy(runOfShowItems.eventId, runOfShowItems.sortOrder)
       .all();
 
-  // A new event arrives with all three: the run of show in the organiser's
-  // order, under the event's own wedding.
   it("stores all three on an event the editor creates, and the preview's plan carries them", async () => {
     const { app, db } = buildApp();
     const created = await previewAndApply(app, [editorEvent(DETAILS)]);
@@ -506,8 +476,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     );
   });
 
-  // An older host sends none of the fields. Its save must not wipe what a
-  // newer host (or a sheet) stored.
   it("keeps all three when an older host's save carries none of them", async () => {
     const { app, db } = buildApp();
     await previewAndApply(app, [editorEvent(DETAILS)]);
@@ -518,7 +486,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     >;
     delete older.description;
     delete older.venueName;
-    // A change that states no run of show has the diff read none.
     const recorded = recordStatements(db);
     const olderPreview = await preview(app, [older]);
     expect(recorded.filter((s) => s.sql.includes("run_of_show_items"))).toEqual([]);
@@ -536,8 +503,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     expect(items(db).map((i) => i.label)).toEqual(RUN.map((i) => i.label));
   });
 
-  // Every editor save sends every event's run of show. An unchanged list is
-  // left as stored rather than deleted and written again.
   it("writes no run-of-show statement for a save that leaves the list as it is", async () => {
     const { app, db } = buildApp();
     await previewAndApply(app, [editorEvent(DETAILS)]);
@@ -553,7 +518,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
       recorded.filter((s) => /^\s*(insert|delete)\b[^;]*run_of_show_items/i.test(s.sql)),
     ).toEqual([]);
 
-    // A changed list is the whole list: reordered, one gone, one retimed.
     await previewAndApply(app, [
       editorEvent({
         ...DETAILS,
@@ -569,8 +533,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
       { sortOrder: 1, time: "17:15", label: "Speeches" },
     ]);
 
-    // A list that differs only in one time, or only in one name, is changed,
-    // and so is written. The other two presets go through the editor door too.
     const stored = () => items(db).map(({ time, label }) => `${time} ${label}`);
     await previewAndApply(app, [
       editorEvent({
@@ -602,8 +564,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     expect(stored()).toEqual(["16:10 Tea is served", "17:15 Speeches"]);
   });
 
-  // The editor door holds its text to the sheet door's rules, so the app's own
-  // download of an editor save re-imports with no warning and no rewrite.
   it("stores editor text as a sheet would, so its download re-imports unchanged", async () => {
     const { app, db } = buildApp();
     await previewAndApply(app, [
@@ -642,8 +602,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     ).toEqual([]);
   });
 
-  // A change states a run of show per event: an event it leaves out keeps
-  // its stored list, and one it states unchanged is not written again.
   it("reads the stored lists when any event states one, and keeps an event's it leaves out", async () => {
     const { app, db } = buildApp();
     await previewAndApply(app, [
@@ -680,7 +638,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     expect(items(db)).toHaveLength(RUN.length + 1);
   });
 
-  // An event the editor removes takes its run of show with it.
   it("removes an event's run of show with the event", async () => {
     const { app, db } = buildApp();
     await previewAndApply(app, [
@@ -702,8 +659,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     expect(items(db)).toHaveLength(RUN.length);
   });
 
-  // The editor door holds every value to what the sheet door admits. One
-  // event keeps the body far under the 1 MB caps, so the field check answers.
   describe("an editor value the sheet could not carry", () => {
     const over = "x".repeat(10_001);
     it.each([
@@ -748,8 +703,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     });
   });
 
-  // An update that would leave an event without something it has is named in
-  // the preview, at either door. A sheet without the columns says nothing.
   it("warns when a change would clear any of them, and not when it says nothing about them", async () => {
     const { app, db } = buildApp();
     await previewAndApply(app, [editorEvent(DETAILS)]);
@@ -767,7 +720,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     expect(cleared.warnings).toEqual([
       'Event "Kitchen Tea" would lose its run of show, getting-there notes, children policy, plus-one policy and guest policy note.',
     ]);
-    // An empty list stated for an event that has none loses nothing.
     const { app: fresh, db: freshDb } = buildApp();
     await previewAndApply(fresh, [editorEvent()]);
     const { id: bare } = row(freshDb);
@@ -792,8 +744,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     ).toEqual([]);
   });
 });
-
-// ── Size of an editor draft ────────────────────────────────────────────────
 
 describe("an editor draft is bounded in events and households", () => {
   const event = (i: number) => ({
@@ -862,16 +812,7 @@ describe("an editor draft is bounded in events and households", () => {
   });
 });
 
-// ── Partial (single-sheet) uploads ──────────────────────────────────────────
-
-/**
- * Either sheet may be uploaded on its own. The half that wasn't uploaded is NOT
- * part of the desired state, so it must survive untouched — the failure mode
- * these tests exist to prevent is "absent sheet" being read as "empty sheet",
- * which would reconcile by deleting every household (or every event).
- */
 describe("POST /changes/preview + /apply — single-sheet uploads", () => {
-  /** Seed the wedding with the full two-sheet import both partials build on. */
   async function seedBothSheets(app: ReturnType<typeof buildApp>["app"]) {
     const previewRes = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
@@ -898,7 +839,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
     return { preview, summary: ((await applyRes.json()) as { summary: unknown }).summary };
   }
 
-  // An events sheet that adds a third event and leaves the other two as they are.
   const EVENTS_ONLY_CSV = [
     "Event Name,Start,End,Timezone,Location,Address,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL",
     "Mehndi,2026-09-18T16:00:00+10:00,2026-09-18T22:00:00+10:00,Australia/Sydney,Home,12 Banksia,Bright,,,",
@@ -915,7 +855,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
     const { preview } = await previewAndApply(app, { eventsCsv: EVENTS_ONLY_CSV });
 
     expect(preview.scope).toBe("events");
-    // The guest half of the plan is empty by construction, not by coincidence.
     expect(preview.plan.familyRemoves).toHaveLength(0);
     expect(preview.plan.guestRemoves).toHaveLength(0);
     expect(preview.plan.familyCreates).toHaveLength(0);
@@ -924,7 +863,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
     expect(db.select().from(events).all()).toHaveLength(3);
     expect(db.select().from(families).all()).toHaveLength(2);
     expect(db.select().from(guests).all()).toHaveLength(2);
-    // Existing invitations survive an events-only upload untouched.
     expect(db.select().from(guestEvents).all()).toHaveLength(linksBefore);
   });
 
@@ -938,7 +876,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
       .map((e) => e.id)
       .toSorted();
 
-    // A third guest joins Testfamily; Bo's Reception invite is withdrawn.
     const guestsOnlyCsv = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi,Reception",
       "1,Testfamily,Ada,Testfamily,yes,yes",
@@ -949,7 +886,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
     const { preview } = await previewAndApply(app, { guestsCsv: guestsOnlyCsv });
 
     expect(preview.scope).toBe("guests");
-    // No event op at all — not even a no-op update that would bump updated_at.
     expect(preview.plan.eventCreates).toHaveLength(0);
     expect(preview.plan.eventUpdates).toHaveLength(0);
     expect(preview.plan.eventRemoves).toHaveLength(0);
@@ -963,7 +899,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
         .toSorted(),
     ).toEqual(eventIdsBefore);
     expect(db.select().from(guests).all()).toHaveLength(3);
-    // Bo keeps Mehndi (newly added) and loses Reception; Ada keeps both.
     const bo = db
       .select()
       .from(guests)
@@ -978,8 +913,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
     const { app, db } = buildApp();
     await seedBothSheets(app);
 
-    // `removeManual` widens the guest half of the diff — but an events-only
-    // upload has no guest half to widen, so households must still survive.
     await previewAndApply(app, { eventsCsv: EVENTS_ONLY_CSV, removeManual: true });
 
     expect(db.select().from(families).all()).toHaveLength(2);
@@ -1019,11 +952,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
     });
     const { changeId } = (await previewRes.json()) as { changeId: string };
 
-    // Strip `scope` to reproduce a row previewed before this feature shipped and
-    // applied after. The `?? "both"` default is otherwise never executed — every
-    // row the new preview writes stamps a scope — so a broken read would be
-    // invisible, and it fails in the destructive direction (a partial change
-    // silently managing both halves).
     const [row] = db.select().from(imports).where(eq(imports.id, changeId)).all();
     const summary = JSON.parse(row!.summary) as Record<string, unknown>;
     delete summary.scope;
@@ -1052,12 +980,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
     expect(previewRes.status).toBe(200);
     const { changeId } = (await previewRes.json()) as { changeId: string };
 
-    // Drop an event between preview and apply, straight in the table. A write
-    // outside the change pipeline doesn't move headRevision, so the 409
-    // concurrency guard doesn't fire — the apply-time
-    // re-hydration is the only thing standing between the sheet and a silently
-    // dropped invitation. Asserting the located 422 is what distinguishes live
-    // re-reading from replaying the preview's snapshot.
     const [mehndi] = db.select().from(events).where(eq(events.name, "Mehndi")).all();
     db.delete(events).where(eq(events.id, mehndi!.id)).run();
 
@@ -1072,10 +994,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
 
   it("a guests-only upload works on a wedding with no events yet", async () => {
     const { app } = buildApp();
-    // No seedBothSheets — the schedule is empty, so the hydrated event list is
-    // []. Mapping DB rows straight to ParsedEvent makes this a plain 200; the
-    // old export→reparse route would have hinged on the exporter still emitting
-    // a header row for zero events.
     const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       guestsCsv: [
         "Family ID,Family Name,Guest First Name,Guest Last Name",
@@ -1092,11 +1010,6 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
     const { app, db } = buildApp();
     await seedBothSheets(app);
 
-    // The editor and the direct event routes never run the upload guards, so the
-    // DB legitimately holds values `parseEventsCsv` would refuse: an address
-    // starting `-` trips the formula-injection scan. Hydrating a guests-only
-    // upload must not re-apply guards meant for untrusted files — otherwise this
-    // 422s and blames an events sheet the organiser never uploaded.
     db.update(events).set({ address: "-12 Banksia Lane" }).where(eq(events.name, "Mehndi")).run();
 
     const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
@@ -1136,20 +1049,12 @@ describe("POST /changes/preview + /apply — single-sheet uploads", () => {
       changeId: preview.changeId,
     });
     expect(revertRes.status).toBe(200);
-    // Back to the two seeded events, with the guest list still whole.
     expect(db.select().from(events).all()).toHaveLength(2);
     expect(db.select().from(families).all()).toHaveLength(2);
     expect(db.select().from(guests).all()).toHaveLength(2);
   });
 });
 
-// ── Parse-error reporting ───────────────────────────────────────────────────
-
-/**
- * A 422 has to locate the problem: which sheet, which row, which column, and the
- * specific reason. Preview and apply answer the same located body for the same
- * bad file, so the portal has more to render than "Malformed spreadsheet".
- */
 describe("POST /changes/preview — parse errors locate the problem", () => {
   it("422s formula injection with cell coords and no cell contents", async () => {
     const { app } = buildApp();
@@ -1167,7 +1072,6 @@ describe("POST /changes/preview — parse errors locate the problem", () => {
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.row).toBe(2);
     expect(body.column).toBe(1);
-    // The offending cell is attacker-controlled — locate it, never echo it.
     expect(JSON.stringify(body)).not.toContain("cmd");
     expect(JSON.stringify(body)).not.toContain("=cmd");
   });
@@ -1177,7 +1081,6 @@ describe("POST /changes/preview — parse errors locate the problem", () => {
     const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: [
         "Event Name,Start,End,Timezone,Location,Address,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL",
-        // What Excel leaves behind after it "helpfully" reformats the cell.
         "Mehndi,18/09/2026 16:00,,Australia/Sydney,,,,,,",
       ].join("\n"),
     });
@@ -1250,9 +1153,6 @@ describe("POST /changes/preview — parse errors locate the problem", () => {
   it("apply reports the same located body as preview, not a bare error", async () => {
     const { app, db, r2 } = buildApp();
 
-    // Get a valid change row, then corrupt the stored sheet so the apply-time
-    // re-parse (not the preview) is what fails; it must locate the problem too,
-    // not answer `{error: "Malformed spreadsheet"}` alone.
     const previewRes = await ownerPost(app, `${CHANGES_BASE}/preview`, { eventsCsv: EVENTS_CSV });
     const { changeId } = (await previewRes.json()) as { changeId: string };
     const [row] = db.select().from(imports).where(eq(imports.id, changeId)).all();
@@ -1275,8 +1175,6 @@ describe("POST /changes/preview — parse errors locate the problem", () => {
     });
   });
 });
-
-// ── DesiredState front door through /changes ────────────────────────────────
 
 describe("POST /changes/preview + /apply — editor (DesiredState JSON) front door", () => {
   const desiredState = {
@@ -1327,7 +1225,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     expect(db.select().from(families).all()).toHaveLength(1);
     expect(db.select().from(guests).all()).toHaveLength(1);
 
-    // The change is recorded as an EDITOR save in the history.
     const listRes = await ownerGet(app, `${CHANGES_BASE}/list`);
     const list = (await listRes.json()) as { imports: Array<{ kind: string; status: string }> };
     expect(list.imports[0]!.kind).toBe("editor");
@@ -1337,7 +1234,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
   it("editor DesiredState manages everything shown — removes a household not in the draft", async () => {
     const { app, db } = buildApp();
 
-    // First seed two households via a CSV import.
     const seed = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
       guestsCsv: GUESTS_CSV,
@@ -1347,9 +1243,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     });
     expect(db.select().from(families).all()).toHaveLength(2);
 
-    // Now an editor save that shows only ONE household (the draft is the whole
-    // truth) → the other imported household must be removed even though it is
-    // source='import' and absent (removeManual is implicit for the editor).
     const preview = await editorPreview(app, { desiredState });
     await ownerPost(app, `${CHANGES_BASE}/apply`, {
       changeId: ((await preview.json()) as { changeId: string }).changeId,
@@ -1360,10 +1253,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
   });
 
   it("rejects a blank household name at the schema boundary (400)", async () => {
-    // The editor client validates non-blank names, but the client is not a
-    // security boundary: a blank (or unbounded) familyName sent to the
-    // DesiredState JSON front door would reach rows the guest invite renders.
-    // The schema refinement 400s it before any diff runs.
     const { app } = buildApp();
     const blankName = {
       ...desiredState,
@@ -1387,9 +1276,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     );
   });
 
-  // Every value the editor door can store is held to the sheet's cell cap, so
-  // the two doors admit the same text. One event and one household keep the
-  // body far under the 1 MB caps, so the field check is what answers.
   describe("an editor value over 10,000 characters", () => {
     const over = "x".repeat(10_001);
     const event = desiredState.events[0]!;
@@ -1428,11 +1314,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     });
   });
 
-  // A schedule save stores its Start, End and timezone as sent, so a new event
-  // is held to what the sheet stores after its own checks: an instant whose
-  // text begins with its date, on a zone that resolves. A guests save writes no
-  // event, so an event it adds is held only to the name its attendance is
-  // linked by.
   describe("an event's name, times and timezone", () => {
     const event = desiredState.events[0]!;
     const family = desiredState.families[0]!;
@@ -1485,7 +1366,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       ],
       ["an end", { endAt: "2026-11-14T17:00:00+11:00" }],
       ["a timezone in other letter case", { timezone: "australia/sydney" }],
-      // An upload stores these too: it takes the download's `'` guard back off.
       ["a name starting with a plus sign", { name: "+1 Drinks" }],
       ["a name starting with an equals sign", { name: "=Emptyhouse" }],
       ["a name of 10,000 characters", { name: "x".repeat(10_000) }],
@@ -1526,7 +1406,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       expect(db.select().from(families).all()).toHaveLength(1);
       expect(db.select().from(events).all()).toHaveLength(0);
 
-      // The same draft saved as a schedule change is refused.
       const asSchedule = await editorPreview(app, { desiredState: draft, scope: "events" });
       expect(asSchedule.status).toBe(400);
     });
@@ -1544,8 +1423,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       expect(logs).toContain('"fields":"name"');
     });
 
-    // A guests save holds these to the cell cap alone, so the cap is the
-    // whole check: at it the save is taken, one character over it refused.
     it.each([["startAt"], ["endAt"], ["timezone"]])(
       "holds a guests save's event %s to the cell cap",
       async (field) => {
@@ -1562,10 +1439,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     );
   });
 
-  // A row stored before these checks can hold values they refuse. A save holds
-  // only the fields it changes, and the events it adds, to them: a field equal
-  // to the one stored on the same event is taken as stored. So such a row never
-  // keeps its wedding's editors from saving, and is fixed when someone edits it.
   describe("an event stored before these checks", () => {
     const LEGACY = {
       name: "",
@@ -1574,8 +1447,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       timezone: "AEST",
     };
 
-    /** The two-event wedding, its Mehndi row rewritten to `LEGACY` behind the
-     *  pipeline's back, as a row saved before the checks would be. */
     async function legacyWedding() {
       const built = buildApp();
       await seedSheets(built.app);
@@ -1584,7 +1455,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       return { ...built, legacyId: mehndi!.id };
     }
 
-    /** An events-editor save: the schedule only, no households. */
     function scheduleSave(app: ReturnType<typeof buildApp>["app"], draftEvents: object[]) {
       return editorPreview(app, {
         desiredState: { events: draftEvents, families: [] },
@@ -1689,9 +1559,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       expect(storedRow(db, legacyId)).toMatchObject({ ...LEGACY, ...patch });
     });
 
-    // A time's offset comes from its zone. On a zone that does not resolve the
-    // portal can only keep the stored offset or guess one, so a time the save
-    // sets holds the zone, though the zone itself is left as stored.
     it.each([
       ["its Start", { startAt: "2026-09-18T16:00:00+10:00" }],
       ["its End", { endAt: "2026-09-18T22:00:00+00:00" }],
@@ -1709,8 +1576,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     });
 
     it("tells a stale draft to reload before it refuses a field the draft changed", async () => {
-      // The other event is deleted behind the pipeline, so the draft's id for
-      // it resolves to nothing: the draft is stale, and that is what it hears.
       const { app, db, legacyId } = await legacyWedding();
       const draft = draftFromDb(db);
       Object.assign(
@@ -1724,7 +1589,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       expect(((await res.json()) as { reason: string }).reason).toBe("stale_draft");
     });
 
-    // The stored values count only for the row they are stored on.
     it.each([
       ["no name", { name: "" }],
       ["a Start with no offset", { startAt: LEGACY.startAt }],
@@ -1746,8 +1610,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     });
 
     it("refuses a second event claiming its id with the values it holds", async () => {
-      // The diff matches a stored row once; the second claim on it is a new
-      // event, held to every check.
       const { app, db, legacyId } = await legacyWedding();
       const draft = draftFromDb(db);
       const legacy = draft.events.find((e) => e.id === legacyId)!;
@@ -1801,7 +1663,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       expect(logs).not.toContain("AEST");
     });
 
-    /** Fix the legacy row and move the head, as another change committing would. */
     function commitFixBehind(db: ReturnType<typeof buildApp>["db"], legacyId: string) {
       db.update(events)
         .set({ startAt: "2026-09-18T16:00:00+10:00" })
@@ -1818,8 +1679,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
         .run();
     }
 
-    // A change that commits after the request read the head, and before the
-    // diff read the rows, makes the draft's value as loaded read as a change.
     it("tells the editor to reload when another change lands between the head read and the rows read", async () => {
       const { app, db, legacyId } = await legacyWedding();
       const draft = draftFromDb(db);
@@ -1851,7 +1710,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     });
 
     it("tells the editor to reload when another change holds the wedding as the rows are read", async () => {
-      // A change mid-write holds the claim and has not moved the head yet.
       const { app, db, legacyId } = await legacyWedding();
       const draft = draftFromDb(db);
       beforeStatement(db, / from "events" /, () => {
@@ -1888,8 +1746,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       );
       await applyChange(app, await scheduleSave(app, second.events));
 
-      // The first draft's Start and zone now differ from the row, and are ones
-      // the checks refuse; the head check answers first.
       const res = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
       expect(res.status).toBe(409);
       expect(((await res.json()) as { reason: string }).reason).toBe("head_moved");
@@ -1899,7 +1755,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
   it("saves a HOUSEHOLD NAME edit — id-matched rename writes through, code + guests survive", async () => {
     const { app, db } = buildApp();
 
-    // Seed through the editor front door, then read back what a draft loads.
     const seed = await editorPreview(app, { desiredState });
     await ownerPost(app, `${CHANGES_BASE}/apply`, {
       changeId: ((await seed.json()) as { changeId: string }).changeId,
@@ -1907,9 +1762,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     const before = db.select().from(families).all()[0]!;
     const guestBefore = db.select().from(guests).all()[0]!;
 
-    // The draft the editor posts after typing a new household name: same ids,
-    // new familyName. It must not preview as an all-zero plan or apply as a
-    // no-op, which leaves the household name unsaved.
     const renamedState = {
       ...desiredState,
       families: [
@@ -1949,7 +1801,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     const after = db.select().from(families).all()[0]!;
     expect(after.id).toBe(before.id);
     expect(after.familyName).toBe("Editor-Renamed Household");
-    // The claim code and the guest row both survive the rename untouched.
     expect(after.publicId).toBe(before.publicId);
     expect(db.select().from(guests).all()[0]!.id).toBe(guestBefore.id);
   });
@@ -1957,14 +1808,11 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
   it("409s an editor row whose stored scope is missing, rather than widening it to 'both'", async () => {
     const { app, db } = buildApp();
 
-    // Seed a household through the editor, so there is something a widened
-    // scope could destroy.
     const seed = await editorPreview(app, { desiredState });
     const seedId = ((await seed.json()) as { changeId: string }).changeId;
     expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: seedId })).status).toBe(200);
     expect(db.select().from(families).all()).toHaveLength(1);
 
-    // An events-only save: the events editor carries no households at all.
     const previewRes = await editorPreview(app, {
       desiredState: { events: desiredState.events, families: [] },
       scope: "events",
@@ -1972,11 +1820,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     expect(previewRes.status).toBe(200);
     const { changeId } = (await previewRes.json()) as { changeId: string };
 
-    // Reproduce a row previewed before this feature shipped. For a SHEET the
-    // `"both"` fallback is harmless, but an editor row pairs an empty family
-    // list with `removeManual: true` and `matchByName: false`, so managing the
-    // guest half would remove every household and cascade its guests, RSVPs and
-    // claim codes. There is no safe value to guess, so the apply is refused.
     const [row] = db.select().from(imports).where(eq(imports.id, changeId)).all();
     const summary = JSON.parse(row!.summary) as Record<string, unknown>;
     delete summary.scope;
@@ -1987,13 +1830,9 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
 
     const applyRes = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
     expect(applyRes.status).toBe(409);
-    // Pin the message, not just the code: this route's other 409 says the state
-    // changed under the organiser, and that one is fixed by reloading. This one
-    // is only fixed by previewing again, and the editor shows the text verbatim.
     expect((await applyRes.json()) as { error: string }).toEqual({
       error: "Change is missing its scope — re-preview",
     });
-    // The household is still there, with its claim code intact.
     expect(db.select().from(families).all()).toHaveLength(1);
     expect(db.select().from(guests).all()).toHaveLength(1);
   });
@@ -2001,14 +1840,11 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
   it("409s an editor row whose stored scope is present but undecodable, same as a missing one", async () => {
     const { app, db } = buildApp();
 
-    // Seed a household through the editor, so there is something a widened
-    // scope could destroy.
     const seed = await editorPreview(app, { desiredState });
     const seedId = ((await seed.json()) as { changeId: string }).changeId;
     expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: seedId })).status).toBe(200);
     expect(db.select().from(families).all()).toHaveLength(1);
 
-    // An events-only save: the events editor carries no households at all.
     const previewRes = await editorPreview(app, {
       desiredState: { events: desiredState.events, families: [] },
       scope: "events",
@@ -2016,12 +1852,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     expect(previewRes.status).toBe(200);
     const { changeId } = (await previewRes.json()) as { changeId: string };
 
-    // Unlike the test above, `scope` is not ABSENT here — it is PRESENT and
-    // corrupt (a truncated write, a botched migration, a hand-edited summary).
-    // `Schema.decodeUnknownOption(ChangeScope)` rejects it the same way it
-    // rejects a missing key, and the guard has to treat both as "undecodable":
-    // a check for `stored.scope === undefined` would let this value fall
-    // through to the `"both"` default and remove every household.
     const [row] = db.select().from(imports).where(eq(imports.id, changeId)).all();
     const summary = JSON.parse(row!.summary) as Record<string, unknown>;
     summary.scope = "everything";
@@ -2035,7 +1865,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
     expect((await applyRes.json()) as { error: string }).toEqual({
       error: "Change is missing its scope — re-preview",
     });
-    // The household and its guest survive, same as the missing-scope case.
     expect(db.select().from(families).all()).toHaveLength(1);
     expect(db.select().from(guests).all()).toHaveLength(1);
   });
@@ -2043,11 +1872,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
   it("keeps the 'both' fallback for a SHEET row whose stored scope is missing", async () => {
     const { app, db } = buildApp();
 
-    // The refusal above is deliberately narrow: only an editor row is unsafe to
-    // guess at, because only an editor row pairs an empty half with the
-    // authority to delete it. A spreadsheet upload states each sheet it manages
-    // by uploading it, so `"both"` costs it nothing — and rows previewed before
-    // this feature shipped must still apply rather than dead-ending at a 409.
     const previewRes = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
       guestsCsv: GUESTS_CSV,
@@ -2065,7 +1889,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
 
     const applyRes = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
     expect(applyRes.status).toBe(200);
-    // Both sheets reconciled, which is what `"both"` means.
     expect(db.select().from(events).all()).toHaveLength(2);
     expect(db.select().from(families).all()).toHaveLength(2);
   });
@@ -2073,32 +1896,15 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
   it("400s a body carrying BOTH front doors' fields", async () => {
     const { app } = buildApp();
 
-    // A union member that fails falls through to the next, and the two doors
-    // apply opposite diff options (`removeManual`/`matchByName`). So a body
-    // holding both would be decided by whether its `desiredState` happened to
-    // parse — a draft with one bad field silently becoming a spreadsheet import
-    // of whatever CSV rode along. Neither reading is more likely right.
     const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       desiredState,
       eventsCsv: EVENTS_CSV,
     });
     expect(res.status).toBe(400);
-    // The decode refused it. A 400 carrying anything else would mean some other
-    // guard tripped first and the union fallthrough is still open behind it.
     expect((await res.json()) as { error: string }).toEqual({ error: "Missing or invalid fields" });
   });
 
-  /**
-   * The editor expresses a deletion by ABSENCE — it posts the whole draft and
-   * the dropped row simply isn't in it. These walk two shapes that could
-   * swallow that: a guest whose first name collides with a sibling's (invisible
-   * to the removal scan) and a replacement guest reusing a deleted guest's name
-   * (which adopted the deleted row instead of replacing it). Both ended the same
-   * way for the organiser: apply succeeds, and the guest is back on reload.
-   */
   describe("deleting a guest", () => {
-    /** Seed a household straight through the editor front door, then read back
-     *  the ids a real draft would have loaded. */
     async function seedHousehold(
       app: ReturnType<typeof buildApp>["app"],
       db: ReturnType<typeof buildApp>["db"],
@@ -2131,7 +1937,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       };
     }
 
-    /** The draft the editor would post back: the loaded rows, minus `drop`. */
     function draftWithout(
       family: { id: string; publicId: string; familyName: string },
       guestRows: { id: string; firstName: string; lastName: string }[],
@@ -2214,7 +2019,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       const applyRes = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
       expect(applyRes.status).toBe(200);
       const after = db.select().from(guests).all();
-      // The old "Bo" is gone — the new one is a different row entirely.
       expect(after.some((g) => g.id === doomed.id)).toBe(false);
       expect(after.map((g) => g.lastName).toSorted()).toEqual(["Editorhousehold", "Newcomer"]);
     });
@@ -2227,9 +2031,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       ]);
       const doomed = guestRows.find((g) => g.firstName === "Bo")!;
 
-      // Apply re-derives the desired state from R2 and re-diffs against live
-      // state, so the id-authoritative matching has to survive that round trip
-      // (it is read back off the change row, not re-decided from the request).
       const preview = await editorPreview(app, {
         desiredState: draftWithout(family, guestRows, (g) => g.id === doomed.id, [
           { firstName: "Bo", lastName: "Newcomer" },
@@ -2248,15 +2049,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       ).toBe(false);
     });
 
-    /**
-     * Apply re-reads `matchByName` off the persisted summary. A change previewed
-     * BEFORE this branch ships and applied after has no such field, so the
-     * fallback (`row.kind !== "editor"`) is the only thing deciding it — and it
-     * decides in both directions. Backwards, a pending editor change applies with
-     * name matching ON and swallows exactly the deletions this branch fixes; a
-     * pending import applies id-authoritatively and turns a routine re-upload into
-     * a mass remove+create of the whole roster.
-     */
     it("derives matchByName from `kind` when the summary predates the field", async () => {
       const { app, db } = buildApp();
       const { family, guestRows } = await seedHousehold(app, db, [
@@ -2272,7 +2064,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       });
       const { changeId } = (await preview.json()) as { changeId: string };
 
-      // Rewrite the stored summary into its pre-branch shape.
       const row = db.select().from(imports).where(eq(imports.id, changeId)).all()[0]!;
       const legacy = JSON.parse(row.summary) as Record<string, unknown>;
       delete legacy.matchByName;
@@ -2283,7 +2074,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
 
       const applyRes = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
       expect(applyRes.status).toBe(200);
-      // kind = 'editor' ⇒ id-authoritative ⇒ the deletion still lands.
       expect(
         db
           .select()
@@ -2305,7 +2095,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       );
       const before = db.select().from(guests).all();
 
-      // The same sheet again — a re-upload, which must be a fixpoint.
       const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, {
         eventsCsv: EVENTS_CSV,
         guestsCsv: GUESTS_CSV,
@@ -2321,7 +2110,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
 
       const applyRes = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
       expect(applyRes.status).toBe(200);
-      // Same rows, same ids — not a remove+create of the whole roster.
       expect(
         db
           .select()
@@ -2332,12 +2120,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       ).toEqual(before.map((g) => g.id).toSorted());
     });
 
-    /**
-     * `baseRevision` guards preview→apply; nothing guarded LOAD→preview. With no
-     * name fallback, a draft row whose id has since been deleted would reconcile
-     * as remove+create — dropping RSVPs and re-minting a claim code — so the diff
-     * refuses it outright.
-     */
     it("409s a draft naming a guest that no longer exists", async () => {
       const { app, db } = buildApp();
       const { family, guestRows } = await seedHousehold(app, db, [
@@ -2345,18 +2127,15 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
         { firstName: "Bo", lastName: "Editorhousehold" },
       ]);
 
-      // A co-host deletes Bo out from under the open editor.
       const gone = guestRows.find((g) => g.firstName === "Bo")!;
       db.delete(guests).where(eq(guests.id, gone.id)).run();
 
-      // The draft still lists Bo, with its id — the shape a stale editor posts.
       const res = await editorPreview(app, {
         desiredState: draftWithout(family, guestRows, () => false),
       });
       expect(res.status).toBe(409);
       const body = (await res.json()) as { error: string; reason: string };
       expect(body.reason).toBe("stale_draft");
-      // Nothing was written, and the surviving guest is untouched.
       expect(db.select().from(guests).all()).toHaveLength(1);
     });
 
@@ -2366,8 +2145,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
         { firstName: "Nia", lastName: "Editorhousehold" },
       ]);
 
-      // Empty the household but keep it in the draft (what the editor now posts
-      // once households load separately from guests).
       const preview = await editorPreview(app, {
         desiredState: draftWithout(family, guestRows, () => true),
       });
@@ -2376,7 +2153,6 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
       });
       expect(applyRes.status).toBe(200);
       expect(db.select().from(guests).all()).toHaveLength(0);
-      // The household — and its claim code — survive.
       const remaining = db.select().from(families).all();
       expect(remaining.map((f) => f.id)).toEqual([family.id]);
       expect(remaining[0]!.publicId).toBe(family.publicId);
@@ -2384,11 +2160,7 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
   });
 });
 
-// ── One change writes a wedding at a time ─────────────────────────────────
-
 describe("a change's warnings are read for its preview only", () => {
-  // The RSVP warning's read and the seat count are the only statements that
-  // match these; applyImport deletes RSVPs and seats but never selects them.
   const isWarningRead = (sql: string) =>
     sql.includes("char(31)") || /^select .* from "rsvps" where "rsvps"\."guest_id" in/.test(sql);
 
@@ -2401,7 +2173,6 @@ describe("a change's warnings are read for its preview only", () => {
     const seedId = ((await seed.json()) as { changeId: string }).changeId;
     expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: seedId })).status).toBe(200);
 
-    // Bo has replied to the Reception and sits at its one table.
     const bo = db.select().from(guests).where(eq(guests.firstName, "Bo")).get()!;
     const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!;
     const now = new Date();
@@ -2469,15 +2240,12 @@ describe("a change's warnings are read for its preview only", () => {
     expect(reverted.status).toBe(200);
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).get()).toBeTruthy();
     expect(warningReads()).toBe(2);
-    // Warnings belong to the preview: neither summary carries a list that
-    // would read as complete without them.
     for (const res of [applied, reverted]) {
       const { summary } = (await res.json()) as { summary: Record<string, unknown> };
       expect(summary.guestsRemoved).toBeTypeOf("number");
       expect(summary).not.toHaveProperty("warnings");
     }
 
-    // A change that removes nothing reads neither, and warns of neither.
     const unchanged = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
       guestsCsv: GUESTS_CSV,
@@ -2502,15 +2270,12 @@ describe("a change's warnings are read for its preview only", () => {
 
     const recorded = recordStatements(db);
     const warningReads = () => recorded.map((r) => r.sql).filter(isWarningRead).length;
-    // Each change adds what its revert then removes: a guest, or an event.
     const withCy = `${GUESTS_CSV}\n3,Charlie,Cy,Charlie,yes,yes`;
     const withSangeet = `${EVENTS_CSV}\nSangeet,2026-09-19T18:00:00+10:00,2026-09-19T23:00:00+10:00,Australia/Sydney,Hall,,Festive,,,`;
 
     await revert(await change({ eventsCsv: EVENTS_CSV, guestsCsv: withCy }));
     await revert(await change({ guestsCsv: withCy }));
     await revert(await change({ eventsCsv: withSangeet }));
-    // A change whose before-image has been pruned reverts by replaying the
-    // change before it.
     const pruned = await change({ eventsCsv: EVENTS_CSV, guestsCsv: withCy });
     db.update(imports)
       .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
@@ -2525,7 +2290,6 @@ describe("a change's warnings are read for its preview only", () => {
 });
 
 describe("POST /changes/apply + /revert — one change writes a wedding at a time", () => {
-  /** Hold the wedding the way an apply still writing does. */
   function holdWedding(db: ReturnType<typeof buildApp>["db"]) {
     db.update(weddings)
       .set({ changeClaim: "another-change", changeClaimedAt: Date.now() })
@@ -2552,7 +2316,6 @@ describe("POST /changes/apply + /revert — one change writes a wedding at a tim
     expect([...r2._store.keys()].some((k) => k.includes("/before/"))).toBe(false);
     expect(await headOf(app)).toBe("0");
 
-    // The other change gives up without writing; the same preview now applies.
     db.update(weddings)
       .set({ changeClaim: null, changeClaimedAt: null })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
@@ -2605,20 +2368,16 @@ describe("POST /changes/apply + /revert — one change writes a wedding at a tim
   });
 });
 
-// ── Optimistic concurrency: 409 on stale baseRevision ───────────────────────
-
 describe("POST /changes/apply — 409 on stale baseRevision", () => {
   it("409s a preview whose baseRevision moved (a concurrent apply landed)", async () => {
     const { app } = buildApp();
 
-    // Preview A at head 0.
     const previewA = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
       guestsCsv: GUESTS_CSV,
     });
     const idA = ((await previewA.json()) as { changeId: string }).changeId;
 
-    // Preview B ALSO at head 0, then apply B — this advances the head.
     const previewB = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
       guestsCsv: GUESTS_CSV,
@@ -2627,7 +2386,6 @@ describe("POST /changes/apply — 409 on stale baseRevision", () => {
     const applyB = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: idB });
     expect(applyB.status).toBe(200);
 
-    // Applying A now must 409 — the wedding changed under it since preview.
     const applyA = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: idA });
     expect(applyA.status).toBe(409);
     const body = (await applyA.json()) as {
@@ -2637,9 +2395,7 @@ describe("POST /changes/apply — 409 on stale baseRevision", () => {
       currentRevision: string;
     };
     expect(body.error).toBe("State changed — re-preview");
-    // Named, so an editor can offer to reload with its edits kept.
     expect(body.reason).toBe("head_moved");
-    // A preview at head 0, a head that has since moved to B's commit.
     expect(body.baseRevision).toBe("0");
     expect(body.currentRevision).toBe("1");
     expect(body.currentRevision).toBe(await headOf(app));
@@ -2652,8 +2408,6 @@ describe("POST /changes/apply — 409 on stale baseRevision", () => {
       guestsCsv: GUESTS_CSV,
     });
     const idA = ((await previewA.json()) as { changeId: string }).changeId;
-    // A second preview mutates nothing (status stays 'preview'), so the head is
-    // unchanged and A still applies.
     await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
       guestsCsv: GUESTS_CSV,
@@ -2663,9 +2417,6 @@ describe("POST /changes/apply — 409 on stale baseRevision", () => {
   });
 });
 
-// ── Editor drafts: load-time revision, scope, emptied halves ────────────────
-
-/** Seed the wedding with the two-sheet import (2 events, 2 households). */
 async function seedSheets(app: ReturnType<typeof buildApp>["app"]) {
   const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, {
     eventsCsv: EVENTS_CSV,
@@ -2677,10 +2428,6 @@ async function seedSheets(app: ReturnType<typeof buildApp>["app"]) {
   expect(applyRes.status).toBe(200);
 }
 
-/**
- * The DesiredState an editor would build from the wedding's rows as they are
- * now — every row with its id, attendance by event name.
- */
 function draftFromDb(db: ReturnType<typeof buildApp>["db"]) {
   const eventRows = db
     .select()
@@ -2740,7 +2487,6 @@ describe("GET /changes/head", () => {
     const { app } = buildApp();
     const res = await ownerGet(app, `${CHANGES_BASE}/head`);
     expect(res.status).toBe(200);
-    // A cached copy would pin an editor to a stale revision.
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await jsonBody(res)).toEqual({ revision: "0" });
   });
@@ -2761,8 +2507,6 @@ describe("GET /changes/head", () => {
     const afterApply = await headOf(app);
     expect(afterApply).not.toBe(baseRevision);
 
-    // Reverting the newest change keeps it the newest row — the head still has
-    // to move, because the wedding did.
     await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId });
     expect(await headOf(app)).not.toBe(afterApply);
   });
@@ -2863,23 +2607,14 @@ describe("GET /changes/head", () => {
   });
 });
 
-/**
- * The editor seeds its draft once, at load, and the editor door reads every
- * row the draft lacks as a removal. A change committed after that load is
- * absent from the draft without the organiser having removed anything, so the
- * draft has to name the revision it was loaded at and be refused once the head
- * has moved.
- */
 describe("POST /changes/preview — an editor draft is only as current as its load", () => {
   it("refuses a draft loaded before a co-host added a household, and removes nothing", async () => {
     const { app, db } = buildApp();
     await seedSheets(app);
 
-    // The organiser opens the editor: the head first, then the rows.
     const loadedAt = await headOf(app);
     const draft = draftFromDb(db);
 
-    // A co-host adds a household and saves.
     const cohostDraft = draftFromDb(db);
     await applyChange(
       app,
@@ -2893,7 +2628,6 @@ describe("POST /changes/preview — an editor draft is only as current as its lo
     );
     expect(db.select().from(families).all()).toHaveLength(3);
 
-    // The organiser's draft never saw it. Previewed as-is it is refused.
     const stale = await editorPreview(app, {
       desiredState: draft,
       scope: "guests",
@@ -2904,7 +2638,6 @@ describe("POST /changes/preview — an editor draft is only as current as its lo
       error: "State changed — reload the editor",
       reason: "stale_draft",
     });
-    // Nothing stored, nothing removed.
     expect(db.select().from(families).all()).toHaveLength(3);
     expect(
       db
@@ -2914,8 +2647,6 @@ describe("POST /changes/preview — an editor draft is only as current as its lo
         .filter((r) => r.status === "preview"),
     ).toHaveLength(0);
 
-    // The same draft stamped with the current head would have planned the
-    // co-host's household away — which is the loss the refusal prevents.
     const fresh = await editorPreview(app, { desiredState: draft, scope: "guests" });
     const { plan } = (await fresh.json()) as {
       plan: { familyRemoves: { familyName: string }[] };
@@ -2927,7 +2658,6 @@ describe("POST /changes/preview — an editor draft is only as current as its lo
     const { app, db } = buildApp();
     await seedSheets(app);
 
-    // Change 2 removes Sampleton.
     const withBoth = draftFromDb(db);
     const removal = await editorPreview(app, {
       desiredState: {
@@ -2940,11 +2670,9 @@ describe("POST /changes/preview — an editor draft is only as current as its lo
     await applyChange(app, removal);
     expect(db.select().from(families).all()).toHaveLength(1);
 
-    // The organiser opens the editor on the one remaining household.
     const loadedAt = await headOf(app);
     const draft = draftFromDb(db);
 
-    // A co-host reverts change 2: Sampleton is back.
     const revert = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: removalId });
     expect(revert.status).toBe(200);
     expect(db.select().from(families).all()).toHaveLength(2);
@@ -2988,7 +2716,6 @@ describe("POST /changes/preview — a guests-scoped editor save leaves the sched
     await seedSheets(app);
     const eventsBefore = db.select().from(events).all();
 
-    // Rename a guest; carry no events at all.
     const draft = draftFromDb(db);
     draft.families[0]!.guests[0]!.lastName = "Renamed";
     const preview = await editorPreview(app, {
@@ -3011,7 +2738,6 @@ describe("POST /changes/preview — a guests-scoped editor save leaves the sched
     expect(body.plan.eventCreates).toHaveLength(0);
     expect(body.plan.eventUpdates).toHaveLength(0);
     expect(body.plan.eventRemoves).toHaveLength(0);
-    // Attendance resolved against the live schedule: no invitation dropped.
     expect(body.plan.eventLinkRemoves).toHaveLength(0);
     expect(body.plan.guestUpdates).toHaveLength(1);
     expect(body.clears).toBeNull();
@@ -3026,8 +2752,6 @@ describe("POST /changes/preview — a guests-scoped editor save leaves the sched
     await seedSheets(app);
     const draft = draftFromDb(db);
 
-    // A write that does not go through the change pipeline, so the head stays
-    // put — the row-level check is what has to catch it.
     const [mehndi] = db.select().from(events).where(eq(events.name, "Mehndi")).all();
     db.update(events).set({ name: "Henna" }).where(eq(events.id, mehndi!.id)).run();
 
@@ -3048,8 +2772,6 @@ describe("POST /changes/preview — a guests-scoped editor save leaves the sched
       .map((l) => `${l.guestId}::${l.eventId}`)
       .toSorted();
 
-    // Every name the draft holds still resolves — to the other event. Only the
-    // id-and-name check on the draft's events can see that.
     const [mehndi] = db.select().from(events).where(eq(events.name, "Mehndi")).all();
     const [reception] = db.select().from(events).where(eq(events.name, "Reception")).all();
     db.update(events).set({ name: "Swap" }).where(eq(events.id, mehndi!.id)).run();
@@ -3073,8 +2795,6 @@ describe("POST /changes/preview — a guests-scoped editor save leaves the sched
     const { app, db } = buildApp();
     await seedSheets(app);
     const draft = draftFromDb(db);
-    // Nobody in the draft attends Mehndi, so no attendance name goes missing:
-    // only the draft's own event list shows it is out of date.
     for (const family of draft.families) {
       for (const guest of family.guests) {
         guest.eventNames = guest.eventNames.filter((n) => n !== "Mehndi");
@@ -3104,11 +2824,6 @@ describe("POST /changes/preview — a guests-scoped editor save leaves the sched
   });
 });
 
-/**
- * An editor draft with an empty half is a legitimate "remove them all" — and
- * also exactly what a client that seeded a slice from nothing would post. The
- * preview names the count; apply only goes ahead when the request echoes it.
- */
 describe("POST /changes/apply — an editor save that empties a half must be confirmed", () => {
   async function previewClear(
     app: ReturnType<typeof buildApp>["app"],
@@ -3136,8 +2851,6 @@ describe("POST /changes/apply — an editor save that empties a half must be con
     expect(((await unconfirmed.json()) as { reason: string }).reason).toBe("unconfirmed_clear");
     expect(db.select().from(families).all()).toHaveLength(2);
 
-    // A count that does not match what apply now sees means the preview is out
-    // of date — refused as a conflict, not as a malformed request.
     const mismatched = await ownerPost(app, `${CHANGES_BASE}/apply`, {
       changeId,
       confirmClears: { events: 0, households: 1 },
@@ -3172,7 +2885,6 @@ describe("POST /changes/apply — an editor save that empties a half must be con
     });
     expect(confirmed.status).toBe(200);
     expect(db.select().from(events).all()).toHaveLength(0);
-    // The households were never part of an events save.
     expect(db.select().from(families).all()).toHaveLength(2);
   });
 
@@ -3225,8 +2937,6 @@ describe("POST /changes/apply — an editor save that empties a half must be con
   });
 });
 
-// ── Revert through /changes ─────────────────────────────────────────────────
-
 describe("POST /changes/revert", () => {
   it("reverts an applied change to its before-image", async () => {
     const { app, db } = buildApp();
@@ -3241,13 +2951,9 @@ describe("POST /changes/revert", () => {
 
     const revert = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: id });
     expect(revert.status).toBe(200);
-    // Before-image was the empty pre-import state → revert clears the families.
     expect(db.select().from(families).all()).toHaveLength(0);
   });
 
-  // Only an applied change has anything to undo. A preview has no before-image
-  // and would fall back to replaying an older import over everything since; a
-  // reverted change would be restored a second time.
   it("409s a change that was only previewed, and changes nothing", async () => {
     const { app, db } = buildApp();
     await seedSheets(app);
@@ -3276,7 +2982,6 @@ describe("POST /changes/revert", () => {
     await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: id });
     expect((await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: id })).status).toBe(200);
 
-    // Something new lands after the revert; a second revert must not touch it.
     await seedSheets(app);
     const again = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: id });
     expect(again.status).toBe(409);
@@ -3291,7 +2996,6 @@ describe("POST /changes/revert — restores only the half the change saved", () 
     const ada = db.select().from(guests).where(eq(guests.firstName, "Ada")).all()[0]!;
     const bo = db.select().from(guests).where(eq(guests.firstName, "Bo")).all()[0]!;
 
-    // The events editor deletes the reception.
     const eventsDraft = draftFromDb(db);
     const eventsSave = await editorPreview(app, {
       desiredState: {
@@ -3303,7 +3007,6 @@ describe("POST /changes/revert — restores only the half the change saved", () 
     const eventsSaveId = ((await eventsSave.clone().json()) as { changeId: string }).changeId;
     await applyChange(app, eventsSave);
 
-    // Later, the guests editor adds Cy to Ada's household.
     const guestsDraft = draftFromDb(db);
     const testfamily = guestsDraft.families.find((f) => f.familyName === "Testfamily")!;
     const cy = { firstName: "Cy", lastName: "", nickname: null, eventNames: ["Mehndi"] };
@@ -3324,7 +3027,6 @@ describe("POST /changes/revert — restores only the half the change saved", () 
     const revert = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: eventsSaveId });
     expect(revert.status).toBe(200);
 
-    // The reception is back, with the guests who were invited to it…
     const reception = db.select().from(events).where(eq(events.name, "Reception")).all()[0]!;
     const invited = db
       .select({ guestId: guestEvents.guestId })
@@ -3334,12 +3036,10 @@ describe("POST /changes/revert — restores only the half the change saved", () 
       .map((l) => l.guestId)
       .toSorted();
     expect(invited).toEqual([ada.id, bo.id].toSorted());
-    // …and the later guest edit stands.
     expect(db.select().from(guests).where(eq(guests.firstName, "Cy")).all()).toHaveLength(1);
   });
 
   describe("who may revert", () => {
-    /** An applied two-sheet change, and a check that it is still applied. */
     async function appliedChange(
       app: ReturnType<typeof buildApp>["app"],
       db: ReturnType<typeof buildApp>["db"],
@@ -3423,13 +3123,11 @@ describe("POST /changes/revert — restores only the half the change saved", () 
         guestsCsv: [header, ...guestRows(101)].join("\n"),
       }),
     );
-    // A guests change trims the list to the base cap…
     const trim = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       guestsCsv: [header, ...guestRows(100)].join("\n"),
     });
     const trimId = ((await trim.clone().json()) as { changeId: string }).changeId;
     await applyChange(app, trim);
-    // …and then the wedding drops back to Ivory.
     setTier(db, BOOTSTRAP_WEDDING_ID, "ivory");
 
     const res = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: trimId });
@@ -3480,8 +3178,6 @@ describe("POST /changes/revert — restores only the half the change saved", () 
     });
     const trimId = ((await trim.clone().json()) as { changeId: string }).changeId;
     await applyChange(app, trim);
-    // 99 + the one guest the revert puts back = 100 passes the check before the
-    // write. A household names a plus-one between that check and the write.
     const [household] = db
       .select({ id: families.id })
       .from(families)
@@ -3499,8 +3195,6 @@ describe("POST /changes/revert — restores only the half the change saved", () 
       limit: 100,
       current: 100,
     });
-    // Refused while writing, so the head moves: a refusal before the write
-    // would leave it where it was.
     expect(await headOf(app)).toBe(String(Number(headBefore) + 1));
     expect(db.select().from(guests).all()).toHaveLength(100);
     const [row] = db
@@ -3512,10 +3206,6 @@ describe("POST /changes/revert — restores only the half the change saved", () 
   });
 });
 
-/**
- * A plus-one for the first guest of `familyId`, written straight to the table:
- * a household naming one while a change is being written.
- */
 function addPlusOne(db: ReturnType<typeof buildApp>["db"], familyId: string): void {
   const [inviter] = db
     .select({ id: guests.id })
@@ -3537,14 +3227,11 @@ function addPlusOne(db: ReturnType<typeof buildApp>["db"], familyId: string): vo
     .run();
 }
 
-// ── Provenance default at the route (CSV toggle) ────────────────────────────
-
 describe("POST /changes/preview — provenance default + removeManual toggle", () => {
   async function seedManual(
     app: ReturnType<typeof buildApp>["app"],
     db: ReturnType<typeof buildApp>["db"],
   ) {
-    // Import two households, then hand-add a manual one.
     const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
       guestsCsv: GUESTS_CSV,
@@ -3595,32 +3282,16 @@ describe("POST /changes/preview — provenance default + removeManual toggle", (
     expect(plan.familyRemoves.map((f) => f.familyName)).toContain("Handadded");
   });
 
-  /**
-   * Apply re-reads `removeManual` off the persisted summary, the same way it
-   * re-reads `scope` and `matchByName` above. `??` only guards null/undefined,
-   * so a stored value that is present but not a real boolean — a truncated
-   * write, a hand-edited row — would sail through unchanged and reach
-   * `diffAgainstDb`'s removal loop as a truthy non-boolean, widening the diff
-   * exactly as `removeManual: true` would. The decode-and-fall-back-to-false
-   * this branch adds only differs from the old `?? false` on this one input,
-   * so it needs its own case: neither existing test above writes anything but
-   * a real boolean onto the row.
-   */
   it("apply treats a corrupt stored removeManual as false, not as truthy", async () => {
     const { app, db } = buildApp();
     await seedManual(app, db);
 
-    // Preview WITHOUT the toggle — same request as the "default" case above,
-    // so the plan does not manage the manually-added household.
     const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
       guestsCsv: GUESTS_CSV,
     });
     const { changeId } = (await preview.json()) as { changeId: string };
 
-    // Corrupt the stored summary: `removeManual` present, but a string, not a
-    // boolean. A naive `stored.removeManual ?? false` would pass "false"
-    // through as-is, and a non-empty string is truthy.
     const row = db.select().from(imports).where(eq(imports.id, changeId)).all()[0]!;
     const summary = JSON.parse(row.summary) as Record<string, unknown>;
     summary.removeManual = "false";
@@ -3670,13 +3341,9 @@ describe("POST /changes/preview — provenance default + removeManual toggle", (
   });
 });
 
-// ── Authz + multi-tenant isolation on /changes ──────────────────────────────
-
 describe("authz — /changes gate", () => {
   it("403s a non-member before parsing the body, not 400", async () => {
     const { app } = buildApp();
-    // Deliberately malformed body: a 400 here would mean the parse beat the
-    // gate, telling a stranger their JSON was fine before refusing them.
     const res = await appRequest(app, `${CHANGES_BASE}/preview`, {
       method: "POST",
       headers: {
@@ -3724,7 +3391,6 @@ describe("authz — /changes gate", () => {
   });
 
   describe("who may apply", () => {
-    /** A change the owner previewed, and a check that applying it was refused. */
     async function previewedChange(
       app: ReturnType<typeof buildApp>["app"],
       db: ReturnType<typeof buildApp>["db"],
@@ -3825,7 +3491,6 @@ describe("authz — /changes gate", () => {
   it("multi-tenant: a change previewed on one wedding cannot be applied via another", async () => {
     const { app, db } = buildApp();
 
-    // A second wedding owned by the same caller.
     const OTHER = "wed_other_changes";
     const now = new Date();
     insertWedding(db, {
@@ -3843,7 +3508,6 @@ describe("authz — /changes gate", () => {
     });
     const id = ((await preview.json()) as { changeId: string }).changeId;
 
-    // Apply the bootstrap-wedding change through the OTHER wedding's path → 404.
     const applyOther = await appRequest(app, `/api/organiser/weddings/${OTHER}/changes/apply`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}` },
@@ -3853,18 +3517,8 @@ describe("authz — /changes gate", () => {
   });
 });
 
-// ── Authn: the organiser session cookie on /changes ─────────────────────────
-
-// Spelled out rather than imported: `lib/cookie.ts` keeps its names private, and
-// a test that hard-codes the wire name catches a rename that would sign every
-// organiser out.
 const ORGANISER_COOKIE_NAME = "cire_org_session";
 
-/**
- * A POST the way a signed-in browser sends it: the session cookie and no
- * `Authorization` header. `appRequest` adds the allowlisted `Origin` unless
- * `origin` replaces it; `bearer` adds a bearer token beside the cookie.
- */
 function cookiePost(
   app: ReturnType<typeof buildApp>["app"],
   path: string,
@@ -3884,14 +3538,6 @@ function cookiePost(
   });
 }
 
-/**
- * Every other case in this file signs in with a bearer token. A browser sends
- * the `cire_org_session` cookie instead, and `osnAuth` tries it first. These
- * cases send the cookie with no bearer, so the bearer path cannot answer for
- * them, except the two at the end, which send both to pin the order. Every
- * organiser route shares the one resolver, so one write route shows the cookie
- * reaches it.
- */
 describe("authn — the organiser session cookie on /changes", () => {
   const csvBody = { eventsCsv: EVENTS_CSV, guestsCsv: GUESTS_CSV };
 
@@ -3920,8 +3566,6 @@ describe("authn — the organiser session cookie on /changes", () => {
 
   it("401s a cookie that names no session, with no bearer to fall back on", async () => {
     const { app, db } = buildApp();
-    // The owner is signed in elsewhere, so a lookup that ignored the token and
-    // took any live row would let this through.
     await seedOrganiserSession(db, "usr_dev_bootstrap_owner");
     const res = await cookiePost(app, `${CHANGES_BASE}/preview`, "nosuchtoken", csvBody);
     expect(res.status).toBe(401);
@@ -3935,7 +3579,6 @@ describe("authn — the organiser session cookie on /changes", () => {
     expect((await cookiePost(app, `${CHANGES_BASE}/preview`, session, csvBody)).status).toBe(200);
     expect(db.select().from(imports).all()).toHaveLength(1);
 
-    // Only the row's expiry moves; the browser still holds the same token.
     db.update(organiserSessions)
       .set({ expiresAt: new Date(Date.now() - 60_000) })
       .where(eq(organiserSessions.osnProfileId, "usr_dev_bootstrap_owner"))
@@ -3952,14 +3595,10 @@ describe("authn — the organiser session cookie on /changes", () => {
     const session = await seedOrganiserSession(db, "usr_not_a_member");
     const res = await cookiePost(app, `${CHANGES_BASE}/preview`, session, csvBody);
     expect(res.status).toBe(403);
-    // No `message` key: the wedding gate refused, not the origin guard.
     expect(await jsonBody(res)).toEqual({ error: "forbidden" });
     expect(db.select().from(imports).all()).toHaveLength(0);
   });
 
-  // The origin guard reads `Origin`, not the credential. What this pins is that
-  // the route is mounted behind the guard, which is what stops a cross-site form
-  // from riding the owner's cookie.
   it("403s a live cookie sent from a foreign origin — the route sits behind the origin guard", async () => {
     const { app, db } = buildApp();
     const session = await seedOrganiserSession(db, "usr_dev_bootstrap_owner");
@@ -3988,13 +3627,7 @@ describe("authn — the organiser session cookie on /changes", () => {
   });
 });
 
-// ── Capacity enforcement: 402 on breach ─────────────────────────────────────
-
 describe("POST /changes/apply — 402 on capacity breach", () => {
-  /**
-   * Build a CSV with N guests in a single family, using EVENTS_CSV events.
-   * Each guest is invited to no events (all 'no') to keep the CSV simple.
-   */
   function buildLargeGuestsCsv(n: number): string {
     const header = "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi,Reception";
     const rows = Array.from({ length: n }, (_, i) => `1,Bigfamily,Guest${i},Bigfamily,no,no`);
@@ -4004,7 +3637,6 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
   it("applying a change that would exceed the cap returns 402 with payment_required body and persists no guests", async () => {
     const { app, db } = buildApp();
 
-    // Preview + apply 101 guests (cap is 100 on Ivory).
     const guestsCsv = buildLargeGuestsCsv(101);
 
     const previewRes = await ownerPost(app, `${CHANGES_BASE}/preview`, {
@@ -4019,21 +3651,14 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
     const body = (await applyRes.json()) as Record<string, unknown>;
     expect(body).toEqual({
       error: "payment_required",
-      // The lowest tier whose cap holds 101 guests.
       tier: "gold",
-      // Kept for a portal build that reads it rather than `tier`.
       entitlement: "capacity",
       limit: 100,
       current: 0,
     });
 
-    // Atomic: no guests were persisted.
     expect(db.select().from(guests).all()).toHaveLength(0);
     expect(db.select().from(families).all()).toHaveLength(0);
-    // And the change row still reads `preview` — the status flip rides in the
-    // write set's final batch (applyImport `finalize`), so a failed apply must
-    // never strand the row as `applied` (that re-opens the double-apply /
-    // before-image-destruction window).
     const [row] = db
       .select({ status: imports.status })
       .from(imports)
@@ -4073,7 +3698,6 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
 
   it("answers 402 and moves the head when the cap is reached while the change writes", async () => {
     const { app, db } = buildApp();
-    // 99 guests a sheet import leaves alone: added by hand, so not the sheet's.
     const now = new Date();
     db.insert(families)
       .values({
@@ -4106,8 +3730,6 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
       ].join("\n"),
     });
     const { changeId } = (await previewRes.json()) as { changeId: string };
-    // 99 + 1 = 100 passes the check before the write. A household names a
-    // plus-one between that check and the write.
     beforeStatement(db, /^insert into "guests"/, () => addPlusOne(db, "fam_by_hand"));
 
     const res = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
@@ -4118,7 +3740,6 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
       tier: "gold",
       limit: 100,
       current: 100,
-      // The change may have written part of its data, so its preview is spent.
       reason: "head_moved",
     });
     expect(await headOf(app)).toBe("1");
@@ -4135,7 +3756,6 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
     const { app, db } = buildApp();
     setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
 
-    // 101 guests < 500 → should succeed.
     const guestsCsv = buildLargeGuestsCsv(101);
     const previewRes = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
@@ -4167,8 +3787,6 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
   });
 });
 
-// ── A preview expires ───────────────────────────────────────────────────────
-
 describe("POST /changes/apply — a preview expires", () => {
   afterEach(() => {
     setSystemTime();
@@ -4176,15 +3794,12 @@ describe("POST /changes/apply — a preview expires", () => {
 
   type TestApp = ReturnType<typeof buildApp>;
 
-  /** Set a change row's preview time, as if it had been previewed then. */
   function previewedAt(db: TestApp["db"], changeId: string, uploadedAt: number) {
     db.update(imports).set({ uploadedAt }).where(eq(imports.id, changeId)).run();
   }
 
-  /** A minute past the cut-off, on the real clock. */
   const expired = () => Date.now() - PREVIEW_EXPIRES_AFTER_MS - 60_000;
 
-  /** Every before-image key the stub holds for `changeId`. */
   function beforeKeys(r2: TestApp["r2"], changeId: string) {
     return [...r2._store.keys()].filter((k) => k.startsWith(`imports/${changeId}/before/`));
   }
@@ -4237,16 +3852,12 @@ describe("POST /changes/apply — a preview expires", () => {
 
   it("refuses a retry before it puts the before-image again", async () => {
     const { app, db, r2 } = buildApp();
-    // 101 guests on Ivory's cap of 100: the first apply puts its before-image,
-    // is refused, and leaves the row in `preview` for a retry.
     const header = "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi,Reception";
     const rows = Array.from({ length: 101 }, (_, i) => `1,Bigfamily,Guest${i},Bigfamily,no,no`);
     const changeId = await sheetPreview(app, [header, ...rows].join("\n"));
     expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(402);
     expect(beforeKeys(r2, changeId)).toHaveLength(2);
 
-    // No row names those objects, so the sheets reconciler deletes them once
-    // they are past its grace window. The retry comes after, with room to apply.
     for (const key of beforeKeys(r2, changeId)) r2._store.delete(key);
     previewedAt(db, changeId, expired());
     setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
@@ -4268,7 +3879,6 @@ describe("POST /changes/apply — a preview expires", () => {
 
     const failed = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
     expect(failed.status).toBe(500);
-    // Nothing was written, so the claim is freed and the head stays.
     const [wedding] = db
       .select({ rev: weddings.changeRev, claim: weddings.changeClaim })
       .from(weddings)
@@ -4300,14 +3910,11 @@ describe("POST /changes/apply — a preview expires", () => {
       .all();
     expect(wedding).toEqual({ rev: 0, claim: null });
 
-    // The organiser previews again, and that preview applies.
     const fresh = await sheetPreview(app);
     expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: fresh })).status).toBe(200);
   });
 
   it("refuses a preview exactly at the cut-off and applies one a millisecond younger", async () => {
-    // Held at the real time: the file's bearer is a five-minute token signed
-    // when the file started.
     const now = Date.now();
     setSystemTime(new Date(now));
     const { app, db, r2 } = buildApp();
@@ -4323,7 +3930,6 @@ describe("POST /changes/apply — a preview expires", () => {
     const refused = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: atCutOff });
     expect(refused.status).toBe(409);
     expect(await jsonBody(refused)).toEqual(EXPIRED_BODY);
-    // Refused by the opening check, before the sheets are read.
     expect(reads).toBe(0);
 
     const younger = await sheetPreview(app);
@@ -4339,9 +3945,6 @@ describe("POST /changes/apply — a preview expires", () => {
     const changeId = await sheetPreview(app);
     previewedAt(db, changeId, now - PREVIEW_EXPIRES_AFTER_MS + 1);
 
-    // The apply's first R2 read comes after its opening age check, which this
-    // preview passes by a millisecond. The clock moves on a millisecond there,
-    // so the preview is at the cut-off when the before-image would be stored.
     const get = r2.get.bind(r2);
     r2.get = (key: string) => {
       setSystemTime(new Date(now + 1));
@@ -4356,7 +3959,6 @@ describe("POST /changes/apply — a preview expires", () => {
     expect(row!.status).toBe("preview");
     expect(row!.beforeEventsR2Key).toBeNull();
     expect(row!.beforeGuestsR2Key).toBeNull();
-    // Nothing was written, so the claim is freed and the head stays.
     const [wedding] = db
       .select({ rev: weddings.changeRev, claim: weddings.changeClaim })
       .from(weddings)
@@ -4387,8 +3989,6 @@ describe("POST /changes/apply — a preview expires", () => {
   });
 
   it("says the head moved, not expired, when both are true", async () => {
-    // An editor offers to reload with its edits kept on `head_moved`; an
-    // expiry message would reach that offer only after one more save.
     const { app, db } = buildApp();
     const stale = await sheetPreview(app);
     const other = await sheetPreview(app);
@@ -4400,12 +4000,6 @@ describe("POST /changes/apply — a preview expires", () => {
     expect(((await res.json()) as { reason: string }).reason).toBe("head_moved");
   });
 });
-
-// ── Apply guards, payload cap, history paging ───────────────────────────────
-//
-// These moved here from the deleted `/import` alias test file. Nothing in them
-// was alias-specific — the alias just happened to be the mount they were
-// written against.
 
 describe("POST /changes/apply — change-row guards", () => {
   it("404s an unknown changeId", async () => {
@@ -4421,7 +4015,6 @@ describe("POST /changes/apply — change-row guards", () => {
       guestsCsv: GUESTS_CSV,
     });
     const { changeId } = (await previewRes.json()) as { changeId: string };
-    // Stand in for a concurrent apply landing first.
     db.update(imports).set({ status: "applied" }).where(eq(imports.id, changeId)).run();
 
     const res = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
@@ -4461,7 +4054,6 @@ describe("POST /changes/preview — 1MB payload cap", () => {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${bearer}`,
-        // Lying header — the pre-check must refuse before any parse happens.
         "Content-Length": String(2 * 1024 * 1024),
       },
       body: JSON.stringify({ eventsCsv: EVENTS_CSV, guestsCsv: GUESTS_CSV }),
@@ -4471,9 +4063,6 @@ describe("POST /changes/preview — 1MB payload cap", () => {
 
   it("413s a body that really is over 1MB when the header is absent", async () => {
     const { app } = buildApp();
-    // A CSV whose real bytes clear the cap, for the post-parse backup arm that
-    // covers CDNs stripping or faking Content-Length.
-    // Under the parser's 5000-row and 10k-cell caps, over the 1MB byte cap.
     const pad = "x".repeat(100);
     const fat = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi,Reception",
@@ -4517,7 +4106,6 @@ describe("GET /changes/list — history paging", () => {
         })
       ).json()) as { changeId: string }
     ).changeId;
-    // A row whose summary lost its scope restores both halves.
     db.update(imports).set({ summary: "{}" }).where(eq(imports.id, both)).run();
 
     const res = await ownerGet(app, `${CHANGES_BASE}/list`);
@@ -4587,13 +4175,7 @@ describe("GET /changes/list — history paging", () => {
   });
 });
 
-// ── Tenant isolation: a second wedding is invisible to the diff ─────────────
-
 describe("wedding scoping: a change is tenant-isolated", () => {
-  // A SECOND wedding owned by someone else, pre-populated with its own event,
-  // family and guest. Every call here targets the bootstrap wedding's path,
-  // so the second tenant's rows must be invisible to the diff and untouched
-  // by apply.
   const OTHER_EVENT = "evt_second_party";
   const OTHER_FAMILY = "fam_second";
   const OTHER_GUEST = "gst_second";
@@ -4661,7 +4243,6 @@ describe("wedding scoping: a change is tenant-isolated", () => {
     const body = (await res.json()) as {
       plan: { eventRemoves: unknown[]; familyRemoves: unknown[]; guestRemoves: unknown[] };
     };
-    // The other tenant's rows are out of scope, so nothing is flagged for removal.
     expect(body.plan.eventRemoves).toHaveLength(0);
     expect(body.plan.familyRemoves).toHaveLength(0);
     expect(body.plan.guestRemoves).toHaveLength(0);
@@ -4680,7 +4261,6 @@ describe("wedding scoping: a change is tenant-isolated", () => {
     const apply = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId });
     expect(apply.status).toBe(200);
 
-    // Bootstrap wedding got its change; the second tenant's rows survived.
     expect(
       db.select().from(events).where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID)).all(),
     ).toHaveLength(2);
@@ -4708,7 +4288,6 @@ describe("provenance through the change routes", () => {
     const ada = db.select().from(guests).where(eq(guests.firstName, "Ada")).all();
     expect(ada.map((g) => g.source)).toEqual(["import"]);
 
-    // A two-sheet upload that does not list Handmade, without the toggle.
     await applyChange(
       app,
       await ownerPost(app, `${CHANGES_BASE}/preview`, {
@@ -4739,13 +4318,9 @@ describe("claimRefused", () => {
   });
 });
 
-// ── Checklist tasks linked to the schedule ──────────────────────────────────
-
 describe("a schedule change and the checklist tasks linked to its events", () => {
   type Published = { name: string; kind: unknown };
 
-  /** The bootstrap wedding, with nothing applied yet, and a hub that records
-   *  what is published. */
   function recordingWedding() {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
@@ -4766,8 +4341,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     return { db, app, publishes, failHub: () => (rejectNext = true) };
   }
 
-  /** The bootstrap wedding with the two-event schedule applied, a recording
-   *  hub, and two tasks linked to the Reception (16:00 Sydney, +10:00). */
   async function linkedWedding() {
     const { db, app, publishes, failHub } = recordingWedding();
     await seedSheets(app);
@@ -4799,7 +4372,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     return { db, app, publishes, reception, failHub };
   }
 
-  /** The schedule without the Reception: an events-only sheet. */
   const WITHOUT_RECEPTION = EVENTS_CSV.split("\n").slice(0, 2).join("\n");
 
   async function previewDropping(app: ReturnType<typeof buildApp>["app"]) {
@@ -4926,7 +4498,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
 
   it("tells the open tabs when a change gives an event a run of show and nothing else, and when it is reverted", async () => {
     const { db, app, publishes, reception } = await linkedWedding();
-    // The schedule as it stands, the Reception's run of show the one difference.
     const [header, mehndi, receptionLine] = EVENTS_CSV.split("\n");
     const eventsCsv = [
       `${header},Run of Show`,
@@ -4952,7 +4523,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
         .all()
         .map((r) => r.label);
     expect(stored()).toEqual(["Speeches", "Cake is cut"]);
-    // The tasks stay linked to the Reception: only its run of show changed.
     expect(task(db, "tsk_cake")?.eventId).toBe(reception.id);
     const topic = `cire:wedding:${BOOTSTRAP_WEDDING_ID}`;
     expect(publishes).toEqual([{ name: topic, kind: "tasks-changed" }]);
@@ -4967,7 +4537,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
 
   it("tells nobody when it refuses a change that touches the schedule before writing it", async () => {
     const { app, publishes } = await linkedWedding();
-    // Past the guest cap: refused, with nothing written.
     const guestsCsv = [
       GUESTS_CSV.split("\n")[0],
       ...Array.from({ length: 102 }, (_, i) => `1,Bigfamily,Guest${i},Bigfamily,no,no`),
@@ -4989,7 +4558,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     ).toBe(200);
     publishes.length = 0;
 
-    // The revert brings the Reception back; its insert fails.
     const failure = failStatements(db, (text) => text.startsWith('insert into "events"'));
     const failed = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: preview.changeId });
     failure.restore();
@@ -5000,7 +4568,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
       (await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: preview.changeId })).status,
     ).toBe(200);
     expect(publishes).toHaveLength(2);
-    // A change already reverted is refused, and nobody hears of it.
     expect(
       (await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: preview.changeId })).status,
     ).toBe(409);
@@ -5013,8 +4580,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const { changeId } = (await preview.json()) as { changeId: string };
     expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
     publishes.length = 0;
-    // The schedule was empty before the change, so the revert removes both
-    // events and updates none.
     expect((await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId })).status).toBe(200);
     expect(publishes.map((p) => p.kind)).toEqual(["tasks-changed"]);
   });
@@ -5033,8 +4598,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
   it("tells the tabs after an apply that failed part way through the schedule", async () => {
     const { db, app, publishes } = await linkedWedding();
     const preview = await previewDropping(app);
-    // The tasks are frozen, then the event delete fails: some of the change
-    // committed, so a tab showing the tasks must read them again.
     const failure = failStatements(db, (text) => text.startsWith('delete from "events"'));
     const res = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId });
     failure.restore();
@@ -5067,7 +4630,6 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
       (await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: preview.changeId })).status,
     ).toBe(200);
 
-    // The Reception is back (as a new row), and nothing links to it.
     const back = db.select().from(events).where(eq(events.name, "Reception")).get();
     expect(back).toBeDefined();
     expect(db.select().from(tasks).where(eq(tasks.eventId, back!.id)).all()).toEqual([]);

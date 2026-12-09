@@ -66,10 +66,6 @@ const seedSlot = (eventId: string, artistName: string, slotStart: Date, slotEnd:
     );
   });
 
-// ---------------------------------------------------------------------------
-// listVenueEvents
-// ---------------------------------------------------------------------------
-
 it.effect("listVenueEvents defaults to upcoming + only returns the venue's events", () =>
   provide(
     Effect.gen(function* () {
@@ -104,8 +100,6 @@ it.effect("listVenueEvents clamps limit to 200", () =>
   provide(
     Effect.gen(function* () {
       yield* seedVenue;
-      // One row more than the clamp, so a caller's limit of 9999 that the
-      // service honoured would return all 201.
       for (let i = 0; i < 201; i++) {
         yield* seedEvent(`evt_${i}`, { startTime: future(i + 1), venueId: "the-club" });
       }
@@ -115,17 +109,11 @@ it.effect("listVenueEvents clamps limit to 200", () =>
   ),
 );
 
-// ---------------------------------------------------------------------------
-// listAllVenues
-// ---------------------------------------------------------------------------
-
 it.effect("listAllVenues no-bbox path is bounded even with no caller limit", () =>
   provide(
     Effect.gen(function* () {
       const { db } = yield* Db;
       const now = new Date();
-      // More rows than the ceiling, so the bound has to come from the service
-      // rather than from the size of the table.
       const rows = Array.from({ length: 130 }, (_, i) => ({
         id: `v${String(i).padStart(3, "0")}`,
         orgHandle: "org-a",
@@ -148,8 +136,6 @@ it.effect(
       Effect.gen(function* () {
         const { db } = yield* Db;
         const now = new Date();
-        // A LIMIT with no ORDER BY is free to return a different subset each
-        // time — the map would show a different set of pins on every refresh.
         const rows = Array.from({ length: 130 }, (_, i) => ({
           id: `v${String(i).padStart(3, "0")}`,
           orgHandle: "org-a",
@@ -163,7 +149,6 @@ it.effect(
         const first = yield* listAllVenues();
         const second = yield* listAllVenues();
         expect(second.map((v) => v.id)).toEqual(first.map((v) => v.id));
-        // And it is the ordering the service declares, not whatever fell out.
         expect(first.map((v) => v.id)).toEqual(first.map((v) => v.id).toSorted());
       }),
     ),
@@ -227,11 +212,6 @@ it.effect("listAllVenues bbox filters to rows inside the box and excludes rows o
 it.effect("listAllVenues bbox query drops NULL-coordinate venues; no-bbox path keeps them", () =>
   provide(
     Effect.gen(function* () {
-      // seedVenue never sets latitude/longitude, so "the-club" is NULL/NULL.
-      // gte/lte never match NULL, so a bbox query leaves it out. That is
-      // intended: a venue with no coordinates lies inside no map viewport,
-      // while the unbounded list still returns it. Pinned here rather than
-      // papered over with an IS NULL branch.
       yield* seedVenue;
       const withBbox = yield* listAllVenues({ minLat: -90, maxLat: 90, minLng: -180, maxLng: 180 });
       expect(withBbox.map((r) => r.id)).toEqual([]);
@@ -281,10 +261,6 @@ it.effect("listAllVenues projects only the thin pin fields", () =>
     }),
   ),
 );
-
-// ---------------------------------------------------------------------------
-// listEventLineup
-// ---------------------------------------------------------------------------
 
 it.effect("listEventLineup orders slots by slotStart asc", () =>
   provide(

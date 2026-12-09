@@ -8,20 +8,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import "../../src/styles/global.css";
 import { userEvent } from "vitest/browser";
 
-/*
- * Every pill that sits on `--pill-ground` (DESIGN.md §4, One pill language)
- * holds its word to 4.5:1 in this portal's own palette: on the page and on a
- * card, in both themes, at rest and under the pointer, a chosen `choice` and
- * `glass` and an open `bar` included. The ground is the surface at 30%,
- * lighter than the page in dark, so a gold or red word loses some of its
- * contrast on it; `@cire/ui`'s own tests measure on their own ramps, which
- * this stylesheet can drift from.
- * Each word is measured against what it is painted over: the page, the card,
- * the pill's own fill — the ground at rest, `danger`'s red wash and `cta`'s
- * gold under the pointer, the bar's 60% ground under it and the raised
- * surface while it is open.
- */
-
 const THEMES = ["dark", "light"] as const;
 
 interface Case {
@@ -55,7 +41,6 @@ const GROUNDS = {
   ),
 } as const;
 
-/** Colours land at once, so a reading under the pointer is the hover's own. */
 const still = document.createElement("style");
 still.textContent = "*,*::before,*::after{transition:none!important}";
 beforeAll(() => {
@@ -70,7 +55,6 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-/** Paint `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -83,8 +67,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** What `element` paints its word over: the page's ground, then every
- *  background from the outermost ancestor in, its own last. */
 function backdropOf(element: Element): string {
   const layers: string[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {

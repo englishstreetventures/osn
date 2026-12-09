@@ -6,20 +6,6 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Settings → Security's session list (`@osn/auth-ui`'s `SessionsView`) in a
- * real browser, at 320 and 1440px in both schemes, with the clock pinned so
- * the rows carry the longest words a date takes: "Signed in 6 days ago at
- * 12:59 PM" and "Last used 6 days ago at 12:59 PM". What happy-dom cannot see:
- * each date stays on one line at 320px, so a row keeps the height its
- * placeholder holds (`osn/auth-ui/DESIGN.md` §4), and nothing scrolls
- * sideways. Shots of the list's section in `e2e-artifacts/musubi-sessions/`.
- *
- * The factories are written literally: the shared-factory idiom in
- * `test-support/` does not resolve in the browser project.
- */
-
-// The clock stands still, so every shot reads the same whenever it runs.
 const NOW = new Date(2026, 10, 30, 13, 30);
 const at = (daysAgo: number, hour: number, minute: number) =>
   Math.floor(new Date(2026, 10, 30 - daysAgo, hour, minute).getTime() / 1000);
@@ -59,7 +45,6 @@ vi.mock("../../src/lib/webauthn-registration", () => ({ runPasskeyRegistration: 
 
 import { SettingsPage } from "../../src/pages/SettingsPage";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-sessions";
 
 const device = (
@@ -76,7 +61,6 @@ const ROWS = [
   device("aaaa000000000003", "Firefox on Windows", at(2, 22, 47), at(1, 22, 47), false),
 ];
 
-/** An unsigned access token carrying the `sub` claim the page reads. */
 const ACCESS_TOKEN = `header.${btoa(JSON.stringify({ sub: "prof_1" }))}.signature`;
 
 function authValue() {
@@ -98,7 +82,6 @@ function authValue() {
   };
 }
 
-/** Settings → Security with the session rows landed, drawn at `width` in `theme`. */
 async function security(width: number, theme: string) {
   document.documentElement.classList.toggle("dark", theme === "dark");
   await page.viewport(width, 1000);
@@ -112,12 +95,9 @@ async function security(width: number, theme: string) {
   await waitFor(() => screen.getByRole("button", { name: "Sign out Firefox on Windows" }));
 }
 
-/** A row's words, found by its device's name. */
 const rowOf = (name: string) => screen.getByText(name).closest("li")!;
 
 beforeAll(async () => {
-  // The Security tab is a lazy chunk; load it once, so each test waits only
-  // for the swap.
   await import("../../src/components/SecuritySection");
 });
 
@@ -148,7 +128,6 @@ describe.each(SCREENS)("Settings → Active sessions at %ipx, %s", (width, theme
       within(rowOf("Firefox on Windows")).getByText(/^Signed in 2 days ago at /),
       within(rowOf("Firefox on Windows")).getByText(/^Last used yesterday at /),
     ];
-    // Each line as tall as one line, named by its words when one wraps.
     const heights = (lineHeight: (line: HTMLElement) => number) =>
       lines.map((line) => `${line.textContent}: ${Math.round(lineHeight(line))}px`);
     expect(heights((line) => line.getBoundingClientRect().height)).toEqual(

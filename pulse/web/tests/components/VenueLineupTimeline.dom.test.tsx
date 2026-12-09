@@ -1,0 +1,52 @@
+import { cleanup, render } from "@tools/solid-testing";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { VenueLineupTimeline } from "../../src/components/VenueLineupTimeline";
+import type { LineupSlot } from "../../src/lib/venues";
+
+const slot = (overrides: Partial<LineupSlot>): LineupSlot => ({
+  id: "lnp_1",
+  eventId: "evt_1",
+  artistName: "Artist",
+  role: "support",
+  slotStart: "2030-06-07T22:00:00.000Z",
+  slotEnd: "2030-06-07T23:30:00.000Z",
+  orderIndex: 0,
+  ...overrides,
+});
+
+describe("VenueLineupTimeline", () => {
+  afterEach(cleanup);
+
+  it("formats slot times in the venue's timezone, not the host's", () => {
+    const { getByText } = render(() => (
+      <VenueLineupTimeline
+        slots={[
+          slot({
+            slotStart: "2030-06-07T22:00:00.000Z",
+            slotEnd: "2030-06-07T23:00:00.000Z",
+          }),
+        ]}
+        timezone="Europe/London"
+      />
+    ));
+    expect(getByText("23:00")).toBeTruthy();
+    expect(getByText("00:00")).toBeTruthy();
+  });
+
+  it("flags the headliner with a distinct role label and weight", () => {
+    const { getByText } = render(() => (
+      <VenueLineupTimeline
+        slots={[
+          slot({ id: "a", artistName: "Mara", role: "resident" }),
+          slot({ id: "b", artistName: "Anu", role: "headliner" }),
+        ]}
+        timezone="UTC"
+      />
+    ));
+    expect(getByText("Headliner")).toBeTruthy();
+    expect(getByText("Resident")).toBeTruthy();
+    const headliner = getByText("Anu");
+    expect(headliner.className).toContain("font-semibold");
+  });
+});

@@ -29,15 +29,6 @@ type InputProps = Omit<SafeProps<"input">, "size"> & {
 const FILE =
   "base:file:border-0 base:file:bg-transparent base:file:text-ui-base base:file:font-medium";
 
-/**
- * An invitation's code is typed letter for letter off a card, so `claim` turns
- * off the browser's spelling help — which can send what is typed to its
- * vendor — and asks a phone's keyboard for capitals. `code` sets the type only,
- * so a field that takes it (musubi's profile ID) keeps its own markup; a call
- * site that wants no spelling help on a code says so, as the colour picker's
- * hex field does. Before the caller's props, so a call site can still say
- * otherwise.
- */
 const FACE_ATTRIBUTES = {
   text: {},
   code: {},

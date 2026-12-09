@@ -26,10 +26,8 @@ const client: RegistrationClient = {
   passkeyRegisterComplete: () => never(),
 };
 
-/** Musubi's own pages, as both its hosts pass them. */
 const legal = { termsHref: "/terms", privacyHref: "/privacy" };
 
-/** Signed out, built inside a render so its resources go with the story. */
 function signedOut(): AuthValue {
   const [session] = createResource<Session | null>(() => null, { initialValue: null });
   const [profiles] = createResource<PublicProfile[] | null>(() => null, { initialValue: null });
@@ -97,7 +95,6 @@ export const OnAuthorize: Story = {
   ),
 };
 
-/** Drops the kept entry once the view beside it has read it. */
 function ForgetOnMount() {
   onMount(forgetEnrolling);
   return null;

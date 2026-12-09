@@ -1,16 +1,3 @@
-/**
- * `POST /internal/display-names/normalise`: the operator's run that applies
- * the display-name rule to names stored before it, one page of profiles a
- * call.
- *
- * What it must never do: answer anyone without the operator's secret; write a
- * name in a dry run; overwrite a name its owner changed after the run read it,
- * or write after another call moved the run on; pass a profile without
- * deciding it, or decide one twice in a run; leave a name the rule refuses,
- * whatever the column holds; or put a name or a profile id in a log line or an
- * answer.
- */
-
 import { Database } from "bun:sqlite";
 
 import { Db } from "@osn/db/service";
@@ -24,9 +11,7 @@ import { holdQueries } from "../helpers/held-query";
 
 const SECRET = "display-name-secret-for-tests-0123456789abcdef";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** 2026-12-01 00:00 UTC, in seconds; every planted row was last written then. */
 const T0 = Date.UTC(2026, 11, 1) / 1_000;
-/** When the calls run, in seconds. */
 const NOW = T0 + 86_400;
 
 interface LogLine {
@@ -55,7 +40,6 @@ function setup(options: { secret?: string } = {}) {
     { now: () => new Date(NOW * 1_000) },
   );
 
-  /** A profile `id` holding `name`, on an account of its own. */
   function profile(id: string, name: string | Uint8Array | null): void {
     sqlite.run(
       `INSERT INTO accounts (id, email, passkey_user_id, max_profiles, created_at, updated_at)
@@ -69,7 +53,6 @@ function setup(options: { secret?: string } = {}) {
     );
   }
 
-  /** What `id` holds now: its name (a blob as its bytes) and when it was last written. */
   const row = (id: string) =>
     sqlite
       .query<{ name: unknown; updated: number }, [string]>(
@@ -99,7 +82,6 @@ function setup(options: { secret?: string } = {}) {
     return { status: response.status, body: text === "" ? {} : JSON.parse(text) };
   }
 
-  /** Calls until the run finishes; the answers, in order. */
   async function runToEnd(dryRun: boolean): Promise<Answer[]> {
     const answers: Answer[] = [];
     let runId: unknown;
@@ -130,7 +112,6 @@ const COUNTS = [
   "written",
 ] as const;
 
-/** The counts of a run's answers, added up. */
 function totals(answers: readonly Answer[]): Record<(typeof COUNTS)[number], number> {
   const sum = Object.fromEntries(COUNTS.map((key) => [key, 0])) as Record<
     (typeof COUNTS)[number],
@@ -142,19 +123,18 @@ function totals(answers: readonly Answer[]): Record<(typeof COUNTS)[number], num
   return sum;
 }
 
-/** One row for each way a stored name can fall foul of the rule, and two it keeps or trims. */
 const PLANTED: ReadonlyArray<readonly [id: string, name: string | Uint8Array, after: unknown]> = [
-  ["usr_p01", "Ada\u2065", null], // an unassigned code point
-  ["usr_p02", "\u202Enimda", null], // a right-to-left override
-  ["usr_p03", `a${"\u0301".repeat(8)}`, null], // eight marks on one letter
-  ["usr_p04", "\u200D", null], // shows nothing
-  ["usr_p05", "c".repeat(101), null], // over 100 characters, read whole
-  ["usr_p06", "é".repeat(160), null], // over 300 bytes, decided unread
-  ["usr_p07", "Ada\u0000Lovelace", null], // a NUL, decided unread
-  ["usr_p08", new Uint8Array([0x41, 0x64, 0x61]), null], // not text at all
-  ["usr_p09", "   ", null], // spaces: no name
-  ["usr_p10", "  Grace  ", "Grace"], // trimmed
-  ["usr_p11", "Kai Sørensen", "Kai Sørensen"], // kept
+  ["usr_p01", "Ada\u2065", null],
+  ["usr_p02", "\u202Enimda", null],
+  ["usr_p03", `a${"\u0301".repeat(8)}`, null],
+  ["usr_p04", "\u200D", null],
+  ["usr_p05", "c".repeat(101), null],
+  ["usr_p06", "é".repeat(160), null],
+  ["usr_p07", "Ada\u0000Lovelace", null],
+  ["usr_p08", new Uint8Array([0x41, 0x64, 0x61]), null],
+  ["usr_p09", "   ", null],
+  ["usr_p10", "  Grace  ", "Grace"],
+  ["usr_p11", "Kai Sørensen", "Kai Sørensen"],
 ];
 
 const PLANTED_COUNTS = {
@@ -248,7 +228,6 @@ describe("one run", () => {
       });
     }
 
-    // A second run finds nothing left to change.
     expect(totals(await h.runToEnd(false))).toMatchObject({ written: 0, kept: 2, scanned: 2 });
   });
 
@@ -273,7 +252,7 @@ describe("one run", () => {
     "leaves alone a name refused unread that its owner %s after the run read it",
     async (_, after) => {
       const h = setup();
-      h.profile("usr_a", "\u00E9".repeat(160)); // over 300 bytes: decided unread
+      h.profile("usr_a", "\u00E9".repeat(160));
       const hold = h.held.hold(/^update "users"/);
       const pending = h.call({ dryRun: false });
       await hold.reached;
@@ -296,7 +275,6 @@ describe("one run", () => {
       h.profile(id, refused ? "\u202Enimda" : `Person ${i}`);
     }
     expect(bad.size).toBe(29);
-    // One more, so a page holds more changes than one call writes.
     for (let i = 1; i <= 26; i += 1) {
       const id = `usr_0000_${String(i).padStart(2, "0")}`;
       bad.add(id);
@@ -322,7 +300,6 @@ describe("one run", () => {
 
   it("goes on past a last page that holds more changes than one call writes", async () => {
     const h = setup();
-    // 60 profiles, a page short of full, 40 of them refused.
     for (let i = 0; i < 60; i += 1) {
       h.profile(`usr_${String(i).padStart(4, "0")}`, i % 3 === 2 ? `Person ${i}` : "\u202Enimda");
     }
@@ -340,7 +317,6 @@ describe("one run", () => {
 });
 
 describe("the run's state", () => {
-  /** 201 profiles, so the first call of a run cannot finish it. */
   const plantPages = (h: ReturnType<typeof setup>) => {
     for (let i = 0; i < 201; i += 1) {
       h.profile(`usr_${String(i).padStart(4, "0")}`, i === 200 ? "\u202Enimda" : `Person ${i}`);
@@ -378,8 +354,6 @@ describe("the run's state", () => {
     const hold = h.held.hold(/^update "users"/);
     const pending = h.call({ dryRun: false, runId: first.body.runId });
     await hold.reached;
-    // Another call of the same run moves its cursor between this call's read
-    // and its write.
     h.sqlite.run("UPDATE display_name_sweeps SET cursor = 'usr_0200'");
     hold.release();
     expect(await pending).toEqual({ status: 409, body: { error: "busy" } });
@@ -392,8 +366,6 @@ describe("the run's state", () => {
     const hold = h.held.hold(/^update "users"/);
     const pending = h.call({ dryRun: false });
     await hold.reached;
-    // A new run starts between this call's read and its write, at the same
-    // cursor this call read.
     const later = crypto.randomUUID();
     h.sqlite.run("DELETE FROM display_name_sweeps");
     h.sqlite.run("INSERT INTO display_name_sweeps (run_id, dry_run, cursor) VALUES (?, 0, '')", [
@@ -451,7 +423,6 @@ describe("what it says", () => {
         logged: false,
       });
     }
-    // The operator's script reads exactly these keys and refuses any other.
     for (const answer of answers) {
       expect(Object.keys(answer.body).toSorted()).toEqual(
         ["ok", "dryRun", "runId", "finished", ...COUNTS].toSorted(),

@@ -11,7 +11,7 @@ related:
   - "[[d1-limits]]"
   - "[[design-tokens]]"
   - "[[agent-tooling]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-09
 ---
 
 # House lint rules
@@ -43,6 +43,10 @@ A house rule is suppressed on the line it reports, with a reason after `--`:
 ```
 
 The reason states the fact that makes the reported code safe and where the code enforces it, so a reader can check it without the rule.
+
+## Writing a rule
+
+oxlint's `createOnce` builds a rule's visitor once and reuses it for every file, so a rule holds no per-file state outside the visitor's own calls. Read a shared regular expression with `matchAll`, which clones it; `exec` or `test` on a global one carries its `lastIndex` from one file to the next. `no-tracker-ref-in-comment` is the worked example.
 
 ## Map-membership guards
 
@@ -89,7 +93,7 @@ The rule cannot see a list built in another module, an array interpolated into a
 
 A motion takes its duration, delay and curve from a token chosen by its job: the shared `--ui-dur-*` and `--ui-ease-*` ([[design-tokens]] §Motion), or an app's own, as cire's `--dur-*` and `--ease-*`. A number written where it is used follows none of them. Cire's ladder shortens at a desk, and a written `200ms` keeps the touch pace there ([[frontend-patterns]] §Motion follows the input).
 
-It runs in two halves that share one matcher, [scripts/lib/motion-literals.ts](../../scripts/lib/motion-literals.ts), so they cannot disagree:
+It runs in two halves that share one matcher, [scripts/lib/motion-literals.ts](../../scripts/lib/motion-literals.ts), so they cannot disagree. The matcher imports nothing and uses only TypeScript that type stripping can erase, because CI's `script-tests` job runs it with no install and `bun run lint` loads it under Node's type stripping:
 
 | Half | Reads | Runs in |
 | ---- | ----- | ------- |
@@ -113,11 +117,11 @@ oxlint never parses `.css`, and `oxlintrc.json` ignores `*.astro` (oxlint would 
 | A class in Astro markup | `{/* motion-literal: <reason> */}` straight before the tag. Astro drops the comment from the page |
 | A class string in an Astro file's frontmatter or `<script>` | `// motion-literal: <reason>` (or `/* … */`) on the line directly above the line that holds the class |
 
-A marker with no reason keeps nothing. In a string that ships to the page, such as `Modal`'s injected stylesheet, keep the in-string reason to a short tag and write the full reason in a code comment beside it. The rule does not read JavaScript animation options (`element.animate()`'s `{ duration: 350 }`), Tailwind's bare `transition` and `transition-colors`, which run its default 150ms, or a `style={…}` expression in Astro markup, where only a quoted `style` attribute is read — englishstreetventures/osn#2104 covers the first two.
+A marker with no reason keeps nothing. In a string that ships to the page, such as `Modal`'s injected stylesheet, keep the in-string reason to a short tag and write the full reason in the pull request. The rule does not read JavaScript animation options (`element.animate()`'s `{ duration: 350 }`), Tailwind's bare `transition` and `transition-colors`, which run its default 150ms, or a `style={…}` expression in Astro markup, where only a quoted `style` attribute is read — englishstreetventures/osn#2104 covers the first two.
 
 ## Landmines
 
-`@interfere/landmines` is a published oxlint plugin of rules that stop a test passing for the wrong reason. It is a pinned root `devDependency`, and `oxlintrc.json` registers two of its four plugins, `landmines-testing` and `landmines-structure`. The other two, `landmines-style` and `landmines-types`, are not loaded, so their rules (`no-comments`, `no-explicit-return-types`) cannot be switched on by accident. Its rules need Node 22.18 or later; the `lint` CI job and `release.yml`'s lint count pin Node 24.
+`@interfere/landmines` is a published oxlint plugin of rules that stop a test passing for the wrong reason. It is a pinned root `devDependency`, and `oxlintrc.json` registers three of its four plugins: `landmines-testing`, `landmines-structure` and `landmines-style`. `landmines-style/no-comments` runs at `error` with `allow: ["WARNING", "DEFER"]`; what it keeps is in [[code-comments]]. `landmines-types` is not loaded, so `no-explicit-return-types` cannot be switched on by accident. Its rules need Node 22.18 or later; the `lint` CI job and `release.yml`'s lint count pin Node 24.
 
 | Rule                                  | Level                  | Reports                                                                                                                                                                                                  |
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -27,8 +27,8 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 export const pulseWebSessions = sqliteTable(
   "pulse_web_sessions",
   {
-    id: text("id").primaryKey(), // pws_<uuid>
-    token: text("token").notNull().unique(), // SHA-256 of the opaque cookie value
+    id: text("id").primaryKey(),
+    token: text("token").notNull().unique(),
     osnProfileId: text("osn_profile_id").notNull(),
     osnSub: text("osn_sub").notNull(),
     email: text("email"),
@@ -39,8 +39,6 @@ export const pulseWebSessions = sqliteTable(
     expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   },
-  // profile_id serves sign-out-everywhere and the OIDC connection-revocation
-  // hook; expires_at serves the sweep. Both would be full scans otherwise.
   (t) => [
     index("pulse_web_sessions_profile_idx").on(t.osnProfileId),
     index("pulse_web_sessions_expires_idx").on(t.expiresAt),

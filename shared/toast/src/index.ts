@@ -40,26 +40,12 @@ toast.error = (message: Message, options?: ToastOptions) => raise("error", messa
 toast.info = (message: Message, options?: ToastOptions) => raise("info", message, options);
 toast.warning = (message: Message, options?: ToastOptions) => raise("warning", message, options);
 
-/**
- * A toast that stays until something dismisses it. `Infinity` rather than a
- * long duration: a spinner that times out on its own leaves the user believing
- * the work finished.
- */
 toast.loading = (message: Message, options?: ToastOptions) =>
   raise("loading", message, { duration: Number.POSITIVE_INFINITY, ...options });
 
 toast.dismiss = (id?: string) => dismiss(id);
-/** Drop a toast with no exit animation. Rarely what you want — prefer `dismiss`. */
 toast.remove = (id: string) => remove(id);
 
-/**
- * Bind a toast to a promise: one toast that starts as a spinner and becomes
- * the outcome in place, because `id` stays the same across all three states.
- *
- * Re-throws on rejection. The toast is a report on the promise, not a handler
- * for it — swallowing here would silently turn a failed save into a caller
- * that thinks it succeeded.
- */
 toast.promise = async <T>(
   promise: Promise<T>,
   messages: PromiseMessages<T>,

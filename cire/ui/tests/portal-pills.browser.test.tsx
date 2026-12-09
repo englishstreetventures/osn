@@ -1,22 +1,3 @@
-/**
- * `Button` in the portals' one pill language (host DESIGN.md §4), measured in
- * Chromium against cire's two ramps.
- *
- * The portals set two app tokens the guest site and the marketing site leave
- * unset: `--pill-sm-height`, the small pill's height, and `--pill-ground`, the
- * ground a non-primary pill sits on. Each case is one way a host would see the
- * language break: a small pill off the 28px of the tracks and filters beside
- * it; a guest's small button shrunk with it; a button beside a 34px field off
- * its height, or off it under a tall line; an icon button that is not the
- * bar's 28px; a pill with no ground beside the grounded track, or a guest's
- * pill given one; a chosen `glass` pill that is not the strip's glass, whose
- * word falls under 4.5:1, that shifts its row, that builds its content
- * twice, or that a contrast theme leaves unmarked; a halfway hover that is not the strip's; an open `quiet`
- * button that looks closed; a bar's icon button whose hover does not lift its
- * ground, whose open look is not the raised surface or falls under 4.5:1; or a
- * change that runs on the wrong clock.
- */
-
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,7 +23,6 @@ afterEach(async () => {
   cleanup();
 });
 
-/** The two tokens as the portals set them (`cire/host/src/styles/global.css`). */
 const PORTAL = {
   "--pill-ground": "color-mix(in oklab, var(--ui-surface) 30%, transparent)",
   "--pill-sm-height": "1.75rem",
@@ -69,7 +49,6 @@ const height = (el: Element) => el.getBoundingClientRect().height;
 const token = (el: Element, name: string) => getComputedStyle(el).getPropertyValue(name).trim();
 const settle = (ms = 400) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A colour as painted over the page ground beneath `el`. */
 function onPage(el: Element, color: string): [number, number, number] {
   return composite([getComputedStyle(el.parentElement!).backgroundColor, color]);
 }
@@ -271,7 +250,6 @@ describe("the ground", () => {
 });
 
 describe("glass, one of several", () => {
-  /** The strip's own glass, painted on a probe, for "the same glass". */
   function stripGlass(ramp: Ramp): string {
     const probe = document.createElement("span");
     probe.className = GLASS_FILL;
@@ -318,8 +296,6 @@ describe("glass, one of several", () => {
       expect(style.borderTopColor).toBe("rgba(0, 0, 0, 0)");
       expect(style.backdropFilter).not.toBe("none");
       expect(painted(style.color)).toBe(painted(token(chosen, "--ui-accent-ink")));
-      // The cue that is not colour, as a strip's chosen word carries it: the
-      // chosen word at medium weight, the rest at normal.
       const weight = (button: HTMLElement) =>
         getComputedStyle(button.querySelector("[data-glass-word]")!).fontWeight;
       expect(weight(chosen)).toBe("500");
@@ -332,7 +308,6 @@ describe("glass, one of several", () => {
 
     it(`rests on the track's look and goes halfway under the pointer, ${ramp}`, async () => {
       render(() => <Pair ramp={ramp} chosen="Desktop" />);
-      // The pointer starts on the chosen pill, so the idle one is at rest.
       await userEvent.hover(screen.getByRole("button", { name: "Desktop" }));
       await settle();
       const idle = screen.getByRole("button", { name: "Phone" });
@@ -363,9 +338,6 @@ describe("glass, one of several", () => {
     cleanup();
     render(() => <Pair ramp="dark" chosen="Phone" />);
     expect(widths()).toEqual(before);
-    // The room held for the medium weight is drawn, never named or found as
-    // text: the browser's own accessibility tree, which reads generated
-    // content, names each pill by its word once.
     expect(browserPage.getByRole("button", { name: "Phone", exact: true }).elements()).toHaveLength(
       1,
     );
@@ -373,8 +345,6 @@ describe("glass, one of several", () => {
       browserPage.getByRole("button", { name: "Desktop", exact: true }).elements(),
     ).toHaveLength(1);
     expect(screen.getAllByText("Phone")).toHaveLength(1);
-    // And the room sits under the word, not beside it: the word's box is its
-    // own width at the wider weight, not twice it.
     const word = screen.getByText("Phone");
     const range = document.createRange();
     range.selectNodeContents(word.firstChild!);
@@ -481,7 +451,6 @@ describe("an open quiet button", () => {
 });
 
 describe("the bar's icon button", () => {
-  /** The bar's three looks, read once the colours have landed. */
   function Bar(props: { ramp: Ramp }) {
     return (
       <Ground ramp={props.ramp} style={{ "--dur-fast": "0ms" } as JSX.CSSProperties}>
@@ -503,7 +472,6 @@ describe("the bar's icon button", () => {
     );
   }
 
-  /** The word's or glyph's ink against what it is painted over, the page under it. */
   function inkOnPage(el: Element): number {
     const page = getComputedStyle(el.parentElement!).backgroundColor;
     const style = getComputedStyle(el);
@@ -523,7 +491,6 @@ describe("the bar's icon button", () => {
       const ground = `color-mix(in oklab, ${token(page, "--ui-surface")} 30%, transparent)`;
       const lifted = `color-mix(in oklab, ${token(page, "--ui-surface")} 60%, transparent)`;
 
-      // At rest: the ground and the hairline, the secondary ink.
       const rest = getComputedStyle(download);
       expect(onPage(download, rest.backgroundColor)).toEqual(onPage(download, ground));
       expect(painted(rest.borderTopColor)).toBe(painted(token(download, "--ui-hairline")));
@@ -533,7 +500,6 @@ describe("the bar's icon button", () => {
         onPage(closed, ground),
       );
 
-      // Under the pointer: the ground at 60%, the body ink, a gold edge.
       await userEvent.hover(download);
       await settle(50);
       const hovered = getComputedStyle(download);
@@ -542,8 +508,6 @@ describe("the bar's icon button", () => {
       expect(painted(hovered.borderTopColor)).toBe(painted(token(download, "--ui-accent")));
       expect(inkOnPage(download)).toBeGreaterThanOrEqual(4.5);
 
-      // Open: the raised surface, the body ink, the hairline — and the same
-      // under the pointer, so open reads as one look.
       for (const pointer of ["away", "on"] as const) {
         if (pointer === "on") await userEvent.hover(open);
         else await userEvent.unhover(download);
@@ -562,7 +526,6 @@ describe("the bar's icon button", () => {
           painted(token(open, "--ui-hairline")),
         ]);
         expect(inkOnPage(open)).toBeGreaterThanOrEqual(4.5);
-        // Open stands apart from a closed one at rest by its fill.
         expect(onPage(open, style.backgroundColor)).not.toEqual(
           onPage(closed, getComputedStyle(closed).backgroundColor),
         );
@@ -603,9 +566,7 @@ describe("the clock each change runs on", () => {
     const style = getComputedStyle(el);
     return [style.transitionDuration, style.transitionTimingFunction];
   };
-  /** A computed list split at its top-level commas: `cubic-bezier()` has commas of its own. */
   const entries = (list: string) => list.split(/,\s*(?![^()]*\))/);
-  /** Each transitioned property, with the duration and curve it runs on. */
   const clocks = (el: Element) => {
     const style = getComputedStyle(el);
     const durations = entries(style.transitionDuration);
@@ -637,8 +598,6 @@ describe("the clock each change runs on", () => {
         "0.07s",
         "cubic-bezier(0.1, 0.9, 0.2, 1)",
       ]);
-      // Chosen, every colour and shadow runs on the base step with in-out;
-      // the press's `scale` alone keeps the fast step and the arriving curve.
       for (const chosen of [
         screen.getByRole("button", { name: "Chosen" }),
         screen.getByRole("radio", { name: "Checked" }),

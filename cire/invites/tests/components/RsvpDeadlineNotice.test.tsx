@@ -5,14 +5,6 @@ import { RSVP_NOTICE_ID, type RsvpDeadlineState } from "../../src/components/rsv
 import { RsvpDeadlineNotice } from "../../src/components/RsvpDeadlineNotice";
 import type { RsvpDeadline } from "../../src/components/types";
 
-/**
- * The deadline copy's own branches. The two design packs' InvitePage tests cover
- * PLACEMENT — which pack puts it where, and what the live region is wired to —
- * while this file covers the component: the three treatments, the two variants,
- * and the announce/id wiring that decides which of the two copies on a page is
- * the one a screen reader hears.
- */
-
 const deadline: RsvpDeadline = {
   date: "2026-09-01",
   timezone: "Australia/Sydney",
@@ -22,7 +14,6 @@ const deadline: RsvpDeadline = {
 
 afterEach(cleanup);
 
-/** The rendered paragraph, or null when the component drew nothing. */
 function notice(
   state: RsvpDeadlineState | null,
   over: { variant?: "notice" | "panel"; announce?: boolean; id?: string; class?: string } = {},
@@ -52,10 +43,7 @@ describe("RsvpDeadlineNotice", () => {
     it("keeps the open state a plain line in the prose gold", () => {
       const classes = notice("open")!.className.split(/\s+/);
       expect(classes).toContain("text-gold-ink");
-      // No box: the escalation has somewhere to go.
       expect(classes).not.toContain("border");
-      // The metal is held to the 3:1 UI floor, which is the wrong bar for a
-      // sentence at normal size (WCAG 1.4.3 asks 4.5:1).
       expect(classes).not.toContain("text-gold");
     });
 
@@ -76,10 +64,6 @@ describe("RsvpDeadlineNotice", () => {
     });
 
     it("washes nothing behind the text, in any state", () => {
-      // The ink is walked to 4.5:1 against the section's own surfaces. A tint
-      // between the two composites a backdrop nothing measures, which is how a
-      // chip elsewhere in this repo shipped marked at under 2:1 with a green
-      // suite.
       for (const state of ["open", "closing-soon", "closed"] as const) {
         const classes = notice(state)!.className.split(/\s+/);
         expect(classes.filter((c) => c.startsWith("bg-"))).toEqual([]);
@@ -113,9 +97,6 @@ describe("RsvpDeadlineNotice", () => {
     });
 
     it("never hides the copy that does not announce", () => {
-      // The second copy is silent because it is not a live region, NOT because
-      // it is out of the accessibility tree — `aria-hidden` here would take the
-      // date away from the screen-reader user this copy exists for.
       expect(notice("open")!.getAttribute("aria-hidden")).toBeNull();
       expect(notice("open", { variant: "panel" })!.getAttribute("aria-hidden")).toBeNull();
     });

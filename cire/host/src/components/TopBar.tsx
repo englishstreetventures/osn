@@ -46,24 +46,15 @@ export default function TopBar(props: {
   onSignOut: () => void;
   onOpenPalette: () => void;
 }) {
-  // The static bar in `index.astro` paints this row before the island's script
-  // arrives, and stands in for it through the session check. It goes the moment
-  // the real one exists — mount, not module load, so the two never overlap for
-  // a frame and never both go missing.
   onSettled(() => {
     document.getElementById("boot-chrome")?.remove();
   });
 
-  // A role the portal does not know badges as the *least* privileged one it
-  // does. Roles come off the API, and a chip that overstates what a co-host may
-  // do is worse than one that understates it — the API is the real gate either
-  // way, so the only thing at stake here is what the host is told.
   const role = () => {
     const wedding = props.wedding;
     return wedding ? normaliseWeddingRole(wedding.role) : null;
   };
 
-  /** The open wedding, but only for a seat that may read it. */
   const previewable = () => {
     const wedding = props.wedding;
     const known = role();
@@ -73,7 +64,6 @@ export default function TopBar(props: {
   return (
     <header class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md">
       <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
-        {/* ── Identity + place ─────────────────────────────────────────────── */}
         <Wordmark label="Cire — all weddings" onClick={() => props.onAll()} />
 
         <span aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
@@ -96,9 +86,6 @@ export default function TopBar(props: {
               />
               <Show when={role()}>
                 {(known) => (
-                  // A badge explains itself in a Tooltip, never a `title`; the
-                  // wrapper carries the narrow frame's hiding, so a hidden badge
-                  // takes its explanation with it.
                   <span data-badge-tip class="hidden shrink-0 @2xl/frame:inline-flex">
                     <Tooltip text={ROLE_COPY[known()].badgeTitle}>
                       <Chip variant="outline" tone="accent">
@@ -112,16 +99,7 @@ export default function TopBar(props: {
           )}
         </Show>
 
-        {/* ── Actions ──────────────────────────────────────────────────────── */}
         <div class="ml-auto flex shrink-0 items-center gap-2">
-          {/* A pill, the top bar's 36px, as a search box reads (DESIGN.md §4,
-              One pill language): `bar`'s pill ground and hairline, its
-              ground lifting under the pointer, a 16px magnifier and the
-              shortcut, 12px in from each end; on a narrow bar the magnifier
-              alone, in a 36px circle. */}
-          {/* `buttonClass` on a native button rather than `Button`, because the
-              pill sets its own sides at each width and `Button` owns its
-              padding. */}
           <button
             type="button"
             aria-label="Search and jump to"
@@ -138,16 +116,6 @@ export default function TopBar(props: {
             </span>
           </button>
 
-          {/* Rendered at every width. The button collapses to its glyph on a
-              narrow bar (see `PreviewInviteButton`) rather than being hidden
-              here: seeing the invite as a guest sees it is one of the three
-              from-anywhere actions this row exists to carry, and there is no
-              other route to it — the palette lists modules, weddings and
-              account, not preview.
-
-              It mints a preview code through a member-gated route, so it needs
-              the same surface the dashboard does: a seat without that one has
-              nothing to preview and would get a 403 for pressing it. */}
           <Show when={previewable()}>
             {(wedding) => <PreviewInviteButton weddingId={wedding().id} />}
           </Show>

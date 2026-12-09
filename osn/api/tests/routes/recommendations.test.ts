@@ -44,7 +44,6 @@ describe("recommendations routes", () => {
     return { profileId: user.id, token: tokens.accessToken };
   }
 
-  /** Bidirectionally connect two profiles via the graph routes. */
   async function connect(tokenA: string, handleB: string, tokenB: string, handleA: string) {
     await graphApp.handle(
       new Request(`http://localhost/graph/connections/${handleB}`, {
@@ -64,10 +63,6 @@ describe("recommendations routes", () => {
     );
   }
 
-  // -------------------------------------------------------------------------
-  // Auth guard
-  // -------------------------------------------------------------------------
-
   it("returns 401 without token", async () => {
     const res = await recsApp.handle(new Request("http://localhost/recommendations/connections"));
     expect(res.status).toBe(401);
@@ -82,11 +77,6 @@ describe("recommendations routes", () => {
     expect(res.status).toBe(401);
   });
 
-  // -------------------------------------------------------------------------
-  // Happy path
-  // -------------------------------------------------------------------------
-
-  // per-user connection suggestions — never cached or stored.
   it("GET /recommendations/connections sets cache-control: private, no-store", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     const res = await recsApp.handle(
@@ -98,8 +88,6 @@ describe("recommendations routes", () => {
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  // A list this endpoint never caches or stores otherwise gives the client
-  // no way to say how fresh it is.
   it("GET /recommendations/connections returns a generatedAt timestamp", async () => {
     const alice = await registerAndGetToken("a@e.com", "alice");
     const before = new Date();
@@ -133,10 +121,6 @@ describe("recommendations routes", () => {
       suggestions: Array<Record<string, unknown>>;
     };
     expect(json.suggestions).toHaveLength(1);
-    // The whole card, key for key. Elysia cleans the body against the route's
-    // `response` schema, so a field the schema forgot would vanish here and
-    // nowhere else — assert the shape, not just the two fields the UI reads
-    // first.
     expect(Object.keys(json.suggestions[0]!).toSorted()).toEqual([
       "avatarUrl",
       "displayName",
@@ -151,11 +135,6 @@ describe("recommendations routes", () => {
     expect(json.suggestions[0]!.sharedOrganisation).toBeNull();
   });
 
-  // The hydrated organisation label is built after ranking and then has to
-  // survive the route's TypeBox `response` schema. Every other card in these
-  // tests carries `sharedOrganisation: null`, so a shape drift in the
-  // non-null branch would surface as a 500 in production rather than a red
-  // test.
   it("serialises a non-null sharedOrganisation through the response schema", async () => {
     const alice = await registerAndGetToken("a@e.com", "alice");
     const bob = await registerAndGetToken("b@e.com", "bob");
@@ -184,10 +163,6 @@ describe("recommendations routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Limit parsing
-  // -------------------------------------------------------------------------
-
   it("accepts a numeric ?limit query param", async () => {
     const alice = await registerAndGetToken("a@e.com", "alice");
     const res = await recsApp.handle(
@@ -199,8 +174,6 @@ describe("recommendations routes", () => {
   });
 
   it("rejects a non-numeric ?limit at the HTTP boundary", async () => {
-    // With t.Numeric in the schema, Elysia returns 422 for non-numeric
-    // input rather than silently collapsing to an empty result.
     const alice = await registerAndGetToken("a@e.com", "alice");
 
     const res = await recsApp.handle(
@@ -221,13 +194,8 @@ describe("recommendations routes", () => {
     expect(res.status).toBe(422);
   });
 
-  // -------------------------------------------------------------------------
-  // Rate limiting
-  // -------------------------------------------------------------------------
-
   it("returns 429 when the rate limiter rejects", async () => {
     const alice = await registerAndGetToken("a@e.com", "alice");
-    // Build an app with a limiter that always fails closed.
     const { createRecommendationRoutes: mkRoutes } =
       await import("../../src/routes/recommendations");
     const alwaysRejected = { check: () => Promise.resolve(false) };
@@ -244,9 +212,6 @@ describe("recommendations routes", () => {
   });
 
   it("guards each route with its own limiter, not the other's budget", async () => {
-    // Asymmetric on purpose: denying only `suggest` must 429 /connections and
-    // leave /search working. Without this, cross-wiring /connections to the
-    // looser 60/min search budget would pass every other rate-limit test.
     const alice = await registerAndGetToken("a@e.com", "alice");
     const suggestOnlyDenied = createRecommendationRoutes(config, layer, undefined, {
       suggest: { check: () => Promise.resolve(false) },
@@ -269,8 +234,6 @@ describe("recommendations routes", () => {
   });
 
   it("fails closed when a limiter backend throws", async () => {
-    // The store-unreachable path. Every other limiter stub resolves `false`;
-    // only this one reaches the `catch { allowed = false }` branch.
     const alice = await registerAndGetToken("a@e.com", "alice");
     const throwing = { check: () => Promise.reject(new Error("store unreachable")) };
     const app = createRecommendationRoutes(config, layer, undefined, {
@@ -289,9 +252,6 @@ describe("recommendations routes", () => {
   });
 
   it("rejects a limiter argument that is missing either slot", () => {
-    // A caller that passes one backend, or a pair missing a slot, gets a
-    // boot-time error rather than a per-request crash on
-    // `rateLimiters.suggest.check`.
     const bare = { check: () => Promise.resolve(true) };
     expect(() =>
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- deliberately one backend in place of the pair
@@ -302,10 +262,6 @@ describe("recommendations routes", () => {
       createRecommendationRoutes(config, layer, undefined, { suggest: bare } as any),
     ).toThrow(/search must have a check\(\) method/);
   });
-
-  // -------------------------------------------------------------------------
-  // Search (autocomplete)
-  // -------------------------------------------------------------------------
 
   describe("GET /recommendations/search", () => {
     async function search(token: string, qs: string) {
@@ -343,12 +299,10 @@ describe("recommendations routes", () => {
 
       const { status, json } = await search(alice.token, "q=ali");
       expect(status).toBe(200);
-      // Alice herself is excluded; `alicia` is the only other `ali*` handle.
       expect(json.people?.map((r) => r.handle)).toEqual(["alicia"]);
       expect(json.people?.[0]!.connectionStatus).toBe("none");
     });
 
-    // per-user search results — never cached or stored.
     it("sets cache-control: private, no-store", async () => {
       const alice = await registerAndGetToken("a@e.com", "alice");
       const res = await recsApp.handle(
@@ -375,11 +329,6 @@ describe("recommendations routes", () => {
     });
 
     it("widens result scope with query length rather than gating on it", async () => {
-      // One character reaches the caller's own edges only; two reaches the
-      // global handle index. Asserting this at the route layer matters because
-      // the scope rule and the people/organisation fan-out meet here — and
-      // because with no connections the one-character case would pass whatever
-      // the scope rule did.
       const alice = await registerAndGetToken("a@e.com", "alice");
       const bob = await registerAndGetToken("b@e.com", "bob");
       await registerAndGetToken("c@e.com", "bella");
@@ -394,7 +343,6 @@ describe("recommendations routes", () => {
     });
 
     it("returns 200 with empty lists for a query that normalises to nothing", async () => {
-      // Empty, not a 4xx — a half-typed query is not a client error.
       const alice = await registerAndGetToken("a@e.com", "alice");
       await registerAndGetToken("b@e.com", "ab");
       const { status, json } = await search(alice.token, "q=%40");
@@ -428,7 +376,6 @@ describe("recommendations routes", () => {
       const { status, json } = await search(alice.token, "q=acme");
       expect(status).toBe(200);
       expect(json.organisations?.map((o) => o.handle)).toEqual(["acme"]);
-      // The caller owns it, so they're a member — the row renders a badge.
       expect(json.organisations?.[0]!.isMember).toBe(true);
     });
 
@@ -448,8 +395,6 @@ describe("recommendations routes", () => {
       }
 
       const { json } = await search(alice.token, "q=acme&limit=3");
-      // ceil(3 / 2) = 2 — organisations are the secondary section, so they get
-      // a shorter list than people unless the caller asks otherwise.
       expect(json.organisations).toHaveLength(2);
     });
 

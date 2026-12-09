@@ -18,9 +18,10 @@ related:
   - "[[cire-upgrades]]"
   - "[[shared/observability/overview]]"
   - "[[testing-patterns]]"
+  - "[[billing-api]]"
 packages:
   - "@shared/billing"
-last-reviewed: 2026-11-05
+last-reviewed: 2026-12-09
 ---
 
 # @shared/billing
@@ -32,9 +33,11 @@ database in step. The core is Effect v4; `./promise` serves an app that does
 not use Effect. Storage is Drizzle on SQLite: Cloudflare D1 deployed,
 `bun:sqlite` locally.
 
-**Consumers.** None yet. Cire is the first planned one: vendor subscriptions,
-epic englishstreetventures/osn#1173, wired in englishstreetventures/osn#1175.
-One-off purchases (Checkout `mode=payment`) and moving Cire's wedding upgrades
+**Consumers.** One: the billing Worker, `@musubi/billing-api` ([[billing-api]]),
+which holds every product's subscriptions with the vendor plans and answers
+products over a service binding. Cire is the first planned product to ask it:
+vendor subscriptions, epic englishstreetventures/osn#1173, wired in
+englishstreetventures/osn#1175. One-off purchases (Checkout `mode=payment`) and moving Cire's wedding upgrades
 onto the package are englishstreetventures/osn#1180; the introductions
 allowance ledger that reads `status()` is englishstreetventures/osn#1485.
 
@@ -114,13 +117,20 @@ plan's price back by lookup key, with each currency's amount and the price's
    retention row ([[retention]]). The package writes no address, tax id, email
    or amount into them: customer refs, Stripe ids, statuses, plan ids and period
    times, and `customer_ref` and `granted_by` hold whatever the consumer passes. Its
-   account-deletion path calls `forgetCustomer({ customerRef })`. Under the
-   customer's access lease, that hands `onAccess` a final decision denying every
-   feature, then deletes the customer's grants, subscriptions and row in one
-   batch. It answers the Stripe customer id it held (`null` when there was no
-   row), so the consumer can delete that customer at Stripe too — which cancels
-   its subscriptions — or keep it under its tax-record basis. While the lease
-   stays busy or the hook fails it deletes nothing and fails as `grant` does.
+   account-deletion path calls `forgetCustomer({ customerRef })` until it
+   succeeds. Under the customer's access lease, that hands `onAccess` a final
+   decision denying every feature, deletes the customer at Stripe (which ends
+   its subscriptions at once; a customer Stripe does not hold counts as
+   deleted), and only then deletes the customer's grants, subscriptions and row
+   in one batch. The batch holds only while the lease does and the row still
+   names the Stripe customer just deleted, so a checkout that records one
+   meanwhile sends the erasure round to delete that one too. It answers `true`
+   when the ref held a row and now holds none, `false` when it held none. While
+   the lease stays busy or the hook fails it deletes nothing and fails as
+   `grant` does; when Stripe refuses the delete it fails with
+   `BillingProviderError` and keeps every row, so the next call finds the
+   Stripe customer again. The consumer holds no Stripe id and deletes nothing
+   at Stripe itself.
 
 2. **One instance per isolate**, built where the app graph is built:
 
@@ -150,7 +160,9 @@ plan's price back by lookup key, with each currency's amount and the price's
    keeps its default.
 
 3. **The webhook** on its own endpoint with its own signing secret, mounted only
-   when the secret is set: `billingWebhookRoute(billing, { path, run })`. Exempt
+   when the secret is set: `billingWebhookRoute(billing, { path, run })`. The
+   route sets `parse: () => ({})` so Elysia leaves the body unread: Stripe signs
+   the exact bytes. Exempt
    the path from any CSRF origin guard (Stripe sends no `Origin`). Subscribe the
    Stripe endpoint ("Your account", not connected accounts) to:
    `checkout.session.completed`, `checkout.session.expired`,
@@ -243,7 +255,8 @@ out — the customer's `next_access_boundary_at` is left due: the webhook answer
 500 so Stripe redelivers, and the next sweep visits the row in any case.
 `grant`, `revokeGrant`, `reapplyAll` (per ref) and `forgetCustomer` fail with
 `AccessBusy`, `AccessHookError` or `BillingStorageError`; `grant` and
-`revokeGrant` also with `UnknownFeature`.
+`revokeGrant` also with `UnknownFeature`, and `forgetCustomer` with
+`BillingProviderError` (its `ForgetError`).
 
 ### Paid periods
 
@@ -334,6 +347,8 @@ under a new nonce; a completed one whose webhook has not landed answers
 `billing-customer-<bcus id>`, with only `metadata[billing_customer]`; a 409 on
 that key is replayed.
 
+`checkout` reads the customer row before the subscriptions. The completion webhook stores the subscription before it clears the pending checkout, so in this order a finished checkout is never missed.
+
 `portal({ customerRef, returnUrl })` opens a portal session on the
 configuration `syncPlans` manages; `NoBillingCustomer` before any checkout,
 `ReturnUrlRefused` for a `returnUrl` off `returnOrigins`.
@@ -346,10 +361,12 @@ whatever else the cron runs.
 
 | Call | Per item |
 |---|---|
-| `reconcile` | 1 selection query per run; per row 1 Stripe call, 2 when the current period is unconfirmed (the latest invoice), about 10 queries and the hook's own. A busy lease adds 1 read per poll, about 6 in its 3 s |
-| `sweepAccess` | about 4 queries, plus one listing per run; the hook's own. A lease taken under it costs 1 query and no wait |
+| `reconcile` | 1 selection query per run; per row 1 Stripe call, 2 when the current period is unconfirmed (the latest invoice), at most **9 queries** and the hook's own. A busy lease adds the refused lease and 1 read per poll, at most 7 in its 3 s: 8 more. A write that lands on the customer while the row decides adds 5 for a second pass |
+| `sweepAccess` | **4 queries**, plus one listing per run; the hook's own. A lease taken under it costs 1 query and no wait |
 | `reapplyAll` | about 6 queries per ref; the hook's own. The list is the bound. A busy lease adds about 6 reads |
 | `pruneWebhookEvents` | 1 query per run, writing up to 3 rows per claim deleted (the row and two indexes), so up to 3 × `limit` |
+
+*Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `musubi/billing-api`, which counts every statement one cron run makes over a database that fills each limit, with no hook; the reconcile and sweep figures, and the busy lease's 8.*
 
 The reconcile selection reads only due rows: each of its three branches (a
 trial past its end, a live period past its end, an unconfirmed recent period)
@@ -368,19 +385,26 @@ methods, so a Postgres adapter can sit beside the SQLite one. The SQLite
 adapter takes `@shared/db-utils`'s schema-less `Db`, which both drivers'
 handles are, and uses that package's `commitBatch` and `rowsChanged`: a data
 write and its version bump go out as one batch, atomic on D1 and in that order
-on bun:sqlite.
+on bun:sqlite. Every adapter keeps two promises, which `tests/storage/contract.ts`
+checks: a write that changes access commits together with the customer's dirty
+mark, the data first; and a compare-and-set method never overwrites a newer
+value.
 
 | Table | Key | Holds |
 |---|---|---|
 | `<prefix>customers` | `id` (`bcus_…`); `customer_ref` and `provider_customer_id` unique | trial used, the pending checkout, access lease, version, applied version, next boundary |
 | `<prefix>subscriptions` | `provider_subscription_id` | customer ref, plan (`NULL` when its price maps to none), price, interval, status, currency (from the subscription), period, trial end, past due since, cancel at period end, paid period, `fetch_started_at`, `reconciled_at` |
-| `<prefix>webhook_events` | `event_id` | type, outcome, the claim's lease, received at. No payload |
-| `<prefix>grants` | (`customer_ref`, `feature_id`) | source, granted by, expiry |
+| `<prefix>webhook_events` | `event_id` | type, outcome (a CHECK holds it to `processing`, `processed` or `ignored`), the claim's lease, received at. No payload |
+| `<prefix>grants` | (`customer_ref`, `feature_id`) | source (a CHECK holds it to `comp`), granted by, expiry |
+
+A subscription's `status` has no CHECK: Stripe adds statuses, and the package
+stores a new one and denies access on it rather than fail the webhook.
 
 `forgetCustomer` deletes a customer's grants, subscriptions and row in one
 batch, children first, since both child tables reference the customer row and
 D1 enforces foreign keys; each delete holds only while the erasure's lease
-does. The same foreign keys refuse a subscription or grant written for a
+does and the row's `provider_customer_id` is still the one the erasure deleted
+at Stripe. The same foreign keys refuse a subscription or grant written for a
 customer already erased, so an in-flight webhook or reconcile cannot bring the
 rows back. A revoked grant and its version bump also go out as one batch.
 
@@ -390,9 +414,17 @@ drizzle-kit's own generator.
 
 ## syncPlans
 
-```bash
-STRIPE_SECRET_KEY=sk_test_… bun run --cwd shared/billing sync-plans -- --plans <module exporting `plans`>
+The key never goes on the command line, where the shell's history keeps it.
+In fish, `read -s` takes it without echo, `-x` exports it, and `set -e` drops
+it after:
+
+```fish
+read -s -x -P "Stripe key: " STRIPE_SECRET_KEY; and bun run --cwd shared/billing sync-plans -- --plans <module exporting `plans`>; set -e STRIPE_SECRET_KEY
 ```
+
+Use a restricted key (`rk_test_`, `rk_live_`) limited to what the sync touches:
+Products, Prices and Customer portal, read for a dry run and write for
+`--apply`.
 
 A dry run: it reads Stripe and prints each plan's product and price changes —
 per currency, such as an NZD amount the price lacks or a GBP one the plan dropped — and the
@@ -451,6 +483,11 @@ and portal pages were read at their current version.
   `BillingProviderError` carrying Stripe's code — map that code then.
 - **`taxBehavior` lives on the plan**, read only by `syncPlans`, beside the
   amounts. Runtime reads it back from Stripe.
+- **No `stripe` package.** Billing calls Stripe over `fetch`
+  (`src/stripe/http.ts`): the package is built around Node's http stack, and a
+  Worker ships inside a compressed size budget. Its errors never carry the
+  secret key or Stripe's raw error bodies, which can echo request parameters
+  back.
 - **The price cache is per instance**, a plain value with a TTL, not
   module-level: two instances with different keys can never read each other's
   prices. It is never an `Effect.cached`, `Deferred` or `Semaphore`: a request

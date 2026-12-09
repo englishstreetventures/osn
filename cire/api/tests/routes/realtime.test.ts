@@ -35,7 +35,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/** A hub binding that records each upgrade and answers with one fixed 101. */
 function fakeHub() {
   const upgrades: { name: string; subject: string | null }[] = [];
   const response = new Response(null, { status: 101 });
@@ -51,7 +50,6 @@ function fakeHub() {
   return { hub, upgrades, response };
 }
 
-/** A wedding `OWNER` owns, under `id`. */
 function addWedding(db: Db, id: string, slug: string) {
   insertWedding(db, { id, slug, displayName: "Live", owners: [OWNER] });
 }
@@ -64,7 +62,6 @@ function setup(overrides: Partial<AppOptions> = {}) {
     osnTestKey: auth.key,
     organiserOrigin: PORTAL,
     realtimeHub: hub.hub,
-    // Each case its own: the module defaults count per process.
     realtimeIpLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     realtimeLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     ...overrides,
@@ -113,9 +110,6 @@ const accepted = () =>
   counterValue("realtime.subscribe.attempts", { product: "cire", outcome: "accepted" });
 
 describe("WEDDING_TOPIC_ID", () => {
-  // Pinned on the pattern itself as well as through the route: the shared
-  // topic parser caps any id at 64 characters, which is where this one's
-  // 60-character tail ends, so a route case alone cannot tell the two apart.
   it.each([
     ["the shape cire mints", `wed_${"0123456789abcdef".repeat(2)}`, true],
     ["a tail exactly at the cap", `wed_${"a".repeat(60)}`, true],
@@ -153,9 +147,6 @@ describe("createRealtimeRoute — admitted", () => {
     expect(res).toBe(hub.response);
   });
 
-  // A helper reads the run sheet, so their tab listens for the changes that
-  // move it. The scope narrows what a re-read returns, never whether they may
-  // listen.
   it.each(["own", "full"] as const)("admits a helper whose run sheet is %s", async (scope) => {
     const { db, route, hub } = setup();
     seat(db, "usr_helper", "helper", scope);
@@ -164,7 +155,6 @@ describe("createRealtimeRoute — admitted", () => {
   });
 
   it.each([
-    // `mintWeddingId` in src/services/weddings.ts: `wed_` and a UUID's 32 hex.
     ["the shape cire mints", `wed_${crypto.randomUUID().replace(/-/g, "")}`],
     ["an id exactly at the length cap", `wed_${"a".repeat(60)}`],
   ])("admits a wedding id of %s", async (_label, weddingId) => {
@@ -279,8 +269,6 @@ describe("createRealtimeRoute — refused", () => {
     });
     const token = await seedOrganiserSession(db, OWNER);
     expect((await upgrade(route, { cookie: `cire_org_session=${token}` })).status).toBe(101);
-    // The session table is gone: a lookup would fail with 503, so a 429 shows
-    // the limit answered first.
     db.$client.exec("DROP TABLE organiser_sessions");
     let limited: Response | undefined;
     const out = await captureLogs(async () => {
@@ -291,7 +279,6 @@ describe("createRealtimeRoute — refused", () => {
     expect(limited?.headers.get("access-control-allow-origin")).toBeNull();
     expect(out).toContain("ip_rate_limited");
     expect(out).not.toContain(CLIENT_IP);
-    // Another address still reaches the session lookup.
     const other = await upgrade(route, {
       "cf-connecting-ip": "203.0.113.21",
       cookie: `cire_org_session=${token}`,
@@ -301,8 +288,6 @@ describe("createRealtimeRoute — refused", () => {
   });
 
   it("counts no request from another origin against the per-IP limit", async () => {
-    // A page on another site opening sockets from a visitor's browser must not
-    // use up the limit the visitor's own portal needs.
     const { route, hub } = setup({
       realtimeIpLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
     });
@@ -329,7 +314,6 @@ describe("createRealtimeRoute — refused", () => {
     expect(spent.status).toBe(429);
     expect(spent.headers.get("retry-after")).toBeNull();
     expect((await upgrade(route, await bearer("usr_cohost"))).status).toBe(101);
-    // A stranger spends their own budget, so a refused membership still counts.
     expect((await upgrade(route, await bearer("usr_stranger"))).status).toBe(403);
     expect((await upgrade(route, await bearer("usr_stranger"))).status).toBe(429);
     expect(hub.upgrades.map((u) => u.subject)).toEqual([OWNER, "usr_cohost"]);
@@ -350,14 +334,6 @@ describe("createRealtimeRoute — refused", () => {
   });
 });
 
-/**
- * Make every statement that names `table`, and opens with `verb` when one is
- * given, fail when it runs, with a driver error that names the bound params,
- * as a D1 bind error can; drizzle wraps it in a `DrizzleQueryError`, as it
- * does on D1. A dropped table fails before any value is bound, so it could not
- * show what a failed lookup would put in the log. Drizzle's bun:sqlite session
- * gets each statement through `client.query`, so that is what is shadowed.
- */
 function failLikeD1(db: ReturnType<typeof createDb>, table: string, verb = "") {
   const client = db.$client;
   const prepare = client.prepare.bind(client);
@@ -380,7 +356,6 @@ function failLikeD1(db: ReturnType<typeof createDb>, table: string, verb = "") {
 }
 
 describe("createRealtimeRoute — admits exactly whom the run-sheet gate admits", () => {
-  /** The run sheet's own gate, behind a stand-in for osnAuth(). */
   const runSheetGate = (db: Db, profileId: string) =>
     new Elysia({ aot: false })
       .resolve(() => ({ osnProfileId: profileId }))
@@ -388,9 +363,6 @@ describe("createRealtimeRoute — admits exactly whom the run-sheet gate admits"
         group.use(weddingRunSheet(db)).get("/probe", () => ({ ok: true })),
       );
 
-  // Every value the column can hold, the legacy default and a corrupted one
-  // included, and no seat at all. A stored value outside the enum degrades to
-  // the lowest role, which both gates must then agree on.
   it.each([
     ["owner", "owner"],
     ["editor", "editor"],
@@ -429,8 +401,6 @@ describe("createRealtimeRoute — a lookup that fails", () => {
   it("503s when the daily budget cannot be read, and logs no profile id", async () => {
     const { db, route, hub } = setup();
     const headers = await bearer(OWNER);
-    // The insert binds the profile id; the prune that runs before it binds
-    // only the day, so failing the prune would leave nothing to leak.
     failLikeD1(db, "realtime_subscribe_budget", "insert");
     let status = 0;
     const out = await captureLogs(async () => {

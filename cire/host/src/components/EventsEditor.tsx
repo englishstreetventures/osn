@@ -96,13 +96,9 @@ interface PreviewResponse {
   plan: ChangePlan;
   warnings: string[];
   baseRevision: string;
-  /** Set when the save removes every event; apply echoes it back. */
   clears: ClearedHalves | null;
 }
 
-/** Stand-in for a not-yet-named event. Deliberately the same string the row
- *  displays, so a grip's label, the move announcement and the visible row all
- *  call a blank event by the same name. */
 const UNNAMED_EVENT = "Untitled event";
 
 /**
@@ -142,39 +138,22 @@ export default function EventsEditor(props: { weddingId: string }) {
       return rows && { ...rows, guests: [], households: [] };
     }),
   );
-  /** The box that holds the rows. The unsaved-changes bar writes its height
-   *  here, so a control focused behind the bar scrolls clear of it. */
   let rowsBox!: HTMLDivElement;
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
   const [saveError, setSaveError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  // Set when a save is refused because someone else's change landed after
-  // this draft was loaded; offers to reload with the unsaved edits kept.
   const [stale, setStale] = createSignal(false);
-  // What the last keep-edits reload could not keep, or wants checked.
   const [replayNotes, setReplayNotes] = createSignal<string[]>([]);
   const [preview, setPreview] = createSignal<PreviewResponse | null>(null);
   const shownPreview = heldWhileClosing(preview);
-  /** The draft key of the event whose drawer is open, or null when closed. */
   const [editingKey, setEditingKey] = createSignal<string | null>(null);
 
-  /** The draft keys in current schedule order — `SortableProvider`'s id list, and
-   *  what a drop's draggable/droppable ids are resolved against. */
   const eventKeys = createMemo(() => store.draft.events.map((e) => e.key));
 
   const nameForKey = (key: Id) =>
     store.draft.events.find((e) => e.key === key)?.name || UNNAMED_EVENT;
 
-  /**
-   * The whole keyboard / screen-reader / announcement layer, owned by
-   * `@shared/sortable`, as it is for every sortable list in the portal.
-   * `createSortableList` documents and tests the five obligations it carries;
-   * see its docblock.
-   *
-   * Haptics stay here. They are the portal's vocabulary, not the package's, so
-   * the package reports phases and this decides what they feel like.
-   */
   const reorder = createSortableList({
     ids: eventKeys,
     labelFor: nameForKey,
@@ -185,25 +164,7 @@ export default function EventsEditor(props: { weddingId: string }) {
 
   const changesUrl = (op: string) => apiUrl(weddingPath(props.weddingId, `/changes/${op}`));
 
-  /** Read the change head, then load the events fresh and seed the draft at
-   *  that head. The head comes first and the cached events are dropped: rows
-   *  loaded before the head could miss an event a co-host committed, which the
-   *  save would then read as a removal while the head already counted it.
-   *
-   *  Guests and households are NOT loaded here: the save posts
-   *  `scope: "events"`, so the server-side diff leaves households/guests/
-   *  attendance alone regardless of what the draft carries for them — passing
-   *  empty arrays is safe.
-   *
-   *  The EVENTS slice is a different matter, because `scope: "events"` is
-   *  exactly what makes the server act on it. A load that resolves without
-   *  filling the cache — a generation-discarded one, e.g. an invalidate landing
-   *  mid-fetch — would fall through `?? []` and seed a draft saying the wedding
-   *  has no events, which reads as "delete every event". `ensureEventsLoaded`
-   *  resolving `false` is what the check below refuses. */
   async function fetchRows(knownRevision?: string) {
-    // After a save, the apply response already names the head its own commit
-    // left, and it was read before the rows below are: no second request.
     const revision = knownRevision ?? (await loadHeadRevision(authFetch, props.weddingId));
     invalidateEvents(props.weddingId);
     const events = await ensureEventsLoaded(props.weddingId, async () => {
@@ -223,9 +184,6 @@ export default function EventsEditor(props: { weddingId: string }) {
     return { revision, events };
   }
 
-  /** The events the cache holds, when they were read after a head an editor
-   *  read and have not changed since (`change-basis.ts`): a draft built from
-   *  them may carry that head, so a visit draws at once. */
   function cachedRows() {
     const events = eventsAccessor(props.weddingId)();
     const revision = basisFor(props.weddingId, {
@@ -239,8 +197,6 @@ export default function EventsEditor(props: { weddingId: string }) {
     store.load(rows.events, [], [], rows.revision);
   }
 
-  /** Reload the schedule after someone else's change and put the organiser's
-   *  unsaved edits back on top, so the next save is built on the new head. */
   async function handleKeepEdits() {
     setSaveError(null);
     setBusy(true);
@@ -259,15 +215,6 @@ export default function EventsEditor(props: { weddingId: string }) {
     }
   }
 
-  // Drawn at once from the cache when it holds events read after a head, then
-  // checked against the head once drawn. The check acts only on the draft it
-  // started from: a save or a reload that moved the draft's head meanwhile, or
-  // one still running, owns the draft. Moved by someone else's change, an
-  // edited draft says it is stale. An untouched one reloads with Save held
-  // until the events land, and edits made meanwhile go back on top of the new
-  // events as "Reload and keep my edits" puts them; an open drawer stays on its
-  // event, which the new events give a new key.
-  // The draft was seeded from them as it was made.
   const cached = untrack(store.loaded);
   let gone = false;
   onCleanup(() => {
@@ -297,8 +244,6 @@ export default function EventsEditor(props: { weddingId: string }) {
         const openId = editingEvent()?.id ?? null;
         setReplayNotes(store.rebase(rows.events, [], [], rows.revision));
         if (openKey !== null) {
-          // A saved event takes a new key; one added in this draft keeps its own.
-          // The rebased events are read once they show.
           flush();
           const now = store.draft.events.find((e) =>
             openId ? e.id === openId : e.key === openKey,
@@ -310,9 +255,6 @@ export default function EventsEditor(props: { weddingId: string }) {
       }
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
-      // Refused: this seat may no longer edit, so the rows drawn from the
-      // cache stop being shown. Any other failure leaves the draft as drawn:
-      // a save still carries its head.
       if (err instanceof HeadRefusedError && !gone) {
         store.reset();
         setLoadError(
@@ -323,8 +265,6 @@ export default function EventsEditor(props: { weddingId: string }) {
   }
 
   onSettled(() => {
-    // Same two-layer guard as the guests editor + invite builder: SPA navigation
-    // asks before switching away, the browser asks on close/reload.
     const unregister = registerUnsavedGuard(() => store.dirty());
     void (async () => {
       if (cached) {
@@ -341,12 +281,6 @@ export default function EventsEditor(props: { weddingId: string }) {
     return unregister;
   });
 
-  // The second layer the comment above promises, and it is not decoration here:
-  // a deleted event cascades to its attendance links and RSVPs, so losing an
-  // unsaved schedule draft to a tab close is the same silent loss the guest
-  // editor's guard exists to prevent. Registered ONLY while dirty — a
-  // permanently-attached listener makes the page bfcache-ineligible in
-  // Firefox/Safari even with a clean draft.
   createEffect(store.dirty, (dirty) => {
     if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -354,9 +288,6 @@ export default function EventsEditor(props: { weddingId: string }) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   });
 
-  /** Field errors indexed by the offending event's draft key, for the drawer:
-   *  a run-of-show item's own ones are shown under that item, the rest above
-   *  the form. */
   const errorsByKey = createMemo(() => {
     const map = new Map<string, FieldError[]>();
     for (const e of store.errors()) {
@@ -369,7 +300,6 @@ export default function EventsEditor(props: { weddingId: string }) {
 
   const hasErrors = () => store.errors().length > 0;
 
-  /** The messages for values each event would save as stored, by draft key. */
   const storedByKey = createMemo(() => {
     const map = new Map<string, string[]>();
     for (const e of store.storedErrors()) {
@@ -393,8 +323,6 @@ export default function EventsEditor(props: { weddingId: string }) {
       `Delete "${evt.name || "this event"}"? Any RSVPs for it are discarded, every seating plan for it is deleted and its uploaded image is removed. You'll confirm the full impact before it's applied.`,
     );
     if (!ok) return;
-    // The row is gone from the draft the moment this returns — the buzz confirms
-    // the confirm dialog's answer took, before the save that makes it permanent.
     haptic("commit");
     store.removeEvent(evt.key);
     if (editingKey() === evt.key) setEditingKey(null);
@@ -439,9 +367,6 @@ export default function EventsEditor(props: { weddingId: string }) {
     if (!p) return;
     setSaveError(null);
     setBusy(true);
-    // Removing every event is applied only with the count the preview showed
-    // echoed back. Checklist tasks linked to a removed event are kept unless
-    // the organiser chose to remove them.
     const applyBody: ApplyChangeBody = { changeId: p.changeId };
     if (p.clears) applyBody.confirmClears = p.clears;
     if (choice.removeLinkedTasks.length > 0) applyBody.removeLinkedTasks = choice.removeLinkedTasks;
@@ -459,20 +384,12 @@ export default function EventsEditor(props: { weddingId: string }) {
           setStale(true);
           throw new Error("Someone else changed the schedule since you opened the editor.");
         }
-        // A preview too old to apply: confirming it again could only be refused
-        // again, and the draft is not stale, so Save previews the same edits.
         if (isPreviewExpired(body)) {
           setPreview(null);
           throw new Error(
             "This preview has expired. Press Save changes to preview your edits again.",
           );
         }
-        // 409 is usually a co-host applying in between, which makes the previewed
-        // diff stale. It is no longer only that: the server also 409s a stored
-        // change whose scope it cannot read, and telling that organiser the
-        // schedule changed elsewhere would send them looking for an edit nobody
-        // made. The server's own sentence names the actual cause in each case, so
-        // prefer it and keep the co-host wording as the fallback.
         if (res.status === 409) {
           throw new Error(
             body.error ?? "The schedule changed elsewhere. Re-open Save to preview afresh.",
@@ -482,15 +399,8 @@ export default function EventsEditor(props: { weddingId: string }) {
       }
       const applied: unknown = await res.json().catch(() => null);
       invalidateEvents(props.weddingId);
-      // The times of tasks linked to the events moved, or the tasks were kept
-      // or removed with them: the checklist and the run sheet read again.
       scheduleChanged(props.weddingId);
-      // Guests too, but NOT households: a `scope: "events"` save can remove an
-      // event, and that cascades the per-guest attendance rows for it. No path
-      // through this editor can touch a household, so invalidating that cache
-      // only costs every open consumer a refetch of rows it already has.
       invalidateGuests(props.weddingId);
-      // The RSVP replies name the events and who is invited to each.
       guestListChanged(props.weddingId);
       setPreview(null);
       setEditingKey(null);
@@ -500,11 +410,6 @@ export default function EventsEditor(props: { weddingId: string }) {
         setStale(false);
         setReplayNotes([]);
       } catch (err) {
-        // The save went through, so the draft describes rows the server has
-        // since given ids the draft never received: saving it again would post
-        // every new event as new a second time. So the draft is dropped — before
-        // any redirect too, since the tab-close guard would otherwise hold a
-        // dirty draft open — and the editor stays shut until it reloads.
         store.reset();
         if (isAuthExpired(err)) return redirectToLogin();
         setLoadError("Saved, but the editor could not reload. Refresh to continue.");
@@ -551,17 +456,12 @@ export default function EventsEditor(props: { weddingId: string }) {
         </Notice>
       </Show>
 
-      {/* Busy while the first read is out: it holds the placeholders and what
-          replaces them, never a form or the heading. Hidden when empty, so it
-          adds no gap. */}
       <div
         ref={rowsBox}
         class={`flex flex-col gap-8 empty:hidden ${CLEAR_OF_SAVE_BAR}`}
         aria-busy={!store.loaded() && !loadError() ? "true" : undefined}
       >
         <Show when={!store.loaded() && !loadError()}>
-          {/* Event rows at the height a loaded row draws (DESIGN.md §4,
-            Skeletons). */}
           <div class="flex flex-col gap-3">
             <For each={[1, 2, 3]}>{() => <Skeleton class="h-20" />}</For>
           </div>
@@ -582,9 +482,6 @@ export default function EventsEditor(props: { weddingId: string }) {
               />
             }
           >
-            {/* `DragDropSensors` registers the pointer sensor; the keyboard and
-              screen-reader paths come from `createSortableList` above.
-              `closestCenter` is the right detector for a single-column list. */}
             <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestCenter}>
               <DragDropSensors />
               <ul class="flex flex-col gap-3" data-testid="event-list">
@@ -611,18 +508,12 @@ export default function EventsEditor(props: { weddingId: string }) {
               </ul>
             </DragDropProvider>
 
-            {/* Keyboard instructions, referenced by every grip's aria-describedby —
-              the drag affordance is invisible to a screen-reader user otherwise.
-              The id is generated per list, so several sortable lists can share a
-              page without every grip describing itself with whichever won. */}
             <p {...reorder.hintProps()}>{reorder.hintText}</p>
-            {/* Screen-reader feedback for a completed move (drag or keyboard). */}
             <p {...reorder.liveRegionProps()}>{reorder.announcement()}</p>
           </Show>
         </Show>
       </div>
 
-      {/* Drawer form for the event being edited/added. */}
       <Show when={editingEvent()}>
         {(evt) => (
           <EventDrawer
@@ -642,14 +533,6 @@ export default function EventsEditor(props: { weddingId: string }) {
         )}
       </Show>
 
-      {/* Preview modal (the shared ChangePreview). */}
-      {/* Was a `fixed inset-0 z-50` scrim in a `<Portal>` — see `GuestsEditor`
-          for the containment reason. A top-layer dialog needs neither, and
-          brings the focus trap and Escape this never had.
-
-          `heldWhileClosing` because the body cannot render without a plan, and
-          confirming sets `preview()` null: without it the modal would fade out
-          as an empty box. */}
       <Modal
         open={preview() !== null}
         onClose={() => setPreview(null)}
@@ -671,14 +554,9 @@ export default function EventsEditor(props: { weddingId: string }) {
         </Show>
       </Modal>
 
-      {/* Sticky unsaved-changes bar (§8) — only while dirty. */}
       <Show when={store.loaded() && store.dirty()}>
         {(_shown) => {
           const saveBar = saveBarHeight(() => rowsBox);
-          // Portalled for the same containment reason as the preview modal
-          // above — a `fixed` bar inside a `container-type` box pins to that
-          // box, not the viewport, so it would ride inside the panel instead
-          // of the window.
           return (
             <Portal>
               <div
@@ -736,10 +614,6 @@ export default function EventsEditor(props: { weddingId: string }) {
                     </Notice>
                   </div>
                 </Show>
-                {/* The bar's own error, boxed as the guest editor's is, rather than
-                a full-bleed strip that reads as part of the chrome. Announced:
-                a refused apply closes the preview, and focus returning to Save
-                says nothing about why. */}
                 <Show when={saveError()}>
                   <div class="page-frame pb-3">
                     <Notice tone="danger" alert>
@@ -767,29 +641,19 @@ export default function EventsEditor(props: { weddingId: string }) {
   );
 }
 
-/** One event summary row: a drag handle to re-order, plus edit/delete controls.
- *  Must be rendered inside the list's `DragDropProvider` + `SortableProvider`. */
 function EventRowCard(props: {
   event: DraftEvent;
   index: number;
   count: number;
   hasError: boolean;
-  /** It holds a value saved before the checks that it would save as is. */
   hasStored: boolean;
   onEdit: () => void;
   onDelete: () => void;
-  /** The row's slice of `createSortableList` — grip, move controls, labels. */
   sortableItem: SortableItem;
 }) {
   const sortable = createSortable(props.event.key);
-  // Non-null: the row only ever renders inside the list's DragDropProvider.
   const [dndState] = useDragDropContext()!;
 
-  /** One screen-reader move control. Activated with Enter/Space (or an AT's
-   *  "activate" command), so it works from browse mode where the grip's arrow
-   *  keys don't reach. `moveProps` disables it at the list ends rather than
-   *  silently no-opping, so AT reports the boundary instead of the user
-   *  pressing into nothing. */
   const moveButton = (delta: -1 | 1) => (
     <Button
       variant="primary"
@@ -804,59 +668,29 @@ function EventRowCard(props: {
   return (
     <li
       ref={sortable.ref}
-      // `ref` registers the node WITHOUT applying the drag transform, which is
-      // what lets the grip — rather than the whole row — be the drag affordance.
-      // So apply it here. `transform` is an accessor: CALL it, or
-      // `maybeTransformStyle` sees a truthy function and paints
-      // `translate3d(undefinedpx, …)`.
       style={maybeTransformStyle(sortable.transform())}
       class={[
         EVENT_ROW_CLASS,
         {
           "border-error/50": props.hasError,
           "border-warn/50": props.hasStored && !props.hasError,
-          // Lift the row being dragged clear of its neighbours.
           "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)": sortable.isActiveDraggable(),
-          // Animate the OTHER rows shifting aside, but never the dragged one —
-          // that must track the pointer without easing. Only while a drag is live,
-          // so the post-drop settle isn't double-animated.
           "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
             dndState.dragging() && !sortable.isActiveDraggable(),
         },
       ]}
     >
-      {/* Re-order controls: a grip you drag, plus two activate-to-move buttons
-          that are only rendered for assistive tech. See `moveButton` above for
-          why the second path is NOT redundant. `touch-none` on the grip is
-          required — without it the browser scrolls instead of handing the
-          gesture to the sensor. */}
       <div class="flex items-center">
         <Button
           variant="bare"
           size="icon"
-          // `dragActivators` FIRST, so the pointer sensor can never clobber the
-          // grip's own keyboard handler — later props win in Solid's spread,
-          // and `gripProps` is what carries `onKeyDown`, the label and the ref.
           {...sortable.dragActivators}
           {...props.sortableItem.gripProps()}
-          // No size classes here: `size="icon"` on a borderless variant carries
-          // its own 24px WCAG 2.5.8 floor, and this row's grip is what that
-          // floor was measured against — see `EventsEditor.grip.browser.test.tsx`.
           class="cursor-grab touch-none active:cursor-grabbing"
         >
           ⠿
         </Button>
 
-        {/* The arrow-key handler on the grip above is NOT enough on its own:
-            NVDA and JAWS run in browse mode by default and consume unmodified
-            arrow keys for their own virtual cursor, forwarding them to a plain
-            <button> only in focus mode (which buttons don't trigger). Those
-            users would read the hint, press the arrows and get nothing. The
-            ▲/▼ buttons this list replaced were Enter/Space-activated, which
-            browse mode DOES forward — so without these the swap to dragging is
-            a straight regression for screen-reader users. Visually hidden, but
-            revealed on focus so a sighted keyboard user never lands on an
-            invisible control (WCAG 2.4.7). */}
         <span class="flex flex-col">
           {moveButton(-1)}
           {moveButton(1)}
@@ -867,9 +701,6 @@ function EventRowCard(props: {
         <p class="font-display text-text text-ui-md truncate">
           {props.event.name || <span class="text-text-muted not-italic">{UNNAMED_EVENT}</span>}
         </p>
-        {/* The stored value is never printed raw: it carries a derived UTC
-            offset, and showing that next to the zone named right after it says
-            the same fact twice — once in a form the organiser can't edit. */}
         <p class="font-body text-text-muted text-ui-sm truncate">
           <Show when={props.event.startAt} fallback="No start time set">
             {formatEventWhen(props.event.startAt, props.event.endAt, props.event.timezone)}
@@ -879,7 +710,6 @@ function EventRowCard(props: {
         <Show when={props.hasError}>
           <p class="text-error text-ui-sm">This event has errors — open it to fix them.</p>
         </Show>
-        {/* Below an error, which says to open the event already. */}
         <Show when={props.hasStored && !props.hasError}>
           <Notice size="inline" tone="warn">
             Saved details need fixing — open it to see them.
@@ -904,42 +734,20 @@ function EventRowCard(props: {
   );
 }
 
-/** The palette group's heading. Not a `Field` label: the group holds a list of
- *  swatch rows rather than one control, so there is nothing for a `for` to point
- *  at. Kept in step with `Field`'s own label by hand. */
 const fieldLabel = "font-body text-text-muted text-ui-xs tracking-ui-wider uppercase";
 
-/** The add/edit drawer — a right-hand panel with the full event form. Every
- *  field writes straight through to the draft (no local staging), so undo/
- *  discard on the sticky bar reach these edits too. */
 function EventDrawer(props: {
   event: DraftEvent;
-  /** The event's own errors, shown above the form. */
   errors: string[];
-  /** Its run-of-show items' errors, shown under each item. */
   itemErrors: FieldError[];
-  /** Values saved before the checks that this save sends as they are, which
-   *  the API takes so: said above the form, never blocking. */
   storedErrors: string[];
-  /** Whether the API reads the run of show, notes and guest policy; when it
-   *  does not, the drawer leaves them out rather than take what it would drop. */
   eventDetails: boolean;
   onPatch: (patch: Parameters<ReturnType<typeof createGuestEventDraft>["updateEvent"]>[1]) => void;
   onClose: () => void;
 }) {
-  // Memos, not plain accessors: the drawer reads each of these from several
-  // places per render (the picker, the time input, `stamped`, the hint), and a
-  // plain accessor re-runs `splitIso`'s regex on every one of them.
   const start = createMemo(() => splitIso(props.event.startAt));
   const end = createMemo(() => splitIso(props.event.endAt));
 
-  /** Stamp the offset the event's ZONE is on for this wall-clock date + time.
-   *  The organiser never types an offset any more — it is a fact about the zone
-   *  on that day, so it's derived (DST and all). Falls back to whatever offset
-   *  the stored value already carried when the zone can't be resolved (a
-   *  stored zone this browser's tz database doesn't know), so an edit elsewhere
-   *  in the drawer can't silently move the stored time. A time set on such a
-   *  zone keeps Save shut until a zone is picked (`validateDraft`). */
   const stamped = (parts: DateTimeParts, zone: string): DateTimeParts => ({
     ...parts,
     offset: zoneOffset(zone, parts.date, parts.time) ?? parts.offset,
@@ -950,16 +758,10 @@ function EventDrawer(props: {
     props.onPatch({ startAt: joinIso(stamped(next, props.event.timezone)) });
   };
   const setEnd = (part: "date" | "time", value: string | null) => {
-    // An end with a cleared date collapses to "" (open-ended), which the
-    // validator + parser accept as "no stated end".
     const next = { ...end(), [part]: value ?? "" };
     props.onPatch({ endAt: joinIso(stamped(next, props.event.timezone)) });
   };
 
-  /** Changing the zone re-stamps BOTH timestamps in ONE patch — one undo step,
-   *  and no window in which Start is in the new zone and End still in the old.
-   *  A value with no date to re-stamp (blank, or free text saved before the
-   *  checks) is left as it is: rebuilt from empty parts it would be cleared. */
   const restamp = (value: string, parts: DateTimeParts, zone: string) =>
     parts.date === "" ? value : joinIso(stamped(parts, zone));
   const setTimezone = (zone: string) => {
@@ -970,34 +772,14 @@ function EventDrawer(props: {
     });
   };
 
-  /** The zone spelled out with the abbreviation it is on for this event's own
-   *  start date — "Australia/Sydney (AEDT)", the thing an organiser recognises.
-   *  Deliberately NO UTC offset: the times either side of this field are already
-   *  the local ones, so the offset adds no information an organiser can act on,
-   *  and printing it invites the "is that the number I'm meant to set?" question
-   *  that removing the offset picker was supposed to answer. A zone this runtime
-   *  can't resolve (an imported free-text value) gets the bare name.
-   *
-   *  Memoised because `Field` reads `props.hint` from four places — the
-   *  `aria-describedby` id, the spread getter, the `<Show>` gate and the text
-   *  insert — and each read would otherwise redo an `Intl` lookup. */
   const zoneHint = createMemo(() => {
     const zone = props.event.timezone.trim();
     if (zone.length === 0) return "Pick the zone the event's times are in.";
     return `Times below are local to ${describeTimeZone(zone, start().date || null)}.`;
   });
 
-  /** The dropdown's option groups. Memoised so the ~900-node option list is not
-   *  rebuilt on every zone change — `timeZoneGroups` returns a stable
-   *  identity for a known zone, and this stops the `each` expression re-running
-   *  for one anyway. */
   const zoneGroups = createMemo(() => timeZoneGroups(props.event.timezone));
 
-  /** A blank zone matches no option, and a `<select>` whose value matches none
-   *  displays the FIRST one — so a legacy row with `timezone: ""` would read as
-   *  "Africa/Abidjan" while the draft still held "", with the free-text escape
-   *  hatch now gone. An explicit empty option keeps the field honestly empty and
-   *  lets `validateDraft`'s "Timezone is required" mean what it says. */
   const zoneUnset = () => props.event.timezone.trim().length === 0;
 
   const addSwatch = () =>
@@ -1010,30 +792,17 @@ function EventDrawer(props: {
     );
     props.onPatch({ dressCodePalette: next });
   };
-  /** The palette's rows, for putting focus back after a Remove. */
   let palette: HTMLDivElement | undefined;
-  /** Remove a swatch, then focus the name of the swatch that took its place,
-   *  else the one before it, else "Add swatch": the Remove that had focus is
-   *  gone with its row. */
   const removeSwatch = (i: number) => {
     props.onPatch({
       dressCodePalette: props.event.dressCodePalette.filter((_, idx) => idx !== i),
     });
-    // Drawn first, so the rows read are the ones left. A press, never inside
-    // a computation.
     flush();
     const names = palette?.querySelectorAll<HTMLElement>("[data-swatch-name]") ?? [];
     (names[i] ?? names[i - 1] ?? palette?.querySelector<HTMLElement>("[data-swatch-add]"))?.focus();
   };
 
   return (
-    /* A right-hand drawer rather than a centred sheet: pinned to the trailing
-       edge, full height, square corners and a single left border. That is one
-       shape rather than six utilities, which is why it is a `presentation`
-       rather than a class list — set any part of it without the rest and the
-       result is a centred card with a corner missing. Everything else it used
-       to hand-roll — the scrim, the `z-50`, the portal past the shell's
-       `container-type`, the dialog ARIA — is the element's. */
     <Modal open onClose={props.onClose} label="Edit event" presentation="drawer" class="max-w-md">
       <div class="mb-6 flex items-center justify-between">
         <h2 class="font-display text-gold-ink text-ui-lg">Event details</h2>
@@ -1047,7 +816,6 @@ function EventDrawer(props: {
           <For each={props.errors}>{(msg) => <p>{msg}</p>}</For>
         </Notice>
       </Show>
-      {/* Not an alert: it was there when the drawer opened. */}
       <Show when={props.storedErrors.length > 0}>
         <Notice tone="warn" class="mb-5">
           <p>These saved details need fixing. Your other changes still save.</p>
@@ -1067,12 +835,6 @@ function EventDrawer(props: {
           )}
         </Field>
 
-        {/* Timezone FIRST — it governs both the Start and the End below, and
-                it is the one field a new event arrives with already answered
-                (the organiser's own zone). The UTC offset each timestamp carries
-                is derived from this, never typed: an offset is a fact about a
-                zone on a particular date, so asking for it separately only
-                created a way for the two to disagree. */}
         <Field label="Timezone" hint={zoneHint()}>
           {(field) => (
             <Select
@@ -1095,7 +857,6 @@ function EventDrawer(props: {
           )}
         </Field>
 
-        {/* Start: date + time, in the zone above. */}
         <Fieldset legend="Start">
           <DatePicker
             label="Start date"
@@ -1103,11 +864,6 @@ function EventDrawer(props: {
             onChange={(v) => setStart("date", v)}
           />
           <div class="flex flex-wrap items-end gap-3">
-            {/* The visible label is "Time" — the legend above says which time.
-                    An `aria-label` names it in full anyway: a legend is only
-                    reliably announced for a radio group, and "Time" on its own is
-                    the same word as the end field's. Keeping the visible text
-                    inside the spoken name is what WCAG 2.5.3 asks for. */}
             <Field label="Time">
               {(field) => (
                 <Input
@@ -1123,7 +879,6 @@ function EventDrawer(props: {
           </div>
         </Fieldset>
 
-        {/* End (optional). */}
         <Fieldset legend="End (optional)">
           <DatePicker
             label="End date"
@@ -1197,15 +952,11 @@ function EventDrawer(props: {
                     gettingThere: e.currentTarget.value.length > 0 ? e.currentTarget.value : null,
                   })
                 }
-                // `resize-none` for the reason the dress-code field below gives.
                 resize="none"
               />
             )}
           </Field>
 
-          {/* Wording only: who may bring a plus-one is each guest's own
-            permission, on the Households tab. The guest site never shows
-            "Plus-ones welcome" to a household that has none. */}
           <Fieldset legend="Guest policy (optional)">
             <div class="flex flex-wrap gap-3">
               <Field label="Children" class="min-w-44 flex-1">
@@ -1274,7 +1025,6 @@ function EventDrawer(props: {
               value={props.event.description}
               rows={4}
               onInput={(e) => props.onPatch({ description: e.currentTarget.value })}
-              // `resize-none` for the reason the dress-code field below gives.
               resize="none"
             />
           )}
@@ -1292,18 +1042,11 @@ function EventDrawer(props: {
                     e.currentTarget.value.length > 0 ? e.currentTarget.value : null,
                 })
               }
-              // This editor is a module view, and every module view
-              // renders inside `ModuleShell`'s auto-sized frame, whose
-              // reflow guard keys on width only. A vertically resizable
-              // textarea holds its width steady while its height changes,
-              // so the guard reads that as a content swap — keep textareas
-              // in an auto-sized panel `resize-none`.
               resize="none"
             />
           )}
         </Field>
 
-        {/* Dress-code palette — each swatch a name + a ColorPicker. */}
         <div ref={palette} class="flex flex-col gap-2">
           <span class={fieldLabel}>Dress code palette</span>
           <For each={props.event.dressCodePalette}>
@@ -1391,21 +1134,6 @@ function EventDrawer(props: {
   );
 }
 
-/**
- * The event's run of show: a list of a time and a name, in the organiser's
- * order, reordered as the events list is — the grip, Arrow keys from it, and
- * the `sr-only` move buttons, all from `createSortableList`. Each change is one
- * patch of the whole list, which the draft merges by item key, so the row being
- * typed in keeps its node and its focus. The guest sheet reads the list in time
- * order from the event's start, so an item earlier on the clock than the start
- * is marked as reading after midnight.
- *
- * Focus goes somewhere on purpose whenever the control that had it goes: Add
- * item moves to the new item's name, and Remove to the next item's grip, else
- * the previous one's, else Add item. An item's own errors show under its
- * fields, and not for a new item until focus has left it, so a row is not
- * called wrong while it is still being filled in.
- */
 function RunOfShowField(props: {
   event: DraftEvent;
   errors: FieldError[];
@@ -1414,7 +1142,6 @@ function RunOfShowField(props: {
   const items = () => props.event.runOfShow;
   const keys = createMemo(() => items().map((item) => item.key));
   const patch = (next: DraftRunOfShowItem[]) => props.onPatch({ runOfShow: next });
-  /** An item with no name is "item N", the number its fields are labelled with. */
   const nameOf = (at: number) => items()[at]?.label.trim() || `item ${at + 1}`;
 
   const reorder = createSortableList({
@@ -1434,7 +1161,6 @@ function RunOfShowField(props: {
   const focusIn = (selector: string, at: number) =>
     root?.querySelectorAll<HTMLElement>(selector)[at]?.focus();
 
-  /** Items added here whose row focus has not left yet. */
   const [fresh, setFresh] = createSignal<ReadonlySet<string>>(new Set());
   const left = (key: string) => {
     if (!fresh().has(key)) return;
@@ -1443,12 +1169,10 @@ function RunOfShowField(props: {
     setFresh(next);
   };
 
-  /** A new item starts at the last one's time, the usual next step being later. */
   const add = () => {
     const item = runOfShowItem(items().at(-1)?.time ?? "");
     setFresh(new Set([...fresh(), item.key]));
     patch([...items(), item]);
-    // Drawn first, so the new row is there to focus.
     flush();
     focusIn("[data-ros-name]", items().length - 1);
   };
@@ -1463,22 +1187,18 @@ function RunOfShowField(props: {
     const at = items().findIndex((item) => item.key === key);
     left(key);
     patch(items().filter((item) => item.key !== key));
-    // Drawn first, so the grips read are the ones left.
     flush();
     const grips = root?.querySelectorAll<HTMLElement>("[data-ros-grip]") ?? [];
     (grips[at] ?? grips[at - 1] ?? root?.querySelector<HTMLElement>("[data-ros-add]"))?.focus();
   };
 
-  /** The start on the event's own clock, read once for every row. */
   const start = createMemo(() => startMinutes(props.event.startAt, props.event.timezone));
 
-  /** The zone as the timezone field's hint spells it, for this event's date. */
   const zone = createMemo(() => {
     const name = props.event.timezone.trim();
     return name ? describeTimeZone(name, splitIso(props.event.startAt).date || null) : null;
   });
 
-  /** An item's errors on one of its fields, held back while it is new. */
   const errorsFor = (key: string, field: "time" | "label") =>
     fresh().has(key)
       ? []
@@ -1486,8 +1206,6 @@ function RunOfShowField(props: {
 
   return (
     <Fieldset legend="Run of show (optional)">
-      {/* `contents`, so the fieldset lays these out as its own children; the
-          element is here to find the rows' controls by. */}
       <div ref={root} class="contents">
         <p class="font-body text-text-muted text-ui-xs leading-ui-snug">
           {zone() ? `Times are local to ${zone()}.` : "Times are the event's own."} Guests see them
@@ -1528,7 +1246,6 @@ function RunOfShowField(props: {
   );
 }
 
-/** One run-of-show item: its grip, its time and name, and a way to remove it. */
 function RunOfShowRow(props: {
   item: DraftRunOfShowItem;
   number: number;
@@ -1549,8 +1266,6 @@ function RunOfShowRow(props: {
   return (
     <li
       ref={sortable.ref}
-      // The transform is applied here, not by `ref`, so the grip alone is the
-      // drag affordance (see `EventRowCard`).
       style={maybeTransformStyle(sortable.transform())}
       class={[
         "flex flex-col gap-1",
@@ -1560,14 +1275,10 @@ function RunOfShowRow(props: {
             dndState.dragging() && !sortable.isActiveDraggable(),
         },
       ]}
-      // The row is left when focus moves to something outside it.
       onFocusOut={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) props.onLeave();
       }}
     >
-      {/* Wraps, and the fields keep a floor: a move button revealed on focus
-          is wider than the space beside the grip on a phone, and pushes the
-          fields and Remove onto the next line rather than under itself. */}
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex items-center">
           <Button
@@ -1606,7 +1317,6 @@ function RunOfShowRow(props: {
               <Input
                 size="form"
                 {...field}
-                // The after-midnight line describes the time it is about.
                 aria-describedby={
                   [field["aria-describedby"], props.afterMidnight ? hintId : undefined]
                     .filter(Boolean)

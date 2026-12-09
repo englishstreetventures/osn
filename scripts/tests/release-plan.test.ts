@@ -1,12 +1,3 @@
-// scripts/release-plan.ts decides what a production release ships. These drive
-// it with a fake GitHub (fixture Deployment records, statuses and job names
-// served through an injected `fetch`) and, where git matters, real
-// repositories built in a temp directory.
-//
-// The case the planner exists for is the first `describe`: a surface whose
-// production deploy never ran, followed by a push that touched a different
-// surface. The event diff deploy.yml used to compute missed it for good.
-
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -75,8 +66,6 @@ import {
   versionPackages,
 } from "./version-commits";
 
-// ── fixtures ────────────────────────────────────────────────────────────────
-
 function reader(github: FakeGitHub): DeploymentReader {
   return restReader({ fetch: github.fetch, token: TOKEN, repository: REPO, apiUrl: API });
 }
@@ -99,7 +88,6 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Commit `files`; a null content deletes the file. */
 async function commit(repo: string, files: Record<string, string | null>): Promise<string> {
   for (const [path, content] of Object.entries(files)) {
     if (content === null) {
@@ -142,14 +130,9 @@ const env = (head: string, extra: Record<string, string> = {}) => ({
   ...extra,
 });
 
-// ── the case this exists for ────────────────────────────────────────────────
-
 describe("a surface whose production deploy never ran", () => {
   test("ships with the next release, even when the latest push touched another surface", async () => {
     await withRepo(async (repo) => {
-      // A: everything deployed. B: cire/api changes, and its production job is
-      // cancelled while it waits for approval. C: a push that touches only
-      // osn-api, which does reach production.
       const a = await commit(repo, {
         "cire/api/src/index.ts": "1",
         "cire/landing/src/index.astro": "1",
@@ -179,7 +162,6 @@ describe("a surface whose production deploy never ran", () => {
         ...fullRun("dev", a, 1),
       ]);
 
-      // What deploy.yml's push diff for C saw: osn-api, nothing else.
       expect(
         deployReason(surface("cire_api"), changedFiles(b, c, repo) ?? [], "production"),
       ).toBeUndefined();
@@ -203,7 +185,6 @@ describe("a surface whose production deploy never ran", () => {
       const b = await commit(repo, { "osn/api/src/index.ts": "2" });
       const c = await commit(repo, { "README.md": "docs" });
 
-      // The release of B was rejected at the gate: its record never succeeded.
       const github = fakeGitHub([
         {
           environment: "production-records",
@@ -227,10 +208,6 @@ describe("a surface whose production deploy never ran", () => {
 
   test("an older release planned again does not roll production back", async () => {
     await withRepo(async (repo) => {
-      // Production already runs B. Re-running the whole release of A plans at
-      // A, whose tree differs — shipping it would be a rollback. The dev gate
-      // passes any content dev once ran, as dev ran A's, so this rule is the
-      // only thing that stops it.
       const a = await commit(repo, { "zap/api/src/index.ts": "1", "osn/api/src/index.ts": "1" });
       const b = await commit(repo, { "zap/api/src/index.ts": "2", "osn/api/src/index.ts": "2" });
       const github = fakeGitHub([...fullRun("production", b, 2), ...fullRun("dev", b, 2)]);
@@ -269,13 +246,10 @@ describe("a surface whose production deploy never ran", () => {
         ].toSorted(),
       );
       expect(Object.values(outputs).every((value) => value === "false")).toBe(true);
-      // Nothing ships, so no dev record is read.
       expect(github.calls.some((call) => call.includes("environment=dev"))).toBe(false);
     });
   });
 });
-
-// ── the dev gate ────────────────────────────────────────────────────────────
 
 describe("dev still gates production", () => {
   test("a change dev has not deployed is held back, and ships once dev has it", async () => {
@@ -283,7 +257,6 @@ describe("dev still gates production", () => {
       const a = await commit(repo, { "cire/host/src/App.tsx": "1" });
       const b = await commit(repo, { "cire/host/src/App.tsx": "2" });
 
-      // Dev's deploy of B failed; dev still runs A.
       const failed = fakeGitHub([
         ...fullRun("production", a, 9),
         {
@@ -301,7 +274,6 @@ describe("dev still gates production", () => {
       expect(held.summary).toContain("held back");
       expect(held.summary).toContain("cire/host/src/App.tsx");
 
-      // Dev deploys B on a later push; the next release ships it.
       const fixed = fakeGitHub([
         ...fullRun("production", a, 1),
         { environment: "dev", sha: b, run: 3, job: dev("cire_host"), states: ["success"] },
@@ -321,9 +293,6 @@ describe("dev still gates production", () => {
 
   test("a release waiting behind another still ships what dev ran, after dev has moved on", async () => {
     await withRepo(async (repo) => {
-      // The release commit is B. By the time its plan runs, dev has already
-      // deployed C, a later change to the same surface. Dev did run B's
-      // content, in an earlier record, and that is enough.
       const a = await commit(repo, { "cire/host/src/App.tsx": "1" });
       const b = await commit(repo, { "cire/host/src/App.tsx": "2" });
       const c = await commit(repo, { "cire/host/src/App.tsx": "3" });
@@ -418,20 +387,11 @@ describe("dev still gates production", () => {
   });
 });
 
-// ── after a failed smoke check ──────────────────────────────────────────────
-//
-// scripts/smoke-check.ts fails the deploy job when the new Worker answers
-// wrongly, after rolling it back. GitHub then gives the job's Deployment
-// record a `failure` status where a deploy that stayed up gets `success`.
-// The statuses below are the sequence such a job leaves.
-
 describe("a surface whose smoke check failed", () => {
   const SMOKE_FAILED = ["failure", "in_progress", "queued", "waiting"];
 
   test("production rolled back: the next release ships the surface again, from the last good commit", async () => {
     await withRepo(async (repo) => {
-      // A runs in production. The release of B deployed osn-api, its smoke
-      // check failed and the Worker went back to A. C changes only docs.
       const a = await commit(repo, { "osn/api/src/index.ts": "1" });
       const b = await commit(repo, { "osn/api/src/index.ts": "2" });
       const c = await commit(repo, { "README.md": "docs" });
@@ -488,8 +448,6 @@ describe("a surface whose smoke check failed", () => {
     });
   });
 });
-
-// ── reading Deployment records ──────────────────────────────────────────────
 
 describe("lastDeployed", () => {
   test("takes the newest record with a success status, per surface", async () => {
@@ -652,7 +610,6 @@ describe("lastDeployed", () => {
       PRODUCTION_SURFACES.map((s) => s.key),
     );
     expect(found.size).toBe(PRODUCTION_SURFACES.length);
-    // Every surface's record is its record job's, all in one run.
     expect(github.calls.filter((call) => call.includes("/jobs"))).toHaveLength(1);
   });
 
@@ -676,7 +633,6 @@ describe("lastDeployed", () => {
     expect(inRecords.calls.some((call) => call.includes("environment=production-records"))).toBe(
       true,
     );
-    // An API Worker's record is its record job's there too, and never one in production.
     const api = fakeGitHub([
       { ...record, job: prod("osn_api"), environment: "production-records" },
     ]);
@@ -727,7 +683,6 @@ describe("lastDeployed", () => {
     });
     expect(Object.fromEntries(found.accepted)).toEqual({ cire_host: "b2" });
     expect(Object.fromEntries(found.newest)).toEqual({ cire_host: "c3" });
-    // It stopped at b2: a1's statuses were never read.
     expect(github.calls.filter((call) => call.includes("/statuses"))).toHaveLength(2);
   });
 
@@ -747,11 +702,6 @@ describe("lastDeployed", () => {
   });
 });
 
-// ── which records count ─────────────────────────────────────────────────────
-
-// Anyone who can write Deployments can create a record and point its status at
-// any job. Each of these is a record that claims more than the run it links
-// shows; each must be passed over for the older, true one.
 describe("a record counts only when the run it links bears it out", () => {
   const truth: FixtureRecord = {
     environment: "production-records",
@@ -817,9 +767,6 @@ describe("a record counts only when the run it links bears it out", () => {
   });
 
   test("a dev stack job's record counts only when its deploy step succeeded", async () => {
-    // A dev stack job that finds its commit older than one the stack already
-    // passed at succeeds without deploying; its record claims a deploy that
-    // never ran.
     for (const deployStep of ["skipped", "failure", null]) {
       const github = fakeGitHub([
         {
@@ -862,8 +809,6 @@ describe("a record counts only when the run it links bears it out", () => {
     await withRepo(async (repo) => {
       const a = await commit(repo, { "osn/api/src/index.ts": "1" });
       const b = await commit(repo, { "osn/api/src/index.ts": "2" });
-      // The forged record claims production already runs B, linking a job of
-      // a pull-request run made from a fork's own `main` branch.
       const github = fakeGitHub(
         [
           {
@@ -893,10 +838,6 @@ describe("a record counts only when the run it links bears it out", () => {
       await git(repo, "checkout", "-q", "-b", "side");
       const offMain = await commit(repo, { "README.md": "tagged" });
       await git(repo, "checkout", "-q", "main");
-      // GitHub reports a run from a tag as on a branch of the tag's name, so
-      // this record's run passes as main's; its commit builds the organiser
-      // portal from B's content, but main never held it. Dev's deploy of B
-      // itself failed.
       const github = fakeGitHub([
         { environment: "dev", sha: offMain, run: 3, job: dev("cire_host"), states: ["success"] },
         ...fullRun("production", a, 1),
@@ -912,8 +853,6 @@ describe("a record counts only when the run it links bears it out", () => {
     await withRepo(async (repo) => {
       const a = await commit(repo, { "cire/host/src/App.tsx": "1" });
       const b = await commit(repo, { "cire/host/src/App.tsx": "2" });
-      // Dev's deploy of B failed; the forged record claims it succeeded,
-      // linking a job that really ran on A.
       const github = fakeGitHub([
         ...fullRun("production", a, 1),
         {
@@ -935,8 +874,6 @@ describe("a record counts only when the run it links bears it out", () => {
 
 describe("how far the walk reads", () => {
   test("a record made by an earlier attempt of a re-run run still counts", async () => {
-    // Attempt 2 re-ran only the failed jobs; osn-api's successful deploy is in
-    // attempt 1, which GitHub lists only with filter=all.
     const github = fakeGitHub([
       {
         environment: "production-records",
@@ -992,9 +929,6 @@ describe("how far the walk reads", () => {
   });
 
   test("a held surface does not cost a status read for every record up to the cap", async () => {
-    // Dev's newest record for cire-host has other content, and so does every
-    // record after it. Once the newest is known, a record `accept` refuses by
-    // its commit alone is skipped without reading its statuses.
     const github = fakeGitHub([
       { environment: "dev", sha: "c3", run: 3, job: dev("cire_host"), states: ["success"] },
       ...Array.from({ length: 150 }, (_, i) => ({
@@ -1012,7 +946,6 @@ describe("how far the walk reads", () => {
     expect(found.accepted.size).toBe(0);
     expect(found.newest.get("cire_host")).toBe("c3");
     expect(github.calls.filter((call) => call.includes("/statuses"))).toHaveLength(1);
-    // Every page up to the cap is still listed: a matching record may be on any.
     expect(github.calls.filter((call) => call.includes("/deployments?"))).toHaveLength(2);
   });
 
@@ -1058,8 +991,6 @@ describe("restReader", () => {
     await expect(r.origin(1)).rejects.toThrow(/502/);
   });
 
-  // Each of these, read as "no records", would ship every surface with a
-  // plausible reason: the fail-open the planner exists to refuse.
   test("a missing deployments list is an error, not an empty one", async () => {
     const fetcher = (async () =>
       new Response('{"message":"Not Found"}', { status: 404 })) as unknown as typeof fetch;
@@ -1203,8 +1134,6 @@ describe("restReader", () => {
   });
 });
 
-// ── the decision ────────────────────────────────────────────────────────────
-
 describe("parseRequest", () => {
   test("empty means every surface, and force defaults off", () => {
     expect(parseRequest(undefined, undefined)).toEqual({
@@ -1221,6 +1150,7 @@ describe("parseRequest", () => {
     expect(parseRequest("zap_api, zap_api", "false").surfaces).toEqual(["zap_api"]);
     expect(parseRequest("osn_api, zap_api osn_api", "false").surfaces).toEqual([
       "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
       "zap_api",
@@ -1237,11 +1167,19 @@ describe("parseRequest", () => {
     ]);
     expect(parseRequest("musubi_landing", "").surfaces).toEqual([
       "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
     ]);
     expect(parseRequest("osn_api", "").surfaces).toEqual([
       "osn_api",
+      "billing_api",
+      "osn_social",
+      "musubi_landing",
+    ]);
+    expect(parseRequest("billing_api", "").surfaces).toEqual([
+      "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
     ]);
@@ -1295,7 +1233,6 @@ function decide(
   });
 }
 
-/** Each production stack's own change, with its last record at `base` unless told otherwise. */
 function stacksFor(
   files: readonly string[] | undefined,
   options: {
@@ -1438,7 +1375,6 @@ describe("applyDevGate", () => {
   });
 });
 
-/** What a release decides from `decide`'s decisions: its stacks too. */
 const release = (decisions: readonly PlanDecision[], force = false): ReleaseDecisions =>
   stackPlans(decisions, force);
 
@@ -1479,7 +1415,6 @@ describe("which production stacks ship", () => {
       status: "held back",
     });
 
-    // A site whose Worker serves its host waits with its stack.
     const cire = decide(["cire/landing/src/a.astro", "cire/vendor/src/App.tsx"]);
     const vendor = cire.findIndex((d) => d.key === "cire_vendor");
     cire[vendor] = { ...cire[vendor]!, ship: false, status: "production is newer" };
@@ -1495,7 +1430,6 @@ describe("which production stacks ship", () => {
       any_stack: "false",
       stack_musubi: "false",
     });
-    // Forced, nothing holds it.
     expect(release(cire, true).stacks.find((s) => s.key === "cire")?.ship).toBe(true);
   });
 });
@@ -1509,6 +1443,7 @@ describe("what the plan job writes", () => {
       "cire_vendor",
       "cire_landing",
       "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
       "zap_api",
@@ -1528,7 +1463,6 @@ describe("what the plan job writes", () => {
       ).toEqual([...SHIPPED, "stack_musubi", "stack_cire", "stack_zap", "any", "any_stack"]);
       expect(plan.summary).toContain("musubi_landing");
       expect(plan.summary).not.toContain("pulse_landing");
-      // Two approvals when a stack ships.
       expect(plan.summary).toContain("Alchemy plan job");
     });
     expect(parseRequest("", "").surfaces).toEqual(SHIPPED);
@@ -1550,8 +1484,6 @@ describe("what the plan job writes", () => {
       "any_stack=true",
     ]);
     expect(parseOutputs(outputLines(release(decide([]))))).toMatchObject({ any: "false" });
-    // A stack-path change ships every stack on its own record, and every
-    // surface each deploys on production.
     const infra = ["shared/infra/src/x.ts"];
     expect(
       parseOutputs(outputLines(stackPlans(decide(infra), false, stacksFor(infra)))),
@@ -1597,9 +1529,6 @@ describe("what the plan job writes", () => {
     expect(summary).toContain("osn/api/x.ts changed");
   });
 
-  // git hands the planner a file's name as written, and a name may hold a
-  // `|` or a line break: in the approver's table either would draw a row the
-  // planner never wrote.
   test("RP20: a file name cannot add a row or a cell to the summary's table", () => {
     const summary = renderSummary(
       release(decide(["shared/a|b\n| `zap_api` | — | unchanged | x |.ts"])),
@@ -1679,8 +1608,6 @@ describe("runReleasePlan refuses a broken environment", () => {
     );
   });
 });
-
-// ── each production stack's own record ──────────────────────────────────────
 
 describe("a production stack ships on its own record", () => {
   const CIRE_STACK = "Alchemy cire stack — production";
@@ -1762,8 +1689,6 @@ describe("a production stack ships on its own record", () => {
       });
       const a = await commit(repo, files("1"));
       const b = await commit(repo, files("2"));
-      // Host's history is a job the map does not name, and production-records
-      // holds nothing of it; cire vendor has its record there.
       const github = fakeGitHub([
         {
           environment: "production",
@@ -1799,8 +1724,6 @@ describe("a production stack ships on its own record", () => {
       });
       const a = await commit(repo, files("1"));
       const b = await commit(repo, files("2"));
-      // Each apex's history is a job the map does not name, and
-      // production-records holds nothing of either.
       const pages = (job: string) => ({
         environment: "production" as const,
         sha: a,
@@ -1819,8 +1742,6 @@ describe("a production stack ships on its own record", () => {
       const plan = (records: FixtureRecord[], extra: Record<string, string> = {}) =>
         runReleasePlan({ env: env(b, extra), fetch: fakeGitHub(records).fetch, cwd: repo });
 
-      // The daily run, or any release with empty surfaces: both stacks ship,
-      // so alchemy-plan's precheck refuses it while either apex is on Pages.
       expect(parseOutputs((await plan(before)).outputs)).toMatchObject({
         stack_musubi: "true",
         stack_cire: "true",
@@ -1837,7 +1758,6 @@ describe("a production stack ships on its own record", () => {
         "no successful production deployment found",
       );
 
-      // Cire landing's release ran: its stack job and record job left records.
       const landed: FixtureRecord[] = [
         {
           environment: "production",
@@ -1879,19 +1799,16 @@ describe("a production stack ships on its own record", () => {
     expect(plans.stacks.find((s) => s.key === "cire")?.reason).toContain(
       "its own change is held back",
     );
-    // The site waits with its stack, its own change too.
     expect(plans.decisions.find((d) => d.key === "cire_landing")).toMatchObject({
       ship: false,
       status: "held back",
     });
-    // Musubi landing, with no change of its own, waits with its stack too.
     const musubi = stackPlans(decide(infra), false, held);
     expect(musubi.stacks.find((s) => s.key === "musubi")).toMatchObject({ ship: false });
     expect(musubi.decisions.find((d) => d.key === "musubi_landing")).toMatchObject({
       ship: false,
       status: "held back",
     });
-    // Dev ran the stack at the same paths: it ships.
     const ran: DeployedCommits = {
       newest: new Map([[stackRecordKey("cire"), base]]),
       accepted: new Map([[stackRecordKey("cire"), base]]),
@@ -1903,7 +1820,6 @@ describe("a production stack ships on its own record", () => {
     expect(sameStackContent("cire", ["cire/infra/a.ts"])).toBe(false);
     expect(sameStackContent("cire", ["musubi/infra/a.ts"])).toBe(true);
     expect(sameStackContent("cire", undefined)).toBe(false);
-    // A Bend law set beside the stack's files builds into nothing.
     expect(sameStackContent("cire", ["cire/infra/laws/x/LAWS.bend"])).toBe(true);
   });
 
@@ -1960,7 +1876,6 @@ describe("a production stack ships on its own record", () => {
     expect(unrecorded.find((c) => c.key === "cire")?.reason).toContain(
       "no successful cire stack deployment found",
     );
-    // Asked for nothing of the stack's: not asked.
     expect(stacksFor(infra, { surfaces: ["zap_api"] }).find((c) => c.key === "cire")).toMatchObject(
       { ship: false, status: "not requested" },
     );
@@ -1989,10 +1904,7 @@ describe("a production stack ships on its own record", () => {
   });
 });
 
-// ── inputs no release reads ────────────────────────────────────────────────────
-
 describe("SA: osn-api and cire-api ship only once zap-api has a production record", () => {
-  /** A full production run at `sha` with no zap-api record: zap-api's stack never passed. */
   const withoutZap = (sha: string, run: number) =>
     fullRun("production", sha, run).filter((record) => record.job !== prod("zap_api"));
 
@@ -2042,7 +1954,6 @@ describe("SA: osn-api and cire-api ship only once zap-api has a production recor
     });
   });
 
-  // The hold guards secrets, which a forced upload would put at the same risk.
   test("SA3: a forced release keeps the hold; a zap-api record lifts it", async () => {
     const decisions = decide(["osn/api/x.ts"]);
     const changes: StackChange[] = [
@@ -2076,8 +1987,6 @@ describe("SA: osn-api and cire-api ship only once zap-api has a production recor
     });
   });
 
-  // A stack deploys every Worker it declares, so a change to a sibling site,
-  // or to the stack's own paths, would upload the waiting API with it.
   test("SA4: with no zap-api record, a change to a cire site alone holds the cire stack, the API with it", async () => {
     await withRepo(async (repo) => {
       const a = await commit(repo, { "cire/host/src/a.ts": "1" });
@@ -2172,17 +2081,7 @@ describe("retired inputs", () => {
   });
 });
 
-// ── a version commit ────────────────────────────────────────────────────────
-
-// After each merge that carries a changeset, the Release workflow pushes two
-// bot commits: `changeset version`'s (package versions, changelogs, the
-// consumed changeset, the lint ceiling) and the lockfile's (each workspace's
-// `version` line in bun.lock). Neither changes what a surface is built from,
-// so neither may hold a surface back until dev has deployed it, nor ship one
-// production already runs. Built from the real pair, 355c9c2e9 and 9689d29c9
-// (./version-commits).
 describe("VC: a version commit is not content", () => {
-  /** P (released), M (the merge), V1 (versions), V2 (the lockfile), each a commit. */
   async function cut(
     repo: string,
     alsoV1: Record<string, string | null> = {},
@@ -2224,8 +2123,6 @@ describe("VC: a version commit is not content", () => {
   test("VC2: production already runs the merge: the version commits ship nothing, a stack's own version bump included", async () => {
     await withRepo(async (repo) => {
       const { m, v2 } = await cut(repo);
-      // Dev has deployed every commit, the version commits too: what holds a
-      // surface back here would be the production check alone.
       const github = fakeGitHub([
         ...fullRun("production", m, 2),
         ...fullRun("dev", v2, 4),
@@ -2257,15 +2154,11 @@ describe("VC: a version commit is not content", () => {
     });
   });
 
-  // A version commit carries what the bot wrote and nothing else. Anything
-  // more in the same diff is content, whoever wrote it, so production sees it
-  // and the dev gate holds it until dev has deployed it.
   const refusals: readonly {
     readonly name: string;
     readonly v1?: Record<string, string | null>;
     readonly v2?: Record<string, string | null>;
     readonly names: string;
-    /** Every file `contentDiff` keeps between the merge and the release commit. */
     readonly kept: readonly string[];
   }[] = [
     {
@@ -2330,12 +2223,9 @@ describe("VC: a version commit is not content", () => {
   test.each(refusals)("$name: production sees it, and dev must deploy it first", async (c) => {
     await withRepo(async (repo) => {
       const { m, v2 } = await cut(repo, c.v1, c.v2);
-      // The consumed changeset and the lint ceiling stay in the diff; no
-      // surface's or stack's paths name either.
       expect(contentDiff(v2, repo)(m)).toEqual(
         [CHANGESET_PATH, "scripts/lint-warning-ceiling.txt", ...c.kept].toSorted(),
       );
-      // Dev has deployed the merge only.
       const waiting = fakeGitHub([...fullRun("production", m, 2), ...fullRun("dev", m, 2)]);
       const held = await runReleasePlan({ env: env(v2), fetch: waiting.fetch, cwd: repo });
       expect(parseOutputs(held.outputs).any).toBe("false");
@@ -2344,7 +2234,6 @@ describe("VC: a version commit is not content", () => {
         `dev's newest, ${m.slice(0, 7)}, differs in ${c.names}`,
       );
 
-      // Once dev has deployed the release commit, it ships.
       const deployed = fakeGitHub([
         ...fullRun("production", m, 2),
         ...fullRun("dev", v2, 4),
@@ -2359,13 +2248,9 @@ describe("VC: a version commit is not content", () => {
   });
 });
 
-// production-release.yml's plan job installs nothing, and dev's stack jobs
-// load the planner through scripts/dev-deploy-order.ts. Whatever it imports
-// has to come with Bun or with the checkout.
 describe("what the planner loads", () => {
   test("RP19: only Bun and Node built-ins, and its own files", async () => {
     const root = new URL("../..", import.meta.url).pathname;
-    // A top-level `import … from`, `export … from`, bare `import "…"`, or `import("…")`.
     const SPECIFIER =
       /(?:^|\n)(?:import|export)\b[^;'"]*?\bfrom\s*["']([^"']+)["']|(?:^|\n)import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
     const loaded = new Set<string>();

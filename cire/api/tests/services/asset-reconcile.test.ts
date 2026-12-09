@@ -35,15 +35,9 @@ import { insertWedding } from "../test-helpers/wedding";
 const withDb = effWith(TestDbLayer);
 
 const NOW = new Date("2026-06-20T04:00:00.000Z");
-const OLD = new Date(NOW.getTime() - RECONCILE_GRACE_MS - 60_000); // past grace
-const FRESH = new Date(NOW.getTime() - 60_000); // within grace
+const OLD = new Date(NOW.getTime() - RECONCILE_GRACE_MS - 60_000);
+const FRESH = new Date(NOW.getTime() - 60_000);
 
-/**
- * In-memory `cire-assets` stub: a map of key → uploaded-Date, with cursor
- * pagination over `list()` and a recording `delete()` that supports both the
- * single-key and array (multi-key) forms (so the reaper's array-first path is
- * exercised). `listThrows` forces `list()` to throw (bucket-list-failure abort).
- */
 function createAssetsStub(
   initial: Array<{ key: string; uploaded: Date }>,
   opts: { pageSize?: number; listThrows?: boolean } = {},
@@ -67,9 +61,6 @@ function createAssetsStub(
       const uploaded = store.get(key);
       return Promise.resolve(uploaded ? { key, uploaded } : null);
     },
-    // The walk's position, kept beside the images as the real bucket keeps it.
-    // `list` pages by its own cursor and ignores `startAfter`, so a test that
-    // runs twice must fit its walk in one run.
     get(key) {
       const text = texts.get(key);
       return Promise.resolve(text === undefined ? null : { text: () => Promise.resolve(text) });
@@ -106,8 +97,6 @@ function createAssetsStub(
   };
 }
 
-/** Insert a wedding with whichever of a customisation row (hero and story image
- *  keys), an event image key and a registry item image key the options name. */
 function seedReferenced(opts: {
   hero?: string;
   story?: string;
@@ -165,7 +154,6 @@ function seedReferenced(opts: {
   });
 }
 
-/** Every `<table>.<column>` in the schema whose column is named `*image_key`. */
 function imageKeyColumnsInSchema(): string[] {
   const tables = (Object.values(cireSchema) as unknown[]).flatMap((v) =>
     is(v, SQLiteTable) ? [v] : [],
@@ -203,15 +191,11 @@ describe("assetReconcileService.reconcileOrphans", () => {
 
         expect(deleted).toBe(1);
         expect(bucket.deleted.has("assets/wedA/hero-orphan")).toBe(true);
-        // The live key is never deleted.
         expect(bucket.deleted.has("assets/wedA/hero-live")).toBe(false);
       }),
     ),
   );
 
-  // The live-key read names exactly the schema's image-key columns: every one,
-  // so none of their images can look orphaned, and no other column, so nothing
-  // that is not an R2 key joins the live set or the count of rows naming one.
   it(
     "reads every image-key column in the schema, and no other column",
     withDb(
@@ -238,10 +222,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
     ),
   );
 
-  // Every slot in `INVITE_IMAGE_SLOTS`, not a hand list: a slot whose key the
-  // read skipped would have its images deleted once past the grace window. Each
-  // image goes up through the upload path, one wedding per slot, so each is the
-  // only image its customisation row names.
   it(
     "NEVER deletes an image uploaded to any invite slot",
     withDb(
@@ -301,11 +281,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
     ),
   );
 
-  // Registry images share the `assets/` prefix with the invite images, so the
-  // sweep sees them. They are referenced from a DIFFERENT table, and a table
-  // missing from `loadReferencedKeys` reads as "nobody owns this" — the sweep
-  // would then delete every registry picture older than the grace window while
-  // the items still point at them.
   it(
     "NEVER deletes a key referenced by a registry item",
     withDb(
@@ -318,8 +293,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
 
         const deleted = yield* assetReconcileService.reconcileOrphans(bucket, NOW);
 
-        // The orphan still goes — the registry row is a reference, not a blanket
-        // exemption for the prefix.
         expect(deleted).toBe(1);
         expect(bucket.deleted.has("assets/wedR/registry-orphan")).toBe(true);
         expect(bucket.remaining()).toEqual(["assets/wedR/registry-live"]);
@@ -331,7 +304,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
     "does NOT delete an unreferenced but too-new object (grace period)",
     withDb(
       Effect.gen(function* () {
-        // A live reference exists so the empty-set abort guard doesn't fire.
         yield* seedReferenced({ hero: "assets/wedC/hero-live" });
         const bucket = createAssetsStub([
           { key: "assets/wedC/hero-live", uploaded: OLD },
@@ -350,8 +322,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
     "ABORTS (deletes nothing) when the referenced set is empty but the bucket is non-empty",
     withDb(
       Effect.gen(function* () {
-        // No customisation/event rows seeded ⇒ referenced set is empty. The
-        // bucket has objects ⇒ a strong signal the DB read is wrong. Abort.
         const bucket = createAssetsStub([
           { key: "assets/wedD/hero-1", uploaded: OLD },
           { key: "assets/wedD/hero-2", uploaded: OLD },
@@ -385,7 +355,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
         const bucket = createAssetsStub([
           { key: "assets/wedE/hero-live", uploaded: OLD },
           { key: "assets/wedE/orphan", uploaded: OLD },
-          // Non-assets keys must never be touched — not even listed against.
           { key: "imports/wedE/guests.csv", uploaded: OLD },
           { key: "random/object", uploaded: OLD },
         ]);
@@ -405,8 +374,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
     withDb(
       Effect.gen(function* () {
         yield* seedReferenced({ hero: "assets/wedF/hero-live" });
-        // One live key + (cap + 50) old orphans, served 250 per page so the
-        // cursor-pagination path is exercised within one run's three list calls.
         const objects = [{ key: "assets/wedF/hero-live", uploaded: OLD }];
         const orphanCount = RECONCILE_DELETE_CAP + 50;
         for (let i = 0; i < orphanCount; i++) {
@@ -419,7 +386,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
 
         const deleted = yield* assetReconcileService.reconcileOrphans(bucket, NOW);
 
-        // Capped at exactly RECONCILE_DELETE_CAP this run; the live key untouched.
         expect(deleted).toBe(RECONCILE_DELETE_CAP);
         expect(bucket.deleted.size).toBe(RECONCILE_DELETE_CAP);
         expect(bucket.deleted.has("assets/wedF/hero-live")).toBe(false);
@@ -466,7 +432,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
           sql.trim().toLowerCase().startsWith("select"),
         );
         expect(deleted).toBe(1);
-        // Customisations, event images and registry images, in one statement.
         expect(selects).toHaveLength(1);
       }),
     ),
@@ -505,14 +470,12 @@ describe("assetReconcileService.reconcileOrphans", () => {
     "counts each row that names an image once, and no row that names none",
     withDb(
       Effect.gen(function* () {
-        // One customisation row with two images, one event, one registry item.
         yield* seedReferenced({
           hero: "assets/wedK/hero-live",
           story: "assets/wedK/story-live",
           eventKey: "assets/wedK/event-live",
           registryKey: "assets/wedK/registry-live",
         });
-        // A wedding whose customisation row names no image.
         const db = yield* DbService;
         const bare = `wed_${crypto.randomUUID()}`;
         const now = new Date();
@@ -547,7 +510,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
         ]);
         const alerts: ReconcileAlert[] = [];
         const alertOperator = (alert: ReconcileAlert) => Effect.sync(() => void alerts.push(alert));
-        // The last run counted three rows; one is left.
         yield* Effect.promise(() =>
           bucket.put(ASSET_POSITION_KEY, JSON.stringify({ referenced: 3 })),
         );
@@ -571,7 +533,6 @@ describe("assetReconcileService.reconcileOrphans", () => {
           },
         ]);
 
-        // Two rows is not more than half gone.
         yield* seedReferenced({ eventKey: "assets/wedM/event-live" });
         expect(yield* assetReconcileService.reconcileOrphans(bucket, NOW, { alertOperator })).toBe(
           1,

@@ -1,30 +1,3 @@
-/**
- * The DSAR data export: GDPR Art. 15 (access) and Art. 20 (portability).
- *
- * Produces the `GET /account/export` bundle as a streamed **NDJSON** envelope
- * so the response never materialises the full dataset in memory:
- *
- *   {"version":1,"sections":[...]}          ← header (first line)
- *   {"section":"account","record":{...}}    ← one object per line
- *   {"section":"profiles","record":{...}}
- *   ...
- *   {"degraded":"zap","reason":"..."}        ← emitted if a bridge fails
- *   {"end":true}                             ← terminator (last line)
- *
- * Every multi-row osn section is read with **keyset pagination**
- * (`LIMIT 500 WHERE id > :cursor ORDER BY id`) — no OFFSET — so a large table
- * streams in bounded batches. The `pulse.*`, `zap.*` and `cire.*` sections are
- * fetched via ARC (`POST /internal/account-export`, scope `account:export`)
- * from every app in `DELETION_APPS`, and their NDJSON sub-bundles are piped
- * through line-by-line.
- *
- * Privacy invariant (P6 / [[identity-model]]): the internal `accountId` is the
- * multi-account correlation key and MUST NOT appear anywhere in the output —
- * it is used only as the internal join key. See `osn/api/tests/privacy.test.ts`.
- *
- * The wire contract is locked in `[[wiki/compliance/dsar]]`.
- */
-
 import * as schema from "@osn/db/schema";
 import type { DbService } from "@osn/db/service";
 import { jsonEachIn } from "@shared/db-utils";
@@ -53,16 +26,8 @@ const {
 
 type OsnDb = DbService["db"];
 
-/** Keyset page size. Matches the locked DSAR contract (`LIMIT 500`). */
 const PAGE_SIZE = 500;
 
-/**
- * The sections the bundle can contain, advertised in the header line so a
- * consumer knows the full shape up front. `pulse.*`, `zap.*` and `cire.*` are
- * attempted via ARC fan-out and may instead surface a `{"degraded":...}` line.
- * `cire.weddings` lists the person's seats on cire weddings, with a link to
- * download a wedding they own; the wedding's own data is in that download.
- */
 const EXPORT_SECTIONS = [
   "account",
   "profiles",
@@ -79,6 +44,7 @@ const EXPORT_SECTIONS = [
   "pulse.rsvps",
   "pulse.events_hosted",
   "pulse.close_friends",
+  "pulse.enrolment",
   "zap.chats",
   "cire.weddings",
 ] as const;
@@ -118,7 +84,6 @@ export function exportDownstreams(config: DeletionAppsConfig): ExportDownstream[
 
 const jsonLine = (o: unknown): string => `${JSON.stringify(o)}\n`;
 
-/** A profile as it stood before the soft delete redacted it. */
 interface HeldProfile {
   readonly handle: string;
   readonly displayName: string | null;
@@ -127,7 +92,6 @@ interface HeldProfile {
 
 const stringOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
 
-/** One entry of `restore.profiles`, in the shape the soft delete writes it. */
 const isHeldEntry = (v: unknown): v is HeldProfile & { readonly id: string } =>
   typeof v === "object" &&
   v !== null &&
@@ -140,13 +104,6 @@ const isHeldEntry = (v: unknown): v is HeldProfile & { readonly id: string } =>
   "avatarUrl" in v &&
   stringOrNull(v.avatarUrl);
 
-/**
- * The profiles in a deletion job's `restore` record, by profile id: what the
- * soft delete redacted, which the person still owns while the deletion is
- * pending. An entry not in the shape the soft delete writes is left out, and
- * a record that does not parse reads as empty, so the export then shows the
- * rows as they stand.
- */
 function heldProfiles(restore: string | null): Map<string, HeldProfile> {
   const held = new Map<string, HeldProfile>();
   if (restore === null) return held;
@@ -170,12 +127,6 @@ function heldProfiles(restore: string | null): Map<string, HeldProfile> {
   return held;
 }
 
-/**
- * Drives one keyset-paginated section: repeatedly fetches pages of at most
- * {@link PAGE_SIZE} rows whose cursor column is strictly greater than the last
- * seen, yielding each row. `fetchPage` must return rows ordered ascending by
- * their `_cursor`.
- */
 async function* keyset<R extends { _cursor: string }>(
   fetchPage: (cursor: string) => Promise<R[]>,
 ): AsyncGenerator<R> {
@@ -189,12 +140,6 @@ async function* keyset<R extends { _cursor: string }>(
   }
 }
 
-/**
- * Streams a downstream service's NDJSON sub-bundle line-by-line into the outer
- * envelope. On any failure (unreachable, non-2xx, mid-stream error) yields a
- * single `{"degraded":<namespace>,...}` record instead so the user gets a
- * partial bundle with a visible gap rather than a truncated stream.
- */
 async function* fanOutSection(
   ds: ExportDownstream,
   accountId: string,
@@ -207,10 +152,6 @@ async function* fanOutSection(
   }
   try {
     const res = await fetchStream(ds, { account_id: accountId, profile_ids: profileIds });
-    // Defence-in-depth: the default `fetchStream` (`arcFetchStream`) already
-    // throws on a non-2xx status, but this guard keeps `fanOutSection` honest
-    // for any injected fetcher — a downstream error body must degrade, never
-    // be piped into the user's bundle as if it were real records.
     if (!res.ok) {
       yield jsonLine({ degraded: ds.namespace, reason: `http_${res.status}` });
       return;
@@ -222,11 +163,6 @@ async function* fanOutSection(
     }
     const decoder = new TextDecoder();
     let buf = "";
-    // Async iteration rather than a reader loop: a stream arrives one chunk at
-    // a time, so there is no set of promises to run together here. Leaving the
-    // loop — by a throw, or by the consumer abandoning this generator — runs
-    // the iterator's `return()`, which cancels the stream and stops the
-    // downstream sending the rest of a bundle nobody is reading.
     for await (const value of body) {
       buf += decoder.decode(value, { stream: true });
       let nl: number;
@@ -261,10 +197,6 @@ export async function* exportLines(opts: {
 
   yield jsonLine({ version: 1, sections: [...EXPORT_SECTIONS] });
 
-  // account — singleton. Explicit field list; NEVER the internal accountId.
-  // The deletion job's restore record comes with it, by the job's key: a row
-  // only while a deletion is pending, and read only to show the profiles
-  // below.
   const acct = await db
     .select({
       email: accounts.email,
@@ -284,14 +216,9 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "account", record });
   }
 
-  // While a deletion is pending the soft delete has redacted each profile's
-  // handle, display name and avatar; the person still owns them until the
-  // hard delete, so the export shows them from the job's restore record.
   const held =
     acct[0]?.restore != null ? heldProfiles(acct[0].restore) : new Map<string, HeldProfile>();
 
-  // profiles — also collects the owned profileIds used to scope graph sections
-  // and the downstream fan-out.
   const profileIds: string[] = [];
   for await (const row of keyset(async (cursor) =>
     db
@@ -317,7 +244,6 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "profiles", record: before ? { ...record, ...before } : record });
   }
 
-  // passkeys — metadata only (never credentialId / publicKey).
   for await (const row of keyset(async (cursor) =>
     db
       .select({
@@ -340,11 +266,6 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "passkeys", record });
   }
 
-  // totp — metadata only. The shared secret and its ciphertext are never
-  // exported: a DSAR response is a document the subject may forward anywhere,
-  // and the secret is a live credential, not a record about them. `lastUsedAt`
-  // sits on the same footing as `passkeys.last_used_at`, and `lastUsedStep` is
-  // replay state rather than personal data, so it stays out too.
   for await (const row of keyset(async (cursor) =>
     db
       .select({
@@ -365,10 +286,6 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "totp", record });
   }
 
-  // sessions — coarse device metadata: the UA label; when the device signed in
-  // (`signedInAt`, as Settings shows it: `authenticated_at`, kept across
-  // renewals, else `created_at`); when it was last used; and when the row was
-  // written (`createdAt`, the sign-in or the last renewal).
   for await (const row of keyset(async (cursor) =>
     db
       .select({
@@ -388,8 +305,6 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "sessions", record });
   }
 
-  // security_events — with the device label and the peppered IP hash each
-  // event keeps, as `GET /account/security-events` shows them.
   for await (const row of keyset(async (cursor) =>
     db
       .select({
@@ -410,7 +325,6 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "security_events", record });
   }
 
-  // recovery_codes — counts only (never the hashes). Bounded set (≤10 rows).
   const codes = await db
     .select({ usedAt: recoveryCodes.usedAt })
     .from(recoveryCodes)
@@ -420,7 +334,6 @@ export async function* exportLines(opts: {
     record: { total: codes.length, used: codes.filter((c) => c.usedAt !== null).length },
   });
 
-  // email_changes
   for await (const row of keyset(async (cursor) =>
     db
       .select({
@@ -439,10 +352,6 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "email_changes", record });
   }
 
-  // oidc_consents — the apps this account authorised via the OIDC provider.
-  // Revoked grants are included with their `revokedAt`: the
-  // history of a withdrawal is still the person's data. Left join — a consent
-  // outlives a hand-deleted client row, so the name may be null.
   for await (const row of keyset(async (cursor) =>
     db
       .select({
@@ -465,9 +374,6 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "oidc_consents", record });
   }
 
-  // oidc_clients_owned — relying parties this account registered via
-  // POST /oidc/clients. Ownership is the account's own data (Art. 15);
-  // never the secret hash, never the internal accountId.
   for await (const row of keyset(async (cursor) =>
     db
       .select({
@@ -489,7 +395,6 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "oidc_clients_owned", record });
   }
 
-  // connections — both directions, resolved to the peers' handles (not ids).
   if (profileIds.length > 0) {
     const reqU = alias(users, "req_u");
     const addU = alias(users, "add_u");
@@ -523,7 +428,6 @@ export async function* exportLines(opts: {
       yield jsonLine({ section: "connections", record });
     }
 
-    // blocks — only those this account's profiles created.
     for await (const row of keyset(async (cursor) =>
       db
         .select({
@@ -542,7 +446,6 @@ export async function* exportLines(opts: {
       yield jsonLine({ section: "blocks", record });
     }
 
-    // organisations — owned (role "owner") …
     for await (const row of keyset(async (cursor) =>
       db
         .select({
@@ -563,7 +466,6 @@ export async function* exportLines(opts: {
       yield jsonLine({ section: "organisations", record: { ...rest, role: "owner" } });
     }
 
-    // … and memberships (role from the membership row).
     for await (const row of keyset(async (cursor) =>
       db
         .select({
@@ -589,7 +491,6 @@ export async function* exportLines(opts: {
     }
   }
 
-  // pulse.* / zap.* / cire.* — ARC fan-out, streamed sub-bundles, degraded-tolerant.
   for (const ds of downstreams) {
     yield* fanOutSection(ds, accountId, profileIds, fetchStream);
   }

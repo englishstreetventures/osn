@@ -8,18 +8,6 @@ import { cleanup, render, screen } from "@tools/solid-testing";
 import "../../src/styles/global.css";
 import { afterEach, describe, expect, it } from "vitest";
 
-/*
- * The chosen glass stands apart from what it sits on by 3:1 in the light theme
- * (WCAG 1.4.11, englishstreetventures/osn#2356): a strip's glass against its
- * track, and a chosen `glass` pill against the ground beside it, on the page
- * and on a card. The fill cannot carry it there — the gold word on the glass
- * needs a pale fill to read at 4.5:1, and the light track is pale too — so the
- * glass's ring does: `--glass-ring`, readable gold at 80% and 1px. A ring under
- * 1px paints at part coverage on a 1x screen, so it is held to 1px as well as
- * to its colour.
- */
-
-/** The non-text contrast floor for a component's boundary and state. */
 const BOUNDARY_MIN = 3;
 
 const GROUNDS = {
@@ -38,7 +26,6 @@ afterEach(() => {
 
 const settle = (ms = 450) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Paint `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -51,7 +38,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** The page's ground, then every background from the outermost ancestor in to `element`. */
 function backdropOf(element: Element): string[] {
   const layers: string[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {
@@ -60,10 +46,6 @@ function backdropOf(element: Element): string[] {
   return [getComputedStyle(document.documentElement).getPropertyValue("--bg"), ...layers];
 }
 
-/**
- * The ring in `element`'s computed `box-shadow`: the outer layer with no
- * offset and no blur, only a spread.
- */
 function ringOf(element: Element): { color: string; spread: number } {
   const layers = getComputedStyle(element)
     .boxShadow.split(/,(?![^(]*\))/)
@@ -80,7 +62,6 @@ function ringOf(element: Element): { color: string; spread: number } {
   return rings[0]!;
 }
 
-/** `element`'s ring against the ground it is painted over. */
 function ringRatio(element: Element, ground: Element): number {
   const under = backdropOf(ground);
   const { color } = ringOf(element);
@@ -113,8 +94,6 @@ describe("the chosen glass in the light theme", () => {
       const { spread } = ringOf(glass);
       expect(spread).toBeGreaterThanOrEqual(1);
       expect(ringRatio(glass, track)).toBeGreaterThanOrEqual(BOUNDARY_MIN);
-      // The glass moves in a layer clipped to the track, so the ring paints
-      // only while the track's padding leaves it room on every side.
       const ring = glass.getBoundingClientRect();
       const clip = glass.parentElement!.getBoundingClientRect();
       expect(ring.left - spread).toBeGreaterThanOrEqual(clip.left);

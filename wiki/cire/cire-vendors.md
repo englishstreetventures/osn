@@ -6,7 +6,9 @@ related:
   - "[[cire-budget]]"
   - "[[cire-checklist-tasks]]"
   - "[[access-control]]"
-last-reviewed: 2026-11-19
+  - "[[billing-api]]"
+  - "[[cire-vendor-billing]]"
+last-reviewed: 2026-12-09
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -41,7 +43,7 @@ Global directory of vendors. One row per vendor business (not per wedding). A ve
 
 ### `directory_vendor_categories`
 
-The service categories a listing offers, many per listing: `(directory_vendor_id, category)` is the primary key, and `directory_vendor_id` cascades on delete. `category` is one of the keys in [`cire/api/src/lib/service-categories.ts`](../../cire/api/src/lib/service-categories.ts).
+The service categories a listing offers, many per listing: `(directory_vendor_id, category)` is the primary key, and `directory_vendor_id` cascades on delete. `category` is one of the keys in [`cire/api/src/lib/service-categories.ts`](../../cire/api/src/lib/service-categories.ts). The vendor portal keeps its own copy of the list in `cire/vendor/src/lib/service-categories.ts`; change the two together, by hand.
 
 ### `vendors`
 
@@ -174,15 +176,15 @@ bun scripts/cire-vendor-claim-review.ts reject  dv_… --env production --apply
 
 Every value the script puts in SQL is checked against a strict id pattern first (`wrangler d1 execute --command` takes no bound parameters), and writes use `RETURNING`, so a claim that changed between the check and the write reports zero rows rather than half-applying. Tests run its SQL against SQLite built from the real cire and OSN migrations (`scripts/tests/cire-vendor-claim-review.test.ts`).
 
-**Hand-off after a confirm.** A raw UPDATE cannot run app code, so the daily cron (04:00 UTC, `claimReviewService.sweep` in [`claim-review.ts`](../../cire/api/src/services/claim-review.ts)) hands buffered enquiries over: every open enquiry with no chat and a `pending_body`, on a listing with a `claimed_by_profile_id`, gets its chat provisioned and its first message sent (`flushBufferedEnquiry` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)). The work is read from that state, not from a flag, so a failed hand-off stays buffered and is retried the next day. The queue is the partial index `vendor_enquiries_buffered_idx`, oldest `updated_at` first, and a failure bumps `updated_at`, so an enquiry that keeps failing moves to the back rather than holding every run's slots.
+**Hand-off after a confirm.** A raw UPDATE cannot run app code, so the daily cron (04:00 UTC, `claimReviewService.sweep` in [`claim-review.ts`](../../cire/api/src/services/claim-review.ts)) hands buffered enquiries over: every open enquiry with `routing = 'thread'`, no chat and a `pending_body`, on a listing with a `claimed_by_profile_id`, gets its chat provisioned and its first message sent (`flushBufferedEnquiry` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)). The work is read from that state, not from a flag, so a failed hand-off stays buffered and is retried the next day. The queue is the partial index `vendor_enquiries_buffered_idx`, oldest `updated_at` first, and a failure bumps `updated_at`, so an enquiry that keeps failing moves to the back rather than holding every run's slots. A re-open of an email enquiry also hands it off (see [[cire-vendor-billing#The vendor gate]]); before provisioning, each writer claims the enquiry by setting `handoff_until` 15 minutes ahead, in one UPDATE for the whole run that matches only an open thread with no chat and no claim held, so two writers never provision a chat for one enquiry. The record and the failure path clear the claim; one a crashed writer left runs out, and the next run hands the enquiry off.
 
 A retry reuses the chat an earlier attempt provisioned:
 
 1. **Chat.** Reuse `handoff_chat_id` when set; otherwise provision one.
 2. **Send the buffered body**, unless the reused chat already holds a message. Only this send can reach that chat, since every reply path refuses while `zap_chat_id` is null, so a message there means an earlier attempt sent it and failed to record it.
-3. **Record delivery** in one UPDATE: set `zap_chat_id`, clear `pending_body` and `handoff_chat_id`, matching only while the enquiry is open with `zap_chat_id IS NULL`.
+3. **Record delivery** in one UPDATE: set `zap_chat_id`, clear `pending_body` and `handoff_chat_id`, matching only while the enquiry is an open thread with `zap_chat_id IS NULL`.
 
-A failure after provisioning writes the new chat to `handoff_chat_id` in the same UPDATE that bumps `updated_at`, so success and failure each cost one D1 write. Any other failure keeps the chat too, including a transient one on a reused chat, or a send that landed before the attempt failed, whose retry then skips the send. Only a definite refusal from zap for that chat (403, 404, 409 or 410, `ZapChatRejected` in [`zap-bridge.ts`](../../cire/api/src/services/zap-bridge.ts)) clears `handoff_chat_id`, so the next attempt provisions a new chat rather than failing on the old one for good. A crash that skips that write, or two runners racing on one enquiry, can still leave a chat unrecorded in Zap; the daily cron runs once, so neither is expected. `zap_chat_id` alone tells readers that a thread exists, and it is set only once the body is delivered, so an open enquiry has exactly one of `zap_chat_id` and `pending_body` at all times. A run takes at most 10 enquiries (20 zap-api calls, 10 D1 writes), because the cron shares one invocation's Free-plan subrequest and D1 query ceilings with the other jobs ([[free-tier-limits]]). Until the sweep reaches an enquiry, the vendor sees it in their inbox but a reply answers 409 `awaiting_vendor`, for up to a day. Without vendor chat configured (`ZAP_API_URL`, as on dev) nothing is handed off and the cron logs that enquiries are waiting. An enquiry whose wedding is soft-deleted is not taken: it stays buffered, and a restore puts it back in the queue ([[cire-auth#Soft-deleted weddings]]).
+A failure after provisioning writes the new chat to `handoff_chat_id` in the same UPDATE that bumps `updated_at`, so success and failure each cost one D1 write. Any other failure keeps the chat too, including a transient one on a reused chat, or a send that landed before the attempt failed, whose retry then skips the send. Only a definite refusal from zap for that chat (403, 404, 409 or 410, `ZapChatRejected` in [`zap-bridge.ts`](../../cire/api/src/services/zap-bridge.ts)) clears `handoff_chat_id`, so the next attempt provisions a new chat rather than failing on the old one for good. A crash that skips that write can still leave a chat unrecorded in Zap. `zap_chat_id` alone tells readers that a thread exists, and it is set only once the body is delivered, so an open enquiry has exactly one of `zap_chat_id` and `pending_body` at all times. A run takes at most 10 enquiries (20 zap-api calls, the claim and 10 D1 writes), because the cron shares one invocation's Free-plan subrequest and D1 query ceilings with the other jobs ([[free-tier-limits]]). Until the sweep reaches an enquiry, the vendor sees it in their inbox but a reply answers 409 `awaiting_vendor`, for up to a day. Without vendor chat configured (`ZAP_API_URL`, as on dev) nothing is handed off and the cron logs that enquiries are waiting. An enquiry whose wedding is soft-deleted is not taken: it stays buffered, and a restore puts it back in the queue ([[cire-auth#Soft-deleted weddings]]).
 
 ---
 
@@ -219,6 +221,12 @@ The claim and listing routes, `createVendorPortalRoutes` in [`vendor-portal.ts`]
 
 ---
 
+## Vendor billing
+
+A vendor organisation subscribes to Cire Vendor Pro (`vendor_pro`) through the billing Worker ([[billing-api]]). With `VENDOR_BILLING_ENFORCED` on, a new enquiry to a listing an organisation owns asks billing first: one to a subscriber opens a thread as above, and one to any other organisation goes to the listing's address by email, with the couple's address, after the composer has told the couple so. The flags, the billing routes, the vendor gate, what the couple sees, the email retries and the launch order are in [[cire-vendor-billing]].
+
+---
+
 ## Vendor portal (`cire/vendor`)
 
 The vendor self-service portal (`vendor.cireweddings.com`) is a static Astro + SolidJS site living in `cire/vendor/`, served by the `cire-vendor` Worker's static assets. It is the browser surface vendors use after an organiser sends them a claim link.
@@ -230,7 +238,7 @@ The vendor self-service portal (`vendor.cireweddings.com`) is a static Astro + S
 | Sign-in | `/login` | `@cire/ui`'s `SignInCard`, the host portal's page but for the portal's name ("Cire · Vendor portal"). One button. `SignInPanel` calls `startSignIn` from `@shared/rp-auth` — a top-level navigation to cire-api's `/api/auth/oidc/start` — and the passkey ceremony happens on musubi's own origin. A second "Create account with musubi" button (`startCreateAccount`, the same call plus `prompt=create`) was removed 2026-08-06: only the issuer knows whether this person already has an account, its sign-in screen carries its own "No account yet? Create one", and asking here just made cire guess. On mount the panel also calls `resumeSession`, which asks `GET /api/auth/session` behind the rendered page and sends a vendor who still holds a cire session to the page they were bounced off (`?returnTo`, a same-origin path) or the dashboard — the button shows either way. After the press it reads "Connecting to musubi…", and a declined or failed sign-in comes back to this page with its notice |
 | Org picker | `/` (authenticated, no listing) | `OrgPicker` island — lists the vendor's existing OSN orgs; on pick, transitions to the listing editor. **The portal does NOT create organisations** — an org is an OSN account-level entity created in the OSN app. A vendor with no org sees an `EmptyState` and must create one in musubi first. _Follow-up closed 2026-08-06:_ the empty state is now a **link** to `PUBLIC_OSN_ACCOUNT_URL`/settings/organisations, not two paragraphs of instructions with nothing to click. |
 | Listing editor | `/` (authenticated, listing found) | `ListingEditor` island — loads the vendor's directory listing via `GET /api/vendor/listing` and lets them update name, description, category, website URL; saves via `PUT /api/vendor/listing` |
-| Claim landing | `/claim` | `ClaimApp` island — renders a claim preview (listing name + organiser) from `GET /api/vendor/claim/preview?token=<raw>`; on "Accept" calls `POST /api/vendor/claim` with the raw token + selected org id; strips the token from the URL via `history.replaceState` immediately on mount (**token-strip**) |
+| Claim landing | `/claim` | `ClaimApp` island — renders a claim preview (listing name + organiser) from `GET /api/vendor/claim/preview?token=<raw>`; on "Accept" calls `POST /api/vendor/claim` with the raw token + selected org id; strips the token from the URL via `history.replaceState` immediately on mount (**token-strip**). Sign-in is a redirect to musubi and back, which unloads the page, so the token waits in `sessionStorage` until the claim lands, then goes |
 
 ### API surface
 
@@ -252,6 +260,10 @@ The deltas — narrower measure, no italic, a three-name haptics vocabulary,
 account management as a link out rather than an in-portal panel — are recorded
 in **`cire/vendor/DESIGN.md`**, which is deliberately a delta document: the
 system itself lives in `cire/host/DESIGN.md`.
+
+**The profile menu loads late.** `TopBar.tsx` imports `ProfileMenu` with `lazy()`: Kobalte's dropdown menu is about 28.6 KB gzip, and the island is `client:only`, so anything on its path holds back the first real frame. The organiser portal loads it eagerly, since it ships Kobalte already. A menu opened by code waits one frame (`ProfileMenu.tsx`): Kobalte installs its dismiss listeners on mount, and an open menu reads its own opening click as a click outside and closes.
+
+*Unverified — no command or date recorded for the 28.6 KB figure.*
 
 The ramps are **copied, not imported** (a cross-package CSS import would make
 Tailwind scan the other package's source). `cire/vendor/tests/styles/tokens.test.ts`
@@ -292,7 +304,7 @@ Full contract in the OSN wiki: `[[cire-auth]]`, `[[oidc-provider]]`, `[[musubi-i
 
 ## Directory browse (organiser, S3)
 
-Shipped 2026-07-18. Adds a **Browse** sub-tab inside the organiser Vendors module, backed by two new API endpoints.
+A **Browse** sub-tab inside the organiser Vendors module, backed by the endpoints below.
 
 ### `GET /api/organiser/weddings/:weddingId/directory`
 
@@ -324,14 +336,17 @@ Adds a directory listing to the wedding's Vendor CRM. The handler:
 
 Routes in `cire/api/src/routes/vendor-directory.ts`.
 
+### `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`
+
+Gate: `weddingEditor()`, Crimson and a per-user limiter of its own (`enquiryReachLimiter`), apart from the enquiry writes'; it lives beside them in `cire/api/src/routes/organiser-enquiries.ts`. The enquiry composer reads it when it opens: whether the vendor replies by email, and so would get the couple's address, and whether it can take an enquiry at all. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. Live listings only; anything else is 404 `listing_not_found`. See [[cire-vendor-billing#What the composer asks before a send]].
+
 ---
 
 ## Deferred to later cycles
 
-Still open. Directory browse used to sit in this list; it shipped 2026-07-18 and has its own section above.
+Still open.
 
 - **Availability calendar** — `vendor_availability` per-day status; "available on your date" badge.
-- **Enquiries** — `vendor_enquiries` + messages; quotes feed `budget_items.quoted_minor`; spam limiter.
 - **Pricing estimates** — heuristic engine v1 (`services/pricing.ts` over `pricing-baselines.ts`); directory-informed v2 (median quoted amounts by category, k-anonymity floor ~5).
 - **Budget / task / event linkage** — booking creates a `budget_items` row; ticks matching `tasks`; `events.venue_vendor_id`.
 - **Date / location search** — filter by `vendor_availability` + radius from wedding's canonical geocode point.
@@ -345,6 +360,8 @@ Still open. Directory browse used to sit in this list; it shipped 2026-07-18 and
 - [[cire-budget]] — budget items that vendor bookings will feed (deferred linkage)
 - [[cire-checklist-tasks]] — tasks that vendor bookings will tick (deferred linkage)
 - [[arc-tokens]] — ARC token pattern used by the `org:read` bridge
+- [[billing-api]] — the billing Worker the vendor gate and the billing routes ask
+- [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate and what the couple sees
 - [[compliance/data-map]] — vendor contact PII fields
 - [[compliance/retention]] — vendor data retention rows
 - [[production-deploy]] — §6.2 cire-api ARC key re-registration with `org:read`

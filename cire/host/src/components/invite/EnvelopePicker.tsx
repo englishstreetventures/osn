@@ -1,19 +1,3 @@
-/**
- * The envelope radiogroup: "None", then one card per `@cire/envelope` catalog
- * entry, drawn from the same card as `DesignPicker`'s (`pickerCardClass`), with
- * the same roving tabindex and the same instant save (one PUT per choice,
- * outside the save bar).
- *
- * Every catalog envelope is premium (`EnvelopeMeta.tier`). When the wedding may
- * not use one, its card is `aria-disabled` and says "Locked": perceivable and
- * unselectable, as a locked design is. A stored envelope the wedding may no
- * longer use stays checked and says "Switched off": it is still the organiser's
- * choice, and guests are served none. "None" always saves.
- *
- * Its notes say why guests would not see a chosen envelope: the wedding may no
- * longer use it, or the hero it opens onto is switched off or empty on screen.
- */
-
 import { ENVELOPES, type EnvelopeId } from "@cire/envelope";
 import type { SectionState } from "@cire/theme";
 import Eyebrow from "@cire/ui/eyebrow";
@@ -21,7 +5,6 @@ import { createSignal, For, Show } from "solid-js";
 
 import { pickerCardClass } from "./picker-card";
 
-/** One card: an envelope id, or `null` for "None". */
 interface Choice {
   readonly id: EnvelopeId | null;
   readonly name: string;
@@ -42,11 +25,7 @@ export default function EnvelopePicker(props: {
   heroState: SectionState;
   onSelect: (envelopeId: EnvelopeId | null) => void;
 }) {
-  // Roving tabindex, as in `DesignPicker`: the index of the card that takes Tab,
-  // moved by the keyboard independently of the in-flight save; `null` until
-  // something moves it, meaning the current choice's card.
   const [activeIndex, setActiveIndex] = createSignal<number | null>(null);
-  // A stored id outside the catalog matches no card, so "None" takes the tab stop.
   const tabbableIndex = () =>
     activeIndex() ??
     Math.max(
@@ -54,12 +33,10 @@ export default function EnvelopePicker(props: {
       CHOICES.findIndex((choice) => choice.id === props.currentId),
     );
 
-  // Refs so the keyboard can move DOM focus; Solid has no roving primitive.
   const radioRefs: HTMLButtonElement[] = [];
 
   const locked = (choice: Choice) => choice.id !== null && !props.entitled;
 
-  /** Move focus to a card and, when it is not locked, choose it. */
   function focusChoice(index: number) {
     setActiveIndex(index);
     radioRefs[index]?.focus();
@@ -67,8 +44,6 @@ export default function EnvelopePicker(props: {
     if (!locked(choice)) props.onSelect(choice.id);
   }
 
-  /** Arrows step and wrap, Home and End jump; focus lands on a locked card,
-   *  but choosing does not follow it there. */
   function onKeyDown(e: KeyboardEvent, from: number) {
     const count = CHOICES.length;
     let to: number;
@@ -94,13 +69,11 @@ export default function EnvelopePicker(props: {
     focusChoice((to + count) % count);
   }
 
-  /** The stored envelope's name while the wedding may not use it, else null. */
   const switchedOffName = () => {
     if (props.entitled) return null;
     return ENVELOPES.find((e) => e.id === props.currentId)?.name ?? null;
   };
 
-  /** Why guests would not see the chosen envelope over the hero, or null. */
   const heroNote = () => {
     if (props.currentId === null || !props.entitled || props.heroState === "shown") return null;
     return props.heroState === "off"
@@ -110,8 +83,6 @@ export default function EnvelopePicker(props: {
 
   return (
     <div class="border-border flex flex-col gap-3 border-t pt-4">
-      {/* The group's head inside the Design card: muted, as the card's own
-          "Design" legend is. */}
       <Eyebrow as="h3" tone="muted">
         Envelope
       </Eyebrow>
@@ -173,13 +144,6 @@ export default function EnvelopePicker(props: {
   );
 }
 
-/**
- * A neutral sketch per card, in the manner of `DesignPicker`'s thumbnails:
- * decorative (`aria-hidden`) and drawn in `currentColor` from the card's
- * `text-text-muted`. "None" is an empty dashed frame; an envelope is an outline
- * with its flap and a plain disc where the seal sits. It is a placeholder, not
- * the seal's art.
- */
 function EnvelopeSketch(props: { sealed: boolean }) {
   return (
     <svg viewBox="0 0 120 84" width="120" height="84" aria-hidden="true" class="text-text-muted">

@@ -205,14 +205,11 @@ describe("CloudflareEmailLive", () => {
         });
       }).pipe(Effect.provide(layer)),
     );
-    // URL path must not contain the code.
     expect(captured!.url).not.toContain("999888");
-    // Headers must not contain the code.
     captured!.headers.forEach((v, k) => {
       expect(v).not.toContain("999888");
       expect(k).not.toContain("999888");
     });
-    // Code only appears in the body.
     expect(captured!.body).toContain("999888");
   });
 });
@@ -225,10 +222,8 @@ describe("CloudflareEmailLive sender", () => {
   const LENGTH =
     "Cloudflare email sender has an address longer than 254 characters or a local part longer than 64";
 
-  /** The longest address the limits allow: a 64-character local part, 254 in all. */
   const LONGEST = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
 
-  /** Builds the transport with `fromAddress`, sends one email and returns the payload's `from`. */
   const sentFrom = async (fromAddress?: string): Promise<unknown> => {
     const layer = makeCloudflareEmailLive({
       accountId: CF_ACCOUNT_ID,
@@ -248,7 +243,6 @@ describe("CloudflareEmailLive sender", () => {
     return (JSON.parse(captured!.body) as { from: unknown }).from;
   };
 
-  /** The message `makeCloudflareEmailLive` throws for `fromAddress`, or null when it builds. */
   const refusal = (fromAddress: string): string | null => {
     try {
       makeCloudflareEmailLive({ accountId: CF_ACCOUNT_ID, apiToken: CF_API_TOKEN, fromAddress });

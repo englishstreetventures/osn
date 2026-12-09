@@ -1,88 +1,29 @@
-/**
- * RFC 6238 time-based one-time passwords, and the RFC 4648 base32 that carries
- * the shared secret to an authenticator app.
- *
- * The scheme: a 20-byte secret is generated once, shown to the user as a QR
- * code (`totpUri`) or as base32 text they can type back (`parseTotpSecret`),
- * and thereafter both sides derive the same six digits from it and the current
- * 30-second step. The server keeps the secret because HMAC verification needs
- * the raw key — unlike recovery codes and session tokens in this package, a
- * TOTP secret cannot be stored as a hash. Encrypting it at rest is the
- * caller's job, not this module's.
- *
- * Deliberately its own module importing nothing but `./timing-safe`:
- * `@shared/crypto`'s index pulls in `@osn/db` and `drizzle-orm`, which a
- * caller deriving six digits has no business loading. Import it as
- * `@shared/crypto/totp`.
- */
-
 import { timingSafeEqualString } from "./timing-safe";
 
-/** RFC 4648 §6 alphabet — uppercase letters then the digits 2 to 7. */
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-/**
- * What `base32Decode` accepts once whitespace and `=` padding are stripped.
- * Tested BEFORE case-folding, never after: Unicode uppercasing maps `ß` to
- * `SS`, `ı` to `I`, `ſ` to `S` and `ﬀ` to `FF`, so folding first would let all
- * four through a check against the alphabet.
- */
 const BASE32_INPUT = /^[A-Za-z2-7]*$/;
 
-/** RFC 4226 §4 recommends 160 bits of shared secret. */
 const TOTP_SECRET_BYTES = 20;
 
-/** RFC 4226 §4 R6 — the shared secret must be at least 128 bits. */
 const TOTP_MIN_SECRET_BYTES = 16;
 
-/**
- * The floor is enforced at four entry points and thrown at three of them —
- * `verifyTotpCode` answers `false` instead — so the wording lives in one place
- * and reads the same wherever a caller meets it.
- */
 function secretFloorError(functionName: string): TypeError {
   return new TypeError(`${functionName}: secret must be at least ${TOTP_MIN_SECRET_BYTES} bytes`);
 }
 
-/**
- * Ceiling on what `base32Decode` will look at, so the work one call performs is
- * bounded whatever the caller passes — the same principle `TOTP_MAX_WINDOW`
- * applies to verification. The input is a string an unauthenticated caller
- * chose the length of, and decoding is linear in it: eight million characters
- * measure in tens of milliseconds against a Workers CPU budget of ten. A
- * 20-byte secret is 32 characters, so 512 leaves room for spacing and padding
- * many times over.
- */
 const BASE32_MAX_INPUT_LENGTH = 512;
 
 const TOTP_DIGITS = 6;
 
-/** RFC 6238's default time step X. */
 const TOTP_STEP_SECONDS = 30;
 
-/** One step either side, which is RFC 6238 §5.2's recommendation for drift. */
 const TOTP_DEFAULT_WINDOW = 1;
 
-/**
- * Hard ceiling on the drift window, so the work one call performs is bounded
- * whatever the caller passes. Ten steps is ±5 minutes; a window large enough
- * to matter beyond that is a clock problem, not a drift problem.
- */
 const TOTP_MAX_WINDOW = 10;
 
-/** Six ASCII digits. `\d` would do — without `u` it is ASCII-only — but say it. */
 const SIX_ASCII_DIGITS = /^[0-9]{6}$/;
 
-/**
- * Stand-in key for a secret `verifyTotpCode` cannot verify against, so that
- * case does the same HMACs and the same comparisons as a real one instead of
- * returning in microseconds. "Not enrolled" is an absent or empty secret in
- * every schema shape this will sit behind, so the fast path would otherwise
- * answer, to anyone who can reach the route, whether an account has a second
- * factor. Same move as hashing an incoming password against a dummy hash when
- * no user matches. Its bytes are never compared against anything, so a
- * constant serves.
- */
 const TOTP_DUMMY_SECRET = new Uint8Array(TOTP_SECRET_BYTES);
 
 /** A fresh 160-bit TOTP shared secret. */
@@ -227,9 +168,6 @@ export async function deriveTotpCode(secret: Uint8Array, counter: number): Promi
   }
   if (secret.length < TOTP_MIN_SECRET_BYTES) throw secretFloorError("deriveTotpCode");
 
-  // Copied, not passed through: it re-types the array as one backed by a plain
-  // ArrayBuffer, which is what WebCrypto's BufferSource accepts, and it stops
-  // the caller's buffer from being the live HMAC key.
   const key = await crypto.subtle.importKey(
     "raw",
     new Uint8Array(secret),
@@ -312,10 +250,6 @@ export async function verifyTotpCode(opts: {
   const counter = Math.floor(at.getTime() / 1000 / TOTP_STEP_SECONDS);
   if (!Number.isSafeInteger(counter) || counter < 0) return null;
 
-  // Clamped at both ends. The lower bound keeps a nonsensical window from
-  // disabling verification silently; the upper bound keeps `window` from
-  // choosing how much CPU one request spends. A NaN window collapses to the
-  // current step alone rather than falling through Math.max unnoticed.
   const span = Number.isFinite(window)
     ? Math.min(TOTP_MAX_WINDOW, Math.max(0, Math.trunc(window)))
     : 0;
@@ -324,20 +258,11 @@ export async function verifyTotpCode(opts: {
     Math.max(0, counter - span + index),
   );
 
-  // A secret under the floor cannot match anything, but it is answered at full
-  // price rather than returned on: see the dummy secret's own comment.
   const usable = secret.length >= TOTP_MIN_SECRET_BYTES;
   const key = usable ? secret : TOTP_DUMMY_SECRET;
   const candidates = await Promise.all(counters.map((step) => deriveTotpCode(key, step)));
 
-  // Bitwise `|`, not `||=` or `.some`: both short-circuit, which would make
-  // the number of comparisons depend on whether — and where — the code matched.
-  // The step is selected the same way, by arithmetic rather than by an `if`:
-  // `eq` is 1 or 0, so the expression is `counters[index]` on a match and
-  // `step` on a miss, and both arms cost one multiply and one add. A ternary
-  // here would reintroduce a branch on the comparison result, which is the one
-  // thing the reduce above exists to avoid. Every value involved is a safe
-  // integer, so the arithmetic is exact.
+  // WARNING: no short-circuit or branch on a comparison here; the loop costs the same whether and where the code matched.
   let matched = 0;
   let step = -1;
   for (const [index, candidate] of candidates.entries()) {
@@ -345,7 +270,5 @@ export async function verifyTotpCode(opts: {
     matched |= eq;
     step += eq * (counters[index] - step);
   }
-  // Two candidates can only collide when `Math.max(0, …)` clamped them onto the
-  // same counter near the epoch, in which case they are the same step anyway.
   return usable && matched === 1 ? { step } : null;
 }

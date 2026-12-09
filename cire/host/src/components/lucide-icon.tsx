@@ -16,7 +16,6 @@ export type IconProps = Omit<JSX.SvgSVGAttributes<SVGSVGElement>, "class"> & {
 
 export type LucideIcon = (props: IconProps) => JSX.Element;
 
-/** Each class once, in the order first given. */
 function classes(...parts: (string | undefined)[]): string {
   const tokens = new Set<string>();
   for (const part of parts) {
@@ -25,8 +24,6 @@ function classes(...parts: (string | undefined)[]): string {
   return [...tokens].join(" ");
 }
 
-/** True when the caller names the icon to assistive tech: an `aria-*`, `role`
- *  or `title` with a value. Otherwise the icon is decoration and hidden. */
 function named(attrs: IconProps): boolean {
   return Object.entries(attrs).some(
     ([key, value]) =>

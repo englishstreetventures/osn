@@ -1,0 +1,68 @@
+import { cleanup, render } from "@tools/solid-testing";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { RsvpAvatar } from "../../src/components/RsvpAvatar";
+import type { Rsvp } from "../../src/lib/rsvps";
+import { CLOSE_FRIEND_RING_CLASS } from "../../src/lib/ui";
+
+const baseRsvp: Rsvp = {
+  id: "rsvp_1",
+  eventId: "evt_1",
+  profileId: "usr_bob",
+  status: "going",
+  invitedByProfileId: null,
+  isCloseFriend: false,
+  createdAt: "2030-01-01T00:00:00Z",
+  profile: { id: "usr_bob", handle: "bob", displayName: "Bob Smith", avatarUrl: null },
+};
+
+function avatarWrapper(container: HTMLElement): HTMLElement {
+  return container.querySelector("span.base\\:relative") as HTMLElement;
+}
+
+describe("RsvpAvatar", () => {
+  afterEach(() => cleanup());
+
+  it("renders an <img> when user has an avatar URL", () => {
+    const { container } = render(() => (
+      <RsvpAvatar
+        rsvp={{ ...baseRsvp, profile: { ...baseRsvp.profile!, avatarUrl: "https://x/y.jpg" } }}
+      />
+    ));
+    const img = container.querySelector("img") as HTMLImageElement;
+    expect(img).toBeTruthy();
+    expect(img.src).toBe("https://x/y.jpg");
+  });
+
+  it("does NOT apply the close-friend ring when isCloseFriend is false", () => {
+    const { container } = render(() => <RsvpAvatar rsvp={baseRsvp} />);
+    const wrapper = avatarWrapper(container);
+    for (const cls of CLOSE_FRIEND_RING_CLASS.split(" ")) {
+      expect(wrapper.classList.contains(cls)).toBe(false);
+    }
+  });
+
+  it("applies the centralised close-friend ring class when isCloseFriend is true", () => {
+    const { container } = render(() => <RsvpAvatar rsvp={{ ...baseRsvp, isCloseFriend: true }} />);
+    const wrapper = avatarWrapper(container);
+    for (const cls of CLOSE_FRIEND_RING_CLASS.split(" ")) {
+      expect(wrapper.classList.contains(cls)).toBe(true);
+    }
+  });
+
+  it("applies the close-friend ring to the <img> variant too", () => {
+    const { container } = render(() => (
+      <RsvpAvatar
+        rsvp={{
+          ...baseRsvp,
+          isCloseFriend: true,
+          profile: { ...baseRsvp.profile!, avatarUrl: "https://x/y.jpg" },
+        }}
+      />
+    ));
+    const wrapper = avatarWrapper(container);
+    for (const cls of CLOSE_FRIEND_RING_CLASS.split(" ")) {
+      expect(wrapper.classList.contains(cls)).toBe(true);
+    }
+  });
+});

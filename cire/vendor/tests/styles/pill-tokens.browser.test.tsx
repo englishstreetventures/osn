@@ -4,23 +4,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";
 
-/*
- * This portal sets the two tokens `@cire/ui`'s `Button` reads for the one pill
- * language (DESIGN.md §4): `--pill-sm-height`, so a small pill stands at the
- * strips' and filters' 28px, and `--pill-ground`, the glass track's ground
- * every non-primary pill sits on. Measured under this portal's own
- * stylesheet, so a token dropped, misspelt or set to another value here goes
- * red, which `@cire/ui`'s own tests, setting their own copies, cannot see.
- * And `--elev-2`, what floats over the page, carries the inner lip in each
- * scheme, so every menu and popover is lit the same way (DESIGN.md §4).
- */
-
 afterEach(() => {
   cleanup();
   delete document.documentElement.dataset.theme;
 });
 
-/** A colour as one comparable paint, over black. */
 function paint(color: string): string {
   const ctx = document.createElement("canvas").getContext("2d")!;
   ctx.fillStyle = "#000";

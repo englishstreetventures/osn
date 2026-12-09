@@ -59,7 +59,6 @@ export interface InternalRevokeRouteOptions {
   limiter: RateLimiterBackend;
 }
 
-/** Pulls the token out of an `Authorization: Bearer <token>` header. */
 const bearer = (header: string | null): string | null => {
   if (!header) return null;
   const prefix = "Bearer ";
@@ -71,7 +70,6 @@ const bearer = (header: string | null): string | null => {
 /** The shortest secret the route accepts; a shorter one leaves it disabled (503). */
 export const MIN_REVOKE_SECRET_LENGTH = 32;
 
-/** `{ osnProfileId }`: one OSN profile id, `usr_…`, at most 64 characters. */
 const RevokeBody = Schema.Struct({
   osnProfileId: Schema.String.check(
     Schema.isMaxLength(64),
@@ -86,7 +84,6 @@ export const createInternalRevokeRoutes = (
   new Elysia({ prefix: PREFIX }).post(
     "/revoke-organiser-sessions",
     async ({ request, set }) => {
-      // Disabled when no usable secret is configured — fail closed, never open.
       if (!revokeSecret || revokeSecret.length < MIN_REVOKE_SECRET_LENGTH) {
         metricOrganiserSessionRevoked("disabled");
         set.status = 503;
@@ -128,12 +125,8 @@ export const createInternalRevokeRoutes = (
         return { error: "revoke_failed" };
       }
 
-      // Idempotent: a profile with no live sessions still succeeds. We never
-      // report a row count — that would be a free oracle on who is signed in.
       metricOrganiserSessionRevoked("ok");
       return { ok: true };
     },
-    // Sentinel parse hook — read the body by hand so malformed JSON degrades to
-    // the 400 above rather than a framework parse error.
     { parse: () => ({}) },
   );

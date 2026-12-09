@@ -81,27 +81,10 @@ export interface SortableListOptions {
 export function createSortableList(options: SortableListOptions) {
   const hintId = createUniqueId();
   const [announcement, setAnnouncement] = createSignal("");
-  /**
-   * The grip node per id, so focus can be put back after a keyboard move.
-   *
-   * Pruned of detached nodes on every move rather than by an `onCleanup` in
-   * `item()`. `item()` is called from a prop getter, so it re-runs on every
-   * access — an `onCleanup` registered there disposes with whatever scope
-   * happened to read the prop, and deleted the grip of a row that was still
-   * very much alive, which cost the focus restoration obligation 3 exists for.
-   *
-   * Pruning here keeps the map bounded (a deleted row's detached `<button>`
-   * survives only until the next move) without guessing at scope lifetimes.
-   */
   const grips = new Map<Id, HTMLButtonElement>();
-  /** The slot the pointer was last over, so only a real change ticks. */
   let lastOverId: Id | null = null;
 
   function announce(id: Id, to: number) {
-    // Clear FIRST — see obligation 4 above. The clear is flushed before the
-    // message is set, so this is two real DOM writes: empty, then the message.
-    // Unflushed, Solid would write only the last. The flush renders the move
-    // that came before it too.
     setAnnouncement("");
     flush();
     setAnnouncement(
@@ -109,12 +92,6 @@ export function createSortableList(options: SortableListOptions) {
     );
   }
 
-  /**
-   * Undo and discard rewind the order without going through `move`, so the
-   * region would otherwise keep asserting a move that has just been reversed.
-   * Cleared rather than re-announced: an undo may have reverted something other
-   * than a re-order, and guessing which would be worse than silence.
-   */
   const clearAnnouncement = () => setAnnouncement("");
 
   function move(index: number, delta: -1 | 1) {
@@ -126,13 +103,9 @@ export function createSortableList(options: SortableListOptions) {
     options.onMove(index, target);
     announce(id, target);
     options.onPhase?.("commit");
-    // Restore focus AFTER the move, which `announce` has rendered — see
-    // obligation 3.
     grips.get(id)?.focus();
   }
 
-  /** Wire the provider's drag callbacks so phases and announcements are shared
-   *  with the pointer path rather than duplicated by the consumer. */
   const dragHandlers = {
     onDragStart: () => {
       lastOverId = null;
@@ -160,17 +133,12 @@ export function createSortableList(options: SortableListOptions) {
       const id = ids[from]!;
       options.onMove(from, to);
       announce(id, to);
-      // Only a drop that actually moved something is worth confirming — a row
-      // dropped back where it started has changed nothing.
       options.onPhase?.("commit");
     },
   };
 
-  /** Props for the shared instructions every grip points at. */
   const hintProps = () => ({ id: hintId, class: "sr-only" });
 
-  /** Props for the live region. `aria-live` as well as the role, because some
-   *  AT/browser pairs only honour one of them. */
   const liveRegionProps = () => ({
     class: "sr-only",
     role: "status" as const,
@@ -179,7 +147,6 @@ export function createSortableList(options: SortableListOptions) {
 
   function item(id: Id, index: Accessor<number>, count: Accessor<number>): SortableItem {
     return {
-      /** Spread onto the grip button, BEFORE `dragActivators`' own handlers. */
       gripProps: (): GripProps => ({
         type: "button",
         "aria-label": `Reorder ${options.labelFor(id)}, position ${index() + 1} of ${count()}`,
@@ -188,14 +155,11 @@ export function createSortableList(options: SortableListOptions) {
         onKeyDown: (event: KeyboardEvent) => {
           const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
           if (delta === 0) return;
-          // Before the bounds check — see obligation 1.
           event.preventDefault();
-          // See obligation 5.
           if (event.repeat) return;
           move(index(), delta as -1 | 1);
         },
       }),
-      /** Props for one screen-reader move control. See obligation 2. */
       moveProps: (delta: -1 | 1): MoveProps => ({
         type: "button",
         disabled: delta === -1 ? index() === 0 : index() === count() - 1,

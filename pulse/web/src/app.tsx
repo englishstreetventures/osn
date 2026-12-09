@@ -11,10 +11,6 @@ import { authConfig } from "./lib/auth";
 
 import "./app.css";
 
-/**
- * Root layout. The Explore home page provides its own ExploreNav, so we
- * only render the legacy Header on non-home routes.
- */
 function Layout(props: RouteSectionProps) {
   const location = useLocation();
   const isHome = () => location.pathname === "/";

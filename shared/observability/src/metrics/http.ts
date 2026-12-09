@@ -1,14 +1,3 @@
-/**
- * Shared HTTP RED (Rate / Errors / Duration) metrics.
- *
- * These are emitted automatically by the Elysia plugin — handlers must
- * never call these directly. Their attributes are deliberately minimal
- * and use OTel HTTP semantic conventions so dashboards portable across
- * services work out of the box.
- *
- * Spec: https://opentelemetry.io/docs/specs/semconv/http/http-metrics/
- */
-
 import { HTTP_METHOD_VALUES, type HttpMethod } from "./attrs";
 import {
   createCounter,

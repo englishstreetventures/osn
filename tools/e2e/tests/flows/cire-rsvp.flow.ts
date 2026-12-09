@@ -1,12 +1,3 @@
-/**
- * Cire: a guest opens the seeded wedding's invite with their family code and
- * RSVPs, and the reply lands in cire-api's database.
- *
- * The guest session cookie comes from cire-api (`localhost:8787`) on the
- * invite site's (`localhost:4321`) cross-origin claim, and the RSVP is only
- * accepted if that cookie rides on the save.
- */
-
 import { resolve } from "node:path";
 
 import type { Page } from "@playwright/test";
@@ -14,14 +5,10 @@ import type { Page } from "@playwright/test";
 import { CIRE_GUEST, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { cookieNamed, expect, onSuiteClock, queryOne, test } from "../support/fixtures";
 
-/** The seeded ceremony Ada is invited to (`cire/db/seed/data/events.ts`). */
 const CEREMONY_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000001";
 
-/** A phone, where the event sheet is a bottom sheet and a guest swipes it. */
 const PHONE = { width: 390, height: 844 };
 
-// Touch input on, so the browser runs its touch pipeline — `touch-action`,
-// its own scroll, pointer events of type "touch" — for the swipes below.
 test.use({ hasTouch: true });
 
 interface Point {
@@ -29,13 +16,6 @@ interface Point {
   y: number;
 }
 
-/**
- * A finger on the page from `from` to `to` over `ms`, through Chromium's own
- * input pipeline (CDP `Input.dispatchTouchEvent`), so the browser decides what
- * is a scroll and what reaches the page, as on a phone. Every event carries
- * its own timestamp, so the swipe's speed is the one written here rather than
- * however fast the runner sends it. `lift: false` leaves the finger down.
- */
 async function swipe(page: Page, from: Point, to: Point, ms: number, lift = true) {
   const session = await page.context().newCDPSession(page);
   const t0 = Date.now() / 1000;
@@ -70,16 +50,12 @@ test("cire-rsvp", async ({ page, context, flow }) => {
   });
 
   await flow.step("decline optional storage", async () => {
-    // The consent prompt is an idle-hydrated island: it appears once the page
-    // settles, so wait for it rather than racing it.
     const prompt = page.getByRole("dialog", { name: "Privacy choices" });
     await expect(prompt).toBeVisible({ timeout: 60_000 });
     await prompt.getByRole("button", { name: "Reject all" }).click();
     await expect(prompt).toBeHidden();
   });
 
-  // The footer prints the commit the guest site was built from, so a report
-  // from a phone says which build it was. A local dev server has none.
   const version = await flow.step("read the build's version in the footer", async () => {
     const footer = page.getByRole("contentinfo");
     const line = footer.getByText(/^Version /);
@@ -107,7 +83,6 @@ test("cire-rsvp", async ({ page, context, flow }) => {
   });
 
   await flow.step("see who is answering", async () => {
-    // A household of one is chosen for: no question, and no "Not you?".
     await expect(page.getByText(`Answering as ${CIRE_GUEST.guestName}`)).toBeVisible();
   });
   flow.check(
@@ -124,11 +99,8 @@ test("cire-rsvp", async ({ page, context, flow }) => {
   const details = sheet.locator('[data-panel="details"]');
   const form = sheet.locator('[data-panel="rsvp"]');
   const attending = sheet.getByRole("button", { name: "Attending", exact: true }).first();
-  // The sheet's badge, by the name it has on each panel: one button whose
-  // words for the panel on screen alone give it its name.
   const giveRsvp = sheet.getByRole("button", { name: "Give RSVP", exact: true });
   const seeDetails = sheet.getByRole("button", { name: "See details", exact: true });
-  /** Which panels are on screen, by name. */
   const onScreen = () =>
     sheet.evaluate((d) =>
       [...d.querySelectorAll<HTMLElement>("[data-panel]")]
@@ -136,17 +108,11 @@ test("cire-rsvp", async ({ page, context, flow }) => {
         .map((panel) => panel.dataset.panel)
         .join(","),
     );
-  /** Where the sheet's bar is: its title, the badge and the close button, first in the scrollport. */
   const barBox = () =>
     sheet.evaluate((d) => {
       const box = (d.lastElementChild!.firstElementChild as HTMLElement).getBoundingClientRect();
       return { y: box.y, height: box.height };
     });
-  /**
-   * A point on the first line of a panel's content, across the panel's middle
-   * and clear of every control: the event's day on the details, the guest's
-   * name on the form. A swipe starts on a panel, never on the bar.
-   */
   const onContent = async (panel: "details" | "rsvp"): Promise<Point> => {
     const wrapper = sheet.locator(`[data-panel="${panel}"]`);
     const line = (await wrapper
@@ -168,12 +134,6 @@ test("cire-rsvp", async ({ page, context, flow }) => {
     await expect(giveRsvp).toBeVisible();
   });
 
-  // The page behind the sheet is locked at the root: a drag that starts on
-  // the sheet's bar or on the backdrop must not reach the invite underneath.
-  // The bar is sticky inside the sheet's scrollport, so a drag on it may
-  // scroll the sheet — never the page. A still page proves that only when the
-  // page had somewhere to go: an upward drag scrolls it down, so it needs room
-  // below it, and is moved up first when the sheet opened too near its foot.
   const locked = await flow.step("drag on the sheet's bar and on the backdrop", async () => {
     const room = () =>
       page.evaluate(
@@ -205,11 +165,6 @@ test("cire-rsvp", async ({ page, context, flow }) => {
     locked.still,
   );
 
-  // The bar is no part of either panel, so a sideways swipe on its title is no
-  // swipe between them: 200px in 150ms, a flick that would carry on anywhere
-  // on a panel. A drag that began would have mounted the form beside the
-  // details at once, and nothing in this flow has mounted it yet, so a form
-  // still absent says no drag began, with no settle to wait out.
   const afterBarSwipe = await flow.step("swipe left on the sheet's bar", async () => {
     const heading = (await sheet
       .getByRole("heading", { name: /Catholic Ceremony/ })
@@ -225,7 +180,6 @@ test("cire-rsvp", async ({ page, context, flow }) => {
   );
   flow.check("a sideways swipe on the bar draws no form in", 0, afterBarSwipe.formMounted);
 
-  /** Put the sheet back at its top, until it stays there: a fling a drag left may still be moving it. */
   const toTop = () =>
     expect
       .poll(() =>
@@ -239,22 +193,16 @@ test("cire-rsvp", async ({ page, context, flow }) => {
       .toBe(0);
 
   await flow.step("scroll the details with a vertical drag", async () => {
-    // The drag on the bar may have scrolled the sheet; this one must start from the top.
     await toTop();
     const at = await onContent("details");
-    // Slow enough to leave no fling behind: the next step needs the scroll still.
     await swipe(page, { x: at.x, y: at.y + 300 }, { x: at.x - 15, y: at.y }, 1000);
     await expect
       .poll(() => sheet.evaluate((d) => (d.lastElementChild as HTMLElement).scrollTop))
       .toBeGreaterThan(0);
   });
   flow.check("a vertical drag leaves the details on screen", true, await details.isVisible());
-  // A drag that began sideways and sprang back would leave the details on
-  // screen too, with the form drawn in beside them.
   flow.check("a vertical drag draws no form in", 0, await form.count());
 
-  // The bar stays at the top of the sheet, frosted, with the details passing
-  // under it.
   const underBar = await flow.step("scroll the details 200px under the bar", async () => {
     await toTop();
     const atRest = await barBox();
@@ -276,9 +224,6 @@ test("cire-rsvp", async ({ page, context, flow }) => {
   flow.check("the bar stays put while the details scroll", true, underBar.still);
   flow.check("the details pass under the bar", true, underBar.under);
 
-  // 20px: past the slop, so the drag begins and the form is drawn in, but
-  // under the shortest flick, so the release springs back however fast the
-  // browser reads the finger's moves (it may not honour their timestamps).
   await flow.step("drag the details a little and let go", async () => {
     await toTop();
     const at = await onContent("details");
@@ -290,9 +235,6 @@ test("cire-rsvp", async ({ page, context, flow }) => {
   });
   flow.check("a short drag springs back to the details", true, await details.isVisible());
 
-  // The badge's words follow the finger rather than changing once the panels
-  // land: held part-way, "Give RSVP" is leaving the badge by the start as "See
-  // details" comes in from the end, each partly shown and side by side.
   const midSwipe = await flow.step(
     "hold a swipe part-way, and see the badge follow it",
     async () => {
@@ -375,7 +317,6 @@ test("cire-rsvp", async ({ page, context, flow }) => {
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
   });
 
-  // The sender by first name: the local seed mints fresh guest ids on every boot.
   const row = queryOne<{ status: string; created_at: number; sender: string | null }>(
     DB_FILES.cire,
     `SELECT r.status, r.created_at, s.first_name AS sender FROM rsvps r
@@ -389,6 +330,5 @@ test("cire-rsvp", async ({ page, context, flow }) => {
   );
   flow.check("rsvps row for Ada at the ceremony", "attending", row?.status ?? "missing");
   flow.check("rsvps row written on the suite clock", true, onSuiteClock(row?.created_at));
-  // A one-guest household is chosen for on claim, so its reply is Ada's own.
   flow.check("rsvps row recorded as sent by Ada", "Ada", row?.sender ?? "none");
 });

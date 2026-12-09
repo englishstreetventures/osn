@@ -9,7 +9,6 @@ import { commitBatchResults, DbService } from "../db";
 import { getWaitUntil } from "../lib/execution-ctx";
 import { runCire } from "../observability";
 
-/** The topic every open tab showing one wedding listens on. */
 const weddingTopic = (weddingId: string): string => `cire:wedding:${weddingId}`;
 
 /**
@@ -50,8 +49,6 @@ export const createWeddingSignals = (hub: HubNamespace | undefined): WeddingSign
   ) => {
     const work = publish(hub, weddingTopic(weddingId), kind, { revokeSubjects: revoked });
     const waitUntil = getWaitUntil(request);
-    // Inline with no execution context (unit tests, the local Bun server), and
-    // with no hub, where the publish only counts and sends nothing.
     return waitUntil && hub ? Effect.sync(() => waitUntil(runCire(work))) : work;
   };
   return {

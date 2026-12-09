@@ -47,10 +47,6 @@ interface DetailsPanelProps {
   rsvpClosedOn?: string;
 }
 
-/**
- * A labelled part of the panel, under its gold eyebrow: an `<h3>`, one level
- * under the sheet's title, which is an `<h2>` in its bar.
- */
 function Section(props: { label: string; children: JSX.Element }) {
   return (
     <section>
@@ -62,12 +58,6 @@ function Section(props: { label: string; children: JSX.Element }) {
   );
 }
 
-/**
- * One row of the key facts: a glyph in the metal and the term it stands for,
- * then the fact. The term is for assistive technology; the glyph says it on
- * screen. The glyph is a graphical object, so the metal, held to 3:1, is its
- * colour rather than the prose gold.
- */
 function Fact(props: { term: string; icon: JSX.Element; children: JSX.Element }) {
   return (
     <div class="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
@@ -80,7 +70,6 @@ function Fact(props: { term: string; icon: JSX.Element; children: JSX.Element })
   );
 }
 
-/** An 18px line glyph drawn in the current colour. */
 function Glyph(props: { children: JSX.Element }) {
   return (
     <svg
@@ -117,7 +106,6 @@ function PinGlyph() {
   );
 }
 
-/** A guest and a plus: who may come. */
 function GuestPolicyGlyph() {
   return (
     <Glyph>
@@ -158,7 +146,6 @@ function PeopleGlyph() {
  * and no hairline over nothing.
  */
 export function DetailsPanel(props: DetailsPanelProps) {
-  // Memos: each is read by its `Show` and again inside it.
   const day = createMemo(() => formatEventDay(props.event));
   const timeRange = createMemo(() => formatTimeRange(props.event));
   const zone = createMemo(() => timezoneName(props.event));
@@ -166,20 +153,14 @@ export function DetailsPanel(props: DetailsPanelProps) {
   const description = () => (hasText(props.event.description) ? props.event.description : null);
   const swatches = () =>
     (props.event.dressCodePalette ?? []).filter((swatch) => isValidColor(swatch.color));
-  // Only the colours that can be painted count: a palette of nothing but
-  // refused colours is no dress code, and would leave the label over nothing.
   const dressCode = () => hasDressCode(props.event.dressCodeDescription, swatches());
   const dressCodeText = () =>
     hasText(props.event.dressCodeDescription) ? props.event.dressCodeDescription : null;
   const moodboard = () =>
     hasPinterest(props.event.pinterestUrl) ? props.event.pinterestUrl : null;
-  // Each block shows when `invite-emptiness` says it has content, the rule
-  // the organiser's Events list mirrors.
   const runOfShow = createMemo(() =>
     hasRunOfShow(props.event.runOfShow) ? runOfShowLines(props.event) : [],
   );
-  // Also needs the household: "Plus-ones welcome" is said only to one that
-  // can bring someone, so a policy of only that shows nothing to the rest.
   const policy = createMemo(() =>
     hasGuestPolicy(
       props.event.childrenPolicy,
@@ -191,8 +172,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
   );
   const gettingThere = () => (hasText(props.event.gettingThere) ? props.event.gettingThere : null);
 
-  // The guest's own clock is read in the browser, once mounted, so the first
-  // render matches a server render whatever zone the server ran in.
   const [guestZone, setGuestZone] = createSignal<string | null>(null);
   onSettled(() => {
     setGuestZone(browserTimeZone());
@@ -202,8 +181,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
     return theirs ? guestLocalTime(props.event, theirs) : null;
   });
 
-  // Past the deadline: when replies shut, and the one way still open to the
-  // household — the couple, directly — as the RSVP form's own notice puts it.
   const closedNotice = () => {
     if (!props.rsvpClosed) return null;
     const when = props.rsvpClosedOn
@@ -217,22 +194,13 @@ export function DetailsPanel(props: DetailsPanelProps) {
 
   return (
     <>
-      {/* Room under it only while it says something: with RSVPs open the
-          header is an empty live region, and the facts start at the top. */}
       <header class={{ "mb-6": props.rsvpClosed === true }}>
-        {/* Rendered whether or not RSVPs have closed, and empty while they
-            are open: assistive tech announces a change inside a live region
-            it was already watching, so a deadline that passes with this
-            panel open is heard, not just seen. Only its contents come and
-            go — the closed notice's box with them — never the region. */}
         <div
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice about the wedding, not the result of anything the guest did.
           role="status"
         >
           <Show when={closedNotice()}>
             {(notice) => (
-              // The closed treatment `RsvpDeadlineNotice` gives the same
-              // fact: a hairline box, muted ink, nothing washed behind it.
               <p class="font-body text-ui-sm leading-ui-normal border-border text-text-muted rounded-sm border px-4 py-3">
                 {notice()}
               </p>
@@ -241,7 +209,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
         </div>
       </header>
 
-      {/* The plan: the facts a guest opens this for, before any decoration. */}
       <dl class="m-0 flex flex-col gap-5">
         <Show when={day()}>
           <Fact term="When" icon={<CalendarGlyph />}>
@@ -271,7 +238,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
           {(names) => (
             <Fact term="Who's invited" icon={<PeopleGlyph />}>
               <p class="font-body text-text text-ui-base font-light">
-                {/* The term already says it to assistive technology. */}
                 <span aria-hidden="true">Invited: </span>
                 {names()}
               </p>
@@ -279,7 +245,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
           )}
         </Show>
 
-        {/* Last of the facts, so the date and the venue keep the first screen. */}
         <Show when={policy()}>
           {(lines) => (
             <Fact term="Guest policy" icon={<GuestPolicyGlyph />}>
@@ -310,9 +275,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
         </Show>
       </dl>
 
-      {/* The run of show, in time order from the start, on the event's own
-          clock; the zone is named when the guest's own clock reads
-          differently, as the When row's "Your time" is. */}
       <Show when={runOfShow().length > 0}>
         <div class="border-border/80 mt-7 border-t pt-7">
           <Section label="Run of show">
@@ -325,9 +287,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
                       class="font-body text-text-muted text-ui-sm pt-0.5 whitespace-nowrap tabular-nums"
                     >
                       {line.clock}
-                    </time>
-                    {/* A space, so the line reads "4:00 pm Ceremony" rather
-                        than run together; a grid draws none for it. */}{" "}
+                    </time>{" "}
                     <span class="font-body text-text text-ui-base leading-ui-normal font-light wrap-anywhere">
                       {line.label}
                     </span>
@@ -344,14 +304,11 @@ export function DetailsPanel(props: DetailsPanelProps) {
         </div>
       </Show>
 
-      {/* The occasion, under one hairline, and only when there is any. */}
       <Show when={description() || dressCode() || moodboard()}>
         <div class="border-border/80 mt-7 flex flex-col gap-8 border-t pt-7">
           <Show when={description()}>
             {(text) => (
               <Section label="About">
-                {/* `wrap-anywhere`: a link pasted into the description has
-                    nowhere else to break, and the sheet clips sideways. */}
                 <p class="font-body text-text-muted text-ui-base leading-ui-relaxed font-light wrap-anywhere whitespace-pre-line">
                   {text()}
                 </p>
@@ -369,12 +326,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
                 )}
               </Show>
 
-              {/* A list of colours, each named as the organiser wrote it. The
-                  circle is the colour itself and says nothing the name does
-                  not, so it is hidden from assistive technology; its ring is
-                  the control boundary, held to 3:1 on every scheme, so a dark
-                  colour on a dark invite still has an edge. A fixed column
-                  width (five across at 390px) keeps the names in a grid. */}
               <Show when={swatches().length > 0}>
                 <ul class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(3.75rem,1fr))] gap-x-2 gap-y-4 p-0">
                   <For each={swatches()}>
@@ -406,8 +357,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
         </div>
       </Show>
 
-      {/* How to get there: last, after the occasion. Line breaks kept, and
-          `wrap-anywhere` for a pasted link, as About has. */}
       <Show when={gettingThere()}>
         {(notes) => (
           <div class="border-border/80 mt-7 border-t pt-7">

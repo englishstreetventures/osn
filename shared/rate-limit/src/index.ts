@@ -1,19 +1,4 @@
 /**
- * Generic per-key fixed-window rate limiter for unauthenticated endpoints.
- *
- * Designed for auth routes where keying is by IP address (callers aren't
- * authenticated). The default in-memory backend stores state in-process —
- * resets on restart, and every process or Worker isolate counts on its own.
- *
- * The `RateLimiterBackend` interface is backend-agnostic, so a route takes
- * whichever backend its composition root passes: this in-memory one, the
- * Workers native binding below, or a shared counter such as osn-api's
- * coordination store. `check()` returns `boolean | Promise<boolean>` so
- * consumers `await` the result — sync backends resolve immediately, async
- * ones return a real promise.
- */
-
-/**
  * Backend-agnostic rate limiter contract. The in-memory implementation
  * (`createRateLimiter`) satisfies this sync-only; the native binding and the
  * coordination store satisfy it async. Route factories depend on this
@@ -50,12 +35,6 @@ export function createRateLimiter(config: RateLimiterConfig): RateLimiter {
   const maxEntries = config.maxEntries ?? 10_000;
   let lastSweep = Date.now();
 
-  /**
-   * Evict expired entries. Runs on every check() call but short-circuits
-   * if less than one window has elapsed since the last sweep, so a busy
-   * limiter does not walk its whole map on every request.
-   * Also runs unconditionally when store exceeds maxEntries as a hard cap.
-   */
   function sweep() {
     const now = Date.now();
     if (store.size <= maxEntries && now - lastSweep < config.windowMs) return;
@@ -160,7 +139,6 @@ export function isUnresolvedIp(ip: string): boolean {
 export function isValidIp(value: string): boolean {
   const v = value.trim();
   if (v.length === 0 || v.length > 45) return false;
-  // IPv4: four dot-separated 0-255 octets (no leading zeros / non-numerics).
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
   const m = ipv4.exec(v);
   if (m) {
@@ -169,16 +147,11 @@ export function isValidIp(value: string): boolean {
       return n >= 0 && n <= 255 && String(n) === o;
     });
   }
-  // IPv6: only valid IPv6 characters (hex groups, '::' compression,
-  // IPv4-mapped tails), and at least two colons OR a '::' run so a bare
-  // `ipv4:port` (one colon, no '::') is rejected rather than mis-accepted.
-  // Shape-only — no per-group length / count validation.
   if (!/^[0-9a-fA-F:.]+$/.test(v)) return false;
   const colons = (v.match(/:/g) ?? []).length;
   return v.includes("::") || colons >= 2;
 }
 
-/** The eight 16-bit groups of an IPv6 address, or null when it does not parse. */
 function ipv6Groups(value: string): number[] | null {
   let text = value.toLowerCase();
   const tail: number[] = [];
@@ -186,7 +159,6 @@ function ipv6Groups(value: string): number[] | null {
   if (lastColon < 0) return null;
   const lastPart = text.slice(lastColon + 1);
   if (lastPart.includes(".")) {
-    // A trailing dotted IPv4 address fills the last two groups.
     if (!isValidIp(lastPart)) return null;
     const octets = lastPart.split(".").map(Number);
     tail.push((octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!);
@@ -293,22 +265,18 @@ export function getClientIp(
   headers: Record<string, string | undefined>,
   options?: ClientIpOptions,
 ): string {
-  // Legacy default (deprecated): left-most XFF, "unknown" fallback. Kept for
-  // backward compatibility so un-migrated call sites still build.
   if (options === undefined) {
     const forwarded = headers["x-forwarded-for"];
     if (forwarded) return forwarded.split(",")[0]!.trim();
     return "unknown";
   }
 
-  // 1. Cloudflare: cf-connecting-ip only, never fall back to XFF.
   if (options.trustCloudflare) {
     const cf = headers["cf-connecting-ip"]?.trim();
     if (cf && isValidIp(cf)) return cf;
     return UNRESOLVED_IP;
   }
 
-  // 2. Trusted reverse proxies: Nth-from-right of x-forwarded-for.
   const proxyCount = options.trustedProxyCount ?? 0;
   if (proxyCount > 0) {
     const forwarded = headers["x-forwarded-for"];
@@ -317,15 +285,12 @@ export function getClientIp(
       .split(",")
       .map((p) => p.trim())
       .filter((p) => p.length > 0);
-    // Need at least `proxyCount` hops to identify the entry the closest
-    // trusted proxy observed. Fewer means the chain was truncated/forged.
     if (parts.length < proxyCount) return UNRESOLVED_IP;
     const candidate = parts[parts.length - proxyCount];
     if (!candidate || !isValidIp(candidate)) return UNRESOLVED_IP;
     return candidate;
   }
 
-  // 3. Direct / dev: trust only the transport socket peer.
   const socketIp = options.socketIp?.trim();
   if (socketIp && isValidIp(socketIp)) return socketIp;
   return UNRESOLVED_IP;

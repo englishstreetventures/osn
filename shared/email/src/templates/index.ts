@@ -32,6 +32,8 @@ import {
   renderEnquiryReply,
   renderEnquiryQuote,
   type EnquiryNewData,
+  type EnquiryNewEmailOnlyData,
+  type EnquiryNewThreadData,
   type EnquiryReplyData,
   type EnquiryQuoteData,
 } from "./enquiry";
@@ -292,7 +294,6 @@ export function renderTemplate<T extends EmailTemplate>(
     case "wedding-owner-change":
       return renderWeddingOwnerChange(data as EmailTemplateData<"wedding-owner-change">);
   }
-  // Exhaustive — compile error if a template is added without a branch.
   const _exhaustive: never = template;
   return _exhaustive;
 }
@@ -344,6 +345,8 @@ export type {
   OrganisationOwnershipReceivedData,
   EmailChangedData,
   EnquiryNewData,
+  EnquiryNewEmailOnlyData,
+  EnquiryNewThreadData,
   InstanceNameData,
   LinkData,
   RecoveryLinkData,

@@ -1,10 +1,3 @@
-/**
- * A stand-in mail provider for the browser Email Verification API: the DNS
- * record that names it, its metadata and keys, all behind one `fetch` the
- * verifier's network takes, and a mint that plays both the issuer (the EVT)
- * and the browser (the key-binding JWT), so a test can break any one part.
- */
-
 import { createHash } from "node:crypto";
 
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";

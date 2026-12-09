@@ -53,8 +53,6 @@ export interface OriginTrialPayload {
   isSubdomain: boolean;
 }
 
-// A token is one version byte, a 64-byte signature, a 4-byte big-endian
-// payload length, then the payload as JSON.
 const VERSION_BYTES = 1;
 const SIGNATURE_BYTES = 64;
 const LENGTH_BYTES = 4;

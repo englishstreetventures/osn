@@ -21,11 +21,6 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding, ownerSeat } from "../test-helpers/wedding";
 
-/**
- * The sender on its own, through a transport that has `sendBatch` the way the
- * Resend one does — the route tests use the log transport, which has none.
- */
-
 const ADDRESSES: Record<string, string> = {
   usr_a: "a@example.test",
   usr_b: "b@example.test",
@@ -88,7 +83,6 @@ describe("createOwnerNotices", () => {
     );
     expect(transport.batches).toHaveLength(1);
     const [batch] = transport.batches;
-    // usr_c and usr_d share an inbox, which gets one copy.
     expect(batch?.map((m) => m.to)).toEqual([
       "b@example.test",
       "a@example.test",
@@ -140,7 +134,6 @@ describe("createOwnerNotices", () => {
   });
 
   it("tells a sole owner of their own delete, from the actor's budget alone", async () => {
-    // The wedding's budget is already spent; the delete notice does not use it.
     const { notices, run, transport } = setup({ emailsPerDay: 1 }, ["usr_a"]);
     await run(
       notices.ownerChanged({
@@ -166,11 +159,6 @@ describe("createOwnerNotices", () => {
 });
 
 describe("createOwnerNotices — an upgrade refund", () => {
-  /**
-   * Every owner hears that a payment for the wedding was refunded, with the
-   * amount and where to write; it names no reason, since the reason can be
-   * another owner's act.
-   */
   it("tells every owner, once each, with the tier, the amount and cire's address", async () => {
     const { notices, run, transport } = setup({}, ["usr_a", "usr_b"]);
     const before = await counterValue(CIRE_METRICS.ownerNotice, {
@@ -239,7 +227,6 @@ describe("createOwnerNotices — an upgrade refund", () => {
     }
   });
 
-  /** The caller records the owners as told only on a notice that went out. */
   it("says whether it mailed anyone", async () => {
     const sent = setup({}, ["usr_a"]);
     const answer = (n: typeof sent) =>
@@ -253,10 +240,6 @@ describe("createOwnerNotices — an upgrade refund", () => {
     expect(await answer(nobody)).toBe(false);
   });
 
-  /**
-   * A refund notice spends a budget of the wedding's own: it has no acting
-   * owner, so it must not share one platform-wide key.
-   */
   it("spends only the wedding's own budget", async () => {
     const { notices, run, transport } = setup({ emailsPerDay: 2 }, ["usr_a"]);
     const refund = (weddingId: string) =>
@@ -276,13 +259,7 @@ describe("createOwnerNotices — an upgrade refund", () => {
     ).toBe(before + 1);
   });
 
-  /**
-   * Refund notices and owner-change notices spend different keys: refunds an
-   * owner set off cannot use up the budget an owner's removal is told from,
-   * and owner changes cannot leave a refund untold.
-   */
   it("leaves the owner-change budget alone, and the other way round", async () => {
-    // Two owners: each notice is two emails, the whole of a day's budget.
     const { notices, run, transport } = setup({ emailsPerDay: 2 }, ["usr_a", "usr_b"]);
     const refund = () =>
       notices.refundIssued({
@@ -321,13 +298,6 @@ describe("createOwnerNotices — an upgrade refund", () => {
   });
 });
 
-/**
- * An owner retired the Stripe account money gifts are paid into. Every owner
- * hears of it, so a replace while the holder is seated always reaches the
- * holder; an absent holder is not an owner and hears nothing. The notice
- * spends a budget of its own for the wedding, so owner changes cannot use up
- * the budget a replace is told from.
- */
 describe("createOwnerNotices — a payout account retired", () => {
   type Retired = Parameters<ReturnType<typeof createOwnerNotices>["payoutRetired"]>[0];
   const retired = (over: Partial<Retired> = {}): Retired => ({
@@ -389,7 +359,6 @@ describe("createOwnerNotices — a payout account retired", () => {
 
   it("tells every owner of an absent holder's account, and not the holder", async () => {
     const { notices, run, transport, db } = setup({}, ["usr_a", "usr_b"]);
-    // usr_c held the account and now sits below owner.
     db.insert(weddingHosts)
       .values({ ...ownerSeat("wed_one", "usr_c"), role: "editor" })
       .run();
@@ -402,7 +371,6 @@ describe("createOwnerNotices — a payout account retired", () => {
 
   it("does not mail an owner the actor seated in the last day, named or not", async () => {
     const { notices, run, transport, db } = setup({}, ["usr_a"]);
-    // Two strangers the actor made owners an hour ago, with no say in it.
     const anHourAgo = new Date(Date.now() - 60 * 60 * 1000);
     for (const id of ["usr_b", "usr_c"]) {
       db.insert(weddingHosts)
@@ -433,7 +401,6 @@ describe("createOwnerNotices — a payout account retired", () => {
   });
 
   it("is told even when owner changes have spent the wedding's budget, and spends only its own", async () => {
-    // Two owners: each notice is two emails, the whole of a day's budget.
     const { notices, run, transport } = setup({ emailsPerDay: 2 }, ["usr_a", "usr_b"]);
     const change = () =>
       notices.ownerChanged({
@@ -444,13 +411,10 @@ describe("createOwnerNotices — a payout account retired", () => {
       });
     await run(change());
     expect(transport.batches).toHaveLength(1);
-    // The wedding's and the actor's budgets are spent; the retire is told.
     await run(notices.payoutRetired(retired()));
     expect(transport.batches).toHaveLength(2);
-    // And owner changes still have nothing left, so the retire spent neither.
     await run(change());
     expect(transport.batches).toHaveLength(2);
-    // A second retire the same day finds its own budget spent.
     await run(notices.payoutRetired(retired()));
     expect(transport.batches).toHaveLength(2);
   });
@@ -460,7 +424,6 @@ describe("createOwnerNotices — a payout account retired", () => {
       ["usr_a", { handle: "ama", displayName: "Ama", avatarUrl: null }],
       ["usr_b", { handle: "jo", displayName: null, avatarUrl: null }],
     ]);
-    // Answers only for the ids it is asked about, as osn-api does.
     const { notices, run, transport } = setup(
       {
         resolveDisplays: async (ids) =>
@@ -515,7 +478,6 @@ describe("createOwnerNotices — a payout account retired", () => {
   });
 
   it("tells a replaced holder even when no one else has an address", async () => {
-    // usr_x retired it and osn-api has no address for them.
     const { notices, run, transport } = setup({}, ["usr_a", "usr_x"]);
     await run(
       notices.payoutRetired(
@@ -542,9 +504,6 @@ describe("createOwnerNotices — a payout account retired", () => {
   });
 
   it("always tells the holder of a replace, however many retires came before it", async () => {
-    // Retires earlier in the day have spent the wedding's retire budget. Each
-    // replace needs the holder to have connected an account again, so their
-    // copy is never what a budget bounds.
     const { notices, run, transport } = setup({ emailsPerDay: 2 }, ["usr_a", "usr_b"]);
     await run(notices.payoutRetired(retired()));
     expect(transport.batches).toHaveLength(1);
@@ -558,15 +517,9 @@ describe("createOwnerNotices — a payout account retired", () => {
   });
 });
 
-/**
- * An owner who removed their Cire data and left: cire keeps nothing naming
- * them afterwards, so the notice spends the wedding's budget only, never a
- * budget keyed by the person.
- */
 describe("createOwnerNotices — an owner who left", () => {
   it("spends each wedding's budget alone, and none keyed by the person who left", async () => {
     const { notices, run, transport } = setup({ emailsPerDay: 1 }, ["usr_a", "usr_b"]);
-    // usr_a's own budget is spent by a change they made on the other wedding.
     await run(
       notices.ownerChanged({
         weddingId: "wed_two",
@@ -580,7 +533,6 @@ describe("createOwnerNotices — an owner who left", () => {
       notices.ownerLeft({ weddingId, leaverOsnProfileId: "usr_a" });
     await run(left("wed_one"));
     expect(copiesOf(transport.batches[1])).toEqual(["b@example.test"]);
-    // The wedding's budget is now spent; the other wedding's is not.
     await run(left("wed_one"));
     expect(transport.batches).toHaveLength(2);
   });
@@ -593,13 +545,7 @@ describe("createOwnerNotices — an owner who left", () => {
   });
 });
 
-/**
- * The owner who held the wedding's payout account deleted their OSN account.
- * The erasure has no acting owner and keeps nothing naming the person, so the
- * notice spends the wedding's budget only, and names no one.
- */
 describe("createOwnerNotices — a payout account holder erased", () => {
-  /** The notice for `weddingId`, marked in `markers` (a fresh store by default). */
   const holderErased = (
     notices: ReturnType<typeof createOwnerNotices>,
     weddingId: string,
@@ -609,8 +555,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
   ) => notices.payoutHolderErased({ weddingId, accountId, erasedProfileIds, markers });
 
   it("tells every owner outside the erased account, naming no one", async () => {
-    // Names nobody, so it asks osn-api for no display name: one call fewer
-    // in the erasure's invocation.
     const asked: string[][] = [];
     const { notices, run, transport } = setup(
       {
@@ -664,11 +608,9 @@ describe("createOwnerNotices — a payout account holder erased", () => {
 
   it("spends the wedding's budget alone, and writes none keyed by a person", async () => {
     const { notices, run, transport, db } = setup({ emailsPerDay: 1 }, ["usr_a", "usr_b"]);
-    // A fresh marker store each time, so the budget, not a marker, holds the second.
     const erased = () => holderErased(notices, "wed_one", ["usr_a"]);
     await run(erased());
     expect(copiesOf(transport.batches[0])).toEqual(["b@example.test"]);
-    // The wedding's budget is now spent.
     await run(erased());
     expect(transport.batches).toHaveLength(1);
     expect(
@@ -689,8 +631,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     const failedBefore = await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, readFailed);
     const okBefore = await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, readOk);
     await run(holderErased(notices, "wed_one", ["usr_a"], markers));
-    // No mark yet is an answer, not a failure, and asks for no second read:
-    // one read and one write a notice.
     expect(await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, readFailed)).toBe(failedBefore);
     expect(await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, readOk)).toBe(okBefore + 1);
     expect(transport.batches).toHaveLength(1);
@@ -701,7 +641,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
       at: expect.any(Number),
       weddingId: "wed_one",
       accountId: "acc_erased",
-      // HMAC-SHA-256 of `wed_one:usr_b` under the fixed local key.
       told: ["4f24fe0d39324dc8d1d87920187426df756a9a8d038817df3d9143b252e1fcb6"],
     });
     expect(JSON.stringify(mark)).not.toContain("usr_b");
@@ -719,8 +658,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
   });
 
   it("tells an owner the mark does not hold, and only them, keeping the owners it holds", async () => {
-    // An owner seated after the first send — or removed before it and seated
-    // again by a restore — is not in the mark.
     const { notices, run, transport, db } = setup({}, ["usr_a", "usr_b"]);
     const markers = memoryOwnerNoticeMarkers();
     await run(holderErased(notices, "wed_one", ["usr_a"], markers));
@@ -741,9 +678,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
   it("a read that fails over a kept mark mails every owner, then adds to that mark", async () => {
     const { notices, run, transport } = setup({}, ["usr_a", "usr_b", "usr_c"]);
     const memory = memoryOwnerNoticeMarkers();
-    // A mark that holds usr_b, told by an earlier call.
     const toldB = await Effect.runPromise(memory.digest("wed_one", "usr_b"));
-    // An owner told before who has left the wedding since: kept, though not mailed.
     const toldGone = await Effect.runPromise(memory.digest("wed_one", "usr_gone"));
     await Effect.runPromise(
       memory.mark({
@@ -767,7 +702,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
       digest: memory.digest,
     };
     await run(holderErased(notices, "wed_one", ["usr_a"], flaky));
-    // The first read failed, so every owner was mailed.
     expect(transport.batches.map(copiesOf)).toEqual([["b@example.test", "Shared@example.test"]]);
     expect(reads).toBe(2);
     const [mark] = memory.markers();
@@ -777,8 +711,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
   });
 
   it("honours a mark only under the key it was written with", async () => {
-    // One bucket, two keys: the digests are keyed, so a mark written under one
-    // key holds no owner for a store holding another.
     const objects = new Map<string, string>();
     const bucket = {
       get: async (key: string) => {
@@ -822,7 +754,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     });
     const logs = await captureLogs(() => run(holderErased(notices, "wed_one", ["usr_a"], noKey)));
     await run(holderErased(notices, "wed_one", ["usr_a"], noKey));
-    // Sent each time, never guarded, never written.
     expect(transport.batches.map(copiesOf)).toEqual([["b@example.test"], ["b@example.test"]]);
     expect(calls).toEqual([]);
     expect(logs).toContain('"reason":"no_key"');
@@ -832,7 +763,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
   });
 
   it("marks every owner one shared address reached", async () => {
-    // usr_c and usr_d share an address, so one copy tells both.
     const { notices, run, transport } = setup({}, ["usr_a", "usr_c", "usr_d"]);
     const markers = memoryOwnerNoticeMarkers();
     await run(holderErased(notices, "wed_one", ["usr_a"], markers));
@@ -861,7 +791,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     expect(asked).toEqual([]);
     expect(transport.batches).toEqual([]);
     expect(markers.markers()).toEqual([]);
-    // Nobody to tell is not the same as everybody told.
     expect(await counterValue(CIRE_METRICS.ownerNotice, nobody)).toBe(before + 1);
   });
 
@@ -871,7 +800,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     await run(holderErased(notices, "wed_one", ["usr_a"], markers, "acc_earlier"));
     await run(holderErased(notices, "wed_two", ["usr_a"], markers));
     expect(transport.batches).toHaveLength(2);
-    // The account's own notice on the first wedding still goes.
     await run(holderErased(notices, "wed_one", ["usr_a"], markers));
     expect(transport.batches).toHaveLength(3);
     expect(markers.markers()).toHaveLength(3);
@@ -937,11 +865,9 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     expect(transport.batches).toEqual([]);
     expect(markers.markers()).toEqual([]);
     expect(await counterValue(CIRE_METRICS.ownerNotice, failed)).toBe(before.failed + 1);
-    // Nothing went, so no write is tried at all.
     expect(await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, writeFailed)).toBe(
       before.writeFailed,
     );
-    // The payout-holder notice's lines name no id, the wedding's included.
     const notSent = logs.split("\n").find((line) => line.includes("owner notice not sent"));
     expect(notSent).toContain('"kind":"payout_holder_erased"');
     expect(notSent).toContain('"result":"failed"');
@@ -956,7 +882,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
   });
 
   it("marks only the owners a copy went to, so a later call reaches the rest and no one twice", async () => {
-    // osn-api answers for usr_b alone at first: only usr_b is marked told.
     let partial = true;
     const { notices, run, transport } = setup(
       {
@@ -981,7 +906,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     expect(transport.batches.map(copiesOf)).toEqual([["b@example.test"], ["Shared@example.test"]]);
     expect(markers.markers()[0]?.told).toHaveLength(2);
 
-    // The budget holding a copy back marks only the owner it let through.
     const budget = setup({ emailsPerDay: 1 }, ["usr_a", "usr_b", "usr_c"]);
     const budgetMarkers = memoryOwnerNoticeMarkers();
     await budget.run(holderErased(budget.notices, "wed_one", ["usr_a"], budgetMarkers));

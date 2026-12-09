@@ -76,13 +76,6 @@ type RadioContextValue = {
 
 const RadioContext = createContext<RadioContextValue | null>(null);
 
-/**
- * Root gap and direction, either box: 16px between radios in a row, twice the
- * radio-to-words gap so each radio reads with its own words, and 8px in a
- * column. A column lays each radio out at its own width, so only the radio and
- * its words answer a click, as a `Checkbox` does. With `touch`, below `md`, the
- * rows' own padding spaces them, so they abut.
- */
 const ROOT = {
   horizontal: "base:flex base:flex-wrap base:gap-x-4 base:gap-y-2",
   vertical: "base:flex base:flex-col base:items-start base:gap-2",
@@ -116,24 +109,18 @@ const RadioGroup: Component<RadioGroupProps> = (props) => {
   const name = () => props.name ?? fallbackName;
   let root: HTMLDivElement | undefined;
 
-  /** Every radio back to the value the group was given. */
   const restore = () => {
     for (const radio of root?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? []) {
       if (radio.name === name()) radio.checked = radio.value === props.value;
     }
   };
 
-  // A server-rendered page that the browser restores — a reload, a back
-  // navigation the cache missed — can choose a radio before it hydrates, and
-  // hydration writes no property. Put the caller's value back once mounted.
   onSettled(() => {
     restore();
   });
 
   const choose = (input: HTMLInputElement) => {
     const next = input.value;
-    // Controlled: put every radio back to the value the group was given, and
-    // let `value` move them if the caller agrees.
     restore();
     props.onChange?.(next);
   };
@@ -155,7 +142,6 @@ const RadioGroup: Component<RadioGroupProps> = (props) => {
         role="radiogroup"
         class={clsx(
           ROOT[props.orientation ?? "horizontal"],
-          // The rows' own step and leading, so the pull-in's `lh` is a row's line.
           DRAWN_TEXT[props.size ?? "md"],
           props.touch && ROOT_TOUCH,
           props.class,
@@ -205,7 +191,6 @@ const RadioGroupItem: Component<RadioGroupItemProps> = (props) => {
   const input = (
     <input
       type="radio"
-      // `peer` marks the drawn circle's focus outline; it is not a utility.
       class={native() ? NATIVE_RADIO : "peer base:sr-only"}
       name={group.name()}
       value={props.value}
@@ -214,19 +199,12 @@ const RadioGroupItem: Component<RadioGroupItemProps> = (props) => {
       aria-labelledby={hasDescription() ? titleId : undefined}
       aria-describedby={idList(props["aria-describedby"], hasDescription() && descriptionId)}
       onClick={(event) => {
-        // A click on the label reaches the input without focusing it in every
-        // engine; focus it, so the arrow keys carry on from here.
         event.currentTarget.focus();
       }}
       onChange={(event) => group.choose(event.currentTarget)}
     />
   );
 
-  // The dot is drawn only while chosen, as Kobalte's indicator was: an 8px
-  // disc in the circle's one grid cell, so it is centred by layout, not by
-  // arithmetic, and 3px of ground ring it inside the edge. A contrast theme
-  // would repaint it in the circle's own colour, so there it keeps the theme's
-  // text colour (its `currentColor`).
   const circle = (
     <span
       aria-hidden="true"
@@ -245,14 +223,12 @@ const RadioGroupItem: Component<RadioGroupItemProps> = (props) => {
     </span>
   );
 
-  // Reactive, so a box that changes after mount draws the new one whole.
   const box = () => (native() ? input : [input, circle]);
 
   return (
     <label
       class={clsx(
         native() ? NATIVE_ROW : DRAWN_ROW,
-        // The type is the row's, so the first-line slot and the words share one line.
         native() ? NATIVE_TEXT[group.size()] : DRAWN_TEXT[group.size()],
         group.touch() && TOUCH_ROW,
         props.class,

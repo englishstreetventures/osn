@@ -1,5 +1,104 @@
 # @osn/api
 
+## 0.30.27
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [358527e]
+- Updated dependencies [b7848e3]
+  - @pulse/db@0.20.36
+  - @zap/db@0.7.15
+  - @shared/crypto@0.18.3
+  - @shared/db-utils@0.15.1
+  - @shared/observability@0.28.4
+  - @shared/openapi-tools@0.1.12
+  - @shared/osn-auth-client@0.8.21
+  - @shared/rate-limit@0.4.4
+  - @osn/db@0.33.5
+
+## 0.30.26
+
+### Patch Changes
+
+- Updated dependencies [df6ab6c]
+  - @osn/db@0.33.4
+  - @shared/crypto@0.18.2
+  - @shared/osn-auth-client@0.8.20
+
+## 0.30.25
+
+### Patch Changes
+
+- d312452: pulse-api's Worker keeps both of its outbound ARC keys, the graph bridge's and the leave-app key, registered with osn-api from the requests each isolate serves. A new isolate holds each request until both keys register or 3 seconds pass; each registration runs under the starting request's `waitUntil` to its 10-second timeout; a failed one is logged and sent again on the next request; and a key that still signs is replaced after the answer. `wrangler.toml` sets `nodejs_compat_populate_process_env`, so the Worker can read `INTERNAL_SERVICE_SECRET`. Both keys share one key-life rule, and local development now also needs `NODE_ENV` other than `production`. Calls to osn-api go only to an `https:` origin, or to `http:` on `localhost`, `127.0.0.1` or `[::1]` in local development. `@pulse/db` reads its bun:sqlite path only when the layer is built, so the Worker bundle starts on workerd.
+- Updated dependencies [d312452]
+  - @pulse/db@0.20.35
+
+## 0.30.24
+
+### Patch Changes
+
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+  - @osn/db@0.33.3
+  - @pulse/db@0.20.34
+  - @zap/db@0.7.14
+  - @shared/crypto@0.18.1
+  - @shared/osn-auth-client@0.8.19
+
+## 0.30.23
+
+### Patch Changes
+
+- b8fc677: osn-api's ARC key ids carry one MAC, keyed from `OSN_ARC_KID_SECRET` alone; `INTERNAL_SERVICE_SECRET` keys none. `ArcKidSecrets` holds only `kidSecret`. A deployed osn-api refuses to boot while the kid secret is unset or shorter than 32 characters, and every osn-api while it equals `INTERNAL_SERVICE_SECRET`. The secret inventory requires it on osn-api, zap-api and cire-api on both tiers. Apps still take a 4-part key id when either MAC part verifies. zap-api logs once per app build when its kid secret is too short to check a key id.
+- Updated dependencies [b8fc677]
+  - @shared/crypto@0.18.0
+  - @shared/osn-auth-client@0.8.18
+  - @osn/db@0.33.2
+
+## 0.30.22
+
+### Patch Changes
+
+- bffe977: Restoring a Pulse leave now tells osn-api the account is back, so its Pulse enrolment opens again. Leaves, restores and onboarding write the account's one row in the new `pulse_enrollment_notices` table, in the batch of the change; the latest ask replaces the last, so a stale leave can no longer land after a restore's join. Each ask is sent at once, and every send reads the row just before calling osn-api; the enrolment calls abort their request after 10 seconds. An ask settles only when osn-api answers a call made 15 minutes or more after it, which the six-hourly sweep makes, so onboarding's join now gets retries too. When the row turns to the other state during a call, its ask is sent once more after that ask's own call has had its timeout. A leave ask goes with the account's last leave job, and one the hard delete's own statement deleted before it settled counts as `abandoned` on the new `pulse.enrollment.notice.outcome` counter, which replaces `pulse.account.deletion.enrollment_notify` and `pulse.onboarding.enrollment_notify`. A notice sweep that cannot read its asks is logged, and the hard delete runs anyway. `pulse_deletion_jobs.enrollment_notify_done_at` is dropped. `POST /account/restore` still answers only `{ cancelled }`, and answers `cancelled: false` when the hard delete or the deadline took the job first. Completing onboarding for an account Pulse has erased stores nothing and answers 401. The account export carries the account's notice as a `pulse.enrolment` section (`state`, `requestedAt`, `sentAt`, no id), which osn-api's export header now lists. `@shared/db-utils` adds `commitBatchResults`, which commits like `commitBatch` and answers each statement's result. The `pulse-event-rsvp` E2E flow checks that onboarding and a restore each open the account's enrolment at osn-api.
+- Updated dependencies [bffe977]
+  - @pulse/db@0.20.33
+  - @shared/db-utils@0.14.1
+  - @osn/db@0.33.1
+  - @zap/db@0.7.13
+  - @shared/crypto@0.17.17
+  - @shared/osn-auth-client@0.8.17
+
+## 0.30.21
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+  - @osn/db@0.33.0
+  - @pulse/db@0.20.32
+  - @zap/db@0.7.12
+  - @shared/crypto@0.17.16
+  - @shared/osn-auth-client@0.8.16
+
+## 0.30.20
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/db-utils@0.13.0
+  - @osn/db@0.32.4
+  - @pulse/db@0.20.31
+  - @zap/db@0.7.11
+  - @shared/crypto@0.17.15
+  - @shared/osn-auth-client@0.8.15
+
+## 0.30.19
+
+### Patch Changes
+
+- 8197309: pulse-api's leave-app ARC key (step-up verify, app-enrollment join and leave) is replaced before it expires: the Bun host registers each new key with osn-api, with the full pulse-api scope string, before it signs anything. A registration that fails, at boot or at a rotation, is retried in the background, 5 seconds then doubling up to 5 minutes, with a fresh key each time, while the current key keeps signing; a registration with no answer in 10 seconds counts as failed, and each failure logs a warning. `PULSE_LEAVE_ARC_KEY_TTL_HOURS` is read when each key is made and kept between 2 hours and about 24.8 days. The E2E launcher's comment says pulse-api retries a failed leave-app registration.
+
 ## 0.30.18
 
 ### Patch Changes

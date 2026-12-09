@@ -1,5 +1,17 @@
 # @shared/coordination
 
+## 0.1.8
+
+### Patch Changes
+
+- b7848e3: Delete every comment `landmines-style/no-comments` reports in `shared/` and `musubi/infra`, keeping TSDoc on exports and one-line `// WARNING:` and `// DEFER:` notes. Happy-dom tests move to `*.dom.test.ts(x)` and a `unit-dom` Vitest project, and `notAHost(…)` from `@shared/infra` replaces the `// not a host` comment the literal-host scan read.
+
+## 0.1.7
+
+### Patch Changes
+
+- 97a6ea2: Widen the D1 store test's timer margins to 300 ms.
+
 ## 0.1.6
 
 ### Patch Changes

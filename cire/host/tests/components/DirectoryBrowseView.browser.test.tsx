@@ -4,13 +4,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The vendor directory, painted: its listing dialog stays mounted while
- * closed, and a display class on a `<dialog>` beats the browser's own
- * `dialog:not([open]) { display: none }`, so a closed dialog given `flex`
- * paints as an empty box over the filter bar. Only an engine resolves that.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/vendors-store", () => ({

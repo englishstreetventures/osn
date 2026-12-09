@@ -64,18 +64,14 @@ const CORNER = {
   pill: "base:rounded-ui-pill",
 } as const satisfies Readonly<Record<SkeletonStandIn, string>>;
 
-/** The corner for `standsFor`, and a row's for anything else. `Object.hasOwn`, so `constructor` is not one. */
 function corner(standsFor: SkeletonStandIn | undefined): string {
-  // `String`, so a missing value is the key "undefined", which no corner has.
   return Object.hasOwn(CORNER, String(standsFor))
     ? CORNER[standsFor as SkeletonStandIn]
     : CORNER.row;
 }
 
-/** The height a refused `height` falls to: one line of body text. */
 const LINE_STEPS = 4;
 
-/** `n` spacing steps as Tailwind's `w-n` computes them, or nothing for a size it refuses. */
 function steps(n: number | "full" | undefined): string | undefined {
   return typeof n === "number" && Number.isFinite(n) && n >= 0
     ? `calc(var(--spacing, 0.25rem) * ${n})`

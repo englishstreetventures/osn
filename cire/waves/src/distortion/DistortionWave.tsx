@@ -1,31 +1,8 @@
 /* Distortion Waves — Copyright (c) 2026 Jakub Antalik. MIT licence:
  * cire/waves/vendor/LICENSE, which ships in the bundle as
  * `DistortionWave.licence` (below). This file ports upstream's React wrapper,
- * packages/distortion-waves/src/DistortionWave.tsx, to Solid. */
-
-/**
- * A wave that leaves a button, an edge or a point and crosses the element,
- * bending what is there and carrying one view into another. The engine is the
- * vendored `WaveController` (`../../vendor/controller.ts`), unedited; this is
- * the Solid wrapper round it, with upstream's defaults: the element is
- * pictured for the lens, the picture is taken at idle after mounting, and the
- * palette is the type's own.
- *
- * ```tsx
- * <DistortionWave revealed={sent()} revealedContent={<Receipt />}>
- *   <Review onSend={() => setSent(true)} />
- * </DistortionWave>
- * ```
- *
- * Three departures from upstream's wrapper. It has no `overlay` slot: nothing
- * here uses one, and it injected a `<style>` element. Its handle carries only
- * what a caller uses — `reset`, the element and the controller — not
- * upstream's `play`, `reverse` and `prepare`: `revealed` runs the wave both
- * ways, and the controller has all three for a caller that needs one. And a
- * controller call that throws (a shader the driver will not compile) does not
- * leave the view stuck: the wave becomes the controller's crossfade from then
- * on.
- */
+ * packages/distortion-waves/src/DistortionWave.tsx, to Solid.
+ * @license MIT */
 
 import type { JSX } from "@solidjs/web";
 import {
@@ -77,8 +54,6 @@ export interface DistortionWaveHandle {
   readonly controller: WaveController | null;
 }
 
-/* The two views share one grid cell. These objects never change, so Solid
-   never writes over what the controller sets on the layers as it runs. */
 const LAYER: JSX.CSSProperties = {
   "grid-area": "1 / 1",
   "min-width": "0",
@@ -105,7 +80,6 @@ const OPTION_KEYS = [
   "onFinish",
 ] as const satisfies readonly (keyof WaveOptions)[];
 
-/** The controller most recently mounted, for the development test hook. */
 let latest: WaveController | null = null;
 exposeHooks({ distortion: () => latest?.debug ?? null });
 
@@ -116,18 +90,13 @@ export function DistortionWave(props: DistortionWaveProps): JSX.Element {
   let first!: HTMLDivElement;
   let second: HTMLDivElement | undefined;
   let controller: WaveController | null = null;
-  /** A controller call threw: every wave since is the crossfade. */
   let broken = false;
-  /** The options the controller last took, so the same set is not handed over twice. */
   let pushed: WaveOptions | undefined;
 
-  // Which view the markup starts on. After that the controller decides.
   const startRevealed = untrack(() => !!props.revealed);
-  // Resolved once: reading a JSX prop again would build its DOM again.
   const revealedView = children(() => props.revealedContent);
   const two = () =>
     revealedView.toArray().some((v) => v !== null && v !== undefined && v !== false);
-  /** `ref` for the second view, called where it is built: it lets go when that view goes. */
   const keepSecond = () => {
     let held: HTMLDivElement | undefined;
     onCleanup(() => {
@@ -157,14 +126,11 @@ export function DistortionWave(props: DistortionWaveProps): JSX.Element {
     onFinish: props.onFinish,
   });
 
-  // Every option, and whether there is a second view, so a change to any of
-  // them reaches the controller.
   const wanted = createMemo(() => {
     two();
     return current();
   });
 
-  /** Ends on the view `revealed` asks for, by the crossfade, after a throw. */
   function recover() {
     broken = true;
     const c = controller;
@@ -178,7 +144,6 @@ export function DistortionWave(props: DistortionWaveProps): JSX.Element {
     }
   }
 
-  /** Hands the controller `next`, and the second view as it is now. */
   function push(made: WaveController, next: WaveOptions) {
     pushed = next;
     made.setRevealedLayer(second ?? null);
@@ -189,7 +154,6 @@ export function DistortionWave(props: DistortionWaveProps): JSX.Element {
     }
   }
 
-  // Made once the refs are set, and handed the options as they are then.
   onSettled(() => {
     const made = new WaveController(root, first, second ?? null);
     controller = made;
@@ -244,12 +208,4 @@ export function DistortionWave(props: DistortionWaveProps): JSX.Element {
   );
 }
 
-/**
- * Upstream's copyright and MIT notice, word for word. The licence asks that it
- * travel with every copy of the vendored core, the built chunk included, and a
- * minified Vite 8 build keeps no comment, legal ones included. So the notice
- * is a string the component holds, which a bundle keeps for as long as it
- * keeps the component; `tests/hooks.test.ts` fails a production bundle
- * without it.
- */
 DistortionWave.licence = LICENCE;

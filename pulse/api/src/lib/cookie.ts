@@ -1,29 +1,6 @@
 import { buildClearCookie, buildCookie, parseCookie } from "@shared/osn-auth-client/cookie";
 import type { SessionCookieOptions } from "@shared/osn-auth-client/cookie";
 
-/**
- * Pulse's cookie names, over the shared codec in `@shared/osn-auth-client/cookie`
- * — which is where the host-scoping and `SameSite=Lax` reasoning lives. Names
- * are fixed here so no caller passes one as a string.
- *
- * Two cookies, both minted by the OSN OIDC redirect flow:
- *
- * - `pulse_web_session` — the browser session for the Pulse web app.
- * - `pulse_oidc_tx`     — the short-lived transaction state (PKCE verifier,
- *                         `state`, `nonce`, return URL) held between
- *                         `/api/auth/oidc/start` and `/api/auth/oidc/callback`.
- *
- * The iOS app has no cookie: it holds an OSN refresh token and presents a
- * bearer access JWT. These two exist only because a browser cannot run a
- * passkey ceremony against `musubi.social` from a Pulse origin.
- *
- * Both are host-scoped — set by pulse-api and sent back only there. That makes
- * the Pulse API host and the Pulse web origin same-site by requirement, not by
- * preference: `api.<pulse-domain>` and `<pulse-domain>` share a registrable
- * domain, so `Lax` lets the cookie ride along. A Pulse web origin on an
- * unrelated domain would never receive it. Do NOT add `Domain=`.
- */
-
 const SESSION_COOKIE_NAME = "pulse_web_session";
 const OIDC_TX_COOKIE_NAME = "pulse_oidc_tx";
 

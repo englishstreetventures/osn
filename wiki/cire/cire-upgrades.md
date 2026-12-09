@@ -9,7 +9,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-11-18
+last-reviewed: 2026-12-09
 ---
 
 # Self-serve upgrades — buying a plan tier
@@ -471,6 +471,9 @@ people limit names and returning the owner to Settings
   `already_held`) closes it before it raises its toast.
 - It prices from the cached catalogue (`lib/upgrade-store.ts`), fetched the
   first time a dialog opens.
+  A failed fetch does not loop: the dialog keeps an "already tried" flag
+  apart from its loading and failed state, which a failure resets, so only
+  reopening the dialog tries again.
 - The eyebrow reads **Upgrade from Gold** when the entry's `fromTier` is Gold,
   so the smaller figure is not read as Crimson's full price.
 - A catalogue `tier` at or above the one on offer reads as already held, and

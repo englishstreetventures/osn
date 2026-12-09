@@ -57,7 +57,6 @@ describe("smoothPath", () => {
     const d = smoothPath(pts);
     expect(d.startsWith("M 0 0")).toBe(true);
     expect(d).toContain("C");
-    // The final curve's endpoint is the last sample point.
     expect(d.trimEnd().endsWith("40 60")).toBe(true);
   });
 

@@ -1,7 +1,3 @@
-// Client mirror of the server's service-category list
-// (cire/api/src/lib/service-categories.ts). The organiser can't import cire/api,
-// so the labels + order live here too — keep the two in sync when a category is
-// added or a label reworded ([[platform-plan]] §4.3).
 export const SERVICE_CATEGORIES = [
   { key: "venue", label: "Venue" },
   { key: "catering", label: "Catering" },

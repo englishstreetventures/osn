@@ -32,7 +32,6 @@ import type { EventSummary } from "./types";
 /** The sheet's two panels: everything about the event, and the reply to it. */
 export type EventPanel = "details" | "rsvp";
 
-/** What the RSVP panel needs from the page, passed through unchanged. */
 type RsvpData = Omit<RsvpPanelProps, "event" | "onClose" | "active" | "onBusyChange">;
 
 interface EventSheetProps extends RsvpData {
@@ -59,89 +58,45 @@ interface EventSheetProps extends RsvpData {
   onClose: () => void;
 }
 
-/** The panel a guest leaving `panel` arrives on. */
 function otherPanel(panel: EventPanel): EventPanel {
   return panel === "details" ? "rsvp" : "details";
 }
 
-/** `panels` less `panel`, as a new set. */
 function without(panels: ReadonlySet<EventPanel>, panel: EventPanel): ReadonlySet<EventPanel> {
   const next = new Set(panels);
   next.delete(panel);
   return next;
 }
 
-/**
- * The sheet's title in its bar: the event's name in the display face, whole.
- * It wraps onto as many lines as it needs rather than being cut short, and the
- * bar grows with it. It breaks between words, and inside a word only when the
- * word is longer than a whole line (`break-word`), hyphenated there where the
- * engine has the page's language (`hyphens-auto`, the invite's `lang="en"`).
- * A phone narrower than 380px takes it a type step down, where the badge
- * leaves the title least room: that is what keeps most names' words, and the
- * comma after one, on a line together. A word longer than a whole line still
- * breaks where the line ends, and with no hyphenation dictionary to hand
- * (Chromium on Linux has none) that can be just before its comma.
- */
 const TITLE =
   "font-display text-text text-ui-md min-[380px]:text-ui-lg wrap-break-word hyphens-auto leading-ui-tight font-light italic";
 
-/**
- * One of the badge's two labels. Both sit in the same grid cell, so the badge
- * is as wide as the wider of them whichever shows, and a swipe that moves them
- * through it never changes its width. Each is the cell's full width, so the
- * two stay exactly one width apart wherever the swipe has them, and never
- * overlap.
- */
 const BADGE_LABEL =
   "transition-badge-settle col-start-1 row-start-1 flex items-center justify-center gap-2";
 
-/** A touch on the panels, from the moment it goes down. */
 interface Touch {
   id: number;
-  /** Where the finger would have gone down for the panels to sit at `dx`. */
   x0: number;
   y0: number;
   samples: SwipeSample[];
-  /**
-   * Undecided inside the slop; then the sheet's swipe, a pull toward the side
-   * with no panel (`banding`), or not ours. `caught` is a touch that landed on
-   * a settling swipe and stopped it, undecided until it leaves the slop.
-   */
   state: "pending" | "dragging" | "banding" | "caught" | "refused";
-  /** The panels' offset (`clampOffset`, or `bandOffset` while banding). */
   dx: number;
   width: number;
-  /** A caught touch: where it went down, which the slop is measured from. */
   catchX?: number;
   catchY?: number;
-  /** A caught touch that moved off sideways is no swipe; it only resumes. */
   held?: boolean;
-  /** A caught touch: where the settle it stopped was going. */
   commit?: boolean;
-  /** A drag's painter, built once when it begins (`painter`). */
   paint?: Paint;
 }
 
-/**
- * Draws the panels at an offset. `dragging` holds the badge's words to it
- * with no easing; otherwise they ride the settle's transition (see "The
- * badge").
- */
 type Paint = (x: number, dragging?: boolean) => void;
 
-/** What the swipe is doing, from a touch's slop to its settle. */
 type SwipePhase = "idle" | "dragging" | "banding" | "caught" | "springing";
 
-/** A settle in flight. */
 interface Settle {
-  /** The panel whose transition ends the settle, and whose place a catch reads. */
   lead: HTMLElement | undefined;
-  /** A swipe's settle can be caught; a band's runs on. */
   kind: "swipe" | "band";
-  /** A swipe's: whether it is carrying on to the other panel. */
   commit: boolean;
-  /** Set when a catch takes it over: its landing must not run. */
   dropped: boolean;
   paint: Paint;
 }
@@ -322,47 +277,27 @@ export function EventSheet(props: EventSheetProps) {
 
   const [active, setActive] = createSignal<EventPanel>(props.panel);
   const [shown, setShown] = createSignal<ReadonlySet<EventPanel>>(new Set([props.panel]));
-  // False until the guest first switches; see "The switch" above.
   const [switched, setSwitched] = createSignal(false);
-  // The panel whose slide is still running, if any.
   const [entering, setEntering] = createSignal<EventPanel | null>(null);
-  // The form is saving, or closing on a saved reply.
   const [busy, setBusy] = createSignal(false);
-  // The panel a swipe is drawing in, from the drag's start to its settle.
   const [gesture, setGesture] = createSignal<{ target: EventPanel } | null>(null);
-  // The panels whose entry slide is suppressed: each arrived by a swipe, or is
-  // arriving, and is still on screen. One leaves the set in the same update
-  // that hides it.
   const [quiet, setQuiet] = createSignal<ReadonlySet<EventPanel>>(new Set());
-  // The guest has pinch-zoomed in; see "The swipe".
   const [zoomed, setZoomed] = createSignal(false);
 
   const titleIds = {
     details: createUniqueId(),
     rsvp: createUniqueId(),
   } satisfies Record<EventPanel, string>;
-  // Filled by the titles' refs as the sheet renders. Both titles are always
-  // mounted, whichever panels are, so both are set before anything reads them.
   const titles = {} as Record<EventPanel, HTMLHeadingElement>;
   const wrappers: Partial<Record<EventPanel, HTMLDivElement>> = {};
   let scroller: HTMLDivElement | undefined;
   let rail: HTMLDivElement | undefined;
   let badgeEl: HTMLButtonElement | undefined;
-  // Which switch is current, so a slide that settles after a later switch
-  // cannot clear that later one's state.
   let switchToken = 0;
 
-  /** The details lead to the form while RSVPs are open, or to a reply on file. */
   const rsvpReachable = () => rsvp.closed !== true || props.replied === true;
-  /** Whether the guest may move off the panel on screen; see the component doc. */
   const leavable = () => (active() === "details" ? rsvpReachable() : !busy());
 
-  // The deadline can pass while the details are open, and for a household with
-  // no reply the badge goes with it. (One with a reply keeps it under a new
-  // label, so its focus never moves.) If focus was ON the badge, the browser
-  // drops it to `<body>` — outside a modal dialog, with no keyboard way back in
-  // — so focus goes to the details' title instead. It acts only on that loss:
-  // focus resting on any real element is left where the guest put it.
   let wasReachable = rsvpReachable();
   createEffect(() => {
     const reachable = rsvpReachable();
@@ -373,18 +308,11 @@ export function EventSheet(props: EventSheetProps) {
     if (!focused || focused === document.body) titles.details.focus();
   });
 
-  /** Lift the arriving panel's switch-time limits once its slide has ended. */
   async function settleEntry(token: number, slide: readonly Animation[]) {
     await Promise.allSettled(slide.map((a) => a.finished));
     if (token === switchToken) setEntering(null);
   }
 
-  /**
-   * Switch to `next`. `arrived` is a swipe's: the panel is already in place,
-   * so it gets no slide of its props. `quietly` is a touch's or a click's: the
-   * title takes focus without the keyboard's ring (`quiet-focus.ts`). A swipe
-   * is always a touch.
-   */
   function show(next: EventPanel, arrived = false, quietly = arrived) {
     if (next === active() || (!arrived && (gesture() || moving()))) return;
     const token = ++switchToken;
@@ -403,18 +331,12 @@ export function EventSheet(props: EventSheetProps) {
     moveFocus(titles[next], quietly, { preventScroll: true });
 
     if (!arrived) {
-      // The panel's own slide only — not its subtree, where a loading spinner
-      // can run for as long as an embed takes, so a slow embed cannot leave
-      // the panel unclickable.
       const panel = wrappers[next];
       const slide = panel && typeof panel.getAnimations === "function" ? panel.getAnimations() : [];
       void settleEntry(token, slide);
     }
   }
 
-  // ── The swipe ───────────────────────────────────────────────────────────
-
-  // A pinch-zoom shows on the visual viewport as a scale above 1.
   const viewport = typeof window === "undefined" ? undefined : window.visualViewport;
   if (viewport) {
     const readZoom = () => setZoomed(viewport.scale > 1);
@@ -425,19 +347,11 @@ export function EventSheet(props: EventSheetProps) {
 
   let touch: Touch | null = null;
   const [phase, setPhase] = createSignal<SwipePhase>("idle");
-  /** A finger or a settle is moving the panels, or a caught touch holds them. */
   const moving = () => phase() !== "idle";
   let settle: Settle | null = null;
   let disposed = false;
 
-  // The click a catching tap would fire: it lands on whatever the moving panel
-  // had under the finger, which the guest never aimed at. Only that click is
-  // cancelled: the one that comes within 300ms of the catching finger lifting,
-  // within the slop of where it lifted. A tap anywhere else, or later, is a new
-  // aim and goes through. A catch that becomes a drag, or that the browser
-  // cancels, fires no click, so it disarms at once. Matched by time and place,
-  // never by pointer: Safari sends `click` as a plain `MouseEvent`, with no
-  // `pointerId`.
+  // WARNING: Safari's `click` is a plain MouseEvent with no `pointerId`; match the swallowed click by time and place.
   let swallowArmed = false;
   let swallowAt: { x: number; y: number } | null = null;
   let swallowToken = 0;
@@ -453,7 +367,6 @@ export function EventSheet(props: EventSheetProps) {
     swallowArmed = false;
     swallowAt = null;
   }
-  /** The catching finger has lifted at `x`, `y`: its click, if any, comes now. */
   function awaitSwallowed(x: number, y: number) {
     const token = swallowToken;
     swallowAt = { x, y };
@@ -466,49 +379,32 @@ export function EventSheet(props: EventSheetProps) {
     if (!swallowArmed || !swallowAt) return;
     if (pastSlop(e.clientX - swallowAt.x, e.clientY - swallowAt.y)) return;
     disarmSwallow();
-    // Default too: a radio or a label still toggles, and a link still follows,
-    // when only the handlers are stopped.
     e.preventDefault();
     e.stopImmediatePropagation();
   }
 
-  // A settle still running lands on nothing once this is set (`spring`).
   onCleanup(() => {
     disposed = true;
     clearTimeout(swallowTimer);
     rail?.removeEventListener("click", swallowClick, true);
   });
 
-  /** Where the panel coming in sits, relative to the one on screen. */
   const incomingSide = (target: EventPanel) => (target === "rsvp" ? 1 : -1);
 
-  /** The badge's `--badge-progress` at rest on `panel`: 0 on the details, 1 on the form. */
   const restOf = (panel: EventPanel) => (panel === "details" ? 0 : 1);
 
-  /**
-   * The one writer of the badge's `--badge-progress` (see "The badge").
-   * `dragging` holds its words to the finger with no easing; otherwise they
-   * ease there on the panels' settle timing.
-   */
   function setBadgeProgress(progress: number, dragging: boolean) {
     if (!badgeEl) return;
     badgeEl.toggleAttribute("data-dragging", dragging);
     badgeEl.style.setProperty("--badge-progress", String(progress));
   }
 
-  // On every switch, by the badge or by a swipe. A committed swipe's settle has
-  // already written the same value, so its words do not move twice.
   createEffect(
     on(active, (panel) => setBadgeProgress(restOf(panel), false), {
       defer: true,
     }),
   );
 
-  /**
-   * A painter for the swipe in progress: both panels, and the badge's words,
-   * for the panels at `dx`. Its elements are taken now, so a settle that
-   * outlives a change of `active()` keeps drawing the panels it started with.
-   */
   function painter(width: number): Paint | null {
     const from = active();
     const target = gesture()?.target;
@@ -519,17 +415,12 @@ export function EventSheet(props: EventSheetProps) {
     return (dx, dragging = true) => {
       current.style.transform = `translateX(${dx}px)`;
       incoming.style.transform = `translateX(${dx + side * width}px)`;
-      // Toward the form is toward the start (`dx < 0`), and the badge's 1.
-      // Held inside its two rests: a pull past either end moves the panels,
-      // not the words.
       setBadgeProgress(Math.min(1, Math.max(0, restOf(from) - dx / width)), dragging);
     };
   }
 
-  /** The elements a settle's time and easing are set on: the panels' rail and the badge. */
   const settling = () => [rail, badgeEl].filter((el) => el !== undefined);
 
-  /** Takes a settle's time, easing and mark off, so nothing on the sheet eases. */
   function endSettle() {
     for (const el of settling()) {
       el.removeAttribute("data-settling");
@@ -538,13 +429,6 @@ export function EventSheet(props: EventSheetProps) {
     }
   }
 
-  /**
-   * Spring the panels from `from` to `to`, starting at `velocity` px/ms, then
-   * run `done`. A CSS transition on `settleCurve`'s spring carries them, and
-   * `lead`'s transition ending lands it. The panels are painted at `from` and
-   * that place resolved before the settle's timing goes on, so the transition
-   * starts where the finger let go, not where the last style recalc saw them.
-   */
   function spring(
     kind: Settle["kind"],
     commit: boolean,
@@ -562,7 +446,6 @@ export function EventSheet(props: EventSheetProps) {
       if (run.dropped || disposed) return;
       settle = null;
       endSettle();
-      // Idle before `done`, so the commit's own `show` is not refused.
       setPhase("idle");
       done();
     };
@@ -573,8 +456,6 @@ export function EventSheet(props: EventSheetProps) {
       return;
     }
     paint(from);
-    // Reading a computed style resolves the place just painted, so it is the
-    // transition's start.
     getComputedStyle(lead).getPropertyValue("transform");
     const time = `${curve.duration * motionScale()}ms`;
     const ease = readsLinearEasing() ? curve.easing : curve.fallback;
@@ -594,20 +475,12 @@ export function EventSheet(props: EventSheetProps) {
       land();
       return;
     }
-    // A catch cancels it, and so does the sheet going: neither lands it.
     void slide.finished.then(land, () => {});
   }
 
-  /** Whether the panels at `dx` sit between their two rests on `panel`. */
   const inTravel = (dx: number, panel: EventPanel, width: number) =>
     clampOffset(dx, panel, width) === dx;
 
-  /**
-   * Stop a settling swipe where it is on screen and hand it to the finger.
-   * Only a swipe's settle, and only between its two rests: inside a rubber
-   * band the finger and the panels are not one-to-one. Returns the offset it
-   * stopped at and where it was going, or null when there is nothing to catch.
-   */
   function catchSettle(width: number): { x: number; commit: boolean } | null {
     const run = settle;
     if (!run || run.kind !== "swipe" || !run.lead) return null;
@@ -615,15 +488,12 @@ export function EventSheet(props: EventSheetProps) {
     if (!inTravel(x, active(), width)) return null;
     run.dropped = true;
     settle = null;
-    // With the settle's timing off, the panels painted where they are end
-    // its transitions there and start none.
     endSettle();
     run.paint(x);
     setPhase("caught");
     return { x, commit: run.commit };
   }
 
-  /** Spring the swipe from `dx` back to rest on its own panel, or on to the other. */
   function settleSwipe(commit: boolean, dx: number, velocity: number, width: number) {
     const target = gesture()?.target;
     const paint = painter(width);
@@ -631,8 +501,6 @@ export function EventSheet(props: EventSheetProps) {
     const current = wrappers[active()];
     const incoming = wrappers[target];
     const to = commit ? -incomingSide(target) * width : 0;
-    // Released inside a rubber band, the panels were moving at the band's
-    // share of the finger's speed.
     const travel = dx * -incomingSide(target);
     const over = travel < 0 ? travel : travel > width ? travel - width : 0;
     const speed = over === 0 ? velocity : velocity * bandSlope(over, width);
@@ -657,10 +525,6 @@ export function EventSheet(props: EventSheetProps) {
 
   function beginDrag(state: Touch) {
     const target = otherPanel(active());
-    // Read before the batch shows the incoming panel, so they force no layout.
-    // The rail starts under the bar, its own height and gap above it in the
-    // scroll content, so the panel at rest runs from there to the sheet's
-    // bottom edge. `offsetTop` is layout, unmoved by the scroll.
     const top = scroller?.scrollTop ?? 0;
     const tall = scroller && rail ? scroller.clientHeight - rail.offsetTop : 0;
     batch(() => {
@@ -668,20 +532,12 @@ export function EventSheet(props: EventSheetProps) {
       setQuiet((panels) => new Set(panels).add(target));
       setGesture({ target });
     });
-    // A long press before the drag may have begun a selection; dragged along,
-    // it would sweep highlighted text across the sheet. The rail is
-    // `select-none` from here to the settle, and not before the slop, so a
-    // still long press can still select the address to copy it.
     window.getSelection()?.removeAllRanges();
     state.state = "dragging";
     setPhase("dragging");
     state.paint = painter(state.width) ?? undefined;
     const incoming = wrappers[target];
     if (!incoming) return;
-    // Where it will rest, under the bar, wherever the panel on screen is
-    // scrolled to: the wrapper's own top is the rail's, in the scroll content.
-    // And down to the scrollport's bottom edge, so the form's action bar is
-    // drawn where it will rest (see "The swipe").
     incoming.style.top = `${top}px`;
     incoming.style.minHeight = `${tall}px`;
   }
@@ -691,10 +547,8 @@ export function EventSheet(props: EventSheetProps) {
     if (!(e.target instanceof Element) || !rail) return;
     const width = rail.clientWidth;
     if (settle) {
-      // A band's settle runs on; a swipe's, between its rests, is caught.
       const caught = catchSettle(width);
       if (caught === null) return;
-      // No compatibility `mousedown`, so nothing under the finger takes focus.
       e.preventDefault();
       armSwallow();
       touch = {
@@ -729,8 +583,6 @@ export function EventSheet(props: EventSheetProps) {
     const dx = e.clientX - state.x0;
     const dy = e.clientY - state.y0;
     if (state.state === "caught") {
-      // The slop runs from where this finger went down, not from where the
-      // panels' offset puts it: a jitter is still a tap.
       const sx = e.clientX - (state.catchX ?? e.clientX);
       const sy = e.clientY - (state.catchY ?? e.clientY);
       if (state.held || !pastSlop(sx, sy)) return;
@@ -742,7 +594,6 @@ export function EventSheet(props: EventSheetProps) {
       setPhase("dragging");
       state.paint = painter(state.width) ?? undefined;
       state.samples = [{ x: e.clientX, t: e.timeStamp }];
-      // A drag fires no click, so there is nothing left to swallow.
       disarmSwallow();
     }
     if (state.state === "pending") {
@@ -775,19 +626,14 @@ export function EventSheet(props: EventSheetProps) {
     if (!state || e.pointerId !== state.id) return;
     touch = null;
     if (state.state === "caught") {
-      // A lift fires the tap's click here and now; a cancel fires none.
       if (e.type === "pointerup" && swallowArmed) awaitSwallowed(e.clientX, e.clientY);
       else disarmSwallow();
-      // Not a swipe after all — a tap, a held finger, or a scroll the browser
-      // took: the settle goes on to where it was going, from here.
       resumeCaught(state);
       return;
     }
     if (state.state === "banding") {
       const panel = wrappers[active()];
       const raw = e.clientX - state.x0;
-      // Where the band has run back to 0 the panel is still; it has no speed
-      // to carry.
       const speed =
         state.dx === 0 ? 0 : velocityOf([...state.samples, { x: e.clientX, t: e.timeStamp }]);
       spring(
@@ -807,8 +653,6 @@ export function EventSheet(props: EventSheetProps) {
       return;
     }
     if (state.state !== "dragging") return;
-    // Where and when the finger lifted: a finger that rested before lifting
-    // is no flick, however fast it moved before it stopped.
     state.samples.push({ x: e.clientX, t: e.timeStamp });
     const velocity = velocityOf(state.samples);
     const commit =
@@ -817,50 +661,26 @@ export function EventSheet(props: EventSheetProps) {
     settleSwipe(commit, state.dx, e.type === "pointerup" ? velocity : 0, state.width);
   }
 
-  /** A caught swipe that never became a drag: on to its target, from rest. */
   function resumeCaught(state: Touch) {
     settleSwipe(state.commit === true, state.dx, 0, state.width);
   }
 
-  /**
-   * A press of the badge, which goes to the other panel. A tap or click is
-   * ignored while a slide or a swipe is still running: the badge sits in the
-   * same place on both panels, so the second tap of a double tap lands on it
-   * again and would go straight back. A key press is deliberate and goes
-   * through, and leaves the title's ring on.
-   */
   function pressBadge(e: MouseEvent) {
     const byPointer = pressedByPointer(e);
     if (byPointer && (entering() !== null || gesture() !== null || moving())) return;
     show(otherPanel(active()), false, byPointer);
   }
 
-  /**
-   * Keeps the rail, and listens on it, in the capture phase, for the click a
-   * catching tap would fire (`swallowClick`). A named function for the same
-   * reason as `holdBadge`.
-   */
   function holdRail(el: HTMLDivElement) {
     rail = el;
     el.addEventListener("click", swallowClick, true);
   }
 
-  /**
-   * Keeps the badge, and writes its words' place before the first paint. A
-   * named function rather than an arrow in the JSX: Solid drops a component's
-   * `ref` that is any other kind of expression, and the mutation run's
-   * instrumenter wraps every arrow in one.
-   */
   function holdBadge(el: HTMLButtonElement) {
     badgeEl = el;
     setBadgeProgress(restOf(active()), false);
   }
 
-  /**
-   * The badge, in the sheet's bar: on the details only while the form can be
-   * reached, on the form always. Disabled while the form is busy, which it can
-   * only be while it is the panel on screen: the form cannot be left then.
-   */
   const badge = (
     <Show when={active() === "rsvp" || rsvpReachable()}>
       <Button
@@ -871,9 +691,6 @@ export function EventSheet(props: EventSheetProps) {
         disabled={busy()}
         onClick={pressBadge}
       >
-        {/* The window the labels move through: clipped, so a label on its way
-            in or out shows only the part inside the badge's padding, which
-            the button keeps around it with its pill and hairline. */}
         <span class="grid overflow-clip">
           <span
             class={BADGE_LABEL}
@@ -902,15 +719,6 @@ export function EventSheet(props: EventSheetProps) {
     </Show>
   );
 
-  /**
-   * The bar's two titles, one per panel, the inactive one hidden. Each is
-   * focusable by script only (`tabindex="-1"`), the place a switch sends
-   * focus, and names the dialog while its panel shows. The panel's name is
-   * for the ear; the eye has the badge. The comma is inside the hidden words,
-   * so no engine reads a space before it; the space after it is a text node
-   * of its own, because a name is built from each element's trimmed text, and
-   * on screen it is collapsed away at the start of the line.
-   */
   const sheetTitles = (
     <>
       <h2
@@ -939,24 +747,12 @@ export function EventSheet(props: EventSheetProps) {
       onClose={props.onClose}
       labelledBy={titleIds[active()]}
       themeVars={props.themeVars}
-      // The RSVP form ends in a full-bleed sticky bar that owns the sheet's
-      // bottom edge. A sticky box keeps inside its scrollport's padding, so
-      // the scrollport has none at the bottom, whichever panel shows: were it
-      // the details', the form a swipe draws in beside them would hold its bar
-      // above the edge and drop it there on landing. The details carry the
-      // same padding on their own wrapper instead.
       flushBottom
       scrollRef={(el) => (scroller = el)}
       toolbar
       title={sheetTitles}
       action={badge}
     >
-      {/* `-mx-6 px-6` puts this box's edge on the scrollport's own padding
-          edge, so the clip lands exactly where the full-bleed bar ends — and
-          the bar's `-mx-6` cancels this `px-6` as it did the scrollport's.
-          The arriving panel of a swipe is laid against the same edge with
-          `inset-x-6`. A column that grows to fill the scrollport, so the RSVP
-          panel can too; see "One height". */}
       <div
         ref={holdRail}
         class={[
@@ -969,9 +765,6 @@ export function EventSheet(props: EventSheetProps) {
             "select-none": gesture() !== null || moving(),
           },
         ]}
-        // Bound on the element rather than delegated: Solid delegates pointer
-        // events to `document`, where every pointer move on the page would
-        // run its dispatcher for a gesture that only happens here.
         on:pointerdown={onPointerDown}
         on:pointermove={onPointerMove}
         on:pointerup={onPointerEnd}
@@ -981,8 +774,6 @@ export function EventSheet(props: EventSheetProps) {
           <div
             ref={(el) => (wrappers.details = el)}
             data-panel="details"
-            // The sheet's own bottom padding, which the scrollport gives up
-            // for the form's bar (`flushBottom` above).
             class={[
               "pb-[max(2.5rem,env(safe-area-inset-bottom))] md:pb-10",
               {

@@ -1,14 +1,3 @@
-/**
- * The legal pages' draft line is `@shared/ui`'s warn `Notice` at `sm`: warn
- * ink and its mark on the warn wash, the one place Musubi paints warn as ink
- * (DESIGN.md §Status colours).
- *
- * No E2E flow checks the draft line's look, so it is held here, in a real
- * engine: the line's computed paint against a reference `Notice` rendered
- * beside it, in both themes. A line drawn by hand in look-alike classes still
- * fails on the mark and the word read in its place.
- */
-
 import { Notice } from "@shared/ui/ui/notice";
 import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -34,8 +23,6 @@ function paint(element: Element): Record<string, string> {
 }
 
 beforeAll(() => {
-  // A theme flip starts every colour transition, and a read on the next line
-  // returns the old colour. The measurement wants the settled paint.
   const stop = document.createElement("style");
   stop.textContent = "*, *::before, *::after { transition: none !important; }";
   document.head.append(stop);
@@ -59,7 +46,6 @@ describe("the legal pages' draft line", () => {
         </Notice>
       </>
     ));
-    // The line opens the article, above its title.
     const line = container.querySelector("article")?.firstElementChild;
     if (!line) throw new Error("the article has no draft line");
 

@@ -1,53 +1,10 @@
-/**
- * OIDC **relying-party** half of signing in with an OSN account — the server
- * side of the flow whose browser side is `@shared/rp-auth`.
- *
- * Every product here used to run the passkey ceremony itself against
- * `@osn/client`. None of them can any more: identity moved to its own zone
- * (`musubi.social`) and a WebAuthn ceremony may only run on an origin same-site
- * with the RP ID, so no other product's origin can mint an OSN credential.
- * Instead each product is a plain OIDC relying party — redirect to the issuer's
- * `/authorize`, take an authorization code back, exchange it back-channel, and
- * mint its OWN session from the ID token.
- *
- * It is shared rather than copied because the subtle parts — session-fixation
- * defence on the transaction cookie, the open-redirect guard, PKCE, and the
- * `osn_profile_id` requirement — must be fixed in one place, not in each
- * product that happened to copy them.
- *
- * Three things about this flow are load-bearing:
- *
- * 1. **One registered redirect URI.** A product may serve several organiser- or
- *    guest-facing origins, but only `.../api/auth/oidc/callback` on its API host
- *    is registered with the issuer. The final destination rides in our own
- *    transaction state and is re-validated against the CORS allowlist on the way
- *    out, so the redirect URI stays a constant and there is no open redirect to
- *    hand the issuer.
- *
- * 2. **`osn_profile_id`, not `sub`.** The ID token's `sub` is the PAIRWISE
- *    subject — deliberately per-client and meaningless to the OSN graph. Every
- *    row a relying party owns is keyed on the real `usr_*` profile id, which
- *    arrives only in the first-party `osn_profile_id` claim. A token without it
- *    is refused outright — falling back to `sub` would silently orphan every
- *    existing row.
- *
- * 3. **client_secret_post, never Basic.** The issuer's token endpoint refuses a
- *    request that carries both (RFC 6749 §2.3), so sending one and only one is
- *    not a style choice.
- */
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { generateToken, sha256Base64Url } from "@shared/crypto/tokens";
 
 import { verifyIdToken } from "./verify-id-token";
 
-/** Scopes we ask for. `email` is separate consent; the product's UI shows it. */
 const SCOPE = "openid profile email";
 
-/**
- * Ten minutes to get through the issuer's login + consent screens. Long enough
- * for a passkey prompt and a first-time consent read; short enough that a stale
- * transaction cookie left in a browser is worthless.
- */
 const TX_TTL_SECONDS = 10 * 60;
 
 /**
@@ -132,31 +89,6 @@ interface TxState {
   x: number;
 }
 
-// ---------------------------------------------------------------------------
-// Transaction cookie integrity (HMAC-SHA256).
-//
-// The transaction cookie carries the whole login transaction — `state`,
-// `nonce`, PKCE verifier and return destination. It is host-scoped to the app's
-// API, but a sibling origin (or any code able to write a cookie the browser
-// will send here) could otherwise PLANT a transaction of its own: a base64url
-// JSON blob with no integrity protection is forgeable by anyone. A planted
-// transaction fixates the victim's sign-in on the ATTACKER's `state` / `nonce`
-// / verifier, so the code the victim's issuer mints exchanges into the
-// attacker's identity and the victim ends up signed into the attacker's account
-// (a classic OAuth session-fixation / login-CSRF).
-//
-// So the payload is authenticated: `<b64url(json)>.<b64url(hmac)>`, where the
-// MAC is HMAC-SHA256 over the base64url PAYLOAD string under a key derived from
-// a server-side secret. `decodeTx` recomputes the MAC and rejects on mismatch
-// with a constant-time compare — a forged or tampered cookie decodes to `null`
-// and the flow fails closed with `state_mismatch`.
-//
-// KEY: derived (HKDF-SHA256, per-product `info` string) from the OIDC client
-// secret rather than reusing it raw — the client secret is already threaded
-// into every place that touches this cookie (`OidcConfig`), present exactly
-// when the OIDC routes are, and never leaves the server. No new secret to
-// provision.
-
 const bytesToB64url = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
@@ -166,7 +98,6 @@ const bytesToB64url = (bytes: Uint8Array): string =>
 const b64urlToBytes = (raw: string): Uint8Array =>
   Uint8Array.from(atob(raw.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
-/** HKDF-SHA256 derive a dedicated HMAC key from the OIDC client secret. */
 async function deriveTxHmacKey(secret: string, info: string): Promise<CryptoKey> {
   const ikm = await crypto.subtle.importKey(
     "raw",
@@ -189,7 +120,6 @@ async function deriveTxHmacKey(secret: string, info: string): Promise<CryptoKey>
   );
 }
 
-/** MAC over the base64url payload, as a base64url string. */
 async function txMac(payload: string, secret: string, info: string): Promise<string> {
   const key = await deriveTxHmacKey(secret, info);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
@@ -218,7 +148,6 @@ export const decodeTx = async (
   } catch {
     return null;
   }
-  // Constant-time — a MAC comparison must not leak a byte-by-byte prefix match.
   if (!timingSafeEqualString(expectedMac, presentedMac)) return null;
 
   try {
@@ -354,8 +283,6 @@ export async function completeLogin(
   input: CallbackInput,
 ): Promise<OidcComplete> {
   const tx = input.tx ? await decodeTx(input.tx, config.clientSecret, config.txHmacInfo) : null;
-  // Re-validate the destination out of the cookie before it is used for
-  // anything, including an error redirect.
   const returnTo = tx && isAllowedReturnTo(tx.r, config.allowedReturnOrigins) ? tx.r : null;
 
   if (!tx || !input.state) return { ok: false, reason: "state_mismatch", returnTo };
@@ -364,8 +291,6 @@ export async function completeLogin(
     return { ok: false, reason: "state_mismatch", returnTo };
   }
   if (!input.code) return { ok: false, reason: "bad_request", returnTo };
-  // Nowhere to land ⇒ nothing this exchange could accomplish. Bail before
-  // spending the single-use code (and a round trip) on it.
   if (!returnTo) return { ok: false, reason: "bad_request", returnTo: null };
 
   const body = new URLSearchParams({
@@ -407,9 +332,6 @@ export async function completeLogin(
   });
   if (!claims) return { ok: false, reason: "token_invalid", returnTo };
 
-  // No profile id ⇒ the issuer does not treat us as first-party. Every row a
-  // relying party owns is keyed on `usr_*`; there is nothing safe to do with a
-  // pairwise subject alone, so refuse rather than invent an identity.
   if (!claims.osnProfileId) return { ok: false, reason: "token_invalid", returnTo };
 
   return {

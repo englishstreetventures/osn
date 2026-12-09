@@ -9,24 +9,18 @@ import { zapDeclaration } from "../src/declaration";
 
 const zapApiSource = fileURLToPath(new URL("../../api/src", import.meta.url));
 
-/** `env.NAME`, `env?.NAME` and `env["NAME"]`, `process.env` included. */
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
-/** The reason for a name that zap-api's production config leaves unset as well. */
 const UNSET_ON_PRODUCTION_TOO = "unset on production too";
 
-/**
- * Names zap-api's source reads that the dev stack deliberately leaves unset,
- * each with why. A name given `UNSET_ON_PRODUCTION_TOO` is held to it: the
- * test fails if production's Wrangler vars, bindings or inventory secrets
- * declare it.
- */
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   NODE_ENV: UNSET_ON_PRODUCTION_TOO,
   PORT: "read only by src/local.ts, the Bun dev server",
   ZAP_API_ARC_KEY_ID: UNSET_ON_PRODUCTION_TOO,
   ZAP_API_ARC_PRIVATE_KEY: UNSET_ON_PRODUCTION_TOO,
   ZAP_ENV: "OSN_ENV marks the tier instead; zap-api reads ZAP_ENV first and OSN_ENV after it",
+  ZAP_DELETION_REPLAY_SECRET:
+    "the operator replays production's deletion records alone: unset, the replay route answers 501 (routes/deletionReplay.ts); put by hand for a dev drill",
 };
 
 interface WranglerConfig {

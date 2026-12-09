@@ -59,12 +59,24 @@ describe("liveExpectations", () => {
       liveExpectations("dev")
         .map((expectation) => expectation.scriptName)
         .toSorted(),
-    ).toEqual(["cire-api-dev", "cire-invites-dev", "osn-api-dev", "zap-api-dev"]);
+    ).toEqual([
+      "billing-api-dev",
+      "cire-api-dev",
+      "cire-invites-dev",
+      "osn-api-dev",
+      "zap-api-dev",
+    ]);
     expect(
       liveExpectations("production")
         .map((expectation) => expectation.scriptName)
         .toSorted(),
-    ).toEqual(["cire-api-production", "cire-invites", "osn-api-production", "zap-api-production"]);
+    ).toEqual([
+      "billing-api-production",
+      "cire-api-production",
+      "cire-invites",
+      "osn-api-production",
+      "zap-api-production",
+    ]);
   });
 
   test("zap-api production as it is live today fails on the GrowthBook key it must not hold", () => {
@@ -72,7 +84,9 @@ describe("liveExpectations", () => {
       (expectation) => expectation.worker === "zap-api",
     );
     if (zap === undefined) throw new Error("zap-api has no production expectation");
-    expect(liveDiff(zap, ["GROWTHBOOK_CLIENT_KEY", "INTERNAL_SERVICE_SECRET"])).toEqual({
+    expect(
+      liveDiff(zap, ["GROWTHBOOK_CLIENT_KEY", "INTERNAL_SERVICE_SECRET", "OSN_ARC_KID_SECRET"]),
+    ).toEqual({
       where: "zap-api production (zap-api-production)",
       missing: [],
       unexpected: [],
@@ -128,7 +142,6 @@ describe("GitHub Environments", () => {
       "OSN_PAIRWISE_SALT",
     ]);
     expect(holding).toMatchObject({ missing: [], unexpected: [], forbidden: [] });
-    // Dev uploads from its Environment, so every required dev secret is expected there.
     expect(githubExpectations("dev")).toEqual(expect.arrayContaining(["DEV_LOGIN_SECRET"]));
   });
 });

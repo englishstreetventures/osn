@@ -6,21 +6,8 @@ import { userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * A hovered `ghostDanger` Button (Connections' Remove and Cancel, an
- * organisation roster's Remove) keeps red text at 4.5:1 or better against
- * what it stands on, in both themes. `DESIGN.md` §Status colours puts red text
- * "on the page, a card or a popover, never on `--muted`", so the variant takes
- * no hover fill; this reads the real computed colours with the pointer on the
- * button, over Musubi's own tokens: the button's ink, and the colours painted
- * behind it up the tree, down to the page. A row that tints under the pointer
- * (`hover:bg-muted/50`, as Connections' rows do) is one of the grounds, since
- * the pointer on the button is on the row too.
- */
-
 type Rgb = [number, number, number];
 
-/** The sRGB pixel a stack of CSS colours paints, the first at the bottom. */
 function paint(layers: readonly string[]): Rgb {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
@@ -47,12 +34,10 @@ function contrast(a: Rgb, b: Rgb): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-/** Jump every running transition to its end, so no value is read part-way. */
 function settle() {
   for (const animation of document.getAnimations()) animation.finish();
 }
 
-/** What is painted behind `element`'s text: its own fill over every ancestor's, over the page's. */
 function behind(element: HTMLElement): Rgb {
   const layers: string[] = [];
   for (let el: HTMLElement | null = element; el; el = el.parentElement) {
@@ -85,7 +70,6 @@ describe.each([
       <div class="bg-background">
         {ground === "card" ? <Card padding="sm">{remove()}</Card> : null}
         {ground === "row" ? (
-          // The row Connections and an organisation's roster draw, which tints on hover.
           <div class="hover:bg-muted/50 active:bg-muted/50 flex items-center gap-3 rounded-lg px-3 py-2.5">
             {remove()}
           </div>

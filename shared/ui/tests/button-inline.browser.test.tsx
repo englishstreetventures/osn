@@ -1,14 +1,3 @@
-/**
- * `Button` at `size="inline"`: a link set inside a sentence.
- *
- * A standalone link underlines on hover; a link inside a sentence underlines
- * at rest, since its colour alone would not tell it from the words around it
- * (WCAG 1.4.1). It takes the sentence's type rather than Button's, adds no
- * height to the line, and an `<a>` wearing the classes wraps with the text.
- * Measured in real Chrome, since each of these is a computed style or a
- * layout that a DOM shim does not have.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -21,18 +10,14 @@ const INLINE = buttonVariants({ variant: "link", size: "inline" });
 
 const shot = (name: string) => `__screenshots__/button-inline.browser.test.tsx/${name}.png`;
 
-/** Move the pointer off everything the test draws. */
 async function hoverAway() {
   await userEvent.hover(screen.getByTestId("away"));
 }
 
-/** Jump every running transition to its end, so no value is read part-way. */
 function settle() {
   for (const animation of document.getAnimations()) animation.finish();
 }
 
-// Never called: the type checker reads these, and each line it accepts fails
-// `bun run --cwd shared/ui typecheck`.
 function typeChecks() {
   return (
     <>

@@ -8,38 +8,11 @@ import { page, userEvent } from "vitest/browser";
 import "../../src/App.css";
 import { expectCopyGlyph } from "../test-support/copy-glyph";
 
-/**
- * Settings → Security's authenticator panel (`@osn/auth-ui`'s `TotpView`) in
- * a real browser, each of its setup screens at 320 and 768px in both schemes:
- * none set up; the add's step-up sheet; the setup panel, its key in groups of
- * four; the key copied; a copy the browser refused; a refused code; the app
- * set up; and a status that failed to load. Beside the shots, what happy-dom
- * cannot see: below `md` the panel's action sits under its intro at its own
- * width, and from `md` beside the heading (at 390px too, the issue's phone);
- * each group of the key stays on one line; "Copied" lands beside Copy and
- * moves nothing; a copy of a selection inside the key, made and pasted by the
- * browser itself, has no spaces; Copy leads with the copy glyph in the
- * resting icon's ink (`--subtle`); the row says "Added {day}" and "Last used
- * 3 days ago"; nothing scrolls sideways. Shots in `e2e-artifacts/musubi-totp/`:
- * the panel's own section, the whole page for the sheet, and the key's figure
- * alone for the key and the copy's two outcomes.
- *
- * This tier's Chromium refuses `navigator.clipboard.writeText` (no permission
- * is granted), so both copy cases set the write's answer themselves: it lands
- * for the copied shot and is refused for the other. The browser's own copy
- * and paste work, which the selection case uses.
- * The key is the RFC 6238 example's, a fixture.
- */
-
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-/** The key as the panel draws it. */
 const GROUPED = "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP";
 const KEY_LABEL = "Or enter this setup key by hand";
 const INTRO = /^A six-digit code from an app on your phone/;
 
-// Added on a fixed day, so every shot reads the same "Added …" whenever it
-// runs; used at noon three calendar days before today, so "3 days ago" holds
-// across a change of the clocks.
 const ADDED = Math.floor(new Date(2026, 9, 21, 12).getTime() / 1000);
 const today = new Date();
 const THREE_DAYS_AGO = Math.floor(
@@ -49,7 +22,6 @@ const THREE_DAYS_AGO = Math.floor(
 const NONE = { enrolled: false, label: null, createdAt: null, lastUsedAt: null };
 const SET_UP = { enrolled: true, label: "iPhone", createdAt: ADDED, lastUsedAt: THREE_DAYS_AGO };
 
-// What the status read answers, and whether the read or the confirm fails.
 const fixture = vi.hoisted(() => ({
   status: null as unknown,
   statusFails: false,
@@ -57,7 +29,6 @@ const fixture = vi.hoisted(() => ({
   confirmRefused: false,
 }));
 
-/** A refusal as `@osn/client` carries it: the views read its status and code. */
 const refusal = (status: number, code: string) =>
   Object.assign(new Error("PLANTED"), { status, code });
 
@@ -135,10 +106,8 @@ vi.mock("../../src/lib/webauthn-registration", () => ({ runPasskeyRegistration: 
 
 import { SettingsPage } from "../../src/pages/SettingsPage";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-totp";
 
-/** An unsigned access token carrying the `sub` claim the page reads. */
 const ACCESS_TOKEN = `header.${btoa(JSON.stringify({ sub: "prof_1" }))}.signature`;
 
 function authValue() {
@@ -160,7 +129,6 @@ function authValue() {
   };
 }
 
-/** Settings → Security with the status `status`, drawn at `width` in `theme`. */
 async function security(status: unknown, width: number, theme: string) {
   document.documentElement.classList.toggle("dark", theme === "dark");
   await page.viewport(width, 1000);
@@ -177,7 +145,6 @@ async function security(status: unknown, width: number, theme: string) {
   return waitFor(() => screen.getByRole("heading", { name: "Authenticator app" }));
 }
 
-/** Waits for every animation on the page that ends: a sheet's rise, a toast's arrival. */
 async function settle() {
   const ending = document
     .getAnimations()
@@ -185,12 +152,10 @@ async function settle() {
   await Promise.all(ending.map((a) => a.finished.catch(() => {})));
 }
 
-/** Nothing on the page scrolls sideways. */
 function expectNoSidewaysScroll() {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 }
 
-/** Adds an app from none set up, through the step-up, to the setup panel; returns the key. */
 async function openSetup() {
   await userEvent.click(
     await waitFor(() => screen.getByRole("button", { name: "Add an authenticator app" })),
@@ -204,8 +169,6 @@ async function openSetup() {
 
 beforeAll(async () => {
   document.documentElement.classList.remove("dark");
-  // The Security tab is a lazy chunk; load it once, so each test waits only
-  // for the swap.
   await import("../../src/components/SecuritySection");
 });
 
@@ -219,11 +182,6 @@ afterEach(() => {
   fixture.confirmRefused = false;
 });
 
-/**
- * The action's place against the heading and the intro, as facts: under the
- * intro at its own width below `md`, 12px down, at the column's start; in the
- * heading's row at the column's end from it.
- */
 function actionPlace() {
   const heading = screen
     .getByRole("heading", { name: "Authenticator app" })
@@ -242,7 +200,6 @@ function actionPlace() {
   };
 }
 
-/** Where the action sits at `width`. */
 const placed = (width: number) =>
   width < 768
     ? { gapUnderIntro: 12, besideHeading: false, atStart: true, atEnd: false, ownWidth: true }
@@ -276,8 +233,6 @@ describe("Settings → Authenticator app: a copy of a selection inside the key",
         [0, GROUPED.length, SECRET],
         [0, 9, "JBSWY3DP"],
       ] as const) {
-        // A press on the key, as a pointer selecting it makes: focus leaves
-        // the code boxes, which the panel focuses as it opens.
         await userEvent.click(key);
         const range = document.createRange();
         range.setStart(text, from);
@@ -291,8 +246,6 @@ describe("Settings → Authenticator app: a copy of a selection inside the key",
         await userEvent.paste();
         expect(scratch.value).toBe(pasted);
       }
-      // A selection that reaches outside the key, from its caption into it,
-      // is copied as the browser copies it, spaces and all.
       await userEvent.click(key);
       const caption = screen.getByText(KEY_LABEL).firstChild as Text;
       const range = document.createRange();
@@ -318,10 +271,6 @@ const SCREENS = [320, 768].flatMap((width) =>
 );
 
 describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, theme) => {
-  /**
-   * The panel's own section, the whole page for a sheet over it, or the key's
-   * figure (the key, Copy and what the copy did) for the copy's states.
-   */
   const shot = (name: string, of: "panel" | "page" | "key" = "panel") =>
     page.screenshot({
       path: `${SHOTS}/${name}-${width}-${theme}.png`,
@@ -362,7 +311,6 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     const key = await openSetup();
     const text = key.firstChild as Text;
     expect(text.data).toBe(GROUPED);
-    // The key's text stays inside the well's 12px padding.
     const well = key.getBoundingClientRect();
     const lines = new Map<number, number>();
     for (let start = 0; start < GROUPED.length; start += 5) {
@@ -376,13 +324,10 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
       const top = Math.round(rects[0]!.top);
       lines.set(top, (lines.get(top) ?? 0) + 1);
     }
-    // Confirm and Cancel are 40px tall below `md`, as every action in the
-    // Security panels.
     const heights = ["Confirm", "Cancel"].map((name) =>
       Math.round(screen.getByRole("button", { name }).getBoundingClientRect().height),
     );
     expect(heights).toEqual(width < 768 ? [40, 40] : [36, 36]);
-    // One line from `md`; two even lines on a phone, four groups each.
     expect([...lines.values()]).toEqual(width < 768 ? [4, 4] : [8]);
     expectNoSidewaysScroll();
     await settle();
@@ -395,7 +340,6 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     await openSetup();
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     const copy = screen.getByRole("button", { name: "Copy setup key" });
-    // The copy glyph leads Copy, in Musubi's resting icon's ink.
     const glyph = expectCopyGlyph(copy, "Copy");
     const subtle = document.createElement("span");
     subtle.style.color = "var(--subtle)";
@@ -403,7 +347,6 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     expect(getComputedStyle(glyph).color).toBe(getComputedStyle(subtle).color);
     subtle.remove();
     const name = screen.getByRole("textbox", { name: "Name this device (optional)" });
-    // Against the button, since the click scrolls the page.
     const below = () => name.getBoundingClientRect().top - copy.getBoundingClientRect().top;
     const before = below();
     await userEvent.click(copy);
@@ -413,8 +356,6 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     const button = copy.getBoundingClientRect();
     const said = region.getBoundingClientRect();
     const key = screen.getByText(GROUPED).getBoundingClientRect();
-    // Copy 12px under the key, 40px tall below `md`; "Copied" 12px after it,
-    // inside its height.
     expect({
       underKey: Math.round(button.top - key.bottom),
       height: Math.round(button.height),
@@ -437,7 +378,6 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     const line = await waitFor(() => within(figure).getByRole("alert"));
     expect(line.textContent).toContain("Couldn't copy the setup key. Copy it by hand.");
     expect(within(figure).getByRole("status").textContent).toBe("");
-    // 12px from the key above it and from Copy below it.
     const box = line.getBoundingClientRect();
     const key = screen.getByText(GROUPED).getBoundingClientRect();
     const copy = screen.getByRole("button", { name: "Copy setup key" }).getBoundingClientRect();
@@ -468,7 +408,6 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     await security(SET_UP, width, theme);
     const name = await waitFor(() => screen.getByText("iPhone"));
     const words = name.parentElement!.textContent ?? "";
-    // The day in the reader's own order, as the passkey rows draw it.
     const day = new Date(ADDED * 1000).toLocaleDateString(undefined, {
       year: "numeric",
       month: "short",

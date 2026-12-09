@@ -1,108 +1,4 @@
 #!/usr/bin/env bun
-/**
- * One-shot operator actions on production, run by
- * .github/workflows/production-operator.yml. Each action that touches
- * production runs in a job bound to the `production` Environment, so a person
- * approves it first, and no agent or laptop holds a production credential.
- *
- *   bun --no-install scripts/production-operator.ts <action>
- *
- *   check-window            WINDOW_START, WINDOW_END. No secret, no request.
- *   plan-register           GITHUB_TOKEN, GITHUB_REPOSITORY. Reads which commit
- *                           production cire-api and osn-api run, the scopes
- *                           cire-api signs with there, and how osn-api there
- *                           takes them. Writes `commit`, `scopes` and `method`
- *                           to GITHUB_OUTPUT. No production secret.
- *   register-cire-arc       INTERNAL_SERVICE_SECRET, EXPECTED_COMMIT,
- *                           EXPECTED_METHOD, GITHUB_TOKEN, GITHUB_REPOSITORY.
- *                           Renews the scopes of cire-api's registration at
- *                           production osn-api.
- *   count-deletion-fanouts  CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN,
- *                           WINDOW_START, WINDOW_END. Two counts from
- *                           production zap-db-prod.
- *   check-notice            NOTICE_ID, DRY_RUN, RESEND_UNCONFIRMED, MAX_SENDS,
- *                           GITHUB_TOKEN, GITHUB_REPOSITORY. Reads the
- *                           change notice in the registry at the commit
- *                           production osn-api runs, shows it in full, and
- *                           writes `osn_commit` and `notice_digest` to
- *                           GITHUB_OUTPUT. No production secret.
- *   send-change-notice      OSN_CHANGE_NOTICE_SECRET, the four inputs above,
- *                           EXPECTED_OSN_COMMIT, EXPECTED_NOTICE_DIGEST,
- *                           GITHUB_TOKEN, GITHUB_REPOSITORY. Mails the notice
- *                           to every account through production osn-api, at
- *                           most MAX_SENDS addresses this run, or with DRY_RUN
- *                           only counts them. osn-api holds the addresses; the
- *                           runner sees counts.
- *   plan-display-names      DRY_RUN. No secret, no request. Says what the
- *                           display-name run will do.
- *   normalise-display-names OSN_CHANGE_NOTICE_SECRET, DRY_RUN. Applies the
- *                           display-name rule to every profile's stored name
- *                           through production osn-api, call after call until
- *                           the run finishes, or with DRY_RUN only counts what
- *                           it would change. osn-api reads the names; the
- *                           runner sees counts.
- *   plan-cire-manage-data-link
- *                           No secret, no request. Shows the database, the
- *                           client id and the address that
- *                           set-cire-manage-data-link writes.
- *   set-cire-manage-data-link
- *                           CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN. Sets
- *                           `manage_data_url` on cire's client row in
- *                           production osn-db-prod, with one UPDATE whose two
- *                           values are bound parameters, and prints how many
- *                           rows changed.
- *
- * Run logs on this repository are public. No path prints a token, a bearer,
- * an account id, a row or any response body: a refusal prints the HTTP status,
- * a fixed hint, Cloudflare's numeric error codes, or an error's class name.
- * A request never follows a redirect, so a bearer goes to the host named here
- * and nowhere else.
- *
- * register-cire-arc writes no key of cire-api's own. osn-api keeps a service's
- * scopes on the service (`service_accounts`, osn/db/src/schema/index.ts) and
- * checks a token against them through whichever live key signed it
- * (shared/crypto/src/arc.ts, resolvePublicKey). How the action sets them
- * depends on the commit production osn-api runs:
- *
- *   renew     the commit has `PUT /graph/internal/service-scopes/:serviceId`
- *             (osn/api/src/routes/graph-internal.ts): one request with the
- *             scopes and no key. osn-api refuses it, writing nothing, unless
- *             cire-api already has a row and a live key.
- *   fallback  it has not: the action registers a key generated here through
- *             `POST /graph/internal/register-service`, under a new key id,
- *             already expired, whose private half is never exported, and then
- *             revokes that key id. The scopes reach cire-api's real key through
- *             the service row, and the throwaway key verifies nothing; each run
- *             leaves one expired, revoked row under cire-api in
- *             `service_account_keys`.
- *
- * The scopes are the `ARC_*_SCOPE` constants of
- * cire/api/src/services/osn-bridge.ts at the commit production cire-api runs,
- * as the release planner finds it (scripts/release-plan.ts, lastDeployed), and
- * each must be in `PERMITTED_SCOPES` at the commit production osn-api runs. The
- * register job reads them again when it runs and refuses, before any request,
- * unless cire-api's commit and the method are still the ones the check job
- * showed the approver.
- *
- * set-cire-manage-data-link writes an address built here, never one typed at
- * dispatch: cire's removal screen on the organiser portal's production host,
- * by the rule the musubi stack's dev seed uses
- * (musubi/infra/src/manage-data-links.ts). The check job shows it to the
- * approver, and both jobs build it from the run's one commit. Setting one
- * fixed value, the update is safe to send again.
- *
- * Everything it loads, smoke-check.ts (for CI_USER_AGENT),
- * manage-data-links.ts, and release-plan.ts with what they import, imports
- * only Bun, Node built-ins and other repository files, so `--no-install`
- * holds: a package import fails rather than being fetched beside a
- * production secret. Test R14 walks that import graph. Top-level code in any
- * of those files runs beside the secret too.
- * release-plan.ts is loaded only by the two actions that read deployment
- * records.
- *
- * Exit codes: 0 done; 1 refused, or a request failed; 2 a usage error, before
- * any request.
- */
 
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -133,7 +29,6 @@ export const CIRE_MANAGE_DATA_URL = cireManageDataUrl(`https://${PRODUCTION_HOST
  */
 export const SET_MANAGE_DATA_SQL =
   "UPDATE oauth_clients SET manage_data_url = ? WHERE client_id = ? RETURNING client_id";
-/** The migration that adds `oauth_clients.manage_data_url` (osn/db/drizzle). */
 const MANAGE_DATA_MIGRATION = "20261119150713_oauth_clients_manage_data_url";
 export const SERVICE_ID = "cire-api";
 export const OSN_BRIDGE = "cire/api/src/services/osn-bridge.ts";
@@ -144,12 +39,10 @@ const OSN_API_ORIGIN = `https://${PRODUCTION_HOSTS.osnApi}`;
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 const ROOT = join(import.meta.dir, "..");
 
-// Removed by englishstreetventures/osn#2432 with the fallback below.
-/** How far in the past the throwaway key expires, in seconds. */
+// DEFER: this constant and the throwaway-key fallback stay until englishstreetventures/osn#2432 lands.
 const EXPIRED_BY = 60;
 const OSN_TIMEOUT_MS = 30_000;
 const CLOUDFLARE_TIMEOUT_MS = 15_000;
-/** Waits between tries of one Cloudflare request after a network error, a 429 or a 5xx. */
 const RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000];
 
 export interface Deps {
@@ -174,12 +67,10 @@ export interface Deps {
   readonly productionCommits: () => Promise<ReadonlyMap<string, string>>;
 }
 
-/** A refusal whose message is written here and holds nothing read from outside. */
 class Refusal extends Error {
   override readonly name = "Refusal";
 }
 
-/** A usage error, raised before any request. */
 class UsageError extends Error {
   override readonly name = "UsageError";
 }
@@ -193,8 +84,6 @@ const required = (env: Deps["env"], name: string): string => {
   if (value === "") throw new UsageError(`${name} is not set.`);
   return value;
 };
-
-// ── the window ──────────────────────────────────────────────────────────────
 
 export interface Window {
   readonly start: number;
@@ -230,8 +119,6 @@ export function countSql(window: Window): string {
   return `SELECT (SELECT COUNT(*) FROM zap_account_purges WHERE processed_at BETWEEN ${window.start} AND ${window.end}) AS in_window, (SELECT COUNT(*) FROM zap_account_purges) AS total`;
 }
 
-// ── Cloudflare ──────────────────────────────────────────────────────────────
-
 interface Envelope {
   readonly status: number;
   readonly success: boolean;
@@ -240,7 +127,6 @@ interface Envelope {
 }
 
 type Json = string | number | boolean | null | readonly Json[] | Answered;
-/** An object an API answered, each field checked before use. */
 interface Answered {
   readonly [key: string]: Json;
 }
@@ -248,33 +134,18 @@ interface Answered {
 const isRecord = (value: unknown): value is Answered =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Request headers carrying `bearer`, and a JSON content type when there is a body. */
 function bearerHeaders(bearer: string, body: unknown): Headers {
   const headers = new Headers({ authorization: `Bearer ${bearer}` });
   if (body !== undefined) headers.set("content-type", "application/json");
   return headers;
 }
 
-/**
- * Headers for a request to osn-api's public host. It carries CI_USER_AGENT,
- * as every check of a deployed host does: Cloudflare's Bot Fight Mode answers
- * a GitHub runner's request that carries Bun's own user agent with a
- * challenge, in the Worker's place (scripts/smoke-check.ts). The Cloudflare
- * API is not behind it, so its requests keep Bun's.
- */
 function osnApiHeaders(bearer: string, body: unknown): Headers {
   const headers = bearerHeaders(bearer, body);
   headers.set("user-agent", CI_USER_AGENT);
   return headers;
 }
 
-/**
- * One request to the v4 API, tried again after a network error, a 429 or a
- * 5xx. Each request this script sends is a read, or the one UPDATE that sets a
- * fixed value, so a second try changes nothing the first did not. `label`
- * names the request in every message; the URL, which holds the account id, is
- * never printed.
- */
 async function cloudflareRequest(
   deps: Deps,
   label: string,
@@ -335,7 +206,6 @@ async function cloudflareRequest(
   throw new Refusal(`${label} failed after ${RETRY_DELAYS_MS.length + 1} tries; the last ${last}.`);
 }
 
-/** The id of the one D1 database in the account named exactly `name`. */
 async function databaseId(deps: Deps, name: string): Promise<string> {
   const listing = await cloudflareRequest(
     deps,
@@ -366,7 +236,6 @@ interface PurgeCounts {
   readonly total: number;
 }
 
-/** The two counts the query answers, or a refusal that prints nothing from the answer. */
 function readCounts(result: unknown): PurgeCounts {
   const unreadable = new Refusal(
     "The count query answered in a form this script does not read; nothing from it is printed.",
@@ -410,16 +279,8 @@ async function countDeletionFanouts(deps: Deps): Promise<void> {
   summary(deps, lines);
 }
 
-// ── cire's manage-your-data link ────────────────────────────────────────────
-
-/** Ends every refusal of the update: the one step the operator may take next. */
 const SEND_AGAIN = "Dispatching again is safe: the action sets one fixed value.";
 
-/**
- * How many rows the update returned, or a refusal that prints nothing from the
- * answer. Each row must be exactly cire's client id, as `RETURNING client_id`
- * sends it.
- */
 function readReturned(result: unknown): number {
   const unreadable = new Refusal(
     `The update answered in a form this script does not read; it may have changed the row. Nothing from the answer is printed. ${SEND_AGAIN}`,
@@ -484,8 +345,6 @@ async function setCireManageDataLink(deps: Deps): Promise<void> {
   deps.out("1 row changed");
   summary(deps, [setting, "1 row changed"]);
 }
-
-// ── the scopes production cire-api signs with ───────────────────────────────
 
 /**
  * The scopes a version of osn-bridge.ts signs with: each `const ARC_…SCOPE`
@@ -580,7 +439,6 @@ async function productionScopes(deps: Deps): Promise<ProductionScopes> {
   return { cireCommit, osnCommit, scopes, method: renewRouteIn(graph) ? "renew" : "fallback" };
 }
 
-/** The line that tells the approver, and the run's log, how the scopes are sent. */
 const methodLine = (planned: ProductionScopes): string =>
   planned.method === "renew"
     ? `Production osn-api serves PUT /graph/internal/service-scopes/:serviceId: the run sets the scopes and registers no key.`
@@ -610,9 +468,6 @@ async function planRegister(deps: Deps): Promise<void> {
   summary(deps, lines);
 }
 
-// ── register-cire-arc ───────────────────────────────────────────────────────
-
-/** What each status of the fallback's registration means. */
 const REGISTER_HINTS = new Map([
   [400, "osn-api refused the body: a scope it does not permit, or a key it cannot import."],
   [
@@ -631,7 +486,6 @@ const REGISTER_HINTS = new Map([
   [503, "osn-api is unavailable; dispatch again later."],
 ]);
 
-/** What each status of the renewal means, beside the two refusals `RENEW_REFUSALS` names. */
 const RENEW_HINTS = new Map([
   [400, "osn-api refused a scope it does not permit."],
   [
@@ -647,11 +501,6 @@ const RENEW_HINTS = new Map([
   [503, "osn-api is unavailable; dispatch again later."],
 ]);
 
-/**
- * The renewal's two refusals, by the fixed token in the answer's `error`, the
- * only field of a body this script reads, and the one status osn-api sends it
- * with. A token under any other status gets that status's hint.
- */
 const RENEW_REFUSALS = new Map([
   [
     "unknown_service",
@@ -669,12 +518,6 @@ const RENEW_REFUSALS = new Map([
   ],
 ]);
 
-/**
- * What the status means. `mitigated` is Cloudflare's `cf-mitigated` header:
- * null when absent, else its value when that is one short lower-case word, or
- * "" when it is anything else, which is never printed. `refusal` is one of
- * `RENEW_REFUSALS`' tokens, or undefined.
- */
 const hintFor = (
   hints: ReadonlyMap<number, string>,
   sent: { readonly status: number; readonly mitigated: string | null; readonly refusal?: string },
@@ -693,7 +536,6 @@ const hintFor = (
   );
 };
 
-/** A `cf-mitigated` value fit to print: one short lower-case word, else "". */
 const mitigation = (value: string | null): string | null =>
   value === null ? null : /^[a-z_-]{1,20}$/.test(value) ? value : "";
 
@@ -702,16 +544,10 @@ type Sent =
       readonly status: number;
       readonly ok: boolean;
       readonly mitigated: string | null;
-      /** The answer's `error` when it is exactly one of `RENEW_REFUSALS`' tokens. */
       readonly refusal: string | undefined;
     }
   | { readonly failed: string };
 
-/**
- * One request to osn-api with the bearer: its status, whether it said
- * `ok: true`, and its `error` only when that is one of the fixed refusal
- * tokens. Nothing else of the body is kept.
- */
 async function toOsnApi(
   deps: Deps,
   bearer: string,
@@ -767,7 +603,6 @@ async function registerCireArc(deps: Deps): Promise<void> {
   }
 }
 
-/** What a 200 that said `ok` shows, in the log and the run summary. */
 function stored(deps: Deps, planned: ProductionScopes): void {
   const lines = [
     `osn-api answered 200: cire-api's ${planned.scopes.length} scopes are now ${planned.scopes.join(", ")}.`,
@@ -778,7 +613,6 @@ function stored(deps: Deps, planned: ProductionScopes): void {
   summary(deps, lines);
 }
 
-/** One PUT of the scopes, with no key. osn-api writes nothing unless cire-api has a row and a live key. */
 async function renewScopes(deps: Deps, bearer: string, planned: ProductionScopes): Promise<void> {
   const renewed = await toOsnApi(deps, bearer, "PUT", RENEW_PATH, { scopes: planned.scopes });
   if ("failed" in renewed) {
@@ -794,8 +628,7 @@ async function renewScopes(deps: Deps, bearer: string, planned: ProductionScopes
   stored(deps, planned);
 }
 
-// Removed by englishstreetventures/osn#2432 once production osn-api serves the renewal.
-/** The fallback: a throwaway key, registered already expired with the scopes, then revoked. */
+// DEFER: the throwaway-key fallback stays until englishstreetventures/osn#2432 lands.
 async function registerThrowaway(
   deps: Deps,
   bearer: string,
@@ -809,10 +642,6 @@ async function registerThrowaway(
     allowedScopes: planned.scopes.join(","),
     expiresAt: deps.now() - EXPIRED_BY,
   });
-  // The throwaway key may exist after a 200, a 5xx or a lost answer, so it is
-  // revoked then. A 3xx or 4xx is a refusal before any write, and a 409 there
-  // names a key id held by another service or already revoked, which this run
-  // must not touch.
   const mayHaveWritten =
     "failed" in registered || registered.status === 200 || registered.status >= 500;
   const revoked = mayHaveWritten
@@ -849,21 +678,13 @@ async function registerThrowaway(
   }
 }
 
-// ── change notices ──────────────────────────────────────────────────────────
-
 /** The change-notice registry, by repository path, as production osn-api ships it. */
 export const CHANGE_NOTICES_FILE = "osn/api/src/services/change-notices.json";
-/** The most addresses one run may send: 1,000 calls of 100. */
 const MAX_SENDS_CEILING = 100_000;
-/** One call of osn-api sends at most this many. */
 const NOTICE_BATCH = 100;
-/** The pause between accepted batches: one request a second of Resend's ten per team. */
 const NOTICE_GAP_MS = 1_000;
-/** Waits after a 429, before giving up: Resend's rate limit, or its quota. */
 const NOTICE_RATE_WAITS_MS: readonly number[] = [30_000, 60_000, 120_000];
-/** Waits after a busy answer or an unknown outcome, before giving up. */
 const NOTICE_RETRY_WAITS_MS: readonly number[] = [5_000, 10_000, 20_000];
-/** A notice that takes effect sooner than this gets a warning in the check job. */
 const NOTICE_LATE_SECONDS = 30 * 24 * 60 * 60;
 const DIGEST = /^[0-9a-f]{64}$/;
 const NOTICE_ID = new RegExp(NOTICE_ID_PATTERN);
@@ -881,7 +702,6 @@ const flag = (env: Deps["env"], name: string): boolean => {
   return value === "true";
 };
 
-/** The dispatch's inputs, each checked before anything is read. */
 function noticeInputs(env: Deps["env"]): NoticeInputs {
   const noticeId = required(env, "NOTICE_ID");
   if (!NOTICE_ID.test(noticeId)) throw new UsageError(`NOTICE_ID must match ${NOTICE_ID_PATTERN}.`);
@@ -901,7 +721,6 @@ interface ProductionNotice {
   readonly digest: string;
 }
 
-/** The notice as production osn-api holds it: the registry at the commit it runs. */
 async function productionNotice(deps: Deps, noticeId: string): Promise<ProductionNotice> {
   required(deps.env, "GITHUB_TOKEN");
   required(deps.env, "GITHUB_REPOSITORY");
@@ -956,8 +775,6 @@ async function checkNotice(deps: Deps): Promise<void> {
       : `Approving sends it to at most ${inputs.maxSends} accounts this run${inputs.resendUnconfirmed ? ", first sending again a batch whose outcome osn-api could not confirm: some in it may get the notice twice" : ""}.`,
   ];
   const ahead = takesEffectSeconds(notice) - deps.now();
-  // The email says the changes "take effect on" the day: a day already past
-  // needs a notice of its own, in words that hold.
   if (ahead <= 0) {
     throw new Refusal(
       `${inputs.noticeId} took effect on ${notice.takesEffect}: its email would announce a change already made. Add a notice with words and a day that hold, and send that.`,
@@ -976,7 +793,6 @@ async function checkNotice(deps: Deps): Promise<void> {
   summary(deps, lines);
 }
 
-/** The counts and booleans a 200 from the route may hold, and nothing else. */
 const NOTICE_COUNTS = new Set([
   "sent",
   "failed",
@@ -987,7 +803,6 @@ const NOTICE_COUNTS = new Set([
   "unconfirmed",
 ]);
 const NOTICE_FLAGS = new Set(["ok", "dryRun", "finished"]);
-/** The refusals the route answers with, by their fixed token. */
 const NOTICE_ERRORS = new Set([
   "busy",
   "unconfirmed_batch",
@@ -1002,7 +817,6 @@ const NOTICE_ERRORS = new Set([
   "internal",
 ]);
 
-/** One live call's body, as osn-api's route reads it. */
 interface NoticeSendBody {
   readonly dryRun: false;
   readonly expect: string;
@@ -1013,17 +827,13 @@ interface NoticeSendBody {
 type NoticeAnswer =
   | {
       readonly status: number;
-      /** Every count and flag a 200 held, each checked; undefined for any other status or shape. */
       readonly counts: ReadonlyMap<string, number | boolean> | undefined;
-      /** The refusal token, when the body held one this script knows. */
       readonly error: string | undefined;
-      /** The `unconfirmed` or `pending` count a 409 carried. */
       readonly count: number | undefined;
       readonly mitigated: string | null;
     }
   | { readonly failed: string };
 
-/** One call of the route. Keeps only checked counts, flags and a known token. */
 async function noticeCall(
   deps: Deps,
   bearer: string,
@@ -1068,7 +878,6 @@ async function noticeCall(
   }
 }
 
-/** A count the answer must hold. */
 const countOf = (counts: ReadonlyMap<string, number | boolean>, key: string): number => {
   const value = counts.get(key);
   if (typeof value !== "number") {
@@ -1079,7 +888,6 @@ const countOf = (counts: ReadonlyMap<string, number | boolean>, key: string): nu
   return value;
 };
 
-/** Why a refusal of the route stopped the run, by status and token. */
 function noticeRefusal(answer: Exclude<NoticeAnswer, { readonly failed: string }>): string {
   if (answer.mitigated !== null) {
     return `Cloudflare answered in osn-api's place (${answer.mitigated === "" ? "cf-mitigated" : `cf-mitigated: ${answer.mitigated}`}); the request never reached osn-api.`;
@@ -1190,13 +998,9 @@ async function sendChangeNotice(deps: Deps): Promise<void> {
       expect: expected,
       limit: Math.min(NOTICE_BATCH, room),
     };
-    // The approval to send an unconfirmed batch again covers the one batch
-    // the approver was told of: the first call's.
     if (first && inputs.resendUnconfirmed) body.resendUnconfirmed = true;
     // oxlint-disable-next-line no-await-in-loop -- each call resumes where the last stopped
     const answer = await noticeCall(deps, bearer, path, body);
-    // Whatever it answered: a retry of a lost answer must not carry the flag
-    // to a batch the approver was never told of.
     first = false;
     const unknown =
       "failed" in answer || answer.error === "unknown_outcome" || answer.error === "busy";
@@ -1255,13 +1059,9 @@ async function sendChangeNotice(deps: Deps): Promise<void> {
   throw new Refusal("The run made more calls than max_sends allows for; dispatch again.");
 }
 
-// ── display names ───────────────────────────────────────────────────────────
-
 /** osn-api's display-name run (osn/api/src/routes/display-name-sweep.ts). */
 export const DISPLAY_NAME_PATH = "/internal/display-names/normalise";
-/** The most calls one run makes: 200 profiles a call at the most, 25 changed. */
 const DISPLAY_NAME_CALL_CEILING = 100_000;
-/** Waits after a call that did not answer with counts, before giving up. */
 const DISPLAY_NAME_RETRY_WAITS_MS: readonly number[] = [5_000, 10_000, 20_000];
 /** Each count a call's 200 holds, as the route names it, and what it means here. */
 export const DISPLAY_NAME_COUNTS: readonly (readonly [string, string])[] = [
@@ -1280,24 +1080,19 @@ export const DISPLAY_NAME_COUNTS: readonly (readonly [string, string])[] = [
 const DISPLAY_NAME_COUNT_KEYS = new Set(DISPLAY_NAME_COUNTS.map(([key]) => key));
 const DISPLAY_NAME_FLAGS = new Set(["ok", "dryRun", "finished"]);
 const DISPLAY_NAME_ERRORS = new Set(["no_run", "busy", "internal"]);
-/** The later runs an applied run needs. */
 const DISPLAY_NAME_AGAIN =
   "Run it again at least 7 days after the first applied run finished, and after any restore of osn-db-prod.";
 
 type DisplayNameAnswer =
   | {
       readonly status: number;
-      /** Every count and flag a 200 held, each checked; undefined for any other status or shape. */
       readonly counts: ReadonlyMap<string, number | boolean> | undefined;
-      /** The run's id, when a 200 held one of osn-api's form. */
       readonly runId: string | undefined;
-      /** The refusal token, when the body held one this script knows. */
       readonly error: string | undefined;
       readonly mitigated: string | null;
     }
   | { readonly failed: string };
 
-/** One call of the route. Keeps only checked counts, flags, a run id and a known token. */
 async function displayNameCall(
   deps: Deps,
   bearer: string,
@@ -1342,7 +1137,6 @@ async function displayNameCall(
   }
 }
 
-/** Why a refusal of the route stopped the run, by status and token. */
 function displayNameRefusal(
   answer: Exclude<DisplayNameAnswer, { readonly failed: string }>,
 ): string {
@@ -1417,11 +1211,8 @@ async function normaliseDisplayNames(deps: Deps): Promise<void> {
       bearer,
       runId === undefined ? { dryRun } : { dryRun, runId },
     );
-    // 501 is the route switched off, which waiting does not change.
     const failed = "failed" in answer || (answer.status >= 500 && answer.status !== 501);
     if (failed || answer.error === "busy") {
-      // A busy answer changed nothing. Any other may have changed names and
-      // moved the cursor before its answer was lost.
       if (failed) lost += 1;
       const wait = DISPLAY_NAME_RETRY_WAITS_MS[retryTries];
       if (wait === undefined) {
@@ -1467,7 +1258,404 @@ async function normaliseDisplayNames(deps: Deps): Promise<void> {
   throw new Refusal(`The run made ${DISPLAY_NAME_CALL_CEILING} calls without finishing.`);
 }
 
-// ── running ─────────────────────────────────────────────────────────────────
+/**
+ * What the replay route of each product takes and answers, as literals: this
+ * script imports no package, so a parity test holds them to
+ * `@shared/db-utils/deletion-replay` and each product's service.
+ */
+export const REPLAY = {
+  path: "/internal/deletion-records/replay",
+  /** `REPLAY_MAX_AGE_MS`: 31 days, less the lookback minute and this job's 60 minutes. */
+  maxAgeMs: 31 * 86_400_000 - 60_000 - 60 * 60_000,
+  /** `REPLAY_RELEASE_MAX`: hold keys one release call takes. */
+  releaseMax: 200,
+  /** `REPLAY_CURSOR_PATTERN`: a record key without its prefix and suffix. */
+  cursorPattern: "^\\d{13}-[a-z_]{1,40}-[0-9a-f]{32}$",
+  outcomes: ["applied", "unchanged", "refused", "needs_operator"],
+  products: {
+    osn: {
+      host: PRODUCTION_HOSTS.osnApi,
+      secret: "OSN_DELETION_REPLAY_SECRET",
+      bucket: "osn-deletion-records",
+      kinds: ["account_deletion_requested", "account_deletion_withdrawn", "profile_deleted"],
+    },
+    zap: {
+      host: PRODUCTION_HOSTS.zapApi,
+      secret: "ZAP_DELETION_REPLAY_SECRET",
+      bucket: "zap-deletion-records",
+      kinds: ["account_erased"],
+    },
+  },
+} as const;
+type Product = keyof typeof REPLAY.products;
+
+const HOLD_KEY = /^[0-9a-f]{32}$/;
+const REPLAY_RETRIES = 2;
+const REPLAY_RETRY_WAIT_MS = 2_000;
+const REPLAY_MAX_CALLS = 1_000;
+const pad13 = (ms: number): string => String(ms).padStart(13, "0");
+
+interface ReplayInputs {
+  readonly product: Product;
+  readonly dryRun: boolean;
+  /** Unix milliseconds. */
+  readonly since: number;
+  readonly restoredAt: number;
+  readonly holdRequestsBefore: number | null;
+  /** Hold keys to release; empty for a replay. */
+  readonly release: readonly string[];
+}
+
+/** The dispatch's inputs, each checked before anything is read. */
+export function replayInputs(env: Deps["env"], nowSeconds: number): ReplayInputs {
+  const product = env.PRODUCT ?? "";
+  if (product !== "osn" && product !== "zap") throw new UsageError("PRODUCT must be osn or zap.");
+  const dryRun = flag(env, "DRY_RUN");
+  const release = (env.RELEASE_HOLDS ?? "").split(/[\s,]+/).filter((key) => key !== "");
+  if (release.length > 0) {
+    if (product !== "osn") throw new UsageError("RELEASE_HOLDS is for osn alone.");
+    if (!release.every((key) => HOLD_KEY.test(key)) || new Set(release).size !== release.length) {
+      throw new UsageError("RELEASE_HOLDS must be distinct hold keys of 32 hex characters.");
+    }
+    return { product, dryRun, since: 0, restoredAt: 0, holdRequestsBefore: null, release };
+  }
+  const since = parseInstant("RESTORE_POINT", env.RESTORE_POINT) * 1_000;
+  const restoredAt = parseInstant("RESTORED_AT", env.RESTORED_AT) * 1_000;
+  const now = nowSeconds * 1_000;
+  if (since < now - REPLAY.maxAgeMs) {
+    throw new UsageError(
+      "RESTORE_POINT is older than the deletion records' lifecycle allows a run to start: the oldest records may be gone.",
+    );
+  }
+  if (restoredAt <= since || restoredAt > now) {
+    throw new UsageError("RESTORED_AT must be after RESTORE_POINT and not in the future.");
+  }
+  const lost = env.LOST_WITHDRAWALS_BEFORE ?? "";
+  if (lost !== "" && product !== "osn") {
+    throw new UsageError("LOST_WITHDRAWALS_BEFORE is for osn alone.");
+  }
+  const holdRequestsBefore =
+    lost === "" ? null : parseInstant("LOST_WITHDRAWALS_BEFORE", lost) * 1_000;
+  if (
+    holdRequestsBefore !== null &&
+    (holdRequestsBefore < since - 60_000 || holdRequestsBefore > restoredAt)
+  ) {
+    throw new UsageError(
+      "LOST_WITHDRAWALS_BEFORE must fall between a minute before RESTORE_POINT and RESTORED_AT.",
+    );
+  }
+  return { product, dryRun, since, restoredAt, holdRequestsBefore, release: [] };
+}
+
+const instant = (ms: number): string => new Date(ms).toISOString().replace(".000Z", "Z");
+
+function checkReplay(deps: Deps): void {
+  const inputs = replayInputs(deps.env, deps.now());
+  const what = inputs.dryRun ? "counts what it would do, and writes nothing" : "writes";
+  const lines =
+    inputs.release.length > 0
+      ? [
+          `Releases ${inputs.release.length} hold${inputs.release.length === 1 ? "" : "s"} on production osn-api's deletion jobs (${inputs.dryRun ? "a dry run: counts them" : "the deletion sweeps then take each job"}).`,
+        ]
+      : [
+          `Replays production ${inputs.product}-api's deletion records from ${instant(inputs.since)} (the restore point) to ${instant(inputs.restoredAt)} (the restore finished); the run ${what}.`,
+          ...(inputs.product === "osn"
+            ? [
+                inputs.dryRun
+                  ? "A live osn run first holds every deletion job that stood at the restore point."
+                  : "It first holds every deletion job that stood at the restore point; only a release frees one. It refuses unless osn-deletion-records holds sweep/stop.",
+                inputs.holdRequestsBefore === null
+                  ? "No lost withdrawal named."
+                  : `Every request recorded before ${instant(inputs.holdRequestsBefore)} goes to the operator.`,
+              ]
+            : []),
+          `Start it before ${instant(inputs.since + REPLAY.maxAgeMs)}, after which the oldest records may be gone.`,
+        ];
+  for (const line of lines) deps.out(line);
+  summary(deps, lines);
+}
+
+interface ReplayCallBody {
+  readonly since: number;
+  readonly restoredAt: number;
+  readonly run: number;
+  readonly dryRun: boolean;
+  cursor?: string;
+  holdRequestsBefore?: number;
+}
+
+interface ReleaseCallBody {
+  readonly release: readonly string[];
+  readonly dryRun: boolean;
+}
+
+interface ReplayAnswer {
+  readonly status: number;
+  readonly error: string | undefined;
+  readonly ok: boolean;
+  readonly done: boolean;
+  readonly cursor: string | null;
+  readonly counts: ReadonlyMap<string, number>;
+  readonly numbers: ReadonlyMap<string, number | null>;
+  readonly flags: ReadonlyMap<string, boolean | null>;
+  readonly operatorList: number | "not_written" | null;
+  readonly mitigated: string | null;
+}
+
+/** The refusal tokens the two routes answer with. */
+export const REPLAY_ERRORS: ReadonlySet<string> = new Set([
+  "no_bucket",
+  "bad_restore_point",
+  "bad_restored_at",
+  "bad_hold_requests_before",
+  "bad_cursor",
+  "bad_release",
+  "window_too_large",
+  "sweeps_not_stopped",
+  "window_changed",
+  "bucket_unavailable",
+  "internal",
+]);
+const REPLAY_NUMBERS = ["records", "unreadable", "holdsPlaced", "held", "released", "notHeld"];
+const REPLAY_FLAGS = ["sweepsStopped", "holdsList"];
+const CURSOR = new RegExp(REPLAY.cursorPattern);
+
+async function replayCall(
+  deps: Deps,
+  product: Product,
+  bearer: string,
+  body: ReplayCallBody | ReleaseCallBody,
+): Promise<ReplayAnswer | { readonly failed: string }> {
+  try {
+    const response = await deps.fetch(`https://${REPLAY.products[product].host}${REPLAY.path}`, {
+      method: "POST",
+      headers: osnApiHeaders(bearer, body),
+      body: JSON.stringify(body),
+      redirect: "manual",
+      signal: AbortSignal.timeout(OSN_TIMEOUT_MS),
+    });
+    const answer: unknown = await response.json().catch(() => undefined);
+    const record = isRecord(answer) ? answer : {};
+    const counts = new Map<string, number>();
+    const raw = record.counts;
+    if (isRecord(raw)) {
+      for (const kind of REPLAY.products[product].kinds) {
+        const cells = raw[kind];
+        for (const outcome of REPLAY.outcomes) {
+          const value = isRecord(cells) ? cells[outcome] : undefined;
+          if (isCount(value)) counts.set(`${kind}:${outcome}`, value);
+        }
+      }
+    }
+    const numbers = new Map<string, number | null>();
+    for (const key of REPLAY_NUMBERS) {
+      const value = record[key];
+      if (isCount(value) || value === null) numbers.set(key, value);
+    }
+    const flags = new Map<string, boolean | null>();
+    for (const key of REPLAY_FLAGS) {
+      const value = record[key];
+      if (typeof value === "boolean" || value === null) flags.set(key, value);
+    }
+    const list = record.operatorList;
+    const cursor = record.cursor;
+    const error = record.error;
+    return {
+      status: response.status,
+      error: typeof error === "string" && REPLAY_ERRORS.has(error) ? error : undefined,
+      ok: response.status === 200 && record.ok === true,
+      done: record.done === true,
+      cursor: typeof cursor === "string" && CURSOR.test(cursor) ? cursor : null,
+      counts,
+      numbers,
+      flags,
+      operatorList: isCount(list) || list === "not_written" ? list : null,
+      mitigated: mitigation(response.headers.get("cf-mitigated")),
+    };
+  } catch (error) {
+    return { failed: error instanceof Error ? error.name : "unknown error" };
+  }
+}
+
+function replayRefusal(product: Product, answer: ReplayAnswer): string {
+  const api = `${product}-api`;
+  const secret = REPLAY.products[product].secret;
+  if (answer.mitigated !== null) {
+    return `Cloudflare answered in ${api}'s place (${answer.mitigated === "" ? "cf-mitigated" : `cf-mitigated: ${answer.mitigated}`}); the request never reached ${api}.`;
+  }
+  switch (answer.error) {
+    case "window_too_large":
+      return `${api} answered 409: the window holds ${answer.numbers.get("records") ?? "more"} records, more than one call reads. Nothing was replayed${product === "osn" ? "; the jobs that stood at the restore point are held" : ""}. See the runbook.`;
+    case "sweeps_not_stopped":
+      return `${api} answered 409: ${REPLAY.products[product].bucket} holds no sweep/stop. Put it, as the runbook's first step says, then dispatch again.`;
+    case "no_bucket":
+      return `${api} answered 501: it has no deletion-record bucket bound.`;
+    case "bucket_unavailable":
+      return `${api} answered 503: its deletion-record bucket did not answer. Dispatch again; every step is safe to repeat.`;
+    case "internal":
+      return `${api} answered 500. A database restored to before the hold's migration answers so: release ${api} first, then dispatch again.`;
+    default:
+      break;
+  }
+  if (answer.status === 501) {
+    return `${api} answered 501: it holds no ${secret} of at least 32 characters, so the replay is off.`;
+  }
+  if (answer.status === 401) {
+    return `${api} answered 401: the production Environment's ${secret} is not the value ${api} holds.`;
+  }
+  if (answer.status === 404) {
+    return `${api} answered 404: the Worker production runs predates the replay. Release it first.`;
+  }
+  if (answer.status >= 300 && answer.status < 400) {
+    return `${api} answered ${answer.status}, a redirect, which this script never follows with the bearer.`;
+  }
+  return `${api} answered ${answer.status}${answer.error === undefined ? "" : ` ${answer.error}`}. Nothing from the answer is printed.`;
+}
+
+async function replayCallRetried(
+  deps: Deps,
+  product: Product,
+  bearer: string,
+  body: ReplayCallBody | ReleaseCallBody,
+): Promise<{ answer: ReplayAnswer; retried: boolean }> {
+  for (let tries = 0; ; tries += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- a retry waits for the try before it
+    const answer = await replayCall(deps, product, bearer, body);
+    if (!("failed" in answer)) return { answer, retried: tries > 0 };
+    if (tries === REPLAY_RETRIES) {
+      throw new Refusal(
+        `${product}-api's answer was lost ${tries + 1} times (${answer.failed}). Dispatch again: every step is safe to repeat.`,
+      );
+    }
+    // oxlint-disable-next-line no-await-in-loop -- a retry waits for the try before it
+    await deps.sleep(REPLAY_RETRY_WAIT_MS);
+  }
+}
+
+async function releaseHolds(deps: Deps, inputs: ReplayInputs, bearer: string): Promise<void> {
+  let released = 0;
+  let notHeld = 0;
+  let held: number | null = null;
+  let listWritten = true;
+  for (let start = 0; start < inputs.release.length; start += REPLAY.releaseMax) {
+    const keys = inputs.release.slice(start, start + REPLAY.releaseMax);
+    // oxlint-disable-next-line no-await-in-loop -- one release at a time
+    const { answer } = await replayCallRetried(deps, "osn", bearer, {
+      release: keys,
+      dryRun: inputs.dryRun,
+    });
+    if (!answer.ok) throw new Refusal(replayRefusal("osn", answer));
+    released += answer.numbers.get("released") ?? 0;
+    notHeld += answer.numbers.get("notHeld") ?? 0;
+    held = answer.numbers.get("held") ?? held;
+    if (answer.flags.get("holdsList") === false) listWritten = false;
+  }
+  const lines = [
+    `${inputs.dryRun ? "Dry run: would release" : "Released"} ${released} hold${released === 1 ? "" : "s"}; ${notHeld} key${notHeld === 1 ? " names" : "s name"} no held job.`,
+    ...(inputs.dryRun
+      ? []
+      : [
+          `Jobs still held: ${held ?? "unknown"}.`,
+          listWritten
+            ? `Read the holds list: bunx wrangler r2 object get ${REPLAY.products.osn.bucket}/operator/holds.json --remote --pipe`
+            : "The holds list could not be written: dispatch a release again to write it.",
+        ]),
+  ];
+  for (const line of lines) deps.out(line);
+  summary(deps, lines);
+}
+
+async function replayDeletions(deps: Deps): Promise<void> {
+  const inputs = replayInputs(deps.env, deps.now());
+  const { secret, bucket, kinds } = REPLAY.products[inputs.product];
+  const bearer = required(deps.env, secret);
+  if (inputs.release.length > 0) return releaseHolds(deps, inputs, bearer);
+
+  const totals = new Map<string, number>();
+  let records = 0;
+  let unreadable = 0;
+  let holdsPlaced: number | null = null;
+  let held: number | null = null;
+  let operatorList: number | "not_written" | null = null;
+  let sweepsStopped: boolean | null = null;
+  let retried = false;
+  let restarts = 0;
+  let runId = deps.now() * 1_000;
+  let cursor: string | null = null;
+  let calls = 0;
+  for (; calls < REPLAY_MAX_CALLS; calls += 1) {
+    const body: ReplayCallBody = {
+      since: inputs.since,
+      restoredAt: inputs.restoredAt,
+      run: runId,
+      dryRun: inputs.dryRun,
+    };
+    if (cursor !== null) body.cursor = cursor;
+    if (inputs.holdRequestsBefore !== null) body.holdRequestsBefore = inputs.holdRequestsBefore;
+    // oxlint-disable-next-line no-await-in-loop -- each call goes on from the last
+    const call = await replayCallRetried(deps, inputs.product, bearer, body);
+    retried ||= call.retried;
+    const { answer } = call;
+    if (answer.error === "window_changed" && restarts === 0) {
+      restarts += 1;
+      totals.clear();
+      runId = deps.now() * 1_000 + 1;
+      cursor = null;
+      continue;
+    }
+    if (!answer.ok) throw new Refusal(replayRefusal(inputs.product, answer));
+    for (const [key, value] of answer.counts) totals.set(key, (totals.get(key) ?? 0) + value);
+    if (cursor === null) {
+      records = answer.numbers.get("records") ?? 0;
+      unreadable = answer.numbers.get("unreadable") ?? 0;
+      holdsPlaced = answer.numbers.get("holdsPlaced") ?? null;
+    }
+    held = answer.numbers.get("held") ?? held;
+    operatorList = answer.operatorList;
+    sweepsStopped = answer.flags.get("sweepsStopped") ?? sweepsStopped;
+    if (answer.done) break;
+    if (answer.cursor === null) {
+      throw new Refusal(
+        `${inputs.product}-api answered in a form this script does not read; nothing from it is printed.`,
+      );
+    }
+    cursor = answer.cursor;
+  }
+  if (calls === REPLAY_MAX_CALLS) {
+    throw new Refusal(`The run did not finish in ${REPLAY_MAX_CALLS} calls. Dispatch again.`);
+  }
+
+  const lines = [
+    `${inputs.dryRun ? "Dry run: nothing was written. " : ""}Records in the window: ${records}; unreadable: ${unreadable}.`,
+    ...kinds.map(
+      (kind) =>
+        `  ${kind}: ${REPLAY.outcomes.map((outcome) => `${outcome} ${totals.get(`${kind}:${outcome}`) ?? 0}`).join(", ")}`,
+    ),
+    ...(retried
+      ? ["A lost answer was retried: a step it had applied may be counted unchanged."]
+      : []),
+    ...(inputs.product === "osn"
+      ? [
+          `Holds ${inputs.dryRun ? "a live run would place" : "placed"}: ${holdsPlaced ?? 0}.${held === null ? "" : ` Jobs held now: ${held}.`}`,
+          `Deletion sweeps stopped: ${sweepsStopped === true ? "yes" : "no"}.`,
+        ]
+      : []),
+    ...(inputs.dryRun
+      ? []
+      : operatorList === "not_written" || operatorList === null
+        ? ["The operator list could not be written: dispatch again, a new run writes its own."]
+        : [
+            `Records left to the operator: ${operatorList}. Read them: bunx wrangler r2 object get ${bucket}/operator/${pad13(inputs.since)}-${pad13(runId)}.json --remote --pipe`,
+            ...(inputs.product === "osn"
+              ? [
+                  `Read the holds: bunx wrangler r2 object get ${bucket}/operator/holds.json --remote --pipe`,
+                ]
+              : []),
+          ]),
+  ];
+  for (const line of lines) deps.out(line);
+  summary(deps, lines);
+}
 
 function summary(deps: Deps, lines: readonly string[]): void {
   const path = deps.env.GITHUB_STEP_SUMMARY ?? "";
@@ -1479,7 +1667,6 @@ function checkWindow(deps: Deps): void {
   deps.out(`Window: ${deps.env.WINDOW_START} to ${deps.env.WINDOW_END}, both ends included.`);
 }
 
-/** Each action by name. A Map, so a name such as `constructor` finds nothing. */
 const ACTIONS = new Map<string, (deps: Deps) => Promise<void> | void>([
   ["check-window", checkWindow],
   ["plan-register", planRegister],
@@ -1491,6 +1678,8 @@ const ACTIONS = new Map<string, (deps: Deps) => Promise<void> | void>([
   ["normalise-display-names", normaliseDisplayNames],
   ["plan-cire-manage-data-link", planCireManageDataLink],
   ["set-cire-manage-data-link", setCireManageDataLink],
+  ["check-replay", checkReplay],
+  ["replay-deletions", replayDeletions],
 ]);
 
 /** Runs one action; the exit code. Prints nothing an error carries but a message written here. */
@@ -1519,8 +1708,6 @@ export async function run(argv: readonly string[], deps: Deps): Promise<number> 
     return 1;
   }
 }
-
-// ── the real dependencies ───────────────────────────────────────────────────
 
 /** Unix seconds, whole. */
 export const nowSeconds = (): number => Math.floor(Date.now() / 1000);
@@ -1552,8 +1739,6 @@ export async function lookupProductionCommits(
   env: Deps["env"],
 ): Promise<ReadonlyMap<string, string>> {
   const { lastDeployed, restReader } = await import("./release-plan");
-  // The reader sends GITHUB_TOKEN with every request; a redirect fails rather
-  // than carrying it to another host.
   const noRedirect = Object.assign(
     (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
       fetchImpl(input, { ...init, redirect: "error" }),

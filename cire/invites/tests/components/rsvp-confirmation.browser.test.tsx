@@ -13,30 +13,6 @@ import {
 import { SAVED_DWELL_MS } from "../../src/components/rsvp-saved";
 import type { EventSummary, FamilyMember, RsvpSummary } from "../../src/components/types";
 
-/**
- * The `RsvpPanel` → `EventCard` seam, driven end to end on REAL timers with the
- * REAL stylesheet, and measured rather than class-checked.
- *
- * `rsvp-confirmation.integration.test.tsx` owns the same seam in happy-dom, on
- * fake timers, asserting which classes are present at each beat. That is the
- * right tool for the ordering contract ("the fill must not turn on while the
- * sheet is still over the button") and the wrong one for the property a guest
- * actually reports: what the button is painted, seconds after the save.
- *
- * The difference matters here specifically because the real flow is nothing
- * like driving `justResponded` by hand (which is all `EventCard.browser.test.tsx`
- * does). On the real path the reply is recorded, the sheet dwells over the
- * button (`savedDwellMs`) with `responded` already true, and only THEN does
- * the celebration cue fire as the sheet unmounts — three state changes across
- * two components and two timers, with a CSS transition hanging off the last one.
- *
- * The card also renders inside the events section's themed wrapper here, with
- * an inline `transform` on its `[data-event-card]`, the property the unlock
- * reveal moves every card by. A transformed ancestor creates a containing
- * block and a stacking context, so it is not inert scenery — it is the
- * environment the confirmation can paint in.
- */
-
 const event: EventSummary = {
   id: "event-1",
   name: "Mehndi",
@@ -70,11 +46,6 @@ const row = (guestId: string): RsvpSummary => ({
   dietaryConsentCurrent: false,
 });
 
-/**
- * `InvitePage`'s wiring around the two real components, inside the events
- * section's themed + transformed wrapper. Kept out of `InvitePage` itself
- * because both design packs `vi.mock` `EventSheet` at module level.
- */
 function Harness(props: { members?: FamilyMember[] }) {
   const members = props.members ?? [priya];
   const [open, setOpen] = createSignal(false);
@@ -83,16 +54,11 @@ function Harness(props: { members?: FamilyMember[] }) {
 
   return (
     <section style={{ "background-color": "var(--invite-section-bg, transparent)" }}>
-      {/* A transform on the card wrapper, as the unlock reveal moves it. */}
       <div data-event-card style={{ transform: "translateY(0px)", opacity: "1" }}>
         <EventCard
           event={event}
           responded={hasHouseholdResponded(event, members, rsvps())}
           justResponded={justResponded()}
-          // Mirrors `InvitePage`: while the sheet is open it covers this button,
-          // so the card must not put its mark up yet. Without this the reply is
-          // recorded (`responded` true) `SAVED_DWELL_MS` before the sheet closes
-          // and the fill sweeps in behind it, unseen.
           covered={open()}
           onCelebrated={() => setJustResponded(false)}
           onRespond={() => setOpen(true)}
@@ -145,20 +111,8 @@ function fieldsetFor(name: string): HTMLElement {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * `vi.waitFor` options for the settled confirmation, in place of a fixed sleep.
- * The sweep cannot START until the sheet's dwell has elapsed and then runs for
- * `SWEEP_DURATION_MS` — `SAVED_DWELL_MS` is the dwell's ceiling (`savedDwellMs`
- * spends it as a budget from the click), so their sum is an upper bound on the
- * settle. A sleep sized to that sum has only its slack
- * to absorb one long task and otherwise samples the sweep mid-travel (~0.97).
- * The state being waited for is permanent, so waiting longer can never
- * overshoot, and `waitFor` returns the moment it holds. The default 1000ms
- * timeout is too short for the dwell plus the choreography, hence the explicit one.
- */
 const SETTLED = { timeout: SAVED_DWELL_MS + SWEEP_DURATION_MS + 3000, interval: 50 };
 
-/** Click "Attending" for one member, by name. */
 function answer(name: string) {
   const buttons = [...fieldsetFor(name).querySelectorAll("button")];
   (buttons.find((b) => b.textContent === "Attending") as HTMLButtonElement).click();
@@ -178,8 +132,6 @@ function okFetchReturning(...rows: RsvpSummary[]) {
 }
 
 describe("RSVP confirmation, end to end and painted", () => {
-  // No fake timers here, so a leaked card from a previous test would still be
-  // mounted (and still filled) when the next one queries for "Respond".
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -194,33 +146,17 @@ describe("RSVP confirmation, end to end and painted", () => {
     answer("Priya");
     save();
 
-    // The sheet dwells over the button with the reply already recorded. Nothing
-    // may be animating underneath it yet. Anchored to the label flip rather than
-    // to a 100ms sleep: this is a CEILING, and a long stall would let the dwell
-    // fire first, making the sheet gone and the assertion meaningless.
-    //
-    // All three sampled inside ONE `waitFor` predicate, so they are read in a
-    // single task. Asserted after the wait instead, they can straddle the
-    // dwell's expiry — the poll sees "Saved", the runner stalls, and the sheet
-    // is gone by the time the next line runs. That margin shrank with the dwell,
-    // and the assertion is about ORDERING, not duration, so it should
-    // not have been leaning on the dwell being long in the first place.
     await vi.waitFor(() => {
       expect(document.querySelector("button[type='submit']")!.textContent).toContain("Saved");
       expect(sheet()).toBeTruthy();
       expect(scaleX(fill())).toBe(0);
     });
 
-    // Sheet gone, sweep played.
     await vi.waitFor(() => {
       expect(sheet()).toBeNull();
       expect(scaleX(fill())).toBe(1);
     }, SETTLED);
 
-    // Seconds past every timer in `rsvp-responded.ts` — the beat the guest
-    // complaint is actually about. Kept to +2000 rather than a showier margin:
-    // these are fixed sleeps in a real browser and the browser tier pays them in
-    // wall clock, so buy only the headroom the assertion needs.
     await wait(TOTAL_DURATION_MS + 2000);
     expect(scaleX(fill())).toBe(1);
     expect(respondButton().querySelector("svg")).not.toBeNull();

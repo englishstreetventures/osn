@@ -12,7 +12,6 @@ const IDLE_LABEL = "Continue with musubi";
 const PENDING_LABEL = "Connecting to musubi…";
 const STILL_PENDING = "Still connecting to musubi…";
 
-/** How long the status line stays empty before it is refilled, so it is spoken again. */
 const REANNOUNCE_MS = 100;
 
 export interface SignInPress {
@@ -71,8 +70,6 @@ export function createSignInPress(start: () => void): SignInPress {
     start();
   };
 
-  // Back from musubi restores the page from the back-forward cache exactly as
-  // it was left, still connecting; a restore is the browser saying it did not.
   const restored = (event: PageTransitionEvent) => {
     if (event.persisted) settle();
   };

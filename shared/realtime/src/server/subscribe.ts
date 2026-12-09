@@ -23,7 +23,6 @@ const REFUSAL_STATUS = {
   unavailable: 503,
 } as const satisfies Record<Refusal, number>;
 
-/** Refusals that point at an abuser rather than a stale tab, so each is logged. */
 const LOGGED_REFUSALS: ReadonlySet<Refusal> = new Set([
   "bad_origin",
   "rate_limited",

@@ -13,10 +13,6 @@ import {
 } from "../../src/db/index";
 import { createDb, seedDb } from "../../src/db/setup";
 
-// commitGroupedBatches packs whole statement-groups into batches under D1's
-// per-batch statement ceiling. These tests drive it with a fake batchable db
-// that records batch sizes — the packing maths is driver-independent.
-
 type Stmt = { n: number };
 
 function fakeBatchDb(record: number[]): Db {
@@ -39,7 +35,6 @@ describe("commitGroupedBatchResults", () => {
         return Promise.resolve(statements.map((stmt) => ({ changes: stmt.n })));
       },
     } as unknown as Db;
-    // 26 pairs: 25 fill the first batch, the 26th opens a second.
     const groups = Array.from({ length: 26 }, () => group(2));
 
     const results = await commitGroupedBatchResults(db, groups as never);
@@ -65,7 +60,6 @@ describe("commitGroupedBatches", () => {
 
   it("never splits a group across two batches", async () => {
     const sizes: number[] = [];
-    // 1 + 24×2 = 49 fits; the 25th pair would make 51, so it opens batch two.
     const groups = [group(1), ...Array.from({ length: 30 }, () => group(2))];
     await commitGroupedBatches(fakeBatchDb(sizes), groups as never);
     expect(sizes).toEqual([49, 12]);
@@ -121,7 +115,6 @@ describe("commitBatchResults", () => {
     const [bo] = db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, "Bo")).all();
     const results = await commitBatchResults(db, [
       db.update(guests).set({ nickname: "B" }).where(eq(guests.id, bo!.id)),
-      // Runs after the update, so it reads the value the update wrote.
       db.select({ nickname: guests.nickname }).from(guests).where(eq(guests.id, bo!.id)),
     ]);
     expect(rowsChanged(results[0])).toBe(1);

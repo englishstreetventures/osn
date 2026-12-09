@@ -23,7 +23,7 @@ packages:
   - "@pulse/api"
   - "@cire/api"
   - "@zap/api"
-last-reviewed: 2026-11-17
+last-reviewed: 2026-12-09
 ---
 
 # D1 Limits
@@ -153,6 +153,23 @@ index seek into `SCAN c` and read twice the rows for an identical result.
 Every query also pays the round trip to the single primary in Oceania — 35.7 ms
 measured from Sydney, more from anywhere else — which `bun:sqlite` likewise never
 shows you. Cutting the count is one half; [[d1-read-replication]] is the other.
+
+## Other ways D1 and `bun:sqlite` differ
+
+None of these raises a limit error. Each passes the `bun:sqlite` tests and goes wrong on D1, or the other way round.
+
+- **`batch()` is the only transaction.** D1 has no `BEGIN`/`COMMIT`. A batch commits or fails as one, holds at most 50 statements (`MAX_STATEMENTS_PER_BATCH`), and D1 rejects an empty one, so callers skip the empty case. A write set that grows with a list (a reorder of up to 500 ids, an import, a code re-mint) goes through `commitGroupedBatches` in `cire/api/src/db/index.ts`, which chunks it under 50 and keeps each group that must commit together in one chunk. A group bigger than the cap becomes one oversized chunk that D1 rejects loudly; it is never split. D1 is not atomic across chunks, so each statement must be safe to land alone, or the flow must reconcile a partial write, as the import does through revert. On `bun:sqlite`, which has no batch, the statements run one after another in the order given, never through `Promise.all`, so a parent row is written before its child.
+- **Read a changed-row count with `.returning()`.** `bun:sqlite` reports it on `.changes` and D1 under `meta.changes`. The tests run on `bun:sqlite`, so code that reads one shape passes every test and fails closed in production. A guarded write reads its rows back with `.returning().all()` and treats none as no match. Take a delete's count from `RETURNING` too, since change counts include cascaded rows.
+- **D1's error text is not SQLite's.** Tell a unique conflict apart with `driverErrorText` ([[cire-development]]) or by a fresh read, never by SQLite's wording. A conflict a query can foresee goes in its `WHERE`: `dbQuery` turns a violation into a defect, a 500, which a Stripe webhook then retries for days.
+- **`integer({ mode: "timestamp" })` holds epoch seconds.** A raw SQL write, or a raw `min`/`max` over such a column, must use seconds too; milliseconds date a row to the year 58000. The few columns that hold milliseconds say so in the schema.
+- **D1's batch path keys a row by column name.** In a `UNION` read sent through `batch()`, give every `NULL` literal its own alias, or two result columns share a name and one is lost. Drizzle types the union from its first branch.
+- **SQLite checks `NOT NULL` before it looks for a conflict**, and an upsert does not step in. A statement can refuse itself by writing `NULL` into a `NOT NULL` column when its condition fails, which on D1 rolls back the whole batch; the import's guest cap and the plus-one reply use this.
+- **`IS NOT 1`, not `NOT IN`, when a list may hold `NULL`.** A `NULL` entry turns `NOT IN` into `NULL`, which a `WHERE` treats as false.
+- **Drizzle writes a column bare inside a `sql` fragment.** In a correlated subquery a bare name binds to the subquery's own table first, with no error. Bind the outer value (the wedding id) as a parameter, or render the outer column with `outerColumn()`.
+- **A partial index needs literals.** SQLite uses one only when the query's `WHERE` visibly implies the index's own condition, so write that condition with literals, not bound values (`vendor_enquiries_buffered_idx`).
+- **D1 keeps no planner statistics.** Make an index lead with exactly the equalities the read uses. A full index on a mostly-`NULL` column looks like a near-unique lookup, so the planner took it for `IS NULL` and walked every tenant's rows; make such an index partial.
+- **`RETURNING` fills row by row.** Inside `DELETE … RETURNING`, a subquery that reads the table being deleted from sees it half done.
+- **`bun:sqlite` enforces foreign keys only when asked.** `cire/api/src/db/setup.ts` turns them on, because D1 always enforces them, and gives a file-backed database a busy timeout, because other processes hold locks on it.
 
 ## History
 

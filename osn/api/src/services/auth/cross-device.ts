@@ -1,18 +1,3 @@
-/**
- * Cross-device login (QR-code mediated session transfer). Device B begins +
- * polls; device A scans, approves (or rejects). 256-bit secret hashed at
- * rest, one-time delivery, short TTL — state lives in the injectable
- * cross-device ceremony store.
- *
- * No token is ever stored. An approval reserves a `sessions` row for device B
- * whose token nobody keeps, so every revocation that follows it — sign out
- * everywhere else, a recovery, an erasure, any wipe of the account's
- * sessions — removes that row as it would a signed-in device's. The poll that
- * takes the approved entry turns the reserved row into device B's session,
- * only while it is still there and the account and profile still stand, and
- * mints the tokens from the profile and account as they are then.
- */
-
 import { createHash } from "node:crypto";
 
 import { securityEvents, sessions } from "@osn/db/schema";
@@ -47,12 +32,6 @@ export function createCrossDeviceModule(
   const { findDefaultProfile } = profiles;
   const { claimReservation, makeRoomForReservation, reserveSession } = tokens;
 
-  /**
-   * Deletes the reserved row `id` while it is live, and answers whether this
-   * call deleted it: false once a revocation removed it, it expired, or
-   * another call took it first. An approval that does not land releases its
-   * row with this.
-   */
   const releaseSession = (
     accountId: string,
     id: string,
@@ -74,17 +53,11 @@ export function createCrossDeviceModule(
       });
       return rowsChanged(deleted) === 1;
     });
-  /**
-   * Deletes the entry for `requestId`, for a caller to fork after its answer.
-   * The answer never depends on it — the entry expires with its TTL — so a
-   * delete that fails leaves the entry to that.
-   */
   const tidyAway = (requestId: string) =>
     storeCall(stores.crossDeviceRequests, "delete", () =>
       stores.crossDeviceRequests.delete(requestId),
     ).pipe(Effect.ignore);
 
-  /** See {@link SecurityEventsModule.notifySecurityEventByAccountId}. */
   const notifyCrossDeviceLoginByAccountId = (accountId: string) =>
     securityEventsModule.notifySecurityEventByAccountId(
       accountId,
@@ -93,12 +66,6 @@ export function createCrossDeviceModule(
       {},
     );
 
-  /**
-   * Device B calls this to create a pending login request. Returns a
-   * `requestId` + random `secret` (256-bit). Device B renders a QR code
-   * encoding `${issuerUrl}/login/cross-device/${requestId}#${secret}` and
-   * begins polling `/login/cross-device/:requestId/status`.
-   */
   const beginCrossDeviceLogin = (
     sessionMeta?: SessionMeta,
   ): Effect.Effect<
@@ -107,8 +74,6 @@ export function createCrossDeviceModule(
     never
   > =>
     Effect.gen(function* () {
-      // The store self-bounds (CEREMONY_STORE_MAX in-memory FIFO drop,
-      // per-entry TTL on the Durable Object store).
       const requestId = genId("cdl_");
       const secretBytes = new Uint8Array(32);
       crypto.getRandomValues(secretBytes);
@@ -132,24 +97,9 @@ export function createCrossDeviceModule(
         ),
       );
 
-      // API response uses Unix seconds for consistency with other endpoints.
-      // Field named `cdlSecret` to match the redaction deny-list entry.
       return { requestId, cdlSecret: secret, expiresAt: Math.floor(expiresAtMs / 1000) };
     }).pipe(withCrossDeviceOp("begin"));
 
-  /**
-   * Device B polls this to check whether device A has approved the request.
-   * Returns `{ status: "pending" }` until approved. The poll that finds the
-   * approval takes the entry, so the session is delivered once — of two polls
-   * at once, one gets it and the other answers `expired`. It then turns the
-   * reserved row into device B's session in one batch with the profile read
-   * (`claimReservation`); it answers `expired`, with no token, when the row
-   * is gone (a revocation since the approval), the account is deleted or
-   * scheduled for deletion, or the profile is gone or belongs to another
-   * account. Otherwise it mints device B's tokens from the profile and
-   * account as they are now. A session that fails to mint after the take
-   * answers the error, and the request is spent: device B begins again.
-   */
   const getCrossDeviceLoginStatus = (
     requestId: string,
     secret: string,
@@ -169,13 +119,11 @@ export function createCrossDeviceModule(
         return { status: "expired" as const };
       }
 
-      // Verify secret
       const providedHash = createHash("sha256").update(secret).digest("hex");
       if (!timingSafeEqualString(providedHash, entry.secretHash)) {
         return yield* Effect.fail(new AuthError({ message: "Invalid secret" }));
       }
 
-      // Check expiry
       if (Date.now() > entry.expiresAt) {
         yield* forkBackground(tidyAway(requestId));
         return { status: "expired" as const };
@@ -187,8 +135,6 @@ export function createCrossDeviceModule(
       }
 
       if (entry.status === "approved") {
-        // Single delivery: the take removes the entry in the same call that
-        // reads it, so only one poll holds the approval it mints from.
         const taken = yield* storeCall(stores.crossDeviceRequests, "take", () =>
           stores.crossDeviceRequests.take(requestId),
         );
@@ -200,8 +146,6 @@ export function createCrossDeviceModule(
         ) {
           return { status: "expired" as const };
         }
-        // Every revocation since the approval removed the reserved row; the
-        // row already carries device B's label from begin.
         const claimed = yield* claimReservation(taken.accountId, taken.sessionId, taken.profileId);
         if (!claimed) return { status: "expired" as const };
         return {
@@ -214,23 +158,6 @@ export function createCrossDeviceModule(
       return { status: "pending" as const, uaLabel: entry.uaLabel };
     }).pipe(withCrossDeviceOp("poll"));
 
-  /**
-   * Device A (authenticated) approves the request: it reserves device B's
-   * session row, and the entry records who approved, which profile device B
-   * signs in as and the reserved row's id, never a token — device B's poll
-   * mints the session. The approval replaces the pending entry it read in one
-   * `swap`, so of two decisions at once (two approvals, or an approval and a
-   * rejection) exactly one lands; the other releases its reserved row and
-   * answers "already processed". An approval whose `swap` fails releases its
-   * row too, and answers the store's error. Only the approval that lands
-   * makes room under the session cap, so a lost race or a failed store call
-   * signs no device out; until it does, the account holds one row over the
-   * cap for each approval in flight. The approval that lands records a
-   * `cross_device_login` security event beside its room-making, each run to
-   * its end whatever the other does, and sends the owner a notice either way:
-   * device B can sign in once the `swap` has landed. A failure of either is
-   * answered after both have finished.
-   */
   const approveCrossDeviceLogin = (
     requestId: string,
     secret: string,
@@ -238,8 +165,6 @@ export function createCrossDeviceModule(
     sessionMeta?: SessionMeta,
   ): Effect.Effect<void, AuthError | DatabaseError | CoordinationError, Db | EmailService> =>
     Effect.gen(function* () {
-      // The approver's default profile is the one device B signs in as. It is
-      // read beside the entry: the approver is known before the entry is.
       const [entry, profile] = yield* Effect.all(
         [
           storeCall(stores.crossDeviceRequests, "get", () =>
@@ -257,13 +182,11 @@ export function createCrossDeviceModule(
         return yield* Effect.fail(new AuthError({ message: "Request already processed" }));
       }
 
-      // Verify secret
       const providedHash = createHash("sha256").update(secret).digest("hex");
       if (!timingSafeEqualString(providedHash, entry.secretHash)) {
         return yield* Effect.fail(new AuthError({ message: "Invalid secret" }));
       }
 
-      // Check expiry
       if (Date.now() > entry.expiresAt) {
         yield* forkBackground(tidyAway(requestId));
         return yield* Effect.fail(new AuthError({ message: "Request expired" }));
@@ -273,10 +196,6 @@ export function createCrossDeviceModule(
         return yield* Effect.fail(new AuthError({ message: "Profile not found" }));
       }
 
-      // Device B's session row is reserved before the approval lands, so a
-      // poll never finds an approval without one. Every approval of this
-      // request reserves its row in one family, the request's id, so the
-      // winner's room-making leaves out a racing loser's row.
       const sessionId = yield* reserveSession(
         accountId,
         requestId,
@@ -284,8 +203,6 @@ export function createCrossDeviceModule(
         { uaLabel: entry.uaLabel, ip: null },
       );
 
-      // Replaces exactly the pending entry read above, with the remaining TTL
-      // so it still expires on schedule.
       const approvedEntry: CrossDeviceRequest = {
         ...entry,
         status: "approved",
@@ -305,10 +222,6 @@ export function createCrossDeviceModule(
         yield* releaseSession(accountId, sessionId).pipe(Effect.ignore);
         return yield* Effect.fail(new AuthError({ message: "Request already processed" }));
       }
-      // The approval stands: its reservation now takes a place under the cap,
-      // and the audit trail records it. Neither reads the other, so they run
-      // side by side, and each runs to its end: a failed eviction does not
-      // cost the security event, nor a failed insert the eviction.
       const { db } = yield* Db;
       const nowSec = Math.floor(Date.now() / 1000);
       const [roomMade, recorded] = yield* Effect.all(
@@ -331,8 +244,6 @@ export function createCrossDeviceModule(
       );
       if (recorded._tag === "Success") metricSecurityEventRecorded("cross_device_login");
 
-      // Best-effort email notification (forked, 10s timeout), sent whenever
-      // the approval landed: device B can sign in from here on.
       yield* forkBackground(
         notifyCrossDeviceLoginByAccountId(accountId).pipe(
           Effect.timeout("10 seconds"),
@@ -344,12 +255,6 @@ export function createCrossDeviceModule(
       if (recorded._tag === "Failure") return yield* Effect.fail(recorded.failure);
     }).pipe(withCrossDeviceOp("approve"));
 
-  /**
-   * Device A explicitly rejects the request — the next poll from device B
-   * will see `{ status: "rejected" }`. Like an approval, it replaces the
-   * pending entry it read in one `swap`, so it lands only if no other
-   * decision has.
-   */
   const rejectCrossDeviceLogin = (
     requestId: string,
     secret: string,
@@ -371,8 +276,6 @@ export function createCrossDeviceModule(
         return yield* Effect.fail(new AuthError({ message: "Invalid secret" }));
       }
 
-      // The rejected status, with the remaining TTL, so a subsequent poll
-      // observes "rejected" and then cleans up.
       const decided = yield* storeCall(stores.crossDeviceRequests, "swap", () =>
         stores.crossDeviceRequests.swap(
           requestId,

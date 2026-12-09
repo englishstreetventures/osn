@@ -10,6 +10,7 @@ related:
   - "[[coordination-store]]"
   - "[[email]]"
   - "[[cire-vendors]]"
+  - "[[cire-vendor-billing]]"
   - "[[musubi-identity-migration]]"
   - "[[dev-environment]]"
   - "[[cire-entitlements]]"
@@ -17,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -89,7 +90,7 @@ Two things never relax, because they are data, not traffic, and no fix forward
 brings them back:
 
 - No stack and no agent creates, replaces or deletes a production database or
-  bucket: the owner creates one by hand (§2.4), and a stack adopts each under
+  bucket: the owner creates one by hand (§2.4, §2.5), and a stack adopts each under
   its live name ([[infrastructure-as-code#Production API Workers and storage]]).
   Never delete a Durable Object class either, since that deletes the data its
   objects hold.
@@ -121,7 +122,7 @@ marked **TBD** blocks the deploy.
 | `INTERNAL_SERVICE_SECRET` (bearer for the coordination probe and register-service) | osn-api + its smoke-check step | **required** — the release refuses to deploy osn-api while its Worker lacks it (§5.9), and the post-deploy smoke check sends it to `GET /health/coordination`. It also guards `POST /graph/internal/register-service`, which registers cire's ARC key, and `PUT /graph/internal/service-scopes/:serviceId`, which renews its scopes (§6.2). The `production` Environment secret of that name holds the Worker's value, for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2): it is the one Worker secret value that Environment keeps |
 | `CIRE_INTERNAL_REVOKE_SECRET` (one value, ≥32 characters) | osn-api + cire-api | **optional; set on both production Workers on 2026-11-19, by the owner** — without it on both Workers, sign out everywhere else, revoking cire's connection and an account deletion's soft delete leave cire organiser sessions alone, to end within their 7 days ([[sessions#Sign out everywhere else reaches cire]]). To set or replace it: `openssl rand -base64 32`, keep your copy, then `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` in `osn/api` and again in `cire/api`; no Environment copy (§5.9). On dev: set the `dev` Environment secret, then deploy both the musubi and cire stacks (each Worker gets it only from its own stack's deploy). Rotate the same way, both Workers together: with one side changed every revoke is refused with 401. |
 | `CIRE_OWNER_NOTICE_MARK_SECRET` (one value per tier, ≥32 characters) | cire-api | **required** — keys the HMAC each owner-notice mark in `cire-deletion-records` keeps per owner told. The release refuses to deploy cire-api while its Worker lacks it, and the dev stack refuses without the `dev` Environment secret. Create it as §5.12 says: on dev before the pull request that requires it merges, on production before the release that ships it. |
-| `OSN_ARC_KID_SECRET` (one value per tier, ≥32 characters) | osn-api + zap-api + cire-api | **optional** — keys a MAC on osn-api's outbound ARC key ids, held for that alone. With it on cire-api, a key id cire-api cannot verify is refused before it asks osn-api for the key. Set it in the order and with the checks in §5.11. |
+| `OSN_ARC_KID_SECRET` (one value per tier, ≥32 characters) | osn-api + zap-api + cire-api | **required** — keys the MAC on osn-api's outbound ARC key ids, held for that alone; each app refuses a key id whose MAC does not verify under its copy before it asks osn-api for the key. The release refuses to deploy any of the three while its Worker lacks it, and osn-api answers 503 while it is shorter than 32 characters or equals `INTERNAL_SERVICE_SECRET`. Set it as §5.11 says before a tier deploys without it: on dev before the next merge, on production before the next release. Rotate it as §5.11 says. |
 | `TRUSTED_PROXY_COUNT` (proxy hops in front of osn-api) | osn-api rate limits | optional — CF sets `cf-connecting-ip`, usually unneeded on Workers |
 | osn D1 `database_id` per env | osn-api wrangler.toml | **DONE** — dev `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5`, staging `eb71428e-8540-4a30-815f-fb9cd4ae97ea`, prod `767a9ac1-129b-4efa-9fcf-f68ed7a48c38` |
 | cire D1 `database_id` | cire-api wrangler.toml | **DONE** — `6e835474-e0a7-4db9-8883-3247c3c891cd` |
@@ -222,6 +223,9 @@ node -e "const {subtle}=globalThis.crypto; subtle.generateKey({name:'ECDSA',name
 
 Store the `private:` value as `OSN_JWT_PRIVATE_KEY` and `public:` as `OSN_JWT_PUBLIC_KEY`
 (both base64-encoded JWK JSON). Treat the private key like any other secret.
+A public JWK pasted into the private slot imports without error but can only verify, so
+`buildAppDeps` (`osn/api/src/build-deps.ts`) fails the boot when the private key lacks
+the `sign` usage, rather than letting every token mint fail at request time.
 
 #### Rotate the signing key (dev only)
 
@@ -441,6 +445,30 @@ custom domains differ from the declaration (`shared/infra/src/storage.ts`,
 No secret and no token scope is needed: one `CLOUDFLARE_API_TOKEN` serves every
 production stack job, and it already manages cire's buckets.
 
+### 2.5 The billing Worker and its database — OWNER STEP before the first release that declares them 🔑
+
+The musubi stack declares `billing-api-production` (`BillingApi`) and `billing-db-prod`
+(`BillingDb`) and adopts both ([[billing-api#Production]]). Production creates no API
+Worker and no database: the plan guard allows the Worker's `create` only while a Worker of
+that name exists live, and refuses a database `create`. The owner made both in the
+production account. Before merging the pull request that first declares them, and before
+the release that ships it, each must hold what the declaration says, or the release stops
+at its guard:
+
+| Resource | Must hold | Why |
+|---|---|---|
+| `billing-api-production` | Both secret names set, `BILLING_STRIPE_SECRET_KEY` and `STRIPE_BILLING_WEBHOOK_SECRET` (§3.10), and no `STRIPE_SECRET_KEY` | The guard refuses a Worker missing a name its inventory row requires, or holding one it forbids |
+| `billing-api-production` | The Cron Trigger `*/15 * * * *` | The guard refuses an adopted Worker whose live schedule differs, since adopting it would replace it |
+| `billing-api-production` | The custom domain `billing.musubi.social` | A scheduled release adds no host: without it the daily run refuses the whole release until one is dispatched by hand (§5.4) |
+| `billing-db-prod` | No table of its own, no jurisdiction, read replication off, its primary in Oceania | The guard passes a database with no migration ledger row only while the release builds it (adopts it, or adopts `BillingApi`, the Worker that binds it) and it holds no schema object of its own; a read replication that differs is refused. Alchemy adopts a database in a jurisdiction or another region without a word, and the stack sets no location hint on production, so check both in the dashboard. D1 cannot move a database: one made elsewhere is deleted and made again, empty, under its name, with location Oceania (`oc`), before the first release ([[backup-dr]] counts on every primary being there) |
+
+`env CLOUDFLARE_ACCOUNT_ID=<production account id> bun run --cwd shared/infra
+secrets:check-live -- --tier production` shows the Worker's secret names. The first release then plans `[BillingApi] create` and `[BillingDb] adopted`,
+lists `billing-db-prod is empty: no migration ledger and no schema object of its own, so
+the migrate step builds it from its …` under **Live, listed**, builds the
+database in the stack job's migrate step, uploads the Worker over the placeholder, and
+smoke-checks `POST /webhook`.
+
 ---
 
 ## 3. Secret / variable checklist
@@ -457,7 +485,7 @@ production stack job, and it already manages cire's buckets.
 
 > [!important] The secret inventory says which secrets a production Worker must hold
 > `SECRET_INVENTORY` (`shared/infra/src/secrets/inventory.ts`) lists every
-> secret osn-api, cire-api, zap-api and cire-invites may hold. On production
+> secret osn-api, cire-api, zap-api, cire-invites and billing-api may hold. On production
 > the stacks upload none: each value lives on the Worker, and every upload keeps
 > the secrets it does not name. Before each deploy the release reads the
 > Worker's live secret names and refuses while one the inventory requires is
@@ -522,7 +550,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 | `RESEND_API_URL` | **Never set** | **Must be absent** | Local emulation only ([[email#Local emulation]]). osn-api refuses to boot with it in any non-local tier (503 on every route), and the release refuses to deploy osn-api while its Worker holds it as a secret (§5.9). |
 | `OSN_EMAIL_VERIFICATION_API` | `[env.production.vars]` and `musubiProductionApis` (`musubi/infra/src/declaration.ts`), which PA1 holds equal | No (default off) | Truthy (`true`/`1`/`yes`/`on`) lets sign-up accept a browser Email Verification API token, which proves the address with no emailed link. **`true` on production**, and on dev, set in `musubiDeclaration` ([[email-verification-api#Our code]]). Read once, in `build-deps.ts`. |
 | `OSN_EMAIL_VERIFICATION_EMULATOR_URL` | **Never set** | **Must be absent** | Local E2E only: points the token verifier at a stand-in issuer. osn-api refuses to boot with it unless `OSN_ENV` is exactly `local`, and the release refuses to deploy osn-api while its Worker holds it as a secret (§5.9). |
-| `INTERNAL_SERVICE_SECRET` | `wrangler secret put` | **Yes** | Bearer secret for `GET /health/coordination` (`routes/health-coordination.ts`), which the post-deploy smoke check asks, for `POST /graph/internal/register-service` (`routes/graph-internal.ts`), which registers cire-api's ARC public key, and for `PUT /graph/internal/service-scopes/:serviceId` beside it, which renews its scopes (§6.2). Each answers 501 when it is unset, and a 501 from the probe fails the smoke check, which rolls the deploy back. A key derived from it also MACs osn-api's outbound ARC key ids, which zap-api checks with its own copy until every Worker holds `OSN_ARC_KID_SECRET` (row below), so the two must hold one value, generated (`openssl rand -base64 32`), never chosen ([[arc-tokens#osn-api as issuer — published outbound keys]]); a deployed osn-api without it answers 503. The `production` GitHub Environment holds the same value for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2). |
+| `INTERNAL_SERVICE_SECRET` | `wrangler secret put` | **Yes** | Bearer secret for `GET /health/coordination` (`routes/health-coordination.ts`), which the post-deploy smoke check asks, for `POST /graph/internal/register-service` (`routes/graph-internal.ts`), which registers cire-api's ARC public key, and for `PUT /graph/internal/service-scopes/:serviceId` beside it, which renews its scopes (§6.2). Each answers 501 when it is unset, and a 501 from the probe fails the smoke check, which rolls the deploy back. zap-api registers its ARC key with its own copy, so the two hold one value, generated (`openssl rand -base64 32`), never chosen. It keys no MAC, and osn-api answers 503 while `OSN_ARC_KID_SECRET` equals it (row below). The `production` GitHub Environment holds the same value for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2). |
 | `TURNSTILE_SECRET_KEY` | `wrangler secret put` | **Optional (key-optional)** | Cloudflare Turnstile secret. When set, `/register/begin` + `/login/passkey/begin` **require** a valid Turnstile token and **fail-closed** (reject on missing/invalid/duplicate; single-use enforced by Cloudflare). When unset, those gates are skipped and the flows behave as before — safe to leave unset until the widget exists. **Currently SET** on `osn-api-production` (#160), so the gates bite. Server half of the sitekey baked into the **musubi/social** build as `VITE_TURNSTILE_SITEKEY` (§3.3) — it was the organiser-portal build until the 2026-07-27 OIDC swap moved the ceremonies. Create the widget in §3.4. (`build-deps.ts` → `createTurnstileVerifier`). |
 | `TRUSTED_PROXY_COUNT` | `[env.<env>.vars]` | Optional | On Workers, Cloudflare sets `cf-connecting-ip`, so this is usually unneeded. Set only if a proxy sits in front and XFF must be trusted N hops. |
 | `OSN_RP_NAME` | `[env.<env>.vars]` | Optional | Display name in passkey prompts and the issuer label in authenticator apps (default: the instance name, `Musubi`). Display only: changing it leaves existing passkeys and authenticator codes working, since sign-in checks `OSN_RP_ID` and the TOTP secret, never the name. |
@@ -532,7 +560,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 | `OSN_DELETION_FANOUT_MAX_JOBS` | `[env.production.vars]` | Set: `50` | Deletion jobs one fan-out pass reaches, and accounts one hard-delete pass erases, from 1 to 200 (`index.ts` `scheduled`). Unset, as on dev, it is 4, inside Workers Free's 50 D1 queries a cron run ([[free-tier-limits]]). |
 | `CIRE_OIDC_CLIENT_ID` | `[env.production.vars]` | Set: `cid_cire` | cire's OIDC client id, which every cire organiser-session revoke needs: it finds the account's profiles that signed in to cire by their consent to this client. Ending them goes to `CIRE_API_URL` (row above), which with this must equal cire-api's own `CIRE_API_ORIGIN` / `CIRE_OIDC_CLIENT_ID`; `cire/infra/tests/cross-stack.test.ts` holds them equal. Nothing is sent while `CIRE_INTERNAL_REVOKE_SECRET` is unset or shorter than 32 characters: each sign out everywhere else, each revoke of cire's connection and each soft delete of an account logs `cire organiser sessions not revoked: back-channel unconfigured` instead. |
 | `CIRE_INTERNAL_REVOKE_SECRET` | `wrangler secret put` | Optional; set on production 2026-11-19 | The bearer cire-api's organiser-session revoke checks, at least 32 characters (osn-api treats a shorter one as unset). Same value on cire-api; how to set it is in the pre-deploy table at the top of this page. |
-| `OSN_ARC_KID_SECRET` | `wrangler secret put` (§5.11) | Optional | Keys a MAC on osn-api's outbound ARC key ids, held for that alone; at least 32 characters (osn-api treats a shorter one as unset and warns). Same value on zap-api and cire-api. Set it here first, then the apps, in the order §5.11 gives. |
+| `OSN_ARC_KID_SECRET` | `wrangler secret put` (§5.11) | **Yes** | Keys the MAC on osn-api's outbound ARC key ids, held for that alone. osn-api answers 503 while it equals `INTERNAL_SERVICE_SECRET`, and on a deployed tier while it is unset or shorter than 32 characters. Same value on zap-api and cire-api; check it before the put, as §5.11 says. |
 
 > [!important] zap-api and cire-api answer the account deletion before osn-api asks
 > osn-api asks every app it reaches (`ZAP_API_URL`, `CIRE_API_URL`) before it schedules a deletion, and holds the deletion with 409 `could_not_check` while an app answers 404 or an error. A release that ships a new deletion route on zap-api or cire-api ships that stack before or with the musubi stack; while osn-api is ahead of an app, deletions wait, and nothing is lost.
@@ -581,7 +609,8 @@ quietly accepting tokens from anywhere.
 | `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS` | `wrangler secret put CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS --env production` | **Optional** | Comma-separated wedding ids whose households get the household member step ("Who are you?", reply attribution, `member_required`, "Answered by") only while `cire.account-linking` is on for them (and the ARC bridge is configured); every other guest household always gets it. A secret because the repo is public and a wedding id is the couple's; never a `[vars]` entry, since a declared var's name cannot also be a secret. Unset or empty ⇒ no wedding excluded. The owner finds an id by hand, never an agent and never in a pull request, issue or changeset: `bunx wrangler d1 execute cire-db --env production --remote --command "SELECT id FROM weddings WHERE slug = '<slug>'"`. Set it **before** approving the release that first deploys the code reading it, or that wedding's households are asked "Who are you?" and their replies stamped until it lands; rows stamped by then keep their stamp. An isolate reads it once when it builds the app and logs `member step exclusion loaded` with the count (a warning when an entry is not a `wed_…` id), never the ids; a later change reaches a warm isolate only once cire-api deploys again, and a release deploys it only when its code or declaration changed (§5.9). [[cire-auth]] |
 | `CIRE_INTERNAL_REVOKE_SECRET` | `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` | **Optional; set on production 2026-11-19, by the owner** | What osn-api presents to `POST /internal/revoke-organiser-sessions`. Unset or shorter than 32 characters ⇒ the route answers 503, and osn-api's sign out everywhere else, cire connection revoke and account deletion's soft delete leave organiser sessions alone. The same value osn-api holds; how to set it is in the pre-deploy table at the top of this page. [[cire-auth]] |
 | `CIRE_OWNER_NOTICE_MARK_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production` from `cire/api` (§5.12) | **Yes** | Keys the HMAC-SHA-256 of `<wedding id>:<profile id>` that each owner-notice mark keeps per owner told (`src/lib/owner-notice-markers.ts`). At least 32 characters; absent or shorter ⇒ the payout-holder email goes to every owner and no mark is read or written. Held by cire-api alone. |
-| `OSN_ARC_KID_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put OSN_ARC_KID_SECRET --env production` from `cire/api`, only after osn-api holds it (§5.11) | **Optional** | The value osn-api keys a MAC on its ARC key ids with. Set, osn-api's account deletion and export calls are refused before any key fetch unless their key id carries a MAC under it; unset, no key id is checked. Shorter than 32 characters ⇒ treated as unset, and logged once per app build. |
+| `OSN_ARC_KID_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put OSN_ARC_KID_SECRET --env production` from `cire/api` (§5.11) | **Yes** | The value osn-api keys the MAC on its ARC key ids with, the same on all three Workers. osn-api's account deletion and export calls are refused before any key fetch unless their key id carries a MAC under it. Unset or shorter than 32 characters ⇒ no key id is checked, and a short one is logged once per app build; the release refuses to deploy cire-api while its Worker lacks it. |
+| `CIRE_OPERATOR_ERASURE_SECRET` | Put for one run and deleted after, from the repository root: `bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml < ~/cire-erasure.secret`, then `bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml` ([[dsar#Erasing a payout account's holder by email]]); no Environment copy | **Must be absent at a release; set only for a run** | The bearer an operator presents to `POST /internal/erase-cire-data`, a fresh `openssl rand -hex 32` each run. Unset or shorter than 32 characters ⇒ the route answers 503. cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as forbidden, so a release that ships cire-api refuses while one is left behind, naming the `wrangler secret delete` to run; that holds back the whole release, and a release that leaves cire-api out does not look. |
 | `CIRE_R2_RECONCILE_DISABLED` | `wrangler.toml` `[env.production.vars]` (and every other tier's vars block) | **Yes — `"false"` or `"true"`** | Tier-wide switch for the cron's two R2 orphan reconcilers. `"true"` (any value but `"false"`) leaves both out of `scheduled`, logs `r2 reconcile disabled by CIRE_R2_RECONCILE_DISABLED` and emails `CIRE_OPS_EMAIL` each run; every other cron job still runs. It changes only with a deploy; to stop the reconcilers at once, around a `cire-db` restore, put `reconcile/stop` in each bucket instead ([[backup-dr]]). A dashboard edit is written back by the next deploy. Never a secret: it is a declared var. `tests/services/r2-reconcile.test.ts` fails unless every tier holds `"false"` or `"true"`. |
 | `RESEND_API_URL` | **Never set** | **Must be absent** | Local emulation only ([[email#Local emulation]]). In a deployed tier cire-api refuses it: no mail is sent, and `email disabled: Resend misconfigured` is logged. The release refuses to deploy cire-api while its Worker holds it as a secret (§5.9). |
 | `TURNSTILE_SECRET_KEY` | `wrangler secret put TURNSTILE_SECRET_KEY` | **Optional (key-optional)** | Cloudflare Turnstile secret. When set, the guest **`/api/claim`** + **`/api/rsvp`** endpoints require a valid Turnstile token and **fail-closed** (403 on missing/invalid/duplicate). Unset ⇒ those gates are skipped (guest flow unchanged). Same widget/secret as osn-api — the widget's domains must cover every gated origin. **Currently unset** on `cire-api-production`: a mismatched secret rejected every guest claim on 2026-07-20 and was deleted, which reverts the gate to a no-op. Create the widget in §3.4. (`src/index.ts` → `createTurnstileVerifier`). |
@@ -763,6 +792,8 @@ and [`scripts/production-operator.ts`](../../scripts/production-operator.ts):
   nothing and fails, pointing at the registration above. It sets one fixed value, so
   dispatching again is safe.
 
+Every action in `scripts/production-operator.ts` keeps three rules, because run logs on this repository are public. No path prints a token, a bearer, an account id, a row or a response body. No request follows a redirect, so a bearer reaches only the host the action names. The script runs under `bun --no-install`, so a package import fails rather than being fetched beside a production secret.
+
 The address is built in code, never typed at dispatch: the organiser portal's origin
 (`PRODUCTION_HOSTS.cireHost` in
 [`shared/infra/src/production-sites.ts`](../../shared/infra/src/production-sites.ts)) and
@@ -919,6 +950,41 @@ bunx wrangler secret put STRIPE_PLATFORM_WEBHOOK_SECRET --env production
 
 **Do dev first.** Both endpoints exist per tier and per mode; a sandbox secret will not verify a live delivery. Prove the flow on the dev cire-api host (`api.cire.<DEV_DOMAIN>`, [[dev-environment]]) with test-mode Prices before creating anything in live mode.
 
+### 3.10 billing-api (Cloudflare Worker)
+
+`billing-api-production` holds two secrets, set on the Worker by the owner and never
+uploaded by the stack: `BILLING_STRIPE_SECRET_KEY`, billing's own Stripe key, never
+cire-api's `STRIPE_SECRET_KEY`, which the inventory forbids here; and
+`STRIPE_BILLING_WEBHOOK_SECRET`, the signing secret of billing's endpoint at
+`https://billing.musubi.social/webhook`. The Worker has no Wrangler config, so a secret
+goes on it by name, `--name billing-api-production`, from `musubi/billing-api`.
+
+Today both are test-mode values: a `sk_test_` key and a test-mode endpoint's secret.
+No release check reads a value, so they pass every check, and checkout is off. The Worker
+reads its key's prefix for one thing: on production it refuses checkout while the key is
+not live-mode (`sk_live_` or `rk_live_`). The swap to live
+values, with the live endpoint and its ten events, is in
+[[billing-api#Test-mode values until the owner swaps them]]; it is on the launch checklist
+(englishstreetventures/osn#1177) and comes before checkout turns on.
+
+---
+
+### 3.10 Vendor billing (cire-api)
+
+Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the gate that sends an enquiry to a vendor without a subscription by email. cire-api holds no Stripe key for it; it asks the billing Worker over the `BILLING` service binding ([[billing-api]]). Production declares neither the binding nor the three flags, so production mounts no billing route and routes every enquiry as for a subscriber. The system, the order of the steps and what each waits on: [[cire-vendor-billing#Launch order]].
+
+**Before anything here:** the billing Worker exists in production ([[billing-api#Production]]), and [#2732](https://github.com/englishstreetventures/osn/issues/2732) has shipped, so deleting an organisation erases its billing. Production checkout stays off until it has.
+
+**Then, each in its own release:**
+
+1. **Bind, all off.** A pull request adds `BILLING` (`{ kind: "service", target: BILLING_SERVICE }`) and `VENDOR_BILLING_CHECKOUT_ENABLED`, `VENDOR_BILLING_ENFORCED` and `VENDOR_BILLING_INR_ENABLED`, each `"false"`, to `cireProductionApis` in [`cire/infra/src/declaration.ts`](../../cire/infra/src/declaration.ts), and drops their four exceptions from `cire/infra/tests/parity.test.ts`. The plan fails while the musubi production stack has not deployed the Worker.
+2. **Checkout.** Set `VENDOR_BILLING_CHECKOUT_ENABLED` to `"true"` once the Worker's own checkout is on and the vendor portal has its billing screen. INR stays off until the tax work in [#1177](https://github.com/englishstreetventures/osn/issues/1177) allows it.
+3. **Enforcement, last.** Set `VENDOR_BILLING_ENFORCED` to `"true"` only when cire-api in production can send the email enquiry (an email transport, and osn-api giving the couple's address over ARC) and reach Zap, and only after the dev check in [[cire-vendor-billing#Launch order]]. Without the address lookup every email enquiry answers 503 `couple_email_unavailable`.
+
+**Turning it off.** Set the flag back to `"false"` and release. Turning enforcement off reroutes no email enquiry already sent; opening one again makes it a thread.
+
+**Smoke check after enforcement:** as an editor of a Crimson wedding, open the composer on a listing whose organisation holds no subscription and read "This vendor replies by email and will receive your email address."; on a listing whose organisation subscribes, no line. Do not send to a real vendor to test.
+
 ---
 
 ## 4. Database migrations
@@ -940,7 +1006,8 @@ bunx wrangler secret put STRIPE_PLATFORM_WEBHOOK_SECRET --env production
 
 **CI applies every migration; nothing is run by hand.** Each stack job's `migrate` step
 deploys its database alone with Alchemy (`bun run migrate:production` in
-`<stack>/infra`: `alchemy deploy --stage production --yes --force --include <Db>`), so:
+`<stack>/infra`: `alchemy deploy --stage production --yes --force --include <Db>`, with one
+`--include` per database, so musubi's passes `--include OsnDb --include BillingDb`), so:
 
 - the migrations land before any Worker or site of the stack uploads, and one that fails
   stops the job before the deploy, which then uploads nothing;
@@ -954,6 +1021,7 @@ deploys its database alone with Alchemy (`bun run migrate:production` in
 | Stack job | Database | Migrations | Logical id |
 |---|---|---|---|
 | `stack-musubi-production` | `osn-db-prod` | `osn/db/drizzle/` | `OsnDb` |
+| `stack-musubi-production` | `billing-db-prod` | `musubi/billing-api/migrations/`, with no freeze: it never held Wrangler's ledger | `BillingDb` |
 | `stack-cire-production` | `cire-db` | `cire/db/migrations-archive/long-lived/` as written, then `cire/db/migrations/` after its baseline, plus a refusing placeholder for each name in `cire/db/migrations-archive/` | `CireDb` |
 | `stack-zap-production` | `zap-db-prod` | `zap/db/drizzle/` | `ZapDb` |
 
@@ -1023,6 +1091,8 @@ there.
 |---|---|---|
 | The ledger was not read | The live read failed | Re-run the release once Cloudflare answers |
 | No migration ledger, or an empty one | A wrong database, or a first conversion that could not read `d1_migrations` and left an empty `__alchemy_migrations` (its first migration then failed on a table that exists, writing nothing else) | When `__alchemy_migrations` holds no row and `d1_migrations` does: `DROP TABLE "__alchemy_migrations"`, then dispatch the release again |
+| No migration ledger, or an empty `__alchemy_migrations`, on a database the release builds that holds schema objects of its own | Something wrote to a database made empty for its first release (`billing-db-prod`, §2.5): a migration run by hand, a first migrate step whose migration landed only in part, or the wrong database. The refusal names no object and gives no count; the stack's `read:live` line for the database ends `; <n> schema objects of its own` | Read the object names under your own login. A database made for its first release holds no data, so drop each object, or delete the database and make it again, empty, under its name; then dispatch the release again |
+| An empty `__alchemy_migrations` and no `d1_migrations`, on `billing-db-prod` | Its first migrate step failed: Alchemy creates its ledger in a query of its own, then D1 rolled back the migration that failed. The failed step leaves `BillingDb` in Alchemy's state, so the next plan shows it as an update; the deploy never ran, so the plan still shows `[BillingApi] create`, and while it does the guard passes the database, listed as `billing-db-prod is empty: an empty __alchemy_migrations and no other schema object of its own …` | When the migration failed on its own SQL, fix it in a pull request; otherwise nothing. Dispatch the release again: its migrate step finishes the build. When the plan shows `BillingApi` as anything but `create`, a deploy has run against the database and the guard refuses it as one that lost what it held: find out why before anything rebuilds it |
 | A row names no migration file | A migration ran there that this checkout lacks, or a file was renamed or deleted after it applied | Read the names; restore the file under its name, or, for a file the chain never needed, a pull request that names it as archived |
 | Timestamped files that sort before one the ledger records | A migration merged after a newer one shipped, past CI's check that new files sort last | A pull request that renames each to the current UTC time, keeping the rest of its name, then a new release. Never a write on the database |
 | Files missing behind ones applied after them, or archived files missing | The chain was applied without them: Alchemy would run them (an archived one fails on its placeholder) | Read the names; a pull request that brings the database level forward, never the archived SQL applied by hand under the Worker serving |
@@ -1085,7 +1155,10 @@ Owner steps, in order:
    (`bunx wrangler d1 time-travel restore <db> --env production --bookmark=<bookmark>`)
    loses every write since, deletions people asked for among them
    ([[backup-dr#Failure modes and mitigations]]), so it is the last resort; a failed
-   release is fixed forward (§4.2).
+   release is fixed forward (§4.2). A restore follows
+   [[backup-dr#Runbook: replay the deletion records after a restore]]: the sweep stop
+   first, then the restore, the replay's dry run and live run, the stop lifted, and the
+   holds settled.
 3. **After the release**, the next release's counts read `(__alchemy_migrations)` and
    "Wrangler's ledger frozen". Do not approve a re-run of any release run that started
    before this one.
@@ -1272,6 +1345,7 @@ Which job owns which surface:
 | `cire_landing` | `Record cire/landing — production`, after the cire stack job | `— dev` | `cireweddings.com` |
 | `cire_api` | `Record cire/api — production`, after the cire stack job | `— dev` | `api.cireweddings.com` |
 | `osn_api` | `Record osn/api — production`, after the musubi stack job | `— dev` | `id.musubi.social` |
+| `billing_api` | `Record musubi/billing-api — production`, after the musubi stack job | `— dev` | `billing.musubi.social` |
 | `osn_social` | `Record musubi/social — production`, after the musubi stack job | `— dev` | `musubi.social` |
 | `zap_api` | `Record zap/api — production`, after the zap stack job | `— dev` | `zap.cireweddings.com` |
 | `musubi_landing` | `Record musubi/landing — production`, after the musubi stack job | `— dev` | `www.musubi.social` |
@@ -1286,8 +1360,10 @@ deployed, kept every secret and the surface's smoke check passed
 ([[infrastructure-as-code#Production sites]]). A dev job here is the
 surface's record job, which runs only when its stack job deployed, its compare step
 read every Worker, and its smoke check passed ([[infrastructure-as-code#The dev deploy]]). Every production surface has one,
-so the dev gate applies to all nine, zap-api included. Pulse landing deploys to dev
+so the dev gate applies to all ten, zap-api included. Pulse landing deploys to dev
 only; the planner never offers it to production.
+
+`scripts/release-plan.ts` treats a Deployment record as a claim, since anyone who can write Deployments can create one and point its status at any job. A record counts only when the job it links succeeded at the record's commit, in a run of a deploying workflow on `main` of this repository. It lists a run's jobs with `filter=all`: by default GitHub lists only the latest attempt's jobs, and a record can link a job from an earlier attempt. Any GitHub API error fails the plan. A planner that shipped everything when it could not read the records would hide the fault behind an approval.
 
 ### 5.1 osn-api (Worker)
 
@@ -1920,6 +1996,10 @@ To add or change one:
    printf '%s' "$VALUE" | bunx wrangler secret put <NAME> --env production
    ```
 
+   The billing Worker has no Wrangler config, so its secrets go on by name from
+   `musubi/billing-api`: `bunx wrangler secret put <NAME> --name billing-api-production`,
+   which prompts for the value (§3.10).
+
    osn-api's `OSN_PAIRWISE_SALT`, `OSN_TOTP_ENCRYPTION_KEY` and
    `OSN_TOTP_ENCRYPTION_KEY_PREVIOUS` go through the `set-osn-api-secret` workflow
    instead (§3.1, §10). A new `OSN_SESSION_IP_PEPPER` ends every handle hold: read
@@ -2004,33 +2084,39 @@ same stacks again; a short outage of the surface that failed is accepted.
 
 ### 5.11 The ARC key-id secret 🔑
 
-`OSN_ARC_KID_SECRET` keys a MAC on osn-api's outbound ARC key ids, apart from
-`INTERNAL_SERVICE_SECRET`, which keys the other MAC until every Worker holds
-this one (englishstreetventures/osn#2540). One value per tier, held by osn-api,
-zap-api and cire-api, generated on its own, never a copy of another secret. The
-inventory lists it as optional on every Worker on both tiers, so nothing
-refuses a deploy without it. Which Worker admits which key id while it is set
-Worker by Worker: [[arc-tokens#osn-api as issuer — published outbound keys]].
+`OSN_ARC_KID_SECRET` keys the one MAC on osn-api's outbound ARC key ids, and
+zap-api and cire-api check that MAC with their copy before they fetch a key
+([[arc-tokens#osn-api as issuer — published outbound keys]]). One value per
+tier, held by osn-api, zap-api and cire-api, at least 32 characters, generated
+on its own, never a copy of another secret. The inventory requires it on all
+three on both tiers: the dev stacks refuse to deploy without the `dev`
+Environment secret, or with one shorter than 32 characters or equal to
+`INTERNAL_SERVICE_SECRET`, and a release refuses to deploy any of the three
+while its Worker lacks it. The release reads names only, never values. So a
+tier without it gets it before it deploys again: dev before the next merge,
+production before the next release.
 
-**Before you start, on each tier:** osn-api, zap-api and cire-api all run the
-release that taught them the key-id secret, or a later one. Code older than
-that refuses osn-api's 4-part key ids. On production, the newest **Production
-release** run's `plan` summary lists the commit each surface runs (§5.0); on
-dev, a **Deploy** run at that commit or later passed `stack-musubi-dev`,
-`stack-zap-dev` and `stack-cire-dev` without a rollback.
+Before setting it, check who holds it. For dev:
+`gh secret list --env dev --repo englishstreetventures/osn`. For production:
+the three `bunx wrangler secret list --env production | grep OSN_ARC_KID_SECRET`
+lines from the block below, run on their own. Where all three Workers hold it there
+is nothing to put; a new value is a rotation (**Rotating it**). Where only
+some hold it, put the value they hold, from your password manager, on the
+rest, never a new one.
 
-**Order:** osn-api, then zap-api (before or after osn-api, it does not matter),
-then cire-api last, once every key id osn-api publishes has four parts. cire-api
-holding the secret refuses every key id minted without it, so never give it the
-secret first, and never take the secret off osn-api while cire-api holds it:
-to back out on production, delete cire-api's first.
+osn-api checks the value itself: it answers every request 503 while the value
+equals `INTERNAL_SERVICE_SECRET`, and on a deployed tier while it is unset or
+shorter than 32 characters. A `wrangler secret put` deploys at
+once (§5.9), so a bad value on osn-api takes all of it down. Before a put on
+osn-api, check the value: a fresh `openssl rand -base64 32` is 44 characters
+and never equals another secret; a value pasted from elsewhere must be at
+least 32 characters (`string length -- $kid_secret` in fish) and differ from
+`INTERNAL_SERVICE_SECRET`. An app holding another value than osn-api's refuses
+osn-api's calls: a deletion preview shows that app as "could not check", and
+the fan-out retries on the next cron run.
 
 **Dev.** One `dev` Environment secret; each Worker gets it only from its own
-stack's next deploy, and a dispatch deploys every stack at once. Until the
-musubi stack has deployed with it, a cire-api that has it refuses osn-api's
-calls (a deletion preview shows cire as "could not check"; the fan-out retries
-on the next cron run). To back out, delete the Environment secret and dispatch:
-every stack drops it in one run. In fish:
+stack's next deploy, and a dispatch deploys every stack at once. In fish:
 
 ```fish
 set -g kid_secret (openssl rand -base64 32)
@@ -2039,8 +2125,8 @@ set -e kid_secret
 gh workflow run deploy.yml --repo englishstreetventures/osn --ref main
 ```
 
-Then check that run's `stack-musubi-dev` deployed; if it did not, dispatch
-again until it does.
+Then check that run deployed `stack-musubi-dev`, `stack-zap-dev` and
+`stack-cire-dev`; if one did not, dispatch again until each has.
 
 **Production.** A value of its own, never dev's; keep it in your password
 manager, since Cloudflare never returns it. `wrangler` needs the production
@@ -2058,10 +2144,6 @@ bunx wrangler secret list --env production | grep OSN_ARC_KID_SECRET
 cd ../../zap/api
 printf '%s' $kid_secret | bunx wrangler secret put OSN_ARC_KID_SECRET --env production
 bunx wrangler secret list --env production | grep OSN_ARC_KID_SECRET
-
-# cire-api only once this prints a single entry, with parts 4:
-curl -s https://id.musubi.social/.well-known/arc-jwks.json \
-  | jq '[.keys[].kid | split(".") | length] | group_by(.) | map({parts: .[0], keys: length})'
 cd ../../cire/api
 printf '%s' $kid_secret | bunx wrangler secret put OSN_ARC_KID_SECRET --env production
 bunx wrangler secret list --env production | grep OSN_ARC_KID_SECRET
@@ -2070,21 +2152,27 @@ set -e kid_secret
 cd ../..
 ```
 
-The key list serves the newest 1,000 unexpired keys, and osn-api signs only
-with a key it lists, so once every key id there has four parts no call can carry one minted
-without the secret. That is normally true within four hours (a key's life) of
-osn-api's `secret put`; a **Production release** dispatched with `force` for
-`osn_api` makes every isolate mint a new key sooner (§5.9).
-Every address shares the list's 60 reads an hour, so the `curl` can answer
-`{"error":"rate_limited"}`, on which `jq` fails: run it again in the next hour,
-or wait out the four hours.
-`secrets:check-live` passes whether an optional secret is live or not, so the
-`secret list` lines are the check that each Worker holds it.
+**Rotating it.** Run the same steps with a new value, the three puts back to
+back, in any order. Each put deploys a new version of its Worker (§5.9), and
+each osn-api isolate signs only with the key it minted under the value it
+holds, so calls are refused while the three hold different values: from the
+first put to the last, and for as long as a warm isolate keeps the old value.
+To end that sooner, dispatch **Production release** with `force` for the three
+surfaces (§5.9). A put that fails leaves the Workers on two values: put the
+value again on the one that failed.
 
-Run each `secret put` once. A second run with a new value is a rotation: set
-osn-api first, then zap-api, then cire-api, which refuses osn-api's calls
-signed with keys minted under the old value until they expire, at most four
-hours.
+**Checking the key ids.** osn-api mints each key id with three parts,
+`<uuid>.<expiry>.<MAC>`, so this prints `[3]`. A `4` there is a key an older
+osn-api minted: apps take one until englishstreetventures/osn#2740 lands, and
+it leaves the list when its key expires, within four hours.
+
+```fish
+curl -s https://id.musubi.social/.well-known/arc-jwks.json | jq '[.keys[].kid | split(".") | length] | unique'
+```
+
+Every address shares the list's 60 reads an hour, so the `curl` can answer
+`{"error":"rate_limited"}`, on which `jq` fails: run it again in the next
+hour.
 
 ### 5.12 The owner-notice mark key 🔑
 
@@ -2200,6 +2288,15 @@ exactly the scopes its last call listed. On dev the musubi stack seeds this
 registration with all five, so nobody runs this there
 ([[infrastructure-as-code#Seeds and the ARC registration]]).
 
+`osn-bridge.ts` is the only cire-api file that calls osn-api server to server.
+It mints ARC tokens from `@shared/crypto/jwk`, never the `@shared/crypto` barrel,
+which pulls in `bun:sqlite` and does not bundle for Workers. A malformed
+`CIRE_API_ARC_PRIVATE_KEY` turns off the features that need it, as an absent one
+does, and never throws: a throw there fails every authed request. The organiser
+address lookup sends at most 100 ids a request, osn-api's cap (it answers 422
+above it), with only a few requests in flight at once, so a large retention run
+does not flood the API that serves sign-ins.
+
 #### Changing the scopes
 
 After a release that changes the `ARC_*_SCOPE` constants has deployed osn-api and
@@ -2279,7 +2376,7 @@ rest.
 
 | Check | Who runs it |
 |---|---|
-| 1. Each Worker answers: health, JWKS, a first route | **Automatic** — the smoke-check steps after every stack deploy, production and dev, one per surface |
+| 1. Each Worker answers: health, JWKS, a first route, the billing Worker's unsigned webhook | **Automatic** — the smoke-check steps after every stack deploy, production and dev, one per surface |
 | 2. No ephemeral-key warning in osn-api's logs | A person |
 | 3. Coordination-store limits persist across isolates | A person |
 | 4. OTP email arrives | A person |
@@ -2308,8 +2405,9 @@ which writes every API Worker's origin and every non-off site's
 | Surface | Production | Dev probes (on the dev origin) | A working Worker answers |
 |---|---|---|---|
 | osn-api | `https://id.musubi.social/health`, `/.well-known/jwks.json` and `/health/coordination` | the same paths | 200 `{"status":"ok"}`; 200 with an ES256 key on P-256; 200 `{"ok":true}`, a write, read and remove through the coordination store ([[coordination-store#The health probe]]). The last answers only the `INTERNAL_SERVICE_SECRET` bearer, which the check sends to it alone, from the job's Environment |
+| billing-api | `POST https://billing.musubi.social/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-api#The public route]]) |
 | cire-api | `https://api.cireweddings.com/api/auth/session` | the same path | 200 `{"signedIn":false}`. cire-api has no health route — its root and `/health` answer 404 |
-| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not |
+| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
 | cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is the path cire-api's enquiry emails link, which the single-page fallback serves. |
 | cire vendor | `https://vendor.cireweddings.com/` | `/` | 200 HTML. |
@@ -2596,6 +2694,10 @@ cd zap/api
 # release refuses to deploy zap-api while its Worker lacks it (§5.9).
 bunx wrangler secret put INTERNAL_SERVICE_SECRET --env production
 
+# REQUIRED: osn-api's ARC key-id secret, the value osn-api holds (§5.11). The
+# release refuses to deploy zap-api while its Worker lacks it.
+bunx wrangler secret put OSN_ARC_KID_SECRET --env production
+
 # OPTIONAL: ZAP_CORS_ORIGIN — comma-sep origins that may call user-facing /chats* routes
 # (zap/app when it ships). Not required for c2b which uses internal routes only.
 # bunx wrangler secret put ZAP_CORS_ORIGIN --env production
@@ -2605,6 +2707,7 @@ bunx wrangler secret put INTERNAL_SERVICE_SECRET --env production
 |---|---|---|
 | `OSN_JWKS_URL` | Set as `[vars]` in wrangler.toml | Already in `zap/api/wrangler.toml [env.production.vars]` = `https://id.musubi.social/.well-known/jwks.json`. No separate secret needed. |
 | `INTERNAL_SERVICE_SECRET` | **Yes (for §9.3)** | Guards `POST /internal/register-service`. Without it zap-api returns 501 on that endpoint. |
+| `OSN_ARC_KID_SECRET` | **Yes** | Checks the MAC on osn-api's ARC key ids before any key fetch; the value osn-api holds (§5.11). Unset or shorter than 32 characters ⇒ no key id is checked, and a short one is logged once per app build. |
 | `ZAP_CORS_ORIGIN` | Optional | Only needed once `@zap/app` client ships and calls user-facing routes. `c2b` uses only internal ARC routes. |
 
 ### 9.3 Register cire-api's ARC public key with zap-api

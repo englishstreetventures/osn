@@ -1,12 +1,3 @@
-/**
- * Retention sweeps: batched deletes of rows past their retention window, run
- * by the Worker's 6-hourly `scheduled` handler and the Bun sweeper in
- * `local.ts`. Every sweep goes through {@link runRetentionSweep}, which keeps
- * the sweeper design contract in `wiki/compliance/retention.md`: chunked
- * deletes, a pause between two chunks, a cap on chunks a pass, and the
- * `osn.retention.*` metrics on every pass.
- */
-
 import { emailChanges, handleHolds, securityEvents } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
@@ -118,7 +109,6 @@ export const runRetentionSweep = (
         deleted += changed;
         if (changed < size) return;
       }
-      // Every chunk came back full, so expired rows are likely still there.
       yield* Effect.logWarning(sweep.fullChunkWarning).pipe(
         Effect.annotateLogs({ chunks: sweep.maxChunks, deleted }),
       );
@@ -133,7 +123,6 @@ export const runRetentionSweep = (
     return { deleted };
   }).pipe(Effect.withSpan(sweep.span));
 
-/** Unix seconds of `nowMs`, or of the moment the pass runs. */
 const nowSeconds = (nowMs: number | undefined): number => Math.floor((nowMs ?? Date.now()) / 1000);
 
 /**

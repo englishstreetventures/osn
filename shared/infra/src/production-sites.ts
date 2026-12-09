@@ -98,18 +98,17 @@ export const PRODUCTION_HOST_HOLDS: readonly HostHold[] = [];
  * a new production Worker, database or bucket is a change to this list.
  */
 export const PRODUCTION_ADOPTIONS: readonly string[] = [
-  // musubi
   "osn-api-production",
   "osn-db-prod",
   "osn-deletion-records",
-  // cire
+  "billing-api-production",
+  "billing-db-prod",
   "cire-api-production",
   "cire-invites",
   "cire-db",
   "cire-assets",
   "cire-sheets",
   "cire-deletion-records",
-  // zap
   "zap-api-production",
   "zap-db-prod",
   "zap-deletion-records",
@@ -125,6 +124,7 @@ export const PRODUCTION_ADOPTIONS: readonly string[] = [
 export const PRODUCTION_HOSTS = {
   musubiSocial: "musubi.social",
   osnApi: "id.musubi.social",
+  billingApi: "billing.musubi.social",
   musubiLanding: "www.musubi.social",
   cireLanding: "cireweddings.com",
   cireApi: "api.cireweddings.com",
@@ -156,12 +156,13 @@ export const SITE_BUILDS: PerSite<SiteBuild> = {
 };
 
 /** Every API Worker a production stack deploys, by its key in scripts/deploy-surfaces.ts. */
-export type ApiSurface = "cire_api" | "cire_invites" | "osn_api" | "zap_api";
+export type ApiSurface = "cire_api" | "cire_invites" | "osn_api" | "billing_api" | "zap_api";
 
 export const API_SURFACES: readonly ApiSurface[] = [
   "cire_api",
   "cire_invites",
   "osn_api",
+  "billing_api",
   "zap_api",
 ];
 
@@ -170,6 +171,7 @@ export const API_HOST_KEYS = {
   cire_api: "cireApi",
   cire_invites: "cireInvites",
   osn_api: "osnApi",
+  billing_api: "billingApi",
   zap_api: "zapApi",
 } as const satisfies Readonly<Record<ApiSurface, keyof typeof PRODUCTION_HOSTS>>;
 

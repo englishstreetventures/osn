@@ -35,7 +35,6 @@ describe("digest stop tokens", () => {
     expect(await verifyDigestStopToken(key, url.searchParams.get("t") ?? "")).toEqual(target);
   });
 
-  /** Tokens whose MAC verifies but whose payload is not one this build signs. */
   it.each([
     ["another version", "v2\nwed_1\nusr_ama"],
     ["a missing profile id", "v1\nwed_1\n"],

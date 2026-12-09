@@ -3,10 +3,6 @@ import { Data } from "effect";
 
 import type { CoordinationStoreName } from "../../lib/coordination/names";
 
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
-
 export class AuthError extends Data.TaggedError("AuthError")<{
   readonly message: string;
   /**

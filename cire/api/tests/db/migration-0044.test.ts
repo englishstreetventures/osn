@@ -3,20 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0044 replaces the eight per-section theme colours with the five-seed colour
-// scheme, and BACK-FILLS the two that map cleanly onto the new roles. Every
-// other migration test here covers structure; this one has to cover DATA,
-// because it runs against live weddings whose organisers already picked
-// colours — a silently-wrong back-fill would change what real guests see.
-//
-// Applies the chain in two halves (everything before 0044, seed rows, then
-// 0044) so the "before" state is the real pre-migration schema, exactly as
-// `wrangler d1 migrations apply` sees it.
-
-// Reads cire/db/migrations-archive/, NOT cire/db/migrations/. The live
-// directory holds a baseline that already contains this migration; the archive
-// holds the chain as it ran. Replaying history is the whole point here, so this
-// test follows the archive.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 const TARGET = "0044_invite_palette.sql";
 
@@ -25,7 +11,6 @@ const migrationFiles = (): string[] =>
     .filter((f) => f.endsWith(".sql"))
     .toSorted();
 
-/** Apply every migration up to (but not including) 0044. */
 function applyUpToTarget(): Database {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON;");
@@ -36,7 +21,6 @@ function applyUpToTarget(): Database {
   return db;
 }
 
-/** Apply 0044 statement-by-statement, as `wrangler d1 migrations apply` does. */
 function applyTarget(db: Database): void {
   const sql = readFileSync(join(MIGRATIONS_DIR, TARGET), "utf8");
   for (const statement of sql.split("--> statement-breakpoint")) {
@@ -73,17 +57,11 @@ describe("0044 invite palette", () => {
 
     expect(row.palette_gilt).toBe("#d4af37");
     expect(row.palette_card).toBe("oklch(22.7% 0.0275 152.78)");
-    // Roles with no sensible source stay NULL — they resolve to the default
-    // preset's value at read time, i.e. today's look.
     expect(row.palette_ground).toBeNull();
-    // Fonts are untouched by this migration.
     expect(row.theme_heading_font).toBe("cormorant");
   });
 
   it("preserves the story section's surface as a tone, not a flattened page", () => {
-    // The story section has always painted `bg-surface`. Dropping the colour
-    // columns without recording that would silently flatten every existing
-    // invite's story band onto the page background.
     const db = applyUpToTarget();
     seedWedding(db, "wed_b");
     db.exec(
@@ -129,8 +107,6 @@ describe("0044 invite palette", () => {
   });
 
   it("preserves a details/welcome surface pick as a card tone", () => {
-    // The branch that does the preserving. Without it, an invite whose organiser
-    // picked a background for those sections silently flattens onto the page.
     const db = applyUpToTarget();
     seedWedding(db, "wed_d");
     db.exec(
@@ -150,9 +126,6 @@ describe("0044 invite palette", () => {
 
     expect(row.details_tone).toBe("card");
     expect(row.welcome_tone).toBe("card");
-    // The hero is exempt ON PURPOSE: its "surface" was the title panel behind
-    // the text, not a section background, so giving it a tone would paint a
-    // backdrop it never had. Pinned so a later reader doesn't "fix" it.
     expect(row.hero_tone).toBeNull();
   });
 
@@ -173,13 +146,10 @@ describe("0044 invite palette", () => {
       .get() as Record<string, string | null>;
 
     expect(row.hero_tone).toBeNull();
-    // It is carried as the card seed instead — consumed by --invite-panel.
     expect(row.palette_card).toBe("#333F27");
   });
 
   it("back-fills each row independently when several are migrated together", () => {
-    // Every other fixture here migrates ONE row, so a WHERE that accidentally
-    // matched every row would pass. Three rows in different states at once.
     const db = applyUpToTarget();
     for (const id of ["wed_f", "wed_g", "wed_h"]) seedWedding(db, id);
     db.exec(
@@ -204,7 +174,6 @@ describe("0044 invite palette", () => {
       ["wed_g", null, null],
       ["wed_h", "#AABBCC", null],
     ]);
-    // The story band's tone is unconditional, so every row gets it.
     expect(rows.every((r) => r.story_tone === "card")).toBe(true);
   });
 
@@ -229,8 +198,6 @@ describe("0044 invite palette", () => {
   });
 
   it("drops the divergent per-section accents rather than smuggling them into a seed", () => {
-    // The documented, INTENDED data loss. Pinning it is what distinguishes a
-    // deliberate product change from an accident nobody noticed.
     const db = applyUpToTarget();
     seedWedding(db, "wed_j");
     db.exec(
@@ -248,7 +215,6 @@ describe("0044 invite palette", () => {
       )
       .get() as Record<string, string | null>;
 
-    // Only the hero accent survives, as the one accent the scheme now has.
     expect(row.palette_gilt).toBe("#111111");
     for (const seed of ["palette_ground", "palette_ink", "palette_card", "palette_bloom"]) {
       expect(row[seed], seed).toBeNull();

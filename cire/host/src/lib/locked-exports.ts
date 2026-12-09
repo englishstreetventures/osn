@@ -1,15 +1,3 @@
-// The downloads a locked module still offers its owner.
-//
-// The budget, the checklist, the registry and the seating chart are Gold
-// modules, reads included, so a wedding below Gold cannot open them. It keeps
-// the rows it entered before, and the API hands them back as CSV whatever the
-// tier (`GET …/budget.csv`, `…/tasks.csv`, `…/gifts.csv`, and
-// `…/seating.csv?plans=all`, every seating plan; owner only). The locked nav
-// row's card offers the file when `GET …/module-rows` says there is something
-// in it.
-//
-// `authFetch` is a PARAMETER, never an import, as in `upgrade-api.ts`: it lives
-// in the AuthProvider context so the session cookie rides along.
 import { apiUrl, weddingPath } from "./api";
 import type { Module } from "./dashboard-route";
 import { downloadBlob } from "./download";
@@ -73,11 +61,6 @@ export const LOCKED_EXPORTS = {
     place: "your gift log",
     noun: { one: "gift", many: "gifts" },
   },
-  // Every plan, not only the one in use: below Gold the card is how a wedding
-  // takes back all its seating holds. Each row of the file is an entry: a seat,
-  // or a table nobody sits at, so a guest seated in two plans is two. The API
-  // prints at most `MAX_SEATING_EXPORT_ROWS` rows
-  // (`cire/api/src/services/seating-export.ts`), the plans in use first.
   seating: {
     path: "/seating.csv?plans=all",
     stem: "seating-plans",

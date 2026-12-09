@@ -53,26 +53,6 @@ export function applyTheme(resolved: Theme): void {
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
-/**
- * Run `update` inside a view transition, so the page cross-fades from its old
- * look to its new one; the portal's stylesheet times the fade. Runs `update` at
- * once where the browser has no `startViewTransition`, and for a reader who
- * asked for reduced motion: the transition's pseudo-elements escape the
- * stylesheet's reduced-motion switch, so the script has to skip it.
- *
- * While the fade runs, the browser draws the page as a snapshot and every
- * press on it lands on `<html>`. A menu still open under the fade would read
- * that press as one outside it and close. So until the fade ends a
- * `pointerdown` on `<html>` is dropped: no `pointerdown` listener after this
- * one sees it, focus stays where it was, and the press has to be made again. The
- * `click` that follows still reaches `<html>`, so this keeps open only a menu
- * that dismisses on `pointerdown`, as Kobalte's does.
- *
- * A second change, or a resize of the viewport, skips a running fade: the
- * skipped one still applies its update, and its `ready` rejects. That
- * rejection is expected, so it is handled here rather than left to surface as
- * an unhandled one.
- */
 function crossfade(update: () => void): void {
   if (
     typeof document === "undefined" ||
@@ -143,8 +123,6 @@ export interface Preferences {
 }
 
 export function createPreferences(keys: PreferenceKeys): Preferences {
-  // `typeof localStorage` inside the `try` too: where a browser blocks site
-  // storage, reading the name itself throws.
   function readThemePreference(): ThemePreference {
     try {
       if (typeof localStorage === "undefined") return "system";
@@ -166,9 +144,6 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
 
   const [preference, setPreferenceSignal] = createSignal<ThemePreference>(readThemePreference());
   const [system, setSystem] = createSignal<Theme>(systemTheme());
-  // Held plainly as well as in the signal: the switch that turns haptics on
-  // fires one at once to show it, and a signal shows a write only after the
-  // next flush.
   let hapticsNow = readHapticsPreference();
   const [hapticsOn, setHapticsSignal] = createSignal<boolean>(hapticsNow);
   const hapticsEnabled = () => {
@@ -191,12 +166,7 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
       try {
         if (next === "system") localStorage.removeItem(keys.themeKey);
         else localStorage.setItem(keys.themeKey, next);
-      } catch {
-        // Private mode, or storage full. The choice still holds for this tab.
-      }
-      // Everything the choice changes on screen — the menu's tick, the theme
-      // every component reads, `data-theme` — happens inside the cross-fade,
-      // so all of it is in the new snapshot and none in the old.
+      } catch {}
       const update = () => {
         setPreferenceSignal(next);
         applyTheme(next === "system" ? system() : next);
@@ -209,9 +179,7 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
       setHapticsSignal(next);
       try {
         localStorage.setItem(keys.hapticsKey, next ? "on" : "off");
-      } catch {
-        // Same as above — the tab keeps the choice, the next visit forgets it.
-      }
+      } catch {}
     },
     initTheme() {
       if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -224,9 +192,6 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
         if (preference() === "system") applyTheme(next);
       };
       query.addEventListener("change", onChange);
-      // Reconcile with whatever the boot script wrote — the OS may have changed
-      // between a bfcache save and the restore that revived this document.
-      // Painted from the value read here: the signals show it after the flush.
       const now = systemTheme();
       setSystem(now);
       const chosen = preference();

@@ -5,19 +5,6 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * The rail's search results, pressed with a real pointer.
- *
- * An option is not focusable — the combobox keeps focus in the field and moves
- * a virtual one — so a press on it would blur the field, and the field's
- * focusout closes the panel. The press has to keep focus in the field, or the
- * click lands on nothing. A synthetic `click` skips the press and the focus
- * change, which is why this is a browser test.
- *
- * The factory is written literally: the shared-factory idiom in
- * `test-support/` does not resolve in the browser project.
- */
-
 const mocks = vi.hoisted(() => ({
   search: vi.fn(),
   sendConnectionRequest: vi.fn(),
@@ -127,7 +114,6 @@ describe("<GlobalSearch /> under a real pointer", () => {
       const panel = getComputedStyle(listbox.parentElement!);
       const root = getComputedStyle(document.documentElement);
 
-      // 8px corners (`--radius-md`) on the raised surface, as `@shared/ui`'s menus.
       expect(panel.borderTopLeftRadius).toBe(root.getPropertyValue("--radius").trim());
       const probe = document.createElement("div");
       probe.style.backgroundColor = "var(--popover)";
@@ -141,9 +127,6 @@ describe("<GlobalSearch /> under a real pointer", () => {
     },
   );
 
-  // A refusal names the handle, which runs to 30 characters with no space to
-  // break at. In the 240px rail the line stays inside the results panel: the
-  // handle breaks anywhere rather than run over the panel and the rail's edge.
   it("keeps a refusal naming the longest handle inside the panel", async () => {
     await page.viewport(1440, 900);
     const handle = "a".repeat(30);

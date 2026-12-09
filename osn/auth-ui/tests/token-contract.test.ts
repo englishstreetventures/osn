@@ -1,14 +1,6 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
 
-/**
- * The views' own classes write only the `ui-*` contract (`DESIGN.md` §2): a
- * class in a host's vocabulary renders right in Musubi, which defines that
- * vocabulary, and wrong in any host that does not, so no test in Musubi and no
- * end-to-end flow can see it. Each check reads every source file's string
- * literals, comments left out, so a rule named in prose is not a class.
- */
-
 const files = import.meta.glob<string>("../src/*.{ts,tsx}", {
   query: "?raw",
   import: "default",
@@ -20,7 +12,6 @@ const sources = Object.entries(files).map(([path, source]) => ({
   text: stringsOf(source),
 }));
 
-/** The source's string literals, with every comment gone. */
 function stringsOf(source: string): string {
   const code = source
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -30,15 +21,12 @@ function stringsOf(source: string): string {
   return (literals ?? []).join("\n");
 }
 
-/** Every match of `pattern` across the sources, as `file: class`. */
 function hits(pattern: RegExp): string[] {
   return sources.flatMap(({ file, text }) =>
     [...text.matchAll(pattern)].map((match) => `${file}: ${match[0]}`),
   );
 }
 
-// A class may carry variants (`max-md:`, `hover:`) before it and an opacity
-// after it (`/40`).
 const VARIANTS = String.raw`(?<![\w:/-])(?:[\w-]+:)*`;
 const END = String.raw`(?:\/\d+)?(?![\w-])`;
 

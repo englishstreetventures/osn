@@ -42,8 +42,6 @@ interface EventDetail {
 
 const locationLabel = (e: EventDetail) => [e.venue, e.location].filter(Boolean).join(", ") || null;
 
-// No headers: the client sends the session cookie on every call, and the API
-// widens what it returns once it recognises the caller.
 async function fetchEvent(id: string): Promise<EventDetail | null> {
   const { data, error } = await api.events({ id }).get();
   if (error) return null;
@@ -54,25 +52,11 @@ export function EventDetailPage() {
   const params = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const { session } = useAuth();
-  // The viewer's id comes from the session the API handed us, not from a token
-  // the browser parses — it never holds one.
   const currentProfileId = () => session()?.osnProfileId ?? null;
 
-  // Re-fetch when the viewer changes: the same event shows more to a signed-in
-  // caller than to an anonymous one.
   const fetchKey = () => ({ id: params.id, viewer: currentProfileId() });
   const [event] = createResource(fetchKey, ({ id }) => fetchEvent(id));
 
-  // Inbound share-source attribution: latch the `?source=` param so it
-  // survives router-driven URL cleanups, and only forward it on the
-  // first RSVP after this load. Unknown values bucket to "other" (see
-  // `coerceShareSource`) so we still record the touch.
-  //
-  // Keyed on `params.id` so a router-reused mount (navigating between
-  // events without a full unmount) re-latches from the new event's URL.
-  // The read is wrapped in `untrack` to make the one-shot intent
-  // explicit — we deliberately don't re-fire when only the query string
-  // mutates under the same event.
   const [inboundSource, setInboundSource] = createSignal<ShareSource | null>(null);
   createEffect(
     on(
@@ -80,11 +64,6 @@ export function EventDetailPage() {
       () => setInboundSource(untrack(() => coerceShareSource(searchParams.source))),
     ),
   );
-  // Fire-and-forget exposure ping. Re-runs once the event has loaded so
-  // we only count exposures for events the viewer can actually see —
-  // gated by the visibility check on the server too, but skipping the
-  // round-trip when the event is missing keeps the rate-limit headroom
-  // for legitimate views.
   createEffect(() => {
     const source = inboundSource();
     const ev = event();
@@ -111,7 +90,6 @@ export function EventDetailPage() {
       <Show when={event()}>
         {(e) => (
           <article class="flex flex-col gap-4">
-            {/* Header card */}
             <Card class="overflow-hidden">
               <Show when={e().imageUrl}>
                 <img class="h-56 w-full object-cover" src={e().imageUrl!} alt={e().title} />
@@ -183,14 +161,12 @@ export function EventDetailPage() {
               </div>
             </Card>
 
-            {/* Map */}
             <MapPreview
               latitude={e().latitude}
               longitude={e().longitude}
               label={locationLabel(e())}
             />
 
-            {/* RSVPs */}
             <RsvpSection
               event={e()}
               currentProfileId={currentProfileId()}
@@ -198,10 +174,8 @@ export function EventDetailPage() {
               onSourceConsumed={() => setInboundSource(null)}
             />
 
-            {/* Comms */}
             <CommsSummary eventId={e().id} />
 
-            {/* Chat */}
             <EventChatPlaceholder eventId={e().id} />
           </article>
         )}

@@ -32,7 +32,6 @@ import { normaliseWeddingRole } from "../lib/wedding-roles";
  */
 export type PayoutAccountMode = "holder" | "other" | "absent";
 
-/** Which dialog is open. */
 type Asking = "handover" | "disconnect" | "replace";
 
 /** What the panel does once the account is retired and any dialog has closed. */
@@ -61,7 +60,6 @@ interface PayoutAccountActionsProps {
   readSettings: () => Promise<RegistrySettings | null>;
 }
 
-/** Each dialog's question, its words, and its commit, idle and pressed. */
 const DIALOG = {
   handover: {
     title: "Hand money gifts to another owner?",
@@ -108,30 +106,21 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
   const ids = { title: createUniqueId(), choose: createUniqueId() };
 
   const [asking, setAsking] = createSignal<Asking | null>(null);
-  /** What the dialog draws: `Modal` unmounts its body only once its exit has played. */
   const shown = heldWhileClosing(asking);
   const [working, setWorking] = createSignal(false);
-  /** The owner a hand-over names, by profile id; `""` while none is chosen. */
   const [chosen, setChosen] = createSignal("");
   const [seatsFailed, setSeatsFailed] = createSignal(false);
   const seats = hostsAccessor(props.weddingId);
 
-  /** What runs once the open dialog has closed. `onClose` takes it and clears it. */
   let afterClose: (() => void) | null = null;
-  /**
-   * The account generation when the dialog opened: its commit retires the
-   * account the owner was asked about, not one that replaced it meanwhile.
-   */
   let askedAt: number | null = null;
 
-  /** Every other owner, the ones money gifts can be handed to. */
   const otherOwners = (): HostSeat[] => {
     const me = activeProfileId();
     return (seats() ?? []).filter(
       (seat) => normaliseWeddingRole(seat.role) === "owner" && seat.osnProfileId !== me,
     );
   };
-  /** The owner a hand-over names: the one other owner, or the one chosen. */
   const handTo = (): string => {
     const owners = otherOwners();
     return owners.length === 1 ? (owners[0]?.osnProfileId ?? "") : chosen();
@@ -153,7 +142,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
     return hosts;
   };
 
-  /** Read the seats unless they are fresh; a failure says so in the dialog. */
   function ensureSeats(): void {
     setSeatsFailed(false);
     ensureHostsLoaded(props.weddingId, loadSeats).catch((err: unknown) => {
@@ -170,7 +158,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
     if (which !== "disconnect") ensureSeats();
   }
 
-  /** The dialog closed, from any cause: run what was waiting on it, once. */
   function closed(): void {
     setAsking(null);
     const next = afterClose;
@@ -178,18 +165,12 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
     next?.();
   }
 
-  /** Run `next` once no dialog is open: now, or when the open one has closed. */
   function whenClosed(next: () => void): void {
     if (asking() === null) return next();
     afterClose = next;
     setAsking(null);
   }
 
-  /**
-   * Retire the account the page showed at `generation`. `handTo` names the
-   * owner a holder hands money gifts to. Answers whether it was retired; every
-   * refusal is said here.
-   */
   async function retire(
     handToId: string | null,
     generation: number | null,
@@ -213,8 +194,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
       if (res.ok && body?.settings) {
         props.onRetired();
         props.onSettings(body.settings);
-        // The holder's seat may leave, step down or be removed now: the
-        // co-host panel and the checklist read the seats again.
         invalidateHosts(props.weddingId);
         haptic("commit");
         toast.success(done);
@@ -259,7 +238,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
     }
   }
 
-  /** The open dialog's commit. */
   async function confirm(): Promise<void> {
     const which = asking();
     if (which === null || working()) return;
@@ -297,11 +275,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
     }
   }
 
-  /**
-   * "Use your own account", for an account no current owner holds. No dialog:
-   * money gifts are already closed. The settings are read first, so a holder
-   * who is an owner again is never replaced without the replace dialog.
-   */
   async function useOwn(): Promise<void> {
     if (working() || props.busy) return;
     setWorking(true);
@@ -329,7 +302,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
       );
       return;
     }
-    // The generation the read just answered: the account this check judged.
     if (
       await retire(
         null,
@@ -376,9 +348,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
         </Match>
       </Switch>
 
-      {/* Kept mounted across the close so the exit plays; `shown` keeps the
-          words on screen through it. `onClose` is the one place a dialog is
-          dropped, and the one place what follows a retire runs. */}
       <Modal
         open={asking() !== null}
         onClose={closed}
@@ -408,7 +377,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
                 />
               </Show>
 
-              {/* The replace names the holder once the seats have answered. */}
               <p class="font-body text-text-muted text-ui-sm leading-ui-normal wrap-anywhere">
                 {which() === "replace"
                   ? `${props.holderId && seats() ? nameOf(props.holderId) : "The person who connected it"} ${DIALOG.replace.body}`
@@ -424,7 +392,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
                 >
                   Cancel
                 </Button>
-                {/* A hand-over commits only to an owner it can name. */}
                 <Show when={which() !== "handover" || otherOwners().length > 0}>
                   <Button
                     variant={which() === "disconnect" ? "danger" : "primary"}
@@ -448,10 +415,6 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
   );
 }
 
-/**
- * Who a hand-over names: the one other owner, by name; several, as a choice
- * with nothing chosen; none, and what to do instead.
- */
 function HandOverChoice(props: {
   owners: HostSeat[];
   loading: boolean;
@@ -486,8 +449,6 @@ function HandOverChoice(props: {
         </p>
       </Match>
       <Match when={props.owners.length > 1}>
-        {/* The radio group carries the name, from the legend, as the panel's
-            other choices do; the fieldset takes no role, so it is said once. */}
         <fieldset role="none" class="flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend id={legendId} class={`${textClass} mb-1`}>
             Which owner takes them on?

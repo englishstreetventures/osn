@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,23 +8,6 @@ import {
   DEFAULT_GIFT_REGISTRY_HEADING,
 } from "../../../src/lib/gift-registry-display";
 import type { GiftRegistry, GiftRegistryItem } from "../../../src/lib/gift-registry-read";
-
-/**
- * The band the gift list leaves behind on the invite, rendered as the invite
- * mounts it: through `GiftRegistryTeaserIsland`, which makes the list read and
- * loads the band's own module only when the read answers with a list.
- *
- * What is load-bearing here:
- *   - it renders NOTHING for a visitor who has not entered their code, and
- *     nothing for a wedding with no published list — while still shipping an
- *     element child so `client:visible` can hydrate it at all;
- *   - it appears the moment a claim lands in the other island, and goes the
- *     moment the guest signs out there, with no reload;
- *   - it links to the list's own page, at the encoded slug;
- *   - the peek shows real gifts (never empty frames), and the fourth tile is
- *     laid out only where a fourth fits;
- *   - it says nothing about how many gifts are left, and names no one.
- */
 
 const API = "https://api.test";
 const SLUG = "anita-and-ben";
@@ -82,26 +64,17 @@ function renderTeaser(props: Partial<Parameters<typeof GiftRegistryTeaserIsland>
   return render(() => <GiftRegistryTeaserIsland apiUrl={API} slug={SLUG} {...props} />);
 }
 
-/**
- * Lets every read sent so far be answered and handled, and anything that answer
- * would render land, before a test checks that something is ABSENT. Checking
- * right after `fetch` is called looks before the answer is handled, so an
- * absence check there passes whatever the band does with the answer.
- */
 async function settle(mock: ReturnType<typeof vi.fn>): Promise<void> {
   await Promise.all(mock.mock.results.map((result) => result.value));
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-/** This browser has claimed here before — the band's ordinary state. */
 function setClaimedHint() {
   document.cookie = "cire_claimed=1; Path=/";
 }
 
 const realFetch = globalThis.fetch;
 
-// The band's module, loaded once up front, so a band the island wrongly renders
-// arrives within `settle()` rather than after the absence check has passed.
 beforeAll(async () => {
   await import("../../../src/components/gift-registry/GiftRegistryTeaser");
 });
@@ -119,14 +92,6 @@ afterEach(() => {
 
 describe("what renders at all", () => {
   it("renders nothing for a visitor who has not entered their code, and asks nothing", async () => {
-    // The list is for the couple's guests, so the band advertising it is too —
-    // the same silence every other claim-gated section of the invitation keeps,
-    // rather than a link to a page they cannot open.
-    //
-    // AND IT COSTS NOTHING. Without the hint the read could only ever
-    // 401, and this band sits on a PUBLIC invite every visitor scrolls past, so
-    // an unconditional call would spend an account-wide Worker request per page
-    // view to render nothing.
     document.cookie = "cire_claimed=; Path=/; Max-Age=0";
     const mock = stubFetch(json(registry()));
     const { container } = renderTeaser();
@@ -142,7 +107,6 @@ describe("what renders at all", () => {
     await waitFor(() => expect(mock).toHaveBeenCalled());
     await settle(mock);
     expect(container.querySelector("[data-gift-teaser]")).toBeNull();
-    // And the read carried the cookie, or it could only ever be a 401.
     expect(mock.calls[0]?.credentials).toBe("include");
   });
 
@@ -154,20 +118,12 @@ describe("what renders at all", () => {
     expect(container.querySelector("[data-gift-teaser]")).toBeNull();
     expect(mock).not.toHaveBeenCalled();
 
-    // Exactly what `InvitePage` does the moment a claim lands. `noteClaimed`
-    // sets the hint BEFORE dispatching, which is what makes the re-read find a
-    // session — and without this the band the couple wrote would stay missing
-    // for the rest of the visit.
     noteClaimed();
 
     await screen.findByRole("link", { name: "See the gift list" });
   });
 
   it("goes the moment the guest signs out in the other island, whatever the revoke answers", async () => {
-    // Exactly what `InvitePage` does on "Sign out". `signOut` clears the hint
-    // and dispatches BEFORE its revoke round trip, so the band goes even when
-    // the server fails — a guest on a borrowed phone must not be left looking
-    // at the household's gift list.
     stubFetch(json(registry()), json({}, 500));
     const { container } = renderTeaser();
     await screen.findByRole("link", { name: "See the gift list" });
@@ -186,15 +142,11 @@ describe("what renders at all", () => {
   });
 
   it("keeps a band that is already reading when a later read fails", async () => {
-    // The three-way branch in `load()` exists for this: a guest on a phone in a
-    // shop who loses signal must not watch the couple's gift band vanish from
-    // an invitation that is otherwise intact — indistinguishable, to them, from
-    // a wedding that never had a list.
     const mock = stubFetch(json(registry()), json({}, 500));
     const { container } = renderTeaser();
     await screen.findByRole("link", { name: "See the gift list" });
 
-    noteClaimed(); // forces the re-read
+    noteClaimed();
     await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
     await settle(mock);
 
@@ -205,14 +157,11 @@ describe("what renders at all", () => {
     ["the session has lapsed", 401, { error: "Unauthorized" }],
     ["the list has closed", 404, { error: "registry_not_found" }],
   ])("takes a band off the invitation when a later read says %s", async (_why, status, body) => {
-    // A failed read keeps the band; a refusal does not. A guest whose session
-    // ran out, or whose couple unpublished their list, must not go on seeing
-    // a band for a list they can no longer open.
     const mock = stubFetch(json(registry()), json(body, status));
     const { container } = renderTeaser();
     await screen.findByRole("link", { name: "See the gift list" });
 
-    noteClaimed(); // forces the re-read
+    noteClaimed();
     await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
     await settle(mock);
 
@@ -227,19 +176,9 @@ describe("what renders at all", () => {
     expect(container.querySelector("[data-gift-teaser]")).toBeNull();
   });
 
-  /**
-   * HYDRATION GUARD, not a cosmetic one. `client:visible` observes the island's
-   * element CHILDREN — astro's `visible.js` ends `for (const child of el.children)
-   * io.observe(child)`, because `<astro-island>` is `display: contents` and owns
-   * no box. A component whose whole tree hangs off a `<Show>` that is false until
-   * a post-hydration fetch SSRs to nothing, hands the observer an empty list, and
-   * never hydrates at all — the band simply missing from both design packs in
-   * production, with every unit test still green.
-   */
   it("always renders an element child, whatever the read says", async () => {
     const mock = stubFetch(json({ error: "registry_not_found" }, 404));
     const { container } = renderTeaser();
-    // Before the read answers — which is the state the server renders.
     expect(container.firstElementChild).not.toBeNull();
 
     await waitFor(() => expect(mock).toHaveBeenCalled());
@@ -276,8 +215,6 @@ describe("the copy", () => {
 
     stubFetch(json(registry({ headline: "Our List" })));
     renderTeaser({ heading: "Gifts", eyebrow: "Thank You" });
-    // The invite's own section copy wins — it is section furniture, themed with
-    // every other section header.
     await screen.findByText("Gifts");
     expect(screen.getByText("Thank You")).toBeTruthy();
   });
@@ -287,8 +224,6 @@ describe("the copy", () => {
     const { container } = renderTeaser();
     await screen.findByRole("link", { name: "See the gift list" });
 
-    // The band invites a guest to the list. How much of it is spoken for is the
-    // couple's, and a tally on the invitation itself is a race in a headline.
     expect(container.textContent).not.toMatch(/still available|has been reserved|of 6/i);
     expect(container.textContent).not.toMatch(/reserved by|claimed by/i);
   });
@@ -310,25 +245,16 @@ describe("the peek", () => {
     await waitFor(() => expect(container.querySelector("[data-gift-teaser-preview]")).toBeTruthy());
     const tiles = [...container.querySelectorAll("[data-gift-teaser-preview] img")];
     expect(tiles).toHaveLength(4);
-    // The pictureless gift is skipped rather than drawn as an empty frame.
     expect(tiles[1]?.getAttribute("src")).toContain("registry-c");
-    // The fourth is laid out only where a fourth fits, rather than wrapping
-    // alone onto a second row.
     const rows = [...container.querySelectorAll("[data-gift-teaser-preview] li")];
     expect(rows[3]?.getAttribute("class")).toContain("hidden md:block");
-    // The first three show on every screen, a phone's included.
     for (const row of rows.slice(0, 3))
       expect(row.getAttribute("class") ?? "").not.toContain("hidden");
-    // A tile is small, so it asks for the small picture, and the card-sized
-    // one only where the screen is dense enough to need it.
     expect(tiles[0]?.getAttribute("src")).toMatch(/variant=thumb$/);
     expect(tiles[0]?.getAttribute("srcset")).toMatch(/variant=thumb \d+w, .*variant=card \d+w$/);
   });
 
   it("takes a cash fund's picture too, in the couple's order", async () => {
-    // A couple saving for a honeymoon may have no gift with a picture at all;
-    // their fund's photo is what the band can show. Funds arrive only while
-    // the couple are taking money, so a fund here is one a guest can give to.
     stubFetch(
       json(
         registry({

@@ -14,6 +14,7 @@ import { DrizzleQueryError } from "drizzle-orm/errors";
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
+import type { BillingBinding } from "../../src/services/billing";
 import { createDirectoryService } from "../../src/services/directory";
 import type { Tier } from "../../src/services/tiers";
 import {
@@ -25,14 +26,13 @@ import {
   recordStatements,
   setTier,
 } from "../test-helpers";
+import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-// Write-test listing id (live, categories: venue + catering)
 const LA = "dv_live_add";
-// Draft listing id (must be rejected by the add route)
 const LD = "dv_draft_add";
 
 const OWNER = "usr_dev_bootstrap_owner";
@@ -45,14 +45,17 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-function buildApp(options: { tier?: Tier; extraListings?: number } = {}) {
+interface BuildOptions {
+  tier?: Tier;
+  extraListings?: number;
+  billing?: BillingBinding;
+}
+
+function buildApp(options: BuildOptions = {}) {
   return buildAppAndDb(options).app;
 }
 
-function buildAppAndDb({
-  tier = "crimson",
-  extraListings = 0,
-}: { tier?: Tier; extraListings?: number } = {}) {
+function buildAppAndDb({ tier = "crimson", extraListings = 0, billing }: BuildOptions = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   const now = new Date();
@@ -85,7 +88,6 @@ function buildAppAndDb({
     owners: ["usr_bob"],
   });
 
-  // Seed two live directory listings.
   db.insert(directoryVendors)
     .values({
       id: "dv_venue_1",
@@ -131,7 +133,6 @@ function buildAppAndDb({
       .run();
   }
 
-  // A draft listing — must NOT appear in browse results.
   db.insert(directoryVendors)
     .values({
       id: "dv_draft_1",
@@ -142,9 +143,6 @@ function buildAppAndDb({
     })
     .run();
 
-  // The directory is a Crimson module: put the wedding on it so the route gate
-  // passes (unless a 402 test asks for a lower tier), and usr_bob's wedding
-  // too, for the cross-tenant tests.
   setTier(db, BOOTSTRAP_WEDDING_ID, tier);
   setTier(db, "wed_other", "crimson");
 
@@ -157,16 +155,13 @@ function buildAppAndDb({
     osnTestKey: auth.key,
     directoryService,
     emailLayer: logEmailLayer,
+    ...(billing ? { billingBinding: billing, vendorBillingEnforced: true } : {}),
   });
   return { app, db };
 }
 
 type App = ReturnType<typeof buildApp>;
 
-/**
- * The OFFSET the directory's browse read bound. Drizzle leaves the clause out
- * for an offset of 0, and binds it last otherwise.
- */
 function browseOffset(statements: RecordedStatement[]): unknown {
   const browse = statements.filter(
     (s) => /from "directory_vendors"/i.test(s.sql) && /limit \?/i.test(s.sql),
@@ -193,7 +188,6 @@ describe("vendor directory browse route", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { listings: unknown[]; total: number };
     expect(Array.isArray(body.listings)).toBe(true);
-    // Two live listings seeded; draft must not appear.
     expect(body.total).toBe(2);
     expect(body.listings.length).toBe(2);
   });
@@ -211,13 +205,10 @@ describe("vendor directory browse route", () => {
   });
 
   it("403 for a wedding the caller is not a member of (cross-tenant)", async () => {
-    // STRANGER is not a member of BOOTSTRAP_WEDDING_ID.
     expect((await req(buildApp(), base, STRANGER)).status).toBe(403);
-    // usr_bob owns wed_other but is not a member of BOOTSTRAP_WEDDING_ID.
     expect(
       (await req(buildApp(), `/api/organiser/weddings/wed_other/directory`, "usr_bob")).status,
     ).toBe(200);
-    // OWNER is not a member of wed_other.
     const crossRes = await req(buildApp(), `/api/organiser/weddings/wed_other/directory`, OWNER);
     expect(crossRes.status).toBe(403);
   });
@@ -226,13 +217,11 @@ describe("vendor directory browse route", () => {
     const res = await req(buildApp(), `${base}?category=venue`, VIEWER);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { listings: { id: string }[]; total: number };
-    // Only the venue listing should match.
     expect(body.total).toBe(1);
     expect(body.listings[0].id).toBe("dv_venue_1");
   });
 
   it("unknown category ignored (treated as no filter — returns all live)", async () => {
-    // 'ufo' is not in SERVICE_CATEGORIES so category → null → no filter.
     const res = await req(buildApp(), `${base}?category=ufo`, VIEWER);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { listings: unknown[]; total: number };
@@ -256,8 +245,6 @@ describe("vendor directory browse route", () => {
   });
 
   it("clamps limit=999 to 50", async () => {
-    // The page's ids feed a per-element category read whose suppression rests
-    // on this clamp, so the page must stop at 50 with more listings than that.
     const res = await req(buildApp({ extraListings: 60 }), `${base}?limit=999`, VIEWER);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { listings: unknown[]; total: number };
@@ -279,8 +266,6 @@ describe("vendor directory browse route", () => {
     expect(body.listings).toHaveLength(24);
   });
 
-  // SQLite reads a negative OFFSET as 0, so the clamp shows only in what the
-  // query binds.
   it("offset=-5 is clamped to 0 (no error)", async () => {
     const { app, db } = buildAppAndDb();
     const statements = recordStatements(db);
@@ -290,8 +275,6 @@ describe("vendor directory browse route", () => {
   });
 
   it("offset far past the 10k ceiling is clamped, not an error (DoS bound)", async () => {
-    // OFFSET is O(offset) in SQLite; the route clamps to 10_000 so a single
-    // request can never force a very deep walk. Pinned like the floor above.
     const { app, db } = buildAppAndDb();
     const statements = recordStatements(db);
     const res = await req(app, `${base}?offset=999999`, VIEWER);
@@ -302,7 +285,18 @@ describe("vendor directory browse route", () => {
     expect(browseOffset(statements)).toBe(10_000);
   });
 
-  // ── Tier gate ──────────────────────────────────────────────────────────────
+  it("asks billing nothing for a page of owned listings while the vendor gate is enforced", async () => {
+    const { binding, calls } = fakeBillingBinding(vendorProAnswer(false));
+    const { app, db } = buildAppAndDb({ billing: binding });
+    db.update(directoryVendors)
+      .set({ ownerOrgId: "org_gardens" })
+      .where(eq(directoryVendors.id, "dv_venue_1"))
+      .run();
+    const res = await req(app, base, OWNER);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { total: number }).total).toBe(2);
+    expect(calls).toEqual([]);
+  });
 
   it("GET /directory → 402 naming Crimson on an Ivory wedding, and on a Gold one", async () => {
     for (const tier of ["ivory", "gold"] as const) {
@@ -313,14 +307,6 @@ describe("vendor directory browse route", () => {
   });
 });
 
-// ── Write routes ─────────────────────────────────────────────────────────────
-
-/**
- * Builds a fresh in-memory app for write tests. Seeds:
- *  - editor + viewer hosts (same as buildApp)
- *  - LA: live listing with categories [venue, catering] + a contact email/phone
- *  - LD: draft listing (rejected by add route)
- */
 function buildWriteFixture({ tier = "crimson" }: { tier?: Tier } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
@@ -346,7 +332,6 @@ function buildWriteFixture({ tier = "crimson" }: { tier?: Tier } = {}) {
     })
     .run();
 
-  // Live listing: venue + catering, has contact details
   db.insert(directoryVendors)
     .values({
       id: LA,
@@ -365,7 +350,6 @@ function buildWriteFixture({ tier = "crimson" }: { tier?: Tier } = {}) {
     .values({ directoryVendorId: LA, category: "catering" })
     .run();
 
-  // Draft listing — must be rejected with 404 listing_not_found
   db.insert(directoryVendors)
     .values({
       id: LD,
@@ -376,7 +360,6 @@ function buildWriteFixture({ tier = "crimson" }: { tier?: Tier } = {}) {
     })
     .run();
 
-  // Crimson, so the write-route gate passes (unless a 402 test asks lower).
   setTier(db, BOOTSTRAP_WEDDING_ID, tier);
 
   const { layer: logEmailLayer } = makeLogEmailLive();
@@ -442,7 +425,6 @@ describe("vendor directory write routes (add-from-directory)", () => {
 
   it("rejects a category not on the listing (400 invalid_category)", async () => {
     const app = buildWriteApp();
-    // LA has venue + catering; photography is not on it
     const res = await postAdd(app, LA, { category: "photography" }, EDITOR);
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string };
@@ -467,10 +449,8 @@ describe("vendor directory write routes (add-from-directory)", () => {
 
   it("409 already_in_wedding on a duplicate add", async () => {
     const app = buildWriteApp();
-    // First add — should succeed
     const first = await postAdd(app, LA, { category: "venue" }, EDITOR);
     expect(first.status).toBe(201);
-    // Second add — same listing, same wedding → 409
     const second = await postAdd(app, LA, { category: "venue" }, EDITOR);
     expect(second.status).toBe(409);
     const body = (await second.json()) as { error: string };
@@ -485,15 +465,9 @@ describe("vendor directory write routes (add-from-directory)", () => {
     const second = await postAdd(app, LA, { category: "venue" }, EDITOR);
 
     expect(second.status).toBe(409);
-    // The unique index would also turn a second insert into a 409; this
-    // proves the route stopped before reaching it.
     expect(statements.some((s) => /^insert into "vendors"/i.test(s.sql))).toBe(false);
   });
 
-  // A second add can land between this add's listing read and its insert; the
-  // unique index then refuses the insert. Drizzle wraps the refusal on both
-  // drivers, and D1's driver adds a `D1_ERROR` error between the wrapper and
-  // the database's: both answer 409.
   for (const shape of ["bun:sqlite", "D1"] as const) {
     it(`409 already_in_wedding when a concurrent add wins the insert (${shape})`, async () => {
       const { app, db } = buildWriteFixture();
@@ -544,8 +518,6 @@ describe("vendor directory write routes (add-from-directory)", () => {
     expect(rows.all()).toEqual([]);
   });
 
-  // The organiser portal reaches this route with the session cookie; other
-  // callers send a bearer. Each way in is tested on the allow and deny side.
   it("adds on a live session cookie and refuses a dead cookie, no credential or a foreign token", async () => {
     const { app, db } = buildWriteFixture();
     const url = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/directory/${LA}/add`;
@@ -574,7 +546,6 @@ describe("vendor directory write routes (add-from-directory)", () => {
   it("checks the category before the duplicate (400, not 409)", async () => {
     const app = buildWriteApp();
     expect((await postAdd(app, LA, { category: "venue" }, EDITOR)).status).toBe(201);
-    // LA is already in the wedding AND photography is not one of its categories.
     const res = await postAdd(app, LA, { category: "photography" }, EDITOR);
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string };
@@ -589,10 +560,7 @@ describe("vendor directory write routes (add-from-directory)", () => {
     expect(body.error).toBe("read_only_role");
   });
 
-  // ── Tier gate ──────────────────────────────────────────────────────────────
-
   it("POST /directory/:id/add → 402 naming Crimson on a Gold wedding", async () => {
-    // Editor passes the role gate, and Gold is not enough → 402.
     const app = buildWriteApp({ tier: "gold" });
     const res = await postAdd(app, LA, { category: "venue" }, EDITOR);
     expect(res.status).toBe(402);
@@ -600,8 +568,6 @@ describe("vendor directory write routes (add-from-directory)", () => {
   });
 
   it("a VIEWER still gets 403 (role wins over 402) on the write route", async () => {
-    // Viewer is stopped by weddingEditor (403) before reaching the tier gate,
-    // on a wedding the tier gate would refuse.
     const app = buildWriteApp({ tier: "ivory" });
     const res = await postAdd(app, LA, { category: "venue" }, VIEWER);
     expect(res.status).toBe(403);
@@ -634,7 +600,6 @@ describe("isDirectoryDuplicate", () => {
     expect(isDirectoryDuplicate(onId)).toBe(false);
     expect(isDirectoryDuplicate(new Error("UNIQUE constraint failed: guests.email"))).toBe(false);
     expect(isDirectoryDuplicate(new Error("NOT NULL constraint failed: vendors.name"))).toBe(false);
-    // The column alone is not enough: only a unique failure on it is a duplicate.
     const notNull = new Error("NOT NULL constraint failed: vendors.directory_vendor_id");
     expect(isDirectoryDuplicate(notNull)).toBe(false);
     expect(isDirectoryDuplicate(undefined)).toBe(false);

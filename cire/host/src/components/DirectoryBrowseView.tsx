@@ -38,38 +38,29 @@ const PAGE_SIZE = 24;
 export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   const { authFetch } = useAuth();
 
-  // Filter state
   const [category, setCategory] = createSignal("");
   const [q, setQ] = createSignal("");
   const [location, setLocation] = createSignal("");
 
-  // Results state
   const [listings, setListings] = createSignal<BrowseListing[]>([]);
   const [total, setTotal] = createSignal(0);
   const [offset, setOffset] = createSignal(0);
 
-  // UI state
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [addError, setAddError] = createSignal<string | null>(null);
 
-  // Detail modal state
   const [modalListing, setModalListing] = createSignal<BrowseListing | null>(null);
   const shownListing = heldWhileClosing(modalListing);
 
-  // Add flow state
   const [addingId, setAddingId] = createSignal<string | null>(null);
-  // category picker for multi-category listings
   const [pickerListingId, setPickerListingId] = createSignal<string | null>(null);
   const [pickerCategory, setPickerCategory] = createSignal("");
 
-  // Enquire flow state
   const [enquireListing, setEnquireListing] = createSignal<BrowseListing | null>(null);
 
-  // Debounce timer
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Safe href: only allow http/https URLs (prevents javascript: XSS)
   const safeHref = (u: string | null | undefined): string | null => {
     if (!u) return null;
     try {
@@ -80,18 +71,15 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     }
   };
 
-  // Safe Instagram handle: strip leading @/whitespace, accept only [A-Za-z0-9._]+
   const safeInstagramHref = (handle: string | null | undefined): string | null => {
     if (!handle) return null;
     const cleaned = handle.replace(/^[@\s]+/, "");
     return /^[A-Za-z0-9._]+$/.test(cleaned) ? `https://instagram.com/${cleaned}` : null;
   };
 
-  // The shown listing's own places, each checked once per listing.
   const shownWebsite = createMemo(() => safeHref(shownListing()?.website));
   const shownInstagram = createMemo(() => safeInstagramHref(shownListing()?.instagram));
 
-  // Focus-return: track the element that triggered the modal open
   let modalOpener: HTMLElement | null = null;
 
   const buildUrl = (currentOffset: number) => {
@@ -104,17 +92,12 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     return apiUrl(weddingPath(props.weddingId, `/directory?${params.toString()}`));
   };
 
-  /** Numbers each page read: only the newest one's answer is drawn. */
   let pageSeq = 0;
-  /** Listings added from this view. A page read sent before an add can come
-   *  back without it, so every answer is marked with these first. */
   const addedHere = new Set<string>();
   const withAdded = (rows: BrowseListing[]) =>
     rows.map((l) => (addedHere.has(l.id) && !l.inWedding ? { ...l, inWedding: true } : l));
 
   const fetchPage = async (currentOffset: number, append: boolean) => {
-    // Decided from the request, not from the filters when it answers: the
-    // organiser can change them while it is out.
     const seq = ++pageSeq;
     const firstUnfiltered = currentOffset === 0 && !category() && !q() && !location();
     const url = buildUrl(currentOffset);
@@ -134,15 +117,12 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         setListings((prev) => [...prev, ...data.listings]);
       } else {
         setListings(data.listings);
-        // The unfiltered first page is what the tab opens on next time.
         if (firstUnfiltered) setFreshDirectoryPage(props.weddingId, data);
       }
       setTotal(data.total);
       setOffset(currentOffset);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
-      // A refused read stops the cached page being drawn, whichever read it
-      // was; only the newest one's failure is shown.
       refuseDirectoryPage(props.weddingId);
       if (seq === pageSeq) setError("Couldn't load the vendor directory. Refresh to try again.");
     } finally {
@@ -150,9 +130,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     }
   };
 
-  // The read is built from the filters: one just written is drawn first, so
-  // the read carries it. Called from an event or the search timer, never inside
-  // a computation.
   const resetAndFetch = () => {
     setOffset(0);
     flush();
@@ -164,7 +141,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     debounceTimer = setTimeout(resetAndFetch, 300);
   };
 
-  // The tab opens unfiltered, so a fresh cached first page draws at once.
   onSettled(() => {
     const page = freshDirectoryPage(props.weddingId);
     if (page) {
@@ -182,20 +158,16 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     setCategory("");
     setQ("");
     setLocation("");
-    // will trigger via reactive signals — but we call resetAndFetch directly
-    // since we're clearing all at once
     clearTimeout(debounceTimer);
     setOffset(0);
     flush();
     void fetchPage(0, false);
   };
 
-  // Patch a listing's inWedding flag locally
   const markInWedding = (id: string) => {
     addedHere.add(id);
     markDirectoryListingAdded(props.weddingId, id);
     setListings((prev) => prev.map((l) => (l.id === id ? { ...l, inWedding: true } : l)));
-    // also update modal if open
     setModalListing((ml) => (ml?.id === id ? { ...ml, inWedding: true } : ml));
   };
 
@@ -212,12 +184,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         },
       );
       if (res.status === 201 || res.status === 409) {
-        // 409 is "already on the list" — from where the host stands the vendor
-        // is now in the wedding either way, so both confirm.
         markInWedding(listingId);
-        // A 201 carries the row it created, so it goes straight into the
-        // vendors list. A 409 carries none, and neither does a body that
-        // won't parse: the list is marked stale for the next load to fill.
         const created =
           res.status === 201
             ? await res
@@ -247,7 +214,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     if (listing.categories.length === 1) {
       void doAdd(listing.id, listing.categories[0]!);
     } else {
-      // multi-category: show picker
       setPickerListingId(listing.id);
       setPickerCategory(listing.categories[0] ?? "");
     }
@@ -258,24 +224,17 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     void doAdd(listingId, pickerCategory());
   };
 
-  /** Escape, the scrim and the close button all land here, and nothing else
-   *  does — `doAdd` deliberately leaves the modal open so the host can see the
-   *  listing flip to "in your wedding" — so the dismiss buzz belongs here. */
   const closeModal = () => {
     haptic("dismiss");
     setModalListing(null);
     setPickerListingId(null);
     setPickerCategory("");
-    // Return focus to the element that opened the modal
     modalOpener?.focus();
     modalOpener = null;
   };
 
   return (
     <div class="flex flex-col gap-6">
-      {/* Filter bar. Filters are 28px pills (`FilterSelect`, `FilterSearch`),
-          and the bar's one action is their height, `Button`'s `sm` (DESIGN.md
-          §4, One pill language). */}
       <div class={FIELD_BAR_CLASS}>
         <Field label="Category">
           {(field) => (
@@ -326,26 +285,22 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         </Button>
       </div>
 
-      {/* Global error */}
       <Show when={error()}>
         <Notice tone="danger" alert>
           {error()}
         </Notice>
       </Show>
 
-      {/* Add error */}
       <Show when={addError()}>
         <Notice tone="danger" alert>
           {addError()}
         </Notice>
       </Show>
 
-      {/* Loading */}
       <Show when={loading() && listings().length === 0}>
         <Loading label="Loading vendors…" />
       </Show>
 
-      {/* Empty state */}
       <Show when={!loading() && listings().length === 0 && !error()}>
         <p
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an `<output>` is inline and names a result of a form; this is a block line said once
@@ -356,7 +311,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         </p>
       </Show>
 
-      {/* Results grid */}
       <Show when={listings().length > 0}>
         <ul class="auto-grid items-start [--auto-grid-min:19rem]">
           <For each={listings()}>
@@ -365,7 +319,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                 <div class="flex flex-col gap-1">
                   <span class="text-text text-ui-base font-medium">{item.name}</span>
 
-                  {/* Category chips */}
                   <div class="flex flex-wrap gap-1">
                     <For each={item.categories}>
                       {(cat) => <Chip treatment="tag">{categoryLabel(cat)}</Chip>}
@@ -411,7 +364,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                         </Button>
                       }
                     >
-                      {/* Category picker (shown inline when multi-category) */}
                       <Show
                         when={pickerListingId() === item.id}
                         fallback={
@@ -479,7 +431,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
           </For>
         </ul>
 
-        {/* Load more */}
         <Show when={listings().length < total()}>
           <div class="flex justify-center pt-2">
             <Button
@@ -494,24 +445,10 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         </Show>
       </Show>
 
-      {/* Detail modal */}
-      {/* Was a `fixed inset-0 z-50` scrim in a `<Portal>`, portalled because the
-          dashboard shell sets `container-type` on its layout boxes, which brings
-          `contain: layout` and makes them the containing block for
-          `position: fixed` descendants. A top-layer dialog needs neither.
-
-          It also deletes the hand-rolled half of a focus trap: a `tabIndex={-1}`
-          with a `ref` that focused the panel, and a keydown handler whose only
-          job was Escape. Both come from `showModal()` now.
-
-          `heldWhileClosing` because the body is built from the listing, and
-          closing sets it null — without it the dialog would fade out empty. */}
       <Modal
         open={modalListing() !== null}
         onClose={closeModal}
         label={shownListing()?.name ?? "Vendor"}
-        // `open:` because a display class on a `<dialog>` beats the browser's
-        // own `display: none` for a closed one, and this one stays mounted.
         class="max-h-[90vh] w-full max-w-lg gap-4 overflow-y-auto open:flex open:flex-col"
       >
         <Show when={shownListing()}>
@@ -530,7 +467,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                 </Button>
               </div>
 
-              {/* Category chips */}
               <div class="flex flex-wrap gap-1">
                 <For each={ml().categories}>
                   {(cat) => <Chip treatment="tag">{categoryLabel(cat)}</Chip>}
@@ -563,8 +499,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                 <p class="text-text text-ui-base">{ml().description}</p>
               </Show>
 
-              {/* Contact details: the listing's own places as pills, then how
-                  to reach the vendor as text. */}
               <Show when={shownWebsite() || shownInstagram()}>
                 <div class={LINK_PILL_ROW}>
                   <Show when={shownWebsite()}>
@@ -598,7 +532,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                 </Show>
               </div>
 
-              {/* Add CTA in modal */}
               <Show when={props.canEdit}>
                 <Show
                   when={!ml().inWedding}
@@ -669,7 +602,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         </Show>
       </Modal>
 
-      {/* Enquire dialog — one instance at root, keyed by the active listing */}
       <Show when={enquireListing()}>
         {(listing) => (
           <EnquireDialog

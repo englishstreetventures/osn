@@ -50,7 +50,6 @@ export interface MessageInfoMenuProps {
 }
 
 export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Element {
-  /** Set when a press outside the menu closes it, so focus is left where that press put it. */
   let leftByOutside = false;
 
   function copy() {
@@ -78,14 +77,10 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
           leftByOutside = false;
           return;
         }
-        // Kobalte hands focus back as a menu closes only when the menu is
-        // modal, so this one does it here, before its panel goes.
         if (!leftByOutside) props.onReturnFocus();
         leftByOutside = false;
         props.onClose();
       }}
-      // Not modal: a modal menu sets `pointer-events: none` on the page, and a
-      // right-click on another message would then land outside the thread.
       modal={false}
       placement="right-start"
       gutter={2}
@@ -94,7 +89,6 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
     >
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          // Named here: Kobalte names a menu by its trigger, and this one has none.
           aria-label="Message info"
           class={menuPanelClass("accent")}
           onInteractOutside={() => {
@@ -102,8 +96,6 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
           }}
         >
           <DropdownMenu.Group>
-            {/* A block, not Kobalte's default inline span: the date is a line of its
-                own, and an inline label pads only its first line. */}
             <DropdownMenu.GroupLabel as="div" class={menuLabelClass("accent", "identity")}>
               {who()}
               <span class="base:block base:text-ui-ink">
@@ -112,8 +104,6 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
             </DropdownMenu.GroupLabel>
             <Separator class={menuSeparatorClass("accent")} />
             <DropdownMenu.Item class={menuRowClass("accent")} onSelect={copy}>
-              {/* The glyph and its words in one span, 8px apart, as the
-                  invite builder's menu leads a hidden section's row. */}
               <span class="base:flex base:items-center base:gap-2">
                 <CopyGlyph />
                 Copy text

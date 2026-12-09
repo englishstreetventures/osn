@@ -4,13 +4,6 @@ import { getTableConfig } from "drizzle-orm/sqlite-core";
 
 import * as schema from "../src/schema";
 
-// The reads that list a wedding's events filter by wedding and order by
-// sort_order, so the schema declares one composite index,
-// events_wedding_id_sort_idx, and neither the single-column
-// events_sort_order_idx nor events_wedding_idx.
-// cire/api/tests/db/ddl-lockstep.test.ts holds this schema, cire/api/src/db/setup.ts
-// and the migrations to the same index shapes but ignores index names, so this
-// test is what pins them.
 describe("events schema indexes", () => {
   it("declares the (wedding_id, sort_order) composite index", () => {
     const { indexes } = getTableConfig(schema.events);
@@ -26,8 +19,6 @@ describe("events schema indexes", () => {
   });
 });
 
-// The change-log readers that tell organisers about changes admit only
-// RSVP_CHANGE_KINDS, so a kind an organiser's write records must never be one.
 describe("rsvp_changes kinds", () => {
   it("keeps the household's kinds and the organiser's apart", () => {
     const household = new Set<string>(schema.RSVP_CHANGE_KINDS);

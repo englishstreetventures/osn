@@ -16,7 +16,7 @@ export const STACK_KEYS: readonly StackKey[] = ["musubi", "cire", "zap", "pulse"
 
 /** The inventory Workers each stack deploys. */
 export const STACK_WORKERS: PerStack<readonly WorkerKey[]> = {
-  musubi: ["osn-api"],
+  musubi: ["osn-api", "billing-api"],
   cire: ["cire-api", "cire-invites"],
   zap: ["zap-api"],
   pulse: [],
@@ -32,11 +32,6 @@ export type StackStep = "deploy" | "cire_seed";
 export const STACK_STEP_SECRETS: PerStack<
   readonly { readonly name: string; readonly step: StackStep }[]
 > = {
-  // The musubi stack seeds osn-api's database with the cire OIDC client row,
-  // which stores the client secret's hash, and with cire-api's ARC key id and
-  // public key. The cire_seed step alone holds these three and derives the
-  // hash and the public key (musubi/infra/scripts/derive-cire-seed.ts), so
-  // the deploy step, and every package Alchemy loads, holds neither secret.
   musubi: [
     { name: "CIRE_OIDC_CLIENT_SECRET", step: "cire_seed" },
     { name: "CIRE_API_ARC_KEY_ID", step: "cire_seed" },

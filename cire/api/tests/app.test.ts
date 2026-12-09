@@ -16,7 +16,6 @@ import { captureLogs } from "./test-helpers/capture-logs";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { makeOsnTestAuth } from "./test-helpers/osn-token";
 
-// CORS + not-found behavior only — no DB rows needed.
 const db = createDb(":memory:");
 const app = createApp(db, {
   webOrigin: "http://localhost:4321",
@@ -24,8 +23,6 @@ const app = createApp(db, {
   claimLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
 });
 
-// This is credentialed CORS on an auth API: echo the request origin verbatim
-// when allowlisted, never `*`, and emit no header on mismatch.
 describe("CORS", () => {
   it("echoes an allowlisted Origin verbatim with credentials", async () => {
     const res = await appRequest(app, "/api/claim", {
@@ -59,13 +56,6 @@ describe("CORS", () => {
   });
 });
 
-// The portals call this API cross-origin with credentials and a JSON body, so
-// every non-GET they send is preflighted, and the browser refuses any method
-// the preflight's `Access-Control-Allow-Methods` leaves out. The origins are
-// the committed `[env.production.vars] WEB_ORIGIN` allowlist, split here with
-// a copy of the split, trim and filter in `src/index.ts`. The dev list's three
-// origins come from the cire stack, whose K1 test (`cire/infra/tests/stack.test.ts`)
-// holds them.
 const committedToml = await Bun.file(new URL("../wrangler.toml", import.meta.url)).text();
 const production = Bun.TOML.parse(committedToml) as {
   env: { production: { vars: { WEB_ORIGIN: string } } };
@@ -74,9 +64,6 @@ const portalOrigins = production.env.production.vars.WEB_ORIGIN.split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-// Stripe is configured so that every conditionally mounted route group is on
-// the app and in `app.routes`. A preflight never reaches a handler, so no
-// method here is ever called.
 const unreached = () => Effect.die(new Error("a CORS preflight never calls Stripe"));
 const unreachedStripe: StripeClient = {
   createAccount: unreached,
@@ -92,7 +79,6 @@ const unreachedStripe: StripeClient = {
   retrievePrice: unreached,
 };
 
-// OAuth too, so its start route is in the walk below.
 const unreachedOAuth: StripeConnectOAuth = {
   clientId: "ca_walk",
   redirectUri: "https://api.test/api/organiser/stripe/oauth/callback",
@@ -130,7 +116,6 @@ function allowedMethods(res: Response): string[] {
     .filter(Boolean);
 }
 
-/** Every PATCH route the app mounts, with each path parameter filled in. */
 const patchPaths = deployedApp.routes
   .filter((route) => route.method === "PATCH")
   .map((route) => route.path.replace(/:[^/]+/g, "x"));
@@ -156,16 +141,11 @@ describe("CORS preflight for the deployed portal origins", () => {
     }
   });
 
-  // No `Access-Control-Allow-Origin` is what makes the browser fail the
-  // preflight. `Access-Control-Allow-Credentials` is a default header on every
-  // response, so its presence here grants nothing.
   it("gives an unlisted origin's PATCH preflight no Access-Control-Allow-Origin", async () => {
     const res = await preflight(CHECKLIST_REORDER, "https://evil.example");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
-  // The match is exact membership, the rule the origin guard applies: no
-  // scheme stripping and no lookup that an object's inherited keys satisfy.
   it.each([
     `x://${portalOrigins[0]}`,
     "constructor",
@@ -179,9 +159,6 @@ describe("CORS preflight for the deployed portal origins", () => {
     expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
-  // Both directions come from what the app mounts (the CORS plugin's own
-  // OPTIONS routes included), so the list can neither miss a method a route
-  // answers nor carry one no route answers, and `*` matches nothing.
   it("allows exactly the methods mounted routes answer, never a wildcard", async () => {
     const res = await preflight(CHECKLIST_REORDER, portalOrigins[0]);
     const mounted = new Set(deployedApp.routes.map((route) => route.method));
@@ -189,20 +166,16 @@ describe("CORS preflight for the deployed portal origins", () => {
   });
 });
 
-/**
- * Write routes mounted before `originGuard` in `createApp`: no browser session
- * authenticates them, and their callers do not all send an allowed `Origin`.
- */
 const BEFORE_GUARD = new Set([
   "POST /api/csp-report/",
   "POST /internal/revoke-organiser-sessions",
+  "POST /internal/erase-cire-data",
   "POST /internal/account-deletion-preview",
   "POST /internal/account-deleted",
   "POST /internal/account-export",
   "POST /api/rsvp-digest/stop",
   "POST /api/invite/resolve",
 ]);
-/** Mounted after the guard and exempt by exact path (`EXEMPT_PATHS`). */
 const EXEMPT = new Set(["POST /api/stripe/webhook", "POST /api/stripe/platform-webhook"]);
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -210,9 +183,6 @@ const writeRoutes = deployedApp.routes
   .filter((route) => WRITE_METHODS.has(route.method))
   .map((route) => `${route.method} ${route.path}`);
 
-// Every write route is walked, so one mounted before the guard by mistake —
-// today's or a later one — fails here even though its own tests, which all
-// send the allowed origin, still pass.
 describe("the CSRF origin guard, across every mounted write route", () => {
   it("has every exception mounted", () => {
     for (const key of [...BEFORE_GUARD, ...EXEMPT]) expect(writeRoutes).toContain(key);
@@ -244,25 +214,14 @@ describe("not-found handler", () => {
     expect(await jsonBody(res)).toEqual({ error: "Not found" });
   });
 
-  // No route returns a single "primary" wedding. A PUBLIC, unauthenticated read
-  // of the most-recently-created wedding's slug would let any anonymous caller
-  // learn whose invite is newest, and make the guest bare domain serve one
-  // arbitrary couple's invite; on a multi-tenant product there is no correct
-  // single wedding to resolve. The 404 is the contract, so a re-mount during a
-  // merge or revert fails here rather than passing silently.
   it("does not serve a public primary-wedding lookup", async () => {
     const res = await appRequest(app, "/api/primary-wedding");
     expect(res.status).toBe(404);
   });
 });
 
-// Build an app whose DB is missing the tables the claim path touches, so the
-// claim handler throws an unhandled defect (a SQLite "no such table" error)
-// that reaches the `onError` boundary.
 function brokenClaimApp(): ReturnType<typeof createApp> {
   const brokenDb = createDb(":memory:");
-  // guest_account_links references guests/families, so it must be dropped
-  // first — otherwise its dangling FK trips the later DROPs (foreign_keys=ON).
   brokenDb.run(sql`DROP TABLE guest_account_links`);
   brokenDb.run(sql`DROP TABLE rsvps`);
   brokenDb.run(sql`DROP TABLE guest_events`);
@@ -274,9 +233,6 @@ function brokenClaimApp(): ReturnType<typeof createApp> {
   });
 }
 
-// Elysia's default error renderer would put `error.message` (D1 error
-// strings, Effect causes) in the body; the onError hook must keep defects
-// generic.
 describe("unhandled errors", () => {
   it("returns a generic 500 body, not the internal error message", async () => {
     const res = await appRequest(brokenClaimApp(), "/api/claim", {
@@ -288,10 +244,6 @@ describe("unhandled errors", () => {
     expect(await jsonBody(res)).toEqual({ error: "Internal error" });
   });
 
-  // The structured error log must carry a NON-SENSITIVE identifier
-  // (the Elysia `code` + the error `name`/`_tag`) but NEVER the free-form
-  // `error.message` — `redact()` scrubs by object key, not by substring, so a
-  // raw message echoing a D1 internal or guest input would land verbatim.
   it("logs the error name/code, not the raw error message", async () => {
     const out = await captureLogs(() =>
       appRequest(brokenClaimApp(), "/api/claim", {
@@ -301,30 +253,13 @@ describe("unhandled errors", () => {
       }),
     );
 
-    // The assertions read the whole capture, unfiltered. `Logger.layer`
-    // replaces the whole active logger set, so no default logger adds lines of
-    // its own; and the local renderer indents an entry over several lines, so a
-    // line filter would only catch a fragment of it. With nothing filtered out,
-    // the negative assertion below covers everything the request logged.
-
-    // The structured entry + the error NAME are present (triage signal).
     expect(out).toContain("unhandled request error");
     expect(out).toContain("name");
-    // the error NAME survives: drizzle wraps a failed statement on both drivers
     expect(out).toContain("DrizzleQueryError");
-    // The raw SQLite message (a D1-internal echo) must NOT appear anywhere —
-    // "no such table: families" is what a `message: error.message` log field
-    // would leak.
     expect(out).not.toContain("no such table");
   });
 });
 
-// Every response the app builds carries `X-Content-Type-Options: nosniff`, so
-// a browser never treats a JSON or CSV body as script or markup. Each row
-// reaches a different place a response is built: a handler's return, a gate's
-// early return, the error handler, the CORS plugin's preflight, a Response a
-// handler builds itself. Each asserts its status first, so no row can pass on
-// another path's answer.
 describe("X-Content-Type-Options on every response the app builds", () => {
   const generous = () => createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 });
   const headerApp = (options: AppOptions = {}) =>
@@ -377,18 +312,6 @@ describe("X-Content-Type-Options on every response the app builds", () => {
   });
 });
 
-// The owner's rule for every route with a per-IP limiter but one: the limiter
-// answers first, so a refused request costs no organiser session lookup, no
-// OSN token verify (and so no JWKS fetch), no role-gate query and no guest
-// session lookup. The one exception, the registry contribute route, checks the
-// session first and is pinned at the end of this block. Each row builds the
-// real app with only that route's limiter refusing and sends the credential
-// that would otherwise cost the most: a live
-// `cire_org_session` for the wedding's owner, whose lookup and gate query both
-// show as statements, or a bearer token checked against a JWKS URL of the
-// row's own, whose fetch the module's key cache cannot hide. The controls let
-// the same request through and see that work happen, so a refused row cannot
-// pass on a credential the route never read.
 describe("a refused request does no credential work", () => {
   const refusing = { check: () => false };
   const allowing = { check: () => true };
@@ -407,7 +330,6 @@ describe("a refused request does no credential work", () => {
     method: string;
     path: string;
     limiter: LimiterOption;
-    /** Whether a role gate reads `wedding_hosts` once the caller is known. */
     gated: boolean;
     body?: unknown;
   }[] = [
@@ -488,12 +410,10 @@ describe("a refused request does no credential work", () => {
     },
   ];
 
-  /** The seeded app, its database, and a live session for the wedding's owner. */
   async function organiserApp(limiter: LimiterOption, allowed: boolean, jwksUrl: string) {
     const seeded = createDb(":memory:");
     seedDb(seeded);
     const session = await seedOrganiserSession(seeded, DEV_OWNER_PROFILE_ID);
-    // No `osnTestKey`: a bearer token is verified against `jwksUrl`.
     const options: AppOptions = { osnJwksUrl: jwksUrl };
     options[limiter] = allowed ? allowing : refusing;
     return { routeApp: createApp(seeded, options), routeDb: seeded, session };
@@ -512,7 +432,6 @@ describe("a refused request does no credential work", () => {
     });
   }
 
-  /** Runs `body` with `fetch` answering every call 503, and hands it the spy. */
   async function withFetchSpy(body: (fetches: ReturnType<typeof spyOn>) => Promise<void>) {
     const fetches = spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json({ error: "unavailable" }, { status: 503 }),
@@ -637,20 +556,12 @@ describe("a refused request does no credential work", () => {
     },
   ];
 
-  /**
-   * An app on a fresh seeded database with Stripe mounted, and a claimed
-   * guest's `cire_session` cookie for it. Both halves of Stripe, or the
-   * contribute route is not mounted; `unreachedStripe` makes any call to it a
-   * 500, so a 401 or 429 also says Stripe was never asked.
-   */
   async function claimedGuestApp(limiters: Partial<AppOptions>) {
     const guestDb = createDb(":memory:");
     seedDb(guestDb);
     const guestApp = createApp(guestDb, {
       stripe: unreachedStripe,
       stripeWebhookSecret: "whsec_test_connect",
-      // Its own claim budget, so the cookie below never meets a limit another
-      // suite spent.
       claimLimiter: createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
       ...limiters,
     });
@@ -664,7 +575,6 @@ describe("a refused request does no credential work", () => {
     return { guestApp, guestDb, cookie: `cire_session=${token}` };
   }
 
-  /** A claimed guest's request to `route`, with only that route's limiter set. */
   async function guestRequest(route: (typeof guestRoutes)[number], allowed: boolean) {
     const { guestApp, guestDb, cookie } = await claimedGuestApp({
       [route.limiter]: allowed ? allowing : refusing,
@@ -695,15 +605,9 @@ describe("a refused request does no credential work", () => {
     });
   }
 
-  // The one exception to the rule. Every call this route admits is an outbound
-  // Stripe request, and a venue's wifi is one address for the whole room, so
-  // the session is checked before the per-IP limiter: a caller with no claimed
-  // session is answered 401 and spends none of the room's budget, and a
-  // refused claimed guest costs the session lookup and nothing after it.
   describe("POST /api/invite/:slug/registry/contribute checks the session before its limiter", () => {
     const CONTRIBUTE = "/api/invite/cire-wedding/registry/contribute";
 
-    /** An app whose contribute limiter refuses every key and keeps the keys it was asked. */
     async function contributeApp() {
       const asked: string[] = [];
       const registryContributeLimiter = {

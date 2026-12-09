@@ -1,17 +1,5 @@
-/**
- * A locked module's upgrade, reached from the keyboard alone.
- *
- * The card a locked row opens is portalled to the end of `<body>`, so in the
- * document it sits nowhere near its row, and the sheet it opens from on a
- * phone is a modal with a focus trap. Whether Tab, Enter and Escape walk a
- * person from the row to "Upgrade to Gold", into the purchase dialog and back
- * is a property of real focus in a real engine: the unit tier can fire a
- * `focus` event at an element, but it has no Tab key, no `:focus-visible`
- * and no top layer.
- */
-
 import { cleanup, render, screen, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -56,13 +44,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // A `showModal()` dialog sits in the top layer and survives a render
-  // cleanup; the next test would mount behind it with its page inert.
   for (const d of document.querySelectorAll("dialog[open]")) (d as HTMLDialogElement).close();
   cleanup();
 });
 
-/** Mount inside a `shell` container of an explicit width, as `ModuleShell` does. */
 function mountAt(width: number, opts: { canManage?: boolean } = {}) {
   return render(() => (
     <div class="@container/shell" style={{ width: `${width}px` }}>
@@ -78,7 +63,6 @@ function mountAt(width: number, opts: { canManage?: boolean } = {}) {
   ));
 }
 
-/** Press Tab until `target` holds focus, as a person would; fail if it never does. */
 async function tabTo(target: Element, limit = 12): Promise<void> {
   for (let i = 0; i < limit && document.activeElement !== target; i++) await userEvent.tab();
   expect(document.activeElement).toBe(target);
@@ -87,7 +71,6 @@ async function tabTo(target: Element, limit = 12): Promise<void> {
 const focused = () => document.activeElement;
 const upgradeButton = () => screen.queryByRole("button", { name: "Upgrade to Gold" });
 
-/** An outline the browser actually paints, not just a declared one. */
 function paintsOutline(el: Element): boolean {
   const style = getComputedStyle(el);
   return style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0;
@@ -120,17 +103,13 @@ describe("on the rail", () => {
     await userEvent.keyboard("{Enter}");
     await expect.poll(focused).toBe(upgradeButton());
 
-    // Back to the row, and the card stays open for the way forward.
     await userEvent.tab({ shift: true });
     expect(focused()).toBe(row);
     expect(upgradeButton()).not.toBeNull();
 
-    // Tab from the open row goes into the card, not past it.
     await userEvent.tab();
     expect(focused()).toBe(upgradeButton());
 
-    // Tab from the card's last control goes on to the row after this one,
-    // and the card goes.
     await userEvent.tab();
     expect(focused()).toBe(lockedRow(container, "Run sheet"));
     await expect.poll(upgradeButton).toBeNull();
@@ -177,7 +156,6 @@ describe("on the rail", () => {
     await userEvent.keyboard("{Enter}");
 
     const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
-    // Cancel, not "Continue to payment": a held Enter must never reach Stripe.
     await expect.poll(focused).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await userEvent.keyboard("{Escape}");
@@ -187,8 +165,6 @@ describe("on the rail", () => {
   });
 
   it("gives focus back to the row when the dialog's Cancel is pressed", async () => {
-    // Cancel holds focus when the dialog opens, so Enter on it is the likeliest
-    // way out, and it closes the dialog from inside rather than natively.
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
     const row = lockedRow(container, "Checklist");
@@ -206,9 +182,6 @@ describe("on the rail", () => {
   });
 
   it("leaves focus where it was when a pointer's preview closes", async () => {
-    // Kobalte hands focus to the trigger whenever a popover closes. For a card
-    // the pointer only previewed, that would move keyboard focus onto a row
-    // nobody pressed.
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
     const row = lockedRow(container, "Checklist");
@@ -229,7 +202,6 @@ describe("on the rail", () => {
     const row = lockedRow(container, "Checklist");
     await tabTo(row);
 
-    // A pointer resting on the row opens the card without taking focus.
     await userEvent.hover(row);
     await expect.poll(upgradeButton, { timeout: 5000 }).not.toBeNull();
     expect(focused()).toBe(row);
@@ -237,8 +209,6 @@ describe("on the rail", () => {
     await userEvent.tab();
     expect(focused()).toBe(upgradeButton());
 
-    // The pointer leaves. A card being used from the keyboard is not a
-    // pointer's preview any more, so it stays, and focus with it.
     await userEvent.unhover(row);
     await new Promise((done) => setTimeout(done, 600));
     expect(upgradeButton()).not.toBeNull();
@@ -247,6 +217,9 @@ describe("on the rail", () => {
 });
 
 describe("in the sheet", () => {
+  beforeAll(async () => {
+    await import("../../src/components/MenuSheet");
+  });
   const sheet = () => screen.getByRole("dialog", { name: "Wedding modules" });
   const sheetTrigger = () => screen.getByRole("button", { name: /open wedding navigation$/ });
   const lockedRow = (label: string) =>
@@ -288,7 +261,6 @@ describe("in the sheet", () => {
     await tabTo(sheetTrigger());
     await userEvent.keyboard("{Enter}");
     await screen.findByRole("dialog", { name: "Wedding modules" });
-    // The shell grows past the rail breakpoint: the bar, More with it, goes.
     container.querySelector<HTMLElement>("div.\\@container\\/shell")!.style.width = "1100px";
     await expect.poll(() => screen.queryByRole("dialog", { name: "Wedding modules" })).toBeNull();
     const open = document.querySelector<HTMLElement>('[data-rail] [aria-current="page"]')!;
@@ -307,8 +279,6 @@ describe("in the sheet", () => {
   });
 
   it("moves on from the card's last button to the next row in the sheet", async () => {
-    // The sheet's own focus trap stands down while a card is open; the step
-    // forward has to land on the next sheet row, not leave the modal.
     await openSheetAndCard();
     await expect.poll(focused).toBe(upgradeButton());
 
@@ -334,10 +304,6 @@ describe("in the sheet", () => {
     await openSheetAndCard();
     await expect.poll(focused).toBe(upgradeButton());
 
-    // The sheet hides everything outside itself from assistive tech, and lifts
-    // that a frame after it closes. The dialog has to land outside what it
-    // hid, or the moment its name and focused button are announced is the
-    // moment they are hidden. Read where focus lands as it lands.
     let hiddenWhenFocused: Element | null | undefined;
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target as Element;
@@ -352,7 +318,6 @@ describe("in the sheet", () => {
     expect(hiddenWhenFocused).toBeNull();
     const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
     await expect.poll(focused).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
-    // The sheet plays its exit before it unmounts.
     await expect.poll(() => screen.queryByRole("dialog", { name: "Wedding modules" })).toBeNull();
     expect(focused()).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
 

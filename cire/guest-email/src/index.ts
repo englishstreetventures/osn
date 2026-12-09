@@ -1,34 +1,8 @@
-/**
- * A wedding guest's email address: the one rule for what counts as one, the
- * form it is stored in, and the two wordings whose versions are stamped beside
- * it as the evidence of consent.
- *
- * Shared by the API, which is the authority, and by the organiser portal and
- * the guest invite, which check as the user types. The server never trusts a
- * client's check.
- */
-
 /** The longest address stored (RFC 5321's path limit, less the brackets). */
 export const MAX_GUEST_EMAIL_LENGTH = 254;
 
-/** The longest local part, the text before the `@` (RFC 5321). */
 const MAX_LOCAL_PART_LENGTH = 64;
 
-/**
- * Characters that never appear in an address this product stores: anything
- * outside printable ASCII (U+0021–U+007E), and the punctuation that separates
- * a list (`,` `;`), quotes a display name (`"`), brackets one (`<` `>` `(`
- * `)` `[` `]`) or escapes (`\`).
- *
- * Printable ASCII only, so one mailbox has one stored form: no space or
- * control character, no invisible or text-reordering character (zero-width
- * space, bidi overrides and isolates, soft hyphen), no no-break space, no
- * accented letter that could arrive composed or decomposed, and no Unicode
- * domain beside its `xn--` form, which stays valid. Nothing here sends with
- * SMTPUTF8, so no address this refuses could be mailed anyway. The listed
- * punctuation is legal in a quoted local part, which no guest list needs and
- * no mail provider here accepts.
- */
 const FORBIDDEN = /[^\u0021-\u007e]|[,;"<>()[\]\\]/u;
 
 /**
@@ -53,10 +27,8 @@ export function normaliseGuestEmail(raw: string): string {
 export function isValidGuestEmail(address: string): boolean {
   if (address.length > MAX_GUEST_EMAIL_LENGTH) return false;
   if (FORBIDDEN.test(address)) return false;
-  // An empty string splits to one part, so it fails here too.
   const parts = address.split("@");
   if (parts.length !== 2) return false;
-  // Both parts exist past the check above; the defaults only satisfy the type.
   const [local = "", domain = ""] = parts;
   if (local.length === 0 || local.length > MAX_LOCAL_PART_LENGTH) return false;
   const labels = domain.split(".");

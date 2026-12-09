@@ -10,7 +10,6 @@ import {
 } from "../../src/lib/rate-limit";
 import type { PulseWriteEndpoint } from "../../src/metrics";
 
-/** Spends `limiter`'s budget on `key`, then expects the next hit refused. */
 async function expectBudget(limiter: RateLimiterBackend, key: string, budget: number) {
   for (let i = 0; i < budget; i++) {
     // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
@@ -25,7 +24,6 @@ describe("makeMemoryRateLimiters", () => {
     for (const endpoint of Object.keys(PULSE_WRITE_LIMITS) as PulseWriteEndpoint[]) {
       // eslint-disable-next-line no-await-in-loop -- one endpoint at a time
       await expectBudget(write[endpoint], "usr_alice", PULSE_WRITE_LIMITS[endpoint].maxRequests);
-      // Another user has their own window.
       // eslint-disable-next-line no-await-in-loop -- one endpoint at a time
       expect(await write[endpoint].check("usr_bob"), `${endpoint}, another user`).toBe(true);
     }
@@ -36,7 +34,6 @@ describe("makeMemoryRateLimiters", () => {
     for (const name of Object.keys(PULSE_IP_LIMITS) as (keyof typeof PULSE_IP_LIMITS)[]) {
       // eslint-disable-next-line no-await-in-loop -- one limiter at a time
       await expectBudget(limiters[name], "203.0.113.1", PULSE_IP_LIMITS[name].maxRequests);
-      // A distinct IP is an independent bucket.
       // eslint-disable-next-line no-await-in-loop -- one limiter at a time
       expect(await limiters[name].check("203.0.113.2"), `${name}, another IP`).toBe(true);
     }
@@ -79,13 +76,11 @@ describe("checkWriteRateLimit", () => {
   });
 
   it("keys on the supplied profileId (per-user, not shared)", async () => {
-    const limiter = createDefaultWriteRateLimiter("comms_blast"); // 5 / min
-    // Exhaust alice's budget.
+    const limiter = createDefaultWriteRateLimiter("comms_blast");
     for (let i = 0; i < PULSE_WRITE_LIMITS.comms_blast.maxRequests; i++) {
       expect(await checkWriteRateLimit(limiter, "comms_blast", "usr_alice")).toBe(true);
     }
     expect(await checkWriteRateLimit(limiter, "comms_blast", "usr_alice")).toBe(false);
-    // Bob is unaffected — keying is per-user.
     expect(await checkWriteRateLimit(limiter, "comms_blast", "usr_bob")).toBe(true);
   });
 });

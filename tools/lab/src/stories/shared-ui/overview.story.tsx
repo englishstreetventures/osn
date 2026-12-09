@@ -42,10 +42,6 @@ import { createSignal, type JSX } from "solid-js";
 
 export const meta = { title: "shared/ui", layout: "padded" as const };
 
-/**
- * One entry in the catalogue: what it is called, what to import, and the thing
- * itself. Not exported — every export in a story file is read as a story.
- */
 function Entry(props: { name: string; from: string; children: JSX.Element }) {
   return (
     <section class="border-border flex flex-col gap-3 border-t py-6">
@@ -265,9 +261,6 @@ export const Everything = () => {
         </Table>
       </Entry>
 
-      {/* `Modal` is a `<dialog>` in the top layer rather than a portal, so
-          unlike the three below it needs no z-index and cannot be trapped by a
-          transformed ancestor. It still leaves the preview pane when open. */}
       <Entry name="Modal" from="@shared/ui/ui/modal">
         <Button variant="outline" onClick={() => setModalOpen(true)}>
           Open modal
@@ -285,8 +278,6 @@ export const Everything = () => {
         </Modal>
       </Entry>
 
-      {/* The three portalled components. Their content leaves the preview pane
-          when opened — see the note on the overlays story. */}
       <Entry name="Dialog" from="@shared/ui/ui/dialog">
         <Dialog>
           <DialogTrigger as={Button} variant="outline">

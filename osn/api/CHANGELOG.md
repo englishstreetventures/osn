@@ -1,5 +1,107 @@
 # @osn/osn
 
+## 3.63.5
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/coordination@0.1.8
+  - @shared/crypto@0.18.3
+  - @shared/db-utils@0.15.1
+  - @shared/email@0.25.1
+  - @shared/observability@0.28.4
+  - @shared/openapi-tools@0.1.12
+  - @shared/rate-limit@0.4.4
+  - @shared/turnstile@0.2.46
+  - @osn/db@0.33.5
+
+## 3.63.4
+
+### Patch Changes
+
+- df6ab6c: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [df6ab6c]
+  - @osn/db@0.33.4
+  - @shared/crypto@0.18.2
+
+## 3.63.3
+
+### Patch Changes
+
+- 1e5375f: An account deletion request that lands while a cancel, a hard delete or another deletion request of the same account is still running on bun:sqlite now writes nothing and is refused, instead of recording the redacted profiles as what a cancel puts back, or failing with a database error and keeping its deletion record. Its job is written only while the account has no tombstone and no job, every later statement only while that job stands, and the answer comes from the tombstone it wrote. A cancel deletes the job only while the account is tombstoned, so it never takes the job of a deletion request still part way. A cancel reopens at most one app enrolment per app, the earliest its restore record names, where two closed at the deletion's time would both have reopened.
+
+## 3.63.2
+
+### Patch Changes
+
+- ff2d5cc: `@shared/db-utils` adds `@shared/db-utils/replay-engine` (`runReplayCall`, `checkReplayWindow`, `ReplayWindowChanged`), the one loop a product's deletion replay runs a call through. osn-api's and zap-api's replays run on it, and their routes answer the same.
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+  - @osn/db@0.33.3
+  - @shared/crypto@0.18.1
+
+## 3.63.1
+
+### Patch Changes
+
+- Updated dependencies [a83dff2]
+  - @shared/email@0.25.0
+
+## 3.63.0
+
+### Minor Changes
+
+- b8fc677: osn-api's ARC key ids carry one MAC, keyed from `OSN_ARC_KID_SECRET` alone; `INTERNAL_SERVICE_SECRET` keys none. `ArcKidSecrets` holds only `kidSecret`. A deployed osn-api refuses to boot while the kid secret is unset or shorter than 32 characters, and every osn-api while it equals `INTERNAL_SERVICE_SECRET`. The secret inventory requires it on osn-api, zap-api and cire-api on both tiers. Apps still take a 4-part key id when either MAC part verifies. zap-api logs once per app build when its kid secret is too short to check a key id.
+
+### Patch Changes
+
+- Updated dependencies [b8fc677]
+  - @shared/crypto@0.18.0
+  - @osn/db@0.33.2
+
+## 3.62.2
+
+### Patch Changes
+
+- bffe977: Restoring a Pulse leave now tells osn-api the account is back, so its Pulse enrolment opens again. Leaves, restores and onboarding write the account's one row in the new `pulse_enrollment_notices` table, in the batch of the change; the latest ask replaces the last, so a stale leave can no longer land after a restore's join. Each ask is sent at once, and every send reads the row just before calling osn-api; the enrolment calls abort their request after 10 seconds. An ask settles only when osn-api answers a call made 15 minutes or more after it, which the six-hourly sweep makes, so onboarding's join now gets retries too. When the row turns to the other state during a call, its ask is sent once more after that ask's own call has had its timeout. A leave ask goes with the account's last leave job, and one the hard delete's own statement deleted before it settled counts as `abandoned` on the new `pulse.enrollment.notice.outcome` counter, which replaces `pulse.account.deletion.enrollment_notify` and `pulse.onboarding.enrollment_notify`. A notice sweep that cannot read its asks is logged, and the hard delete runs anyway. `pulse_deletion_jobs.enrollment_notify_done_at` is dropped. `POST /account/restore` still answers only `{ cancelled }`, and answers `cancelled: false` when the hard delete or the deadline took the job first. Completing onboarding for an account Pulse has erased stores nothing and answers 401. The account export carries the account's notice as a `pulse.enrolment` section (`state`, `requestedAt`, `sentAt`, no id), which osn-api's export header now lists. `@shared/db-utils` adds `commitBatchResults`, which commits like `commitBatch` and answers each statement's result. The `pulse-event-rsvp` E2E flow checks that onboarding and a restore each open the account's enrolment at osn-api.
+- Updated dependencies [bffe977]
+  - @shared/db-utils@0.14.1
+  - @osn/db@0.33.1
+  - @shared/crypto@0.17.17
+
+## 3.62.1
+
+### Patch Changes
+
+- Updated dependencies [97a6ea2]
+  - @shared/coordination@0.1.7
+
+## 3.62.0
+
+### Minor Changes
+
+- 9c34059: After a D1 Time Travel restore, the operator can apply each product's deletion records again. osn-api and zap-api each gain `POST /internal/deletion-records/replay`, behind their own optional secrets `OSN_DELETION_REPLAY_SECRET` and `ZAP_DELETION_REPLAY_SECRET` (off while unset or under 32 characters). The replay reads the records from a minute before the restore point to the minute the restore finished and applies what each says was done, bounded to the ids it lists; anything it cannot settle goes to an operator list in the product's private bucket. Answers carry counts only.
+
+  osn-api holds every deletion job that stood at the restore point: `deletion_jobs` gains `replay_hold` and `replay_since`, the fan-out and hard-delete sweeps skip a held job, and only the operator releases one, by its key. The cron also skips both deletion sweeps while `sweep/stop` sits in `osn-deletion-records`.
+
+  `@shared/db-utils` adds `./deletion-replay`: the window, cursor, operator lists and sweep stop. A withdrawal's record that lands after its write timed out now stays, unless the database refused the withdrawal. `@shared/infra` lists the two secrets as optional production secrets; `@musubi/infra` and `@zap/infra` name them as unset on dev.
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+  - @osn/db@0.33.0
+  - @shared/crypto@0.17.16
+
+## 3.61.6
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/db-utils@0.13.0
+  - @osn/db@0.32.4
+  - @shared/crypto@0.17.15
+
 ## 3.61.5
 
 ### Patch Changes

@@ -33,21 +33,6 @@ import {
   seeded,
 } from "./model";
 
-/**
- * The route's verdict on a deletion request (laws/account-deletion/choices.bend)
- * against `DELETE /account` itself. Each case seeds the person's owned
- * organisations, with or without a member or an admin from another account,
- * has Pulse's stand-in answer the preview with its actions (and Zap fail it
- * when the case says an app could not be checked), sends the answers, and
- * compares the route's answer with the model's verdict. A request the model
- * accepts must leave a deletion job, and one it refuses must leave none: the
- * account model schedules only on `Ok` (law `scheduled_only_when_answered`).
- *
- * Not compared: the handle confirmation, the live session and the step-up,
- * which every case passes.
- */
-
-// The app choices a case draws from; `keep` is offered by no action.
 const CHOICES = ["delete", "cancel", "keep"] as const;
 const ORG_CHOICE: Record<OrgChoice["$"], string> = {
   Transfer: "transfer",
@@ -79,7 +64,6 @@ const runOn = <A, E>(
   effect: Effect.Effect<A, E, Db | EmailService>,
 ) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
 
-/** The route's answer, as a verdict. */
 const verdictOf = (status: number, error: string | undefined): Verdict["$"] | string => {
   if (status === 202) return "Ok";
   const named: Record<string, Verdict["$"]> = {
@@ -92,7 +76,6 @@ const verdictOf = (status: number, error: string | undefined): Verdict["$"] | st
   return named[error ?? ""] ?? `${status} ${error}`;
 };
 
-/** Sends `req` to `DELETE /account` as the code sees it, and answers its verdict and whether a job stands. */
 async function throughRoute(req: Req): Promise<{ verdict: string; scheduled: boolean }> {
   const layer = createTestLayer();
   const auth = createAuthService(config);
@@ -113,8 +96,6 @@ async function throughRoute(req: Req): Promise<{ verdict: string; scheduled: boo
   const orgs = createOrganisationService({ heldHandleDigest: auth.heldHandleDigest });
   const bob = await runOn(layer, auth.registerProfile("bob@example.com", "bob"));
   const carol = await runOn(layer, auth.registerProfile("carol@example.com", "carol"));
-  // The account's own second profile, a member of every organisation: never a
-  // successor, since it goes with the account.
   const own = await runOn(
     layer,
     createProfileService(auth).createProfile(profile.accountId, "erasertwo"),
@@ -153,8 +134,6 @@ async function throughRoute(req: Req): Promise<{ verdict: string; scheduled: boo
     return undefined;
   };
 
-  // A successor who is not a member from another account: someone outside
-  // the organisation, or, every other time, the account's own profile.
   const choices = array(req.picks).map((p: Pick, i) => {
     switch (p.$) {
       case "OrgPick":
@@ -187,7 +166,6 @@ async function throughRoute(req: Req): Promise<{ verdict: string; scheduled: boo
     undefined,
     apps.config(),
     DISABLED_CIRE_ORGANISER_REVOKE,
-    // A records stand-in: the route refuses every deletion without a store.
     memoryDeletionRecordStore(),
   );
   const stepUp = await runOn(

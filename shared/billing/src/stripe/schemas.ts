@@ -1,17 +1,3 @@
-/**
- * The parts of Stripe's objects (API version `2025-03-31.basil`) this package
- * reads, as Effect Schemas. Unknown keys are ignored, so each schema names only
- * what the code uses.
- *
- * What these deliberately do not read: an invoice carries `customer_address`,
- * `customer_email`, `customer_name`, `customer_phone`, `customer_shipping` and
- * `customer_tax_ids`; a Checkout session carries `customer_details`, the
- * buyer's name, email, phone, address and tax ids; and a customer carries
- * `address`, `email`, `name` and `tax_ids`. They arrive in webhook bodies and
- * responses all the same, so `@shared/observability`'s redaction list names
- * each one but a customer's bare `name`, which is too broad a key to deny.
- */
-
 import { Schema } from "effect";
 
 const Str = Schema.String;
@@ -150,6 +136,9 @@ export const StripeProduct = Schema.Struct({
 
 /** Any object read only for its id. */
 export const StripeIdOnly = Schema.Struct({ id: Str });
+
+/** What a delete answers: the id, and `deleted` true once it is gone. */
+export const StripeDeleted = Schema.Struct({ id: Str, deleted: Schema.optional(Schema.Boolean) });
 
 /** A portal session: its URL is all the package hands on. */
 export const StripePortalSession = Schema.Struct({ id: Str, url: NullableStr });

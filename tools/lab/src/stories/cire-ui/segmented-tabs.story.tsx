@@ -12,13 +12,6 @@ const THEME_OPTIONS = ["both", "dark", "light"] as const;
 const themesFor = (choice: ThemeChoice): CireTheme[] =>
   choice === "both" ? ["dark", "light"] : [choice];
 
-/**
- * The portal tokens the glass reads beyond the contract, as the host portal
- * sets them: its glide (the `cubic-bezier` it declares before its `linear()`
- * one), its inner lip and first lift, and the glass's light edge and ring
- * (the portal's `--border` and `--gold-ink`, which the contract's hairline and
- * accent ink carry here).
- */
 const PORTAL = {
   dark: {
     "--ease-glide": "cubic-bezier(0.36, 1.3, 0.3, 1)",
@@ -63,7 +56,6 @@ interface ThemeArgs extends StoryArgs {
 }
 const themeControl = { cireTheme: { kind: "select" as const, options: THEME_OPTIONS } };
 
-/** Stand-in glyphs, drawn as the portal's 24-unit stroked icons are. */
 function glyph(path: string) {
   return (props: { class?: string; "aria-hidden"?: "true"; strokeWidth?: number }) => (
     <svg
@@ -88,7 +80,6 @@ const EyeOff = glyph(
   "M3 3l18 18M10.6 6.1A9 9 0 0 1 21 12a14 14 0 0 1-2.2 3M6.6 6.6A14 14 0 0 0 3 12s3 6 9 6a8.8 8.8 0 0 0 4-.9",
 );
 
-/** Moves its own highlight: a strip the reader can work. */
 function Working<V extends string>(props: {
   items: SegmentedItem<V>[];
   initial: V;
@@ -255,7 +246,6 @@ export const Counts: Story<ThemeArgs> = {
   },
 };
 
-/** A dot the colour of a reply, standing for its word. */
 function dot(colour: string) {
   return (props: { class?: string; "aria-hidden"?: "true" }) => (
     <span

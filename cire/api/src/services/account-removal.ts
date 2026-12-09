@@ -1,15 +1,3 @@
-/**
- * What a host's removal of their Cire data would do, as the portal's
- * "Remove my Cire data" screen lists it: every wedding a profile of the
- * account holds a seat on, with the seat's role, whether the person alone
- * owns it, and whether it is already deleted. Sole ownership is read by the
- * same predicate the account deletion's preview reads it by (`otherOwnerOn`),
- * so the list and the refusal cannot disagree, past the preview's hundred
- * too. The removal runs the account
- * erasure (`services/account-erasure.ts`) with the `host` scope; the route is
- * `routes/organiser-account.ts`. Beside it, what a guest's removal of their
- * links would remove ({@link guestPlan}).
- */
 import { guestAccountLinks, weddingHosts, weddings } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -51,19 +39,10 @@ export interface HeldPayoutWedding {
 /** Weddings the refusal lists; a person holds the account of a handful at most. */
 export const MAX_LISTED_HOLDS = 50;
 
-/**
- * The order a seat's role ranks in: an owner seat outranks every other. A
- * stray legacy `host` seat reads as `editor`, as `mapStoredRole`
- * (`services/hosts.ts`) reads it.
- */
 const RANK = sql<number>`min(CASE ${weddingHosts.role} WHEN 'owner' THEN 1 WHEN 'editor' THEN 2 WHEN 'host' THEN 2 WHEN 'viewer' THEN 3 ELSE 4 END)`;
 
 const ROLE_OF_RANK = ["owner", "editor", "viewer", "helper"] as const satisfies readonly SeatRole[];
 
-/**
- * Every wedding the profiles hold a seat on, one row each, by name: at most
- * {@link MAX_LISTED_SEATS}, and how many more there are. One statement.
- */
 function seats(
   profileIds: ReadonlyArray<string>,
 ): Effect.Effect<{ readonly seats: RemovalSeat[]; readonly more: number }, never, DbService> {
@@ -104,14 +83,9 @@ function seats(
   }).pipe(Effect.withSpan("cire.account_removal.seats"));
 }
 
-/**
- * The live weddings on which a profile of the account sits as an owner and
- * holds the Stripe account money gifts are paid into, beside another owner
- * ({@link payoutHeldSeat}): what the removal refuses on, by name, at most
- * {@link MAX_LISTED_HOLDS}. One statement.
- */
 function payoutHolds(
   profileIds: ReadonlyArray<string>,
+  limit: number = MAX_LISTED_HOLDS,
 ): Effect.Effect<ReadonlyArray<HeldPayoutWedding>, never, DbService> {
   return Effect.gen(function* () {
     if (profileIds.length === 0) return [];
@@ -134,7 +108,7 @@ function payoutHolds(
         )
         .groupBy(weddings.id)
         .orderBy(asc(weddings.displayName), asc(weddings.id))
-        .limit(MAX_LISTED_HOLDS)
+        .limit(limit)
         .all(),
     );
     return rows.map((row) => ({ weddingId: row.weddingId, name: row.name }));
@@ -149,15 +123,6 @@ export interface GuestWedding {
   readonly seats: number;
 }
 
-/**
- * What a guest's removal of their links would remove: every wedding a link
- * of the account names, by name, with how many seats there, at most
- * {@link MAX_LISTED_SEATS}, and how many more there are. With no `accountId`,
- * the links of `profileIds` alone: before the person confirms on Musubi the
- * list holds the signed-in profile's, so it tells no one which other profiles
- * are theirs. A deleted wedding's links are listed like any other. One
- * statement.
- */
 function guestPlan(
   accountId: string | null,
   profileIds: ReadonlyArray<string>,

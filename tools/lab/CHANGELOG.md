@@ -1,5 +1,34 @@
 # @tools/lab
 
+## 0.3.126
+
+### Patch Changes
+
+- faa7c57: Delete prose comments. What stays: directives, one-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and licence headers. The lab story test is now `tests/stories.dom.test.tsx` in the `unit-dom` project. No behaviour change.
+- Updated dependencies [b7848e3]
+  - @shared/color@0.3.10
+  - @shared/design-tokens@0.12.3
+  - @shared/ui@0.24.3
+  - @cire/ui@0.6.21
+  - @osn/auth-ui@7.7.12
+
+## 0.3.125
+
+### Patch Changes
+
+- Updated dependencies [5d337e7]
+- Updated dependencies [df6ab6c]
+  - @cire/ui@0.6.20
+  - @osn/auth-ui@7.7.11
+  - @osn/client@5.1.4
+
+## 0.3.124
+
+### Patch Changes
+
+- Updated dependencies [be28952]
+  - @cire/ui@0.6.19
+
 ## 0.3.123
 
 ### Patch Changes

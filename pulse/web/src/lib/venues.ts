@@ -1,11 +1,3 @@
-/**
- * REST wrappers for the venue endpoints. Raw fetch to match the rsvps
- * + series modules — Eden treaty types chain left-to-right and the
- * venue routes will likely grow as the surface expands (capacity
- * booking, follower lists, …) so we keep this decoupled until the
- * shape stabilises.
- */
-
 const BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
 
 export interface VenueSummary {
@@ -165,8 +157,6 @@ export function venueMapsUrl(v: VenueSummary): string | null {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`;
 }
 
-// Keyed by a value that is open at runtime (see the `??` fallback at the
-// read site), so the contract is an index signature, not a closed union.
 interface WeekdayLookup {
   readonly [key: string]: string;
 }

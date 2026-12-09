@@ -20,9 +20,6 @@ export function createTestLayer() {
  */
 export function createTestLayerWithSqlite() {
   const sqlite = new Database(":memory:");
-  // Emitted from the live Drizzle schema — never a hand-maintained mirror.
-  // Parity with the production migration chain is enforced by
-  // osn/db/tests/ddl-lockstep.test.ts.
   applySchema(sqlite);
   const db = drizzle({ client: sqlite });
   const dbLayer = Layer.succeed(Db, { db });
@@ -54,5 +51,4 @@ export function createCapturingTestLayer() {
   return { layer: Layer.merge(Layer.succeed(Db, { db }), email.layer), db, captured };
 }
 
-// Re-export for tests that want to build their own capture recorder.
 export { EmailService, makeLogEmailLive };

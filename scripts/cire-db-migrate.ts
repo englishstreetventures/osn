@@ -1,41 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Apply cire D1 migrations to one local database, after checking its ledger.
- *
- * `cire/db/migrations/0001_initial.sql` is a baseline that builds what the
- * archived chains build: `cire/db/migrations-archive/` (0001 to 0081), then
- * `cire/db/migrations-archive/long-lived/` after its own baseline. It keeps
- * the name `0001_initial.sql` because every local ledger an earlier chain
- * built holds that name, so `wrangler d1 migrations apply` skips it there and
- * applies only what comes after it. That skip is right only on a database that
- * had applied a whole archived chain, or was built from this baseline. On one
- * that stopped part-way, wrangler would skip the baseline and never run the
- * rest of the archive either, and nothing would say so until a query hit a
- * missing column.
- *
- * So this reads the target's schema and `d1_migrations` ledger first and
- * refuses that case (`checkLedger`, then `checkBaselineSchema` for a ledger
- * holding only the baseline's name), then runs `wrangler d1 migrations apply`
- * with the same arguments. cire/db's `db:push` and `db:migrate:local` scripts
- * call it. It refuses `--remote`: Wrangler migrates no deployed cire database.
- * The cire stack (cire/infra) is the one migrator of the dev database and of
- * production's, through Alchemy, and the release refuses a production ledger
- * this check would refuse before its migrate step runs
- * (wiki/shared/production-deploy.md §4).
- *
- * Usage, as cire/db's package scripts call it:
- *   cire-db-migrate.ts cire-db --local
- * Everything after the database name goes to wrangler unchanged, for the ledger
- * read and the apply alike, so the two can never target different databases.
- *
- * Wrangler is the binary cire/api installs from the lockfile, run with
- * cire/api as its working directory, so a relative `--persist-to` resolves from
- * there. When cire/api has no wrangler of its own this stops rather than fetch
- * one from the registry.
- *
- * Everything but the `import.meta.main` block is pure; that block is the only
- * part that spawns wrangler or sets the exit code.
- */
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -72,10 +35,8 @@ export const CHAIN_STARTS: readonly string[] = [
   "0082_unlock_codes.sql",
 ];
 
-/** A ledger read that takes longer than this has stalled; it fails, and nothing is applied. */
 const QUERY_TIMEOUT_MS = 120_000;
 
-/** How to bring a refused local database level: build it again from the live chain. */
 const RECOVERY = "Rebuild it: `bun run --cwd cire/db db:reset`.";
 
 /**
@@ -89,7 +50,6 @@ export function archivedMigrations(
   return sortMigrationNames([...new Set(dirs.flatMap((dir) => listMigrations(dir)))]);
 }
 
-/** A migration's leading number, or NaN for a name that has none. */
 const numberOf = (name: string): number => {
   const match = /^(\d+)_/.exec(name);
   return match ? Number(match[1]) : Number.NaN;
@@ -194,7 +154,6 @@ export function checkLedger(
   };
 }
 
-/** Case, quoting and whitespace dropped, so two spellings of one statement match. */
 const normalise = (sql: string): string =>
   sql.replaceAll(/[`"]/g, "").replaceAll(/\s+/g, " ").trim().replace(/;$/, "").toLowerCase();
 
@@ -242,10 +201,6 @@ export function parseD1Rows(stdout: string): readonly D1Row[] {
   return rows;
 }
 
-/**
- * The first result set of the JSON array that starts a line of `text` and runs
- * to its end, or `undefined` when there is none or it did not succeed.
- */
 function firstResultSet(text: string): readonly D1Row[] | undefined {
   const body = text.trimEnd();
   for (let at = 0; at < body.length; at = body.indexOf("\n", at) + 1 || body.length) {
@@ -255,7 +210,6 @@ function firstResultSet(text: string): readonly D1Row[] | undefined {
     try {
       parsed = JSON.parse(line);
     } catch {
-      // A line such as "[WARNING] …" opens with a bracket too; keep looking.
       continue;
     }
     const first: unknown = Array.isArray(parsed) ? parsed[0] : undefined;
@@ -314,7 +268,6 @@ export function parseArgs(argv: readonly string[]): Args | { readonly error: str
   if (!flags.includes("--local")) {
     return { error: "pass --local, so the target is never wrangler's default" };
   }
-  // Each flag once: wrangler's parser keeps every copy of a repeated flag.
   const seen = new Set<string>();
   for (let at = 0; at < flags.length; at += 1) {
     const flag = flags[at] ?? "";
@@ -378,12 +331,6 @@ function applyMigrations({ database, flags }: Args): number {
   return result.exitCode ?? 1;
 }
 
-/**
- * The verdict for one database. One read of `sqlite_master` answers both
- * whether the ledger table exists and, for a baseline-only ledger, what schema
- * is stored; the ledger itself is a second read, made only when its table
- * exists, so no error is ever taken to mean "fresh".
- */
 function readVerdict(args: Args): LedgerVerdict {
   const schema = query(args, "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL");
   const ledger = namesOf(schema).includes(LEDGER_TABLE)
@@ -396,7 +343,6 @@ function readVerdict(args: Args): LedgerVerdict {
   return checkBaselineSchema(stored, baseline);
 }
 
-/** One line to stderr, as a GitHub Actions error annotation, then exit 1. */
 function fail(message: string): never {
   process.stderr.write(`::error::cire-db-migrate: ${message}\n`);
   process.exit(1);

@@ -1,15 +1,3 @@
-/**
- * The menu's items, as a reader works them: from the keyboard, with a pointer,
- * inside a modal dialog, and as painted on cire's two ramps.
- *
- * Kobalte's menu moves focus, toggles and selects in event handlers, and a
- * modal dialog paints in the top layer; neither exists below this tier, so
- * every behaviour here runs in Chromium. The default variant, which musubi's
- * account menu and pulse's two menus draw, is held in its own file
- * (`dropdown-menu-default.browser.test.tsx`), which imports only what the menu
- * exported before this one's exports existed.
- */
-
 import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
@@ -48,18 +36,8 @@ afterEach(() => {
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
 });
 
-/** Long enough for an opening animation and Kobalte's 1ms close to settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 250));
 
-/**
- * cire's ramps, as `cire/host/src/styles/global.css` resolves them through its
- * `--ui-*` block: dark from `:root` (`:41-80`), light from
- * `:root[data-theme="light"]` (`:116-139`), the copy
- * `tools/lab/src/stories/cire-ui/cire-mapping.ts` keeps. The vendor portal's
- * ramp is the same literals for every token read here
- * (`cire/vendor/src/styles/global.css:50-89`, `:125-148`). Set on the panel
- * itself: it portals out of any wrapper.
- */
 const CIRE = {
   dark: {
     "--ui-ground": "oklch(16.8% 0.026 148)",
@@ -87,7 +65,6 @@ const CIRE = {
   },
 } as const satisfies Record<"dark" | "light", JSX.CSSProperties>;
 
-/** The sRGB pixel a stack of colours paints, the first at the bottom. */
 function paint(layers: readonly string[]): [number, number, number] {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
@@ -114,13 +91,11 @@ function contrast(a: [number, number, number], b: [number, number, number]): num
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-/** Open the menu by its trigger, with a real pointer. */
 async function open(name = "Open menu") {
   await userEvent.click(screen.getByRole("button", { name }));
   await settle();
 }
 
-/** Open the menu from the keyboard: focus lands on its first item. */
 async function openByKeyboard(name = "Open menu") {
   screen.getByRole("button", { name }).focus();
   await userEvent.keyboard("{Enter}");
@@ -264,7 +239,6 @@ describe("a link item", () => {
     expect(account.tagName).toBe("A");
     expect(account.getAttribute("href")).toBe("https://example.test/account");
     expect(account.getAttribute("target")).toBe("_blank");
-    // The caller's own rel, with the referrer cut as well.
     expect(account.getAttribute("rel")).toBe("noopener noreferrer");
     const file = screen.getByRole("menuitem", { name: "Calendar file" });
     expect(file.tagName).toBe("A");
@@ -371,7 +345,6 @@ describe("a link item", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  /** One link in an open accent menu, focused from the keyboard. */
   function Jump(props: { disabled?: boolean; onSelect?: () => void }) {
     return (
       <DropdownMenu>
@@ -429,8 +402,6 @@ describe("a link item", () => {
     };
     link.dispatchEvent(new PointerEvent("pointerdown", touch));
     link.dispatchEvent(new PointerEvent("pointerup", touch));
-    // A phone sends the tap's click as a task of its own, after the pointer
-    // events. It lands on whatever is under the finger by then.
     await new Promise((resolve) => setTimeout(resolve, 50));
     const target = document.elementFromPoint(x, y);
     target?.dispatchEvent(
@@ -464,8 +435,6 @@ describe("inside a Modal", () => {
             <DropdownMenuItem onSelect={() => setPicked("copy")}>Copy message</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {/* Room under the trigger: the dialog scrolls its own box, so a panel
-            past its edge is clipped by it, as a popover's is. */}
         <div style={{ height: "160px" }} />
       </Modal>
     ));
@@ -530,7 +499,6 @@ describe("the accent variant", () => {
     await openByKeyboard();
     expect(screen.getByRole("menu")).toBeTruthy();
     await userEvent.keyboard("{Escape}");
-    // No closing animation: the panel is gone in the next frame, not after one.
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20)));
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open menu" }));
@@ -562,10 +530,6 @@ describe("the accent variant", () => {
     await open();
     const moving = getComputedStyle(screen.getByRole("menu"));
     expect(moving.animationName).toBe("ui-enter");
-    // Pins the default only: the token is 0.96 as well, so a panel that wrote
-    // its own 0.96 back in would pass here. The wiring is held by
-    // overlay-motion.browser.test.tsx, "DropdownMenu, accent: enters from
-    // --ui-scale-enter", which sets the token to a value no panel would choose.
     expect(moving.getPropertyValue("--ui-enter-scale").trim()).toBe(
       getComputedStyle(document.documentElement).getPropertyValue("--ui-scale-enter").trim(),
     );
@@ -609,7 +573,6 @@ describe("the accent variant", () => {
     await openByKeyboard();
     const rule = getComputedStyle(screen.getByRole("separator"));
     expect([rule.borderTopWidth, rule.height, rule.marginLeft]).toEqual(["0px", "1px", "4px"]);
-    // `--ui-hairline` in the test palette.
     expect(rule.backgroundColor).toBe("rgb(220, 220, 228)");
   });
 
@@ -617,8 +580,6 @@ describe("the accent variant", () => {
     await emulateMedia({ forcedColors: "active" });
     render(() => <SeparatedAccent />);
     await openByKeyboard();
-    // Drawn before anything is asserted, so a failing run leaves its picture.
-    // Gitignored; a rerun of this file draws it again.
     await page.screenshot({
       path: "__screenshots__/dropdown-menu.browser.test.tsx/accent-separator-forced.png",
       element: screen.getByRole("menu"),
@@ -635,7 +596,6 @@ describe("the accent variant", () => {
     const style = getComputedStyle(row);
     expect(style.outlineStyle).toBe("solid");
     expect(style.outlineWidth).toBe("2px");
-    // `--ui-focus` in the test palette (`test-support/tailwind.css`).
     expect(style.outlineColor).toBe("rgb(47, 75, 216)");
     const properties = style.transitionProperty.split(",").map((p) => p.trim());
     expect(properties).not.toContain("all");
@@ -656,21 +616,17 @@ describe("the touch row the guest site's link menu draws", () => {
     ));
     const link = screen.getByRole("link", { name: "Google Calendar" });
     const idle = getComputedStyle(link).backgroundColor;
-    // A press focuses the link; a focus fill would read as already chosen.
-    // The pointer then leaves, so only focus is left to fill it.
     await userEvent.click(link);
     await userEvent.unhover(link);
     await settle();
     expect(document.activeElement).toBe(link);
     expect(getComputedStyle(link).backgroundColor).toBe(idle);
     link.blur();
-    // Reached by Tab, it is :focus-visible and fills.
     screen.getByRole("button", { name: "After" }).focus();
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     await settle();
     expect(document.activeElement).toBe(link);
     expect(getComputedStyle(link).backgroundColor).not.toBe(idle);
-    // The guest site's touch floor.
     expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   });
 
@@ -693,14 +649,9 @@ describe("the touch row the guest site's link menu draws", () => {
 });
 
 describe("the corner of cire's rows", () => {
-  // cire maps `--ui-radius-sm` and no menu-row corner, so the accent row and
-  // the touch row keep its small corner; an app that maps the role moves both.
-  // The lent lengths are ones no fallback in the contract produces (`sm` falls
-  // back to 4px, `md` to 6px).
   function Rows() {
     return (
       <>
-        {/* Not modal, so the touch row beside it stays in the accessibility tree. */}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
           <DropdownMenuContent variant="accent">

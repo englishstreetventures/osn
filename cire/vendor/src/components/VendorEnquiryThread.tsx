@@ -18,13 +18,8 @@ import {
 } from "../lib/enquiries-store";
 import { haptic } from "../lib/touch-feedback";
 
-/**
- * The quote form, a box inside the thread's card: the card's border and the
- * small corner a nested box takes (host DESIGN.md §4), no fill of its own.
- */
 const QUOTE_FORM_CLASS = `${cardBoxClass({ fill: "none", nested: true })} flex flex-col gap-4 p-4`;
 
-// AUD formatter — acceptable for v1; wedding currency context not available in vendor app.
 const aud = new Intl.NumberFormat(undefined, { style: "currency", currency: "AUD" });
 
 interface VendorEnquiryThreadProps {
@@ -37,11 +32,6 @@ interface VendorEnquiryThreadProps {
 export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   const { authFetch } = useAuth();
 
-  // ── Messages resource ─────────────────────────────────────────────────────
-  // Read outside any `<Loading>`: `undefined` until the first answer, then
-  // the list or the failure, kept as a value. Written in place when a reply
-  // the server accepted joins the thread, so the write is the truth, not a
-  // guess to revert.
   const [messages, setMessages] = createSignal<
     { list: VendorEnquiryMessage[] } | { error: unknown } | undefined
   >(
@@ -54,25 +44,17 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
     },
     { loadingValue: undefined },
   );
-  // Set while the thread is read again, so it draws as loading as it did.
   const [rereading, setRereading] = createSignal(false);
   const reading = () => messages() === undefined || rereading();
   const readFailed = () => {
     const now = messages();
     return now !== undefined && "error" in now;
   };
-  /**
-   * Reads the thread again, drawn as loading until it lands. The read starts
-   * in a flush of its own: started in the caller's, it would hold that
-   * flush's other writes (the quote box clearing) until it landed.
-   */
   const reread = () => {
     setRereading(true);
     onFlush(() => void refresh(messages).finally(() => setRereading(false)));
   };
 
-  // The last list read, kept while the thread is read again; none before the
-  // first read lands or once it has failed.
   const thread = () => {
     const now = messages();
     return (now && "list" in now ? now.list : []).map((m): MessageThreadItem => ({
@@ -84,10 +66,8 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
     }));
   };
 
-  // ── Reply ─────────────────────────────────────────────────────────────────
   const [replyError, setReplyError] = createSignal<string | null>(null);
 
-  /** Rejects on failure, so the reply box keeps the words. */
   async function send(text: string) {
     setReplyError(null);
     let sent: VendorEnquiryMessage;
@@ -101,23 +81,16 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
       throw err;
     }
     haptic("commit");
-    // Put the sent message into the thread rather than reading the whole
-    // thread back to learn one row the server has just returned. First,
-    // because the API lists a thread newest first. A thread not yet read has
-    // no list to add it to, and its read may have gone out before the reply,
-    // so it is read again.
     const now = messages();
     if (now && "list" in now && !reading()) setMessages({ list: [sent, ...now.list] });
     else reread();
   }
 
-  // ── Quote form state ──────────────────────────────────────────────────────
   const [quoteAmount, setQuoteAmount] = createSignal("");
   const [quoteNote, setQuoteNote] = createSignal("");
   const [quoting, setQuoting] = createSignal(false);
   const [quoteError, setQuoteError] = createSignal<string | null>(null);
 
-  // Parse amount as a major-unit number; valid iff it's finite and > 0.
   const parsedAmount = () => {
     const n = Number(quoteAmount());
     return Number.isFinite(n) && n > 0 ? n : null;
@@ -149,15 +122,12 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
     }
   }
 
-  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <Card>
       <Button variant="quiet" size="sm" onClick={() => props.onBack()} class="self-start">
         ← Back to enquiries
       </Button>
 
-      {/* A standing note, so `info` and no `alert`: it was on screen before the
-          vendor arrived and has nothing to interrupt anyone about. */}
       <Notice tone="info">
         Enquiries aren't end-to-end encrypted. cire can read these messages to keep the marketplace
         safe — please don't share passwords or card details.
@@ -171,20 +141,9 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
         reply={{ onSend: send, error: replyError() }}
       />
 
-      {/* ── Quote form ───────────────────────────────────────────────────── */}
       <div class={QUOTE_FORM_CLASS}>
         <Eyebrow>Send a quote</Eyebrow>
 
-        {/*
-          The formatted amount is the field's `hint`, not a line inside its
-          `<label>`. Inside the label it became part of the input's accessible
-          *name*, so the box announced itself as "Quote amount $1,200.00" — and
-          re-announced the whole thing on every keystroke.
-
-          The `$` is decoration for the same reason: `type="number"` already
-          means the box holds a number, and the currency is stated in full
-          underneath the moment there is anything to state it about.
-        */}
         <Field
           label="Quote amount"
           hint={parsedAmount() !== null ? aud.format(parsedAmount()!) : undefined}

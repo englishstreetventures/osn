@@ -29,31 +29,14 @@ import WeddingList from "../../src/components/WeddingList";
 import { eyebrowOver } from "../test-support/eyebrow-over";
 import * as pictures from "../test-support/picture-each";
 
-/*
- * No small-caps line repeats the heading under it (DESIGN.md §3, "An eyebrow
- * over a heading says what the screen does not"), on the headed views the
- * end-to-end flows never open: the account's Security view, the re-mint panel, the new-wedding form (which is
- * also the whole page for an organiser with no weddings yet), a vendor's
- * enquiry dialog, which needs a directory listing the stack does not seed, and
- * the picture crop, which needs a picture it does not seed either. And the
- * wedding list with a deleted wedding, which no flow deletes: each tile's slug
- * sits under its name, and "Recently deleted" is the shared muted `Eyebrow`.
- * The form, the two dialogs and the list are pictured at a phone's width and a
- * desktop's, light and dark, in `e2e-artifacts/cire-eyebrows/host/` at the
- * repository root (gitignored).
- */
-
-/** Pictures the page at each width and theme into `e2e-artifacts/cire-eyebrows/host/`. */
 const pictureEach = (name: string) =>
   pictures.pictureEach(name, {
-    // From this file's directory, four levels up is the repository root.
     dir: "../../../../e2e-artifacts/cire-eyebrows/host",
     setTheme: (theme) => {
       document.documentElement.dataset.theme = theme;
     },
   });
 
-/** The portal's two faces are Astro's built fonts; a test sets their fallbacks. */
 function useFallbackFonts() {
   const root = document.documentElement;
   root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
@@ -62,7 +45,6 @@ function useFallbackFonts() {
 
 const urls: string[] = [];
 
-/** A `blob:` URL of an 800×400 picture: two tones under a grid. */
 async function picture(): Promise<string> {
   const canvas = document.createElement("canvas");
   canvas.width = 800;
@@ -134,6 +116,12 @@ describe("a view's heading stands without an eyebrow", () => {
 
   it("in the enquiry dialog", async () => {
     useFallbackFonts();
+    authFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({ listing: { id: "dv_bloom", repliesByEmail: false, canReceive: true } }),
+        { headers: { "Content-Type": "application/json" } },
+      ),
+    );
     render(() => (
       <EnquireDialog
         open
@@ -204,13 +192,11 @@ describe("a view's heading stands without an eyebrow", () => {
         />
       </main>
     ));
-    // Two weddings of one name, told apart by the slug under each.
     const names = screen.getAllByText("Amara & Sam", { exact: true });
     expect(names.map((name) => [eyebrowOver(name), name.nextElementSibling?.textContent])).toEqual([
       ["", "amara-sam"],
       ["", "amara-sam-2"],
     ]);
-    // "Recently deleted" paints as the shared muted `Eyebrow` does.
     const { container } = render(() => <Eyebrow tone="muted">Probe</Eyebrow>);
     const look = (el: Element) => {
       const style = getComputedStyle(el);

@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-09
 ---
 
 # Dev environment (cire + OSN identity)
@@ -57,6 +57,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Vendor portal | `vendor.cire.<D>` | `cire-vendor-dev` (cire) | `vendor.cireweddings.com` |
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
+| Billing Worker, Stripe's webhook only ([[billing-api]]) | `billing.musubi.<D>` | `billing-api-dev` (musubi) | `billing.musubi.social` |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -72,6 +73,7 @@ Backing resources, all in the dev account:
 |---|---|---|
 | D1 | `cire-db-dev` | `cire-db` |
 | D1 | `osn-db-dev` | `osn-db-prod` |
+| D1 | `billing-db-dev` | `billing-db-prod` |
 | D1 | `zap-db-dev` | `zap-db-prod` |
 | R2 | `cire-sheets-dev`, `cire-assets-dev` | `cire-sheets`, `cire-assets` |
 | R2, deletion records ([[backup-dr#Deletion records outside the databases]]) | `osn-deletion-records-dev`, `cire-deletion-records-dev`, `zap-deletion-records-dev` | `osn-deletion-records`, `cire-deletion-records`, `zap-deletion-records` |
@@ -146,7 +148,7 @@ The musubi stack gives `osn-api-dev` zap-api-dev's and cire-api-dev's origins
 (`OSN_DELETION_ABSENT_APPS = "pulse"`): a dev deletion asks Zap and cire for
 their previews and, after the window, erases there, and skips Pulse, which has
 no dev API. `CIRE_API_URL` is also where osn-api-dev ends cire organiser
-sessions; cire-api-dev needs no new secret for the deletion's calls. `OSN_DELETION_FANOUT_MAX_JOBS` is unset, so each cron run reaches
+sessions; cire-api-dev needs no new secret for the deletion's calls. `cire/infra/tests/cross-stack.test.ts` holds osn-api's `CIRE_API_URL` and cire client id equal to cire-api's own `CIRE_API_ORIGIN` and `CIRE_OIDC_CLIENT_ID`. `OSN_DELETION_FANOUT_MAX_JOBS` is unset, so each cron run reaches
 at most 4 jobs ([[account-deletion#The app contract]]).
 
 ---
@@ -375,6 +377,16 @@ real guest's details are copied into dev** — the synthetic names, codes and
 dietary notes are invented and deterministic. The seed is `INSERT OR IGNORE`,
 so it never overwrites a row a tester changed.
 
+`cire/db/seed/dev-seed.sql` is generated: after editing anything under
+`cire/db/seed/data/`, run `bun run --cwd cire/db seed:generate` and commit the
+output; never edit the SQL by hand. `cire/db/tests/seed/seed.test.ts`
+regenerates it and fails CI on any byte of drift, so `seed/data/households.ts`
+draws from a fixed-seed PRNG in a fixed order: never use `Math.random` or
+`Date.now` there, and append to a weighted list rather than reorder it. Seed
+rows skip the API's validators, so every value must still pass them. A budget
+category, for one, must be a key in `cire/api/src/lib/service-categories.ts`,
+or the row seeds and then refuses every organiser write.
+
 The osn seed holds the cire OIDC client row and cire-api's ARC key, nothing else.
 A re-import never re-enables a client or a key someone disabled or revoked in
 the database, so a revoked key is replaced under a new `CIRE_API_ARC_KEY_ID`
@@ -494,6 +506,12 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      (at least 32 characters; zap-api reads the same one), `OSN_JWT_PRIVATE_KEY`, `OSN_JWT_PUBLIC_KEY`,
      `OSN_PAIRWISE_SALT`, `OSN_SESSION_IP_PEPPER`, `OSN_TOTP_ENCRYPTION_KEY`,
      `RESEND_API_KEY`.
+   - osn-api, zap-api and cire-api, one value for all three:
+     `OSN_ARC_KID_SECRET` (at least 32 characters, `openssl rand -base64 32`,
+     never `INTERNAL_SERVICE_SECRET`'s value), which keys the MAC on osn-api's
+     ARC key ids. The musubi, zap and cire stacks each refuse to deploy without
+     it, and an app holding another value than osn-api's refuses its calls
+     ([[production-deploy#5.11 The ARC key-id secret 🔑]]).
    - cire-api: `CIRE_API_ARC_KEY_ID` (a UUID), `CIRE_API_ARC_PRIVATE_KEY` (a
      **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`,
      `CIRE_OWNER_NOTICE_MARK_SECRET` (at least 32 characters, `openssl rand
@@ -504,18 +522,18 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      reads the first three too, to derive the OIDC client's hash and the ARC
      public key for osn-api's seed; the step that deploys the musubi stack holds
      none of them ([[infrastructure-as-code#Seeds and the ARC registration]]).
+   - billing-api: `BILLING_STRIPE_SECRET_KEY` (a test-mode key, starting
+     `sk_test_` or `rk_test_`, of its own: never cire-api's
+     `STRIPE_SECRET_KEY`, which the inventory forbids on this Worker) and
+     `STRIPE_BILLING_WEBHOOK_SECRET` (starting `whsec_`, step 6). The musubi
+     stack refuses to deploy while either is missing, so osn-api's dev deploys
+     stop with it ([[billing-api#Configuration]]).
    - Optional, one value for both osn-api and cire-api:
      `CIRE_INTERNAL_REVOKE_SECRET` (at least 32 characters, `openssl rand -base64 32`).
      With it, sign out everywhere else and revoking cire's connection end the
      account's cire organiser sessions
      ([[sessions#Sign out everywhere else reaches cire]]). After setting or
      changing it, deploy both the musubi and cire stacks.
-   - Optional, one value for osn-api, zap-api and cire-api:
-     `OSN_ARC_KID_SECRET` (at least 32 characters, `openssl rand -base64 32`),
-     which keys a MAC on osn-api's ARC key ids. Set it, then dispatch Deploy and
-     check the musubi stack deployed: a cire-api holding it refuses osn-api's
-     calls until osn-api holds it too
-     ([[production-deploy#5.11 The ARC key-id secret 🔑]]).
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in
      `cire/invites`, fixed so two builds of one commit match. Root `turbo.json`
      passes it to the build without hashing it, and that build runs with turbo's
@@ -526,10 +544,12 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      and fails every browser host's smoke check.
 
    The cire, musubi and zap stacks refuse to deploy while a value breaks its
-   dev rule: a `STRIPE_SECRET_KEY` that is not a test-mode key, or a
-   `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
+   dev rule: a `STRIPE_SECRET_KEY` or `BILLING_STRIPE_SECRET_KEY` that is not
+   a test-mode key, a `STRIPE_BILLING_WEBHOOK_SECRET` that does not start
+   `whsec_`, or a `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
    `CIRE_OWNER_NOTICE_MARK_SECRET`, `INTERNAL_SERVICE_SECRET` or
-   `OSN_ARC_KID_SECRET` shorter than 32 characters
+   `OSN_ARC_KID_SECRET` shorter than 32 characters, or an `OSN_ARC_KID_SECRET`
+   equal to `INTERNAL_SERVICE_SECRET`
    ([[infrastructure-as-code#GitHub Environment secrets]]).
 
    `secrets:check-github -- --tier dev` lists any missing Worker secret,
@@ -560,7 +580,11 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    and `https://api.cire.<D>/api/stripe/platform-webhook` (each stack run's
    summary prints both as `stripe_webhook_url` and `stripe_platform_webhook_url`);
    their signing secrets go in `STRIPE_WEBHOOK_SECRET` and
-   `STRIPE_PLATFORM_WEBHOOK_SECRET`. [[stripe-webhooks]]
+   `STRIPE_PLATFORM_WEBHOOK_SECRET`. [[stripe-webhooks]] A third endpoint,
+   `https://billing.musubi.<D>/webhook`, on the Stripe account
+   `BILLING_STRIPE_SECRET_KEY` belongs to, takes the events
+   [[billing#Wiring a consumer]] lists; its signing secret goes in
+   `STRIPE_BILLING_WEBHOOK_SECRET`.
 7. **The state store.** Run **Actions → Alchemy state store** with `tier: dev,
    action: bootstrap`, then `action: check`.
 8. **The first deploys**, on `main`:
@@ -657,7 +681,8 @@ Things to know when building it:
 > `id.musubi.<D>` or `zap.cire.<D>` would break every dev fetch and the whole
 > OIDC redirect, and the failure looks like a CORS bug rather than an auth
 > policy. They stay guarded by the CORS allowlist and `origin-guard.ts`, exactly
-> as production is.
+> as production is. `billing.musubi.<D>` stays open too: Stripe cannot pass
+> Access, and the Worker's one route checks Stripe's signature.
 
 ### The smoke check's service token
 
@@ -718,6 +743,8 @@ route, every parameter and every error shape, and nothing reads it at runtime.
 generated clients are built from those files, and each generator boots its own
 app to produce one. So a deployed public host gains nothing by serving it and
 saves an attacker the cheapest reconnaissance step there is.
+
+The committed documents pass through `normalize` ([normalize.ts](../../shared/openapi-tools/src/normalize.ts)), because swift-openapi-generator rejects what `@elysiajs/openapi` writes. It fixes four shapes: void content on a 204, OpenAPI 3.0's `nullable`, an `anyOf` with a null branch (from which the generator drops the whole field), and a bare name in a nested `$ref`. The plugin's `exclude.paths` matches by exact string and ignores a RegExp entry, so excluded prefixes are dropped after rendering. Keys are sorted, so CI's freshness diff compares a stable file.
 
 > [!important] The tier comes from the `env` binding, never `process.env`
 > On workerd `process.env` is a shim populated from `[vars]` on first access,

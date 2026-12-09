@@ -10,8 +10,6 @@ import {
 } from "@cire/theme";
 import { Schema, SchemaTransformation } from "effect";
 
-// ── Image slots ───────────────────────────────────────────────────────────────
-
 /**
  * The fixed set of customisable image slots on the invite. Closed on purpose:
  * the builder is deliberately a few well-placed slots, not a generic
@@ -42,8 +40,6 @@ export function slotRequiresSession(slot: InviteImageSlot): boolean {
   return slot === "footer";
 }
 
-// ── Image crop rectangle ──────────────────────────────────────────────────────
-
 /**
  * A normalised crop rectangle in SOURCE FRACTIONS (0..1): `x`/`y` are the
  * top-left of the visible region, `w`/`h` its size, each as a fraction of the
@@ -73,11 +69,6 @@ export interface ImageCrop {
   natH?: number;
 }
 
-/**
- * A crop as it arrives — the six fields {@link isValidCrop} reads, each still
- * `unknown` because the value comes off the wire or out of a stored JSON blob.
- * Nothing may treat one of these as a number before that gate has run.
- */
 interface CropCandidate {
   x?: unknown;
   y?: unknown;
@@ -87,12 +78,10 @@ interface CropCandidate {
   natH?: unknown;
 }
 
-/** The shape says only "an object"; {@link isValidCrop} checks every field. */
 function isCropCandidate(value: unknown): value is CropCandidate {
   return typeof value === "object" && value !== null;
 }
 
-/** A finite, strictly-positive number (used to validate the optional dims). */
 function isPositiveFinite(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n) && n > 0;
 }
@@ -124,12 +113,8 @@ export function isValidCrop(value: unknown): value is ImageCrop {
   if ([x, y, w, h].some((n) => !Number.isFinite(n))) return false;
   if (x < 0 || y < 0 || w <= 0 || h <= 0) return false;
   if (x > 1 || y > 1 || w > 1 || h > 1) return false;
-  // Use a tiny epsilon so floating-point rounding from the cropper (e.g. a box
-  // that fills the image, x+w = 1.0000001) isn't spuriously rejected.
   const EPS = 1e-6;
   if (x + w > 1 + EPS || y + h > 1 + EPS) return false;
-  // Optional source dims: tolerate absence (legacy crop), reject a present-but-bad
-  // value so the stored shape can't carry a 0/NaN/∞ dimension.
   if (natW !== undefined && !isPositiveFinite(natW)) return false;
   if (natH !== undefined && !isPositiveFinite(natH)) return false;
   return true;
@@ -149,16 +134,6 @@ export function cropAspect(crop: ImageCrop): number | null {
   return Number.isFinite(aspect) && aspect > 0 ? aspect : null;
 }
 
-/**
- * A nullable crop field. `null` clears the crop back to the default centre
- * `object-cover`; a present value must be a valid rectangle (see
- * {@link isValidCrop}) or the whole body is rejected with a 400 — never
- * persisted. The decode passes the validated rectangle through unchanged.
- *
- * `natW`/`natH` are optional (the browser supplies them on a fresh crop; an old
- * client or a legacy value omits them). They are validated by `isValidCrop` when
- * present; `Schema.optional` keeps the round-trip total either way.
- */
 const CropField = Schema.NullOr(
   Schema.Struct({
     x: Schema.Number,
@@ -220,12 +195,6 @@ export function decodeCrop(raw: string | null): ImageCrop | null {
   return isValidCrop(parsed) ? parsed : null;
 }
 
-// ── Text customisation ────────────────────────────────────────────────────────
-
-// A nullable, length-bounded copy field. `null` (or an all-whitespace value the
-// service normalises to null) means "fall back to the built-in default". Caps
-// keep a compromised/abusive organiser token from stuffing the public invite
-// with unbounded text.
 const copyField = (max: number) => Schema.NullOr(Schema.String.check(Schema.isMaxLength(max)));
 
 /**
@@ -239,53 +208,14 @@ export const InviteTextBody = Schema.Struct({
   storyEyebrow: copyField(80),
   storyHeading: copyField(160),
   storyBody: copyField(4000),
-  // Events ("details") section header — the eyebrow + heading above the guest's
-  // event cards (defaults "Celebrate With Us" / "Your Events"). Same caps as the
-  // story eyebrow/heading — they render in the same visual slots.
   detailsEyebrow: copyField(80),
   detailsHeading: copyField(160),
-  // Post-claim welcome greeting — the line under the family/guest name (default
-  // "We are delighted to invite you to celebrate with us."). A short personal
-  // sentence or two, so a modest cap.
   welcomeMessage: copyField(300),
-  // Closing note in the invite footer — the line the couple signs off with
-  // ("Looking forward to celebrating with you", "No boxed gifts please"). Unlike
-  // the fields above it has NO built-in default: null/whitespace ⇒ the footer
-  // note is not rendered. A short sign-off, so the same modest cap as the
-  // welcome greeting.
   footerMessage: copyField(300),
-  // Optional host override for the FIRST line of the copyable invite message
-  // (the line above the guest-site URL and the labelled claim code). A
-  // free-text string capped at 600 chars — a couple of short sentences, enough
-  // for a warm personal note without letting a compromised token stuff the
-  // clipboard payload unbounded.
-  // Copied as plain text, never rendered as HTML, so no escaping; trimmed +
-  // empty/whitespace-to-null by the service like the other copy fields.
   inviteMessage: copyField(600),
 });
 export type InviteTextBody = Schema.Schema.Type<typeof InviteTextBody>;
 
-// ── Hero display sliders ────────────────────────────────────────────────────────
-
-/**
- * Fine-grained hero display sliders (organiser choice; migration 0018 replaced
- * the coarse 0017 `blurred|regular` / `none|solid` enums). Each is a bounded
- * integer with a default that reproduces TODAY's look:
- *
- *  - `heroBlur` (0–40, default 28) — the server-side Gaussian blur radius on the
- *    hero backdrop image. 28 = the current soft `hero-bg` look; 0 = the sharp
- *    full-bleed photo. This is now PER-WEDDING (it overrides the former fixed
- *    `VARIANT_BLUR["hero-bg"]` constant), so the serve route reads it off the row
- *    and saving it bumps `updatedAt` to bust the transform cache.
- *  - `titleBackdropOpacity` (0–100, default 0) — opacity (÷100) of the dark
- *    legibility panel behind the hero title text. 0 = no panel.
- *  - `titleBackdropBlur` (0–20, default 0) — frosted-glass `backdrop-filter` blur
- *    in px behind the title. 0 = no frost.
- *
- * Bounds are enforced server-side: an out-of-range value is CLAMPED into the
- * range (not rejected) so a slightly-stale client can't 400 the whole theme
- * save, while a non-integer / non-number is a ParseError → 400.
- */
 const HERO_BLUR_MIN = 0;
 const HERO_BLUR_MAX = 40;
 export const HERO_BLUR_DEFAULT = 28;
@@ -294,7 +224,6 @@ const TITLE_BACKDROP_OPACITY_MAX = 100;
 const TITLE_BACKDROP_BLUR_MIN = 0;
 const TITLE_BACKDROP_BLUR_MAX = 20;
 
-/** Clamp an integer into [min, max] (server-side range enforcement). */
 function clampInt(value: number, min: number, max: number): number {
   const n = Math.round(value);
   if (n < min) return min;
@@ -302,12 +231,6 @@ function clampInt(value: number, min: number, max: number): number {
   return n;
 }
 
-/**
- * A bounded integer slider field. Accepts any integer (a finite whole number;
- * a non-number / non-integer / NaN is a ParseError → 400) and CLAMPS it into
- * [min, max] via the decode transform, so the persisted value is always in range
- * regardless of what the client sends.
- */
 const sliderField = (min: number, max: number) =>
   Schema.Int.pipe(
     Schema.decodeTo(
@@ -319,52 +242,24 @@ const sliderField = (min: number, max: number) =>
     ),
   );
 
-// ── Theme (per-section colours + fonts) ─────────────────────────────────────────
-
 /**
  * The named sections an organiser can tone. Closed on purpose — same philosophy
  * as the image slots: a few well-placed sections, not a page-builder.
  */
 export const THEME_SECTIONS = ["hero", "story", "details", "welcome"] as const;
 
-/**
- * The font allow-list and the colour-scheme vocabulary both live in
- * `@cire/theme` — the single copy every side of the boundary imports. A
- * free-text font name/URL stays deliberately impossible (an arbitrary
- * `@font-face` on the static guest site is a render-blocking performance
- * footgun and a CSS/SSRF-injection surface), and a tone/preset key is likewise
- * bounded rather than free text.
- */
-
 const FontField = Schema.NullOr(Schema.Literals(FONT_CHOICES));
 
-// Global typography options (migration 0048). Closed enum KEYS from
-// `@cire/theme` — each resolves there to a fixed CSS value (scale factor /
-// numeric weight / `normal`|`italic`), so free text can never reach a rendered
-// `style`. `null` ⇒ the design pack's built-in look.
 const HeadingSizeField = Schema.NullOr(Schema.Literals(HEADING_SIZE_CHOICES));
 const WeightField = Schema.NullOr(Schema.Literals(FONT_WEIGHT_CHOICES));
 const StyleField = Schema.NullOr(Schema.Literals(FONT_STYLE_CHOICES));
 
-/** Which derived surface a section sits on. `null` ⇒ the page ground. */
 const ToneField = Schema.NullOr(Schema.Literals(SECTION_TONES));
 
-/**
- * Which curated scheme the organiser started from. Presentation only — the five
- * seeds are what actually render — so an unknown/stale key is harmless, but it
- * is still bounded so it can never carry free text into the builder's UI.
- */
 const PresetField = Schema.NullOr(Schema.Literals(PALETTE_PRESET_KEYS));
 
-/**
- * Strict CSS-colour allow-list — the write-time half of the CSS-injection
- * gate. The single source of truth lives in `@cire/theme` and is shared
- * with the guest site's render-time check, so the two sides cannot drift.
- */
 const isThemeColor = isSafeCssColor;
 
-// A nullable colour field: `null` clears back to the default token; a present
-// value must pass the allow-list or the whole body is rejected with a 400.
 const ColorField = Schema.NullOr(
   Schema.String.check(
     Schema.makeFilter((s) =>
@@ -388,38 +283,26 @@ const ColorField = Schema.NullOr(
 export const InviteThemeBody = Schema.Struct({
   headingFont: FontField,
   bodyFont: FontField,
-  // Global typography options — heading size/weight/style + body weight/style.
   headingSize: HeadingSizeField,
   headingWeight: WeightField,
   headingStyle: StyleField,
   bodyWeight: WeightField,
   bodyStyle: StyleField,
-  // Which curated scheme the organiser started from (presentation only — the
-  // five seeds are what render).
   palettePreset: PresetField,
-  // The five seeds. `null` ⇒ fall back to that role's value in the default
-  // preset, so a partly-filled scheme is always renderable.
   paletteGround: ColorField,
   paletteCard: ColorField,
   paletteInk: ColorField,
   paletteGilt: ColorField,
   paletteBloom: ColorField,
-  // Which derived surface each section sits on (`null` ⇒ the page ground).
   heroTone: ToneField,
   storyTone: ToneField,
   detailsTone: ToneField,
   welcomeTone: ToneField,
-  // Hero display sliders. Non-nullable bounded ints — the builder always submits
-  // all three, each is clamped into range on decode (out-of-range is silently
-  // clamped, not rejected), and a non-integer is a ParseError → 400. The
-  // defaults (28 / 0 / 0) reproduce today's look.
   heroBlur: sliderField(HERO_BLUR_MIN, HERO_BLUR_MAX),
   titleBackdropOpacity: sliderField(TITLE_BACKDROP_OPACITY_MIN, TITLE_BACKDROP_OPACITY_MAX),
   titleBackdropBlur: sliderField(TITLE_BACKDROP_BLUR_MIN, TITLE_BACKDROP_BLUR_MAX),
 });
 export type InviteThemeBody = Schema.Schema.Type<typeof InviteThemeBody>;
-
-// ── Section visibility switches ───────────────────────────────────────────────
 
 /**
  * Body for `PUT /invite/visibility` — one boolean per switchable section
@@ -466,10 +349,6 @@ export const InviteEnvelopeBody = Schema.Struct({
 });
 export type InviteEnvelopeBody = Schema.Schema.Type<typeof InviteEnvelopeBody>;
 
-// ── Fixed-path guest lookup ─────────────────────────────────────────────────────
-
-/** Longest slug the lookup accepts. A real slug is at most 67 characters (a
- *  60-character base, a hyphen and a 6-character suffix); the rest is slack. */
 const MAX_RESOLVE_SLUG = 128;
 
 /** Body for `POST /api/invite/resolve`: the slug the guest site read from its query. */

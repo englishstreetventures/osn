@@ -56,7 +56,6 @@ interface ImportPlan {
   eventLinkCreates: unknown[];
   eventLinkRemoves: unknown[];
   warnings: string[];
-  /** Checklist tasks linked to the events the upload removes; absent when none. */
   linkedTasks?: LinkedTaskPreview[];
 }
 
@@ -73,12 +72,9 @@ interface PreviewResponse {
   plan: ImportPlan;
   warnings: string[];
   scope?: ImportKind | "both";
-  /** How many guest addresses the sheet sets on the organiser's word. Absent
-   *  from an API older than addresses. */
   emailAttestations?: number;
 }
 
-/** The `changes/apply` body this panel sends. */
 interface ApplyResponse {
   summary: {
     changeId: string;
@@ -94,15 +90,6 @@ interface ApplyResponse {
   };
 }
 
-/**
- * The per-sheet copy. Everything that differs between the two panels is here, so
- * the panel body itself is kind-agnostic — the events module gets the events
- * sheet and nothing else, the guests module the guests sheet and nothing else.
- *
- * `scopeHint`'s reassurance ("won't be touched") is the load-bearing half: a
- * one-sheet upload is only safe to reach for if it's obvious the other half
- * survives it.
- */
 const KIND = {
   events: {
     noun: "events",
@@ -135,10 +122,8 @@ const KIND = {
 } satisfies Record<
   ImportKind,
   {
-    /** What the sheet holds, as the scope notice names it. */
     noun: string;
     title: string;
-    /** The file name organisers are told to upload, and the label on the input. */
     fileName: string;
     templateFile: string;
     buildTemplate: () => string;
@@ -146,25 +131,16 @@ const KIND = {
     exportLabel: string;
     exportHint: string;
     scopeHint: string;
-    /** The JSON key the CSV body is posted under. */
     bodyKey: "eventsCsv" | "guestsCsv";
   }
 >;
 
-/** The API's per-import payload cap (`cire/api/src/routes/organiser-changes.ts`).
- *  Mirrored so the panel can refuse before reading; the server stays the
- *  authority. */
 const ONE_MB = 1 * 1024 * 1024;
 
 function readFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.addEventListener("load", () => resolve(String(reader.result ?? "")));
-    // A deliberate message rather than `reader.error`: that is a `DOMException`,
-    // whose `instanceof Error` result varies by engine — so the catch upstream
-    // would surface either a cryptic `NotReadableError` or the generic "Preview
-    // failed.", neither of which says the FILE was the problem (deleted, moved,
-    // or permission revoked between picking and submitting).
     reader.addEventListener("error", () =>
       reject(
         new Error(
@@ -196,24 +172,15 @@ export default function ImportPanel(props: {
 }) {
   const { authFetch } = useAuth();
   const copy = () => KIND[props.kind];
-  // The spreadsheet upload posts through the canonical `changes/*` front door
-  // (the CSV body shape `{eventsCsv, guestsCsv}`), same pipeline the editor uses.
   const importUrl = (op: string) => apiUrl(weddingPath(props.weddingId, `/changes/${op}`));
   const [file, setFile] = createSignal<File | null>(null);
-  // A ref so "Remove" can clear the native input's own selection — otherwise the
-  // filename stays in the control while our signal says nothing is chosen, and
-  // re-picking the same file wouldn't even fire `change`.
   let fileInput: HTMLInputElement | undefined;
   const [busy, setBusy] = createSignal(false);
   const [exporting, setExporting] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [preview, setPreview] = createSignal<PreviewResponse | null>(null);
   const [applied, setApplied] = createSignal<ApplyResponse["summary"] | null>(null);
-  // Whether the organiser chose to remove the checklist tasks linked to the
-  // events the upload removes. Asked afresh for every preview.
   const [removeLinked, setRemoveLinked] = createSignal(false);
-  // The organiser's tick on the address attestation, for the preview on
-  // screen; a new preview starts unticked.
   const [attested, setAttested] = createSignal(false);
   createEffect(preview, () => {
     setAttested(false);
@@ -231,14 +198,6 @@ export default function ImportPanel(props: {
       haptic("reject");
       return setError(`Choose a ${copy().fileName} file.`);
     }
-    // Refuse an oversized file HERE rather than after reading it. The
-    // server is still the authority (it 413s on Content-Length, then again on
-    // the parsed bytes) — but reaching that answer costs the tab a full read of
-    // the file into a JS string plus a `JSON.stringify` of the same bytes again,
-    // and then an upload of the result. A `.csv` that is really a database dump
-    // or a renamed video stalls the organiser's own browser for all of it. Same
-    // wording the 413 would produce, so the limit reads identically wherever it
-    // is hit.
     if (chosen.size > ONE_MB) {
       haptic("reject");
       return setError(formatImportError(413, {}));
@@ -246,10 +205,6 @@ export default function ImportPanel(props: {
 
     setBusy(true);
     try {
-      // Send ONLY this module's sheet: the omitted key tells the API this change
-      // isn't authoritative over the other half, so it's left untouched. An empty
-      // string would instead read as "an empty sheet" — i.e. delete everything —
-      // which is exactly the mistake the key omission avoids.
       const csv = await readFile(chosen);
       const res = await authFetch(importUrl("preview"), {
         method: "POST",
@@ -257,8 +212,6 @@ export default function ImportPanel(props: {
         body: JSON.stringify({ [copy().bodyKey]: csv }),
       });
       if (!res.ok) {
-        // The API locates the bad cell for us (reason + row + column + which
-        // sheet); spend all of it, instead of showing the bare `error` string.
         const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
         throw new Error(formatImportError(res.status, body));
       }
@@ -274,11 +227,8 @@ export default function ImportPanel(props: {
     }
   }
 
-  /** The apply body: the change, the linked tasks the organiser chose to
-   *  remove, and the attestation once ticked. */
   function applyBody(p: PreviewResponse): ApplyChangeBody {
     const body: ApplyChangeBody = { changeId: p.changeId };
-    // Linked tasks are kept unless the organiser ticked the box.
     const linked = p.plan.linkedTasks ?? [];
     if (removeLinked() && linked.length > 0) body.removeLinkedTasks = linked.map((t) => t.id);
     if (needsAttestation() && attested()) {
@@ -300,15 +250,7 @@ export default function ImportPanel(props: {
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
-        // A preview that can never apply takes its Apply with it: every 409
-        // but another change still writing (which the same preview outlasts),
-        // and a 402 the guest cap gave while this change was writing. A 402
-        // from the check before the write saved nothing, so its preview
-        // applies after an upgrade. The sheet stays chosen: Preview uploads it
-        // again.
         if (res.status === 409 ? !isChangeInProgress(body) : isHeadMoved(body)) setPreview(null);
-        // A moved head means a change landed — someone else's, or this one's
-        // first batches — that the cached rows do not hold.
         if (isHeadMoved(body)) {
           invalidateEvents(props.weddingId);
           invalidateGuests(props.weddingId);
@@ -318,32 +260,14 @@ export default function ImportPanel(props: {
         throw new Error(formatImportError(res.status, body));
       }
       const data = (await res.json()) as ApplyResponse;
-      // Fires before the reload below — the tap is the confirmation the write
-      // landed, and the page is about to go away and take the toast with it.
       haptic("commit");
       setApplied(data.summary);
       setPreview(null);
-      // Deliberately NOT `clearFile()` — that path also drops the applied
-      // summary (a summary from a previous upload isn't about a newly chosen
-      // file), which is exactly the thing just set on the line above. Reset the
-      // control by hand instead.
       setFile(null);
       if (fileInput) fileInput.value = "";
-      // An apply can create/update/remove events, so the cached events list for
-      // this wedding is now stale — drop it so the Events tab refetches fresh
-      // rows on its next mount (rather than reusing the pre-import cache).
       invalidateEvents(props.weddingId);
-      // And the times of the checklist tasks linked to those events. The
-      // reload below reads the wedding list again.
       scheduleChanged(props.weddingId, { reloading: true });
-      // An apply also changes households/guests, so drop the guest cache too
-      // (both are weddingId-keyed stores). The reload below
-      // re-mounts every module fresh; invalidating keeps the caches honest even
-      // if the reload is ever removed.
       invalidateGuests(props.weddingId);
-      // Households are the third of one consistency unit — invalidating two of the
-      // three is what leaves a stale household in the editor draft, and a stale
-      // household in an id-authoritative draft is a destructive remove+create.
       invalidateHouseholds(props.weddingId);
       guestListChanged(props.weddingId);
       window.location.reload();
@@ -363,43 +287,19 @@ export default function ImportPanel(props: {
     setError(null);
   }
 
-  /**
-   * Point the panel at a different sheet — or at none.
-   *
-   * The `setPreview(null)` is the load-bearing line, and it belongs to EVERY
-   * change of selection, not just to Remove. A standing preview holds the
-   * `changeId` of the plan the server computed for the OLD bytes, and Apply
-   * commits that id — so a panel that keeps the diff on screen while the control
-   * names a different file is offering to apply the wrong sheet, with a
-   * plausible-looking diff above the button. The plan can reconcile away a whole
-   * half of the wedding, so "picked the wrong file, re-picked the right one" must
-   * not be a way to write the wrong one.
-   */
   function selectFile(next: File | null) {
     setFile(next);
     setPreview(null);
-    // The applied summary describes the PREVIOUS upload, so it isn't about this
-    // file either. (The apply path sets it and resets the control by hand, so it
-    // deliberately doesn't come through here.)
     setApplied(null);
     if (next === null && fileInput) fileInput.value = "";
   }
 
-  /** Drop the chosen sheet — both our signal and the native input's selection. */
   function clearFile() {
     haptic("dismiss");
     selectFile(null);
   }
 
-  /**
-   * Download the wedding's CURRENT rows as a re-importable sheet (the import
-   * template schema, built server-side) — the "export current state" half of the
-   * round trip: edit the file in any spreadsheet tool, then upload it back
-   * through this panel.
-   */
   async function downloadCurrent() {
-    // In-flight guard: a double-click must not fire duplicate export
-    // fetches — same shape as EventTable's export button.
     if (exporting()) return;
     setExporting(true);
     setError(null);
@@ -431,8 +331,6 @@ export default function ImportPanel(props: {
         >
           {copy().templateLabel}
         </Button>
-        {/* Round-trip export: the current data in the same format the import
-            reads, so it can be tweaked in a spreadsheet tool and re-uploaded. */}
         <Show when={props.canManage}>
           <Button variant="quiet" onClick={() => void downloadCurrent()} disabled={exporting()}>
             {copy().exportLabel}
@@ -446,13 +344,7 @@ export default function ImportPanel(props: {
       <CsvFormatHelp kind={props.kind} />
 
       <form class="flex flex-col gap-4" onSubmit={handlePreview}>
-        {/* The chosen-file chip sits OUTSIDE the <label>, not inside it: a
-            control nested in a label inherits the label's text as its
-            accessible name ("events.csv events.csv" instead of "Remove"), and a
-            click on it would also re-open the file picker the label points at. */}
         <div class="flex flex-col gap-1.5">
-          {/* `Field` for the label wiring only: the picker is `FileInput`, whose
-              button is the part a host clicks, not `Input`'s box. */}
           <Field label={copy().fileName}>
             {(field) => (
               <FileInput
@@ -473,9 +365,6 @@ export default function ImportPanel(props: {
           </Show>
         </div>
 
-        {/* Say out loud which half the chosen file will touch — the whole point
-            of a one-sheet upload is that the other half is safe, and an organiser
-            shouldn't have to infer that from zero counts in the diff. */}
         <Show when={file()}>
           <p
             aria-live="polite"
@@ -507,15 +396,6 @@ export default function ImportPanel(props: {
         {(p) => (
           <div class={DIFF_PREVIEW_CLASS}>
             <h3 class="font-display text-gold-ink text-ui-md">Diff preview</h3>
-            {/* The reassurance under a destructive confirm is read off the
-                SERVER's echoed scope, not off what this panel believes it sent.
-                Today they cannot disagree — one key goes out, and the API
-                derives scope from which keys are present — but "your events won't
-                be touched" is the sentence an organiser trusts before applying a
-                plan that can reconcile away a whole half of the wedding, and a
-                sentence like that should not be a client-side guess. If the
-                echoed scope is ever anything but this module's, say so loudly
-                rather than reassuring about a half this change does manage. */}
             <Show
               when={p().scope !== undefined && p().scope !== props.kind}
               fallback={<p class="text-text-muted text-ui-sm">{copy().scopeHint}</p>}
@@ -535,10 +415,6 @@ export default function ImportPanel(props: {
               />
             </Show>
             <Show when={p().plan.warnings.length > 0}>
-              {/* A real list with the platform's own markers, rather than a
-                  flex column with a `::before` glyph: a flex item is blockified
-                  and loses its `::marker`, and a bullet that is generated
-                  content is read out as content by some screen readers. */}
               <ul class="text-text-muted text-ui-sm list-disc space-y-1 pl-5">
                 <For each={p().plan.warnings}>{(w) => <li>{w}</li>}</For>
               </ul>
@@ -582,23 +458,6 @@ export default function ImportPanel(props: {
   );
 }
 
-/**
- * A column-name chip. `required` (mandatory) columns read in `gold-ink` on a
- * gold-tinted, gold-bordered ground; optional ones stay muted on the plain page
- * ground. Two things this deliberately does NOT do:
- *
- * - Reach for `--gold` or `--gold-dim`. Both are *metal* — ornament, rules, the
- *   `gilt-rule` — and neither carries a text-contrast contract: `--gold-dim` is
- *   `--gold` at ~30% alpha (barely there on `bg`), and `--gold` itself measures
- *   ~2.4:1 in the light ramp. `--gold-ink` is the readable variant, held to
- *   4.5:1 over `bg` and `surface` in every ramp by `styles/tokens.test.ts`. The
- *   mandatory chips were the least readable text in the panel while being the
- *   one thing an organiser must not misread.
- * - Rely on colour alone (WCAG 1.4.1). The required chips carry a trailing `*`
- *   and an `sr-only` "(mandatory)", so the distinction survives greyscale, a
- *   colour-vision deficiency, and a screen reader alike. {@link KeyLegend} shows
- *   the same marked-up chip so the key and the chips are the same object.
- */
 function Col(props: { children: string; required?: boolean }) {
   return (
     <code
@@ -619,11 +478,6 @@ function Col(props: { children: string; required?: boolean }) {
   );
 }
 
-/**
- * The mandatory-vs-optional key — a small labelled legend tying the look of the
- * column chips to "mandatory" vs "optional". Rendered **once** at the top of
- * step 2, above the sheet's column list.
- */
 function KeyLegend() {
   return (
     <div class="text-ui-sm flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -638,13 +492,6 @@ function KeyLegend() {
   );
 }
 
-/**
- * A collapsible "Formatting tips" aside — the deep, per-field guidance (timestamp
- * shape, IANA timezone, palette syntax, attendance tokens) lives behind a
- * disclosure so the default sheet view stays short and scannable and the
- * nitty-gritty is one click away. Nested: it sits inside a step card of the
- * guide, so it takes the small corner.
- */
 function FormattingTips(props: { children: JSX.Element }) {
   return (
     <Disclosure nested summary="Formatting tips">
@@ -653,7 +500,6 @@ function FormattingTips(props: { children: JSX.Element }) {
   );
 }
 
-/** The numbered circle that leads each step card. */
 function StepBadge(props: { n: number }) {
   return (
     <span class="border-gold/50 text-gold-ink text-ui-sm font-ui-mono flex h-6 w-6 shrink-0 items-center justify-center rounded-full border">
@@ -662,11 +508,6 @@ function StepBadge(props: { n: number }) {
   );
 }
 
-/**
- * A 2-row illustration of the per-event invite columns — the part organisers
- * trip on. Two guests in one family with `yes` cells under named event columns
- * and a blank ("—") for a guest not invited to that event.
- */
 function MiniMatrix() {
   return (
     <div class="border-border/70 rounded-hair overflow-hidden border">
@@ -695,7 +536,6 @@ function MiniMatrix() {
   );
 }
 
-/** A step card: numbered badge + serif title, then the step body. */
 function StepCard(props: { n: number; title: string; children: JSX.Element }) {
   return (
     <li class="border-border bg-surface/30 flex flex-col gap-3 rounded-sm border p-4">
@@ -708,14 +548,6 @@ function StepCard(props: { n: number; title: string; children: JSX.Element }) {
   );
 }
 
-/**
- * The Events-sheet guidance: the required/optional column chips followed by the
- * format rules. Every rule mirrors the cire-api parser
- * (`cire/api/src/services/spreadsheet.ts`): the local wall-clock Start/End
- * format, the IANA Timezone that says which clock they're on, the http(s)
- * Pinterest/Maps URLs, and the
- * `Name:#hex|Name:#hex` dress-code palette the parser splits on `|`.
- */
 function EventsGuidance() {
   return (
     <div class="flex flex-col gap-3">
@@ -836,13 +668,6 @@ function EventsGuidance() {
   );
 }
 
-/**
- * The Guests-sheet guidance: the four fixed required columns, the one-column-per-
- * event convention (with a {@link MiniMatrix} worked example), and the
- * guests-specific rules. Mirrors the parser: required columns are
- * `REQUIRED_GUEST_COLUMNS`, households group by repeating the same Family Name,
- * and an event cell is truthy on `yes`/`true`/`1`/`x` (blank ⇒ not invited).
- */
 function GuestsGuidance() {
   return (
     <div class="flex flex-col gap-3">
@@ -918,25 +743,7 @@ function GuestsGuidance() {
   );
 }
 
-/**
- * "How to structure your sheet" — a three-step visual guide that mirrors the
- * cire-api parser (`cire/api/src/services/spreadsheet.ts`). The steps follow the
- * natural flow a non-technical couple takes: ① grab the template, ② fill in the
- * details, ③ upload, preview, and apply. A native <details>/<summary> keeps the
- * whole guide keyboard- and screen-reader-accessible.
- *
- * **It opens itself exactly once.** The first time an organiser meets an import
- * panel the guide is expanded and glowing, because a first upload without it is
- * a 422; from the second time on it starts collapsed, because by then it sits
- * between the organiser and the file picker. The bit is stored in `localStorage`
- * (see `lib/import-help.ts`) and marked on mount, so the "first time" survives a
- * reload rather than re-firing on every visit. The glow is dropped the moment
- * the disclosure is touched — it is an invitation to read, not an ornament.
- */
 function CsvFormatHelp(props: { kind: ImportKind }) {
-  // Read ONCE, at construction: `open` on a <details> is an initial state, not a
-  // binding, and re-reading it after the mount marks the bit would slam the guide
-  // shut under an organiser who had just opened it.
   const firstTime = !hasSeenImportHelp();
   const [touched, setTouched] = createSignal(false);
 
@@ -944,15 +751,8 @@ function CsvFormatHelp(props: { kind: ImportKind }) {
     if (firstTime) markImportHelpSeen();
   });
 
-  // The glow is the portal's own treatment, so it goes on a wrapper with the
-  // guide's corner (its ring is `border-radius: inherit`), never on the part.
   return (
     <div class={["rounded-ui-lg", { "attention-glow": firstTime && !touched() }]}>
-      {/* The summary's own click — NOT the details' `toggle` — is what counts as
-          "touched". Setting `open` programmatically fires `toggle` too, so a
-          toggle listener would call the guide touched at the very moment it
-          opened itself and the glow would never paint. A click covers the
-          keyboard path as well: Enter/Space on a focused summary IS a click. */}
       <Disclosure
         open={firstTime}
         onSummaryClick={() => setTouched(true)}

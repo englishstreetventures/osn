@@ -1,17 +1,3 @@
-/**
- * Test-only helpers for minting OSN user access tokens.
- *
- * Every downstream API (`@pulse/api`, `@zap/api`, `@cire/api`) verifies access
- * JWTs the same way — ES256, `aud: "osn-access"`, profile id in `sub` — so
- * every one of their route suites needs a key pair and a signer. That block was
- * copy-pasted into a dozen files, each with its own subtly different `makeToken`
- * (some accepting an email, some not, some setting `exp`, some not). This is the
- * one implementation.
- *
- * Not exported from the package root: it pulls in test-shaped helpers that
- * production code has no business reaching for. Import from
- * `@shared/crypto/testing`.
- */
 import { SignJWT } from "jose";
 
 import { generateArcKeyPair } from "./jwk";

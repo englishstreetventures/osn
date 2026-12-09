@@ -1,8 +1,3 @@
-// The pure half of the D1 migration-cost guard: the statement splitter, the
-// replay-and-count measurement, and the budgets-file parser. The CLI half —
-// exit codes, the budgets lookup, the error text — is in the .cli.test.ts
-// beside this file.
-
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -153,10 +148,7 @@ test("the __new_/__keep_ rebuild idiom is reported, and each of its statements c
     measureChain,
   );
   expect(cost.statements).toBe(5);
-  // The INSERT is a data statement: no schema write, and no rows to copy.
   expect(cost.schemaWrites).toBe(4);
-  // The two schema statements naming the scratch table. The plain
-  // `DROP TABLE a` beside them is an ordinary schema write.
   expect(cost.tableRebuilds).toBe(2);
   expect(cost.dataRows).toBe(0);
 });
@@ -174,8 +166,6 @@ test("rows a migration really writes are counted from SQLite, not estimated", as
   expect(cost.estimatedRowsWritten).toBe(ROWS_WRITTEN_PER_SCHEMA_WRITE + 3);
 });
 
-// `measureChain` is synchronous, so these assert on the call itself rather
-// than on a rejected promise — the temp directory is the only async part.
 test("a chain that does not apply throws rather than measuring cheap", async () => {
   await withChain({ "0001_init.sql": "CREATE INDEX `i` ON `nope` (`id`);" }, (dir) => {
     expect(() => measureChain(dir)).toThrow("0001_init.sql failed to apply");
@@ -189,7 +179,6 @@ test("a directory with no migrations throws rather than passing", async () => {
 });
 
 test("files are replayed in filename order", async () => {
-  // 0002 depends on 0001 having run, so a chain measured out of order fails.
   const cost = await withChain(
     {
       "0002_add.sql": "ALTER TABLE `a` ADD `spare` text;",
@@ -234,9 +223,6 @@ test("parseBudgets rejects a file with no records at all", () => {
   expect(() => parseBudgets("# only a comment\n", "budgets.txt")).toThrow("has no records");
 });
 
-// The fixtures above prove the guard works. This one proves the tree it guards
-// still passes it, so a migration that busts the budget fails `bun run
-// test:scripts` as well as the workflow step.
 test("every committed chain is inside its committed budget", () => {
   const root = new URL("../../", import.meta.url).pathname;
   const budgetsFile = join(root, "scripts/d1-migration-cost-budgets.txt");

@@ -8,46 +8,12 @@ import { describe, expect, it } from "vitest";
 import { listMigrations, migrationStatements } from "../../../scripts/migration-files";
 import { createSchemaSql } from "../src/testing";
 
-// Mechanical enforcement of the Zap DDL lockstep contract, ported from
-// osn/db's ddl-lockstep.test.ts.
-//
-// Two surfaces must describe the same database shape:
-//   1. zap/db/drizzle/*.sql — what production D1 actually is,
-//   2. `createSchemaSql()` — the schema-derived DDL every Zap test runs on
-//      (bun:sqlite for the unit suites, Miniflare D1 for d1-integration).
-//
-// Surface 2 is emitted from src/schema/index.ts, so this also pins the Drizzle
-// schema itself: a column added to schema.ts without a generated migration
-// fails here, as does a migration applied without updating schema.ts.
-//
-// The emitter this pins is a copy of @osn/db's, which was found dropping
-// column-level `.unique()` and partial-index WHERE clauses. This schema uses
-// neither today, so that bug was latent here — this test is what keeps it so.
-//
-// Normalisation — differences deliberately treated as equal, and ONLY these:
-// - Table-column ORDER is ignored (columns are keyed by name). D1's ALTER TABLE
-//   ADD COLUMN can only append, so migrated order diverges cosmetically.
-// - Index NAMES are ignored; an index is (unique, columns, partial-WHERE).
-//   drizzle-kit spells column-level UNIQUE as a named `*_unique` index while
-//   the emitter uses inline UNIQUE (an autoindex) — the same constraint.
-//   Column order WITHIN an index is significant and is compared: SQLite can
-//   only use an index for a leading prefix of its columns, so `(a, b)` and
-//   `(b, a)` are different indexes.
-// - Text primary keys count as NOT NULL on both surfaces. drizzle-kit emits
-//   `PRIMARY KEY NOT NULL`; the emitter relies on `PRIMARY KEY` alone.
-// - Boolean defaults: drizzle-kit writes `DEFAULT false`, the emitter writes
-//   `DEFAULT 0`. SQLite has treated `false` as an alias for 0 since 3.23, and
-//   both surfaces store the identical value — only PRAGMA's echoed literal
-//   differs.
-
-// `import.meta.dir` is Bun-only and undefined under vitest, which runs this suite.
 const MIGRATIONS_DIR = join(fileURLToPath(new URL(".", import.meta.url)), "..", "drizzle");
 
 interface ColumnShape {
   type: string;
   notNull: boolean;
   default: string | null;
-  /** 1-based position within the primary key; 0 = not part of it. */
   pk: number;
 }
 interface IndexShape {
@@ -68,12 +34,10 @@ interface TableShape {
   indexes: IndexShape[];
 }
 
-/** The chain in the order wrangler applies it. */
 function migrationFiles(): string[] {
   return listMigrations(MIGRATIONS_DIR);
 }
 
-/** Apply the full migration chain to a fresh in-memory database. */
 function migratedDb(): Database {
   const db = new Database(":memory:");
   for (const file of migrationFiles()) {
@@ -84,25 +48,21 @@ function migratedDb(): Database {
   return db;
 }
 
-/** Apply the schema-derived DDL to a fresh in-memory database. */
 function emittedDb(): Database {
   const db = new Database(":memory:");
   for (const stmt of createSchemaSql()) db.run(stmt);
   return db;
 }
 
-/** `DEFAULT false`/`DEFAULT true` and `DEFAULT 0`/`DEFAULT 1` are the same value. */
 function normaliseDefault(value: string | null): string | null {
   if (value === "false") return "0";
   if (value === "true") return "1";
   return value;
 }
 
-/** Strips quoting and case so two spellings of the same SQL expression compare equal. */
 const normaliseExpr = (raw: string): string =>
   raw.replaceAll(/[`"]/g, "").replaceAll(/\s+/g, " ").trim().replace(/;$/, "").toLowerCase();
 
-/** Order the LIST of indexes/FKs (arbitrary) without reordering anything inside one. */
 const sortByJson = <T>(items: T[]): T[] =>
   items.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
@@ -127,14 +87,12 @@ function snapshot(db: Database): Record<string, TableShape> {
     for (const c of cols) {
       columns[c.name] = {
         type: c.type.toUpperCase(),
-        // A primary key column is NOT NULL on every surface — see header note.
         notNull: c.notnull === 1 || c.pk > 0,
         default: normaliseDefault(c.dflt_value),
         pk: c.pk,
       };
     }
 
-    // Foreign keys, grouped by `id` (a composite FK spans several rows).
     const fkRows = db.query(`PRAGMA foreign_key_list("${name}")`).all() as Array<{
       id: number;
       seq: number;
@@ -154,7 +112,6 @@ function snapshot(db: Database): Record<string, TableShape> {
         onDelete: row.on_delete.toLowerCase(),
       };
       fk.columns.push(row.from);
-      // `to` is null only for an implicit reference to the parent's PK.
       fk.refColumns.push(row.to ?? "<implicit-pk>");
       fksById.set(row.id, fk);
     }
@@ -167,9 +124,7 @@ function snapshot(db: Database): Record<string, TableShape> {
     }>;
     const indexes: IndexShape[] = [];
     for (const i of idxList) {
-      // The PK's autoindex is already pinned by the `pk` ordinals above.
       if (i.origin === "pk") continue;
-      // seqno order is load-bearing — an index serves only a leading prefix.
       const indexCols = (
         db.query(`PRAGMA index_info("${i.name}")`).all() as Array<{
           seqno: number;
@@ -186,8 +141,6 @@ function snapshot(db: Database): Record<string, TableShape> {
         const match = row?.sql?.match(/\bWHERE\b([\s\S]+)$/i);
         where = match?.[1] === undefined ? null : normaliseExpr(match[1]);
       }
-      // Not deduped: "migrations declare two indexes here, the emitter declares
-      // one" is exactly the class of drift this test exists to catch.
       indexes.push({ unique: i.unique === 1, columns: indexCols, where });
     }
 
@@ -201,9 +154,6 @@ function snapshot(db: Database): Record<string, TableShape> {
 }
 
 describe("Zap DDL lockstep", () => {
-  // Wrangler applies every `*.sql` directly in the directory and nothing
-  // else, so anything beside them is a migration that would never run: a
-  // drizzle-kit folder, a `meta/` journal, a stray file.
   it("holds flat .sql migrations and nothing wrangler would skip", () => {
     const others = readdirSync(MIGRATIONS_DIR, { withFileTypes: true }).filter(
       (entry) => !(entry.isFile() && entry.name.endsWith(".sql")),
@@ -233,8 +183,6 @@ describe("Zap DDL lockstep", () => {
     expect(emitted[table]?.foreignKeys).toEqual(migrated[table].foreignKeys);
   });
 
-  // zap has no CHECK constraints, triggers or views today. Pinned as empty so
-  // the migration that introduces the first one can't skip the emitter.
   it("has no CHECK constraints, triggers or views on either surface", () => {
     const nonTableObjects = (db: Database): string[] =>
       (

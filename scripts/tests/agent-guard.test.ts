@@ -1,12 +1,3 @@
-// The PreToolUse guard refuses tool calls that break AGENTS.md standing rules.
-// Each test here is one entry of the failure list written before the guard:
-// a refusal it must make, or a near-miss it must let through. They call
-// `decide` with an in-memory filesystem and branch table; the CLI tests run the
-// hook command itself against real git repositories.
-//
-// Tracker-shaped IDs use the severity letter Q, which no finding uses, so no
-// real finding ID lands in this public file.
-
 import { describe, expect, test } from "bun:test";
 
 import { decide, GITHUB_WRITE, toolArgs, type GuardIo, type HookInput } from "../agent-guard";
@@ -340,6 +331,8 @@ describe("18. production database reads", () => {
     "wrangler d1 execute cire-db-dev --remote --command 'SELECT 1' cire-db",
     "wrangler d1 execute cire-db-dev --remote --file osn-db-prod",
     "wrangler d1 execute cire-db-dev --remote --file zap-db-prod",
+    "wrangler d1 execute cire-db-dev --remote --file billing-db-prod",
+    "wrangler d1 execute billing-db-prod --remote --command 'SELECT 1'",
     "wrangler d1 execute cire-db-dev --remote --envFile .env.production",
     "wrangler d1 execute cire-db-dev --remote --unknown value",
     "wrangler d1 execute cire-db-dev --remote -yc other.toml",
@@ -352,6 +345,7 @@ describe("18. production database reads", () => {
   const allowed = [
     "bunx wrangler d1 execute cire-db-dev --remote --command 'SELECT 1'",
     "bunx wrangler d1 execute osn-db-dev --remote --command 'SELECT 1'",
+    "bunx wrangler d1 execute billing-db-dev --remote --command 'SELECT 1'",
     "bunx wrangler d1 execute zap-db-dev --env dev --remote",
     "bunx wrangler d1 execute zap-db-dev --remote --json --yes",
     "bunx wrangler d1 execute zap-db-dev --persist-to /tmp/x --remote",
@@ -368,9 +362,6 @@ describe("18. production database reads", () => {
   });
 });
 
-// Alchemy is each production database's one migrator; Wrangler's migrator
-// against one would apply again every migration Alchemy applied since it
-// took the ledger over, and its `list` reads that ledger.
 describe("18b. Wrangler's migrator against a deployed database", () => {
   const refusals = [
     "bunx wrangler d1 migrations apply cire-db --env production --remote",
@@ -381,7 +372,6 @@ describe("18b. Wrangler's migrator against a deployed database", () => {
     "wrangler d1 migrations list cire-db --env production --remote",
     "wrangler d1 migrations apply cire-db-dev --env production --remote",
     "wrangler d1 migrations apply cire-db-dev --remote --config other.toml",
-    // Wrangler reads each of these as remote, whatever `--local` says.
     "wrangler d1 migrations apply cire-db --env production --remote --local false",
     "wrangler d1 migrations apply cire-db --env production --local --no-local",
     "wrangler d1 migrations apply cire-db --env production --local=false",
@@ -404,39 +394,27 @@ describe("18b. Wrangler's migrator against a deployed database", () => {
   });
 });
 
-// `--local` lets a wrangler D1 command through only when wrangler cannot read
-// the command as remote: one bare `--local`, followed by a flag or nothing.
-// Wrangler's parser takes a word after `--local` as its value, keeps every
-// copy of a repeated flag, and reads no flag after `--`, so each shape below
-// is judged as if `--local` were absent, and refused.
 describe("18c. what counts as --local", () => {
   const refusals = [
-    // Repeated: the parser keeps both values, and the last can say remote.
     "wrangler d1 execute cire-db --env production --local --local --command 'SELECT 1'",
     "wrangler d1 execute cire-db --local --remote --env production --local false",
     "wrangler d1 migrations apply cire-db --env production --local --remote --local=false",
-    // A word after --local is its value, whatever it says.
     "wrangler d1 execute cire-db --env production --local 'false' --command 'SELECT 1'",
     'wrangler d1 execute cire-db --env production --local "no" --command "SELECT 1"',
     "wrangler d1 execute cire-db --env production --local FALSE",
     "wrangler d1 execute cire-db --env production --local true",
     "wrangler d1 execute --local cire-db --env production --remote --command 'SELECT 1'",
-    // Every spelling but the bare flag.
     "wrangler d1 execute cire-db --env production --remote --local=true",
     "wrangler d1 execute cire-db --env production '--local=false' --command 'SELECT 1'",
     "wrangler d1 execute cire-db --env production --remote -l",
-    // After `--`, wrangler reads no flag.
     "wrangler d1 execute cire-db --env production --remote -- --local",
     "wrangler d1 migrations apply cire-db --env production -- --local",
-    // --preview names a remote database.
     "wrangler d1 execute cire-db --env production --local --preview --command 'SELECT 1'",
   ];
   test.each(refusals)("refuses %s", (command) => {
     expect(refused(bash(command))).toBe(true);
   });
 
-  // With one bare --local, wrangler opens the local SQLite file under
-  // .wrangler/state, whatever --env or database name the command gives.
   const allowed = [
     "bunx wrangler d1 execute cire-db --local",
     "bunx wrangler d1 execute cire-db --local --persist-to /tmp/x --command 'SELECT 1'",

@@ -2,13 +2,6 @@ import { Schema } from "effect";
 
 import { MAX_DISPLAY_NAME } from "../lib/slug";
 
-/**
- * Claim-code tier (mirrors `weddings.code_style`). Validated server-side against
- * this exact two-value union, so a body carrying anything else (or a non-string)
- * fails decode → the route's 400, never an unexpected style reaching the DB.
- *  - `simple` — 6-char hash, shorter friendlier codes.
- *  - `secure` — 10-char hash, harder to guess (default).
- */
 const CodeStyle = Schema.Literals(["simple", "secure"]);
 type CodeStyle = Schema.Schema.Type<typeof CodeStyle>;
 
@@ -34,8 +27,6 @@ export const RemintBody = Schema.Struct({
 });
 export type RemintBody = Schema.Schema.Type<typeof RemintBody>;
 
-/** Longest slug a confirmation may carry: the base is capped at 60 characters
- *  and the suffix adds seven, so this leaves room without accepting essays. */
 const MAX_CONFIRM_SLUG = 200;
 
 /**

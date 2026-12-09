@@ -6,16 +6,6 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * `ProfileChoice` where it ships, in a real browser: `/authorize`'s account
- * screen (an app asked which account, and the account has two profiles) and
- * its profile picker. Each row is a `radio` whose checked state is the
- * choice, moved by a click anywhere in its row or by the arrow keys; the
- * chosen row's edge is ink and the other's the hairline (DESIGN.md §Choices,
- * the owner's D3). Shots at 390 and 1440px, light and dark, go to
- * `__screenshots__/` beside this file.
- */
-
 const contexts = vi.hoisted(() => ({ current: null as unknown }));
 
 vi.mock("../../src/lib/authorize", () => ({
@@ -96,7 +86,6 @@ const checked = () =>
     .map((radio) => radio.value);
 const frameOf = (radio: HTMLInputElement) => radio.closest<HTMLElement>("[data-profile-choice]")!;
 
-/** The colour `value` resolves to, read off a probe in the page. */
 function resolved(value: string): string {
   const probe = document.createElement("span");
   probe.style.color = value;
@@ -127,9 +116,7 @@ afterEach(() => {
 });
 
 describe.each([
-  // The app knows Ada's profile: it is chosen to start.
   ["the account screen", "&reason=select_account", "usr_ada", "Signed in as", ["usr_ada"]],
-  // The app knows none: none is chosen until the person picks.
   ["the picker", "", null, "Choose a profile", []],
 ])("ProfileChoice on %s", (where, search, linked, heading, start) => {
   it("is a radio per profile, checked by the choice, moved by a press anywhere in its row or an arrow key", async () => {
@@ -141,19 +128,15 @@ describe.each([
     expect(radios().map((radio) => radio.value)).toEqual(["usr_ada", "usr_ada_work"]);
     expect(checked()).toEqual(start);
 
-    // A press in the second row's padding, well clear of its circle and words.
     const second = frameOf(radios()[1]!);
     const box = second.getBoundingClientRect();
     await userEvent.click(second, { position: { x: box.width - 4, y: box.height - 3 } });
     await waitFor(() => expect(checked()).toEqual(["usr_ada_work"]));
 
-    // The arrow keys move the choice back, as a radio group's do.
     await userEvent.keyboard("{ArrowUp}");
     await waitFor(() => expect(checked()).toEqual(["usr_ada"]));
-    // Choosing moved nothing on: the same screen is up.
     expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
 
-    // The chosen row's edge is ink; the other's the hairline.
     await settled();
     const [first, other] = radios().map(frameOf);
     expect(getComputedStyle(first!).borderTopColor).toBe(resolved("var(--foreground)"));
@@ -177,7 +160,6 @@ describe.each([
 describe("a profile's row with a 64-character name and no space", () => {
   const long = { ...work, id: "usr_long", handle: "long_handle", displayName: "W".repeat(64) };
 
-  /** The row's name ends in an ellipsis inside the row, and nothing scrolls sideways. */
   function endsInEllipsis(row: HTMLElement) {
     const name = [...row.querySelectorAll<HTMLElement>("span")].find(
       (span) => span.textContent === long.displayName,
@@ -204,7 +186,6 @@ describe("a profile's row with a 64-character name and no space", () => {
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     const change = await screen.findByRole("button", { name: "Change" });
     await settled();
-    // Consent's row: the name beside Change, which stays whole.
     const row = change.parentElement!;
     endsInEllipsis(row);
     expect(change.getBoundingClientRect().right).toBeLessThanOrEqual(

@@ -72,14 +72,10 @@ interface MapPreviewProps {
  * is never logged.
  */
 export function MapPreview(props: MapPreviewProps) {
-  // An address that already starts with the name says it all, so it is the
-  // headline alone, as it is when there is no name.
   const name = () => (addressRepeatsName(props.event) ? null : venueName(props.event));
   const venue = () => venueLine(props.event);
   const mapsHref = () => resolveMapsUrl(props.event);
   const destinations = createMemo(() => mapsDestinations(props.event));
-  // Vite statically replaces `import.meta.env.PUBLIC_*` at build time for the
-  // island bundle, so the key bakes in (or is absent) just like the API URL.
   const embedSrc = () =>
     resolveMapsEmbedUrl(props.event, import.meta.env.PUBLIC_GOOGLE_MAPS_EMBED_KEY);
 
@@ -87,10 +83,6 @@ export function MapPreview(props: MapPreviewProps) {
     <Show when={mapsHref()}>
       {(href) => (
         <>
-          {/* With a name, the row reads as the When row above it does: the
-              headline line (the name, as the day is there), then the detail
-              under it in muted ink (the address, as the time is). Without one,
-              the address is the headline. */}
           <Show when={name()}>
             {(line) => (
               <p class="font-body text-text text-ui-md line-clamp-2 font-light wrap-anywhere">
@@ -100,15 +92,6 @@ export function MapPreview(props: MapPreviewProps) {
           </Show>
           <Show when={venue()}>
             {(line) => (
-              // The address wraps rather than being cut off: it is the one
-              // thing this row exists to say, and an ellipsis in place of the
-              // suburb tells a guest nothing. `wrap-anywhere` gives a single
-              // unbreakable token somewhere to break, so no address can push
-              // the row wider than the sheet; the four-line cap bounds one of
-              // unlimited length, since nothing between the organiser's input
-              // and here constrains it. A full address down to its country
-              // takes three lines in the narrowest column this row renders in.
-              // The name above takes two lines at most, for the same reason.
               <p
                 class={[
                   "font-body text-ui-base line-clamp-4 wrap-anywhere",
@@ -156,7 +139,6 @@ export function MapPreview(props: MapPreviewProps) {
   );
 }
 
-/** The real Google Maps Embed iframe. */
 function MapEmbed(props: { venue: string | null; src: string }) {
   const title = () => `Map of ${props.venue ?? "the venue"}`;
 
@@ -166,31 +148,14 @@ function MapEmbed(props: { venue: string | null; src: string }) {
         src={props.src}
         title={title()}
         loading="lazy"
-        // Strict-origin matches the page-level referrer policy
-        // (`index.astro` sets `strict-origin-when-cross-origin` to keep the
-        // slug-/`?code=`-bearing path out of cross-origin Referer headers).
-        // Google's referrer key-restriction only needs the origin, which this
-        // still sends, so the embed and the key restriction keep working.
         referrerpolicy="strict-origin-when-cross-origin"
-        // A least-privilege sandbox. The Maps Embed needs scripts +
-        // same-origin (to google.com) + popups (the "View larger map" link);
-        // withholding allow-top-navigation/allow-forms removes the frame's
-        // ability to navigate the guest page or submit forms.
         sandbox="allow-scripts allow-same-origin allow-popups"
-        // A fully constrained box (h-36 = 9rem tall, full-width), so the
-        // iframe reserves its space up front and never shifts layout as the
-        // embed loads.
         class="block h-36 w-full border-0"
       />
     </div>
   );
 }
 
-/**
- * The drawn card: a pin over a wash of the scheme's gold, faint roads in its
- * ink, on its page colour. Every colour is a token, mixed with transparency, so
- * the card is the invite's own on every palette rather than one scheme's.
- */
 function MapCard() {
   return (
     <div
@@ -199,9 +164,7 @@ function MapCard() {
       style={{
         "background-color": "var(--color-bg)",
         "background-image": [
-          // the wash round the pin
           "radial-gradient(circle at 50% 55%, color-mix(in oklab, var(--color-gold) 18%, transparent) 0%, transparent 45%)",
-          // diagonal "roads"
           "repeating-linear-gradient(38deg, color-mix(in oklab, var(--color-text) 8%, transparent) 0 1px, transparent 1px 26px)",
           "repeating-linear-gradient(-52deg, color-mix(in oklab, var(--color-text) 8%, transparent) 0 1px, transparent 1px 34px)",
         ].join(", "),
@@ -222,7 +185,6 @@ function MapCard() {
           <path d="M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11Z" />
           <circle cx="12" cy="10" r="2.4" />
         </svg>
-        {/* the pin's shadow on the "ground" */}
         <span class="bg-gold/30 blur-ground-shadow mt-0.5 h-1 w-3 rounded-full" />
       </div>
     </div>

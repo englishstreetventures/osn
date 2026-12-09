@@ -1,10 +1,3 @@
-// scripts/smoke-check.ts runs after every Worker deploy in deploy.yml (dev)
-// and production-release.yml (production): it asks the Worker's own hosts
-// whether the new version answers, and rolls the Worker back when it does not.
-// These drive it with an injected fetch — the Worker's hosts and the Cloudflare
-// API both — and a fake clock, so the rollback path, the one nobody wants to
-// meet first in production, runs on every `bun test`.
-
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -31,14 +24,11 @@ import {
   TIMING,
 } from "../smoke-check";
 
-// ── fixtures ────────────────────────────────────────────────────────────────
-
 type Answer =
   | Response
   | Error
   | ((call: number, init: RequestInit | undefined) => Response | Error | Promise<Response>);
 
-/** A fetch that answers each URL from `answers`; an unlisted URL is a test bug. */
 function fakeFetch(answers: Record<string, Answer>) {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
   const counts = new Map<string, number>();
@@ -83,7 +73,6 @@ const OSN_PROD = {
   "https://id.musubi.social/health/coordination": STORE_OK,
 };
 
-/** A clock that only moves when the script sleeps. */
 function fakeClock() {
   let now = 0;
   const sleeps: number[] = [];
@@ -96,8 +85,6 @@ function fakeClock() {
     sleeps,
   };
 }
-
-// ── the Cloudflare API ──────────────────────────────────────────────────────
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const TOKEN = "cf-token-for-tests";
@@ -115,20 +102,16 @@ const deployment = (
   versions: [{ version_id: version, percentage }],
 });
 
-// Deployment ids in the form the Cloudflare deployments API returns them.
 const DEP_BEFORE = "5d1c6b0e-4a63-4f0e-9b41-0f6e2a7c9d10";
 const DEP_THIS_JOB = "8f3a9c2d-17b4-4c5e-a6d8-3e2f1b0c4a97";
 
-/** This job's deploy, and the one before it, listed oldest first to prove the sort. */
 const HISTORY: readonly Deployment[] = [
   deployment(DEP_BEFORE, "2026-10-15T09:00:00Z", "v-before"),
   deployment(DEP_THIS_JOB, "2026-10-16T09:00:00Z", "v-this-job"),
 ];
 
 interface ApiOptions {
-  /** What GET answers, call by call; the last entry repeats. */
   readonly reads?: readonly (readonly Deployment[] | Error | Response)[];
-  /** What the rollback's POST answers. */
   readonly rollback?: Response | Error;
 }
 
@@ -136,7 +119,6 @@ const apiOk = (result: unknown) => json({ success: true, errors: [], messages: [
 const apiError = (code: number, message: string, status = 400) =>
   json({ success: false, errors: [{ code, message }], messages: [], result: null }, status);
 
-/** The deployments endpoint of one Worker; records every POST body. */
 function fakeApi(options: ApiOptions = {}) {
   const reads = options.reads ?? [HISTORY];
   const posts: { url: string; body: unknown; headers: Headers }[] = [];
@@ -157,7 +139,6 @@ function fakeApi(options: ApiOptions = {}) {
   return { answer, posts, reads: () => read };
 }
 
-/** What the osn-api Worker and its jobs hold as INTERNAL_SERVICE_SECRET, here. */
 const SMOKE_SECRET = "internal-service-secret-for-tests";
 
 const RUN_ENV = {
@@ -178,23 +159,17 @@ const workerOf = (args: readonly string[]) => {
   return productionTarget(surface)?.worker;
 };
 
-// Dev hosts come from the stack job's dev-hosts step, never from this script.
 const CIRE_API_DEV = "https://api.cire.example.test";
 const INVITES_DEV = "https://invite.cire.example.test";
 const CIRE_LANDING_DEV = "https://cire.example.test";
 const OSN_API_DEV = "https://id.musubi.example.test";
 
-/** The env a stack job's smoke step passes: its origin and the deployment its deploy made. */
 const devEnv = (origin: string, extra: Record<string, string | undefined> = {}) => ({
   SMOKE_ORIGIN: origin,
   SMOKE_DEPLOYMENT: DEP_THIS_JOB,
   ...extra,
 });
 
-/**
- * What a production stack job's smoke step passes for each surface: its
- * production origin (production-hosts) and the guest site's marketing origin.
- */
 const PRODUCTION_ORIGINS: Readonly<Partial<Record<string, Record<string, string>>>> = {
   cire_api: { SMOKE_ORIGIN: "https://api.cireweddings.com" },
   cire_invites: {
@@ -210,7 +185,6 @@ const PRODUCTION_ORIGINS: Readonly<Partial<Record<string, Record<string, string>
   musubi_landing: { SMOKE_ORIGIN: "https://www.musubi.social" },
 };
 
-/** The production stack job's env for `args`, the deployment its deploy made included; none on dev. */
 const productionEnvFor = (args: readonly string[]): Record<string, string> => {
   const [surface, tier] = args;
   if (tier !== "production" || surface === undefined) return {};
@@ -219,11 +193,6 @@ const productionEnvFor = (args: readonly string[]): Record<string, string> => {
 const INVITES_ENV = (extra: Record<string, string | undefined> = {}) =>
   devEnv(INVITES_DEV, { SMOKE_MARKETING_ORIGIN: CIRE_LANDING_DEV, ...extra });
 
-/**
- * Runs the check over `answers`. Holds none unless `options.holds` names
- * some, so no test reads PRODUCTION_HOST_HOLDS and an entry the owner adds
- * fails none.
- */
 async function smoke(
   args: string[],
   answers: Record<string, Answer>,
@@ -267,14 +236,11 @@ const fetchesOf = (result: { calls: { url: string }[] }, url: string) =>
 const probe = (url: string, expects: Probe["expects"]): Probe => ({ url, expects });
 const HEALTH = probe("https://id.musubi.social/health", { kind: "json", fields: { status: "ok" } });
 
-/** A fetch that never answers until its signal aborts. */
 const hanging = (_: number, init: RequestInit | undefined): Promise<Response> =>
   new Promise((_resolve, reject) => {
     const signal = init?.signal;
     signal?.addEventListener("abort", () => reject(signal.reason as Error));
   });
-
-// ── what counts as healthy ──────────────────────────────────────────────────
 
 describe("judge: a static JSON file", () => {
   const file = probe("https://musubi.social/.well-known/apple-app-site-association", {
@@ -323,6 +289,19 @@ describe("judge", () => {
     expect((await verdict(HEALTH, json([{ status: "ok" }]))).kind).toBe("wrong");
   });
 
+  test("a JSON probe naming a status passes that status with its fields, and nothing else", async () => {
+    const webhook: Probe = {
+      url: "https://billing.musubi.example.test/webhook",
+      post: "{}",
+      expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
+    };
+    const refused = { received: false, outcome: "invalid_signature" };
+    expect(await verdict(webhook, json(refused, 400))).toEqual({ kind: "pass" });
+    expect((await verdict(webhook, new Response(null, { status: 503 }))).kind).toBe("wrong");
+    expect((await verdict(webhook, json(refused, 200))).kind).toBe("wrong");
+    expect((await verdict(webhook, json({ outcome: "too_large" }, 400))).kind).toBe("wrong");
+  });
+
   test("the coordination probe wants ok true, the boolean, on a 200", async () => {
     const store = probe("https://id.musubi.social/health/coordination", {
       kind: "json",
@@ -332,7 +311,6 @@ describe("judge", () => {
     expect((await verdict(store, STORE_DOWN())).kind).toBe("wrong");
     expect((await verdict(store, json({ ok: "true" }))).kind).toBe("wrong");
     expect((await verdict(store, json({ ok: true }, 503))).kind).toBe("wrong");
-    // Its own limiter refusing is not the Worker's code failing.
     expect((await verdict(store, json({ error: "rate_limited" }, 429))).kind).toBe("blocked");
   });
 
@@ -371,7 +349,6 @@ describe("judge", () => {
       });
     }
     expect((await verdict(root, redirect("https://evil.example/"))).kind).toBe("wrong");
-    // A relative Location stays on the guest site's own origin.
     expect((await verdict(root, redirect("/somewhere"))).kind).toBe("wrong");
     expect((await verdict(root, html(200))).kind).toBe("wrong");
     const none = await verdict(root, new Response(null, { status: 302 }));
@@ -424,7 +401,6 @@ describe("judge", () => {
     );
     const outcome = await verdict(HEALTH, login);
     expect(outcome.kind).toBe("blocked");
-    // The login URL's query is noise at best; only its origin is reported.
     expect(reasonOf(outcome)).not.toContain("meta=");
   });
 
@@ -449,7 +425,6 @@ describe("judge", () => {
       expect(outcome.kind).toBe("open");
       expect(reasonOf(outcome)).toContain("Cloudflare Access");
     }
-    // Only an origin is reported, never a login URL's query.
     expect(reasonOf(await verdict(gate, redirect(`${login}`, 308), true))).not.toContain("meta=");
   });
 
@@ -515,6 +490,27 @@ describe("probeOnce", () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  test("a probe with a body is sent as a POST carrying it as JSON; one without is a GET with none", async () => {
+    const url = "https://billing.musubi.example.test/webhook";
+    const http = fakeFetch({
+      [url]: json({ received: false, outcome: "invalid_signature" }, 400),
+      "https://id.musubi.social/health": HEALTHY,
+    });
+    const webhook: Probe = {
+      url,
+      post: "{}",
+      expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
+    };
+    expect(await probeOnce(webhook, options(http.fetch))).toEqual({ kind: "pass" });
+    expect(await probeOnce(HEALTH, options(http.fetch))).toEqual({ kind: "pass" });
+    const [posted, got] = http.calls;
+    expect(posted?.init?.method).toBe("POST");
+    expect(posted?.init?.body).toBe("{}");
+    expect(new Headers(posted?.init?.headers).get("content-type")).toBe("application/json");
+    expect(got?.init?.method).toBe("GET");
+    expect(got?.init?.body).toBeUndefined();
+  });
+
   test("the CI user agent is not Bun's own, which Bot Fight Mode challenges from a GitHub runner", () => {
     expect(CI_USER_AGENT).not.toBe("");
     expect(CI_USER_AGENT).not.toMatch(/^Bun\//);
@@ -549,8 +545,6 @@ describe("probeOnce", () => {
     expect(outcome.kind).toBe("unreachable");
   });
 });
-
-// ── what a rollback restores ────────────────────────────────────────────────
 
 describe("restorePlan", () => {
   const history = [
@@ -592,8 +586,6 @@ describe("restorePlan", () => {
   });
 });
 
-// ── the run ─────────────────────────────────────────────────────────────────
-
 describe("a healthy deploy", () => {
   test("passes on two rounds ten seconds apart and rolls nothing back", async () => {
     const result = await smoke(["osn_api", "production"], OSN_PROD);
@@ -603,14 +595,11 @@ describe("a healthy deploy", () => {
     expect(result.calls.map((c) => c.url).toSorted()).toEqual(
       [...Object.keys(OSN_PROD), ...Object.keys(OSN_PROD)].toSorted(),
     );
-    // The deployments are read once, before the first probe.
     expect(result.apiCalls.map((c) => c.init?.method)).toEqual(["GET"]);
     expect(result.output).toContain("Smoke check passed");
   });
 
   test("a pass that the next round contradicts does not count", async () => {
-    // Round 1 passes (the version before still answering), round 2 fails,
-    // rounds 3 and 4 pass: healthy after round 4.
     const flapping = (call: number) => (call === 2 ? MISCONFIGURED() : HEALTHY());
     const result = await smoke(["osn_api", "production"], {
       ...OSN_PROD,
@@ -622,7 +611,6 @@ describe("a healthy deploy", () => {
   });
 
   test("a pass in the last round gets its confirming round past the minute", async () => {
-    // Fails for the whole minute, passes at 60 s and again at 70 s.
     const late = (call: number) => (call < 7 ? MISCONFIGURED() : HEALTHY());
     const result = await smoke(["osn_api", "production"], {
       ...OSN_PROD,
@@ -649,7 +637,6 @@ describe("a broken deploy", () => {
       "https://id.musubi.social/health": MISCONFIGURED,
     });
     expect(result.code).toBe(1);
-    // Seven rounds at 0, 10, … 60 s, then one more after the rollback.
     expect(result.sleeps).toEqual(Array(7).fill(10_000));
     expect(fetchesOf(result, "https://id.musubi.social/health")).toBe(8);
     expect(result.posts).toHaveLength(1);
@@ -661,7 +648,6 @@ describe("a broken deploy", () => {
           "Smoke check failed: https://github.com/englishstreetventures/osn/actions/runs/38720122405/attempts/2",
       },
     });
-    // Read before the check, read again before the rollback, then the rollback.
     expect(result.apiCalls.map((c) => [c.init?.method, c.url])).toEqual([
       ["GET", deploymentsUrl("osn-api-production")],
       ["GET", deploymentsUrl("osn-api-production")],
@@ -680,8 +666,6 @@ describe("a broken deploy", () => {
     });
     expect(result.code).toBe(1);
     expect(result.posts).toHaveLength(1);
-    // Eight asks in the minute and the round after the rollback: under the
-    // route's ten a minute, so its own limiter never answers the check.
     expect(fetchesOf(result, "https://id.musubi.social/health/coordination")).toBe(8);
     expect(result.output).toContain("https://id.musubi.social/health/coordination");
     expect(result.output).toContain('{"ok":false}');
@@ -693,7 +677,6 @@ describe("a broken deploy", () => {
       "https://id.musubi.social/health": MISCONFIGURED,
     });
     for (const call of result.calls) {
-      // The coordination probe's only authorization is its own bearer.
       expect(new Headers(call.init?.headers).get("authorization") ?? "").not.toContain(TOKEN);
     }
     expect(result.output).not.toContain(TOKEN);
@@ -720,7 +703,6 @@ describe("a broken deploy", () => {
   });
 
   test("rolls back osn-api's dev Worker on dev, and reports the restored version healthy", async () => {
-    // Every round of the check fails; the round after the rollback passes.
     const rounds = 7;
     const health = `${OSN_API_DEV}/health`;
     const result = await smoke(
@@ -741,7 +723,6 @@ describe("a broken deploy", () => {
   });
 
   test("after the rollback, one more round says whether the restored version answers", async () => {
-    // Every round of the check fails; the round after the rollback passes.
     const rounds = 7;
     const restored = await smoke(["osn_api", "production"], {
       ...OSN_PROD,
@@ -758,7 +739,6 @@ describe("a broken deploy", () => {
     expect(still.code).toBe(1);
     expect(still.output).toContain("::error title=Still failing after rollback::");
 
-    // The restored version is judged on every probe, not the first one alone.
     const keyless = await smoke(["osn_api", "production"], {
       "https://id.musubi.social/health": (call) => (call <= rounds ? MISCONFIGURED() : HEALTHY()),
       "https://id.musubi.social/.well-known/jwks.json": () => json({ keys: [] }),
@@ -836,8 +816,6 @@ describe("a broken deploy", () => {
     },
   );
 
-  // A repeated restore could race a deploy, so a failed POST is reported,
-  // never sent again.
   test.each([
     ["a 503", apiError(10_000, "Service unavailable", 503)],
     ["a network error", new TypeError("fetch failed")],
@@ -900,7 +878,6 @@ describe("a broken deploy", () => {
       "https://zap.cireweddings.com/health": hostile,
     });
     expect(result.code).toBe(1);
-    // The runner reads a command only at the start of a line.
     const lines = result.output.split("\n").filter((line) => line !== "");
     for (const line of lines) {
       if (line.startsWith("::")) expect(line).toMatch(/^::(error|warning|notice)( title=[^:]+)?::/);
@@ -1099,7 +1076,6 @@ describe("a failure the Worker did not cause", () => {
   });
 
   test("only the last round decides whether to roll back", async () => {
-    // Wrong for six rounds, then no answer at all: no rollback.
     const fadesOut = await smoke(["osn_api", "production"], {
       "https://id.musubi.social/health": (call) => (call <= 6 ? MISCONFIGURED() : UNREACHABLE()),
       "https://id.musubi.social/.well-known/jwks.json": UNREACHABLE,
@@ -1108,7 +1084,6 @@ describe("a failure the Worker did not cause", () => {
     expect(fadesOut.code).toBe(1);
     expect(fadesOut.posts).toEqual([]);
 
-    // No answer for six rounds, then a wrong one: rolled back.
     const turnsWrong = await smoke(["osn_api", "production"], {
       "https://id.musubi.social/health": (call) => (call <= 6 ? UNREACHABLE() : MISCONFIGURED()),
       "https://id.musubi.social/.well-known/jwks.json": UNREACHABLE,
@@ -1125,12 +1100,10 @@ describe("a dev site behind Cloudflare Access", () => {
     redirect("https://wispy-sun-215a.cloudflareaccess.com/cdn-cgi/access/login/x");
   const hasToken = (init: RequestInit | undefined) =>
     new Headers(init?.headers).has("cf-access-client-id");
-  /** A host Access guards: the Worker answers a request with the service token, Access any other. */
   const guarded =
     (worker: () => Response): Answer =>
     (_, init) =>
       hasToken(init) ? worker() : login();
-  /** The guest site's two routes, healthy, with `/` as `root` answers it. */
   const invites = (root: Answer): Record<string, Answer> => ({
     [`${INVITES_DEV}/`]: root,
     [`${INVITES_DEV}/smoke-check-no-such-wedding`]: guarded(() => html(404)),
@@ -1171,7 +1144,6 @@ describe("a dev site behind Cloudflare Access", () => {
       env: INVITES_ENV(TOKEN_ENV),
     });
     expect(result.code).toBe(0);
-    // Two rounds of the guest site's two probes, and the Access probe in each.
     const bare = result.calls.filter((call) => !hasToken(call.init));
     expect(bare.map((call) => call.url)).toEqual([`${INVITES_DEV}/`, `${INVITES_DEV}/`]);
     for (const call of bare) {
@@ -1217,8 +1189,6 @@ describe("a dev site behind Cloudflare Access", () => {
     const result = await smoke(
       ["cire_invites", "dev"],
       {
-        // Access is missing: every request reaches the Worker. The guest
-        // site's unknown-slug page fails until the rollback, then recovers.
         [`${INVITES_DEV}/`]: workerRoot,
         [`${INVITES_DEV}/smoke-check-no-such-wedding`]: (call) =>
           call <= 7 ? html(500) : html(404),
@@ -1525,8 +1495,6 @@ describe("a production site the production stack deployed", () => {
 });
 
 describe("the organiser portal", () => {
-  // cire-api's enquiry emails link `/vendors/enquiries/<id>` on the portal's
-  // host. No file answers that path; the portal's single-page fallback does.
   const PORTAL = "https://host.cireweddings.com";
   const THREAD = "/vendors/enquiries/smoke-check";
   const hostEnv = { SMOKE_ORIGIN: PORTAL, SMOKE_DEPLOYMENT: DEP_THIS_JOB };
@@ -1570,10 +1538,6 @@ describe("the organiser portal", () => {
 });
 
 describe("a production site held off its host", () => {
-  // PRODUCTION_HOST_HOLDS holds a site's host off its Worker: the stack
-  // declares the Worker with no custom domain, so there is no host to probe.
-  // The check reads the Worker's custom domains instead, and passes only when
-  // the held host is not among them.
   const VENDOR_HELD: readonly HostHold[] = [
     {
       site: "cire_vendor",
@@ -1585,7 +1549,6 @@ describe("a production site held off its host", () => {
     `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/domains?service=${worker}`;
   const domainList = (worker: string, ...hosts: string[]) =>
     apiOk(hosts.map((hostname) => ({ hostname, service: worker, zone_name: "cireweddings.com" })));
-  // The stack job passes the production origin for every site, held or not.
   const env = {
     SMOKE_ORIGIN: "https://vendor.cireweddings.com",
     SMOKE_DEPLOYMENT: DEP_THIS_JOB,
@@ -1606,7 +1569,6 @@ describe("a production site held off its host", () => {
     expect(result.output).toContain("PRODUCTION_HOST_HOLDS");
     expect(result.output).toContain("shared/infra/src/production-sites.ts");
     expect(result.output).toContain("Serves nothing until the vendor export ships.");
-    // The step summary says the same.
     const dir = await mkdtemp(join(tmpdir(), "smoke-held-"));
     const summaryFile = join(dir, "summary.md");
     const summarised = await smoke(
@@ -1619,7 +1581,6 @@ describe("a production site held off its host", () => {
       "- **cire_vendor (production)**: vendor.cireweddings.com is held off cire-vendor",
     );
     await rm(dir, { recursive: true, force: true });
-    // It needs neither the origin nor the deployment.
     const bare = await smoke(
       ["cire_vendor", "production"],
       { [domainsUrl("cire-vendor")]: () => domainList("cire-vendor") },
@@ -1683,7 +1644,6 @@ describe("a production site held off its host", () => {
     );
     expect(result.code).toBe(2);
     expect(result.output).toContain("SMOKE_ORIGIN is not set");
-    // On dev the held site's Worker serves its dev host, so its check asks it.
     const dev = await smoke(
       ["cire_vendor", "dev"],
       {},
@@ -1699,10 +1659,6 @@ describe("a production site's check, at its worst", () => {
   const ORIGIN = "https://vendor.cireweddings.com";
 
   test("SB4: at the default budget, the worst case ends inside the time limit of every production site's smoke step", async () => {
-    // Every request takes its whole timeout; each read of the deployments
-    // fails twice before it answers; the Worker answers wrongly except in the
-    // last round the budget allows, so the round that would confirm it runs
-    // past the budget, fails, and the rollback and its re-check follow.
     let now = 0;
     let startedAt = 0;
     let firstProbe: number | undefined;
@@ -1741,9 +1697,6 @@ describe("a production site's check, at its worst", () => {
     expect(code).toBe(1);
     expect(passedOnce).toBe(true);
     expect(api.posts).toHaveLength(1);
-    // 33 s to read the deployments; polling until the budget plus the last
-    // round, its confirming round and the wait between; 43 s to read them
-    // again and send the rollback; 20 s for the wait and the re-check.
     expect(now).toBe(33_000 + (TIMING.budgetMs + 30_000) + 43_000 + 20_000);
 
     const workflow = Bun.YAML.parse(
@@ -1833,6 +1786,7 @@ describe("SMOKE_TARGETS", () => {
       cire_api: "cire-api-production",
       cire_invites: "cire-invites",
       osn_api: "osn-api-production",
+      billing_api: "billing-api-production",
       zap_api: "zap-api-production",
       cire_host: "cire-host",
       cire_vendor: "cire-vendor",
@@ -1842,6 +1796,22 @@ describe("SMOKE_TARGETS", () => {
       pulse_landing: "pulse-landing",
     });
     expect(keys.filter((key) => productionTarget(key)?.needsMarketing)).toEqual(["cire_invites"]);
+  });
+
+  test("checks the billing Worker on both tiers with one unsigned POST to its webhook, expecting 400 invalid_signature", () => {
+    const production = productionTarget("billing_api")?.probes({
+      origin: "https://billing.musubi.social",
+    });
+    expect(production).toEqual([
+      {
+        url: "https://billing.musubi.social/webhook",
+        post: "{}",
+        expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
+      },
+    ]);
+    expect(devTarget("billing_api")?.probes({ origin: "https://billing.musubi.social" })).toEqual(
+      production,
+    );
   });
 
   test("checks osn-api's JWKS on both tiers", () => {

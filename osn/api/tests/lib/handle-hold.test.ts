@@ -30,9 +30,6 @@ afterEach(() => {
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 describe("makeHeldHandleDigest", () => {
-  // Each route factory builds its own auth service. With no pepper, a key
-  // made per service would leave a hold written through the erasure routes
-  // invisible to the registration, profile and organisation routes.
   it("gives every factory the same digest when no pepper is set", () => {
     expect(makeHeldHandleDigest(undefined)("someone")).toBe(
       makeHeldHandleDigest(undefined)("someone"),
@@ -42,9 +39,6 @@ describe("makeHeldHandleDigest", () => {
     );
   });
 
-  // Every deployed isolate has the pepper and no shared memory: the digest
-  // has to come from the pepper alone, or a hold written in one isolate is
-  // not seen in the next.
   it("keys the digest with the pepper when one is set", () => {
     const pepper = "p".repeat(32);
     const peppered = makeHeldHandleDigest(pepper)("someone");
@@ -57,10 +51,6 @@ describe("makeHeldHandleDigest", () => {
   });
 });
 
-/**
- * The four places a handle is taken or offered, each built as its own route
- * factory builds it, with its own auth service.
- */
 function makeSites() {
   const email = makeLogEmailLive();
   const registration = createAuthService(config);
@@ -79,10 +69,8 @@ function makeSites() {
 
 type Sites = ReturnType<typeof makeSites>;
 
-/** An account to create profiles and organisations under, on a free handle. */
 const owner = (sites: Sites) => sites.registration.registerProfile("owner@example.com", "owner");
 
-/** What a create answered: `admitted`, or the error's tag and message. */
 const outcome = <A, E extends { readonly _tag: string; readonly message?: string }, R>(
   effect: Effect.Effect<A, E, R>,
 ) =>
@@ -91,10 +79,6 @@ const outcome = <A, E extends { readonly _tag: string; readonly message?: string
     Effect.catch((e) => Effect.succeed(`${e._tag}: ${e.message ?? ""}`)),
   );
 
-/**
- * Each site: what it answers for `handle`, what it answers for a handle a
- * profile already has, and what it answers for a free one.
- */
 const SITES: ReadonlyArray<{
   readonly site: string;
   readonly attempt: (
@@ -112,7 +96,6 @@ const SITES: ReadonlyArray<{
     free: "admitted",
   },
   {
-    // Begin answers a taken handle as it answers a free one, and mails nothing.
     site: "beginRegistration",
     attempt: (sites, handle) =>
       Effect.gen(function* () {
@@ -156,10 +139,6 @@ const SITES: ReadonlyArray<{
   },
 ];
 
-/**
- * Writes a hold on `handle` under the no-pepper digest made apart from every
- * site above, as the erasure routes' own factory makes it.
- */
 const holdHandle = (
   handle: string,
   hold: { readonly accountId: string | null; readonly releaseAt: number | null },
@@ -177,8 +156,6 @@ const holdHandle = (
   });
 
 describe.each(SITES)("a held handle at $site", ({ attempt, taken, free }) => {
-  // Pins `taken` to what the site says for a handle a profile has, so the
-  // tests below prove a hold gets that answer and no other.
   it.effect("answers a handle a profile has with the taken answer", () => {
     const sites = makeSites();
     return Effect.gen(function* () {
@@ -215,16 +192,9 @@ describe.each(SITES)("a held handle at $site", ({ attempt, taken, free }) => {
   });
 });
 
-/** When the account below is soft-deleted, and when it is hard-deleted: 7 days and a minute on. */
 const SOFT_DELETED_AT = new Date("2030-06-01T10:00:00.000Z");
 const HARD_DELETED_AT = Math.floor(Date.parse("2030-06-08T10:01:00.000Z") / 1000);
 
-/**
- * An account on "someone", soft-deleted and then hard-deleted at
- * {@link HARD_DELETED_AT}, through the erasure service with the digest the
- * erasure routes' own factory makes. Answers the release the hard delete
- * wrote, pinned to 30 days after it, to the second.
- */
 const erasedHolder = (sites: Sites) =>
   Effect.gen(function* () {
     vi.setSystemTime(SOFT_DELETED_AT);
@@ -270,9 +240,6 @@ describe.each(SITES)("the hold a hard delete wrote, at $site", ({ attempt, taken
 });
 
 describe("createOrganisationService without the held-handle digest", () => {
-  // The option is optional because the internal organisation routes never
-  // create. A factory built without it must not create an organisation on a
-  // held handle by skipping the check.
   it.effect("refuses to create, as a defect", () => {
     const sites = makeSites();
     return Effect.gen(function* () {

@@ -1,14 +1,3 @@
-// A seating chart on the sample wedding's Reception. Consumed only by
-// cire/db/seed/generate.ts.
-//
-// Two plans. "Plan 1" is selected: two tables, three guests seated and one
-// left for the "Not seated" list, so a dev tier opens Seating on a chart with
-// something to drag, a table with room and a guest still to place. "Long
-// table" is an alternative with one table and the same three guests, so the
-// plan picker has a second plan to open. Every seated guest is invited to the
-// Reception in guests.ts: a seat's foreign key to `guest_events` refuses
-// anyone else. Every row names its plan.
-
 export type SeedSeatingPlan = {
   readonly id: string;
   readonly eventId: string;
@@ -66,12 +55,9 @@ export const seatingTables = [
 ] as const satisfies readonly SeedSeatingTable[];
 
 export const seats = [
-  // Plan 1: Ada Testfamily and Bo Sampleton at Table 1, Eli Placeholder at
-  // Table 2. Cleo Sampleton is left unseated.
   { tableId: table(1), planId: plan(1), eventId: RECEPTION, guestId: ADA },
   { tableId: table(1), planId: plan(1), eventId: RECEPTION, guestId: BO },
   { tableId: table(2), planId: plan(1), eventId: RECEPTION, guestId: ELI },
-  // Long table: the same three together.
   { tableId: table(3), planId: plan(2), eventId: RECEPTION, guestId: ADA },
   { tableId: table(3), planId: plan(2), eventId: RECEPTION, guestId: BO },
   { tableId: table(3), planId: plan(2), eventId: RECEPTION, guestId: ELI },

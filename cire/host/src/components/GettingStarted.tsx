@@ -14,9 +14,6 @@ import type { InviteCustomisation } from "./invite/model";
 
 const GUIDE_CLASS = `${cardClass({ tone: "accent", padding: "lg" })} relative gap-5`;
 
-/** localStorage key for "this organiser dismissed the getting-started checklist
- *  for this wedding". Per-wedding so dismissing one wedding's guide leaves the
- *  others intact. */
 function dismissKey(weddingId: string): string {
   return `cire:getting-started-dismissed:${weddingId}`;
 }
@@ -26,7 +23,6 @@ function readDismissed(weddingId: string): boolean {
   try {
     return localStorage.getItem(dismissKey(weddingId)) === "1";
   } catch {
-    // Private-mode / disabled storage — treat as not dismissed (fail visible).
     return false;
   }
 }
@@ -36,28 +32,8 @@ function writeDismissed(weddingId: string, dismissed: boolean): void {
   try {
     if (dismissed) localStorage.setItem(dismissKey(weddingId), "1");
     else localStorage.removeItem(dismissKey(weddingId));
-  } catch {
-    // No-op if storage is unavailable; the in-memory signal still drives the UI
-    // for this session.
-  }
+  } catch {}
 }
-
-/**
- * The dashboard's "what do I do next" guide — a four-step checklist that reflects
- * the wedding's REAL state (events imported, guests imported, invite customised,
- * codes shared), so a first-time organiser is led through the flow in order and
- * an established one sees a quiet "all set" summary instead.
- *
- * Each step's `done` is derived from data the dashboard already serves; the panel
- * fetches its own snapshot once so it stays decoupled from the tab components.
- * Clicking a step jumps to the matching tab via the parent's `onJump` (which
- * updates the URL hash through the shared dashboard-route scheme) — no new
- * navigation model.
- *
- * The checklist can be dismissed (an X, top-right); the choice is persisted per
- * wedding in localStorage and a small "Show getting started" affordance brings
- * it back. The data-derived done-state logic is unchanged by dismissal.
- */
 
 interface Snapshot {
   eventCount: number;
@@ -68,12 +44,9 @@ interface Snapshot {
 
 interface Step {
   key: string;
-  /** The tab hash this step links to. */
   tab: "events" | "guests" | "invite";
   label: string;
-  /** What the step achieves, in plain terms — shown when not yet done. */
   todo: string;
-  /** A reassuring one-liner once the step is complete. */
   done: string;
   complete: boolean;
 }
@@ -84,10 +57,6 @@ export default function GettingStarted(props: {
 }) {
   const { authFetch } = useAuth();
 
-  // Dismissal is per-wedding and persisted in localStorage, so an organiser who
-  // doesn't want the checklist can hide it and have it stay hidden across
-  // reloads — with a small "Show getting started" affordance to bring it back.
-  // Seeded from storage so a hard refresh respects a prior dismissal.
   const [dismissed, setDismissed] = createSignal(readDismissed(props.weddingId));
 
   function dismiss() {
@@ -99,9 +68,6 @@ export default function GettingStarted(props: {
     writeDismissed(props.weddingId, false);
   }
 
-  // Each read through its cache: the Overview has usually read the events and
-  // the guests already, and a fresh value sends nothing. Nothing shows until
-  // all three have settled.
   let signedOut = false;
   const read = async <T,>(path: string): Promise<T> => {
     const res = await authFetch(apiUrl(weddingPath(props.weddingId, path)));
@@ -119,10 +85,6 @@ export default function GettingStarted(props: {
   const [settled, setSettled] = createSignal(
     untrack(() => events() !== null && guests() !== null && invite() !== null),
   );
-  // A read that failed hides the guide, rather than counting what it never got
-  // as empty and showing a half-done checklist. The guide is all a new
-  // wedding's home holds, so a notice says so in its place, unless the
-  // organiser is being sent to sign in.
   const [failed, setFailed] = createSignal(false);
   const [failureShown, setFailureShown] = createSignal(false);
   void (async () => {
@@ -143,20 +105,12 @@ export default function GettingStarted(props: {
     setSettled(true);
   })();
 
-  // Nullable on purpose: the panel hides itself until the reads settle (the
-  // `<Show when={snapshot()}>` below), rather than pretending to a snapshot
-  // it does not have yet.
   const snapshot = createMemo<Snapshot | null>(() => {
     if (!settled() || failed()) return null;
-    // Guest rows repeat per family member — dedupe to families, and a family
-    // counts as "sent" if any of its rows carries a codeSharedAt.
     const sharedByFamily = new Map<string, boolean>();
     for (const g of guests() ?? []) {
       sharedByFamily.set(g.familyId, sharedByFamily.get(g.familyId) || g.codeSharedAt !== null);
     }
-    // The invite counts as "customised" once the hero or Our Story has content.
-    // A section switched off still counts: this step asks whether the
-    // organiser has made the invite their own, not what a guest sees now.
     const body = invite();
     const inviteCustomised = body ? !isHeroEmpty(body.hero) || !isStoryEmpty(body.story) : false;
     return {
@@ -209,7 +163,6 @@ export default function GettingStarted(props: {
   const completed = createMemo(() => steps().filter((s) => s.complete).length);
   const total = createMemo(() => steps().length);
   const allDone = createMemo(() => total() > 0 && completed() === total());
-  // The first step that still needs doing — the one "next action" we nudge toward.
   const nextStep = createMemo(() => steps().find((s) => !s.complete));
 
   return (
@@ -220,8 +173,6 @@ export default function GettingStarted(props: {
         </Notice>
       </Show>
       <Show when={snapshot()}>
-        {/* Dismissed ⇒ collapse to a quiet "Show getting started" affordance the
-          organiser can use to bring the checklist back. */}
         <Show when={dismissed()}>
           <div class="flex justify-end">
             <Button variant="subtle" size="sm" type="button" onClick={restore}>
@@ -232,8 +183,6 @@ export default function GettingStarted(props: {
 
         <Show when={!dismissed()}>
           <section aria-label="Getting started" class={GUIDE_CLASS}>
-            {/* Dismiss (X) — top-right, so an organiser who doesn't want the guide
-            can hide it; the choice persists per wedding in localStorage. */}
             <Button
               variant="bar"
               size="icon"
@@ -259,17 +208,11 @@ export default function GettingStarted(props: {
                   )}
                 </Show>
               </div>
-              {/* Read out, not hidden. The rail beneath used to carry the count in
-              its own `aria-valuenow`; the shared Meter reports a percentage
-              instead, so "two of four" now lives here or nowhere. */}
               <span class="font-body text-gold-ink text-ui-sm tracking-ui-wider shrink-0 uppercase tabular-nums">
                 {completed()} / {total()} done
               </span>
             </div>
 
-            {/* A thin progress rail — a single calm indicator of how far along the
-            couple are. The shared Meter, so this bar and the Overview's read the
-            same and animate on a transform rather than a width. */}
             <Meter value={completed()} max={total()} label="Setup progress" />
 
             <ol class="auto-grid [--auto-grid-gap:0.625rem]">
@@ -282,8 +225,6 @@ export default function GettingStarted(props: {
                       type="button"
                       onClick={() => props.onJump(step.tab)}
                       data-complete={step.complete ? "true" : "false"}
-                      // Each step wraps inside its tile and starts at the left
-                      // edge: `Button` holds a label to one centred line.
                       class="group flex w-full items-start justify-start text-left whitespace-normal"
                     >
                       <StepMarker n={i() + 1} complete={step.complete} />
@@ -315,10 +256,6 @@ export default function GettingStarted(props: {
   );
 }
 
-/**
- * The numbered/checked marker leading each step. A gold check when done, a
- * hollow numbered ring while pending — so progress is legible at a glance.
- */
 function StepMarker(props: { n: number; complete: boolean }) {
   return (
     <span

@@ -13,9 +13,6 @@ import { Heart, KeyRound, List, LogOut, Moon, Sun } from "./icons";
 import type { LucideIcon } from "./lucide-icon";
 import ModuleIcon from "./ModuleIcon";
 
-/** One runnable row. `group` is the heading it sits under; `keywords` widen the
- *  match without widening the label (a host who types "rsvp" should find
- *  Guests). */
 interface Command {
   id: string;
   group: string;
@@ -68,24 +65,12 @@ export default function CommandPalette(props: {
   const [active, setActive] = createSignal(0);
   let listRef: HTMLUListElement | undefined;
 
-  // Memos rather than plain accessors, and not for the arithmetic — the list is
-  // a dozen rows and filtering it is free. It is for identity: `<For>`
-  // reconciles by reference, so a fresh array of fresh objects on every read
-  // would tear down and rebuild every row and heading on each keystroke rather
-  // than reordering them.
   const commands = createMemo((): Command[] => {
     const list: Command[] = [];
 
     const wedding = props.wedding;
-    // A seat with no dashboard surface has nowhere for these rows to go: the
-    // modules they name are refused for it, so the hash would change and the
-    // page would not. Same reason a locked module is skipped below.
     if (wedding && surfacesFor(normaliseWeddingRole(wedding.role)).canOpenDashboard) {
       for (const mod of MODULE_NAV) {
-        // A locked module is not a place this wedding can go: the shell sends it
-        // back to Overview. The upgrade is offered on the nav row, which stays
-        // visible, rather than here — a palette row that lands somewhere else
-        // is worse than no row.
         if (isModuleLocked(mod.id, tierOf(wedding))) continue;
         list.push({
           id: `module:${mod.id}`,
@@ -124,7 +109,6 @@ export default function CommandPalette(props: {
       {
         id: "account:theme",
         group: "Account",
-        // Named for what pressing it does, not for the state it reports.
         label: theme() === "dark" ? "Switch to light theme" : "Switch to dark theme",
         icon: theme() === "dark" ? Sun : Moon,
         keywords: "theme dark light appearance mode",
@@ -153,9 +137,6 @@ export default function CommandPalette(props: {
 
   const results = createMemo(() => commands().filter((command) => matches(command, query())));
 
-  /** The heading a row sits under, or null when the row above shares it — the
-   *  list is already grouped by construction, so a change of group is the
-   *  whole test. */
   const heading = (index: number) => {
     const rows = results();
     const row = rows[index];
@@ -171,8 +152,6 @@ export default function CommandPalette(props: {
   function run(index: number) {
     const command = results()[index];
     if (!command) return;
-    // Close first: the command navigates, and a dialog still trapping focus
-    // while the view behind it swaps is how focus ends up on `<body>`.
     props.onOpenChange(false);
     command.run();
   }
@@ -197,9 +176,6 @@ export default function CommandPalette(props: {
     }
   }
 
-  // Every open starts from an empty query at the top of the list. A palette
-  // that reopens holding the last search is a palette you have to clear before
-  // you can use it.
   createEffect(
     () => props.open,
     (open) => {
@@ -210,9 +186,6 @@ export default function CommandPalette(props: {
     },
   );
 
-  // Keep the highlight in range as the result set shrinks under the query.
-  // Gated on `open` so a theme change or a refreshed wedding list doesn't run it
-  // against a palette nobody is looking at.
   createEffect(
     () => {
       if (!props.open) return null;
@@ -224,7 +197,6 @@ export default function CommandPalette(props: {
     },
   );
 
-  // Follow the highlight with the scroll, so arrowing past the fold works.
   createEffect(
     () => (props.open ? active() : null),
     (index) => {

@@ -1,14 +1,3 @@
-/**
- * `Button` in a Windows contrast theme (forced colours), which drops the
- * box-shadow ring that marks keyboard focus everywhere else. There a focused
- * button has to draw an outline the theme can paint, and only while focused
- * from the keyboard: an outline at rest would ring every button on the page,
- * which marks nothing.
- *
- * Under Chromium's forced-colours emulation, so the theme's own repaint is what
- * is measured. `button-default.browser.test.tsx` holds the look outside it.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -35,13 +24,11 @@ const SIZES = Object.keys({ default: 1, sm: 1, lg: 1, icon: 1, inline: 1 } satis
   1
 >) as Size[];
 
-/** A (variant, size) pair `Button` accepts: its props are a union, per member. */
 type PairOf<P extends ButtonProps> = P extends unknown
   ? { variant: NonNullable<P["variant"]>; size: NonNullable<P["size"]> }
   : never;
 type Pair = PairOf<ButtonProps>;
 
-/** Every size at `variant`; `inline` goes with `link` only. */
 const pairsAt = (variant: Variant): Pair[] =>
   SIZES.flatMap((size): Pair[] => {
     if (size === "inline") return variant === "link" ? [{ variant, size }] : [];
@@ -56,15 +43,12 @@ const emulateMedia = (options: { forcedColors: "active" | "none" }) =>
     }
   ).emulateMedia(options);
 
-// Every test here wants the theme on. It is set before each one, because the
-// tier's setup turns emulation off after every test.
 beforeEach(async () => {
   await emulateMedia({ forcedColors: "active" });
 });
 
 const shot = (name: string) => `__screenshots__/button.browser.test.tsx/${name}.png`;
 
-/** The alpha of a computed colour: `rgb()` is opaque, `rgba()` names it. */
 function alpha(colour: string): number {
   const match = /^rgba\((?:[^,]+,){3}\s*([\d.]+)\)$/.exec(colour);
   if (match) return Number(match[1]);
@@ -72,7 +56,6 @@ function alpha(colour: string): number {
   throw new Error(`not a computed colour: ${colour}`);
 }
 
-/** The four values that make a focus outline seen. */
 function outline(element: Element) {
   const style = getComputedStyle(element);
   return {
@@ -83,12 +66,6 @@ function outline(element: Element) {
   };
 }
 
-/**
- * Tab onto `target` from `from` (the plain button before it unless named), and
- * read the outline on `mark` (the target unless the mark is drawn on another
- * element) twice: at once, since a transition from a transparent colour would
- * leave nothing seen while it ran, and again with every animation finished.
- */
 async function tabOnto(
   target: HTMLElement,
   { from, mark }: { from?: HTMLElement; mark?: Element } = {},
@@ -103,7 +80,6 @@ async function tabOnto(
   return { now, settled: outline(mark ?? target) };
 }
 
-/** What makes an outline seen: drawn, its width and offset, and not transparent. */
 const seen = (o: ReturnType<typeof outline>) => [o.style, o.width, o.offset, alpha(o.colour) > 0];
 
 describe("Button in a contrast theme", () => {
@@ -152,11 +128,6 @@ describe("Button in a contrast theme", () => {
     expect(getComputedStyle(button).outlineStyle).toBe("none");
   });
 
-  // The drawn Checkbox box spells its contrast-theme outline another way
-  // (`outline-2`, so its colour is `currentColor`), and the theme paints the
-  // two in different system colours (Chromium's emulation on macOS: the box
-  // rgb(0, 0, 0), Button rgba(5, 0, 73, 0.8)). So this holds the shape of the
-  // mark, not its colour.
   it("draws a focus mark of the drawn Checkbox box's shape", async () => {
     render(() => (
       <div>

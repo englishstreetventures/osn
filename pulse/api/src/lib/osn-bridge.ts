@@ -4,21 +4,6 @@ import { Data, Effect } from "effect";
 import { osnFetch } from "./osn-api-url";
 import { arcAuthHeader } from "./outbound-arc";
 
-/**
- * Pulse → OSN bridge for the leave-Pulse flow.
- *
- *   1. `verifyStepUp(token, purpose, profileId)` — calls the ARC-gated
- *      `/internal/step-up/verify` endpoint to confirm a user-supplied
- *      step-up token is valid, matches the expected purpose and is of the
- *      account owning the caller's profile. Pulse
- *      doesn't verify step-up signatures locally — osn-api remains the
- *      single source of truth (centralised jti consumption + AMR policy).
- *
- *   2. `notifyAppLeft(accountId)` — calls `/internal/app-enrollment/leave`
- *      after Pulse's local soft-delete commits, so osn-api can flip
- *      `app_enrollments.left_at` for the (account, "pulse") row.
- */
-
 class OsnBridgeError extends Data.TaggedError("OsnBridgeError")<{
   readonly cause: unknown;
 }> {}
@@ -73,9 +58,10 @@ export const notifyAppLeft = (
   accountId: string,
 ): Effect.Effect<{ closed: boolean }, OsnBridgeError> =>
   Effect.tryPromise({
-    try: async () => {
+    try: async (signal) => {
       const res = await osnFetch("/internal/app-enrollment/leave", {
         method: "POST",
+        signal,
         headers: {
           "content-type": "application/json",
           authorization: await arcAuthHeader("osn-api", "app-enrollment:write"),
@@ -91,13 +77,19 @@ export const notifyAppLeft = (
     catch: (cause) => new OsnBridgeError({ cause }),
   });
 
+/**
+ * Opens the account's Pulse enrolment at osn-api, server-to-server. accountId
+ * is resolved by Pulse (onboarding's profile-to-account lookup, or a leave
+ * job's stored value), never client-supplied.
+ */
 export const notifyAppJoined = (
   accountId: string,
 ): Effect.Effect<{ enrolled: boolean }, OsnBridgeError> =>
   Effect.tryPromise({
-    try: async () => {
+    try: async (signal) => {
       const res = await osnFetch("/internal/app-enrollment/join", {
         method: "POST",
+        signal,
         headers: {
           "content-type": "application/json",
           authorization: await arcAuthHeader("osn-api", "app-enrollment:write"),

@@ -4,10 +4,6 @@ import { createContext, createMemo, onCleanup, type ParentProps, useContext } fr
 import { useDragDropContext } from "./context";
 import type { Id, Sortable, Transform } from "./types";
 
-/**
- * Identifies one sortable list. Collision detection never crosses a group, so
- * several lists on a page stay independent without any extra wiring.
- */
 const GroupContext = createContext<symbol | null>(null);
 
 /**
@@ -21,7 +17,6 @@ export function SortableProvider(props: ParentProps<{ ids: Id[] }>) {
   if (!ctx) throw new Error("<SortableProvider> must be used inside a <DragDropProvider>");
   const [, registry] = ctx;
 
-  // One identity per provider instance, so two lists never share a group.
   const group = Symbol("sortable-group");
   registry.registerGroup(group, () => props.ids);
   onCleanup(() => registry.unregisterGroup(group));
@@ -46,11 +41,6 @@ export function createSortable(id: Id): Sortable {
   const group = useContext(GroupContext);
   if (!group) throw new Error("createSortable must be used inside a <SortableProvider>");
 
-  // Over two selectors, not over `active()`: a memo of `active()` would re-run
-  // on every slot crossed, where a selector wakes only the row whose answer
-  // flips. A dropped row stays active until it lands, so its lifted look lasts
-  // as long as it moves; the memo keeps the hand-over from the drag to the
-  // settle from waking the row's effects.
   const isActiveDraggable = createMemo(() => state.isDragged(id) || state.isSettling(id));
 
   let node: HTMLElement | undefined;
@@ -63,24 +53,15 @@ export function createSortable(id: Id): Sortable {
     },
     transform: createMemo(
       (): Transform | null => {
-        // The dragged row tracks the pointer.
         if (state.isDragged(id)) return state.transform();
-        // Everything between it and the drop target shifts by one row to open the
-        // gap — that preview is what makes a drop legible before it happens.
-        // `0` means "not displaced", and must stay `null` so the row writes no
-        // transform at all rather than an identity one.
         const dy = state.displacement(id);
         return dy === 0 ? null : { x: 0, y: dy };
       },
-      // By value: a displaced row gets a fresh `{ x, y }` on every slot change,
-      // and without this its style effect would re-run while it stays put.
       { equals: sameTransform },
     ),
     isActiveDraggable,
     dragActivators: {
       onPointerDown: (event: PointerEvent) => {
-        // Left button / primary contact only — a right-click or a middle-click
-        // is not a drag, and starting one steals the context menu.
         if (event.button !== 0) return;
         registry.startDrag(id, event);
       },

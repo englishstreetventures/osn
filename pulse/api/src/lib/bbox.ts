@@ -42,8 +42,6 @@ export const validateBbox = (corners: BboxCorners): BboxValidation => {
   if (minLat! > maxLat!) {
     return { ok: false, error: "minLat must not be greater than maxLat" };
   }
-  // Antimeridian-crossing boxes (minLng > maxLng) are out of scope —
-  // rejected the same as any other inverted box.
   if (minLng! > maxLng!) {
     return {
       ok: false,

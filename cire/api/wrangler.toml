@@ -103,13 +103,14 @@ ZAP_API_URL = "http://localhost:3002"
 # (shared/infra/src/secrets/inventory.ts). Absent or shorter ⇒ the
 # payout-holder email goes to every owner and no mark is read or written.
 #
-# OSN_ARC_KID_SECRET — the secret osn-api keys a MAC on its ARC key ids with
+# OSN_ARC_KID_SECRET — the secret osn-api keys the MAC on its ARC key ids with
 # for that alone. A SECRET, the SAME value osn-api holds: locally in
-# `.dev.vars`, in a deployed tier `wrangler secret put OSN_ARC_KID_SECRET`,
-# only after osn-api holds it (wiki/shared/production-deploy.md §5.11). Set ⇒
-# osn-api's deletion and export calls are refused before any key fetch unless
-# their key id carries a MAC under it. Absent, or shorter than 32 characters
-# (logged once) ⇒ no key id is checked.
+# `.dev.vars`, in a deployed tier `wrangler secret put OSN_ARC_KID_SECRET`
+# (required there: shared/infra/src/secrets/inventory.ts;
+# wiki/shared/production-deploy.md §5.11). Set ⇒ osn-api's deletion and export
+# calls are refused before any key fetch unless their key id carries a MAC
+# under it. Absent, or shorter than 32 characters (logged once) ⇒ no key id is
+# checked.
 #
 # CIRE_OPS_EMAIL — the operator address for the daily "vendor claims are
 # waiting for review" reminder and the R2 orphan reconcilers' alerts
@@ -139,6 +140,13 @@ ZAP_API_URL = "http://localhost:3002"
 # "email disabled: Resend misconfigured". The production deploy refuses to run
 # while it exists as a secret, and tests/lib/resend-email.test.ts fails if a
 # tier here sets it. See wiki/shared/email.md.
+#
+# BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT — NEVER set on a tier. Both are
+# read only by src/local.ts, the Bun dev server, for the E2E suite's stand-ins:
+# the first answers the BILLING binding over HTTP from a loopback origin
+# (src/lib/local-billing.ts); the second, `true`, builds vendor chat against
+# ZAP_API_URL. A deployed tier binds BILLING as a service binding (cire/infra)
+# and builds vendor chat in src/index.ts. The secret inventory forbids both.
 
 # ── Stripe (KEY-OPTIONAL throughout) ─────────────────────────────────────────
 # TWO relationships with Stripe, and they are opposites. Keeping them apart is
@@ -429,8 +437,14 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 #   bunx wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production
 # Absent or shorter than 32 characters ⇒ POST /internal/revoke-organiser-sessions
 # answers 503 (disabled).
-# The ARC key-id secret (see the top-level [vars] note), only after osn-api
-# holds it:
+# The operator's erasure of a payout account holder's Cire data (POST
+# /internal/erase-cire-data) takes a bearer the operator puts for one run and
+# deletes after (wiki/compliance/dsar.md, the payout-account paragraph):
+#   bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production
+#   bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production
+# Absent or shorter than 32 characters ⇒ the route answers 503.
+# The ARC key-id secret (see the top-level [vars] note), the value osn-api and
+# zap-api hold, required before any release deploys cire-api:
 #   bunx wrangler secret put OSN_ARC_KID_SECRET --env production
 # The owner-notice mark key (see the top-level [vars] note), required before
 # any release deploys cire-api:

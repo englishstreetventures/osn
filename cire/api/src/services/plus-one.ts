@@ -1,33 +1,3 @@
-/**
- * Plus-ones ([[wiki/cire/cire-plus-ones]]). A plus-one is an ordinary `guests`
- * row whose `plus_one_of_guest_id` names the guest who brought them: same
- * household, invited to that guest's events, one per guest. Nothing else can
- * carry an RSVP, a dietary answer or an invitation, so nothing else would do.
- *
- * Two principals write here, and each owns one half:
- *
- *  - **An editor co-host owns the permission** (`guests.plus_one_allowed`), per
- *    guest or for a whole household. Turning it off where a plus-one is named
- *    is refused unless the caller also asks for that plus-one to be removed, so
- *    deleting a guest's data is never a side effect of a switch.
- *  - **The household owns the plus-one**: it names, renames and removes them
- *    through the invite, until the RSVP deadline, and only for a member who has
- *    permission. An editor may also correct the name, at any time — after the
- *    deadline it is the only way to (Art. 16 rectification).
- *
- * The change pipeline (spreadsheet upload, editor save, revert) never matches,
- * edits or removes a plus-one directly; see `diffAgainstDb`.
- *
- * The household's three writes each log one row in the RSVP change log
- * ([[wiki/cire/cire-rsvp-changes]]) in the batch that makes the change, keyed
- * on the guest who brought the plus-one. The organiser's writes log nothing:
- * the log records what guests changed.
- *
- * TENANCY: the guest half is keyed on the session's `familyId` — the inviter
- * must be a member of that household, and every write is scoped by it. The
- * organiser half re-checks, in wedding scope, that the guest or household
- * belongs to `weddingId` and is not the host-preview family.
- */
 import { families, guestEvents, guests, rsvps, weddings } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
 import { and, eq, exists, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
@@ -52,30 +22,15 @@ import { buildRecordStatement, type PlusOneChangeKind } from "./rsvp-changes";
 import type { CapacityExceeded } from "./tiers";
 import { capForTier, normaliseTier, roomForOneMoreGuest, tierService } from "./tiers";
 
-// ── Errors ──────────────────────────────────────────────────────────────────
-
-/** The session's household no longer exists. 403-class, like the RSVP write. */
 class PlusOneHouseholdGone extends Data.TaggedError("PlusOneHouseholdGone") {}
-/** The session is the organiser's host preview, which never writes. 403-class. */
 class PlusOnePreview extends Data.TaggedError("PlusOnePreview") {}
-/** The wedding's RSVP-by date has passed. 403-class, `rsvp_closed`. */
 class PlusOneRsvpClosed extends Data.TaggedError("PlusOneRsvpClosed") {}
-/** The guest is not in this household (guest path) or not in this wedding's
- *  guest households (organiser path). 404-class. */
 class PlusOneGuestNotFound extends Data.TaggedError("PlusOneGuestNotFound") {}
-/** The household is not one of this wedding's guest households. 404-class. */
 class PlusOneFamilyNotFound extends Data.TaggedError("PlusOneFamilyNotFound") {}
-/** The guest is themselves a plus-one, who cannot bring one. 409-class. */
 class PlusOneCannotInvite extends Data.TaggedError("PlusOneCannotInvite") {}
-/** The guest has no permission to bring a plus-one. 403-class. */
 class PlusOneNotAllowed extends Data.TaggedError("PlusOneNotAllowed") {}
-/** The guest has no plus-one named. 404-class. */
 class PlusOneNotFound extends Data.TaggedError("PlusOneNotFound") {}
-/** Permission off was asked for where a plus-one is named whom the request did
- *  not confirm for removal. `named` counts the plus-ones in scope. 409-class. */
 class PlusOneNamed extends Data.TaggedError("PlusOneNamed")<{ named: number }> {}
-
-// ── Shapes ──────────────────────────────────────────────────────────────────
 
 /** A plus-one as the household reads it back. */
 export interface PlusOneRecord {
@@ -93,7 +48,6 @@ interface PlusOneName {
   lastName: string;
 }
 
-/** One row of {@link buildPlusOneReadBack}: the plus-one, once per invitation. */
 interface PlusOneRow {
   guestId: string;
   firstName: string;
@@ -102,11 +56,6 @@ interface PlusOneRow {
   eventId: string | null;
 }
 
-/**
- * The plus-one of `inviterGuestId`, one row per invitation (a LEFT JOIN, so a
- * plus-one of an inviter with no events still comes back). Unexecuted, so it
- * can ride as the trailing read of a write batch.
- */
 function buildPlusOneReadBack(db: Db, inviterGuestId: string) {
   return db
     .select({
@@ -133,11 +82,6 @@ function toRecord(rows: readonly PlusOneRow[], inviterGuestId: string): PlusOneR
   };
 }
 
-/**
- * The change-log row for one guest plus-one write, written only when `when`
- * holds inside the batch. `guestId` is the inviter: after a removal the
- * plus-one's own row is gone.
- */
 function recordPlusOneChange(
   db: Db,
   input: {
@@ -160,12 +104,10 @@ function recordPlusOneChange(
     new Date(),
     when,
   );
-  // One change always yields a statement; null means "nothing to record".
   if (!statement) throw new Error("plus-one change produced no statement");
   return statement;
 }
 
-/** `EXISTS (…)` over `guests` for a record statement's condition. */
 function guestExists(db: Db, where: SQL | undefined): SQL {
   return exists(
     db
@@ -222,9 +164,6 @@ export function buildCreatePlusOne(
     db
       .insert(guests)
       .select(
-        // Every `guests` column, in the table's order: an insert from a select
-        // writes each of them. Values go through their column's encoder, as
-        // `.values()` would send them.
         db
           .select({
             id: bound(input.newId, guests.id),
@@ -232,7 +171,6 @@ export function buildCreatePlusOne(
             firstName: bound(input.name.firstName, guests.firstName),
             lastName: bound(input.name.lastName, guests.lastName),
             nickname: sql`NULL`.as("nickname"),
-            // Beside their inviter; the claim payload places them right after.
             sortOrder: bound(input.sortOrder, guests.sortOrder),
             externalId: sql`NULL`.as("external_id"),
             source: bound("manual", guests.source),
@@ -240,8 +178,6 @@ export function buildCreatePlusOne(
             plusOneOfGuestId: inviter.id,
             createdAt: bound(input.now, guests.createdAt),
             updatedAt: bound(input.now, guests.updatedAt),
-            // A plus-one never holds an address: nobody but them could
-            // consent to one, and they never see the invite.
             email: sql`NULL`.as("email"),
             emailSource: sql`NULL`.as("email_source"),
             emailConsentAt: sql`NULL`.as("email_consent_at"),
@@ -275,21 +211,10 @@ export function buildCreatePlusOne(
   ];
 }
 
-/** Trim both halves of a guest-typed name — the schema has already bounded
- *  and checked them. */
 function cleanName(name: PlusOneName): PlusOneName {
   return { firstName: name.firstName.trim(), lastName: name.lastName.trim() };
 }
 
-/**
- * Everything a guest write needs, in ONE statement keyed on the session's
- * `familyId`: the household, its wedding's deadline, the inviter (only when
- * they are IN that household — the path's guest id is trusted no further), the
- * inviter's current plus-one with their invitations (one row per invitation),
- * and the wedding's tier, which sets its guest cap. Every join is by
- * primary key or a unique index, so folding them costs nothing, and a
- * guest-facing write pays one round trip for its context instead of four.
- */
 function readGuestContext(familyId: string, inviterGuestId: string, options: { dietary: boolean }) {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -310,10 +235,6 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
           plusOneFirstName: plusOneRow.firstName,
           plusOneLastName: plusOneRow.lastName,
           plusOneEventId: guestEvents.eventId,
-          // Whether the plus-one has a dietary answer or a consent record on
-          // file, which a household rename clears (see `save`): what the
-          // household is told was cleared. Only `save` asks; the subquery
-          // runs once per row this join returns, so `remove` skips it.
           plusOneHasDietary: options.dietary
             ? sql<number>`EXISTS (SELECT 1 FROM ${rsvps} WHERE ${rsvps.guestId} = ${plusOneRow.id} AND (${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${rsvps.dietaryConsentVersion} IS NOT NULL))`
             : sql<number>`0`,
@@ -329,15 +250,11 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
     );
     const [household] = rows;
 
-    // Fail closed on a missing household, as the RSVP write does: both gates
-    // below read it, and a missing row must not answer "allow" to either.
     if (!household) return yield* Effect.fail(new PlusOneHouseholdGone());
     if (household.kind === "host") {
       yield* Effect.sync(() => metricPlusOneBlocked("preview"));
       return yield* Effect.fail(new PlusOnePreview());
     }
-    // Same predicate and same instant as the RSVP write, so the invite locks
-    // the plus-one prompt exactly when it locks the replies.
     if (isRsvpClosed(household.rsvpDeadline, household.rsvpDeadlineTimezone, new Date())) {
       yield* Effect.sync(() => metricPlusOneBlocked("deadline"));
       return yield* Effect.fail(new PlusOneRsvpClosed());
@@ -368,27 +285,6 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
   });
 }
 
-/**
- * Write a new name onto an existing plus-one, and answer with the record as
- * the caller already read it. The UPDATE is scoped by the plus-one's own id and
- * checked: a plus-one removed since the read changes no row, and answers
- * {@link PlusOneNotFound}.
- *
- * With `clear.dietary`, a changed name also clears the plus-one's dietary
- * answers and their consent record, in the same batch as the name, so the new
- * name never carries the old person's answers. The clear runs on every such
- * rename rather than only when the caller's read saw answers on file, since a
- * reply can land between that read and this write. The replies' status stays.
- * The name write then answers with its own row (`RETURNING`) rather than a
- * change count, which a batch does not return.
- * `dietaryCleared` reports what the caller's read saw on file, for the
- * household's notice.
- *
- * `record` builds the change-log row for a household rename from the
- * condition "this plus-one is still here and still carries another name". It
- * rides the clearing batch after the clear and before the rename, so it holds
- * exactly when the rename is about to change the row.
- */
 function writeName(
   plusOne: PlusOneRecord,
   scope: SQL | undefined,
@@ -419,8 +315,6 @@ function writeName(
       return { plusOne: { ...plusOne, ...clean }, changed: true, dietaryCleared: false };
     }
 
-    // Only rows with something to clear are written, tested inside the batch,
-    // so a reply that lands after the caller's read is still caught.
     const clearAnswers = db
       .update(rsvps)
       .set({
@@ -428,7 +322,6 @@ function writeName(
         dietaryPresets: "",
         dietaryConsentAt: null,
         dietaryConsentVersion: null,
-        // The record goes, so nobody attested what the row now holds.
         dietaryAttestedByOsnProfileId: null,
       })
       .where(
@@ -452,8 +345,6 @@ function writeName(
         ),
       ),
     );
-    // The name write answers with its own row, so an empty answer means the
-    // plus-one was removed since the read.
     const rows = yield* dbQuery(() =>
       commitGroupedBatchesReturning<{ id: string }>(
         db,
@@ -466,11 +357,8 @@ function writeName(
   });
 }
 
-/** Whose permission a write sets: one guest, or every member of a household. */
 type PermissionScope = { kind: "guest"; guestId: string } | { kind: "household"; familyId: string };
 
-/** The plus-ones a write to `scope` covers, on `table` (`guests` or an alias
- *  of it): the one the guest brought, or every plus-one in the household. */
 function plusOnesIn(
   table: { familyId: AnySQLiteColumn; plusOneOfGuestId: AnySQLiteColumn },
   scope: PermissionScope,
@@ -480,19 +368,6 @@ function plusOnesIn(
     : and(eq(table.familyId, scope.familyId), isNotNull(table.plusOneOfGuestId));
 }
 
-/**
- * True when every plus-one in `scope` is on `confirmed` — same id, same first
- * name, same last name, compared exactly — and so true when none is named.
- * Uncorrelated, so a statement evaluates it once, against the state its batch
- * sees. The list rides as ONE bound parameter (`json_each`), however long.
- *
- * The list test is a row-value `IN` over a subquery that reads nothing from the
- * plus-one row, so SQLite parses the list once per statement into a temporary
- * index; a test that referred to the row would parse it again for every
- * plus-one in scope. `IS NOT 1` rather than `NOT IN`: a list entry with a NULL
- * field turns `NOT IN` into NULL, which a WHERE reads as "confirmed", while
- * `IS NOT 1` still counts that plus-one as unconfirmed.
- */
 function everyPlusOneConfirmed(
   db: Db,
   scope: PermissionScope,
@@ -511,29 +386,6 @@ function everyPlusOneConfirmed(
   );
 }
 
-/**
- * Write the permission for `scope`.
- *
- * Turning it on is one UPDATE. Turning it off deletes the plus-ones in scope
- * with it, and so is guarded: the UPDATE and the DELETE both carry
- * {@link everyPlusOneConfirmed}, and a read of the plus-ones still in scope
- * ends the same batch. D1 runs a batch as one transaction, so the check sees
- * exactly the rows the writes would touch — a plus-one the household names or
- * renames while the organiser confirms cannot slip between them. Either every
- * plus-one in scope was confirmed, so the DELETE took them all and the read
- * finds none; or one was not, so neither write changed a row and the read
- * finds them, which fails {@link PlusOneNamed} with their count.
- *
- * A confirmed plus-one the household has already taken back does not block
- * the write: everything it deletes is still someone the organiser agreed to.
- * With nothing confirmed there is no DELETE, and the guard reads "no plus-one
- * named", so a plain turn-off can never leave a plus-one under a revoked
- * permission that was named before it committed.
- *
- * Answers the number of plus-ones deleted, from the rows the DELETE returns:
- * its change count would also count the replies and invitations its cascade
- * takes with them, on bun:sqlite and D1 alike.
- */
 function writePermission(
   scope: PermissionScope,
   allowed: boolean,
@@ -576,14 +428,6 @@ function writePermission(
   });
 }
 
-/**
- * Why a naming whose own write inserted nothing was refused. The insert checks
- * the permission and the guest cap inside its statement, and is the only cap
- * check a naming makes, so an empty read-back means the wedding is full or the
- * permission changed after the caller's read. A fresh read says which, and
- * answers the same error a check before the write would have. Anything the fresh read itself refuses (the household or the inviter
- * gone, the deadline passed) fails as it would on any other request.
- */
 function refusedInsideTheWrite(
   familyId: string,
   inviterGuestId: string,
@@ -607,9 +451,6 @@ function refusedInsideTheWrite(
     yield* tierService
       .assertGuestCapacity(now.weddingId, 1, now.cap)
       .pipe(Effect.tapError(() => Effect.sync(() => metricPlusOneBlocked("capacity"))));
-    // Every rule holds again: the place or the permission came back between
-    // the write and this read. Nothing was written, and nothing can be said
-    // about why, so this is a defect rather than an answer.
     return yield* Effect.die(new Error("plus-one insert skipped with every rule holding"));
   });
 }
@@ -658,8 +499,6 @@ export const plusOneService = {
       const change = { weddingId: context.weddingId, familyId, inviterGuestId, actorGuestId };
 
       if (context.plusOne !== null) {
-        // Rename. An unchanged name writes nothing. Removed since the read:
-        // nothing left to rename.
         const renamed = yield* writeName(context.plusOne, eq(guests.familyId, familyId), clean, {
           dietary: true,
           sawDietary: context.plusOneHasDietary,
@@ -669,9 +508,6 @@ export const plusOneService = {
         return { plusOne: renamed.plusOne, created: false, dietaryCleared: renamed.dietaryCleared };
       }
 
-      // A new guest row: it counts against the wedding's cap like any other.
-      // The insert checks the cap itself, so no count runs ahead of it; a
-      // refusal is explained by `refusedInsideTheWrite`.
       const newId = crypto.randomUUID();
       const rows = yield* dbQuery(() =>
         commitGroupedBatchesReturning<PlusOneRow>(
@@ -693,8 +529,6 @@ export const plusOneService = {
       );
       const plusOne = toRecord(rows, inviterGuestId);
       if (!plusOne) return yield* refusedInsideTheWrite(familyId, inviterGuestId);
-      // Another submit named one first: theirs stands, and this reads as a
-      // rename that did not happen rather than a second plus-one.
       const created = plusOne.guestId === newId;
       if (created) yield* Effect.sync(() => metricPlusOneChanged("added", "guest"));
       return { plusOne, created, dietaryCleared: false };
@@ -724,8 +558,6 @@ export const plusOneService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const context = yield* readGuestContext(familyId, inviterGuestId, { dietary: false });
-      // Nothing named: the read already says so, and the DELETE would match
-      // nothing.
       if (context.plusOne === null) return { removed: false };
       const theirs = and(
         eq(guests.plusOneOfGuestId, inviterGuestId),
@@ -747,7 +579,6 @@ export const plusOneService = {
           db.delete(guests).where(theirs).returning({ id: guests.id }),
         ]),
       );
-      // The deleted rows, not a change count: the cascade's rows would count too.
       const removed = (results[1] as readonly { id: string }[]).length > 0;
       if (removed) yield* Effect.sync(() => metricPlusOneChanged("removed", "guest"));
       return { removed };
@@ -769,8 +600,6 @@ export const plusOneService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const clean = cleanName(input.name);
-      // The plus-one of this guest, with their invitations, in one of this
-      // wedding's guest households.
       const rows: PlusOneRow[] = yield* dbQuery(() =>
         db
           .select({
@@ -794,7 +623,6 @@ export const plusOneService = {
       );
       const current = toRecord(rows, inviterGuestId);
       if (!current) return yield* Effect.fail(new PlusOneNotFound());
-      // A correction of the same person's name: their answers stay.
       const renamed = yield* writeName(current, undefined, clean, { dietary: false });
       if (renamed.changed) yield* Effect.sync(() => metricPlusOneChanged("renamed", "organiser"));
       return { plusOne: renamed.plusOne };
@@ -820,8 +648,6 @@ export const plusOneService = {
     const { weddingId, guestId, allowed } = input;
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Guest ∈ this wedding's guest households: the join to `families` scopes
-      // the lookup and excludes the host-preview family.
       const [row] = yield* dbQuery(() =>
         db
           .select({ plusOneOf: guests.plusOneOfGuestId })
@@ -872,9 +698,6 @@ export const plusOneService = {
     const { weddingId, familyId, allowed } = input;
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // The household, in wedding scope and not the host preview, with its
-      // members — one statement. A household with no members still answers
-      // once, with a NULL member.
       const rows = yield* dbQuery(() =>
         db
           .select({ memberId: guests.id, plusOneOf: guests.plusOneOfGuestId })

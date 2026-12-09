@@ -12,14 +12,6 @@ import {
   weddingSettingsService,
 } from "../../src/services/wedding-settings";
 
-/**
- * The wedding's currency is what every guest is charged in. Money gifts can
- * only be switched on while the couple's Stripe account settles in that same
- * currency (`registryService.updateSettings`), so a currency change while they
- * are on would leave guests paying into an account that converts each gift on
- * Stripe's terms. The write refuses that change, inside its own statement.
- */
-
 const AUTHOR = "usr_dev_bootstrap_owner";
 
 function db0() {
@@ -85,7 +77,6 @@ describe("changing the wedding's currency while money gifts are on", () => {
   });
 
   it("is allowed when the new currency is the one the account settles in", async () => {
-    // A wedding left in the wrong currency can still be put right.
     const db = db0();
     moneyGifts(db, { settles: "USD" });
     const exit = await save(db, { currency: "USD" });
@@ -101,9 +92,6 @@ describe("changing the wedding's currency while money gifts are on", () => {
   });
 
   it("is allowed while no Stripe account is connected", async () => {
-    // A revoked account leaves the couple's switch on and its old currency
-    // cached; neither may lock the wedding. Reconnecting is checked where the
-    // money moves, by the guest gate.
     const db = db0();
     moneyGifts(db, { accountId: null, settles: "AUD" });
     expect(Exit.isSuccess(await save(db, { currency: "USD" }))).toBe(true);
@@ -117,8 +105,6 @@ describe("changing the wedding's currency while money gifts are on", () => {
   });
 
   it("does not judge a save that re-sends the currency it already has", async () => {
-    // The owner form sends the whole profile on every save; refusing the value
-    // rather than the change would lock the couple out of their own settings.
     const db = db0();
     moneyGifts(db, { settles: "USD" });
     const exit = await save(db, { currency: "AUD", displayName: "Renamed" });
@@ -128,8 +114,6 @@ describe("changing the wedding's currency while money gifts are on", () => {
   });
 
   it("refuses inside the write, so a switch turned on after the read still holds", async () => {
-    // The profile is read, then written. Money gifts switched on between the
-    // two must still stop the change: the check rides in the UPDATE itself.
     const db = db0();
     moneyGifts(db, { on: false, settles: "AUD" });
     const client = db.$client;
@@ -152,9 +136,6 @@ describe("changing the wedding's currency while money gifts are on", () => {
   });
 
   it("still answers not found for a save that leaves the currency alone, when the wedding goes mid-save", async () => {
-    // With no currency change there is no lock in the WHERE, so a write that
-    // matches nothing means the wedding went between the read and the write —
-    // never "turn money gifts off first" to a couple who may have none.
     const db = db0();
     const client = db.$client;
     const prepare = client.prepare.bind(client);

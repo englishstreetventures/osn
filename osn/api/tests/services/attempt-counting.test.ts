@@ -17,27 +17,6 @@ import { latestLinkTo } from "../helpers/registration";
 import { confirmedEmailChange } from "../helpers/step-up-link";
 import { mintingSession, mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * Every code-checking ceremony counts its guesses in the store, one atomic
- * read-and-count per guess, before it compares the code. Guesses sent together
- * therefore each take their own place in the count: the guess that reaches
- * the cap burns the entry, every guess after it is refused unread, and the
- * right code cannot be found by sending more guesses at once than the cap.
- *
- * Each case sends the cap plus three wrong guesses at the same moment, then
- * the right code — which must be refused, because the entry is spent — then
- * begins again and shows the new code works at once. Where a right code
- * consumes the entry, a second case sends it twice at once: the held reads
- * let both past the entry check, so only the claim can refuse the second.
- *
- * Run on both bundles: the in-memory one and the Durable Object one over a
- * stand-in namespace. Once a case sends its guesses, each one's first call
- * that reads an entry runs as it arrives, and none answers until every guess
- * has made its own, as round trips in flight at once do. So the guesses'
- * reads overlap on every run; without that, a test here could pass on code
- * that counts guesses with a read and a write.
- */
-
 const BURST = 3;
 
 let base: Awaited<ReturnType<typeof makeTestAuthConfig>>;
@@ -46,12 +25,6 @@ beforeAll(async () => {
   base = await makeTestAuthConfig();
 });
 
-/**
- * `stores`, and `together(n)`: the next `n` calls that read an entry
- * (`get`, `guess`, `take`) each run as they arrive, and none answers until
- * all `n` have arrived; then they answer in the order they were sent. Every
- * other call goes straight through.
- */
 function heldTogether(stores: CeremonyStores) {
   let batch: { readonly size: number; readonly waiting: (() => void)[] } | null = null;
   const answer = async <A>(run: Promise<A>): Promise<A> => {
@@ -92,7 +65,6 @@ const bundles = {
     heldTogether(createDurableCoordination(createFakeNamespace().ns, () => {}).ceremonyStores),
 } as const;
 
-/** A database and a mail recorder. */
 function capture() {
   const email = makeLogEmailLive();
   const db = createTestLayerWithSqlite();
@@ -103,10 +75,8 @@ function capture() {
   };
 }
 
-/** A six-digit code that is not `right`. */
 const wrongFor = (right: string): string => (right === "000000" ? "111111" : "000000");
 
-/** The authenticator code for `secret` now. */
 const codeFor = (secret: string) =>
   Effect.promise(() => deriveTotpCode(base32Decode(secret), Math.floor(Date.now() / 1000 / 30)));
 
@@ -134,8 +104,6 @@ describe.each(Object.entries(bundles))("attempt counting on the %s bundle", (_na
         );
         const statuses = polls.map((p) => p.status).toSorted();
         expect(statuses).toEqual(["complete", "expired"]);
-        // The claim took the request: the cooldown alone would also refuse the
-        // second poll, so the spent entry is what shows the claim did it.
         expect(
           yield* Effect.promise(() => ceremonyStores.emailLinks.get(begun.requestId)),
         ).toBeNull();
@@ -211,9 +179,6 @@ describe.each(Object.entries(bundles))("attempt counting on the %s bundle", (_na
       const auth = createAuthService({ ...base, ceremonyStores });
       return Effect.gen(function* () {
         const profile = yield* auth.registerProfile("att-ec2@example.com", "attec2");
-        // Both tokens are the caller's device's, which the change spares: the
-        // winner sweeps every other session, and a token outlives no sweep of
-        // the session that minted it.
         const device = yield* mintingSession(profile.accountId);
         const tokens = yield* Effect.all(
           [0, 1].map(() => auth.issueStepUpToken(device, "otp", "email_change")),
@@ -277,7 +242,6 @@ describe.each(Object.entries(bundles))("attempt counting on the %s bundle", (_na
       });
       expect(afterCap).toBe("expired");
 
-      // The spent request keeps its address until the tab starts again.
       const again = yield* settle(
         auth.beginRegistration(address, "attreg", "1990-01-01", undefined, {
           requestId: begun.requestId,

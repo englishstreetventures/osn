@@ -30,12 +30,6 @@ import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-// Guest email addresses through the change pipeline: a spreadsheet's
-// `Guest Email` column, the guest editor's draft, apply's attestation gate,
-// the before-image and revert. Each test is one way the pipeline could store
-// an address nobody consented to, lose or forge the consent record, or touch
-// an address a guest gave themselves.
-
 const OWNER = "usr_dev_bootstrap_owner";
 const BASE = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}`;
 const CHANGES = `${BASE}/changes`;
@@ -55,7 +49,6 @@ const EVENTS_CSV = [
   "Reception,2026-09-20T16:00:00+10:00,2026-09-20T18:00:00+10:00,Australia/Sydney",
 ].join("\n");
 
-/** The guests sheet with a `Guest Email` column; "" is a blank cell. */
 function guestsCsv(ada: string, bo: string): string {
   return [
     "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Email,Mehndi,Reception",
@@ -64,7 +57,6 @@ function guestsCsv(ada: string, bo: string): string {
   ].join("\n");
 }
 
-/** The same guests with no `Guest Email` column at all. */
 const GUESTS_CSV_NO_EMAIL = [
   "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi,Reception",
   "1,Testfamily,Ada,Testfamily,yes,yes",
@@ -75,7 +67,6 @@ function buildApp() {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
   const r2 = createR2Stub();
-  // Room for the guest sessions some tests open, whatever the file runs first.
   const limiter = () => createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 });
   const app = createApp(db, {
     deletionRecords: memoryDeletionRecordStore(),
@@ -117,7 +108,6 @@ function apply(app: App, changeId: string, extra: object = {}) {
   return post(app, `${CHANGES}/apply`, { changeId, ...extra });
 }
 
-/** Preview and apply, attested, expecting both to succeed. */
 async function change(app: App, body: object): Promise<string> {
   const p = await preview(app, body);
   const res = await apply(app, p.changeId, ATTESTED);
@@ -130,7 +120,6 @@ async function revert(app: App, changeId: string) {
   expect(res.status).toBe(200);
 }
 
-/** The two seeded households, Ada's address `ada`. */
 async function seeded(app: App, ada = "ada@example.test", bo = ""): Promise<string> {
   return change(app, { eventsCsv: EVENTS_CSV, guestsCsv: guestsCsv(ada, bo) });
 }
@@ -159,7 +148,6 @@ function record(db: TestDb, firstName: string) {
     .get();
 }
 
-/** Give `firstName` an address as a guest would have on the invite. */
 function guestGave(db: TestDb, firstName: string, email: string) {
   db.update(guests)
     .set({
@@ -173,7 +161,6 @@ function guestGave(db: TestDb, firstName: string, email: string) {
     .run();
 }
 
-/** An editor draft of the two households, built from the stored rows. */
 function draft(
   db: TestDb,
   edits: Record<string, Record<string, unknown>> = {},
@@ -267,8 +254,6 @@ describe("apply's attestation gate", () => {
     expect(record(db, "Bo")?.email).toBeNull();
   });
 
-  // Re-uploading a sheet whose addresses are already stored sets nothing, so
-  // the organiser attests nothing.
   it("asks for no attestation when no address changes", async () => {
     const { app } = buildApp();
     await seeded(app);
@@ -277,8 +262,6 @@ describe("apply's attestation gate", () => {
     expect((await apply(app, p.changeId)).status).toBe(200);
   });
 
-  // The record a revert carries belongs to the before-image only. An editor
-  // body that sends one must not be believed.
   it("ignores a consent record an editor body carries, and still asks for the attestation", async () => {
     const { db, app } = buildApp();
     await seeded(app, "");
@@ -348,8 +331,6 @@ describe("what a change leaves alone", () => {
     expect(record(db, "Ada")).toEqual(before);
   });
 
-  // The editor sends the address it loaded. When the stored one has moved
-  // since — a guest saved their own on the invite — the editor's write is stale.
   it("skips an editor's address change when the stored address moved since the editor loaded", async () => {
     const { db, app } = buildApp();
     await seeded(app, "ada@example.test");
@@ -362,13 +343,10 @@ describe("what a change leaves alone", () => {
     expect(record(db, "Ada")?.email).toBe("moved@example.test");
   });
 
-  // The diff decides against the rows it read; a guest's save can land
-  // between that read and the commit. The write must not overwrite it.
   it("does not overwrite an address that changed between the diff and the commit", async () => {
     const { db } = buildApp();
     const run = <A, E>(effect: Effect.Effect<A, E, DbService>) =>
       Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)));
-    // Two households, Ada without an address, straight into the database.
     db.insert(families)
       .values({
         id: "fam_ada",
@@ -464,8 +442,6 @@ describe("revert", () => {
     expect(record(db, "Ada")).toEqual(before);
   });
 
-  // A guest who removed their address withdrew it; a revert to a time before
-  // that must not put it back under a consent record that no longer stands.
   it("never restores an address the guest withdrew", async () => {
     const { db, app } = buildApp();
     await seeded(app, "ada@example.test");
@@ -498,8 +474,6 @@ describe("revert", () => {
     expect(record(db, "Bo")?.email).toBeNull();
   });
 
-  // Before-images written before addresses existed have no Guest Email
-  // column. Silence about addresses is not "nobody has one".
   it("leaves addresses alone when the before-image has no Guest Email column", async () => {
     const { db, r2, app } = buildApp();
     await seeded(app, "ada@example.test");
@@ -529,8 +503,6 @@ describe("revert", () => {
     expect(record(db, "Bo")?.email).toBe("bo@example.test");
   });
 
-  // An events revert that brings an event back reads the guests before-image
-  // only to re-invite. A damaged consent record there must not stop it.
   it("restores a deleted event even when the before-image's consent record is unreadable", async () => {
     const { db, r2, app } = buildApp();
     await seeded(app, "ada@example.test");
@@ -576,8 +548,6 @@ describe("revert", () => {
     expect(record(db, "Ada")?.email).toBe("ada@example.test");
   });
 
-  // The legacy replay re-applies an earlier upload's sheet. It carries no
-  // attestation, so it must not set, replace or clear any address.
   it("touches no address when it replays an earlier upload", async () => {
     const { db, app } = buildApp();
     await seeded(app, "first@example.test");
@@ -605,7 +575,6 @@ describe("GET /guests", () => {
         createdAt: new Date(),
       })
       .run();
-    // The host preview's seat is not a guest, and stays off the list.
     db.insert(families)
       .values({
         id: "fam_host",
@@ -652,8 +621,6 @@ describe("more of what a change must not do to an address", () => {
     await seeded(app, "");
     const head = ((await (await get(app, `${CHANGES}/head`)).json()) as { revision: string })
       .revision;
-    // The raw cap counts the text as sent, padding included: 1,024 characters
-    // pass, 1,025 do not, even when trimming would leave one address.
     for (const email of [
       "Bo <bo@example.test>",
       `${"b".repeat(1020)}@example.test`,
@@ -673,8 +640,6 @@ describe("more of what a change must not do to an address", () => {
     expect(atCap.status).toBe(200);
   });
 
-  // `emailExpected` is optional on the wire: an editor body without it asks
-  // for no check against the stored address, and its change applies.
   it("applies an editor address change that names no expected address", async () => {
     const { db, app } = buildApp();
     await seeded(app, "ada@example.test");
@@ -685,8 +650,6 @@ describe("more of what a change must not do to an address", () => {
     expect(record(db, "Ada")?.email).toBe("ada.new@example.test");
   });
 
-  // A field of spaces is a blank field: it clears the address, and a clear
-  // sets nothing on the organiser's word, so it needs no attestation.
   it("clears an address the editor sends as spaces, with no attestation", async () => {
     const { db, app } = buildApp();
     await seeded(app, "ada@example.test");
@@ -698,9 +661,6 @@ describe("more of what a change must not do to an address", () => {
     expect(record(db, "Ada")?.email).toBeNull();
   });
 
-  // The route refuses an unattested apply before the service runs; the
-  // service refuses one too, so no other caller can store an address on
-  // nobody's word.
   it("refuses, in the apply service itself, an address set with no attestation", async () => {
     const { db, app } = buildApp();
     await seeded(app, "");
@@ -752,8 +712,6 @@ describe("more of what a change must not do to an address", () => {
     });
   });
 
-  // The organiser attests the guest agreed; a guest who withdrew that address
-  // has said the opposite, and the organiser must see that before attesting.
   it("warns, before the attestation, that an address being added was withdrawn", async () => {
     const { db, app } = buildApp();
     await seeded(app, "");
@@ -773,8 +731,6 @@ describe("more of what a change must not do to an address", () => {
     expect((await apply(app, p.changeId, ATTESTED)).status).toBe(200);
   });
 
-  // A guest who re-saves the same address as their own between the diff and
-  // the commit has made it theirs: the organiser's planned clear must not land.
   it("does not clear an address a guest made their own between the diff and the commit", async () => {
     const { db, app } = buildApp();
     await seeded(app, "ada@example.test");
@@ -811,8 +767,6 @@ describe("more of what a change must not do to an address", () => {
     expect(record(db, "Ada")).toMatchObject({ email: "ada@example.test", source: "guest" });
   });
 
-  // An objection outlives the seat: deleting the guest keeps the opt-out, and
-  // the same address on a new guest of the wedding reads as opted out.
   it("keeps an opt-out when its guest is deleted", async () => {
     const { db, app } = buildApp();
     await seeded(app, "", "bo@example.test");
@@ -896,9 +850,6 @@ describe("more of what a revert restores", () => {
     expect(record(db, "Ada")).toEqual(original);
   });
 
-  // Neither text that is not JSON nor JSON that is not a consent record is a
-  // record: either way the address stays cleared, never restored on a source
-  // nobody wrote.
   for (const [what, cell] of [
     ["is not JSON", '"{not json"'],
     [
@@ -945,8 +896,6 @@ describe("more of what a revert restores", () => {
     expect(record(db, "Ada")?.email).toBe("ada@example.test");
   });
 
-  // An organiser who no longer holds a seat (removed, or erased on request)
-  // is not written back into a restored record.
   it("does not restore the attester of an organiser who no longer holds a seat", async () => {
     const { db, app } = buildApp();
     await seeded(app, "");
@@ -985,10 +934,6 @@ describe("more of what a revert restores", () => {
   });
 });
 
-/**
- * A household session for `firstName`'s household that has said it is them,
- * as the invite opens one: claim the household's code, then choose the member.
- */
 async function guestSession(app: App, db: TestDb, firstName: string) {
   const [row] = db
     .select({ id: guests.id, publicId: families.publicId })
@@ -1012,27 +957,21 @@ async function guestSession(app: App, db: TestDb, firstName: string) {
     });
   expect((await guestCall("POST", "/api/claim/member", { guestId: row.id })).status).toBe(200);
   return {
-    /** The guest's own `PUT /api/claim/member/email`. */
     give: (email: string) =>
       guestCall("PUT", "/api/claim/member/email", {
         memberGuestId: row.id,
         email,
         consentVersion: GUEST_EMAIL_CONSENT.version,
       }),
-    /** The guest's own `DELETE /api/claim/member/email`. */
     remove: () => guestCall("DELETE", "/api/claim/member/email", { memberGuestId: row.id }),
   };
 }
 
-// The organiser attests to the addresses the preview counted, with every
-// withdrawal in view. A guest's own change does not move the wedding's head,
-// so apply checks the set it would attest to against the preview's.
 describe("apply attests only the addresses the preview showed", () => {
   it("refuses an address a guest withdrew after the preview, writing and checkpointing nothing", async () => {
     const { db, app } = buildApp();
     await seeded(app, "ada@example.test");
     const body = { guestsCsv: guestsCsv("ada@example.test", "bo@example.test") };
-    // Ada's row already holds the sheet's address, so only Bo's is counted.
     const p = await preview(app, body);
     expect(p.emailAttestations).toBe(1);
     expect((await (await guestSession(app, db, "Ada")).remove()).status).toBe(200);
@@ -1054,7 +993,6 @@ describe("apply attests only the addresses the preview showed", () => {
     expect(row?.status).toBe("preview");
     expect(row?.beforeGuestsR2Key).toBeNull();
 
-    // A fresh preview counts the address and says the guest withdrew it.
     const again = await preview(app, body);
     expect(again.emailAttestations).toBe(2);
     expect(again.warnings.join(" ")).toContain("removed or replaced by the guest");
@@ -1063,7 +1001,6 @@ describe("apply attests only the addresses the preview showed", () => {
   it("applies when a guest's change elsewhere leaves the attested addresses as they were", async () => {
     const { db, app } = buildApp();
     await seeded(app, "ada@example.test");
-    // Clears Ada's address, which needs no attestation, and sets Bo's.
     const p = await preview(app, { guestsCsv: guestsCsv("", "bo@example.test") });
     expect(p.emailAttestations).toBe(1);
     expect((await (await guestSession(app, db, "Ada")).remove()).status).toBe(200);
@@ -1092,12 +1029,8 @@ describe("apply attests only the addresses the preview showed", () => {
     expect(record(db, "Bo")?.email).toBeNull();
   });
 
-  // The digest records whether each address is withdrawn, not only which
-  // addresses there are: the same count with a new withdrawal is a change.
   it("refuses an address another guest withdrew after the preview", async () => {
     const { db, app } = buildApp();
-    // The hosts added the address for Ada; the change clears hers, which needs
-    // no attestation, and adds it for Bo.
     await seeded(app, "shared@example.test");
     const p = await preview(app, { guestsCsv: guestsCsv("", "shared@example.test") });
     expect(p.emailAttestations).toBe(1);
@@ -1112,11 +1045,6 @@ describe("apply attests only the addresses the preview showed", () => {
     expect(row?.beforeGuestsR2Key).toBeNull();
   });
 
-  // Anyone holding a household code can type any address on their own seat
-  // and remove it. That says nothing about the mailbox, so the withdrawal
-  // binds that seat alone and must not stand against the hosts adding the
-  // address, on their word, for another seat: no withdrawal warning, no
-  // refusal at apply, no opted-out marker.
   it("lets the hosts add an address another seat typed and removed", async () => {
     const { db, app } = buildApp();
     await seeded(app, "");
@@ -1142,7 +1070,6 @@ describe("apply attests only the addresses the preview showed", () => {
     expect(rows.find((r) => r.firstName === "Bo")?.emailOptedOut).toBe(false);
   });
 
-  // A summary with no digest is refused only when the change needs one.
   it("applies a change that sets no address on the organiser's word, whatever its summary holds", async () => {
     const { db, app } = buildApp();
     await seeded(app, "ada@example.test");
@@ -1170,8 +1097,6 @@ describe("apply attests only the addresses the preview showed", () => {
   });
 });
 
-// A guest who replaces the address the hosts added has said it is wrong. A
-// later sheet or revert holding the old address must not put it back unseen.
 describe("an address a guest corrected away", () => {
   it("is warned about when a later sheet puts it back", async () => {
     const { db, app } = buildApp();
@@ -1202,13 +1127,9 @@ describe("an address a guest corrected away", () => {
   });
 });
 
-// A guest who removes an address they typed has withdrawn it for their own
-// seat. The hosts may put it back there, on their own word, but only once the
-// preview has told them; no other seat is touched by it.
 describe("an address the guest typed and removed", () => {
   const OWN = "ada.own@example.test";
 
-  /** Ada types `OWN` on her invitation and removes it. */
   async function adaTypesAndRemoves(app: App, db: TestDb) {
     const ada = await guestSession(app, db, "Ada");
     expect((await ada.give(OWN)).status).toBe(200);
@@ -1249,8 +1170,6 @@ describe("an address the guest typed and removed", () => {
     expect(await optedOut(app, "Ada")).toBe(true);
   });
 
-  // The organiser attests with the seat's withdrawals in view: one landing
-  // after the preview sends them back for a fresh one, which warns.
   it("refuses a re-add on the same seat when the guest withdrew it after the preview", async () => {
     const { db, app } = buildApp();
     await seeded(app, "");
@@ -1274,7 +1193,6 @@ describe("an address the guest typed and removed", () => {
     await seeded(app, "");
     const ada = await guestSession(app, db, "Ada");
     expect((await ada.give(OWN)).status).toBe(200);
-    // The change's before-image holds Ada's own address and its record.
     const unrelated = await change(app, { guestsCsv: guestsCsv("", "bo@example.test") });
     expect((await ada.remove()).status).toBe(200);
 

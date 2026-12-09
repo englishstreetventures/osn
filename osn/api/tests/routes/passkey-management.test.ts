@@ -9,16 +9,8 @@ import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
-// Wrapped factory (trust XFF under app.handle). See helpers/routes.
 import { createAuthRoutes } from "../helpers/routes";
 import { stepUpThroughRoutes } from "../helpers/step-up-link";
-
-/**
- * Route-level coverage for the passkey management surface:
- *   GET    /passkeys
- *   PATCH  /passkeys/:id
- *   DELETE /passkeys/:id      — step-up gated
- */
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
@@ -55,13 +47,6 @@ describe("passkey management routes", () => {
     return { profile, tokens };
   }
 
-  /**
-   * Build a route app that allows the emailed-link step-up for rename + delete (the
-   * default is passkey-only, but driving a real WebAuthn ceremony
-   * in tests isn't practical, so we widen the allow-list explicitly).
-   * Returns the app, an access token, and a helper that drives the emailed-link
-   * step-up and hands back a fresh step-up token each call.
-   */
   async function setupStepUp() {
     const email = makeLogEmailLive();
     const appWithOtp = createAuthRoutes(
@@ -71,7 +56,6 @@ describe("passkey management routes", () => {
     const { profile, tokens } = await seedAccount();
     const accessToken = tokens.accessToken;
 
-    // Rename and delete share the purpose-bound delete gate.
     const mintOtpStepUp = (purpose: StepUpPurpose = "passkey_delete"): Promise<string> =>
       stepUpThroughRoutes(appWithOtp, accessToken, () => email.recorded(), purpose);
 
@@ -125,7 +109,6 @@ describe("passkey management routes", () => {
       expect(json.passkeys[0]!.label).toBe("Laptop");
     });
 
-    // per-user credential inventory — never cached or stored.
     it("sets cache-control: private, no-store", async () => {
       const { tokens } = await seedAccount();
       const res = await app.handle(
@@ -137,11 +120,6 @@ describe("passkey management routes", () => {
       expect(res.headers.get("cache-control")).toBe("private, no-store");
     });
 
-    // The route's `response` schema decides which keys reach the client:
-    // anything it fails to declare is deleted from the body. Assert every
-    // `PasskeySummary` field, including the nullable ones — a schema that
-    // forgot `backupEligible` would leave the Settings list unable to tell a
-    // synced credential from a device-bound one, with no error anywhere.
     it("returns every PasskeySummary field, nullable ones included", async () => {
       const { tokens, profile } = await seedAccount();
       const id = await seedPasskey(profile.accountId, "Laptop");
@@ -244,7 +222,6 @@ describe("passkey management routes", () => {
           body: JSON.stringify({ label: "X" }),
         }),
       );
-      // Elysia's TypeBox validator rejects with 422.
       expect([400, 422]).toContain(res.status);
     });
   });
@@ -272,9 +249,6 @@ describe("passkey management routes", () => {
       expect(json.error).toBe("step_up_required");
     });
 
-    // End-to-end happy path. The route layer is the only place that
-    // wires the X-Step-Up-Token header into the service call — exercise it
-    // with a real minted token so a break in that wiring fails here.
     it("succeeds with a valid step-up token and returns { remaining }", async () => {
       const { app: verifiedApp, accessToken, profile, mintOtpStepUp } = await setupStepUp();
       const pk = await seedPasskey(profile.accountId);
@@ -300,8 +274,6 @@ describe("passkey management routes", () => {
       const { app: verifiedApp, accessToken, profile, mintOtpStepUp } = await setupStepUp();
       const pk = await seedPasskey(profile.accountId);
       await seedPasskey(profile.accountId);
-      // A token minted for recovery-code generation must not be replayable at
-      // the passkey-delete gate.
       const wrongPurpose = await mintOtpStepUp("recovery_generate");
 
       const res = await verifiedApp.handle(
@@ -313,12 +285,9 @@ describe("passkey management routes", () => {
           },
         }),
       );
-      // Wrong-purpose step-up fails verification (never reaches the delete).
       expect(res.status).toBe(400);
     });
 
-    // A Bearer-only delete (no session cookie) must still identify the
-    // caller's own session, via the access token's `osn_sid` binding.
     it("keeps the caller's session and revokes the others without a cookie", async () => {
       const { app: verifiedApp, accessToken, tokens, profile, mintOtpStepUp } = await setupStepUp();
       const other = await Effect.runPromise(
@@ -347,28 +316,20 @@ describe("passkey management routes", () => {
       );
       expect(res.status).toBe(200);
 
-      // The caller's session — named only by `osn_sid` — survives.
       await Effect.runPromise(
         svc.verifyRefreshToken(tokens.refreshToken).pipe(Effect.provide(layer)),
       );
-      // Every other session on the account is gone.
       const err = await Effect.runPromise(
         Effect.flip(svc.verifyRefreshToken(other.refreshToken)).pipe(Effect.provide(layer)),
       );
       expect(err._tag).toBe("AuthError");
     });
 
-    // A presented-but-stale binding must fail closed (409), never
-    // collapse into the account-wide session wipe.
     it("fails closed (409) when the caller's session binding is stale", async () => {
       const { app: verifiedApp, accessToken, tokens, profile, mintOtpStepUp } = await setupStepUp();
       const pk = await seedPasskey(profile.accountId);
       await seedPasskey(profile.accountId);
-      // Stepped up while the session was live: a session that has ended can
-      // no longer step up at all.
       const stepUp = await mintOtpStepUp();
-      // The caller's session is revoked / rotated out while the 5-min access
-      // token is still valid, so its `osn_sid` now names no live row.
       await Effect.runPromise(
         svc.invalidateSession(tokens.refreshToken).pipe(Effect.provide(layer)),
       );
@@ -385,8 +346,6 @@ describe("passkey management routes", () => {
       expect(res.status).toBe(409);
     });
 
-    // Default config rejects the emailed-link step-up for delete. The dedicated
-    // passkey-only AMR config knob is the intended production posture.
     it("rejects the emailed-link step-up when passkeyDeleteAllowedAmr omits it", async () => {
       const email = makeLogEmailLive();
       const strictApp = createAuthRoutes(config, Layer.merge(layer, email.layer));
@@ -410,21 +369,14 @@ describe("passkey management routes", () => {
           },
         }),
       );
-      // Verifier rejects with AuthError → handleError maps to 4xx.
       expect(res.status).toBeGreaterThanOrEqual(400);
       expect(res.status).toBeLessThan(500);
     });
   });
 
-  // Route-level cross-account guard. The service rejects with
-  // AuthError; this confirms `handleError` doesn't downgrade that into a
-  // 500 (or surface a useful "is this id real?" oracle).
   describe("PATCH /passkeys/:id (cross-account)", () => {
     it("rejects renaming another account's passkey at the HTTP layer", async () => {
-      // Alice holds a valid step-up token, so the step-up gate lets her
-      // through and the ownership check is what refuses her.
       const alice = await setupStepUp();
-      // Spin up a separate account for Bob and seed a passkey he owns.
       const bobProfile = await Effect.runPromise(
         svc.registerProfile("pk-mgmt-bob@example.com", "pkmgmtbob").pipe(Effect.provide(layer)),
       );
@@ -442,8 +394,6 @@ describe("passkey management routes", () => {
           body: JSON.stringify({ label: "stolen" }),
         }),
       );
-      // The answer a passkey id that does not exist gets: nothing says
-      // whether another account owns it.
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: "invalid_request" });
 

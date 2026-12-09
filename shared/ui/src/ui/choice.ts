@@ -37,14 +37,6 @@ export type ChoiceBox = "drawn" | "native";
  */
 export type ChoiceSize = "sm" | "md";
 
-/**
- * The native box, either kind. The unticked look is gated on `not-checked:`,
- * so a ticked box is left entirely to the browser (`appearance: auto`).
- *
- * Only `border-color` fades, on the app's `--dur-fast` where it declares one
- * (cire) and the contract's `--ui-dur-fast` elsewhere, so the focus outline
- * lands at once. The outline is the house ring: 2px, 2px off, `--ui-focus`.
- */
 const NATIVE_BOX =
   "base:m-0 base:size-[13px] base:shrink-0 base:cursor-pointer base:disabled:cursor-not-allowed " +
   "base:not-checked:appearance-none base:not-checked:border " +

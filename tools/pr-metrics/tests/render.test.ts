@@ -52,8 +52,6 @@ function card(
   });
 }
 
-// Since schema version 4 the count is of prompts sent while the agent was
-// still working, and the line says so.
 test("renderDetails names corrective turns as prompts sent mid-turn", () => {
   const c = card();
   c.interaction.user_turns = 5;
@@ -62,9 +60,6 @@ test("renderDetails names corrective turns as prompts sent mid-turn", () => {
   expect(renderDetails(c)).toContain("5 (2 sent mid-turn)");
 });
 
-// `prep-pr` permits a fixed set of `##` headings and counts them before it
-// finishes. A metrics *section* would fail a body that is otherwise correct, so
-// the block must contribute no heading at all.
 test("renderDetails adds no markdown heading", () => {
   const block = renderDetails(card());
 
@@ -82,8 +77,6 @@ test("renderDetails puts the four headline figures in the summary line", () => {
   expect(summary).toContain("+312/-88 source");
 });
 
-// The work runs on a subscription. A column headed "Cost" invites the number
-// to be read as a bill, which it is not.
 test("renderDetails labels the cost as API-equivalent", () => {
   expect(renderDetails(card())).toContain("Cost (API-equivalent)");
 });
@@ -99,9 +92,6 @@ test("renderDetails reports no subagents without pretending there were some", ()
   expect(renderDetails(card())).toContain("| Subagents | none |");
 });
 
-// A subagent whose dispatch fell outside the sessions this card counts still
-// spent from this branch. "none" beside that spend tells a reader delegation
-// never happened, which is the opposite of the truth.
 test("renderDetails never says none over subagent spend it cannot match to a dispatch", () => {
   const block = renderDetails(
     card({

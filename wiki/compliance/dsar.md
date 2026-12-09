@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-09
 ---
 
 # DSAR Runbook
@@ -28,6 +28,7 @@ runbook, two regimes, because the operational steps overlap.
 | `DELETE /account` | The account holder, self-service: Musubi's Settings → Account → Danger zone ([[account-deletion#The person's side]]) | `@osn/api` — soft delete, then hard delete in 7 d | 7 d |
 | `DELETE /account` (pulse-api, Flow B) | Leave Pulse without losing OSN | `@pulse/api` — soft delete + hosted-event 14-day cancellation window, after a passkey step-up (`pulse_app_delete`; a passkey added by an emailed link, an authenticator code or recovery counts once it is 72 hours old, [[account-deletion#Leaving one app takes a passkey]]) | 7 d (account) / 14 d (events) |
 | `DELETE /api/organiser/account` (cire-api, Flow B) | A host removes their Cire data without losing OSN: "Remove my Cire data" in the portal's account menu | `@cire/api` — the account erasure's `host` scope, after a passkey step-up confirmed on Musubi, with the same 72-hour hold ([[cire-auth#A host removes their Cire data]]). Then refused, 409 `holds_payout_account`, while a profile of the account holds the Stripe account a live wedding's money gifts are paid into, as an owner beside another owner ([[#Art. 17 — Right of erasure]]) | Immediate once confirmed, unless refused for a payout account; the person clears that refusal themselves |
+| `POST /internal/erase-cire-data` (cire-api) | The operator, for a person who asked by email to erase their Cire data and has not handed on a wedding's payout account by the time the answer is due | `@cire/api` — the account erasure's `all_but_payout` scope, behind a bearer secret the operator puts on the Worker for one run ([[#Erasing a payout account's holder by email]]) | Before the request's deadline |
 | `privacy@englishstventures.com`, named on every privacy notice (`LEGAL_ENTITY.privacyEmail`) | Anyone via email | The operator's privacy inbox, hosted by Hostinger ([[subprocessors]]) | 30 d (GDPR) / 45 d (CCPA) |
 | Authorised agent | Third party with notarised authority | Same email + verification | Same; verification adds days, log it |
 | Post | No one is pointed to it: the legal pages publish no postal address, by the owner's decision. A letter that arrives anyway is still a request | Whoever opens it forwards it to the privacy inbox, where it is handled as an email request | 30 d (GDPR) / 45 d (CCPA), from the day the letter arrived |
@@ -60,6 +61,10 @@ sections are fetched over ARC (scope `account:export`) from the
 degrading to a `{"degraded":...}` line if a bridge fails. Building Zap's inbound-ARC stack for
 this also closed the gap where Zap had no `/internal` ARC surface.
 
+The download's file name is the instance name folded to ASCII (`exportFileName` in
+`osn/api/src/routes/account-export.ts`), because it goes into a `Content-Disposition`
+header and a value outside Latin-1 fails the response.
+
 Use `GET /account/export`. The endpoint returns a JSON bundle:
 
 - `account` — explicit field list: `email`, `passkey_user_id`, `max_profiles`, `created_at`, `updated_at`. **Never includes the internal `accountId`** per the [[identity-model]] privacy invariant — `accountId` is the multi-account correlation key and must not appear in any API response, even one served to the account holder.
@@ -77,6 +82,7 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - `pulse.rsvps[]` — fetched via ARC from `@pulse/api`. Status, event title (if visible to the requester), timestamps.
 - `pulse.events_hosted[]` — events created by the account's profiles.
 - `pulse.close_friends[]`.
+- `pulse.enrolment` — at most one record: what Pulse last asked osn-api to record about the account's Pulse enrolment (`state`, `joined` or `left`; `requestedAt`; `sentAt`, when osn-api answered a call made 15 minutes or more after the ask, which settles it; null until then, though the call made at once may already have delivered the state), from `pulse_enrollment_notices`, read by the account id the fan-out sends. Never the id itself. Test: `pulse/api/tests/routes/internal.test.ts`.
 - `zap.chats[]` — chat ids, role, joined-at. **Message content is excluded** because it is E2E-encrypted and we cannot decrypt; the user's local Zap client can export the decrypted history separately.
 - `cire.weddings[]` — fetched via ARC from `@cire/api` (`cire/api/src/routes/internal-account-export.ts`, `services/account-export.ts`): one record for every seat a profile of the account holds on a cire wedding, a soft-deleted wedding's included until its purge. Each has `weddingId`, `name`, `profileId` (the account's own profile holding the seat), `role`, `seatAddedAt`, `seatAddedBy` (the profile that gave the seat, the source of the data, Art. 15(1)(g)), `otherOwners` (a count; other owners are never named, Art. 15(4)), `deletedAt`, `restoreUntil` and `deletedByYou` (filled only where the requester owns the wedding or deleted it: cire never tells a co-host a wedding was deleted), and `download`: for an owner of a live wedding, the host-portal page that downloads the whole wedding, `<organiser origin>/#/w/<weddingId>/settings/export` (null unless the portal is `https:`, or `http:` on a loopback host). The wedding's own data is not in the bundle — guest data is not the owner's personal data ([[#Cire (wedding-invite) data]]), the fan-out gives each app 10 seconds for its whole answer, and NDJSON cannot carry the wedding's pictures — so the owner takes it from that download. The link works only while the account can sign in to cire: a pending deletion ends cire's organiser sessions and `/authorize` refuses the account, so the download comes before the deletion is confirmed. Past 500 seats the section ends with `{"degraded":"cire","reason":"too_many_weddings"}`. Tests: `cire/api/tests/routes/internal-account-export.test.ts`; end to end, `tools/e2e/tests/flows/musubi-step-up-email.flow.ts`.
 - `consents[]` — once consent records ship.
@@ -274,9 +280,11 @@ owners, each with an `owner` seat. Two consequences:
     then remove their seats and notice rows, soft-delete each wedding left
     with no owner, and clear every column that names one of their profiles as
     a host. The payout-account refusal is the portal's, and the notice states
-    it for Remove my Cire data alone. A request by email from a person who
-    holds a wedding's payout account is answered as the payout-account
-    paragraph under [[#Art. 17 — Right of erasure]] says.
+    it for Remove my Cire data. A request by email from a person who holds a
+    wedding's payout account is answered as the payout-account paragraph under
+    [[#Art. 17 — Right of erasure]] says, and run as
+    [[#Erasing a payout account's holder by email]] says; the notice says what
+    such a request keeps.
 - **Co-owners in an owner's export (Art. 15(4)).** An owner's own data
   includes the seats on their weddings, and those name other people: every
   other owner's and co-host's profile id, who added each seat
@@ -537,11 +545,111 @@ asks by email to erase their Cire data alone while they hold such an account is
 told these ways on. If the account is not handed on before the month to answer
 ends (Art. 12(3)), everything of theirs in Cire is erased except the one owner
 seat that holds the payout account, and the answer tells them how to clear that
-seat (the owner's decision, 2026-11-27). No route does that yet: Remove my Cire
-data refuses, the erasure's `host` scope keeps the seat but then stops before
-the rest of the person's data, and the account erasure takes the seat. Until
-englishstreetventures/osn#2576 lands, bring each such case to the owner before
-the month ends.
+seat (the owner's decision, 2026-11-27). The operator runs that erasure as the
+next section says; the hosts' privacy notice says what such a request keeps.
+
+#### Erasing a payout account's holder by email
+
+`POST /internal/erase-cire-data` on cire-api
+([`internal-operator-erasure.ts`](../../cire/api/src/routes/internal-operator-erasure.ts))
+runs the account erasure in its `all_but_payout` scope: everything an account
+deletion takes from Cire — every other seat, the notice rows, organiser
+sessions, guest account links, Stripe OAuth states, budget rows, and every
+column that names one of the profiles — but each owner seat whose profile holds
+a live wedding's payout account beside another owner. That seat keeps its RSVP
+notice row and the wedding's record of who holds the account
+(`registry_settings.stripe_connected_by_osn_profile_id`), so money gifts there
+stay open. The person need not sign in. On production the owner runs every step
+below under their own Cloudflare login; an agent never does. Run each command
+from the repository root, starting it with a space so fish keeps it out of the
+shell's history: the lookup carries the person's address in hex, and the call
+their profile ids.
+
+1. **Find the account's profiles.** Save the address the request came from,
+   exactly as written, in a file with an editor (`~/cire-erasure.address`),
+   never typed into a command: an address can carry quotes. Turn it into hex,
+   lower-cased as osn-api stores it once the editor's newline is trimmed, and
+   look the account up by that hex on osn's production database, so nothing in
+   the address reaches the query as SQL:
+
+   ```bash
+   bun -e 'const a = (await Bun.file(`${Bun.env.HOME}/cire-erasure.address`).text()).trim().toLowerCase(); console.log(Buffer.from(a).toString("hex").toUpperCase())'
+   bunx wrangler d1 execute osn-db-prod --remote --env production --config osn/api/wrangler.toml --command \
+     "SELECT a.email, u.handle, u.id FROM users u JOIN accounts a ON a.id = u.account_id WHERE hex(a.email) = '<the hex>' AND a.deleted_at IS NULL"
+   ```
+
+   Check that every row's `email` is the request's address. Each row is one
+   profile id; the call names every one. No row: first check the saved address
+   against the request character by character; then the account is gone, or
+   in its deletion window, whose erasure reaches Cire at its end.
+2. **Put a fresh secret on the Worker for this run**, in files outside the
+   repository that only you can read. It never goes in a command line or a
+   shell history, and the route answers 503 without it:
+
+   ```bash
+   touch ~/cire-erasure.secret ~/cire-erasure.header
+   chmod 600 ~/cire-erasure.secret ~/cire-erasure.header
+   openssl rand -hex 32 | tr -d '\n' > ~/cire-erasure.secret
+   bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml < ~/cire-erasure.secret
+   printf 'authorization: Bearer ' > ~/cire-erasure.header; cat ~/cire-erasure.secret >> ~/cire-erasure.header
+   ```
+3. **Call it**, with the profile ids from step 1:
+
+   ```bash
+   curl -sS -X POST https://api.cireweddings.com/internal/erase-cire-data \
+     -H @$HOME/cire-erasure.header -H 'content-type: application/json' \
+     -d '{"profileIds":["usr_…","usr_…"]}'
+   ```
+
+   - **409 `open_actions`**: the account alone owns the live weddings it
+     names. Handle them as the by-email bullet under
+     [[#Cire (wedding-invite) data]] says: delete none until the person has
+     added another owner or agreed to its deletion in writing. Then call again
+     with `"choices":{"cire:wedding:<id>":"delete"}` for each agreed wedding, or
+     `"deleteEverything":true` when they agreed to all. A wedding the account
+     comes to own alone during a call (its other owner leaves) is kept, the
+     call answers 202, and the next call names it here. A wedding already
+     deleted needs no answer: its seats go.
+   - **202 `not_finished`**: more than three owned weddings, more than 200
+     seats below owner, or a wedding to ask about. Call again with the same
+     body until it answers 200 or 409.
+   - **200 `done`**: check `profiles` equals the number of rows step 1 gave; a
+     profile left out keeps its seats, and the call is run again with it.
+     `keptSeats` names each wedding whose seat was kept, with `moneyGifts`, its
+     Money gifts page (`keptSeatsMore: true` means more than 50; the person sees
+     them all in the portal). `kept` repeats the account erasure's kept item,
+     the deleted weddings the purge still holds.
+   - **404 `unknown_account`**: osn-api knows no live account behind one of the
+     profiles (a typo, a profile deleted since, or an account in its deletion
+     window). **409 `several_accounts`**: the profiles belong to two accounts.
+     **503**: no secret on the Worker, osn-api unreachable, or the request could
+     not be recorded ([[backup-dr#Deletion records outside the databases]]).
+     None of these writes anything.
+4. **Take the secret off**, the same day:
+   `bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml`,
+   then `rm ~/cire-erasure.secret ~/cire-erasure.header ~/cire-erasure.address`.
+   A production release that ships cire-api refuses while the secret is on
+   it, which holds back the whole release; a release that leaves cire-api out
+   does not look ([[production-deploy#3.2 cire-api (Cloudflare Worker)]]).
+5. **Answer the person**, as [[#Refusals]] asks of a request met in part:
+   what was erased; each kept wedding by name, and why its seat was kept — they
+   connected the account its money gifts are paid into, and the owner decided
+   that no couple's money gifts are paid into the account of someone who has
+   left; how to clear it — in that wedding's Money gifts, hand money gifts to
+   another owner or disconnect the account (the link), then remove the rest
+   with Remove my Cire data in the portal's account menu, or reply and the
+   operator runs the call again, which then takes the seat; that until then
+   they are still an owner there and get the emails Cire sends that wedding's
+   owners, the daily RSVP email among them unless they turn it off; the kept
+   item, if any; and their right to complain to a supervisory authority and
+   to a judicial remedy.
+6. **Log the run** as step 8 of [[#Step-by-step for a written request]] says,
+   naming the operator who ran it and the date, with no wedding names
+   ([[access-control#Internal admin actions on user data]]).
+
+The answer names weddings, so it stays in the operator's terminal: never paste
+it into an issue, a pull request or a CI log. The route's own log lines and
+its counter, `cire.operator_erasure.requests`, carry counts and outcomes only.
 
 ### Art. 18 — Restriction of processing
 
@@ -593,7 +701,7 @@ Default position: do the work. Refusals are exceptional and have to survive a DP
 | Request invokes "right to be forgotten" against indexed search engines | Out of scope (we are not the search engine); inform requester. |
 | Request claims breach has occurred | Treat as breach notification; trigger [[breach-response]]. |
 | Authority subpoena vs DSAR | Different flow; route to legal counsel. |
-| A request by email to erase Cire data from a person who holds a wedding's payout account, not handed on as the month ends | Erase everything of theirs in Cire but the held seat, and tell them how to clear it. No route does this until englishstreetventures/osn#2576 lands: until then, bring the case to the owner before the month ends ([[#Art. 17 — Right of erasure]]). |
+| A request by email to erase Cire data from a person who holds a wedding's payout account, not handed on as the month ends | Erase everything of theirs in Cire but the held seat, and tell them how to clear it, before the month ends ([[#Erasing a payout account's holder by email]]). |
 
 ## Project changes required
 

@@ -21,6 +21,10 @@ describe("fetchEnquiries", () => {
         directoryVendorId: "dv_1",
         vendorId: "v_1",
         zapChatId: null,
+        routing: "thread",
+        emailCarriesAddress: false,
+        emailed: false,
+        emailFailed: false,
         status: "open" as const,
         createdBy: "p_1",
         quotedMinor: null,
@@ -46,7 +50,6 @@ describe("fetchEnquiries", () => {
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\?cursor=1784541600\.enq_a%26b$/);
   });
 
-  // The portal can reach production before the API that pages the inbox.
   it("reads a response with no nextCursor as the last page", async () => {
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ enquiries: [] }));
     expect(await fetchEnquiries(authFetch, "wed_1")).toEqual({ enquiries: [], nextCursor: null });
@@ -83,6 +86,10 @@ describe("openEnquiry", () => {
             directoryVendorId: "dv_1",
             vendorId: "v_1",
             zapChatId: null,
+            routing: "thread",
+            emailCarriesAddress: false,
+            emailed: false,
+            emailFailed: false,
             status: "open",
             createdBy: "p",
             quotedMinor: null,
@@ -99,6 +106,7 @@ describe("openEnquiry", () => {
       category: "florals",
       message: "hi",
       vendorName: "Blue Roses",
+      repliesByEmailShown: true,
     });
     expect(item.vendorName).toBe("Blue Roses");
     expect(item.category).toBe("florals");
@@ -110,6 +118,7 @@ describe("openEnquiry", () => {
       directoryVendorId: "dv_1",
       category: "florals",
       message: "hi",
+      repliesByEmailShown: true,
     });
   });
 
@@ -121,6 +130,7 @@ describe("openEnquiry", () => {
         category: "florals",
         message: "hi",
         vendorName: "Blue Roses",
+        repliesByEmailShown: false,
       }),
     ).rejects.toMatchObject({ code: "awaiting_vendor", status: 409 });
   });
@@ -182,6 +192,26 @@ describe("enquiryErrorMessage", () => {
   it("returns read_only_role copy for that code", () => {
     const err = new EnquiryApiError("read_only_role", 403);
     expect(enquiryErrorMessage(err)).toBe("You have view-only access to this wedding.");
+  });
+
+  it.each([
+    [
+      "vendor_cannot_receive",
+      409,
+      "This vendor can't take enquiries yet: their listing has no email address.",
+    ],
+    [
+      "couple_email_unavailable",
+      503,
+      "We couldn't check your email address just now. Please try again shortly.",
+    ],
+    [
+      "couple_email_missing",
+      409,
+      "This vendor replies by email, and your account has no email address for them to reply to.",
+    ],
+  ] as const)("returns %s copy for that code", (code, status, copy) => {
+    expect(enquiryErrorMessage(new EnquiryApiError(code, status))).toBe(copy);
   });
 
   it("returns generic copy for unknown errors", () => {

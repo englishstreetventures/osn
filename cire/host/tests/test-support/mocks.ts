@@ -1,24 +1,3 @@
-/**
- * Shared module mocks for the organiser component suites.
- *
- * Nearly every organiser component sits behind the same three collaborators —
- * the OSN auth context, the api-url/auth-expiry helpers, and the toast package — so
- * each suite was re-declaring an identical set of spies and `vi.mock` factory
- * bodies. Registration still has to live in the test file (`vi.mock` is hoisted
- * per module), but the factory bodies and the spies belong here.
- *
- * Use the dynamic-import idiom so the factory never touches a binding the
- * hoisted `vi.mock` call hasn't initialised yet:
- *
- *   vi.mock("../../src/lib/api", async () => {
- *     const { organiserApiMock } = await import("../test-support/mocks");
- *     return organiserApiMock();
- *   });
- *
- * Suites needing a different shape (an extra `useAuth` field, a partial
- * `importOriginal` spread, per-test toast assertions) keep their own local
- * mock — this covers the common case, it isn't a mandate.
- */
 import { type Mock, vi } from "vitest";
 
 import { resetViewCaches } from "./view-caches";

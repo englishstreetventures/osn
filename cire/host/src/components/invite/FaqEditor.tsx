@@ -1,28 +1,3 @@
-/**
- * The FAQ section's editor in the invite builder: the list of questions the
- * couple answers for their guests, with add, edit, delete and drag-to-reorder.
- *
- * Every change applies to the LIVE invite at once, like images and crops, and
- * unlike the copy, colours and section switches, which wait for Save. The FAQ's
- * own "Show on the invite" switch is in the section card around this editor and
- * saves with the rest.
- *
- * The list itself is owned by the builder (it drives the section's state and
- * the preview); this component makes the API calls and reports each result back
- * through `onEntriesChange`.
- *
- * Two things here exist because of the page this sits in:
- *
- *  - The builder is one `<form>` whose submit saves the invite, so Enter in the
- *    question input would save the invite rather than the question. The entry
- *    form's container takes Enter from a single-line input and saves the entry
- *    instead; `preventDefault` there cancels the form's implicit submission.
- *  - The invite's write routes share one per-IP rate limit, and a keyboard walk
- *    moves a row once per key press. Moves are therefore shown at once and saved
- *    together: one `PUT /order` with the whole list, a short pause after the
- *    last move, one request in flight at a time.
- */
-
 import Button from "@cire/ui/button";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
@@ -68,10 +43,8 @@ interface FaqEditorProps {
   onPendingChange: (pending: boolean) => void;
 }
 
-/** What the entry form is doing: adding a new entry, or editing one by id. */
 type Editing = { kind: "new" } | { kind: "edit"; id: string };
 
-/** The server's words for a refused write, when it sent any. */
 async function errorText(res: Response, fallback: string): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { error?: string };
   if (body.error === "faq_limit_reached") {
@@ -98,7 +71,6 @@ export default function FaqEditor(props: FaqEditorProps) {
     return e?.kind === "edit" ? e.id : null;
   };
 
-  /** The text the open form started from, so an untouched form is not "pending". */
   const formStart = () => {
     const id = editingId();
     const entry = id ? entries().find((e) => e.id === id) : undefined;
@@ -107,8 +79,6 @@ export default function FaqEditor(props: FaqEditorProps) {
   const formDirty = () =>
     editing() !== null && (question() !== formStart().question || answer() !== formStart().answer);
 
-  // One list for the component's life: it holds the grips focus returns to and
-  // the live region's text, so it must outlive every row.
   const ids = createMemo(() => entries().map((e) => e.id));
   const count = createMemo(() => entries().length);
   const reorder = createSortableList({
@@ -119,12 +89,9 @@ export default function FaqEditor(props: FaqEditorProps) {
     onPhase: (phase) => haptic(phase),
   });
 
-  // ── Order saving ───────────────────────────────────────────────────────────
   const sameOrder = (a: readonly string[], b: readonly string[] | null) =>
     b !== null && a.length === b.length && a.every((id, i) => id === b[i]);
 
-  /** The order the server last acknowledged — what a failed save rolls back
-   *  to. Taken from the first list the builder hands over. */
   let savedOrder: string[] | null = null;
   createEffect(
     () => props.entries,
@@ -134,7 +101,6 @@ export default function FaqEditor(props: FaqEditorProps) {
   );
   let orderTimer: ReturnType<typeof setTimeout> | undefined;
   let orderInFlight = false;
-  /** A move landed while a save was in flight; save again when it returns. */
   let orderStale = false;
   const [orderPending, setOrderPending] = createSignal(false);
 
@@ -152,8 +118,6 @@ export default function FaqEditor(props: FaqEditorProps) {
       body: JSON.stringify({ orderedIds }),
     });
 
-  /** The current entries, put back into the last acknowledged order. Entries
-   *  the server has not ordered yet (none, in practice) keep their place at the end. */
   const rollBackOrder = () => {
     const rank = new Map((savedOrder ?? []).map((id, i) => [id, i]));
     const last = rank.size;
@@ -170,7 +134,6 @@ export default function FaqEditor(props: FaqEditorProps) {
       return;
     }
     const orderedIds = entries().map((e) => e.id);
-    // Moved and moved back inside the pause: the server already has this order.
     if (sameOrder(orderedIds, savedOrder)) {
       setOrderPending(false);
       return;
@@ -205,8 +168,6 @@ export default function FaqEditor(props: FaqEditorProps) {
     orderTimer = setTimeout(() => void flushOrder(), ORDER_SAVE_DELAY_MS);
   }
 
-  // Leaving the builder inside the pause still saves the order the organiser
-  // can see. Fire-and-forget: nothing is left mounted to report to.
   onCleanup(() => {
     if (orderTimer === undefined) return;
     clearTimeout(orderTimer);
@@ -225,22 +186,13 @@ export default function FaqEditor(props: FaqEditorProps) {
     scheduleOrderSave();
   }
 
-  // ── Focus ──────────────────────────────────────────────────────────────────
-  // Opening, closing and deleting each remove the control that had focus (the
-  // row swaps to its form, the form back to its row, the row goes), so focus
-  // is put somewhere on purpose every time — the form's question when it
-  // opens, and afterwards the control a keyboard user would reach for next.
   let root: HTMLDivElement | undefined;
 
-  /** Focus the first match under the editor, once the caller's state change
-   *  has drawn: writes show on a flush, run here so the control is there. */
   const focusIn = (selector: string) => {
     flush();
     root?.querySelector<HTMLElement>(selector)?.focus();
   };
 
-  /** The row's Edit button, or "Add a question" when that row is gone or the
-   *  editor has no row to offer, once the change has drawn. */
   const focusAfterRow = (id: string | null) => {
     flush();
     const edit = id
@@ -249,7 +201,6 @@ export default function FaqEditor(props: FaqEditorProps) {
     (edit ?? root?.querySelector<HTMLElement>("[data-faq-add]"))?.focus();
   };
 
-  // ── Add, edit, delete ──────────────────────────────────────────────────────
   function openForm(next: Editing) {
     setError(null);
     const entry = next.kind === "edit" ? entries().find((e) => e.id === next.id) : undefined;
@@ -265,8 +216,6 @@ export default function FaqEditor(props: FaqEditorProps) {
     setAnswer("");
   }
 
-  /** Cancel: back to the Edit button of the row that was being edited, or to
-   *  "Add a question". */
   function cancelForm() {
     const id = editingId();
     closeForm();
@@ -280,7 +229,6 @@ export default function FaqEditor(props: FaqEditorProps) {
     if (!target || !canSubmit()) return;
     setBusy(true);
     setError(null);
-    // Where focus goes once the controls are enabled again, if the save lands.
     let focusRow: string | null | undefined;
     const body = JSON.stringify({ question: question(), answer: answer() });
     try {
@@ -307,7 +255,6 @@ export default function FaqEditor(props: FaqEditorProps) {
         props.onEntriesChange([...entries(), faq]);
         savedOrder = [...(savedOrder ?? []), faq.id];
         toast.success("Question added");
-        // Ready for the next question; at the cap there is no Add, so the new row.
         focusRow = atCap() ? faq.id : null;
       } else {
         props.onEntriesChange(entries().map((e) => (e.id === faq.id ? faq : e)));
@@ -327,7 +274,6 @@ export default function FaqEditor(props: FaqEditorProps) {
   }
 
   async function deleteEntry(entry: FaqEntry) {
-    // Deleting hits the live invite at once and has no undo, so it asks first.
     if (
       typeof window !== "undefined" &&
       !window.confirm(
@@ -338,7 +284,6 @@ export default function FaqEditor(props: FaqEditorProps) {
     }
     setBusy(true);
     setError(null);
-    // The row after the deleted one, or the one before it at the end of the list.
     const list = entries();
     const at = list.findIndex((e) => e.id === entry.id);
     const neighbour = (list[at + 1] ?? list[at - 1])?.id ?? null;
@@ -369,7 +314,6 @@ export default function FaqEditor(props: FaqEditorProps) {
     }
   }
 
-  /** Enter in the single-line question input saves the entry, not the invite. */
   function onFormKeyDown(e: KeyboardEvent) {
     if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
     e.preventDefault();
@@ -446,7 +390,6 @@ export default function FaqEditor(props: FaqEditorProps) {
                 <For each={entries()}>
                   {(entry, i) => {
                     const sortable = createSortable(entry.id);
-                    // Non-null: rendered inside the DragDropProvider above.
                     const [dndState] = useDragDropContext()!;
                     const sortableItem = reorder.item(entry.id, i, count);
                     return (

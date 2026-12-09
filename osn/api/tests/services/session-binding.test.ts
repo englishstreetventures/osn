@@ -10,16 +10,6 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
 import { registerWithPasskey } from "../helpers/passkey-row";
 
-/**
- * `osn_sid` binds an access token one way to the session it was minted from,
- * so a Bearer-only caller (cross-origin, a proxy that strips cookies, a native
- * client) can name its own session.
- *
- * The binding is `sha256(sessionHash + ":" + profileId)` truncated to 128
- * bits, so it is per-profile: two profiles of one account never share a
- * value, and an access token cannot link them.
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 let auth: ReturnType<typeof createAuthService>;
 
@@ -70,8 +60,6 @@ describe("session binding (osn_sid)", () => {
         profile.handle,
         profile.displayName,
       );
-      // Second profile on the SAME account — the session is account-scoped
-      // and shared, but its binding must differ per profile.
       const { db } = yield* Db;
       const secondId = "usr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
       const ts = new Date();
@@ -132,9 +120,7 @@ describe("session binding (osn_sid)", () => {
       );
       const switchedClaims = yield* auth.verifyAccessToken(switched.accessToken);
 
-      // Same underlying session, different value on the wire...
       expect(switchedClaims.sessionBinding).not.toBe(claims.sessionBinding);
-      // ...and it resolves to that session under the NEW profile.
       const resolved = yield* auth.resolveSessionByBinding(
         profile.accountId,
         secondId,
@@ -162,7 +148,6 @@ describe("session binding (osn_sid)", () => {
         profile.id,
         claims.sessionBinding!,
       );
-      // The rotated-in session, not the one that was just consumed.
       expect(resolved).toBe(auth.hashSessionToken(rotated.refreshToken));
       expect(resolved).not.toBe(auth.hashSessionToken(tokens.refreshToken));
     }).pipe(Effect.provide(createTestLayer())),
@@ -191,10 +176,6 @@ describe("session binding (osn_sid)", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The aged seed is what makes this the check that a rotation keeps the time:
-  // tests/services/auth.test.ts "rotation carries uaLabel and authenticatedAt,
-  // and no IP hash" issues and rotates within one second, so a rotation that
-  // stamped the time anew would pass there and fails here.
   it.effect("a rotation keeps the session's authentication time", () =>
     Effect.gen(function* () {
       const profile = yield* registerWithPasskey(auth, "sid-authtime@example.com", "sidauthtime");
@@ -207,8 +188,6 @@ describe("session binding (osn_sid)", () => {
       );
       const { db } = yield* Db;
       const sid = auth.hashSessionToken(tokens.refreshToken);
-      // Simulate a device that authenticated long ago and has silently
-      // refreshed since: age its authentication time well into the past.
       const aged = Math.floor(Date.now() / 1000) - 100_000;
       yield* Effect.promise(() =>
         db.update(sessions).set({ authenticatedAt: aged }).where(eq(sessions.id, sid)),
@@ -217,9 +196,6 @@ describe("session binding (osn_sid)", () => {
       const rotated = yield* auth.refreshTokens(tokens.refreshToken);
       const info = yield* auth.verifyRefreshToken(rotated.refreshToken);
 
-      // The rotated-in row keeps the original authentication time; a background
-      // refresh must NOT reset auth_time to "now" and satisfy a relying party's
-      // max_age with zero user presence.
       expect(info.authenticatedAt).toBe(aged);
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -237,8 +213,6 @@ describe("classifyCallerSession (destructive-path resolution)", () => {
         profile.displayName,
       );
       const r = yield* auth.classifyCallerSession(profile.accountId, profile.id, {});
-      // No credential was presented, so there is no own session to spare; the
-      // caller's account-wide wipe is the intended outcome.
       expect(r._tag).toBe("none");
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -276,14 +250,11 @@ describe("classifyCallerSession (destructive-path resolution)", () => {
         profile.displayName,
       );
       const claims = yield* auth.verifyAccessToken(tokens.accessToken);
-      // The session rotates out / is revoked while the 5-min access token is
-      // still live: the binding now matches no row.
       yield* auth.invalidateSession(tokens.refreshToken);
 
       const r = yield* auth.classifyCallerSession(profile.accountId, profile.id, {
         sessionBinding: claims.sessionBinding,
       });
-      // Must NOT collapse to `none` — that would wipe every session on the account.
       expect(r._tag).toBe("stale");
     }).pipe(Effect.provide(createTestLayer())),
   );

@@ -10,25 +10,6 @@ import { cdp, page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * The step-up sheet in Settings → Security, in a real browser.
- *
- * "Add a passkey" mounts `StepUpDialog`, which is `@shared/ui`'s `Dialog` with
- * `presentation="sheet"`: a bottom sheet as wide as the screen below `md`, a
- * centred 384px card above. Its authenticator-code step is a row of six
- * `OtpInput` boxes inside the sheet's 16px padding, so at 320px the row is
- * 288px and each box at least 40px (`DESIGN.md` §Responsive layout, Code
- * boxes). Widths, the focus hand-back, Escape, a press outside the sheet and
- * a finger dragging it down take a real browser.
- *
- * The factories are written literally: the shared-factory idiom in
- * `test-support/` does not resolve in the browser project.
- */
-
-// The passkey's name; one case sets it to the longest name the field takes.
-// `holdList` keeps the passkey list's read out until `releaseList`; `stepUp`
-// lets the passkey factor answer, so a step-up hands over its token; `codes`
-// is how many recovery codes the account holds.
 const fixture = vi.hoisted(() => ({
   label: "Work laptop",
   lastUsedAt: 1_700_005_000 as number | null,
@@ -61,8 +42,6 @@ vi.mock("../../src/lib/authClients", () => ({
       };
     },
   },
-  // The emailed link's wait: the request answers, and its status never does.
-  // The passkey's begin never answers, so "Use passkey" holds its wait.
   stepUpClient: {
     passkeyBegin: () =>
       fixture.stepUp ? Promise.resolve({ options: { challenge: "abc" } }) : new Promise(() => {}),
@@ -76,8 +55,6 @@ vi.mock("../../src/lib/authClients", () => ({
       }),
     emailStatus: () => new Promise(() => {}),
   },
-  // Enrolled, so the step-up offers the authenticator, whose step is the code row.
-  // Every field of `TotpStatus`: the row formats `createdAt` and `lastUsedAt`.
   totpClient: {
     status: () =>
       Promise.resolve({ enrolled: true, label: null, createdAt: 1_700_000_000, lastUsedAt: null }),
@@ -113,10 +90,8 @@ vi.mock("../../src/lib/webauthn-registration", () => ({ runPasskeyRegistration: 
 
 import { SettingsPage } from "../../src/pages/SettingsPage";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-settings";
 
-/** An unsigned access token carrying the `sub` claim the page reads. */
 const ACCESS_TOKEN = `header.${btoa(JSON.stringify({ sub: "prof_1" }))}.signature`;
 
 function authValue() {
@@ -138,7 +113,6 @@ function authValue() {
   };
 }
 
-/** Settings → Security, drawn. */
 function renderSecurity() {
   renderAt("/settings#security", [{ path: "/settings", component: SettingsPage }], {
     wrapper: (props) => (
@@ -148,7 +122,6 @@ function renderSecurity() {
   });
 }
 
-/** Settings → Security, then "Add a passkey": the step-up sheet, and the button that opened it. */
 async function openSheet() {
   renderSecurity();
   const opener = await waitFor(() => screen.getByRole("button", { name: "Add a passkey" }));
@@ -157,7 +130,6 @@ async function openSheet() {
   return { sheet, opener };
 }
 
-/** The sheet's authenticator-code step: its row of boxes. */
 async function openCodeStep() {
   const { sheet } = await openSheet();
   await userEvent.click(
@@ -169,7 +141,6 @@ async function openCodeStep() {
   return { sheet, row };
 }
 
-/** The Settings card that holds `el`: the ancestor `main` holds directly. */
 function settingsCard(el: HTMLElement): HTMLElement {
   let node = el;
   while (node.parentElement && node.parentElement.tagName !== "MAIN") node = node.parentElement;
@@ -178,8 +149,6 @@ function settingsCard(el: HTMLElement): HTMLElement {
 
 beforeAll(async () => {
   document.documentElement.classList.remove("dark");
-  // The Security tab is a lazy chunk; load it under the hook's budget, so each
-  // test waits only for the swap.
   await import("../../src/components/SecuritySection");
 });
 
@@ -193,16 +162,6 @@ afterEach(() => {
   fixture.codes = 10;
 });
 
-/**
- * Each shot is taken in its own render with the theme set before it, never by
- * flipping the theme on a drawn page: the buttons' colour transitions would be
- * caught half way. Shots wait for every animation on the page that ends: the
- * card's entry fade (`--ui-dur-fast`) or, below `md`, the sheet's rise
- * (`--ui-dur-slow`), and its scrim's. One that never ends, such as a busy
- * button's orb, is left running, and so is the fill behind the emailed link's
- * "Resend in …s", which ends only with the wait. A read of where a sheet sits
- * waits too, since below `md` it starts its own height below the bottom edge.
- */
 async function settle() {
   const ending = document
     .getAnimations()
@@ -211,13 +170,11 @@ async function settle() {
   await Promise.all(ending.map((a) => a.finished.catch(() => {})));
 }
 
-/** The emailed link's wait fill: a transition inside Resend while it counts down. */
 function waitFill(animation: Animation): boolean {
   const target = (animation.effect as KeyframeEffect | null)?.target;
   return target?.closest("button")?.textContent?.startsWith("Resend in") ?? false;
 }
 
-/** A computed colour as sRGB bytes, whatever space the browser wrote it in. */
 function rgb(color: string): number[] {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -227,7 +184,6 @@ function rgb(color: string): number[] {
   return [...context.getImageData(0, 0, 1, 1).data];
 }
 
-/** The scrim behind `sheet`, which Kobalte draws just before it. */
 function scrimOf(sheet: HTMLElement): HTMLElement {
   const scrim = sheet.previousElementSibling;
   if (!(scrim instanceof HTMLElement) || getComputedStyle(scrim).position !== "fixed") {
@@ -236,18 +192,11 @@ function scrimOf(sheet: HTMLElement): HTMLElement {
   return scrim;
 }
 
-/** The names of the buttons in the footer the sheet's Cancel sits in, in order. */
 function footerRow(sheet: HTMLElement): string[] {
   const cancel = within(sheet).getByRole("button", { name: "Cancel" });
   return [...cancel.parentElement!.querySelectorAll("button")].map((b) => b.textContent ?? "");
 }
 
-/**
- * The sheet's one layout (`osn/auth-ui/DESIGN.md` §8): the title alone in
- * the header, centred; one line under it naming the cause, which is the
- * sheet's description; the footer's buttons each `tall`, on one row, inside
- * the sheet's 16px padding.
- */
 function expectSheetLayout(sheet: HTMLElement, tall: number) {
   const title = within(sheet).getByRole("heading", { level: 2 });
   expect(title.parentElement!.querySelectorAll("button")).toHaveLength(0);
@@ -273,7 +222,6 @@ function expectSheetLayout(sheet: HTMLElement, tall: number) {
   expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
 }
 
-/** The box the words of `element` take, line boxes and all, not the element's. */
 function textBox(element: Element): DOMRect {
   const range = document.createRange();
   range.selectNodeContents(element);
@@ -297,7 +245,6 @@ describe("the step-up sheet in Settings → Security", () => {
       expect(style.borderTopRightRadius).toBe("16px");
       expect(style.borderBottomLeftRadius).toBe("0px");
       expect(style.borderBottomRightRadius).toBe("0px");
-      // Focus moves into the sheet: "Use passkey", the footer's action.
       await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
       expect(document.activeElement).toBe(
         within(sheet).getByRole("button", { name: "Use passkey" }),
@@ -309,7 +256,6 @@ describe("the step-up sheet in Settings → Security", () => {
 
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      // Back on "Add a passkey", which the host disabled while the sheet was open.
       await waitFor(() => expect(document.activeElement).toBe(opener));
     },
   );
@@ -330,18 +276,15 @@ describe("the step-up sheet in Settings → Security", () => {
 
   it.each(["light", "dark"])("gives the code row at least 260px at 320px (%s)", async (theme) => {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    // Tall enough that the sheet never scrolls.
     await page.viewport(320, 900);
     const { sheet, row } = await openCodeStep();
     expect(sheet.getBoundingClientRect().width).toBeCloseTo(320, 1);
     const width = row.getBoundingClientRect().width;
     expect(width).toBeGreaterThanOrEqual(260);
-    // The sheet's 16px each side: 288px.
     expect(width).toBeCloseTo(288, 0);
     const boxes = within(row).getAllByRole("textbox");
     expect(boxes).toHaveLength(6);
     for (const box of boxes) expect(box.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
-    // Every action stays inside the sheet's 16px padding, 40px tall or more.
     const inner = sheet.getBoundingClientRect().right - 16;
     for (const button of within(sheet).getAllByRole("button")) {
       expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(inner + 0.5);
@@ -358,7 +301,6 @@ describe("the step-up sheet in Settings → Security", () => {
     const box = sheet.getBoundingClientRect();
     expect(box.width).toBeCloseTo(384, 1);
     expect(box.left).toBeCloseTo((1440 - 384) / 2, 0);
-    // The row inside the sheet's 16px padding and 1px edge.
     expect(row.getBoundingClientRect().width).toBeCloseTo(384 - 2 - 32, 1);
     await settle();
     await page.screenshot({ path: `${SHOTS}/step-up-code-1440-${theme}.png` });
@@ -371,7 +313,6 @@ describe("the step-up sheet in Settings → Security", () => {
       await page.viewport(320, 640);
       const { sheet } = await openSheet();
       await userEvent.click(within(sheet).getByRole("button", { name: "Use passkey" }));
-      // The longest label a footer pair carries: 284px of the sheet's 288px.
       await waitFor(() => within(sheet).getByRole("button", { name: "Waiting for your passkey…" }));
       expect(footerRow(sheet)).toEqual(["Cancel", "Waiting for your passkey…"]);
       expectSheetLayout(sheet, 40);
@@ -397,7 +338,6 @@ describe("the step-up sheet in Settings → Security", () => {
     await page.viewport(1440, 900);
     const { sheet, opener } = await openSheet();
     await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
-    // Top left of the scrim, well clear of the centred 384px card.
     await userEvent.click(scrimOf(sheet), { position: { x: 100, y: 100 } });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(opener));
@@ -409,7 +349,6 @@ describe("the step-up sheet in Settings → Security", () => {
     await userEvent.click(within(sheet).getByRole("button", { name: "Use passkey" }));
     await waitFor(() => within(sheet).getByRole("button", { name: "Waiting for your passkey…" }));
     await userEvent.click(scrimOf(sheet), { position: { x: 100, y: 100 } });
-    // Long enough for the card's 80ms exit fade and the 300ms fallback after it.
     await new Promise((r) => setTimeout(r, 400));
     expect(screen.getByRole("dialog", { name: "Confirm it's you" })).toBe(sheet);
     expect(sheet.hasAttribute("data-closed")).toBe(false);
@@ -417,10 +356,6 @@ describe("the step-up sheet in Settings → Security", () => {
 });
 
 describe("the step-up's hand-over below md", () => {
-  // The sheet hands its outcome over when it unmounts, with a fallback timer
-  // for a tab that runs no animation. Below `md` its exit is the slide down,
-  // the longest it has; if that ever outran the fallback, the host would get
-  // the outcome while the sheet was still on screen.
   it("cancels only once the sheet has slid out, at 390px", async () => {
     await page.viewport(390, 844);
     let goneAtHandOver: boolean | undefined;
@@ -451,17 +386,11 @@ describe("the step-up's hand-over below md", () => {
   });
 });
 
-/** How far below its rest the sheet is drawn, px. */
 function offsetOf(sheet: HTMLElement): number {
   const t = getComputedStyle(sheet).transform;
   return t && t !== "none" ? new DOMMatrixReadOnly(t).m42 : 0;
 }
 
-/**
- * A finger on the sheet's title row, through the browser's own input over
- * the DevTools protocol, each event stamped with its own time and sent no
- * earlier than it, so its speed is the one written here.
- */
 async function dragTitle(sheet: HTMLElement, dy: number) {
   const title = within(sheet).getByRole("heading", { level: 2 }).getBoundingClientRect();
   const x = title.left + title.width / 2;
@@ -482,7 +411,6 @@ async function dragTitle(sheet: HTMLElement, dy: number) {
     await send("touchMove", y + (dy * i) / 10);
   }
   return {
-    /** Lifts after resting 150ms, so with no speed. */
     lift: async () => {
       t += 0.15;
       await send("touchEnd");
@@ -497,9 +425,6 @@ describe("a drag down the step-up sheet at 390px", () => {
       .catch(() => {});
   });
 
-  // The refusal: while a call the sheet started runs, nothing closes it —
-  // Cancel is disabled, Escape and a press outside do nothing, and a drag
-  // gives on the rubber band and comes back.
   it("gives and comes back while the passkey call runs, and the sheet stays", async () => {
     await page.viewport(390, 844);
     const { sheet } = await openSheet();
@@ -536,15 +461,11 @@ describe("a drag down the step-up sheet at 390px", () => {
     await settle();
     const finger = await dragTitle(sheet, sheet.offsetHeight * 0.5);
     await finger.lift();
-    // The release's spring, not the class's 200ms exit, is what the sheet
-    // leaves on, and the outcome waits for it.
     expect(Number.parseFloat(sheet.style.animationDuration)).toBeGreaterThan(200);
     await waitFor(() => expect(onCancel).toHaveBeenCalledOnce(), { timeout: 2000 });
     expect(goneAtHandOver, "the outcome arrived while the sheet was on screen").toBe(true);
   });
 
-  // However long a stylesheet makes the sheet's exit run, the outcome goes
-  // within the longest a drag's spring runs, 2s, and 100ms more.
   it("hands over within 2.1s however long the exit runs", async () => {
     await page.viewport(390, 844);
     const slow = document.createElement("style");
@@ -565,8 +486,6 @@ describe("a drag down the step-up sheet at 390px", () => {
         />
       ));
       const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
-      // The moment the sheet closes, read off its own attribute rather than
-      // after the click's round trip.
       let closed = 0;
       const seen = new MutationObserver(() => {
         if (!closed && sheet.hasAttribute("data-closed")) closed = performance.now();
@@ -575,8 +494,6 @@ describe("a drag down the step-up sheet at 390px", () => {
       await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(onCancel).toHaveBeenCalledOnce(), { timeout: 3000 });
       seen.disconnect();
-      // The 2s cap and the 100ms margin, and no more than a few frames' slack:
-      // never as soon as the 300ms floor, never as late as the 60s run.
       expect(handedOver - closed).toBeGreaterThanOrEqual(2000);
       expect(handedOver - closed).toBeLessThan(2300);
     } finally {
@@ -600,8 +517,6 @@ describe("a drag down the step-up sheet at 390px", () => {
 });
 
 describe("a step-up sheet whose title names a passkey", () => {
-  // A passkey's name may be one word of 64 characters, the rename field's
-  // limit; a title that names it must break rather than widen the sheet.
   const title = `Remove ${"x".repeat(64)} passkey?`;
   const client = {} as StepUpClient;
 
@@ -623,7 +538,6 @@ describe("a step-up sheet whose title names a passkey", () => {
     const sheet = await waitFor(() => screen.getByRole("dialog", { name: title }));
     expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
     const heading = within(sheet).getByRole("heading", { name: title });
-    // Inside the header's 16px padding.
     const inner = sheet.getBoundingClientRect().right - 16;
     expect(heading.getBoundingClientRect().right).toBeLessThanOrEqual(inner + 0.5);
     await settle();
@@ -633,7 +547,6 @@ describe("a step-up sheet whose title names a passkey", () => {
 
 describe("a passkey row in Settings → Security", () => {
   it("wraps a 64-character name and keeps Rename and Remove inside the card at 320px", async () => {
-    // The rename field's longest name, with no space to break at.
     fixture.label = "x".repeat(64);
     await page.viewport(320, 2400);
     renderSecurity();
@@ -649,11 +562,6 @@ describe("a passkey row in Settings → Security", () => {
     await page.screenshot({ path: `${SHOTS}/passkey-long-name-320.png` });
   });
 
-  // The row is `Card radius="md" padding="sm"`, nested in Settings' card: an
-  // 8px corner, the hairline edge, the card's fill and 16px inside. Read
-  // against a probe drawn with those props, so a change to `Card` moves both.
-  // Its placeholder is as tall as a row whose words take one line each.
-  /** The list held, then landed: the placeholder's height, the row, its region. */
   async function rowAfterPlaceholder(width: number, theme: string) {
     document.documentElement.classList.toggle("dark", theme === "dark");
     await page.viewport(width, 1200);
@@ -672,7 +580,6 @@ describe("a passkey row in Settings → Security", () => {
     return { heading, held, landed: busy.getBoundingClientRect().height, row };
   }
 
-  /** The row's look against a `Card radius="md" padding="sm"` drawn beside it. */
   function expectNestedCard(row: HTMLElement) {
     render(() => (
       <Card radius="md" padding="sm" data-testid="probe">
@@ -696,7 +603,6 @@ describe("a passkey row in Settings → Security", () => {
     expect(getComputedStyle(row).paddingTop).toBe("16px");
   }
 
-  /** Both row actions' heights. */
   const actionHeights = () =>
     ["Rename Work laptop", "Remove Work laptop"].map((name) =>
       Math.round(screen.getByRole("button", { name }).getBoundingClientRect().height),
@@ -706,11 +612,9 @@ describe("a passkey row in Settings → Security", () => {
     "is a nested Card at 1440px, as tall as its placeholder (%s)",
     async (theme) => {
       const { heading, held, landed, row } = await rowAfterPlaceholder(1440, theme);
-      // Nothing below the list moves when it lands.
       expect(landed).toBeCloseTo(held, 0);
       expectNestedCard(row);
       expect(actionHeights()).toEqual([32, 32]);
-      // The panel heading in the title step at 500, as `DialogTitle` sets it.
       expect(getComputedStyle(heading).fontSize).toBe("14px");
       expect(getComputedStyle(heading).fontWeight).toBe("500");
       await page.screenshot({ path: `${SHOTS}/security-rows-1440-${theme}.png` });
@@ -773,15 +677,11 @@ describe("recovery codes in Settings → Security", () => {
     );
 
     const box = screen.getByRole("checkbox");
-    // The label is what answers a tap: `touch` pads it to 44px and pulls the
-    // row back, so the layout around it does not move.
     const target = box.closest("label")!;
     expect(target.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    // The drawn box beside the hidden input, 16px.
     const drawn = box.nextElementSibling as HTMLElement | null;
     const square = (drawn ?? box).getBoundingClientRect();
     expect(square.width).toBeCloseTo(16, 0);
-    // The set's buttons meet the touch floor below `md`.
     const heights = ["Copy", "Download .txt", "Done"].map(
       (name) => `${name} ${screen.getByRole("button", { name }).getBoundingClientRect().height}`,
     );
@@ -790,7 +690,6 @@ describe("recovery codes in Settings → Security", () => {
     await page.screenshot({ path: `${SHOTS}/recovery-codes-${width}-${theme}.png` });
   });
 
-  /** "Generate new codes" pressed: the dialog that asks first. */
   async function openRotate(width: number, theme: string) {
     document.documentElement.classList.toggle("dark", theme === "dark");
     await page.viewport(width, 900);
@@ -805,7 +704,6 @@ describe("recovery codes in Settings → Security", () => {
     return waitFor(() => screen.getByRole("dialog", { name: "Generate a new set?" }));
   }
 
-  /** The dialog's Cancel against a `secondary` Button drawn beside it. */
   function expectSecondaryCancel(sheet: HTMLElement) {
     render(() => (
       <Button variant="secondary" data-testid="secondary-probe">

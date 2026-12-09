@@ -7,16 +7,6 @@ import { WINDOW_ROW, WindowedRows } from "../../src/lib/windowed-rows";
 
 import "../../src/styles/global.css";
 
-/**
- * The rows `createWindowList` drew through `@tanstack/solid-virtual`: which
- * rows are drawn at the top of the page and after a scroll, where each sits,
- * the box's height and the line a screen reader reads. Its wrapper over
- * `@tanstack/virtual-core` replaced the library and has to draw the same, so
- * these hold whatever works out the rows. Every row is the height the list guesses, so no measurement moves
- * anything, and the rows are drawn as the household list draws its own
- * (`GuestTable`): `WINDOW_ROW`, `data-index` and `top` from `place`.
- */
-
 const ROW_PX = 40;
 const ITEMS = Array.from({ length: 200 }, (_, i) => ({ id: `row-${i}` }));
 
@@ -46,7 +36,6 @@ function List() {
   );
 }
 
-/** The drawn rows as `first–last`, and every row whose `top` is not its index's place. */
 function drawn(): { run: string; misplaced: string[] } {
   const rows = [...screen.getByTestId("box").children] as HTMLElement[];
   const indices = rows.map((row) => Number(row.dataset.index));
@@ -58,8 +47,6 @@ function drawn(): { run: string; misplaced: string[] } {
 
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 
-/** `el` and every element under it, each element's attributes in name order:
- *  what is drawn, not the order the compiler writes it in. */
 function markup(el: Element): string {
   const attrs = [...el.attributes].map((a) => ` ${a.name}="${a.value}"`).toSorted();
   const inner = el.children.length ? [...el.children].map(markup).join("") : el.textContent;

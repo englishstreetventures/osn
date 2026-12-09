@@ -1,21 +1,3 @@
-/**
- * The one rule `Checkbox`, `RadioGroup` and `Switch` share, measured where it
- * is painted (`wiki/shared/component-library.md` §Choice controls):
- *
- * - the radio's dot sits in the centre of its circle, as painted at device
- *   pixel ratios 1 and 2, light and dark, beside a short label and a long one;
- *   and the circle stays a 16px circle beside a label that wraps;
- * - every control sits on its label's first line, whether the label runs to
- *   one line, two or three;
- * - every control is 8px from its words;
- * - the options of a column sit evenly apart whatever their length, and with
- *   `touch`, below `md`, each is a 44px target that abuts the next, and the
- *   group sits where it would without `touch`;
- * - keyboard focus is the house outline, 2px off, on every drawn control;
- * - an unchosen control's edge turns the secondary ink while its words are
- *   under the pointer, drawn or native, and not while chosen or disabled.
- */
-
 import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
@@ -34,14 +16,9 @@ afterEach(async () => {
   await page.viewport(414, 896);
 });
 
-/** Test-palette values (`test-support/tailwind.css`). */
 const FOCUS = "rgb(47, 75, 216)";
 const INK_SECONDARY = "rgb(74, 74, 88)";
 
-/**
- * A dark ground under the same roles, set on a wrapper, so the dot is
- * measured where light ink sits on a dark ground as well as the other way.
- */
 const DARK: JSX.CSSProperties = {
   "--ui-ground": "#18181c",
   "--ui-surface": "#202026",
@@ -55,13 +32,11 @@ const DARK: JSX.CSSProperties = {
   color: "#f2f2f5",
 };
 
-/** Words that run to `lines` lines whatever the font: each line ends in a break. */
 function words(lines: number): JSX.Element {
   const all = ["Pass it on to a member", "who becomes its owner", "on the day it goes"];
   return <>{all.slice(0, lines).flatMap((line, i) => (i === 0 ? [line] : [<br />, line]))}</>;
 }
 
-/** The first text node inside `root`. */
 function firstText(root: Element): Text {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) =>
     node.textContent!.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
@@ -71,7 +46,6 @@ function firstText(root: Element): Text {
   return node as Text;
 }
 
-/** Every line of the words inside `root`, top to bottom: one box per line, from the text alone. */
 function lineBoxes(root: Element): DOMRect[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const lines = new Map<number, DOMRect>();
@@ -85,16 +59,9 @@ function lineBoxes(root: Element): DOMRect[] {
       lines.set(key, seen && seen.bottom > r.bottom ? seen : r);
     }
   }
-  // Text runs in document order, so their lines arrive top to bottom.
   return [...lines.values()];
 }
 
-/**
- * The first line box of the words in `root`: from the top of the block that
- * holds them, one computed line-height tall. A line box, not the glyphs' own
- * box, whose middle a font's rounded ascent and descent can move by most of a
- * pixel either way.
- */
 function firstLine(root: Element): { top: number; left: number; height: number } {
   const text = firstText(root);
   let block = text.parentElement!;
@@ -112,7 +79,6 @@ function firstLine(root: Element): { top: number; left: number; height: number }
 
 const middle = (r: { top: number; height: number }) => r.top + r.height / 2;
 
-/** The painted control beside an input: the drawn box, circle or track, or a native input itself. */
 function controlOf(input: HTMLInputElement): HTMLElement {
   const next = input.nextElementSibling as HTMLElement | null;
   return next?.getAttribute("aria-hidden") === "true" ? next : input;
@@ -142,8 +108,6 @@ describe("the radio's dot", () => {
           <div
             style={{
               ...(theme === "dark" ? DARK : {}),
-              // The resting edge in the chosen edge's colour, so the two
-              // pictures differ by the dot alone.
               "--ui-choice-edge": "var(--ui-accent)",
               width: "160px",
               padding: "12px",
@@ -251,7 +215,6 @@ describe("every control", () => {
   });
 });
 
-/** A column of options one, three, one and two lines long. */
 function Column(props: { box?: "drawn" | "native"; touch?: boolean }) {
   return (
     <div style={{ width: "320px", padding: "40px 0" }}>
@@ -273,7 +236,6 @@ function Column(props: { box?: "drawn" | "native"; touch?: boolean }) {
   );
 }
 
-/** Space between the last line of each option and the first of the next. */
 function textGaps(): number[] {
   const rows = [...document.querySelectorAll('[role="radiogroup"] label')];
   return rows.slice(1).map((row, i) => {
@@ -307,7 +269,6 @@ describe("a column of options", () => {
       const rows = [...document.querySelectorAll('[role="radiogroup"] label')].map((row) =>
         row.getBoundingClientRect(),
       );
-      // One-line rows are the 44px target; a longer one grows by its lines.
       expect.soft(rows[0]!.height, "a one-line row").toBeCloseTo(44, 1);
       expect.soft(rows[2]!.height, "a one-line row").toBeCloseTo(44, 1);
       for (const [i, row] of rows.slice(1).entries()) {

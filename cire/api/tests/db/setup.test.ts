@@ -27,7 +27,6 @@ describe("multi-tenant schema", () => {
     const weddings = db.select().from(schema.weddings).all();
     expect(weddings).toHaveLength(1);
     expect(weddings[0]!.id).toBe("wed_bootstrap");
-    // Owned through a seat: the dev owner's, under its fixed id.
     const owners = db
       .select()
       .from(schema.weddingHosts)
@@ -105,7 +104,6 @@ describe("repointDevOwnerSeat", () => {
   const SAMPLE = schema.BOOTSTRAP_WEDDING_ID;
   const { weddingHosts } = schema;
 
-  /** The seats one profile holds on one wedding. */
   const seatsOf = (db: TestDb, osnProfileId: string, weddingId: string = SAMPLE) =>
     db
       .select({
@@ -165,7 +163,6 @@ describe("repointDevOwnerSeat", () => {
     repointDevOwnerSeat(db, PROFILE);
 
     expect(seatsOf(db, PROFILE)).toEqual([ownerSeatHeldBy(PROFILE)]);
-    // Another co-host's seat is theirs, not the profile's.
     expect(seatsOf(db, "usr_other").map((s) => s.id)).toEqual(["whost_other_cohost"]);
   });
 
@@ -216,17 +213,12 @@ describe("repointDevOwnerSeat", () => {
     expect(seatsOf(db, PROFILE)).toEqual([ownerSeatHeldBy(PROFILE)]);
   });
 
-  // `scripts/cire-db-seed.sh` repoints the D1 seed with its own copy of these
-  // two statements, as SQL in a shell string. Both copies run on the same seats
-  // here and must leave the same table, so the tests above hold for that copy
-  // too and a change to one that is not made to the other fails.
   describe("agrees with the seed script's SQL", () => {
     const script = readFileSync(
       join(import.meta.dir, "..", "..", "..", "..", "scripts", "cire-db-seed.sh"),
       "utf8",
     );
 
-    /** Run the script's repoint SQL, its variables filled in as the script fills them. */
     function scriptRepoint(db: TestDb, osnProfileId: string): void {
       const seatId = script.match(/OWNER_SEAT_ID="([^"]+)"/)?.[1];
       const command = script.match(/--command \\\n\s+"(DELETE FROM wedding_hosts[^"]+)"/)?.[1];
@@ -239,7 +231,6 @@ describe("repointDevOwnerSeat", () => {
       );
     }
 
-    /** One table holding every case the tests above take one at a time. */
     function crowded(): TestDb {
       const db = seeded();
       const now = new Date();
@@ -267,7 +258,6 @@ describe("repointDevOwnerSeat", () => {
       return db;
     }
 
-    // `created_at` is left out: each database is seeded at its own moment.
     const allSeats = (db: TestDb) =>
       db
         .select({
@@ -309,9 +299,6 @@ describe("setSampleRsvpDeadline", () => {
       .get();
 
   it("refuses a date that is not a real calendar day, and leaves RSVPs open", () => {
-    // A malformed value would otherwise be stored and read back as "no
-    // deadline", so a run meant to test the closed invite would test an open
-    // one and pass.
     const db = createDb();
     seedDb(db);
     for (const bad of ["2099-02-30", "2099-1-1", "tomorrow", ""]) {
@@ -321,7 +308,6 @@ describe("setSampleRsvpDeadline", () => {
   });
 
   it("leaves RSVPs open when the dev server boots without CIRE_E2E_RSVP_DEADLINE", () => {
-    // Every `bun run dev` outside the E2E suite: no variable, or an empty one.
     for (const env of [{}, { CIRE_E2E_RSVP_DEADLINE: "" }]) {
       const db = createDb();
       seedDb(db);
@@ -340,9 +326,6 @@ describe("setSampleRsvpDeadline", () => {
 
 describe("applyE2eGiftList", () => {
   it("adds no gift-list wedding when the dev server boots without CIRE_E2E_REGISTRY", () => {
-    // Every `bun run dev:cire` outside the E2E suite: no variable, an empty
-    // one, or one that is not "1". A Gold wedding with a published list there
-    // would put a gift list in front of anyone testing the tier gate locally.
     for (const env of [{}, { CIRE_E2E_REGISTRY: "" }, { CIRE_E2E_REGISTRY: "0" }]) {
       const db = createDb();
       seedDb(db);
@@ -361,9 +344,6 @@ describe("applyE2eGiftList", () => {
 
 describe("applyE2eOrganiser", () => {
   it("adds no organiser weddings when the dev server boots without CIRE_E2E_ORGANISER", () => {
-    // Every `bun run dev:cire` outside the E2E suite: no variable, an empty
-    // one, or one that is not "1". The dev profile signs in to the local
-    // portal; three test weddings with made-up co-hosts must not appear there.
     for (const env of [{}, { CIRE_E2E_ORGANISER: "" }, { CIRE_E2E_ORGANISER: "0" }]) {
       const db = createDb();
       seedDb(db);

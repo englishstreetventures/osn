@@ -1,15 +1,3 @@
-/**
- * The checkbox, measured where it is painted, in both of its boxes.
- *
- * `drawn` is Musubi's and pulse's: a visually hidden input beside a painted
- * box, so the claims about it are the ones Kobalte's part made — focus
- * reaches the box from the input, the box's size, corner and fills — on the
- * rule all choice controls share (`choice-geometry.browser.test.tsx`).
- * `native` is cire's: the browser's own box ticked, a drawn edge unticked, and
- * only a real engine can say whether the ticked box is still the platform's
- * and whether ticking moved anything.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
 import { describe, expect, it } from "vitest";
@@ -19,7 +7,6 @@ import { Checkbox } from "../src/ui/checkbox";
 
 import "./test-support/tailwind.css";
 
-/** Test-palette values (`test-support/tailwind.css`). */
 const FOCUS = "rgb(47, 75, 216)";
 const INK = "rgb(26, 26, 34)";
 const HAIRLINE_STRONG = "rgb(125, 125, 140)";
@@ -29,13 +16,10 @@ const INK_SECONDARY = "rgb(74, 74, 88)";
 
 const box = (name: string) => screen.getByRole("checkbox", { name });
 
-/** The painted box beside a drawn checkbox. */
 const drawnBoxOf = (name: string) => box(name).nextElementSibling as HTMLElement;
 
-/** The label element round an input. */
 const rowOf = (input: HTMLElement) => input.closest("label") as HTMLLabelElement;
 
-/** A controlled checkbox whose parent agrees to every change. */
 function Agreeing(props: { box?: "drawn" | "native"; label?: string; size?: "sm" | "md" }) {
   const [on, setOn] = createSignal(false);
   return (
@@ -237,8 +221,6 @@ describe("Checkbox, either box", () => {
       });
 
       it("centres the box on the first line of a label that wraps", () => {
-        // The page's own line height is not the label's, so a first-line box
-        // measured against the page would miss.
         render(() => (
           <div style={{ width: "160px", "line-height": "1" }}>
             <Agreeing
@@ -307,7 +289,6 @@ describe("Checkbox, drawn (Musubi's and pulse's box)", () => {
     expect(off.borderTopWidth).toBe("1px");
     expect(off.borderTopColor).toBe(HAIRLINE_STRONG);
     expect(off.backgroundColor).toBe(GROUND);
-    // `rounded-ui-sm` at the contract's fallback.
     expect(off.borderTopLeftRadius).toBe("4px");
     const { unmount } = render(() => <Checkbox checked={false} disabled label="Shut" />);
     expect(getComputedStyle(drawnBoxOf("Shut")).opacity).toBe("0.5");
@@ -322,7 +303,6 @@ describe("Checkbox, drawn (Musubi's and pulse's box)", () => {
     render(() => <Checkbox checked={false} label="Florals" />);
     const words = screen.getByText("Florals");
     const s = getComputedStyle(words);
-    // `text-ui-base` and `leading-ui-normal` at the contract's fallbacks.
     expect([s.fontSize, s.lineHeight]).toEqual(["14.4px", "23.04px"]);
     expect(
       words.getBoundingClientRect().left - drawnBoxOf("Florals").getBoundingClientRect().right,
@@ -330,8 +310,6 @@ describe("Checkbox, drawn (Musubi's and pulse's box)", () => {
   });
 
   it("sets a label that wraps at prose leading, on a first line the box fits", () => {
-    // The second line reads at prose leading, and the slot that centres the
-    // 16px box on the first line is that line's height.
     render(() => (
       <div style={{ width: "160px", "line-height": "1" }}>
         {(["sm", "md"] as const).map((size) => (
@@ -408,7 +386,6 @@ describe("Checkbox, native (cire's box)", () => {
         <Checkbox box="native" checked={false} disabled label="Shut" />
       </>
     ));
-    // The edge fades over `--ui-dur-fast` (120ms); read it once settled.
     const settled = () => new Promise((resolve) => setTimeout(resolve, 250));
     await userEvent.hover(box("Open"));
     await settled();

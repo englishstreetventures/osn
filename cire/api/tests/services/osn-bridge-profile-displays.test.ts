@@ -9,13 +9,6 @@ import {
 } from "../../src/services/osn-bridge";
 import { mockFetch } from "../test-helpers";
 
-// The co-host list hands each seat's photo URL to every member's browser, which
-// loads it as an image, and the photo's host sees each reader's IP address.
-// Only an https URL on one of musubi's own hosts may reach the page: anything
-// else osn-api sends is dropped here, and the portal draws a default empty
-// avatar instead.
-
-/** musubi's identity host, the one place a photo may load from in these tests. */
 const PHOTO_ORIGIN = "https://id.example";
 
 const realFetch = globalThis.fetch;
@@ -33,7 +26,6 @@ async function resolver() {
   });
 }
 
-/** The photo URL each profile's display came back with, by id. */
 async function photosFor(avatarUrls: unknown[]): Promise<(string | null)[]> {
   globalThis.fetch = mockFetch(async () =>
     answer(avatarUrls.map((avatarUrl, i) => ({ id: `usr_${i}`, handle: `h${i}`, avatarUrl }))),
@@ -78,8 +70,6 @@ describe("createArcProfileDisplayResolver", () => {
       "//cdn.example/a.png",
       "not a url",
       "",
-      // An array of one URL stringifies to that URL, so only the type check
-      // keeps it out.
       [`${PHOTO_ORIGIN}/a.png`],
       42,
       null,
@@ -103,7 +93,6 @@ describe("createArcProfileDisplayResolver", () => {
         "https://[2001:db8::1]/a.png",
         "https://id.example.evil.test/a.png",
         "https://evil.test/https://id.example/a.png",
-        // Same host, another port: another origin.
         "https://id.example:8443/a.png",
       ]),
     ).toEqual([null, null, null, null, null, null]);
@@ -194,7 +183,6 @@ describe("createProfileDisplayResolverFromEnv", () => {
 });
 
 describe("createArcProfileDisplayResolver's deadline", () => {
-  /** A fetch that never answers, and fails once its signal aborts. */
   const hangingFetch = (onSignal: (signal: AbortSignal | undefined) => void) =>
     mockFetch(
       (_url, init) =>

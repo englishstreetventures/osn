@@ -10,22 +10,12 @@ import type { AuthRateLimiters } from "../src/routes/auth/limiters";
 import type { AccountCapLimiter } from "../src/services/auth/stores";
 import { createTestLayer } from "./helpers/db";
 
-/**
- * buildAppDeps threads the trustCloudflare and rateLimitBindings parts into
- * the deps it hands to createApp.
- */
-
 type Deps = BuiltDeps["deps"];
 
-/** Every per-account cap the deps carry. */
 type CapField = {
   [K in keyof Deps]-?: Deps[K] extends AccountCapLimiter ? K : never;
 }[keyof Deps];
 
-/**
- * The key each cap is checked with. Keyed by every cap of the deps, so the
- * type checker refuses a cap left out.
- */
 const CAP_KEYS: Record<CapField, string> = {
   profileSwitchCap: "acc_1",
   emailChangeBeginCap: "acc_1",
@@ -60,6 +50,7 @@ function nonLocalEnv(over: Partial<Record<string, string>> = {}): EnvVars {
     OSN_SESSION_IP_PEPPER: "x".repeat(32),
     OSN_PAIRWISE_SALT: "p".repeat(32),
     INTERNAL_SERVICE_SECRET: "i".repeat(32),
+    OSN_ARC_KID_SECRET: "k".repeat(32),
     OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
     ...over,
   };
@@ -86,7 +77,6 @@ describe("buildAppDeps client-IP trust", () => {
   it("trustCloudflare=true → clientIpConfig trusts cf-connecting-ip exclusively", async () => {
     const built = await buildAppDeps(nonLocalEnv(), parts({ trustCloudflare: true }));
     expect(built.deps.clientIpConfig).toEqual({ trustCloudflare: true });
-    // The unconfigured proxy-count warning does not apply under Cloudflare.
     expect(built.trustedProxyCountUnconfigured).toBe(false);
   });
 
@@ -114,8 +104,6 @@ describe("buildAppDeps native rate-limit binding selection", () => {
     const built = await buildAppDeps(nonLocalEnv(), parts({ coordination: () => bundle }));
     expect(typeof built.deps.authRateLimiters.registerBegin.check).toBe("function");
     expect(await built.deps.authRateLimiters.registerBegin.check("1.2.3.4")).toBe(true);
-    // Each limiter is the bundle's own, so its budget is the one every isolate
-    // shares.
     for (const key of Object.keys(bundle.authRateLimiters) as (keyof AuthRateLimiters)[]) {
       expect(built.deps.authRateLimiters[key]).toBe(bundle.authRateLimiters[key]);
     }
@@ -137,7 +125,6 @@ describe("buildAppDeps native rate-limit binding selection", () => {
       }),
     );
     await built.deps.authRateLimiters.registerBegin.check("9.9.9.9");
-    // Native binding saw a namespaced key, not the bare IP.
     expect(seen).toEqual(["register_begin:9.9.9.9"]);
   });
 
@@ -159,7 +146,6 @@ describe("buildAppDeps native rate-limit binding selection", () => {
     await built.deps.authRateLimiters.recoveryGenerate.check("9.9.9.9");
     await built.deps.authRateLimiters.recoveryComplete.check("9.9.9.9");
     await built.deps.authRateLimiters.emailChangeBegin.check("9.9.9.9");
-    // None of the 1-hour limiters touched the native binding.
     expect(seen).toEqual([]);
   });
 
@@ -196,8 +182,6 @@ describe("buildAppDeps native rate-limit binding selection", () => {
       "account.export_ip:9.9.9.9",
       "account.deletion_status:9.9.9.9",
     ]);
-    // The caps and the export / erasure limiters are hour- or day-windowed and
-    // stay on the coordination store.
     seen.length = 0;
     for (const [field, key] of Object.entries(CAP_KEYS) as [CapField, string][]) {
       // eslint-disable-next-line no-await-in-loop -- one cap at a time

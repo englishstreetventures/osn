@@ -1,59 +1,7 @@
-/**
- * Primitives shared by every handle/name search in the monorepo — osn-api's
- * people+organisation search and its internal `/graph/internal/profile-search`
- * and `/connection-search` endpoints, and cire-api's vendor directory browse.
- *
- * These were three near-identical private copies before, and the copies had
- * drifted: `escapeLike` was byte-identical in all three, but the query
- * normalisers disagreed on whether to trim before or after stripping the `@`
- * sigil (a difference that silently broke `" @alice"` — see
- * {@link normaliseHandleQuery}), and only one of the three knew that a
- * `LIKE 'q%'` prefix match does not use the index (see
- * {@link handlePrefixRange}). Sharing them is what keeps that knowledge from
- * having to be rediscovered per call site.
- *
- * Deliberately dependency-free string math: no drizzle, no effect, no DB
- * handle. The caller builds the SQL; this decides what to match on. That is
- * also why it is reachable as `@shared/db-utils/search` as well as through the
- * barrel — a consumer that only needs the string helpers shouldn't pull the
- * drizzle/effect graph behind them.
- */
-
-/** The character set every OSN handle (user and organisation) is constrained to. */
 const HANDLE_CHARS = /^[a-z0-9_]+$/;
 
-/**
- * Query token separator: anything that is not a letter, a digit, or a `LIKE`
- * metacharacter.
- *
- * The metacharacter exemption is the whole subtlety. A query token becomes a
- * `LIKE` pattern, and {@link escapeLike} exists to make a typed `%`, `_` or `\`
- * match itself — but it can only escape characters that survive tokenisation.
- * Treating them as separators turns `"a%b"` into `a` + `b`, which matches any
- * row containing both letters, silently converting the one wildcard the escape
- * was written to neutralise back into a wildcard. So `%`, `_` and `\` stay
- * inside the token and reach `escapeLike`.
- *
- * Ordinary punctuation splits, because it is not a metacharacter: dropping it
- * cannot widen a pattern into a wildcard, and `"Smith, John"` has to tokenise
- * the way a person reading it would. It does still make the token shorter than
- * the string it came from — which is exactly why every length gate must be
- * computed from the tokens (see {@link tokenContentLength}) and never from the
- * raw query.
- */
 const QUERY_SEPARATOR = /[^\p{L}\p{N}_%\\]+/u;
 
-/**
- * Word separator for comparing a query against a display name — anything that
- * is not a letter, a digit or an underscore. Applied to *both* sides in
- * {@link tokensPrefixName}, so `"Smith-Jones"`, `"O'Brien"` and `"Acme  Inc."`
- * all break the way a person reading them would. Unicode-aware (`\p{L}`),
- * because display names are not ASCII.
- *
- * Underscore is excluded from the separator set because it is a legal handle
- * character (`^[a-z0-9_]+$`), so `jo_smith` reads as one word here just as it
- * does in a handle.
- */
 const WORD_SEPARATOR = /[^\p{L}\p{N}_]+/u;
 
 /**
@@ -120,8 +68,6 @@ export function likeContains(value: string): string {
  */
 export function handlePrefixRange(query: string): { lower: string; upper: string } | null {
   if (!HANDLE_CHARS.test(query)) return null;
-  // Every handle char is single-code-unit ASCII, and the highest ('z', 0x7A)
-  // increments to '{' (0x7B), so the successor is always a valid bound.
   const lastIndex = query.length - 1;
   const upper = query.slice(0, lastIndex) + String.fromCharCode(query.charCodeAt(lastIndex) + 1);
   return { lower: query, upper };
@@ -149,17 +95,6 @@ export function tokeniseQuery(query: string): string[] {
   return query.split(QUERY_SEPARATOR).filter((token) => token.length > 0);
 }
 
-/**
- * Scripts where a character carries far more signal than a Latin letter does.
- *
- * A minimum-length gate is really a minimum-*selectivity* gate, and character
- * count is only a proxy for selectivity. It is a decent proxy within an
- * alphabet of 26 and a bad one across scripts: two Han characters pick a name
- * out of a very large space, where two Latin letters barely narrow anything.
- * Applying one threshold to both is what makes a Latin-shaped rule quietly
- * exclude entire writing systems — `"日本 太郎"` is a complete name whose every
- * token is two characters long.
- */
 const DENSE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 /**
@@ -225,10 +160,6 @@ export function tokensPrefixName(text: string | null | undefined, tokens: string
       .filter((word) => word.length > 0);
   const nameWords = splitWords(text);
   if (nameWords.length === 0) return false;
-  // Both sides split on the same word separator, so a query token carrying
-  // punctuation (`"smith-jones"`) is compared word-for-word against a name
-  // carrying the same (`"Smith-Jones"`). Splitting only the name would leave
-  // the query token unmatchable against either half.
   const queryWords = tokens.flatMap(splitWords);
   if (queryWords.length === 0) return false;
   return queryWords.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word)));

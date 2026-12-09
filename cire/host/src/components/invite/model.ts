@@ -1,11 +1,3 @@
-/**
- * Invite-builder data model: the wire types, the closed option sets (labelled
- * mirrors of the `@cire/theme` enums), the editable draft shape, and the pure
- * payload builders the save action serialises. No JSX and no signals — the
- * orchestrator (`InviteBuilder.tsx`) owns all state; everything here is data
- * and pure functions so the payload contract stays testable and drift-proof.
- */
-
 import {
   FONT_CHOICES,
   FONT_STYLE_CHOICES,
@@ -24,11 +16,6 @@ export type ThemeSection = "hero" | "story" | "details" | "welcome";
 
 export type ImageSlot = "hero" | "story" | "footer";
 
-/**
- * The font choices, labelled for the dropdown. The KEYS come from the shared
- * allow-list in `@cire/theme`, so this can no longer drift from what the API
- * accepts or the guest site can render — only the labels live here.
- */
 const FONT_LABELS = {
   default: "Default",
   cormorant: "Cormorant (serif)",
@@ -42,11 +29,6 @@ export const FONT_OPTIONS = FONT_CHOICES.map((value) => ({
   label: FONT_LABELS[value] ?? value,
 }));
 
-/**
- * Typography-option dropdowns (0048). Same shape as the fonts: the KEYS come
- * from the closed enums in `@cire/theme`, only the labels live here. "Default"
- * always means "whatever the design pack does".
- */
 const label = (value: string, labels: Record<string, string>) => ({
   value,
   label: labels[value] ?? value,
@@ -64,8 +46,6 @@ export const FONT_STYLE_OPTIONS = FONT_STYLE_CHOICES.map((v) =>
 export interface InviteTheme {
   headingFont: string | null;
   bodyFont: string | null;
-  // Global typography options (0048). Optional on the wire so a mid-deploy
-  // payload from an older API seeds them as "default" instead of crashing.
   headingSize?: string | null;
   headingWeight?: string | null;
   headingStyle?: string | null;
@@ -79,15 +59,11 @@ export interface InviteTheme {
   tones: Partial<Record<ThemeSection, string | null>>;
 }
 
-// Hero display sliders (organiser choice; migration 0018 replaced the coarse
-// enums). The API coalesces a missing row to these today's-look defaults:
-//   blur 28 (soft backdrop) / title backdrop opacity 0, blur 0 (no panel).
 export interface HeroDisplay {
   blur: number;
   titleBackdrop: { opacity: number; blur: number };
 }
 
-// Slider ranges — mirror the clamp bounds in cire/api schemas/invite.ts.
 export const HERO_BLUR_MIN = 0;
 export const HERO_BLUR_MAX = 40;
 export const HERO_BLUR_DEFAULT = 28;
@@ -102,9 +78,6 @@ export interface InviteCustomisation {
     subtitle: string | null;
     imageUrl: string | null;
     imageCrop: ImageCrop | null;
-    // Phone-specific hero crop (0046) — the guest site applies it below its
-    // desktop breakpoint. Optional so a mid-deploy payload from an older API
-    // reads as "no phone crop" instead of crashing the builder.
     imageCropMobile?: ImageCrop | null;
   };
   story: {
@@ -114,36 +87,16 @@ export interface InviteCustomisation {
     imageUrl: string | null;
     imageCrop: ImageCrop | null;
   };
-  // Events-section header copy + post-claim welcome greeting (migration 0028).
-  // Optional on the wire so a mid-deploy payload from an older API seeds the
-  // fields as "use the defaults" instead of crashing the builder.
   details?: { eyebrow: string | null; heading: string | null };
   welcome?: { message: string | null };
-  // Footer closing note (0049) + its optional image (0050). Optional on the wire
-  // for the same mid-deploy reason; unlike the fields above neither has a
-  // built-in default, so absent simply means the guest footer shows neither.
   footer?: { message: string | null; imageUrl?: string | null; imageCrop?: ImageCrop | null };
   heroDisplay: HeroDisplay;
   theme: InviteTheme;
-  // Per-section visibility switches (0063, `faq` 0064). Optional, and each key
-  // optional, so a mid-deploy payload from an older API seeds every switch as on.
   visibility?: Partial<Record<VisibilitySection, boolean>>;
-  // The FAQ entries (0064). Only on the builder's first read, which asks for
-  // them with `?include=faqs`; the write routes' responses never carry them.
-  // Absent from that first read ⇒ an API older than the FAQ, and the builder
-  // shows the section as not yet available.
   faqs?: FaqEntry[];
-  // Optional host override for the first line of the copyable invite message
-  // (the line above the auto-appended guest-site URL and labelled claim code).
   inviteMessage: string | null;
   designId?: string;
-  // The envelope guests open before the invite, or `null` for none. Optional:
-  // a read from an API older than envelopes has no key, and the builder then
-  // hides the envelope picker.
   envelopeId?: string | null;
-  // Whether the wedding may use premium envelopes now. Only `GET /invite`
-  // carries it; the write answers that replace the loaded customisation leave
-  // it out, so the builder keeps it apart from them.
   envelopeEntitled?: boolean;
 }
 
@@ -161,8 +114,6 @@ export function fontOrDefault(value: string): string | null {
   return value === "default" ? null : value;
 }
 
-// The built-in default copy, shown as placeholders so an organiser can see what
-// they're overriding. Mirrors the guest site's neutral hardcoded fallbacks.
 export const DEFAULTS = {
   heroTitle: "You're Invited",
   heroSubtitle: "We can't wait to celebrate with you",
@@ -173,8 +124,6 @@ export const DEFAULTS = {
   detailsEyebrow: "Celebrate With Us",
   detailsHeading: "Your Events",
   welcomeMessage: "We are delighted to invite you to celebrate with us.",
-  // The FAQ section's header. Fixed copy on the guest site (both packs), not an
-  // organiser field; mirrored here so the preview shows what guests read.
   faqEyebrow: "Good to Know",
   faqHeading: "Questions & Answers",
 };
@@ -300,7 +249,6 @@ export function emptyDraft(): InviteDraft {
     heroBlur: HERO_BLUR_DEFAULT,
     titleBackdropOpacity: 0,
     titleBackdropBlur: 0,
-    // Every section switched on: a new wedding's section shows once it has content.
     visibility: visibilityFrom(undefined),
   };
 }
@@ -348,7 +296,6 @@ export function draftFromCustomisation(d: InviteCustomisation): InviteDraft {
   };
 }
 
-/** The stored switches, a missing one reading as on. */
 function visibilityFrom(stored: InviteCustomisation["visibility"]): InviteDraft["visibility"] {
   return {
     hero: stored?.hero ?? true,

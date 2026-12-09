@@ -3,29 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mailboxKey } from "../../../src/services/auth/helpers";
 
-/**
- * `logDevLink` is the one place an emailed link's secret is deliberately
- * written to a log.
- *
- * Two properties are pinned, and both matter for a different reason:
- *
- *  1. **No PII in the message.** The line is free text, and
- *     `@shared/observability`'s redaction deny-list is keyed on annotation
- *     KEYS — it cannot see inside a formatted message. So the assertion is not
- *     "the `to` parameter is gone" (a refactor could reintroduce the address by
- *     another route) but "no address-shaped text appears at all".
- *  2. **The env gate holds.** It is the only thing between a link's secret and
- *     a deployed log sink.
- *
- * `isLocalEnvCached` memoises the env read for the module's lifetime, so each
- * case re-imports the module under `vi.resetModules()` rather than trying to
- * flip the gate in place.
- */
-
 const EMAIL = "guest@example.com";
 const LINK = "https://musubi.example/verify/stepup_0123456789ab#";
 
-/** Import a fresh copy of the module so the memoised env read is re-evaluated. */
 async function freshLogDevLink(osnEnv: string | undefined) {
   vi.resetModules();
   if (osnEnv === undefined) delete process.env.OSN_ENV;
@@ -34,7 +14,6 @@ async function freshLogDevLink(osnEnv: string | undefined) {
   return mod.logDevLink;
 }
 
-/** Run an effect capturing every log message it emits, at debug level. */
 async function capture(effect: Effect.Effect<void>): Promise<string[]> {
   const lines: string[] = [];
   await Effect.runPromise(
@@ -69,8 +48,6 @@ describe("logDevLink", () => {
     expect(lines[0]).toContain(`${LINK}123456`);
   });
 
-  // The redaction assertion. Shape-based, not parameter-based: it fails on any
-  // address, however it gets into the line.
   it("never emits the recipient address", async () => {
     const logDevLink = await freshLogDevLink("local");
     const lines = await capture(logDevLink("email-change", `${LINK}654321`));
@@ -85,18 +62,12 @@ describe("logDevLink", () => {
     expect(lines).toEqual([]);
   });
 
-  // "Unset ⇒ local" is the codebase-wide convention (`isNonLocal` in index.ts);
-  // pinned so a future change to that default is a deliberate one.
   it("treats an unset OSN_ENV as local", async () => {
     const logDevLink = await freshLogDevLink(undefined);
     const lines = await capture(logDevLink("registration", `${LINK}111111`));
     expect(lines).toHaveLength(1);
   });
 
-  // The Workers entry stamps the tier from the request-scoped binding, because
-  // `process.env` on workerd is a shim that can read empty — and "unset ⇒
-  // local" then puts a live link secret in the log sink. Once stamped, the
-  // binding wins over `process.env` in both directions.
   it.each(["dev", "staging", "production"])(
     "emits nothing when the stamped tier is %s, whatever process.env says",
     async (tier) => {
@@ -109,9 +80,6 @@ describe("logDevLink", () => {
     },
   );
 
-  // A deployed Worker with no OSN_ENV var must NOT fall back to `process.env`
-  // — that is the same fail-open by a longer route. Absent normalises to
-  // "unknown", which is not local.
   it("emits nothing when the binding is absent", async () => {
     vi.resetModules();
     delete process.env.OSN_ENV;
@@ -175,9 +143,6 @@ describe("logDevLink", () => {
   );
 });
 
-// The sign-up Resend cap keys on this: every +tag variant of a local part
-// shares one count on any domain, Gmail's dotted forms share one too, and a
-// different local part never does.
 describe("mailboxKey", () => {
   it.each([
     ["drops a +tag on any domain", "a+x@custom.example", "a@custom.example"],

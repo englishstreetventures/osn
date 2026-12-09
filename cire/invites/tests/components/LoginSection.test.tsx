@@ -18,9 +18,6 @@ import type {
 } from "../../src/components/types";
 import { description } from "../test-support/described";
 
-// The account-link panel is stubbed file-wide. Its own behaviour is covered in
-// PulseAccountLink.test.tsx; what this file asserts is where the panel puts it,
-// when, and what it hands it.
 vi.mock("../../src/components/PulseAccountLink", () => ({
   PulseAccountLink: (props: {
     apiUrl: string;
@@ -39,9 +36,6 @@ vi.mock("../../src/components/PulseAccountLink", () => ({
   ),
 }));
 
-// The plus-one prompt is stubbed for the same reason: its own behaviour is in
-// PlusOnePrompt.test.tsx. The stub shows what the panel hands it and lets a
-// test fire its change callback.
 vi.mock("../../src/components/PlusOnePrompt", () => ({
   PlusOnePrompt: (props: {
     apiUrl: string;
@@ -67,9 +61,6 @@ vi.mock("../../src/components/PlusOnePrompt", () => ({
   ),
 }));
 
-// Turnstile off by default, which is what the real widget reports with no
-// sitekey configured. A test that needs the challenge turns it on and drives
-// the token by hand.
 const turnstile = vi.hoisted(() => ({
   enabled: false,
   reset: vi.fn(),
@@ -88,7 +79,6 @@ vi.mock("../../src/components/TurnstileWidget", () => ({
   },
 }));
 
-/** Answers every request with an empty 204 unless a test installs its own. */
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -102,8 +92,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  // The claim and sign-out paths write the restore hint; keep it from leaking
-  // into the next case.
   document.cookie = "cire_claimed=; Path=/; Max-Age=0";
 });
 
@@ -115,10 +103,6 @@ function result(members: FamilyMember[], familyName = "Okafor"): ClaimResult {
   return { publicId: "OKAFOR-LILY-AB12CD", familyName, members, events: [], rsvps: [] };
 }
 
-/**
- * A claim payload that offers this household account linking, with the
- * member step on and its first member chosen.
- */
 function offeringLink(
   claim: ClaimResult,
   state: { signedIn: boolean; linkedGuestIds: string[] } = { signedIn: false, linkedGuestIds: [] },
@@ -132,7 +116,6 @@ function offeringLink(
 
 const noop = () => {};
 
-/** Let a `lazy()` import and its Suspense boundary settle. */
 async function settle() {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 }
@@ -148,7 +131,6 @@ describe("LoginSection greeting", () => {
     ));
     const text = container.textContent ?? "";
     expect(text).toContain("Welcome, the Okafor Family");
-    // The household members are listed and the individual "Dear" greeting is absent.
     expect(text).toContain("Chidi");
     expect(text).toContain("Ada");
     expect(text).not.toContain("Dear");
@@ -161,7 +143,6 @@ describe("LoginSection greeting", () => {
     const text = container.textContent ?? "";
     expect(text).toContain("Dear");
     expect(text).toContain("Chidi");
-    // A lone guest is never greeted as a "Family".
     expect(text).not.toContain("Family");
   });
 
@@ -172,7 +153,6 @@ describe("LoginSection greeting", () => {
     const text = container.textContent ?? "";
     expect(text).toContain("Dear");
     expect(text).toContain("Chi");
-    // The nickname replaces the first name in the individual greeting.
     expect(text).not.toContain("Chidi");
     expect(text).not.toContain("Family");
   });
@@ -226,8 +206,6 @@ describe("LoginSection greeting with a plus-one", () => {
     { ...member("Sam"), lastName: "Park", plusOneOf: inviter.guestId },
   ];
 
-  // A lone guest who names a plus-one is still one invited guest: the greeting
-  // speaks to them, not to a "family" of two.
   it("still greets a lone guest by name once they have named a guest", () => {
     const { container } = render(() => (
       <LoginSection
@@ -257,7 +235,6 @@ describe("LoginSection greeting with a plus-one", () => {
 });
 
 describe("LoginSection returning household", () => {
-  // Chidi is invited to two events, Ada to one: three replies in all.
   const chidi: FamilyMember = { ...member("Chidi"), eventIds: ["ceremony", "party"] };
   const ada: FamilyMember = { ...member("Ada"), eventIds: ["ceremony"] };
 
@@ -268,7 +245,6 @@ describe("LoginSection returning household", () => {
   const someReplies = [reply("g-Chidi", "ceremony")];
   const allReplies = [...someReplies, reply("g-Chidi", "party"), reply("g-Ada", "ceremony")];
 
-  /** The household's claim; by default every reply on file is one it sent itself. */
   function household(
     members: FamilyMember[],
     rsvps: RsvpSummary[],
@@ -277,7 +253,6 @@ describe("LoginSection returning household", () => {
     return { ...result(members), rsvps, householdReplied };
   }
 
-  /** The welcome half's greeting — every `h2` but the code form's. */
   const greeting = (container: HTMLElement) =>
     [...container.querySelectorAll("h2")].find((h) => h.textContent !== "Enter your code");
 
@@ -286,7 +261,6 @@ describe("LoginSection returning household", () => {
   });
 
   it("greets a household whose only replies an organiser recorded as a first visit", () => {
-    // A phone or paper reply the couple entered is not the household coming back.
     const { container } = render(() => (
       <LoginSection
         apiUrl="http://x"
@@ -345,15 +319,12 @@ describe("LoginSection returning household", () => {
       />
     ));
     expect(greeting(container)?.textContent).toBe("Welcome back to your invite, the Okafor Family");
-    // The line sits directly under the greeting.
     expect(greeting(container)?.nextElementSibling?.textContent).toBe(
       "You still have replies to give",
     );
     expect(container.textContent).not.toContain("Welcome, the Okafor Family");
-    // The household is still named: its members, and the sign-out control.
     expect(getByText("Chidi, Ada")).toBeTruthy();
     expect(getByText("Not Okafor? Sign out")).toBeTruthy();
-    // The hero hears of it too.
     expect(returningHousehold()).toBe(true);
   });
 
@@ -369,7 +340,6 @@ describe("LoginSection returning household", () => {
     expect(greeting(container)?.textContent).toBe("Welcome back to your invite, Chidi");
     expect(container.textContent).not.toContain("Dear");
     expect(container.textContent).not.toContain("You still have replies to give");
-    // The organiser's greeting line still follows.
     expect(container.textContent).toContain("We are delighted to invite you to celebrate with us.");
     expect(getByText("Not Chidi? Sign out")).toBeTruthy();
     expect(returningHousehold()).toBe(true);
@@ -458,8 +428,6 @@ describe("LoginSection returning household", () => {
   });
 
   it("keeps a first visit a first visit after the household's first reply", () => {
-    // The page writes every save back into the same claim result. The greeting
-    // is about how the invite opened, so a reply given now does not turn it.
     const [claim, setClaim] = createSignal<ClaimResult | null>(household([chidi, ada], []));
     const { container } = render(() => (
       <LoginSection apiUrl="http://x" result={claim()} onClaimed={noop} rsvpDeadlineState="open" />
@@ -498,11 +466,9 @@ describe("LoginSection returning household", () => {
     setClaim(null);
     expect(returningHousehold()).toBe(false);
 
-    // The same household, a first visit this time: nothing on file.
     setClaim(household([chidi, ada], []));
     expect(greeting(container)?.textContent).toBe("Welcome, the Okafor Family");
 
-    // Signed out again, then back with the reply from that visit.
     setClaim(null);
     setClaim(household([chidi, ada], someReplies));
     expect(greeting(container)?.textContent).toBe("Welcome back to your invite, the Okafor Family");
@@ -528,10 +494,6 @@ describe("LoginSection returning household", () => {
 });
 
 describe("LoginSection form/welcome swap", () => {
-  // Anchored to content, not to sibling order: a positional
-  // `section > div > div` lookup silently re-points at the wrong element the
-  // day a wrapper or a third sibling is added, and an assertion on the wrong
-  // element passes for the wrong reason instead of failing.
   const panels = (container: HTMLElement) => {
     const form = container.querySelector("form")?.closest("div") as HTMLElement;
     const welcome = form.nextElementSibling as HTMLElement;
@@ -539,12 +501,6 @@ describe("LoginSection form/welcome swap", () => {
   };
 
   it("follows `revealed` in BOTH directions", () => {
-    // The point of the prop. `display` has exactly one owner, so the swap is
-    // reversible — the failure it replaced was an imperative
-    // `style.display = "none"` from the unlock animation, which desynchronised
-    // Solid's binding: Solid went on believing `display` was `""`, so every
-    // later attempt to show the form again was a diff it skipped, and the code
-    // form could never come back for the life of the page.
     const [revealed, setRevealed] = createSignal(false);
     const { container } = render(() => (
       <LoginSection
@@ -562,15 +518,12 @@ describe("LoginSection form/welcome swap", () => {
     expect(panels(container).form.style.display).toBe("none");
     expect(panels(container).welcome.style.display).toBe("");
 
-    // Back again — a sign-out, or a claim rolled back after a failed follow-up.
     setRevealed(false);
     expect(panels(container).form.style.display).toBe("");
     expect(panels(container).welcome.style.display).toBe("none");
   });
 
   it("falls back to `result` when no `revealed` is passed", () => {
-    // Callers that don't choreograph the unlock (and every greeting test above)
-    // get the plain instant swap.
     const claimed = render(() => (
       <LoginSection apiUrl="http://x" result={result([member("Chidi")])} onClaimed={noop} />
     ));
@@ -615,10 +568,6 @@ describe("LoginSection sign-out control", () => {
   });
 
   it("revokes the household session itself, so no design pack can forget to", async () => {
-    // `cire_session` is HttpOnly and host-scoped to the API origin: only this
-    // request can end it. The panel sends it, rather than trusting each pack's
-    // handler to, so a pack that renders the control cannot ship one that only
-    // resets the screen and leaves a live credential behind.
     document.cookie = "cire_claimed=1; Path=/";
     const { getByText } = render(() => (
       <LoginSection
@@ -639,15 +588,10 @@ describe("LoginSection sign-out control", () => {
       expect((call![1] as RequestInit).method).toBe("POST");
       expect((call![1] as RequestInit).credentials).toBe("include");
     });
-    // The restore hint goes with it, so the next visit shows the code form.
     expect(document.cookie).not.toContain("cire_claimed=1");
   });
 
   it("ends the account-linking sign-in too, so the next household starts signed out", async () => {
-    // The Pulse link beside this control signs in to cire-api's OSN session,
-    // which the household cookie does not cover. Left in place on a shared
-    // device, the next household to claim would find it still signed in and
-    // could bind one of its seats to the previous guest's account.
     const { getByText } = render(() => (
       <LoginSection
         apiUrl="https://api.test"
@@ -670,8 +614,6 @@ describe("LoginSection sign-out control", () => {
   });
 
   it("leaves an organiser previewing their own invite signed in to the portal", async () => {
-    // Host preview never shows the account link, and the same OSN session is
-    // the organiser's sign-in to the host portal.
     const { getByText } = render(() => (
       <LoginSection
         apiUrl="https://api.test"
@@ -693,9 +635,6 @@ describe("LoginSection sign-out control", () => {
   });
 
   it("moves focus to the code field once the page has swapped the form back", () => {
-    // The click removes the focused button from the accessibility tree; without
-    // this, focus falls to <body>. The page resets its own state inside
-    // `onSignOut`, so the field is displayed by the time focus moves.
     const [claimed, setClaimed] = createSignal<ClaimResult | null>(result([member("Chidi")]));
     const { getByText, getByLabelText } = render(() => (
       <LoginSection
@@ -712,10 +651,6 @@ describe("LoginSection sign-out control", () => {
   });
 
   it("asks Turnstile for a fresh challenge, so a second code can be claimed", () => {
-    // Turnstile tokens are single use and the claim that just succeeded spent
-    // this one. Without a new challenge the submit stays disabled for good, and
-    // a guest on a shared device cannot open another household's invite
-    // without reloading the page.
     turnstile.enabled = true;
     const [claimed, setClaimed] = createSignal<ClaimResult | null>(result([member("Chidi")]));
     const { getByText, getByLabelText } = render(() => (
@@ -733,9 +668,7 @@ describe("LoginSection sign-out control", () => {
     expect(turnstile.reset).toHaveBeenCalledTimes(1);
     fireEvent.input(getByLabelText("Invitation code"), { target: { value: "PATEL-JOY-RK97" } });
     const submit = getByText("Open invitation") as HTMLButtonElement;
-    // The spent token is gone with the old claim…
     expect(submit.disabled).toBe(true);
-    // …and the fresh challenge is what lets the guest submit again.
     turnstile.onToken?.("fresh-token");
     expect(submit.disabled).toBe(false);
   });
@@ -743,9 +676,6 @@ describe("LoginSection sign-out control", () => {
 
 describe("LoginSection claim", () => {
   it("records the household session hint when a code is claimed", async () => {
-    // The page's restore reads this hint to decide whether a returning visitor
-    // is worth a request. The panel writes it, beside the claim it stands for,
-    // so a design pack cannot open the invite without leaving it.
     const claimed = result([member("Chidi")]);
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify(claimed), {
@@ -754,9 +684,6 @@ describe("LoginSection claim", () => {
       }),
     );
     const onClaimed = vi.fn();
-    // Other islands (the gift-list band) re-read the session when this fires.
-    // It must come after the page's handler, so the page has its result
-    // before anything else hears of the claim.
     const claimedBeforeAnnounce: number[] = [];
     const listener = () => claimedBeforeAnnounce.push(onClaimed.mock.calls.length);
     window.addEventListener(CLAIM_SESSION_EVENT, listener);
@@ -818,9 +745,6 @@ describe("LoginSection claim", () => {
     expect(document.cookie).not.toContain("cire_claimed=1");
   });
 
-  // The error line sits below the field, so a guest back in the box hears why
-  // the code was refused only if the box names the line. A failure that is not
-  // the code's — the server, the network — leaves the box unmarked.
   it("names the code field by a refused code, and only by that", async () => {
     const { getByLabelText, getByText, findByRole } = render(() => (
       <LoginSection apiUrl="https://api.test" result={null} onClaimed={noop} />
@@ -844,11 +768,6 @@ describe("LoginSection claim", () => {
     expect(field.hasAttribute("aria-invalid")).toBe(false);
   });
 
-  /**
-   * The hint also says whether this claim shows the plus-one prompt, so a
-   * restore warms that chunk only for a household that uses it. A page that
-   * takes no plus-one changes never draws the prompt, whatever the payload.
-   */
   const allowed = () => [{ ...member("Chidi"), plusOneAllowed: true, plusOneOf: null }];
   it.each([
     { label: "shows the prompt", onPlusOneChange: noop, hint: "cire_claimed=plus-one" },
@@ -900,18 +819,12 @@ describe("LoginSection claim", () => {
 describe("LoginSection layout", () => {
   const surface = { "--invite-section-bg": "var(--color-surface)" };
 
-  /** The element that paints the welcome tone. */
   function painted(container: HTMLElement): HTMLElement[] {
     return [...container.querySelectorAll<HTMLElement>("[style]")].filter(
       (el) => el.style.getPropertyValue("background-color") === "var(--invite-section-bg)",
     );
   }
 
-  /**
-   * Every box drawn by hand inside `root`: a descendant with a whole border of
-   * its own. `Button` draws its frame through `base:` utilities, so the submit
-   * is not one of them.
-   */
   function boxes(root: HTMLElement): HTMLElement[] {
     return [...root.querySelectorAll<HTMLElement>("*")].filter((el) =>
       el.classList.contains("border"),
@@ -919,8 +832,6 @@ describe("LoginSection layout", () => {
   }
 
   it("band: paints the tone across the whole section, on a centred column", () => {
-    // Classic's shape, and the default — a pack that passes no layout gets a
-    // working panel with no markup of its own.
     const { container, getByText } = render(() => (
       <LoginSection apiUrl="http://x" result={null} onClaimed={noop} themeVars={surface} />
     ));
@@ -930,15 +841,10 @@ describe("LoginSection layout", () => {
     expect(section.style.getPropertyValue("--invite-section-bg")).toBe("var(--color-surface)");
     expect(section.className).toContain("border-b");
     expect(getByText("Enter your code").closest(".text-center")).not.toBeNull();
-    // No inset card inside the band: the code field is the only box in it.
-    // The code field is `@shared/ui`'s `Input`, whose edge is a `base:`
-    // utility, so the section draws no box by hand.
     expect(boxes(section)).toEqual([]);
   });
 
   it("panel: paints only a bordered card, centred on phones and flush left from md", () => {
-    // Gala's shape. The tone belongs to the card, not the section around it:
-    // painting the section would turn the inset card back into a band.
     const { container, getByText } = render(() => (
       <LoginSection
         apiUrl="http://x"
@@ -955,14 +861,11 @@ describe("LoginSection layout", () => {
     expect(card).not.toBe(section);
     expect(section.contains(card!)).toBe(true);
     expect(card!.style.getPropertyValue("--invite-section-bg")).toBe("var(--color-surface)");
-    // The card's corner is a card's, the one the organiser's preview draws for
-    // this panel; inside it the code field is the only other box.
     const classes = card!.className.split(/\s+/);
     expect(classes).toEqual(
       expect.arrayContaining(["border", "rounded-ui-lg", "max-w-column-xs", "md:mx-0"]),
     );
     expect(boxes(section)).toEqual([card]);
-    // Left-aligned copy, against the band's centred column.
     expect(getByText("Enter your code").closest(".text-center")).toBeNull();
   });
 
@@ -973,8 +876,6 @@ describe("LoginSection layout", () => {
         <LoginSection apiUrl="http://x" result={null} onClaimed={noop} layout={layout} />
       ));
       const headings = [...container.querySelectorAll("h2")];
-      // The code-entry heading plus both greetings (only one is displayed at a
-      // time, but a claim with no result renders the fallback greeting).
       expect(headings.length).toBeGreaterThanOrEqual(2);
       for (const h of headings) {
         expect(h.className).toContain("*var(--invite-heading-scale,1))]");
@@ -986,9 +887,6 @@ describe("LoginSection layout", () => {
   );
 
   it("greets in the metal gold only where the heading is large text", () => {
-    // `text-gold` is held to the 3:1 UI floor, so it may only paint text that
-    // WCAG counts as large: the band's heading is at least 2rem × 0.85. The
-    // panel's starts at 1.5rem, which is not, so it takes the ink gold.
     const band = render(() => (
       <LoginSection apiUrl="http://x" result={result([member("Chidi")])} onClaimed={noop} />
     ));
@@ -1026,17 +924,13 @@ describe("LoginSection household controls", () => {
     const welcome = getByText(/Welcome, the Okafor Family/).parentElement as HTMLElement;
     expect(welcome.contains(link)).toBe(true);
     expect(container.querySelector("form")!.contains(link)).toBe(false);
-    // It binds the member the household chose.
     expect(link.dataset.member).toBe("g-Chidi");
-    // Sign-out ends the session, so it closes the panel.
     const signOut = getByText(/Sign out/);
     expect(link.compareDocumentPosition(signOut) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it.each([
-    // The band's measure centres it in the column…
     ["band", ["max-w-column-sm", "mx-auto", "mb-8"], []],
-    // …while the panel's card is the measure, and its copy runs flush left.
     ["panel", ["mb-8"], ["mx-auto", "max-w-column-sm"]],
   ] as const)(
     "%s: places the account link on the panel's own measure",
@@ -1057,8 +951,6 @@ describe("LoginSection household controls", () => {
   );
 
   it("points the account link at the invite's API and hands it the payload's state", async () => {
-    // A wrong or missing origin here would send every link and sign-in to the
-    // wrong place with nothing to report it.
     const { findByTestId } = render(() => (
       <LoginSection
         apiUrl="https://api.test"
@@ -1090,7 +982,6 @@ describe("LoginSection household controls", () => {
       />
     ));
     await settle();
-    // The invite itself opens as normal: only the optional box is missing.
     expect(getByText(/Dear Chidi/)).toBeTruthy();
     expect(queryByTestId("pulse-account-link-stub")).toBeNull();
   });
@@ -1143,7 +1034,6 @@ describe("LoginSection plus-one prompt", () => {
     expect(prompt.dataset.closed).toBe("false");
     expect(prompt.className).toContain("mb-8");
 
-    // Its changes go to the page, which owns the claim result.
     fireEvent.click(getByText("stub change"));
     expect(onPlusOneChange).toHaveBeenCalledTimes(1);
   });
@@ -1161,8 +1051,6 @@ describe("LoginSection plus-one prompt", () => {
     expect((await findByTestId("plus-one-prompt-stub")).dataset.closed).toBe("true");
   });
 
-  // Permission can be taken away while a guest is named; the prompt still
-  // appears, so the household can remove them.
   it("appears for a named guest even once the member may no longer bring one", async () => {
     const { findByTestId } = render(() => (
       <LoginSection
@@ -1175,9 +1063,6 @@ describe("LoginSection plus-one prompt", () => {
     expect((await findByTestId("plus-one-prompt-stub")).dataset.members).toBe("g-Chidi,g-Sam");
   });
 
-  // Removing the last guest a member may no longer bring leaves nobody to
-  // offer the prompt to; it stays mounted for this household, so its
-  // confirmation and focus survive the removal.
   it("stays for the household once shown, even when nothing is left to offer", async () => {
     const [current, setCurrent] = createSignal<ClaimResult>(
       result([member("Chidi"), { ...member("Sam"), plusOneOf: "g-Chidi" }]),
@@ -1190,7 +1075,6 @@ describe("LoginSection plus-one prompt", () => {
     setCurrent(result([member("Chidi")]));
     expect(queryByTestId("plus-one-prompt-stub")).not.toBeNull();
 
-    // Another household is another matter.
     setCurrent({ ...result([member("Ada")], "Adeyemi"), publicId: "ADEYEMI-OAK-AB12" });
     expect(queryByTestId("plus-one-prompt-stub")).toBeNull();
   });
@@ -1240,9 +1124,6 @@ describe("LoginSection code field", () => {
   }
 
   it("gives the field an accessible name that outlives the placeholder", () => {
-    // A placeholder is not an accessible name and disappears on input, so
-    // without this the page's only control is an unnamed edit field to a screen
-    // reader or voice control (WCAG SC 3.3.2 / 4.1.2).
     expect(codeInput().getAttribute("aria-label")).toBe("Invitation code");
   });
 });
@@ -1272,8 +1153,6 @@ describe("LoginSection RSVP-by date", () => {
   });
 
   it("escalates with the page rather than holding a clock of its own", () => {
-    // The page derives the state once and hands it down, so this copy, every
-    // Respond button and the RSVP sheet can't disagree about the same date.
     expect(panel("closing-soon")?.textContent).toBe(
       "RSVP by Tuesday 1 September 2026 — closing soon",
     );
@@ -1286,9 +1165,6 @@ describe("LoginSection RSVP-by date", () => {
   });
 
   it("never announces — the events-section notice is the only live copy", () => {
-    // Two live regions would read one fact twice every time the deadline moved.
-    // Silent is not hidden, though: no `aria-hidden`, or the date would be gone
-    // from the panel for exactly the reader it was added for.
     const p = panel("closing-soon")!;
     expect(p.getAttribute("role")).toBeNull();
     expect(p.getAttribute("aria-hidden")).toBeNull();

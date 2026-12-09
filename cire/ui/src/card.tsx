@@ -1,24 +1,5 @@
 import type { JSX } from "@solidjs/web";
 
-/*
- * cire's rectangle.
- *
- * One border and one radius everywhere — the Overview grid, the settings
- * panels, the listing form, an enquiry in the inbox — and a few named steps of
- * padding, fill and border colour, so a card that needs more room or no ground
- * asks for a step instead of being drawn by hand. The steps are deliberately
- * few: a card earns the gold rule only by being the loudest thing on its
- * screen, and everything else is the neutral one.
- *
- * ## Why the classes are exported too
- *
- * Some cards are `<div>`s and some are `<button>`s that jump to a module, and a
- * `<div role="button">` is a worse answer than either. So the classes are
- * available on their own for the call sites that need a different element, and
- * the component covers the ordinary case. Both read the same strings — Tailwind
- * scans source as text, so a literal inside a function is a literal it finds.
- */
-
 /**
  * How much room a card gives its contents.
  *
@@ -79,14 +60,6 @@ const TONE = {
 
 const CARD_BASE = "base:flex base:flex-col base:gap-3 base:rounded-ui-lg base:border";
 
-/**
- * Added when the whole card is the control.
- *
- * The transition names only what a hover changes: Tailwind's
- * `transition-colors` also fades `outline-color`, which would bring the focus
- * ring in over the hover's duration. The duration is the app's `--dur-fast`;
- * the fallback is for an app that declares no motion ladder.
- */
 const INTERACTIVE =
   "base:hover:border-ui-accent-soft base:hover:bg-ui-surface/50 base:text-left " +
   "base:transition-[color,background-color,border-color,text-decoration-color] " +

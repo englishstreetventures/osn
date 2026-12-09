@@ -52,7 +52,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/** A configured Stripe client that is never called: reading the registry asks Stripe nothing. */
 const unreached = () => Effect.fail(new StripeError({ reason: "not used here" }));
 const configuredStripe: StripeClient = {
   createAccount: unreached,
@@ -68,11 +67,6 @@ const configuredStripe: StripeClient = {
   retrievePrice: unreached,
 };
 
-/**
- * `tier` defaults to IVORY — the opposite of the other module tests, and
- * deliberately so. Every new wedding starts there, so the default fixture is
- * the locked one, and a test that wants the registry has to say so.
- */
 function buildApp({
   tier = "ivory",
   linkPreview,
@@ -88,12 +82,8 @@ function buildApp({
   assets?: ReturnType<typeof createAssetsStub>;
   images?: ImagesBindingLike;
   thumbRequireTransform?: boolean;
-  /** The deployment's Stripe client. `null` (the default) is no Stripe key. */
   stripe?: StripeClient | null;
-  /** The Connect webhook's signing secret. `null` (the default) is unset. */
   stripeWebhookSecret?: string | null;
-  /** Rows the route then has to read back. This fixture owns its database and
-   *  never hands the handle out, so anything a test needs on disk goes here. */
   seed?: (db: ReturnType<typeof createDb>) => void;
 } = {}) {
   const db = createDb(":memory:");
@@ -134,9 +124,6 @@ function buildApp({
 
   return createApp(db, {
     osnTestKey: auth.key,
-    // A FRESH limiter per app. The module-level default is shared process-wide,
-    // so without this the tenth preview request in this file would 429 whichever
-    // test happened to run last.
     registryPreviewLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     registryImageLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     registryThumbLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
@@ -169,11 +156,6 @@ async function req(
 const base = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/registry`;
 const ITEM = { title: "Copper pan", priceMinor: 12_000, quantityWanted: 2 };
 
-/**
- * `n` received gifts on the bootstrap wedding, one second apart and newest
- * last, so page one of the log is the last `GIFT_LOG_PAGE` of them. Written
- * straight to the table: the route under test only reads the log.
- */
 function seedGifts(db: ReturnType<typeof createDb>, n: number): void {
   const family = db
     .select({ id: families.id })
@@ -199,7 +181,6 @@ function seedGifts(db: ReturnType<typeof createDb>, n: number): void {
   }
 }
 
-/** Create one item on a Gold wedding's app and return it. */
 async function seedItem(app: App): Promise<RegistryItemDto> {
   const res = await req(app, "POST", `${base}/items`, EDITOR, ITEM);
   expect(res.status).toBe(200);
@@ -207,8 +188,6 @@ async function seedItem(app: App): Promise<RegistryItemDto> {
 }
 
 describe("the registry is a Gold module", () => {
-  // On Ivory — where every wedding starts — nothing is reachable. If any of
-  // these ever go green as 200, the registry has silently become free.
   const routes: Array<[string, string, unknown?]> = [
     ["GET", base],
     ["GET", `${base}/gifts`],
@@ -245,8 +224,6 @@ describe("the registry is a Gold module", () => {
   });
 
   it("a stranger gets 403, not 402 — the role gate runs first", async () => {
-    // Ordering matters: a 402 to a non-member would leak which weddings exist
-    // and which features they hold.
     expect((await req(buildApp(), "GET", base, STRANGER)).status).toBe(403);
   });
 });
@@ -272,14 +249,9 @@ describe("registry routes (Gold)", () => {
     expect(body.gifts).toEqual([]);
     expect(body.currency).toBe("AUD");
     expect(body.contributionsPrimaryMinor).toBe(0);
-    // No sweep has run, so there is nothing kept in place of the detail.
     expect(body.giftSummary).toBeNull();
   });
 
-  // The portal reads this to say whether guests can give money at all, so it
-  // must say yes exactly where the guest list can: a Stripe key AND the Connect
-  // webhook secret that records each gift. Anything less and the portal would
-  // tell a couple their guests can give money while the guest list offers none.
   for (const [label, deployment, takesPayments] of [
     [
       "a Stripe key and a webhook secret",
@@ -307,10 +279,6 @@ describe("registry routes (Gold)", () => {
   }
 
   it("hands the parting gift summary out on the same GET as the gift log", async () => {
-    // Same route on purpose: it is read off the settings row this response
-    // already selects, so it costs no extra query, and the portal caches one
-    // snapshot per wedding — a second endpoint would be a second cache entry
-    // able to disagree with the first about whether the detail still exists.
     const kept = {
       sweptOn: "2026-06-17",
       firstGiftOn: "2025-05-11",
@@ -344,7 +312,6 @@ describe("registry routes (Gold)", () => {
     });
     const body = (await (await req(app, "GET", base, OWNER)).json()) as RegistrySnapshot;
     expect(body.giftSummary).toEqual(kept);
-    // The record is here precisely because the log is not.
     expect(body.gifts).toEqual([]);
   });
 
@@ -386,7 +353,6 @@ describe("registry routes (Gold)", () => {
     expect(item.targetMinor).toBe(500_000);
     expect(item.priceMinor).toBeNull();
     expect(item.quantityWanted).toBe(1);
-    // Counted as a fund, so fund authoring shows apart from gifts.
     expect((await fundWrites()) - before).toBe(1);
 
     const moved = await req(app, "PATCH", `${base}/items/${item.id}`, EDITOR, {
@@ -403,7 +369,6 @@ describe("registry routes (Gold)", () => {
       targetMinor: 650_000,
     });
 
-    // No target at all is a fund too: the couple need not have a number.
     const open = await req(app, "POST", `${base}/items`, EDITOR, {
       kind: "cash_fund",
       title: "House deposit",
@@ -411,18 +376,10 @@ describe("registry routes (Gold)", () => {
     expect(open.status).toBe(200);
     expect(((await open.json()) as { item: RegistryItemDto }).item.targetMinor).toBeNull();
 
-    // Removing a fund with no picture is counted as a fund's removal too.
     expect((await req(app, "DELETE", `${base}/items/${item.id}`, EDITOR)).status).toBe(200);
     expect((await fundWrites("remove")) - removesBefore).toBe(1);
   });
 
-  /**
-   * A fund is a purpose to give money to, and a product is a thing to
-   * reserve. A field that belongs to the other kind has nowhere honest to go:
-   * a fund with a price reads as a thing for sale, a fund wanting three reads
-   * as three of them, a product with a target reads as a fund. Each is refused
-   * rather than stored and ignored.
-   */
   it("refuses a field that belongs to the other kind, on create and on edit", async () => {
     const app = buildApp({ tier: "gold" });
     const fund = { kind: "cash_fund", title: "Honeymoon" };
@@ -433,7 +390,6 @@ describe("registry routes (Gold)", () => {
       { ...fund, category: "Travel" },
       { title: "Copper pan", targetMinor: 10_000 },
       { kind: "product", title: "Copper pan", targetMinor: 10_000 },
-      // One field of each kind at once belongs to no item at all.
       { title: "Copper pan", priceMinor: 10_000, targetMinor: 10_000 },
       { ...fund, priceMinor: 10_000, targetMinor: 10_000 },
     ]) {
@@ -459,7 +415,6 @@ describe("registry routes (Gold)", () => {
       expect(((await res.json()) as { error: string }).error).toBe("invalid_item_fields");
     }
 
-    // Nothing was written by any refused edit.
     const snap = (await (await req(app, "GET", base, OWNER)).json()) as RegistrySnapshot;
     expect(snap.items.find((i) => i.id === fundId)).toMatchObject({
       priceMinor: null,
@@ -471,8 +426,6 @@ describe("registry routes (Gold)", () => {
   });
 
   it("never changes an item's kind on edit, and refuses a kind it does not know", async () => {
-    // A gift holding claims turned into a fund would drop those claims from
-    // the guest list; `kind` is set when an item is created and only then.
     const app = buildApp({ tier: "gold" });
     const product = await seedItem(app);
     const patched = await req(app, "PATCH", `${base}/items/${product.id}`, EDITOR, {
@@ -499,8 +452,6 @@ describe("registry routes (Gold)", () => {
   });
 
   it("still 404s an edit naming no item, whatever fields it carries", async () => {
-    // The kind check must not turn a missing item into a 400, which would tell
-    // a caller nothing true about the id they sent.
     const app = buildApp({ tier: "gold" });
     for (const patch of [{ targetMinor: 10_000 }, { priceMinor: 10_000 }]) {
       const res = await req(app, "PATCH", `${base}/items/reg_not_mine`, EDITOR, patch);
@@ -512,20 +463,14 @@ describe("registry routes (Gold)", () => {
   it("404s an item id from another wedding", async () => {
     const app = buildApp({ tier: "gold" });
     const item = await seedItem(app);
-    // wed_other is on Ivory, so its own routes 402 — the tenancy check
-    // that matters is that BOOTSTRAP's route refuses an id it does not own.
     const res = await req(app, "PATCH", `${base}/items/reg_not_mine`, EDITOR, { title: "x" });
     expect(res.status).toBe(404);
     expect(((await res.json()) as { error: string }).error).toBe("registry_item_not_found");
-    // The real item is untouched.
     const snap = (await (await req(app, "GET", base, OWNER)).json()) as RegistrySnapshot;
     expect(snap.items[0]!.id).toBe(item.id);
   });
 
   it("rejects a non-https external URL", async () => {
-    // `external_url` reaches an <a href> on the guest site. A javascript: or
-    // data: value there is a script sink, so the scheme is
-    // checked at the boundary, not just the shape.
     const app = buildApp({ tier: "gold" });
     for (const externalUrl of [
       "javascript:alert(1)",
@@ -553,7 +498,6 @@ describe("registry routes (Gold)", () => {
       (await req(app, "POST", `${base}/items`, EDITOR, { title: "T", quantityWanted: 1000 }))
         .status,
     ).toBe(400);
-    // Malformed JSON degrades to the schema's 400, not a framework parse error.
     const raw = await appRequest(app, `${base}/items`, {
       method: "POST",
       headers: {
@@ -587,8 +531,6 @@ describe("registry routes (Gold)", () => {
     });
     expect(saved.status).toBe(200);
 
-    // Offering a contribute button that cannot take money is worse than not
-    // offering one — the guest believes they paid.
     const cash = await req(app, "PUT", `${base}/settings`, EDITOR, { cashGiftsEnabled: true });
     expect(cash.status).toBe(409);
     expect(((await cash.json()) as { error: string }).error).toBe("stripe_not_ready");
@@ -603,9 +545,6 @@ describe("registry routes (Gold)", () => {
       tier: "gold",
       seed: (db) => {
         const now = new Date();
-        // The account takes charges, but Stripe settles it in US dollars while
-        // the wedding prices everything in Australian ones. Checkout would
-        // convert on Stripe's terms or refuse, in front of a guest.
         db.insert(registrySettings)
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
@@ -628,8 +567,6 @@ describe("registry routes (Gold)", () => {
     expect(snap.settings.cashGiftsEnabled).toBe(false);
   });
 
-  // The portal reaches the settings write with the organiser session cookie,
-  // not a bearer token, so the refusal has to come back through that path too.
   it("refuses the same through an organiser session cookie, and 401s a dead one", async () => {
     let token: Promise<string> = Promise.resolve("");
     const app = buildApp({
@@ -723,13 +660,11 @@ describe("registry routes (Gold)", () => {
 
   it("lets a stale tab change what it touched and nothing else, and refuses a field that moved", async () => {
     const app = buildApp({ tier: "gold" });
-    // Both organisers open the settings on a published list with an address.
     await req(app, "PUT", `${base}/settings`, OWNER, {
       published: true,
       shippingAddress: "1 Example St",
     });
 
-    // The owner unpublishes and clears the address.
     const owner = await req(app, "PUT", `${base}/settings`, OWNER, {
       published: false,
       shippingAddress: null,
@@ -737,9 +672,6 @@ describe("registry routes (Gold)", () => {
     });
     expect(owner.status).toBe(200);
 
-    // The co-host, an hour stale, changes the heading only. The two fields
-    // they never touched are not sent, so nothing re-publishes the list or
-    // restores the address the couple withdrew.
     const heading = await req(app, "PUT", `${base}/settings`, EDITOR, {
       headline: "Gifts",
       expected: { headline: null },
@@ -750,8 +682,6 @@ describe("registry routes (Gold)", () => {
     expect(snap.settings.shippingAddress).toBeNull();
     expect(snap.settings.headline).toBe("Gifts");
 
-    // The same stale co-host now edits the address they still see. It moved
-    // under them, so the write is refused and says what the row holds now.
     const address = await req(app, "PUT", `${base}/settings`, EDITOR, {
       shippingAddress: "2 Example St",
       expected: { shippingAddress: "1 Example St" },
@@ -840,7 +770,6 @@ describe("registry routes (Gold)", () => {
         .stripeConnected,
     ).toBe(true);
 
-    // The refusal carries the row too, in the same narrowed shape.
     const refused = await req(app, "PUT", `${base}/settings`, EDITOR, {
       headline: "Other",
       expected: { headline: "Not what is stored" },
@@ -852,9 +781,6 @@ describe("registry routes (Gold)", () => {
   });
 
   it("400s an image key that names another wedding's upload", async () => {
-    // The schema pins the SHAPE (`assets/<segment>/registry-<name>`), so only the
-    // service can tell whose upload it is. A distinct code, not the generic 400,
-    // because the portal has to explain this one.
     const app = buildApp({ tier: "gold" });
     const foreign = await req(app, "POST", `${base}/items`, EDITOR, {
       title: "T",
@@ -869,7 +795,6 @@ describe("registry routes (Gold)", () => {
     });
     expect(own.status).toBe(200);
 
-    // The update path is gated the same way.
     const item = ((await own.json()) as { item: RegistryItemDto }).item;
     const patched = await req(app, "PATCH", `${base}/items/${item.id}`, EDITOR, {
       imageKey: "assets/wed_other/registry-abc",
@@ -879,9 +804,6 @@ describe("registry routes (Gold)", () => {
   });
 
   it("refuses a key naming a different slot of the caller's OWN wedding", async () => {
-    // The wedding half of the key is right, so the ownership check passes —
-    // what stops it is the slot. Without that, an editor could point an item at
-    // their own invite hero and have deleting the item reap the hero's object.
     const app = buildApp({ tier: "gold" });
     const created = await req(app, "POST", `${base}/items`, EDITOR, {
       title: "T",
@@ -927,15 +849,10 @@ describe("registry routes (Gold)", () => {
   });
 });
 
-// The portal says whether guests can give money, and why not, from this one
-// field: the guest list's own rule, decided on the server. If it says `null`
-// where the guest list offers nothing, a couple publishes a list of funds no
-// guest can see; if it names the wrong reason, they fix the wrong thing.
 describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => {
   type Settings = RegistrySnapshot["settings"];
   const paying = { stripe: configuredStripe, stripeWebhookSecret: "whsec_test_connect" } as const;
 
-  /** A settings row for the bootstrap wedding, written straight to the table. */
   const settingsRow =
     (row: {
       cashGiftsEnabled?: boolean;
@@ -943,10 +860,6 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
       stripeDefaultCurrency?: string | null;
       headline?: string;
       weddingCurrency?: string;
-      /**
-       * Who connected the account: the wedding's owner, seated, unless said;
-       * null is nobody recorded.
-       */
       connector?: string | null;
     }) =>
     (db: ReturnType<typeof createDb>) => {
@@ -976,8 +889,6 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
   const read = async (app: App, profileId = OWNER): Promise<Settings> =>
     ((await (await req(app, "GET", base, profileId)).json()) as RegistrySnapshot).settings;
 
-  // The wedding is in AUD. Each row is a state some writer can leave the
-  // settings in, and the reason is the first thing that stops guests giving.
   for (const [label, deployment, row, reason] of [
     [
       "everything ready on a site with no webhook secret",
@@ -1019,8 +930,6 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
   }
 
   it("answers a save with the reason for the row it wrote, in the wedding's currency", async () => {
-    // A yen wedding with a yen account: a fallback to AUD would call it a
-    // mismatch, and an answer from the row before the save would say money is off.
     const app = buildApp({
       tier: "gold",
       ...paying,
@@ -1089,9 +998,6 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
     expect(body.settings.moneyGiftsBlockedBy).toBeNull();
   });
 
-  // A viewer cannot act on the payout currency, so the reason they receive says
-  // nothing about it beyond what the guest list itself shows: whether guests
-  // are offered money at all.
   for (const [label, row, editorSees, viewerSees] of [
     [
       "money on, an account in US dollars",
@@ -1136,9 +1042,6 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
     });
   }
 
-  // The portal shows the onboarding button only to the owner who connected the
-  // account, so an owner is told who that is. An editor or a viewer is not
-  // told whose bank the gifts reach — by the read, a save or a refused save.
   it("names who connected the account to an owner, and to no editor or viewer", async () => {
     const app = buildApp({ tier: "gold", ...paying, seed: settingsRow({ connector: OWNER }) });
     expect((await read(app, OWNER)).stripeConnectedByOsnProfileId).toBe(OWNER);
@@ -1175,8 +1078,6 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
     const asOwner = await save(OWNER, { headline: "From the owner" });
     expect(asOwner.status).toBe(200);
     const ownerBody = (await asOwner.json()) as { settings: Settings };
-    // The connector's own panel re-reads this after every save; without the id
-    // it would stop offering them the onboarding link.
     expect(ownerBody.settings.stripeConnectedByOsnProfileId).toBe(OWNER);
 
     const asEditor = await save(EDITOR, { headline: "From the editor" });
@@ -1187,7 +1088,6 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
     ).toBeNull();
     expect(editorText).not.toContain(OWNER);
 
-    // A refused save carries the settings too.
     const refused = await save(EDITOR, {
       headline: "Stale",
       expected: { headline: "Not what is stored" },
@@ -1233,8 +1133,6 @@ describe("POST /registry/gifts/:kind/:giftId/note-hidden", () => {
 
   type TestDb = ReturnType<typeof createDb>;
 
-  /** One received cash gift carrying a note, on the bootstrap wedding unless
-   *  another is named. */
   function seedNote(db: TestDb, id = "rct_note", weddingId = BOOTSTRAP_WEDDING_ID): void {
     const at = new Date();
     let familyId: string;
@@ -1274,7 +1172,6 @@ describe("POST /registry/gifts/:kind/:giftId/note-hidden", () => {
       .run();
   }
 
-  /** The app, and the database behind it so a test can read the hide columns. */
   function appWithNote(extra?: (db: TestDb) => void) {
     let handle: TestDb | undefined;
     const app = buildApp({
@@ -1310,14 +1207,11 @@ describe("POST /registry/gifts/:kind/:giftId/note-hidden", () => {
     expect(hide.status).toBe(200);
     expect(await jsonBody(hide)).toEqual({ ok: true, note: null, noteHidden: true });
     expect(await noteMetric("note_hidden")).toBe(hiddenBefore + 1);
-    // The caller's own profile is what the row records.
     expect(hideColumns(db)?.by).toBe(EDITOR);
     expect(hideColumns(db)?.at).toBeInstanceOf(Date);
 
-    // Both reads a co-host's portal makes: the snapshot and a further page.
     const snap = (await (await req(app, "GET", base, VIEWER)).json()) as RegistrySnapshot;
     expect(snap.gifts).toEqual([expect.objectContaining({ note: null, noteHidden: true })]);
-    // The gift log carries the flag and nothing about who set it.
     expect(Object.keys(snap.gifts[0]!).toSorted()).toEqual(
       [
         "amountMinor",
@@ -1356,8 +1250,6 @@ describe("POST /registry/gifts/:kind/:giftId/note-hidden", () => {
     expect(again.gifts).toEqual([expect.objectContaining({ note: NOTE, noteHidden: false })]);
   });
 
-  // The portal reaches this route with the organiser session cookie, not a
-  // bearer token, so the cookie path is the one that has to hold.
   it("hides for an organiser session cookie and records that session's profile", async () => {
     let token: Promise<string> = Promise.resolve("");
     const { app, db } = appWithNote((seeding) => {
@@ -1468,16 +1360,10 @@ describe("GET /registry/gifts", () => {
     const res = await req(app, "GET", `${base}/gifts?offset=50`, VIEWER);
     expect(res.status).toBe(200);
     const body = (await res.json()) as GiftPage;
-    // No items, settings, currency or totals: the portal already holds those,
-    // and keeps only these two fields from a further page.
     expect(Object.keys(body).toSorted()).toEqual(["gifts", "giftsHasMore"]);
     expect(body.gifts.map((g) => g.id)).toEqual(["rct_0001", "rct_0000"]);
     expect(body.giftsHasMore).toBe(false);
 
-    // The only registry read is the gift log's one statement over its two
-    // tables — not the settings row, the item list, the claim counts or the
-    // totals. It reads the wedding's current account inside that statement,
-    // to mark a gift paid into an earlier one.
     const registryReads = statements
       .map((s) => s.sql)
       .filter((sql) => /"registry_[a-z_]+"/.test(sql));
@@ -1501,8 +1387,6 @@ describe("GET /registry/gifts", () => {
   });
 
   it("reads a junk offset as page one, not as whatever digits it starts with", async () => {
-    // The offset is caller-supplied. `parseInt("1e9")` is 1, which would quietly
-    // skip the newest gift; anything but plain digits has to mean page one.
     const app = buildApp({ tier: "gold", seed: (db) => seedGifts(db, 52) });
     const pageOne = (await (await req(app, "GET", `${base}/gifts`, OWNER)).json()) as GiftPage;
     for (const raw of ["abc", "-3", "1e9", "", "2.5", "0x10"]) {
@@ -1526,8 +1410,6 @@ describe("GET /registry/gifts", () => {
     expect((await req(app, "GET", `${base}/gifts`, undefined)).status).toBe(401);
   });
 
-  // The portal reaches this route with the organiser session cookie, not a
-  // bearer token, so the cookie path is the one that has to hold.
   it("serves a page to an organiser session cookie and refuses a dead one", async () => {
     let token: Promise<string> = Promise.resolve("");
     const app = buildApp({
@@ -1558,8 +1440,6 @@ describe("GET /registry/gifts", () => {
       tier: "gold",
       seed: (db) => {
         seedGifts(db, 3);
-        // Every D1 error reaches the handler as a defect; breaking one of the
-        // two tables the page reads is the cheapest way to raise one here.
         db.$client.exec("DROP TABLE registry_contributions");
       },
     });
@@ -1569,8 +1449,6 @@ describe("GET /registry/gifts", () => {
   });
 
   it("marks the gift log uncacheable on both reads that carry it", async () => {
-    // Guest-written notes and amounts against named households: the same class
-    // of payload `gifts.csv` already refuses to let anything on the path keep.
     const app = buildApp({ tier: "gold", seed: (db) => seedGifts(db, 1) });
     for (const path of [base, `${base}/gifts`, `${base}/gifts?offset=1`]) {
       const res = await req(app, "GET", path, OWNER);
@@ -1583,7 +1461,6 @@ describe("GET /registry/gifts", () => {
 describe("POST /registry/link-preview", () => {
   const previewPath = `${base}/link-preview`;
 
-  /** Every test here injects both seams — nothing in this file touches a network. */
   function options(handler: (url: string) => Response, addresses = ["93.184.216.34"]) {
     return {
       fetchImpl: ((input: string) => Promise.resolve(handler(input))) as unknown as typeof fetch,
@@ -1666,8 +1543,6 @@ describe("POST /registry/link-preview", () => {
   });
 
   it("400s `blocked_url` — with no reason — when the host resolves inward", async () => {
-    // The code is stable and machine-readable; the RULE that fired is not
-    // disclosed, or this becomes an internal-network scanner with an oracle.
     const app = buildApp({
       tier: "gold",
       linkPreview: options(() => new Response("", { status: 200 }), ["169.254.169.254"]),
@@ -1719,8 +1594,6 @@ describe("POST /registry/link-preview", () => {
   });
 
   it("429s past the per-organiser budget, and the budget is per user", async () => {
-    // An outbound-fetch amplifier gets its OWN limiter — the registry writes must
-    // not be able to exhaust it, and it must not be able to exhaust them.
     const db = createDb(":memory:");
     seedDb(db);
     const now = new Date();
@@ -1748,7 +1621,6 @@ describe("POST /registry/link-preview", () => {
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
 
-    // The owner has their own budget, and the registry writes have their own limiter.
     expect((await req(app, "POST", previewPath, OWNER, body)).status).toBe(200);
     expect((await req(app, "POST", `${base}/items`, EDITOR, ITEM)).status).toBe(200);
   });
@@ -1760,7 +1632,6 @@ describe("POST /registry/link-preview/image", () => {
   const WEBP_OUT = new Uint8Array([0xaa, 0xbb]);
   const CANDIDATE = "https://cdn.example/pan.jpg?w=1200&h=1200";
 
-  /** Injected fetch + DNS; records the URLs fetched. No network. */
   function remote(
     addresses = ["93.184.216.34"],
     answer: () => Response = () =>
@@ -1942,7 +1813,6 @@ describe("POST /registry/link-preview/image", () => {
     expect(res.status).toBe(502);
     expect(await jsonBody(res)).toEqual({ error: "thumbnail_failed" });
     expect(fetched).toHaveLength(3);
-    // The pause is the caller's own: another editor of the wedding still fetches.
     await thumb(app, OWNER, { url: CANDIDATE });
     expect(fetched).toHaveLength(4);
   });
@@ -1986,7 +1856,6 @@ describe("registry image saves", () => {
   const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
   const HTML = new TextEncoder().encode("<!doctype html><title>nope</title>");
 
-  /** POST raw bytes — the upload leg takes a body, not JSON. */
   async function upload(
     app: App,
     bytes: Uint8Array,
@@ -2000,7 +1869,6 @@ describe("registry image saves", () => {
     return appRequest(app, uploadPath, { method: "POST", headers, body: bytes });
   }
 
-  /** Injected fetch + DNS — no test here reaches a network. */
   function remote(
     body: BodyInit,
     init: ResponseInit = { status: 200, headers: { "content-type": "image/png" } },
@@ -2021,8 +1889,6 @@ describe("registry image saves", () => {
     expect(saved.imageKey).toStartWith(`assets/${BOOTSTRAP_WEDDING_ID}/registry-`);
     expect(assets._store.size).toBe(1);
 
-    // The whole point of returning a key: the create body already takes one, and
-    // the ownership check in the service passes because we minted it here.
     const created = await req(app, "POST", `${base}/items`, EDITOR, {
       title: "Copper pan",
       imageKey: saved.imageKey,
@@ -2036,7 +1902,6 @@ describe("registry image saves", () => {
   it("rejects a disallowed format on its signature, not on the header it claims", async () => {
     const assets = createAssetsStub();
     const app = buildApp({ tier: "gold", assets });
-    // Both of these arrive as `Content-Type: image/png`.
     expect((await upload(app, GIF, EDITOR)).status).toBe(415);
     const lying = await upload(app, HTML, EDITOR);
     expect(lying.status).toBe(415);
@@ -2048,12 +1913,9 @@ describe("registry image saves", () => {
     const assets = createAssetsStub();
     const app = buildApp({ tier: "gold", assets });
 
-    // A lie big enough to refuse before reading a byte.
     const preCheck = await upload(app, PNG, EDITOR, "image/png", String(MAX_IMAGE_BYTES + 1));
     expect(preCheck.status).toBe(413);
 
-    // Chunked, so there is no `Content-Length` to pre-check against: the only
-    // thing left is the service weighing what actually arrived.
     const oversize = new Uint8Array(MAX_IMAGE_BYTES + 1);
     oversize.set(PNG, 0);
     const real = await appRequest(app, uploadPath, {
@@ -2068,7 +1930,6 @@ describe("registry image saves", () => {
           controller.close();
         },
       }),
-      // Required by the Request constructor for a streamed body.
       duplex: "half",
     } as RequestInit);
     expect(real.status).toBe(413);
@@ -2089,13 +1950,10 @@ describe("registry image saves", () => {
     const saved = (await res.json()) as { imageKey: string; imageUrl: string };
     expect(saved.imageKey).toStartWith(`assets/${BOOTSTRAP_WEDDING_ID}/registry-`);
     expect(assets._store.size).toBe(1);
-    // Nothing that reaches the client (or the row) names the shop's CDN.
     expect(JSON.stringify(saved)).not.toContain("cdn.example");
   });
 
   it("400s `blocked_url` for a candidate whose host resolves inward", async () => {
-    // The candidate came out of OUR preview and is still re-guarded: this body is
-    // client-controlled, and nothing in it proves a preview ever ran.
     const assets = createAssetsStub();
     const app = buildApp({
       tier: "gold",
@@ -2106,7 +1964,6 @@ describe("registry image saves", () => {
       url: "https://rebind.example/pan.png",
     });
     expect(res.status).toBe(400);
-    // No reason disclosed — that is what keeps this from being a network scanner.
     expect(await jsonBody(res)).toEqual({ error: "blocked_url" });
     expect(assets._store.size).toBe(0);
   });
@@ -2143,8 +2000,6 @@ describe("registry image saves", () => {
     const app = buildApp({
       tier: "gold",
       assets,
-      // A 200 and an `image/png` header over HTML — the sniff is the only honest
-      // signal in the response.
       linkPreview: remote(HTML, { status: 200, headers: { "content-type": "image/png" } }),
     });
     const res = await req(app, "POST", fromUrlPath, EDITOR, { url: "https://cdn.example/pan.png" });
@@ -2214,7 +2069,6 @@ describe("registry image saves", () => {
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
 
-    // The preview keeps its own budget, and so does the other organiser.
     expect(
       (await req(app, "POST", `${base}/link-preview`, EDITOR, { url: "https://shop.example/pan" }))
         .status,
@@ -2249,15 +2103,11 @@ describe("GET /registry/image/:name", () => {
     const res = await req(app, "GET", `${base}/image/${nameOf(key)}`, VIEWER);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
-    // Organiser-only bytes: no shared cache may keep a copy, and the browser
-    // keeps its own for an hour, because the gates in front of it can close.
     expect(res.headers.get("cache-control")).toBe("private, max-age=3600");
     expect(res.headers.get("etag")).toBeTruthy();
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
   });
 
-  // After the hour the browser asks again with the ETag it kept, and only a
-  // caller every gate still admits gets the 304.
   it("revalidates a kept copy through the member and tier gates", async () => {
     let db: ReturnType<typeof createDb> | undefined;
     const app = buildApp({
@@ -2282,15 +2132,12 @@ describe("GET /registry/image/:name", () => {
     expect(kept.status).toBe(304);
     expect(kept.headers.get("cache-control")).toBe("private, max-age=3600");
 
-    // Regression guards: the gates answer before the 304.
     expect((await revalidate(undefined)).status).toBe(401);
     expect((await revalidate(STRANGER)).status).toBe(403);
     setTier(db!, BOOTSTRAP_WEDDING_ID, "ivory");
     expect((await revalidate(VIEWER)).status).toBe(402);
   });
 
-  // The portal loads the image through `authFetch`, which carries the
-  // organiser session cookie, so a sign-out has to stop the 304 on that path.
   it("revalidates through the session cookie, and refuses it once the session is revoked", async () => {
     let db: ReturnType<typeof createDb> | undefined;
     let token: Promise<string> = Promise.resolve("");
@@ -2330,8 +2177,6 @@ describe("GET /registry/image/:name", () => {
     const assets = createAssetsStub();
     const app = buildApp({ tier: "gold", assets });
     const key = await uploadOne(app);
-    // Plant an object under ANOTHER wedding and try to reach it by every spelling
-    // a client controls. The key is rebuilt server-side, so none of these can.
     assets._store.set("assets/wed_other/registry-secret", {
       bytes: PNG.buffer.slice(0) as ArrayBuffer,
       contentType: "image/png",
@@ -2345,7 +2190,6 @@ describe("GET /registry/image/:name", () => {
       const res = await req(app, "GET", `${base}/image/${name}`, EDITOR);
       expect(res.status).toBe(404);
     }
-    // The wedding's own image still serves — the guard is not simply refusing all.
     expect((await req(app, "GET", `${base}/image/${nameOf(key)}`, EDITOR)).status).toBe(200);
   });
 
@@ -2387,8 +2231,6 @@ describe("deleting an item reaps its image", () => {
   });
 
   it("keeps the object while a second item still points at it", async () => {
-    // The same picture can back two items. The reap fires on the LAST
-    // reference, not the first delete — otherwise the survivor loses its picture.
     const assets = createAssetsStub();
     const app = buildApp({ tier: "gold", assets });
     const uploaded = await appRequest(app, `${base}/image`, {
@@ -2414,17 +2256,10 @@ describe("deleting an item reaps its image", () => {
   });
 });
 
-/**
- * Whether the account money gifts are paid into is held by someone who holds an
- * owner seat here. Owners are told, apart from the reason, so the panel can say
- * so whatever else stops guests giving; editors and viewers are told nothing
- * about whose account it is.
- */
 describe("whether the account's holder is an owner (`settings.payoutHolderAbsent`)", () => {
   type Settings = RegistrySnapshot["settings"];
   const paying = { stripe: configuredStripe, stripeWebhookSecret: "whsec_test_connect" } as const;
 
-  /** The bootstrap wedding's account, held by `connector`; absent is nobody recorded. */
   const account = (connector?: string) => (db: ReturnType<typeof createDb>) => {
     const now = new Date();
     db.insert(registrySettings)
@@ -2464,9 +2299,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
   });
 
   it("closes money gifts while the holder is absent, ahead of every reason but the deployment", async () => {
-    // Held by an editor, held by nobody on record, and held by an editor on an
-    // account Stripe cannot charge yet: only a new account fixes any of them,
-    // so the absent holder is named before what the account itself lacks.
     for (const seed of [
       account(EDITOR),
       account(),
@@ -2478,10 +2310,8 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
       const app = buildApp({ tier: "gold", ...paying, seed });
       expect((await read(app)).moneyGiftsBlockedBy).toBe("payout_holder_absent");
     }
-    // With no account there is no holder to be absent.
     const none = buildApp({ tier: "gold", ...paying });
     expect((await read(none)).moneyGiftsBlockedBy).toBe("stripe_not_ready");
-    // A deployment that takes no money says so first.
     const unpaid = buildApp({ tier: "gold", seed: account(EDITOR) });
     expect((await read(unpaid)).moneyGiftsBlockedBy).toBe("payments_unavailable");
   });
@@ -2496,8 +2326,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
     expect(refused.settings.cashGiftsEnabled).toBe(false);
     expect((await read(app)).cashGiftsEnabled).toBe(false);
 
-    // Any other save goes through, and its answer — built from the row it
-    // wrote — says the same.
     const headline = await req(app, "PUT", `${base}/settings`, OWNER, { headline: "Ours" });
     expect(headline.status).toBe(200);
     expect(((await headline.json()) as { settings: Settings }).settings).toMatchObject({
@@ -2505,7 +2333,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
       moneyGiftsBlockedBy: "payout_holder_absent",
     });
 
-    // A switch already on stays the couple's to turn off.
     const switchedOn = buildApp({
       tier: "gold",
       ...paying,
@@ -2533,9 +2360,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
   });
 
   it("shows an editor and a viewer an absent holder's account as one still being set up", async () => {
-    // What an account Stripe has not finished with reads as: connected, unable
-    // to charge, and `stripe_not_ready` — with money on or off, since that
-    // reason comes before the switch.
     for (const cashGiftsEnabled of [true, false]) {
       const app = buildApp({
         tier: "gold",
@@ -2578,12 +2402,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
     });
   });
 
-  /**
-   * Turning money gifts on reads the row, then writes it, and another request
-   * can land between the two. The account here can charge, settles in the
-   * wedding's currency and is held by a second owner, who is an owner of
-   * `wed_other` too: a seat check that lost its wedding would find that seat.
-   */
   describe("when the account or its holder changes between the save's read and its write", () => {
     const PARTNER = "usr_partner";
     type Statement = readonly [sql: string, ...params: string[]];
@@ -2608,11 +2426,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
       account(PARTNER)(db);
     };
 
-    /**
-     * The owner turns money gifts on; `between` runs once, after the save's
-     * read and just before its upsert. Answers the response, how many times
-     * `between` ran, and the switch as stored.
-     */
     const switchOn = async (between: readonly Statement[]) => {
       let db: ReturnType<typeof createDb> | undefined;
       const app = buildApp({
@@ -2626,7 +2439,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
       const client = db!.$client;
       const prepare = client.prepare.bind(client);
       let ran = 0;
-      // Drizzle's bun:sqlite session gets every statement through `client.query`.
       Object.defineProperty(client, "query", {
         configurable: true,
         value: (sql: string) => {
@@ -2651,7 +2463,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
       return { res, ran, storedOn: stored?.on };
     };
 
-    /** The refusal a switch-on got, with the settings it carries, and the switch left off. */
     const expectRefused = async (
       outcome: Awaited<ReturnType<typeof switchOn>>,
       error: "payout_holder_absent" | "stripe_not_ready",
@@ -2697,7 +2508,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
     });
 
     it("refuses it when Stripe's deauthorization detaches the account", async () => {
-      // What `detachStripeAccount` writes to the row.
       await expectRefused(
         await switchOn([
           [
@@ -2710,7 +2520,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
     });
 
     it("refuses it when Stripe stops taking charges on the account", async () => {
-      // What `account.updated` writes when Stripe disables charges.
       await expectRefused(
         await switchOn([
           [
@@ -2723,8 +2532,6 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
     });
 
     it("refuses it when the account is cleared and the charges flag left on", async () => {
-      // Every clear in the code turns charges off with it; the save checks the
-      // account itself rather than leaning on that.
       await expectRefused(
         await switchOn([
           [
@@ -2738,13 +2545,7 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
   });
 });
 
-/**
- * A gift keeps the account it was paid into, and the gift log says when that is
- * not the account the wedding names now, so the couple know a refund on it
- * comes from the earlier one.
- */
 describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => {
-  /** The bootstrap wedding names `current`; one gift per entry of `gifts`, on the account it names. */
   const seedLog =
     (current: string | null, gifts: Array<{ id: string; account: string | null }>) =>
     (db: ReturnType<typeof createDb>) => {
@@ -2777,8 +2578,6 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
             updatedAt: at,
           })
           .run();
-        // Written after the insert: a trigger fills a gift inserted with no
-        // account from the wedding's, and these rows say what each recorded.
         db.update(registryContributions)
           .set({ stripeAccountId: gift.account })
           .where(eq(registryContributions.id, gift.id))

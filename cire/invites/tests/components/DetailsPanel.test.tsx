@@ -27,12 +27,9 @@ const baseEvent: EventSummary = {
 const renderPanel = (event: EventSummary) =>
   render(() => <DetailsPanel event={event} siteUrl={SITE_URL} />);
 
-/** A colour swatch, by the name the organiser gave it: one item in the list. */
 const swatch = (getAllByRole: (role: "listitem") => HTMLElement[], name: string) =>
   getAllByRole("listitem").find((item) => item.textContent === name);
 
-// The "Your time" line follows the zone the runner is in unless it is pinned:
-// a guest in Sydney, like the events below, sees none.
 let unpinZone: () => void = () => {};
 beforeEach(() => {
   unpinZone = pinGuestTimeZone("Australia/Sydney");
@@ -43,12 +40,9 @@ describe("DetailsPanel", () => {
   afterEach(() => cleanup());
 
   it("shows the timezone-aware date / time range", () => {
-    // The event's name is the sheet's title, in its bar (`EventSheet`), so
-    // the panel starts with the date.
     const { getByText } = renderPanel(baseEvent);
 
     expect(getByText(/Friday\s+18 September 2026/)).toBeTruthy();
-    // Time range rendered in the event's own timezone (4pm–10pm Sydney).
     expect(getByText(/4:00\s*pm\s*–\s*10:00\s*pm/i)).toBeTruthy();
   });
 
@@ -59,9 +53,6 @@ describe("DetailsPanel", () => {
   });
 
   it("collapses a sparse event to its date, with no empty label or hairline", () => {
-    // What the import requires and nothing else: a name, a start, a timezone.
-    // No venue means nothing can open a map, so no "Where"; nothing for the
-    // occasion means no hairline over an empty space.
     const { container, queryByText, getByText } = renderPanel({
       ...baseEvent,
       description: "",
@@ -76,10 +67,6 @@ describe("DetailsPanel", () => {
     expect(container.querySelector(".border-t")).toBeNull();
   });
 
-  // The run of show, the policy and the getting-there notes each go with what
-  // fills them: an empty list, a list of nothing readable, presets nobody
-  // stated, a "welcome" this household cannot take up and blank notes leave
-  // no label, row or hairline behind.
   it("shows no run of show, guest policy or getting there when none has content", () => {
     const { container, queryByText } = renderPanel({
       ...baseEvent,
@@ -100,8 +87,6 @@ describe("DetailsPanel", () => {
     expect(container.querySelector(".border-t")).toBeNull();
   });
 
-  // Filled, each shows: the policy as the last fact, the run of show and the
-  // getting-there notes under their own headings.
   it("shows the run of show, guest policy and getting there when each has content", () => {
     const { container, getByText } = renderPanel({
       ...baseEvent,
@@ -189,7 +174,6 @@ describe("DetailsPanel", () => {
     expect(getByText("Bright, festive colours.")).toBeTruthy();
     expect(swatch(getAllByRole, "Marigold")).toBeTruthy();
     expect(swatch(getAllByRole, "Fuchsia")).toBeTruthy();
-    // The circle is the colour itself, and says nothing the name does not.
     const circle = swatch(getAllByRole, "Marigold")!.querySelector("span");
     expect(circle?.getAttribute("aria-hidden")).toBe("true");
   });
@@ -227,7 +211,6 @@ describe("DetailsPanel", () => {
   });
 
   it("draws no colour list for a dress code that has words and no colours", () => {
-    // An empty list is still a list to a screen reader.
     const { getByText, queryByRole } = renderPanel({
       ...baseEvent,
       dressCodeDescription: "Cocktail.",
@@ -238,8 +221,6 @@ describe("DetailsPanel", () => {
   });
 
   it("omits the dress code section when every colour in it is refused", () => {
-    // Refused colours are never painted, so a palette of only those is no
-    // dress code: the label would stand over an empty space.
     const { queryByText } = renderPanel({
       ...baseEvent,
       dressCodeDescription: "  ",
@@ -300,18 +281,6 @@ describe("DetailsPanel — the deadline", () => {
   });
 });
 
-/**
- * The consent posture checked through the real details panel, rather than
- * through each embed component in isolation. The panel is rendered on its own,
- * without the sheet around it; `MapPreview.browser.test.tsx` renders the map
- * inside the real sheet.
- *
- * This is the integration the unit tests don't cover: `MapPreview` and
- * `PinterestBoard` each pass on their own, but what a guest actually meets is
- * the details panel with both mounted inside it, hydrating together off one
- * shared store. If the defaults, the gate and the hydration order ever disagree,
- * this is where it shows up.
- */
 describe("DetailsPanel — each embed waits for its own switch", () => {
   const MAPS_KEY = "test-embed-key";
   const PINTEREST_URL = "https://www.pinterest.com.au/example/catholic-wedding-guest-moodboard/";
@@ -322,7 +291,6 @@ describe("DetailsPanel — each embed waits for its own switch", () => {
     dressCodeDescription: "Festive Indian",
   };
 
-  /** The injected Pinterest tracker, if the embed decided to load it. */
   const trackerScript = () =>
     document.querySelector<HTMLScriptElement>('script[src*="pinit_main.js"]');
 
@@ -346,8 +314,6 @@ describe("DetailsPanel — each embed waits for its own switch", () => {
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.querySelector("a[data-pin-do]")).toBeNull();
     expect(trackerScript()).toBeNull();
-    // What stands in for them: the venue's address over the drawn map card,
-    // and the moodboard block with its link out and its Show it here.
     expect(getByText("12 Banksia Lane, Strathfield")).toBeTruthy();
     expect(container.textContent ?? "").toContain("Show it here");
     expect(
@@ -359,18 +325,15 @@ describe("DetailsPanel — each embed waits for its own switch", () => {
     seedConsentForTest({ pinterest: true, maps: true });
     const { container } = renderPanel(richEvent);
 
-    // The venue map: a live Google Maps Embed iframe, not the CSS fallback card.
     const iframe = container.querySelector("iframe");
     expect(iframe).not.toBeNull();
     expect(iframe!.getAttribute("src") ?? "").toContain(
       "https://www.google.com/maps/embed/v1/place?",
     );
 
-    // The moodboard: the widget anchor mounted and the tracker requested.
     expect(container.querySelector('a[data-pin-do="embedBoard"]')).not.toBeNull();
     expect(trackerScript()).not.toBeNull();
 
-    // And no offer to show what is already showing.
     expect(container.textContent ?? "").not.toContain("Show it here");
   });
 
@@ -403,8 +366,6 @@ describe("DetailsPanel — each embed waits for its own switch", () => {
   });
 
   it("keeps the venue and the moodboard reachable even when both embeds are off", () => {
-    // Refusing costs the rich embeds and nothing else: the venue row still
-    // names the venue and links out, and the moodboard link-out is still there.
     seedConsentForTest({ pinterest: false, maps: false });
     const { container, getByText } = renderPanel(richEvent);
 

@@ -19,7 +19,6 @@ const seat = (over: Partial<HostSeat>): HostSeat => ({
   ...over,
 });
 
-/** A load the test settles by hand. */
 function held<T>() {
   let resolve: (value: T) => void = () => {};
   let reject: (err: unknown) => void = () => {};
@@ -48,7 +47,6 @@ describe("hosts-store", () => {
 
     invalidateHosts("wed_1");
     expect(hasCachedHosts("wed_1")).toBe(false);
-    // The names stay on screen while the new answer is fetched.
     expect(hostsAccessor("wed_1")()?.map((s) => s.hostId)).toEqual(["whost_1"]);
     await ensureHostsLoaded("wed_1", fetcher);
     expect(calls).toBe(2);
@@ -92,8 +90,6 @@ describe("hosts-store", () => {
     expect(calls).toBe(1);
   });
 
-  // The co-host panel reads the same list on its own mount and hands it over,
-  // so a checklist opened after the panel needs no read of its own.
   it("setFreshHosts makes the list fresh, so the next load asks for nothing", async () => {
     invalidateHosts("wed_1");
     setFreshHosts("wed_1", [seat({ hostId: "whost_panel" })]);

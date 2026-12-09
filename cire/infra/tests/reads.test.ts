@@ -9,14 +9,11 @@ import { cireDeclaration } from "../src/declaration";
 
 const cireApiSource = fileURLToPath(new URL("../../api/src", import.meta.url));
 
-/** `env.NAME`, `env?.NAME` and `env["NAME"]`, `process.env` included. */
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
-/**
- * Names cire-api's source reads that the dev stack deliberately leaves unset,
- * each with why.
- */
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
+  BILLING_HTTP_URL:
+    "read only by src/local.ts, the Bun dev server, for a loopback billing stand-in; the inventory forbids it on both tiers",
   CIRE_DEV_OWNER_PROFILE_ID:
     "read only by src/local.ts, the Bun dev server; on dev the stack seeds the owner seat from it instead",
   CIRE_E2E_CLIENT_ADDRESS:
@@ -30,6 +27,10 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   CIRE_LOCAL_DB_PATH: "read only by src/local.ts, the Bun dev server",
   CIRE_LOCAL_HOSTNAME:
     "read only by src/local.ts, the Bun dev server, which listens on the address it names; the E2E suite sets it to loopback",
+  CIRE_LOCAL_VENDOR_CHAT:
+    "read only by src/local.ts, the Bun dev server, which builds vendor chat for the E2E suite's Zap stand-in; the inventory forbids it on both tiers",
+  CIRE_OPERATOR_ERASURE_SECRET:
+    "unset, the operator's erasure route answers 503 (routes/internal-operator-erasure.ts); production holds it only for a run, and a release refuses while it is there",
   CIRE_OPS_EMAIL:
     "unset, no vendor-claim reminder is sent (lib/claim-review-email.ts); the inventory declares it on neither tier",
   GROWTHBOOK_CLIENT_KEY: "dev has no GrowthBook key; every flag serves its coded default",
@@ -56,9 +57,6 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "dev does not call zap: unset, the enquiry chat bridge is off and no vendor mail is sent (index.ts)",
 };
 
-// The house lint rule's own test plants a `__house-*` file under cire/api/src for
-// the length of its run (tools/oxlint/house/tests/no-module-scope-process-env.test.ts).
-// It is not cire-api's source, and the two suites run in parallel, so it is skipped.
 const PLANTED_BY_LINT_TEST = /^__house-/;
 
 function sourceFiles(dir: string): string[] {

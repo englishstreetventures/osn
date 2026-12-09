@@ -27,14 +27,11 @@ interface InviteMessageLinksProps {
   onNavigate: (place: InviteMessagePlace) => void;
 }
 
-/** Each place as the path an organiser follows to it — the words on the rail
- *  and the sub-tabs. */
 const PLACE_PATH = {
   codes: ["Invite", "Codes"],
   households: ["Guests", "Households"],
 } as const satisfies Readonly<Record<InviteMessagePlace, readonly string[]>>;
 
-/** Who may open a place, said after its name when the reader may not. */
 const OPENED_BY = {
   codes: `${ROLE_COPY.owner.label} and ${ROLE_COPY.editor.label} only`,
   households: "",
@@ -42,9 +39,6 @@ const OPENED_BY = {
 
 type PlaceRenderer = (place: InviteMessagePlace) => JSX.Element;
 
-/** The sentence shown in each place. The code style is picked when the wedding
- *  is created; an owner changes it in Codes, by re-minting every code, at the
- *  top of the same view as the message. */
 const SENTENCE = {
   codes: (place, canManage) => (
     <>
@@ -64,13 +58,8 @@ const SENTENCE = {
   Record<InviteMessagePlace, (place: PlaceRenderer, canManage: boolean) => JSX.Element>
 >;
 
-/** A place's path spoken as a list, "Invite, Codes" — never "Invite right
- *  arrow Codes". */
 const spokenPath = (place: InviteMessagePlace): string => PLACE_PATH[place].join(", ");
 
-/** A place's path, drawn with arrows. The arrow is hidden from assistive tech
- *  and a hidden comma stands in for it, so read as text it is the same list
- *  {@link spokenPath} gives a link. */
 function PlacePath(props: { place: InviteMessagePlace }) {
   return (
     <For each={PLACE_PATH[props.place]}>
@@ -117,8 +106,6 @@ export default function InviteMessageLinks(props: InviteMessageLinksProps) {
         </span>
       }
     >
-      {/* The muted prose link: inside a sentence the underline at rest is what
-          marks the words as a link (WCAG 1.4.1). */}
       <a
         href={props.href(target)}
         class={proseLinkClass({ tone: "muted" })}

@@ -82,7 +82,6 @@ describe("wedding signals", () => {
 
     expect(Date.now() - started).toBeLessThan(500);
     expect(scheduled).toHaveLength(1);
-    // The publish is under way in the background, not skipped.
     await reachedHub;
     expect(calls).toHaveLength(1);
   });

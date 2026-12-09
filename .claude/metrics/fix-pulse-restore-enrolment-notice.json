@@ -1,0 +1,187 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/pulse-restore-enrolment-notice",
+    "base_sha": "8e86d08170f3e351c3c2da3e2425b81d61f89217",
+    "head_sha": "9b79fde5a43f746bd1a7eba2ae8263ab03332ee1",
+    "generated_at": "2026-12-08T04:58:17.823Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2708,
+    "type": null,
+    "labels": [
+      "product:pulse",
+      "severity:low",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-07T15:11:40.819Z",
+    "last_ts": "2026-12-08T04:57:59.445Z",
+    "span_seconds": 49579,
+    "active_seconds": 8014,
+    "compactions": 3
+  },
+  "spend": {
+    "usd_equivalent": 81.09604179999998,
+    "tokens": {
+      "input": 1468,
+      "output": 688113,
+      "thinking": 336742,
+      "cache_write_5m": 3443665,
+      "cache_write_1h": 0,
+      "cache_read": 125273962
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1468,
+          "output": 688113,
+          "thinking": 336742,
+          "cache_write_5m": 3443665,
+          "cache_write_1h": 0,
+          "cache_read": 125273962
+        },
+        "usd_equivalent": 81.09604179999998,
+        "messages": 717
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1468,
+          "output": 688113,
+          "thinking": 336742,
+          "cache_write_5m": 3443665,
+          "cache_write_1h": 0,
+          "cache_read": 125273962
+        },
+        "usd_equivalent": 81.09604179999998,
+        "messages": 717
+      }
+    },
+    "effort": {
+      "high": 247,
+      "xhigh": 470
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 15,
+      "docs": 6,
+      "config": 1,
+      "source": 13
+    },
+    "loc": {
+      "generated": {
+        "added": 18,
+        "deleted": 0
+      },
+      "test": {
+        "added": 1222,
+        "deleted": 326
+      },
+      "docs": {
+        "added": 37,
+        "deleted": 8
+      },
+      "config": {
+        "added": 186,
+        "deleted": 0
+      },
+      "source": {
+        "added": 691,
+        "deleted": 258
+      }
+    },
+    "packages": [
+      "osn/api",
+      "pulse/api",
+      "pulse/db",
+      "shared/db-utils",
+      "tools/e2e"
+    ],
+    "touches_migration": true,
+    "commits": 12
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 656,
+      "Read": 35,
+      "Write": 19,
+      "Edit": 17,
+      "Skill": 15,
+      "SubagentHandback": 8,
+      "Agent": 7,
+      "ToolSearch": 3
+    },
+    "edit_churn": {
+      "files_edited_3plus": 4,
+      "max_edits_one_file": 6
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-issue": 2,
+      "rate-complexity": 2,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "prep-pr": 1,
+      "review-state": 1,
+      "review-security": 2,
+      "review-performance": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 2,
+      "reviewer": 5
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 717,
+      "with_tools": 710,
+      "with_one_tool": 670,
+      "context_median": 157082,
+      "context_p90": 324743
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 8,
+    "located": 8,
+    "acted_on": 5,
+    "paired": 8,
+    "acted_on_paired": 5,
+    "control_changed": 1,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}

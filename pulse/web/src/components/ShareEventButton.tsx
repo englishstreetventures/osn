@@ -18,17 +18,7 @@ import { createIsMobile } from "../lib/useIsMobile";
 interface Destination {
   id: ShareSource;
   label: string;
-  /**
-   * The glyph that leads the label, hidden from assistive technology. Only a
-   * row whose whole job is to copy has one: the copy glyph, as every copy
-   * action in every product leads with it.
-   */
   glyph?: () => JSX.Element;
-  /**
-   * Async because some destinations need to await `navigator.clipboard`
-   * or `navigator.share`. Returns true if the user-visible action
-   * succeeded — false suppresses the success toast.
-   */
   handle: (url: string, title: string) => Promise<boolean>;
 }
 
@@ -76,8 +66,6 @@ const DESTINATIONS: Destination[] = [
   {
     id: "instagram",
     label: "Instagram",
-    // Instagram has no public web share intent. Best we can do is copy
-    // the link so the user can paste it into a DM / story sticker.
     handle: async (url) => {
       const ok = await copyToClipboard(url);
       if (ok) toast.success("Link copied — paste into Instagram");
@@ -87,7 +75,6 @@ const DESTINATIONS: Destination[] = [
   {
     id: "tiktok",
     label: "TikTok",
-    // Same story as Instagram — no web share intent.
     handle: async (url) => {
       const ok = await copyToClipboard(url);
       if (ok) toast.success("Link copied — paste into TikTok");
@@ -108,15 +95,12 @@ const DESTINATIONS: Destination[] = [
     id: "other",
     label: "More…",
     handle: async (url, title) => {
-      // Use the OS share sheet when available (iOS / Android web).
       const nav = typeof navigator !== "undefined" ? navigator : null;
       if (nav?.share) {
         try {
           await nav.share({ url, title });
           return true;
-        } catch {
-          // User-cancelled or unsupported — fall through to copy.
-        }
+        } catch {}
       }
       const ok = await copyToClipboard(url);
       if (ok) toast.success("Link copied");
@@ -148,9 +132,6 @@ export function ShareEventButton(props: ShareEventButtonProps) {
   const [open, setOpen] = createSignal(false);
 
   const baseUrl = () => {
-    // `encodeURIComponent` guards against a future event-id schema (or a
-    // mis-populated prop) injecting `?`, `#`, or `..` into the path and
-    // shifting attribution onto a different event.
     const path = `/events/${encodeURIComponent(props.eventId)}`;
     if (typeof window === "undefined") return path;
     return `${window.location.origin}${path}`;
@@ -160,9 +141,6 @@ export function ShareEventButton(props: ShareEventButtonProps) {
     const sourcedUrl = withShareSource(baseUrl(), dest.id);
     const ok = await dest.handle(sourcedUrl, props.eventTitle);
     if (ok) {
-      // Telemetry is fire-and-forget — don't block the close on it. The ping
-      // sends the session cookie, so the server's visibility gate still
-      // recognises an organiser sharing their own private event.
       void recordShareInvoked(props.eventId, dest.id);
     }
     setOpen(false);

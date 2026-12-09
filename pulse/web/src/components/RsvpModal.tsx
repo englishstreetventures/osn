@@ -35,8 +35,6 @@ export function RsvpModal(props: {
   onClose: () => void;
 }) {
   const [tab, setTab] = createSignal<Tab>("going");
-  // The session cookie carries the credential; the viewer still keys the
-  // resource because the server filters the list by who is asking.
   const source = createMemo(() => ({
     eventId: props.event.id,
     profileId: props.currentProfileId ?? null,

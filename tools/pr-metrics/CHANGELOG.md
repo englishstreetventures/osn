@@ -1,5 +1,11 @@
 # @tools/pr-metrics
 
+## 0.9.9
+
+### Patch Changes
+
+- faa7c57: Delete prose comments. What stays: directives, one-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and licence headers. The lab story test is now `tests/stories.dom.test.tsx` in the `unit-dom` project. No behaviour change.
+
 ## 0.9.8
 
 ### Patch Changes

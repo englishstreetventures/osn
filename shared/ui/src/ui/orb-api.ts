@@ -1,23 +1,3 @@
-/**
- * The types `@shared/ui/ui/orb` gives a consumer, and nothing else.
- *
- * `package.json` points the export's `types` condition here and its `default`
- * condition at `orb.tsx`. A consumer's TypeScript reads this file and stops;
- * only the bundler follows `orb.tsx` into the vendored engine
- * (`shared/ui/vendor/thinking-orbs`). The engine is upstream source, kept
- * byte for byte, and it declares a parameter it never reads, so any consumer
- * that sets `noUnusedParameters` (`tools/lab`, `musubi/social`, `pulse/web`,
- * `tools/metrics`) would fail its own type check if its compiler followed the
- * import there.
- *
- * A `.ts` file rather than a `.d.ts`: `@shared/typescript-config/base.json`
- * sets `skipLibCheck`, which would leave a declaration file unchecked, so a
- * mistake in it would reach callers as `any`. As a `.ts` file, each consumer checks it under its own
- * flags.
- *
- * `orb.tsx` declares its `Orb` as `typeof Orb` from here, so the package's own
- * type check fails if the two ever disagree.
- */
 import type { Component } from "solid-js";
 
 /**

@@ -8,20 +8,6 @@ import { createInMemoryCoordination } from "../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../src/observability";
 import { createTestLayer } from "./helpers/db";
 
-/**
- * The OpenAPI docs are a tier-gated surface: served on `local` and on the `dev`
- * tier, absent on `staging` and `production`. The document maps every route,
- * parameter and error shape, nothing reads it at runtime (the committed
- * `shared/openapi/osn.json` feeds the generated clients), so a deployed public
- * host serving it only donates reconnaissance.
- *
- * The tier must come from the request-scoped `env` record, never `process.env`:
- * on workerd that shim is empty during module evaluation, so an import-time
- * decision reads every deployed tier as `local`. `buildAppDeps` already takes
- * the env the honest way on both runtimes, which is why the derivation lives
- * there — these tests drive it through the same door the Workers entry uses.
- */
-
 let privB64 = "";
 let pubB64 = "";
 const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString("base64");
@@ -39,7 +25,6 @@ const parts = () => ({
   includeObservabilityPlugin: false,
 });
 
-/** A deployed env that satisfies every non-local guard, so the tier is what varies. */
 const deployedEnv = (osnEnv: string): Record<string, string> => ({
   OSN_ENV: osnEnv,
   OSN_ISSUER_URL: "https://api.osn.test",
@@ -51,6 +36,7 @@ const deployedEnv = (osnEnv: string): Record<string, string> => ({
   OSN_SESSION_IP_PEPPER: "x".repeat(32),
   OSN_PAIRWISE_SALT: "p".repeat(32),
   INTERNAL_SERVICE_SECRET: "i".repeat(32),
+  OSN_ARC_KID_SECRET: "k".repeat(32),
   OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
 });
 
@@ -91,9 +77,6 @@ describe("OpenAPI docs tier gate", () => {
     expect(res.status).toBe(404);
   });
 
-  // Fails closed: `isNonLocal` counts anything that isn't exactly `local` as
-  // deployed, and `parseDeploymentEnvironment` answers `dev` only for
-  // `dev`/`development`. So a tier string neither recognises is off, not on.
   it("withholds it on an unrecognised tier string", async () => {
     await expect(docsMounted(deployedEnv("developement"))).resolves.toBe(false);
   });

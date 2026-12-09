@@ -1,10 +1,3 @@
-/**
- * Recovery codes (Copenhagen Book M2): single-use, high-entropy account
- * recovery tokens. Generation replaces the set atomically; consumption is
- * CAS-guarded, revokes every session, and records an audit row. Lockout:
- * repeated failures against a real account trip a per-account counter.
- */
-
 import { accounts, recoveryCodes, securityEvents, sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import {
@@ -64,10 +57,6 @@ export function createRecoveryModule(
         createdAt: nowSec,
       }));
 
-      // The recovery-code swap and the matching security_events row
-      // commit together. If the audit write fails, the code swap rolls back
-      // too — we never want codes in the DB that the account holder can't
-      // see in their security banner.
       const securityEventRow: typeof securityEvents.$inferInsert = {
         id: genId("sev_"),
         accountId,
@@ -79,8 +68,6 @@ export function createRecoveryModule(
       };
 
       yield* Effect.tryPromise({
-        // Swap the code set + audit row atomically (batch on D1, sequential on
-        // bun:sqlite) — never leave codes the account holder can't see.
         try: () =>
           commitBatch(db, [
             db.delete(recoveryCodes).where(eq(recoveryCodes.accountId, accountId)),
@@ -91,19 +78,9 @@ export function createRecoveryModule(
       });
 
       metricRecoveryCodesGenerated();
-      // Regenerating the set is a security-relevant event worth surfacing on
-      // the session-invalidation dashboard, as consuming a code is. It doesn't
-      // revoke sessions itself, but it does invalidate the previous code set
-      // — an out-of-band regen (one an XSS triggers) is exactly the pattern
-      // we want to notice.
       metricSessionSecurityInvalidation("recovery_code_generate");
       metricSecurityEventRecorded("recovery_code_generate");
 
-      // Fire-and-forget email notification. The audit row is
-      // the primary signal, so user-visible latency must not track mailer
-      // health. Fork onto the scheduler with a hard timeout so a slow
-      // provider can't tie up the request handler. Failure is logged via
-      // the metric branches inside `notifyRecovery`.
       yield* forkBackground(
         notifyRecoveryByAccountId(accountId, "recovery_code_generate").pipe(
           Effect.timeout("10 seconds"),
@@ -114,13 +91,6 @@ export function createRecoveryModule(
       return { recoveryCodes: codes };
     }).pipe(withAuthRecovery("generate"));
 
-  /**
-   * Resolves the recipient email for a security-event notification from the
-   * accounts table and dispatches via `notifyRecovery`. Used by the
-   * fire-and-forget paths in generate/consume which don't already hold the
-   * profile row. Stays out of the user's latency path (called inside
-   * `forkBackground`), so the extra round-trip is harmless.
-   */
   const notifyRecoveryByAccountId = (
     accountId: string,
     kind: SecurityEventKind,
@@ -135,26 +105,12 @@ export function createRecoveryModule(
       yield* notifyRecovery(email, kind);
     });
 
-  /**
-   * Sends the out-of-band "your recovery codes were regenerated" OR "your
-   * recovery codes were used" email. Its framing ("somebody asked for this
-   * on your account") mirrors the email-change ceremony so a misdirected
-   * message is clearly junk to the recipient and useless as a phishing
-   * template.
-   *
-   * Never includes the codes themselves — the audit row is the signal, the
-   * email is the confirmation.
-   *
-   * Accepts the recipient email directly so the common call path
-   * doesn't re-fetch the `accounts` row — the caller already has it.
-   */
   const notifyRecovery = (
     recipientEmail: string | null,
     kind: SecurityEventKind,
   ): Effect.Effect<void, AuthError, EmailService> =>
     Effect.gen(function* () {
       if (!recipientEmail) {
-        // Defensive: account row fully evicted between commit and dispatch.
         metricSecurityEventNotified(kind, "skipped");
         return;
       }
@@ -165,9 +121,6 @@ export function createRecoveryModule(
       const start = Date.now();
       yield* email
         .send({ template, to: recipientEmail, data: { instanceName: config.instanceName } })
-        // A bounded error class name in the log annotation; the email
-        // provider's response body (which may echo the recipient) is never
-        // embedded in the logged message.
         .pipe(
           Effect.mapError(() => new AuthError({ message: "notify_dispatch_failed" })),
           Effect.tap(() =>
@@ -185,14 +138,6 @@ export function createRecoveryModule(
         );
     }).pipe(Effect.withSpan("auth.security_event.notify", { attributes: { kind } }));
 
-  /**
-   * Write the `recovery_code_lockout` audit row when an account crosses the
-   * failed-attempt threshold. Surfaces in the security-events banner so the
-   * legitimate owner sees "repeated failed recovery attempts on your account"
-   * even though every attempt returned the same generic error over the wire.
-   * Best-effort and off the response path: the caller forks it, so the
-   * refusal never waits on it, and a write failure is logged, never answered.
-   */
   const recordRecoveryLockoutEvent = (
     accountId: string,
     eventMeta?: SessionMeta,
@@ -222,28 +167,6 @@ export function createRecoveryModule(
       );
     }).pipe(Effect.withSpan("auth.recovery.lockout"));
 
-  /**
-   * Consumes a recovery code — returns the profile to establish a fresh
-   * session against, and marks the code row as used. Invalidates every
-   * existing session for the account before the caller issues the new one.
-   *
-   * Always fails with the same generic AuthError on unknown identifier,
-   * unknown/used code, or expired lookups — does not distinguish between
-   * "wrong identifier" and "wrong code" over the wire.
-   *
-   * **Every refusal does the same work**, so it costs the same: the lockout
-   * lookup, the conditional consume (`UPDATE … RETURNING`), then the
-   * classification read and the failure record side by side — two store
-   * round trips and
-   * two `recovery_codes` statements of the same shape, whether the identifier
-   * names nobody, names a locked account, or names an account and the code is
-   * wrong. That is what a wrong code costs, and the most any refusal costs.
-   * The branches that must not touch an account's codes or counter make the
-   * same statements against a sentinel account id that matches no row, and
-   * the same store calls at the caller's probe key, which reaches an object of
-   * the same name shape and age as an account's. The audit row the threshold
-   * guess writes is written after the answer.
-   */
   const consumeRecoveryCode = (
     identifier: string,
     code: string,
@@ -256,15 +179,8 @@ export function createRecoveryModule(
       const probe = serverMac.probeKey(normalised);
       const nowSec = Math.floor(Date.now() / 1000);
 
-      // Hashed up front on every branch, so each pays the same SHA-256.
       const codeHash = hashRecoveryCode(code);
 
-      /**
-       * Mark the code used ONLY while it is still unused, matched by
-       * (accountId, codeHash), in one atomic statement: no window exists in
-       * which two concurrent requests can both see the code as unused, on any
-       * backend. RETURNING says whether a row was claimed.
-       */
       const tryConsume = (accountId: string) =>
         Effect.tryPromise({
           try: () =>
@@ -282,7 +198,6 @@ export function createRecoveryModule(
           catch: (cause) => new DatabaseError({ cause }),
         });
 
-      /** Whether the code exists and was used already — a replay — or never existed. */
       const classify = (accountId: string) =>
         Effect.tryPromise({
           try: () =>
@@ -296,12 +211,6 @@ export function createRecoveryModule(
           catch: (cause) => new DatabaseError({ cause }),
         });
 
-      /**
-       * A wrong code's statements and failure record, touching nothing real:
-       * the statements against a fresh random account id no row has (see
-       * `probeAccountId`), the failure at the probe key. The classification
-       * read and the failure record run side by side, as on the real branch.
-       */
       const padRefusal = Effect.gen(function* () {
         const sentinel = probeAccountId();
         yield* tryConsume(sentinel);
@@ -318,17 +227,6 @@ export function createRecoveryModule(
         return yield* Effect.fail(new AuthError({ message: "Invalid request" }));
       }
 
-      // Per-account lockout. Keyed on the RESOLVED accountId (never the
-      // caller-supplied identifier) so an attacker cannot lock a victim out by
-      // spamming their handle, and an unknown identifier can never trip one.
-      // A locked account must never consume a code, so it pays the padded
-      // refusal and answers the SAME generic error: a locked account is
-      // indistinguishable from a wrong code.
-      //
-      // A counter that cannot be read (`"unknown"`) takes the same path: an
-      // attempt there could not be counted, so the code is never touched — the
-      // owner retries once the store answers again — and no security event is
-      // written, since nothing is known to have crossed the threshold.
       const lockout = yield* Effect.promise(() => recoveryLockoutStore.status(profile.accountId));
       if (lockout.status !== "open") {
         yield* padRefusal;
@@ -340,13 +238,6 @@ export function createRecoveryModule(
       const consumedRows = yield* tryConsume(profile.accountId);
 
       if (consumedRows.length === 0) {
-        // A genuine failed attempt against a real account — record it and trip
-        // the lockout (and its audit row) on the attempt that crosses the
-        // threshold. Both "wrong code" and "already-used code" count; the
-        // read-only follow-up classifies which for the metric and the replay
-        // log (a concurrent double-consume loser lands here as "used" too).
-        // Neither the classification nor the failure record waits on the
-        // other, so they run side by side.
         const [replayRows, attempts] = yield* Effect.all(
           [
             classify(profile.accountId),
@@ -361,21 +252,13 @@ export function createRecoveryModule(
           metricRecoveryCodeConsumed("invalid");
         }
         if (attempts === "unknown") {
-          // Not counted, so not known to have crossed the threshold: no event.
           metricRecoveryLockout("unavailable");
         } else if (attempts === RECOVERY_LOCKOUT_THRESHOLD) {
-          // After the answer: only a real account crosses the threshold, so a
-          // refusal that waited on this insert would tell a stopwatch so.
           yield* forkBackground(recordRecoveryLockoutEvent(profile.accountId, eventMeta));
         }
         return yield* Effect.fail(new AuthError({ message: "Invalid request" }));
       }
 
-      // A recovery-code CONSUME is the actual takeover step in the
-      // attacker-burns-codes scenario. Record the audit row in the same
-      // transaction as the sessions wipe so the legitimate owner can see
-      // "a recovery code was used on your account" even if the attacker
-      // suppressed the confirmation email.
       const securityEventRow: typeof securityEvents.$inferInsert = {
         id: genId("sev_"),
         accountId: profile.accountId,
@@ -387,21 +270,10 @@ export function createRecoveryModule(
       };
 
       yield* Effect.tryPromise({
-        // The code is now ours. Wipe sessions + write the audit row atomically
-        // (batch on D1, sequential on bun:sqlite). Recovery always revokes
-        // existing sessions — the ceremony is "I lost access, log me back in
-        // cleanly everywhere".
         try: () =>
           commitBatch(db, [
             db.delete(sessions).where(eq(sessions.accountId, profile.accountId)),
             db.insert(securityEvents).values(securityEventRow),
-            // Stamp the recovery window. This path is never REFUSED by the
-            // window it opens — a recovery code is a 64-bit secret the user was
-            // handed once, and capping it would shut the owner's only
-            // unauthenticated door for three days, which is the one door a
-            // mailbox holder cannot open. But the window still has to start
-            // here, or a recovery-code login would leave the email-change gate
-            // and the passkey-provenance comparison measuring from nothing.
             db
               .update(accounts)
               .set({ lastRecoveredAt: nowSec })
@@ -411,27 +283,15 @@ export function createRecoveryModule(
       });
 
       metricRecoveryCodeConsumed("success");
-      // A successful consume takes back the failures the lookup above
-      // counted — after the answer, since the answer does not depend on it,
-      // and only when there are any. A failure a wrong code records after that
-      // lookup, before or after the answer, stands, and expires with its
-      // window.
       if (lockout.failures > 0) {
         yield* forkBackground(
           Effect.promise(() => recoveryLockoutStore.reset(profile.accountId, lockout.failures)),
         );
         metricRecoveryLockout("reset");
       }
-      // A whole-account session wipe is a security-relevant event — emit the
-      // canonical invalidation metric so the session-invalidation dashboard
-      // covers it.
       metricSessionSecurityInvalidation("recovery_code_consume");
       metricSecurityEventRecorded("recovery_code_consume");
 
-      // Fire-and-forget consume notification with a timeout
-      // so the login latency is decoupled from mailer health. The profile
-      // is already loaded so we pass the email directly — no post-commit
-      // accounts round-trip.
       yield* forkBackground(
         notifyRecovery(profile.email, "recovery_code_consume").pipe(
           Effect.timeout("10 seconds"),
@@ -442,11 +302,6 @@ export function createRecoveryModule(
       return { profile };
     }).pipe(withAuthRecovery("consume"));
 
-  /**
-   * Completes a recovery-code login. Consumes the code, then issues a fresh
-   * session + profile in one step so the route can return the same shape as
-   * the other first-party `/login/*` completers.
-   */
   const completeRecoveryLogin = (
     identifier: string,
     code: string,
@@ -458,7 +313,6 @@ export function createRecoveryModule(
   > =>
     Effect.gen(function* () {
       const { profile } = yield* consumeRecoveryCode(identifier, code, sessionMeta);
-      // `resolveIdentifier` read the account row, so the audience needs no read.
       const session = yield* issueTokens(
         profile.id,
         profile.accountId,
@@ -472,12 +326,6 @@ export function createRecoveryModule(
       return { session, profile: toPublicProfile(profile, profile.email) };
     }).pipe(withAuthLogin("recovery_code"));
 
-  /**
-   * Returns the count of unused recovery codes for the account, plus when the
-   * current set was minted (`generatedAt`, unix seconds, null when the account
-   * has never generated a set). Generation replaces the whole set atomically,
-   * so the newest `created_at` dates the set as a whole.
-   */
   const countActiveRecoveryCodes = (
     accountId: string,
   ): Effect.Effect<
@@ -487,8 +335,6 @@ export function createRecoveryModule(
   > =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      // SQL aggregate instead of SELECTing full rows (including the
-      // secret-bearing code_hash) just to take lengths in JS.
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
@@ -501,7 +347,6 @@ export function createRecoveryModule(
             .where(eq(recoveryCodes.accountId, accountId)),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      // SUM over zero rows is NULL — coalesce both to 0 for empty accounts.
       const generatedAt = rows[0]?.generatedAt;
       return {
         active: Number(rows[0]?.active ?? 0),

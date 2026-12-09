@@ -44,10 +44,6 @@ describe("baseEnv", () => {
   });
 });
 
-// In the run against Stripe's test mode, the real test key reaches one app:
-// cire-api, which sends every call to Stripe itself. The key also sits in the
-// launcher's own environment, which a child's environment is built from, so
-// the shell filter is what keeps it out of every build and every other server.
 describe("appSpecs in Stripe test mode", () => {
   const secretKey = ["sk", "test", "4eC39HqLyjWDarjtT1zdp7dc"].join("_");
   const webhookSecret = ["whsec", "listenSessionValue"].join("_");
@@ -103,12 +99,6 @@ describe("appSpecs", () => {
     expect(osn?.env["OSN_ORIGIN"]?.split(",")[0]).toBe("http://localhost:1422");
   });
 
-  // The APIs hold secrets committed to the repository as placeholders, so
-  // nothing another machine sends may reach them. Each package's `src/local.ts`
-  // reads its own variable for the address to listen on; unset, it listens on
-  // every interface. An API package new to the stack needs an entry here. That
-  // each server binds what it reads, the launcher checks on every run
-  // (`apisOnLoopbackAlone` in `src/launcher.ts`).
   test("every API the stack starts is told to listen on loopback alone", () => {
     const hostnameVariable: Readonly<Record<string, string>> = {
       "osn/api": "OSN_LOCAL_HOSTNAME",
@@ -127,7 +117,6 @@ describe("appSpecs", () => {
       const variable = hostnameVariable[spec.dir];
       expect(variable, `${spec.dir} has a hostname variable`).toBeDefined();
       expect(spec.env[variable ?? ""], `${spec.name} ${variable}`).toBe("127.0.0.1");
-      // Code only: a name left in a comment is no read. The `:` keeps a URL's `//`.
       const code = readFileSync(join(REPO_ROOT, spec.dir, "src", "local.ts"), "utf8")
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/(^|[^:])\/\/.*$/gm, "$1");

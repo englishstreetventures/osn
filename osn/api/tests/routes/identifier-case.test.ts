@@ -1,23 +1,3 @@
-/**
- * Sign-in and recovery find an account by its email address or handle however
- * the caller cases it, and an identifier that names nobody answers exactly as
- * one in lower case does.
- *
- * Phones capitalise the first letter of a text field, so `Alice@X.com` and
- * `@Alice` are what a user sends without meaning to. Every route that takes an
- * identifier folds it in one place, `normaliseIdentifier`, before it resolves
- * the account or derives a store key from it, so a ceremony begun in one case
- * and finished in another still meets its own challenge.
- *
- * The passkey, recovery-code, email-recovery, authenticator-recovery and
- * several-profiles blocks go red when `normaliseIdentifier` stops lower-casing;
- * the test that sends spaces goes red when it stops trimming. The block on
- * accounts stored with capitals pins the match on the address as typed, and the
- * account binding a shared challenge key leans on. The last block pins the
- * refusals: an unknown identifier in any case, and a wrong code for a known
- * one typed in capitals, answer the one failure every refusal shares.
- */
-
 import { Database } from "bun:sqlite";
 
 import { passkeys } from "@osn/db/schema";
@@ -33,9 +13,6 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { signUpCaller } from "../helpers/passkey-row";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-// No unit test can produce a real WebAuthn attestation or assertion, so only
-// the two verifiers are stubbed: `generate*Options` still plant real
-// challenges, and the challenge lookup this file is about runs for real.
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   let seq = 0;
@@ -58,8 +35,6 @@ vi.mock("@simplewebauthn/server", async (importOriginal) => {
         },
       };
     }),
-    // A counterless authenticator: every assertion carries 0, which the
-    // counter rule accepts each time.
     verifyAuthenticationResponse: vi.fn(async () => ({
       verified: true,
       authenticationInfo: { newCounter: 0 },
@@ -82,7 +57,6 @@ beforeAll(async () => {
 
 const STEP_SECONDS = 30;
 
-/** A route app and a service over one in-memory database. */
 function makeApp() {
   const sqlite = new Database(":memory:");
   applySchema(sqlite);
@@ -117,7 +91,6 @@ const fakeAssertion = (credentialId: string) => ({
   clientExtensionResults: {},
 });
 
-/** Enrols an account's first passkey, as its sign-up does; returns its credential id. */
 async function enrolPasskey(h: Harness, accountId: string): Promise<string> {
   await h.svc(
     h.auth.beginPasskeyRegistration(accountId, undefined, await h.svc(signUpCaller(accountId))),
@@ -130,13 +103,11 @@ async function enrolPasskey(h: Harness, accountId: string): Promise<string> {
   return row!.credentialId;
 }
 
-/** An account stored in lower case, with one passkey; returns its credential id. */
 async function withPasskey(h: Harness, email: string, handle: string): Promise<string> {
   const profile = await h.svc(h.auth.registerProfile(email, handle));
   return enrolPasskey(h, profile.accountId);
 }
 
-/** Adds a profile to an account, bypassing the profile service's checks. */
 function addProfile(h: Harness, accountId: string, handle: string, isDefault: boolean): void {
   h.sqlite
     .query(
@@ -145,10 +116,6 @@ function addProfile(h: Harness, accountId: string, handle: string, isDefault: bo
     .run(`usr_${handle}`, accountId, handle, isDefault ? 1 : 0);
 }
 
-/**
- * An account whose email holds capitals, planted with the lower-case trigger
- * dropped on this test database only. Returns its passkey's credential id.
- */
 async function withStoredCapitals(h: Harness, id: string, email: string): Promise<string> {
   h.sqlite.run("DROP TRIGGER IF EXISTS accounts_email_lower_case");
   h.sqlite
@@ -172,7 +139,6 @@ const offered = async (h: Harness, identifier: string): Promise<string[]> => {
   return ((await res.json()) as BeginBody).options.allowCredentials.map((c) => c.id);
 };
 
-/** An account with a confirmed authenticator; returns its secret. */
 async function withTotp(h: Harness, email: string, handle: string): Promise<Uint8Array> {
   const profile = await h.svc(h.auth.registerProfile(email, handle));
   const tokens = await h.svc(
@@ -207,7 +173,6 @@ async function withTotp(h: Harness, email: string, handle: string): Promise<Uint
   return secret;
 }
 
-/** A code for the next time step: the enrolment spent the current one. */
 const nextTotpCode = (secret: Uint8Array) =>
   deriveTotpCode(secret, Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1);
 
@@ -216,8 +181,6 @@ const handleOf = async (res: Response) =>
 
 describe("passkey sign-in", () => {
   it("offers the account's passkey for its handle behind more than one `@`", async () => {
-    // Strips every leading sigil, as the people search does. Goes red on
-    // stripping only one.
     const h = makeApp();
     const credentialId = await withPasskey(h, "pk-sigils@example.com", "pksigils");
 
@@ -225,9 +188,6 @@ describe("passkey sign-in", () => {
   });
 
   it("signs in when begun in one case and completed in another", async () => {
-    // The challenge is parked under the folded identifier and read back under
-    // it. Goes red on folding inside the lookup alone: begin would then park
-    // the challenge under `PK-Both@Example.COM` and complete would find none.
     const h = makeApp();
     const credentialId = await withPasskey(h, "pk-both@example.com", "pkboth");
 
@@ -275,9 +235,7 @@ describe("recovery-code sign-in", () => {
 
 describe("email recovery", () => {
   it.each([
-    // Goes red on taking the fold out of `normaliseIdentifier`.
     ["the address in capitals", "ER-Case@Example.com", "er-case@example.com", "ercase"],
-    // Goes red on taking the trim out of `normaliseIdentifier`.
     ["spaces around the address", "  er-trim@example.com ", "er-trim@example.com", "ertrim"],
   ])("gets back in when begun with %s", async (_, typed, stored, handle) => {
     const h = makeApp();
@@ -299,8 +257,6 @@ describe("email recovery", () => {
 });
 
 describe("authenticator-code recovery", () => {
-  // A completed email or authenticator recovery refuses a second one for 72
-  // hours, so each identifier form gets its own account.
   it("signs in with `@` and the handle in capitals", async () => {
     const h = makeApp();
     const secret = await withTotp(h, "rt-handle@example.com", "rthandle");
@@ -327,10 +283,6 @@ describe("authenticator-code recovery", () => {
 });
 
 describe("an account whose stored address holds capitals", () => {
-  // Such a row signs in by the address exactly as stored.
-  // The lookup matches the address as typed as well as lower-cased, and
-  // prefers the row stored exactly as typed. Each test goes red on matching
-  // the lower-cased form alone.
   it("is found by its address typed exactly as stored", async () => {
     const h = makeApp();
     const credentialId = await withStoredCapitals(h, "acc_legacy", "Legacy.Case@Example.com");
@@ -345,9 +297,6 @@ describe("an account whose stored address holds capitals", () => {
   });
 
   it("is told apart from an account whose address differs only in case", async () => {
-    // Typed exactly, each address reaches its own account; typed in a third
-    // case, the lower-case one. Goes red on taking the first row the
-    // statement returns rather than the one stored as typed.
     const h = makeApp();
     const lower = await withPasskey(h, "pair@example.com", "pairlower");
     const upper = await withStoredCapitals(h, "acc_pair", "Pair@example.com");
@@ -358,10 +307,6 @@ describe("an account whose stored address holds capitals", () => {
   });
 
   it("signs neither twin in with the other's passkey, though they share a challenge key", async () => {
-    // Both twins' begins park their challenge under the lower-cased address,
-    // so the only thing stopping one twin's passkey from completing as the
-    // other is the check that the credential belongs to the account the
-    // identifier resolves. Goes red on removing that check.
     const h = makeApp();
     await withPasskey(h, "pair@example.com", "pairlower");
     const upper = await withStoredCapitals(h, "acc_pair", "Pair@example.com");
@@ -385,10 +330,6 @@ describe("an account whose stored address holds capitals", () => {
   });
 
   it("is told apart from a twin with several profiles whose address sorts first", async () => {
-    // The lookup joins a row per profile. A Georgian capital (U+1C90) sorts
-    // after its lower-case letter (U+10D0), so the lower-case twin's rows come
-    // back first; with two profiles they fill any LIMIT 2. Goes red on picking
-    // the typed row from the first rows returned instead of ordering by it.
     const h = makeApp();
     const twin = await h.svc(h.auth.registerProfile("\u10D0@example.com", "geotwin"));
     const lower = await enrolPasskey(h, twin.accountId);
@@ -402,8 +343,6 @@ describe("an account whose stored address holds capitals", () => {
 
 describe("an account with several profiles", () => {
   it("signs in by its email to its default profile", async () => {
-    // Goes red on dropping the default-first order: the join then yields the
-    // profiles in the order they were made.
     const h = makeApp();
     const first = await h.svc(h.auth.registerProfile("multi@example.com", "multione"));
     const credentialId = await enrolPasskey(h, first.accountId);
@@ -421,7 +360,6 @@ describe("an account with several profiles", () => {
 });
 
 describe("refusals answer the same, whatever the case", () => {
-  /** Status and body, the whole of what a caller can read. */
   const answer = async (res: Response) => ({ status: res.status, body: await res.json() });
 
   it("passkey sign-in offers one made-up credential for an unknown identifier in any case", async () => {

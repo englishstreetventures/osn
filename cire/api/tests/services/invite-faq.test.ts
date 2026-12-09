@@ -89,7 +89,6 @@ describe("inviteFaqService", () => {
     expect(raw!.created_at).toBeGreaterThanOrEqual(before);
     expect(raw!.created_at).toBeLessThanOrEqual(after);
     expect(raw!.updated_at).toBe(raw!.created_at);
-    // And drizzle decodes it to today, not to the year 58000.
     const [row] = db.select().from(weddingFaqs).where(eq(weddingFaqs.id, e.id)).all();
     expect(Math.abs(row!.createdAt.getTime() - Date.now())).toBeLessThan(5_000);
   });
@@ -97,7 +96,6 @@ describe("inviteFaqService", () => {
   it(`refuses an entry past ${FAQ_LIMITS.maxEntries} and writes nothing`, async () => {
     const db = db0();
     for (let i = 0; i < FAQ_LIMITS.maxEntries; i++) {
-      // Sequential on purpose: each create reads the count the last one wrote.
       // eslint-disable-next-line no-await-in-loop
       await add(db, `Question ${i}`);
     }
@@ -120,7 +118,6 @@ describe("inviteFaqService", () => {
       // eslint-disable-next-line no-await-in-loop
       await add(db, `Question ${i}`);
     }
-    // Another wedding still has room, and starts its own order at 0.
     const other = await add(db, "Other wedding's question", "Yes.", OTHER);
     const [row] = db.select().from(weddingFaqs).where(eq(weddingFaqs.id, other.id)).all();
     expect(row!.sortOrder).toBe(0);
@@ -202,12 +199,10 @@ describe("inviteFaqService", () => {
     const c = await add(db, "C");
     const changes = () => db.all<{ n: number }>(sql`SELECT total_changes() AS n`)[0]!.n;
 
-    // Swap the last two: `a` keeps position 0 and is not rewritten.
     let before = changes();
     await ok(db, inviteFaqService.reorder(BOOTSTRAP_WEDDING_ID, [a.id, c.id, b.id]));
     expect(changes() - before).toBe(2);
 
-    // The same order again writes nothing.
     before = changes();
     await ok(db, inviteFaqService.reorder(BOOTSTRAP_WEDDING_ID, [a.id, c.id, b.id]));
     expect(changes() - before).toBe(0);

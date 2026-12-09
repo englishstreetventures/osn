@@ -44,8 +44,6 @@ export function createLinkPoll(poll: () => Promise<LinkPollStep>): LinkPoll {
   let active = false;
   let polling = false;
   let disposed = false;
-  // Which wait is current. `start`, `now` and `stop` each move it on, so a poll
-  // that answers after the wait it was for has ended changes nothing.
   let generation = 0;
 
   function clear() {
@@ -77,9 +75,6 @@ export function createLinkPoll(poll: () => Promise<LinkPollStep>): LinkPoll {
     }
     if (disposed || !active) return;
     if (asked !== generation) {
-      // The answer is about a wait that has since ended. The wait now running
-      // keeps its own clock; if its first poll fell due while this one was
-      // out, it was merged into this one, so it is due again.
       if (timer === undefined) schedule(delay);
       return;
     }

@@ -3,13 +3,6 @@ import { describe, expect, it } from "vitest";
 import { COMING_UP_MS, isComingUp, isOwnTask, nextComingUpChange } from "../../src/lib/run-sheet";
 import type { RunSheetItem, RunSheetTaskItem } from "../../src/lib/run-sheet-store";
 
-/**
- * "Coming up" is decided in the browser against its own clock: a task is
- * flagged from 30 minutes before it starts until it starts, done tasks never.
- * The view re-evaluates at `nextComingUpChange` and on tab wake, so these pin
- * exactly where the flag flips.
- */
-
 const START = Date.parse("2099-06-20T15:00:00+10:00");
 
 const task = (over: Partial<RunSheetTaskItem> = {}): RunSheetTaskItem => ({

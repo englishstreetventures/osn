@@ -14,14 +14,7 @@ import {
 } from "../../seed/data";
 import { BOOTSTRAP_WEDDING_ID } from "../../src/schema";
 
-// seed.test.ts proves dev-seed.sql is what the generator emits; this proves
-// that SQL runs. It builds a database from the migration chain, applies the
-// seed on top, and reads a block back, so a column list that no longer matches
-// the schema fails here rather than on the dev deploy. A dev deploy never
-// resets its database: it applies new migrations, then re-imports the seed
-// whenever the file changes, on top of the rows already there.
 const MIGRATIONS = new URL("../../migrations/", import.meta.url);
-// The chain dev's database ran, before the migrations after the baseline.
 const LONG_LIVED = new URL("../../migrations-archive/long-lived/", import.meta.url);
 const SEED = new URL("../../seed/dev-seed.sql", import.meta.url);
 
@@ -57,9 +50,6 @@ describe("dev-seed.sql against the migrated schema", () => {
   });
 
   it("seeds the sample wedding on Crimson, comped by the seed", () => {
-    // Dropping the tier from the seed would leave the column's Ivory default,
-    // and every dev and preview wedding would then answer 402 on budget,
-    // checklist, registry and vendors.
     const row = seededDatabase()
       .query<
         { tier: string; tier_source: string | null; tier_granted_by: string | null },
@@ -70,20 +60,12 @@ describe("dev-seed.sql against the migrated schema", () => {
   });
 });
 
-// The dev database held the seed's seating chart before seating plans existed:
-// the tables and seats of the plan in use, since a chart then held one of each.
-// The plans migration gave the Reception a plan of its own, with a random id,
-// so the seed's plan in use is skipped there, and the seed's tables and seats
-// must still import on top; the seed's other plans import as they are. Dev ran
-// the long-lived chain, so that is the chain replayed here, then the
-// migrations after the baseline.
 describe("dev-seed.sql over a chart the seating-plans migration moved", () => {
   const PLANS_MIGRATION = "20261026040620_seating_plans.sql";
   const inUse = seatingPlans.find((plan) => plan.selected)!.id;
   const chartTables = seatingTables.filter((t) => t.planId === inUse);
   const chartSeats = seats.filter((s) => s.planId === inUse);
 
-  /** The seed without its "Seating chart" section: rule, title, rule, body. */
   function seedWithoutSeating(): string {
     const lines = readFileSync(SEED, "utf8").split("\n");
     const isRule = (line: string) => line.startsWith("-- ────");
@@ -130,8 +112,6 @@ describe("dev-seed.sql over a chart the seating-plans migration moved", () => {
       db
         .query<{ plan_id: string }, [string]>("SELECT plan_id FROM seating_tables WHERE id = ?")
         .get(id)?.plan_id;
-    // The chart's tables stay on the migration's plan; the seed's other
-    // plans bring their own tables.
     expect([...new Set(chartTables.map((t) => planOf(t.id)))]).toEqual(backfilled);
     for (const t of seatingTables.filter((table) => table.planId !== inUse)) {
       expect(planOf(t.id)).toBe(t.planId);
@@ -169,10 +149,6 @@ describe("dev-seed.sql over a chart the seating-plans migration moved", () => {
   });
 });
 
-// `scripts/cire-db-seed.sh` repoints the sample wedding's owner seat at a real
-// account after seeding. Its SQL lives in a shell string, out of reach of the
-// type checker, so this runs that string — variables filled in as the script
-// fills them — against the seeded database.
 describe("the seed script's owner repoint", () => {
   const script = readFileSync(
     new URL("../../../../scripts/cire-db-seed.sh", import.meta.url),

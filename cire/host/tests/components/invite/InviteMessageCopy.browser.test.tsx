@@ -5,19 +5,6 @@ import { page } from "vitest/browser";
 import "../../../src/styles/global.css";
 import { expectCopyGlyph } from "../../test-support/copy-glyph";
 
-/**
- * The composed-message preview at the 320px Reflow floor. Its link carries the
- * wedding's slug and its last line a household's code, and neither has a space
- * to break at, so only a real engine can say whether the preview wraps them or
- * pushes the builder's card sideways on a phone.
- *
- * Then the copy button: it leads with the copy glyph, in both themes, whether
- * it copies the template or a household's message.
- *
- * The factories below are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../../src/lib/api", async (importOriginal) => ({

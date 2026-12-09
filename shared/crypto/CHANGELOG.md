@@ -1,5 +1,57 @@
 # @osn/crypto
 
+## 0.18.3
+
+### Patch Changes
+
+- b7848e3: Delete every comment `landmines-style/no-comments` reports in `shared/` and `musubi/infra`, keeping TSDoc on exports and one-line `// WARNING:` and `// DEFER:` notes. Happy-dom tests move to `*.dom.test.ts(x)` and a `unit-dom` Vitest project, and `notAHost(…)` from `@shared/infra` replaces the `// not a host` comment the literal-host scan read.
+- Updated dependencies [b7848e3]
+  - @shared/observability@0.28.4
+  - @osn/db@0.33.5
+
+## 0.18.2
+
+### Patch Changes
+
+- Updated dependencies [df6ab6c]
+  - @osn/db@0.33.4
+
+## 0.18.1
+
+### Patch Changes
+
+- @osn/db@0.33.3
+
+## 0.18.0
+
+### Minor Changes
+
+- b8fc677: osn-api's ARC key ids carry one MAC, keyed from `OSN_ARC_KID_SECRET` alone; `INTERNAL_SERVICE_SECRET` keys none. `ArcKidSecrets` holds only `kidSecret`. A deployed osn-api refuses to boot while the kid secret is unset or shorter than 32 characters, and every osn-api while it equals `INTERNAL_SERVICE_SECRET`. The secret inventory requires it on osn-api, zap-api and cire-api on both tiers. Apps still take a 4-part key id when either MAC part verifies. zap-api logs once per app build when its kid secret is too short to check a key id.
+
+### Patch Changes
+
+- Updated dependencies [b8fc677]
+  - @osn/db@0.33.2
+
+## 0.17.17
+
+### Patch Changes
+
+- @osn/db@0.33.1
+
+## 0.17.16
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @osn/db@0.33.0
+
+## 0.17.15
+
+### Patch Changes
+
+- @osn/db@0.32.4
+
 ## 0.17.14
 
 ### Patch Changes

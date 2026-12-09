@@ -1,8 +1,3 @@
-// A `weddingId`-keyed cache for the upgrade catalogue — sibling of
-// `budget-store.ts`. Fetch-lift so opening two locked modules in a row does not
-// re-price the tiers, and so every locked nav row shares ONE fetch.
-//
-// Effect is deliberately NOT imported (frontend code).
 import { type Accessor, type Setter } from "solid-js";
 
 import { createSharedSignal } from "./shared-signal";

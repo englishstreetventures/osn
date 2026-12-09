@@ -82,7 +82,6 @@ describe("createStepUpClient", () => {
     const token = { step_up_token: "eyJabc", expires_in: 300 };
     const link = { requestId, claimSecret, pairingCode: "42", expiresAt: 1_900_000_000 };
 
-    /** Each method, how to call it, an answer its route sends, and what the call resolves to. */
     const METHODS = [
       [
         "passkeyBegin",
@@ -117,7 +116,6 @@ describe("createStepUpClient", () => {
       ],
     ] as const;
 
-    // Taken before any test fakes it: `settle` waits on a real macrotask.
     const realSetTimeout = globalThis.setTimeout;
 
     beforeEach(() => {
@@ -128,10 +126,8 @@ describe("createStepUpClient", () => {
       vi.useRealTimers();
     });
 
-    /** Runs every promise job queued so far, and those they queue. */
     const settle = () => new Promise<void>((done) => realSetTimeout(done, 0));
 
-    /** The call's outcome, read without waiting for it. */
     function watch(promise: Promise<unknown>) {
       const outcome: { settled: boolean; value?: unknown; error?: unknown } = { settled: false };
       promise.then(
@@ -141,10 +137,6 @@ describe("createStepUpClient", () => {
       return outcome;
     }
 
-    /**
-     * A request the server never answers, as `fetch` leaves one: pending until
-     * its signal aborts, then rejected with the signal's reason.
-     */
     function unanswered(init: RequestInit | undefined): Promise<Response> {
       return new Promise((_, reject) => {
         const signal = init?.signal;
@@ -152,10 +144,6 @@ describe("createStepUpClient", () => {
       });
     }
 
-    /**
-     * A 200 whose body starts and never ends, and fails with the signal's
-     * reason once its signal aborts, as the body of a `fetch` response does.
-     */
     function bodyNeverEnds(init: RequestInit | undefined): Response {
       const signal = init?.signal;
       const body = new ReadableStream<Uint8Array>({
@@ -167,7 +155,6 @@ describe("createStepUpClient", () => {
       return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
     }
 
-    /** Pending a millisecond before the deadline; a `StepUpError` at status 0 at it. */
     async function expectRejectedAtDeadline(outcome: ReturnType<typeof watch>) {
       await vi.advanceTimersByTimeAsync(STEP_UP_DEADLINE_MS - 1);
       await settle();

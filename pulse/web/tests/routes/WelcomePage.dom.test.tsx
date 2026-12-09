@@ -1,0 +1,75 @@
+import { cleanup, fireEvent } from "@tools/solid-testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { renderRouted } from "../helpers/router";
+
+vi.mock("@shared/toast", async () => {
+  const { toastMock } = await import("../helpers/toast");
+  return toastMock();
+});
+
+import { authState, fakeSession } from "../helpers/auth";
+
+vi.mock("@shared/rp-auth/solid", async () => {
+  const { rpAuthSolidMock } = await import("../helpers/auth");
+  return rpAuthSolidMock();
+});
+
+const mockNavigate = vi.fn();
+vi.mock("@solidjs/router", async () => {
+  const actual = await vi.importActual<typeof import("@solidjs/router")>("@solidjs/router");
+  return { ...actual, useNavigate: () => mockNavigate };
+});
+
+const mockMarkResolved = vi.fn();
+vi.mock("../../src/lib/onboarding", () => ({
+  markOnboardingResolvedThisSession: () => mockMarkResolved(),
+}));
+
+vi.mock("../../src/components/onboarding/OnboardingStepper", () => ({
+  OnboardingStepper: (props: { displayName: string | null; onCompleted: () => void }) => (
+    <div data-testid="stepper">
+      stepper:{props.displayName ?? "anon"}
+      <button data-testid="complete" onClick={() => props.onCompleted()}>
+        complete
+      </button>
+    </div>
+  ),
+}));
+
+import { WelcomePage } from "../../src/routes/welcome";
+
+const render = renderRouted;
+
+describe("WelcomePage", () => {
+  beforeEach(() => {
+    authState.session = fakeSession({ displayName: "Sarah" });
+    mockNavigate.mockReset();
+    mockMarkResolved.mockReset();
+  });
+
+  afterEach(() => cleanup());
+
+  it("falls back to @handle when the session carries no displayName", () => {
+    authState.session = fakeSession({ displayName: null, handle: "sarah" });
+    const { getByText } = render(() => <WelcomePage />);
+    expect(getByText("stepper:@sarah")).toBeTruthy();
+  });
+
+  it("shows the sign-in fallback when no session is present", () => {
+    authState.session = null;
+    const { getByText, queryByTestId } = render(() => <WelcomePage />);
+    expect(getByText("Sign in to continue")).toBeTruthy();
+    expect(queryByTestId("stepper")).toBeNull();
+  });
+
+  it("marks the session resolved BEFORE navigating home on completion", () => {
+    const { getByTestId } = render(() => <WelcomePage />);
+    fireEvent.click(getByTestId("complete"));
+    expect(mockMarkResolved).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
+    const markOrder = mockMarkResolved.mock.invocationCallOrder[0];
+    const navOrder = mockNavigate.mock.invocationCallOrder[0];
+    expect(markOrder).toBeLessThan(navOrder);
+  });
+});

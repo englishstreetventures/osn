@@ -32,10 +32,6 @@ import { portalMount } from "./portal-mount";
 import type { PartProps, SafeProps } from "./props";
 import { SWITCH_THUMB_CLASS, SWITCH_TRACK_CLASS } from "./switch-classes";
 
-/**
- * The panel's variant, read by every row, label and separator inside it, so a
- * menu has one look and a call site sets it once, on the panel.
- */
 const MenuVariantContext = createContext<MenuVariant>("default");
 const useVariant = () => useContext(MenuVariantContext);
 
@@ -68,7 +64,6 @@ const MenuStateContext = createContext<MenuState>();
  */
 function DropdownMenu(props: DropdownMenuRootProps) {
   const [held, setHeld] = createSignal(() => props.defaultOpen ?? false);
-  // Written by the panel as it mounts and as it goes, its cleanup included.
   const [present, setPresent] = createSignal(false, { ownedWrite: true });
   const isOpen = () => props.open ?? held();
   let focus: MenuFocus | undefined;
@@ -113,7 +108,6 @@ function DropdownMenu(props: DropdownMenuRootProps) {
   );
 }
 
-/** Marks the panel drawn while it is mounted. Renders nothing. */
 function PanelPresence(props: { state: MenuState }) {
   onSettled(() => {
     props.state.setPresent(true);
@@ -122,14 +116,8 @@ function PanelPresence(props: { state: MenuState }) {
   return null;
 }
 
-/** A row Kobalte draws in a menu: a plain, checkbox or radio item. */
 const MENU_ROW = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 
-/**
- * Moves focus from the panel onto its first or last enabled row, when a handle
- * opened the menu asking for one. Kobalte focuses the panel itself as a menu it
- * did not open appears; this runs as that focus lands.
- */
 function landOnRow(panel: HTMLElement, focus: MenuFocus | undefined) {
   if (focus !== "first" && focus !== "last") return;
   const rows = [...panel.querySelectorAll<HTMLElement>(MENU_ROW)].filter(
@@ -138,21 +126,6 @@ function landOnRow(panel: HTMLElement, focus: MenuFocus | undefined) {
   (focus === "first" ? rows[0] : rows[rows.length - 1])?.focus();
 }
 
-/**
- * What opens the menu.
- *
- * `treatment` exists for the trigger that *is* the control rather than a wrapper
- * around one. `<DropdownMenuTrigger as={Button}>` needs nothing here — the
- * button brings its own radius and focus ring — but an avatar-as-trigger has
- * neither, and a keyboard user landing on it sees nothing at all. `bare` is
- * therefore the default, so the `as={Button}` spelling is untouched.
- *
- * The ring and the radius are one choice rather than two because they cannot
- * disagree: a rectangular focus ring drawn around a circular avatar is the
- * defect, not a variation on it. The ring is a shadow, which a contrast theme
- * drops, so the outline is hidden only while the ring shows and the theme
- * paints it in the ring's place.
- */
 const DROPDOWN_MENU_TRIGGER_TREATMENT = {
   bare: "",
   pill:
@@ -185,9 +158,6 @@ function DropdownMenuTrigger<T extends ValidComponent = "button">(
   return (
     <KobalteDropdownMenu.Trigger
       class={clsx(DROPDOWN_MENU_TRIGGER_TREATMENT[own.treatment ?? "bare"], own.class)}
-      // Kobalte's part types disagree with Solid's own on `type`, `disabled`, `id`
-      // and `style` (Solid's also take `false` or `""`); the props are the
-      // element's, so they pass as they are.
       {...(others as object)}
     />
   );
@@ -216,10 +186,6 @@ const DropdownMenuContent: ParentComponent<
   const ref = useExitPart<HTMLDivElement>(props.ref);
   const variant = () => props.variant ?? "default";
   const state = useContext(MenuStateContext);
-  // The mount is found as the menu opens, not as it first renders, since a
-  // modal may have opened since, and kept while the menu closes. Found once
-  // per opening, so the portal and the panel's mark agree without a second
-  // look through the document.
   const modal = createMemo<HTMLElement | undefined>((prev) =>
     state.isOpen() ? portalMount() : prev,
   );
@@ -227,11 +193,6 @@ const DropdownMenuContent: ParentComponent<
     if (event.target === event.currentTarget) landOnRow(event.currentTarget, state.takeFocus());
     if (typeof props.onFocusIn === "function") props.onFocusIn(event);
   };
-  // A modal menu's focus trap focuses the panel a frame after it opens, and
-  // Kobalte focuses the panel or a row a task after it opens, in either
-  // order. A row that has focus when the trap comes keeps it. Asked for a row
-  // by a handle, the trap leaves focus to Kobalte, whose focus on the panel
-  // lands on the row (`onFocusIn`).
   const onOpenAutoFocus = (event: Event) => {
     const panel = event.currentTarget;
     const active = document.activeElement;
@@ -328,10 +289,8 @@ function DropdownMenuItem(props: DropdownMenuItemProps) {
   );
 }
 
-/** The schemes a menu link may follow. A relative address resolves to the page's own. */
 const FOLLOWABLE = new Set(["http:", "https:", "mailto:", "tel:"]);
 
-/** `href` when a menu link may follow it, else nothing. */
 function followable(href: string | undefined): string | undefined {
   if (href === undefined) return undefined;
   try {
@@ -342,13 +301,8 @@ function followable(href: string | undefined): string | undefined {
   }
 }
 
-/** The targets that keep the link in this browsing context. */
 const SAME_CONTEXT = new Set(["", "_self", "_parent", "_top"]);
 
-/**
- * The caller's `rel`, with `noopener` and `noreferrer` added and `opener`
- * dropped when the link opens another browsing context.
- */
 function relFor(target: string | undefined, rel: string | undefined): string | undefined {
   const tokens = (rel ?? "").split(/\s+/).filter(Boolean);
   if (target === undefined || SAME_CONTEXT.has(target.toLowerCase())) {
@@ -387,7 +341,6 @@ function LinkItem(props: LinkItemProps) {
   );
 }
 
-/** The trailing check on a chosen row, in the accent's readable ink. */
 function CheckMark() {
   return (
     <svg

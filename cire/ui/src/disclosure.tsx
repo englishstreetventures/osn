@@ -74,14 +74,10 @@ import { cardBoxClass } from "./card";
 export type DisclosureTone = "card" | "rule";
 
 interface ToneLook {
-  /** The box, on the `<details>`; `nested` is the card's small corner. */
   box: (nested: boolean) => string;
-  /** The summary row's padding, gap and type. */
   summary: string;
   glyph: string;
-  /** The marker's turn, keyed to its own `<details>`. */
   turn: string;
-  /** The body's inset. */
   body: string;
 }
 
@@ -102,16 +98,6 @@ const TONES = {
   },
 } satisfies Readonly<Record<DisclosureTone, ToneLook>>;
 
-/**
- * The opening, on the body's slot. The fade and the 4px drop run wherever
- * `::details-content` does; the height and the clip are set only where
- * `interpolate-size` lets `height` move to `auto`. Without that gate the
- * transition's `allow-discrete` would step the height from 0 to `auto`
- * partway through; with it, such an engine never changes `height` or
- * `overflow`, so naming them in the transition does nothing there. The four
- * timings are in the transition's order: opacity, translate, height,
- * overflow.
- */
 const OPENING =
   "motion-safe:base:details-content:opacity-0 motion-safe:base:details-content:-translate-y-1 " +
   "motion-safe:base:open:details-content:opacity-100 motion-safe:base:open:details-content:translate-none " +
@@ -130,7 +116,6 @@ const SUMMARY_BASE =
   "base:flex base:items-center base:list-none base:cursor-pointer base:select-none " +
   "base:[&::-webkit-details-marker]:hidden base:text-ui-ink";
 
-/** The summary's words take the rest of the row and wrap, so a long question never pushes the marker off. */
 const LABEL = "base:min-w-0 base:flex-1 base:break-words";
 
 const MARKER =

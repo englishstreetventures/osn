@@ -8,10 +8,6 @@ import { PING, PING_INTERVAL_MS, PONG } from "@shared/realtime";
 import { PORTS, REALTIME_KEEPALIVE } from "../src/config";
 import { VENDOR_PORTAL_ORIGIN } from "../src/stack";
 
-// The clock's start is read once, when `config.ts` loads, so each case loads it
-// in a process of its own. The run against Stripe's test mode sets it to the
-// real now: Stripe refuses a Checkout session that closes before real now plus
-// 30 minutes, and cire-api an event signed more than five minutes from its now.
 describe("CLOCK_T0", () => {
   const load = (start: string | undefined) => {
     const env: Record<string, string> = { PATH: process.env["PATH"] ?? "" };
@@ -43,8 +39,6 @@ describe("CLOCK_T0", () => {
   });
 });
 
-// The suite's ports are written out for Node; they must stay the ones the
-// devloop itself uses with `PORTLESS=0`.
 describe("PORTS", () => {
   test("match DEV_APPS for every app the suite boots", () => {
     expect(PORTS.osnApi).toBe(DEV_APPS["@osn/api"].port);
@@ -68,12 +62,11 @@ describe("PORTS", () => {
     expect(devPorts).not.toContain(PORTS.issuer);
     expect(devPorts).not.toContain(PORTS.osnApiEvt);
     expect(devPorts).not.toContain(PORTS.cireApiKeyOnly);
+    expect(devPorts).not.toContain(PORTS.billing);
+    expect(devPorts).not.toContain(PORTS.zap);
   });
 });
 
-// The hub stand-in's keepalive is written out for Node too; it must stay the
-// one the realtime client and hub speak. A ping word that drifts fails the
-// checklist flow, but a shorter interval would still pass it.
 describe("REALTIME_KEEPALIVE", () => {
   test("matches @shared/realtime's ping, pong and interval", () => {
     expect(REALTIME_KEEPALIVE).toEqual({ ping: PING, pong: PONG, intervalMs: PING_INTERVAL_MS });

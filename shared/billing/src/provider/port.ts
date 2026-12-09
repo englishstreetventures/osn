@@ -1,10 +1,3 @@
-/**
- * What the billing core asks of a payment provider. Stripe implements it
- * (`@shared/billing/stripe`); tests and a future provider implement the same
- * shape. Every value here is already normalised: upper-case currencies, `Date`s,
- * provider ids as strings.
- */
-
 import type { Effect } from "effect";
 
 import type { BillingProviderError, WebhookSignatureError } from "../errors";
@@ -122,6 +115,12 @@ export interface BillingProvider {
     readonly billingCustomerId: string;
     readonly idempotencyKey: string;
   }): Effect.Effect<{ readonly id: string }, BillingProviderError>;
+  /**
+   * Deletes the customer and everything the provider holds for it, ending its
+   * subscriptions at once. Succeeds when the provider holds no such customer,
+   * so a repeat after a success succeeds too.
+   */
+  deleteCustomer(id: string): Effect.Effect<void, BillingProviderError>;
   /** Active prices holding these lookup keys, with every currency option. */
   listPrices(
     lookupKeys: readonly string[],

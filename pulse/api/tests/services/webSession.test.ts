@@ -26,10 +26,6 @@ const identity: WebIdentity = {
   avatarUrl: null,
 };
 
-// ---------------------------------------------------------------------------
-// create
-// ---------------------------------------------------------------------------
-
 it.effect("create returns a token that is stored only as a hash", () =>
   Effect.gen(function* () {
     const { token } = yield* webSessionService.create(identity);
@@ -49,15 +45,10 @@ it.effect("create honours the TTL it is given", () =>
   Effect.gen(function* () {
     const before = Date.now();
     const { expiresAt } = yield* webSessionService.create(identity, 60);
-    // Bounded either side rather than exact — the clock moves between the two reads.
     expect(expiresAt.getTime()).toBeGreaterThanOrEqual(before + 60_000);
     expect(expiresAt.getTime()).toBeLessThan(before + 60_000 + 5_000);
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// validate
-// ---------------------------------------------------------------------------
 
 it.effect("validate resolves a live token to its login-time identity snapshot", () =>
   Effect.gen(function* () {
@@ -74,22 +65,15 @@ it.effect("validate resolves a live token to its login-time identity snapshot", 
 
 it.effect("validate fails `expired` for a lapsed token and leaves the row in place", () =>
   Effect.gen(function* () {
-    // Negative TTL puts `expiresAt` in the past without waiting on a clock.
     const { token } = yield* webSessionService.create(identity, -1);
     const err = yield* Effect.flip(webSessionService.validate(token));
     expect(err.reason).toBe("expired");
 
-    // Expiry is reported, never deleted — `sweepExpired` owns removal, so a
-    // read path stays a read path.
     const { db } = yield* Db;
     const rows = yield* Effect.promise(() => db.select().from(pulseWebSessions));
     expect(rows).toHaveLength(1);
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// revoke / revokeAllForProfile
-// ---------------------------------------------------------------------------
 
 it.effect("revoke drops only the session it names", () =>
   Effect.gen(function* () {
@@ -104,10 +88,6 @@ it.effect("revoke drops only the session it names", () =>
     expect(survivor.osnProfileId).toBe("usr_alice");
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// sweepExpired
-// ---------------------------------------------------------------------------
 
 it.effect("sweepExpired deletes lapsed rows, counts them, and spares live ones", () =>
   Effect.gen(function* () {
@@ -133,13 +113,8 @@ it.effect("sweepExpired at an earlier `now` leaves a not-yet-expired row alone",
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// ---------------------------------------------------------------------------
-// refreshProfile
-// ---------------------------------------------------------------------------
-
 describe("refreshProfile", () => {
   const lookup = vi.mocked(getProfileDisplays);
-  /** A whole second, the column's precision, so a stored checkpoint reads back equal. */
   const T0 = new Date("2026-12-01T10:00:00.000Z");
   const minutes = (n: number) => new Date(T0.getTime() + n * 60_000);
   const renamed: ProfileDisplay = {
@@ -155,7 +130,6 @@ describe("refreshProfile", () => {
     lookup.mockReset();
   });
 
-  /** A live session whose profile columns were last taken from OSN at `checkedAt`. */
   const sessionCheckedAt = (checkedAt: Date | null) =>
     Effect.gen(function* () {
       const { token } = yield* webSessionService.create(identity);

@@ -1,15 +1,3 @@
-/**
- * The closing field's link preview: the slug cire-api would make from the
- * names a couple type, and the link that carries those names to the organiser
- * portal.
- *
- * `slugPreview` is a copy of `slugifyDisplayName` in
- * `cire/api/src/lib/slug.ts`. The site cannot import it at build time without
- * reaching into another package's source, so it keeps its own and
- * `tests/lib/slug-preview.test.ts` holds the two equal on a corpus of names.
- * Change one and the test says to change the other.
- */
-
 /** The longest name cire-api accepts, in UTF-16 units, as `maxlength` counts them. */
 export const MAX_NAME_LENGTH = 120;
 
@@ -17,7 +5,6 @@ export const MAX_NAME_LENGTH = 120;
 export function slugPreview(name: string): string {
   const base = name
     .normalize("NFKD")
-    // Drop combining marks left by NFKD so "José" → "jose", not "jose<mark>".
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

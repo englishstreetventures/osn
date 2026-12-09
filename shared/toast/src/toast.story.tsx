@@ -29,8 +29,6 @@ export const meta = { title: "shared/toast", layout: "padded" as const };
 
 const TONES: ToastTone[] = ["success", "error", "warning", "info", "loading"];
 
-/** Realistic copy — a bench that says "this is a error toast" tests nothing about
- *  how a real message wraps, and reads as a placeholder rather than a sample. */
 const MESSAGE = {
   success: "Schedule saved",
   error: "Could not save the schedule",
@@ -47,15 +45,6 @@ const POSITIONS: ToastPosition[] = [
   "bottom-right",
 ];
 
-/**
- * Empty the queue when a bench opens.
- *
- * The store is a module singleton — deliberately, so `toast.success(…)` works
- * from a `catch` block with no provider in scope — which means toasts raised in
- * one story are still queued when you navigate to the next one. Fine in an app,
- * where there is one page; confusing in a bench, where "four toasts" when you
- * raised one is the first thing you'd chase.
- */
 function useCleanQueue() {
   onSettled(() => {
     resetToasts();
@@ -137,8 +126,6 @@ export const Positions = () => {
           )}
         </For>
       </Section>
-      {/* One Toaster per position so the story can show all six without
-          remounting — each only ever holds the toast raised into it. */}
       <For each={POSITIONS}>{(position) => <Toaster position={position} limit={1} />}</For>
       <p class="text-muted-foreground text-xs">
         Six Toasters are mounted here, one per corner — a real app mounts exactly one. Current:{" "}
@@ -233,8 +220,6 @@ export const Interactive = () => {
                   error: (e) => `Could not save: ${(e as Error).message}`,
                 },
               )
-              // `toast.promise` re-throws — the toast reports on the promise, it
-              // does not handle it. Swallow it here so the lab console stays clean.
               .catch(() => {});
           }}
         >

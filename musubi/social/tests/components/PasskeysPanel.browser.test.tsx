@@ -7,23 +7,6 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Settings → Security's passkey panel (`@osn/auth-ui`'s `PasskeysView`) in a
- * real browser, each of its screens at 320 and 768px in both schemes: two
- * passkeys; the last one, whose Remove is disabled and described by the line
- * under the list; a rename open; a removal's step-up sheet; no passkeys; and
- * the toast a rename ends with. Beside the shots, what happy-dom cannot see:
- * the line sits under the list, outside its busy place; the rename field,
- * Save and Cancel stay inside the row's card at 320px; nothing scrolls
- * sideways. Shots in `e2e-artifacts/musubi-passkeys/`.
- *
- * The factories are written literally: the shared-factory idiom in
- * `test-support/` does not resolve in the browser project.
- */
-
-// Added on a fixed day, so every shot reads the same "Added …" whenever it
-// runs; used at noon three calendar days before today, so "3 days ago" holds
-// across a change of the clocks.
 const ADDED = Math.floor(new Date(2026, 9, 21, 12).getTime() / 1000);
 const today = new Date();
 const THREE_DAYS_AGO = Math.floor(
@@ -46,8 +29,6 @@ const TWO = [
   passkey("pk_bbbbbbbbbbbb", "Chrome on Windows", null, true),
 ];
 
-// What the list answers; `stepUp` lets the passkey factor answer, so a
-// step-up hands over its token.
 const fixture = vi.hoisted(() => ({
   rows: [] as unknown[],
   stepUp: false,
@@ -104,12 +85,10 @@ vi.mock("../../src/lib/webauthn-registration", () => ({ runPasskeyRegistration: 
 
 import { SettingsPage } from "../../src/pages/SettingsPage";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-passkeys";
 
 const LAST_PASSKEY = "You can't remove your last passkey.";
 
-/** An unsigned access token carrying the `sub` claim the page reads. */
 const ACCESS_TOKEN = `header.${btoa(JSON.stringify({ sub: "prof_1" }))}.signature`;
 
 function authValue() {
@@ -131,7 +110,6 @@ function authValue() {
   };
 }
 
-/** Settings → Security with `rows`, drawn at `width` in `theme`, with the app's toasts. */
 async function security(rows: unknown[], width: number, theme: string) {
   document.documentElement.classList.toggle("dark", theme === "dark");
   await page.viewport(width, 1000);
@@ -141,7 +119,6 @@ async function security(rows: unknown[], width: number, theme: string) {
       <>
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext */}
         <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
-        {/* Where the app puts it: at the top on a phone, bottom right above. */}
         <Toaster position={width < 768 ? "top-center" : "bottom-right"} />
       </>
     ),
@@ -149,7 +126,6 @@ async function security(rows: unknown[], width: number, theme: string) {
   return waitFor(() => screen.getByRole("heading", { name: "Passkeys" }));
 }
 
-/** Waits for every animation on the page that ends: a sheet's rise, a toast's arrival. */
 async function settle() {
   const ending = document
     .getAnimations()
@@ -157,18 +133,14 @@ async function settle() {
   await Promise.all(ending.map((a) => a.finished.catch(() => {})));
 }
 
-/** Nothing on the page scrolls sideways. */
 function expectNoSidewaysScroll() {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 }
 
-/** The row's card: the `li`'s one child. */
 const cardOf = (el: Element) => el.closest("li")!.firstElementChild as HTMLElement;
 
 beforeAll(async () => {
   document.documentElement.classList.remove("dark");
-  // The Security tab is a lazy chunk; load it once, so each test waits only
-  // for the swap.
   await import("../../src/components/SecuritySection");
 });
 
@@ -201,7 +173,6 @@ describe.each(SCREENS)("Settings → Passkeys at %ipx, %s", (width, theme) => {
     expect(rule.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       list.getBoundingClientRect().bottom,
     );
-    // Outside the list's busy place, so a placeholder stands for rows alone.
     expect(rule.closest("[aria-busy]")).toBeNull();
     expectNoSidewaysScroll();
     await settle();
@@ -238,10 +209,6 @@ describe.each(SCREENS)("Settings → Passkeys at %ipx, %s", (width, theme) => {
       expect(button.right).toBeLessThanOrEqual(card.right);
       expect(button.left).toBeGreaterThanOrEqual(card.left);
     }
-    // Save and Cancel sit where Rename and Remove sat: 12px under the row's
-    // last meta line below `md`, at the row's end beside the words from it.
-    // The field is as wide as the words' column, the card's less its padding
-    // on a phone.
     const box = field.getBoundingClientRect();
     const lastMeta = within(cardOf(field)).getByText("Never used").getBoundingClientRect();
     const save = screen.getByRole("button", { name: "Save" }).getBoundingClientRect();
@@ -261,7 +228,6 @@ describe.each(SCREENS)("Settings → Passkeys at %ipx, %s", (width, theme) => {
       screen.getByRole("dialog", { name: "Remove Safari on iOS?" }),
     );
     await settle();
-    // A server-given name fits the sheet's title, which sits inside the sheet.
     const title = within(sheet).getByRole("heading", { name: "Remove Safari on iOS?" });
     const panel = sheet.getBoundingClientRect();
     expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(panel.right);
@@ -293,7 +259,6 @@ describe.each(SCREENS)("Settings → Passkeys at %ipx, %s", (width, theme) => {
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename Phone" })),
     );
     await settle();
-    // The toast lands inside the window.
     const toastBox = toastLine.getBoundingClientRect();
     expect(toastBox.left).toBeGreaterThanOrEqual(0);
     expect(toastBox.right).toBeLessThanOrEqual(window.innerWidth);

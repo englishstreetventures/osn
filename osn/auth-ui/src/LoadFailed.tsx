@@ -23,7 +23,6 @@ export function LoadFailed(props: {
   retrying?: boolean;
 }) {
   let line!: HTMLDivElement;
-  // Whether Try again held focus when it was last pressed.
   let heldFocus = false;
   const retry = () => {
     heldFocus = line.contains(document.activeElement);

@@ -15,45 +15,16 @@ export class MissingSecretsError extends Data.TaggedError("MissingSecretsError")
   readonly message: string;
 }> {}
 
-/** A rule one secret's value must meet on one tier, beyond being set and unpadded. */
 interface ValueRule {
-  /** What the value must be, as the refusal states it. */
   readonly rule: string;
   readonly fits: (value: string) => boolean;
 }
 
-/**
- * The rules each tier sets for a secret's value, by secret name. Each is a
- * prefix or a length, so it cannot refuse a correct value. On dev, Stripe
- * takes only a test-mode key, so no dev deploy can move real money; and the
- * dev sign-in secret and the organiser-session revoke secret, each of which
- * alone stands between a public route and someone else's session, are long
- * enough that guessing them is hopeless. The service secret and the kid
- * secret take the same floor: a key derived from each MACs every kid osn-api
- * publishes, so anyone can test a guess at either offline, and the service
- * secret also bears the key-registration routes. cire-api's owner-notice mark
- * key takes it too: it keys the HMAC each mark keeps per owner told, which a
- * short key would let anyone holding a mark test guesses against. The floor refuses a value
- * too short to be random; it cannot tell a generated value from a chosen
- * one, so the value must be generated (`openssl rand -base64 32`).
- * Production reads no value (its secrets stay on the Workers), so it sets no
- * rule; osn-api and cire-api each treat a revoke secret under 32 characters
- * as unset, no Worker derives a kid MAC key from a shorter service or kid
- * secret, and cire-api keeps no owner-notice mark under a shorter mark key.
- */
 const AT_LEAST_32: ValueRule = {
   rule: "at least 32 characters",
   fits: (value) => value.length >= 32,
 };
 
-/**
- * Pairs of secrets a Worker holding both must hold with different values, by
- * tier: `OSN_ARC_KID_SECRET` goes to cire-api, which must never hold
- * `INTERNAL_SERVICE_SECRET`, the bearer of service-key registration, so it
- * must be generated on its own. Production reads no value, so it checks none;
- * every Worker ignores a kid secret equal to the service secret
- * (`@shared/crypto/arc-kid`).
- */
 const TIER_DISTINCT_PAIRS = {
   dev: [["OSN_ARC_KID_SECRET", "INTERNAL_SERVICE_SECRET"]],
   production: [],
@@ -66,6 +37,20 @@ const TIER_VALUE_RULES = {
       {
         rule: "a test-mode key, starting sk_test_ or rk_test_",
         fits: (value) => /^(sk|rk)_test_/.test(value),
+      },
+    ],
+    [
+      "BILLING_STRIPE_SECRET_KEY",
+      {
+        rule: "a test-mode key, starting sk_test_ or rk_test_",
+        fits: (value) => /^(sk|rk)_test_/.test(value),
+      },
+    ],
+    [
+      "STRIPE_BILLING_WEBHOOK_SECRET",
+      {
+        rule: "a Stripe webhook signing secret, starting whsec_",
+        fits: (value) => value.startsWith("whsec_"),
       },
     ],
     ["DEV_LOGIN_SECRET", AT_LEAST_32],

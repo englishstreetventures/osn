@@ -20,7 +20,6 @@ import type { Answer } from "./world";
 
 const GATE_ROW = /^[✓✗○·] /;
 
-// Whether a text holds a C0 or C1 control character.
 const hasControl = (text: string) =>
   [...text].some((char) => {
     const code = char.codePointAt(0) ?? 0;
@@ -43,10 +42,8 @@ test("the pane shows branch, issue, diff and changeset from full refs, on every 
     expect(shown).toContain("updated 12:00:00");
     await ui.unmount();
   }
-  // No status row, not even an empty one.
   expect(fake.statuses).toEqual([]);
 
-  // No argument names main by a short ref: each is `refs/remotes/origin/…`.
   for (const arg of fake.spawned.flatMap((spawn) => spawn.argv)) {
     if (arg.includes("origin/main")) expect(arg).toContain("refs/remotes/origin/main");
   }
@@ -98,8 +95,6 @@ test("the changeset script comes from the mods' own worktree, run with the file 
     expect(/(^|\/)scripts\/changeset-required\.sh$/.test(arg)).toBe(false);
   }
 
-  // The fake answers `required` only for that stdin, so the verdict proves
-  // the file list reached the script.
   const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
   expect(await texts(ui)).toContain("changeset ✗ required, missing");
   await ui.unmount();
@@ -122,7 +117,6 @@ test("a refresh starts its four git reads together, and reruns the script only o
 
   await $.session.start(START);
   await fake.clock.settle();
-  // rev-parse has not answered, and the other three are already running.
   for (const command of refresh) expect(commands(fake)).toContain(command);
   await fake.clock.advance(1_000);
 
@@ -132,14 +126,12 @@ test("a refresh starts its four git reads together, and reruns the script only o
   );
   expect(count(fake, /^bash -c/)).toBe(1);
 
-  // The same file list and script: no second run of the script.
   await fake.clock.advance(5_000);
   await $.tool.call({ tool: "Bash", command: "ls" });
   await fake.clock.advance(5_000);
   expect(count(fake, /^git --no-optional-locks status/)).toBe(2);
   expect(count(fake, /^bash -c/)).toBe(1);
 
-  // A new file list runs it again.
   fake.git.set("diff --name-only refs/remotes/origin/main...HEAD", `${DIFF}\nosn/api/src/c.ts`);
   await $.tool.call({ tool: "Bash", command: "ls" });
   await fake.clock.advance(5_000);

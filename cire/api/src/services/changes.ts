@@ -1,27 +1,3 @@
-/**
- * The general change pipeline (guest+event editor E4, [[guest-event-editor]]
- * §3/§7). Both front doors — a spreadsheet upload (`{eventsCsv, guestsCsv}`) and
- * the editor's draft-save (a DesiredState JSON) — funnel into the SAME
- * reconcile: body → {@link DesiredState} → `diffAgainstDb` → checkpoint → apply.
- * This module owns the two concerns that are shared across both shapes:
- *
- *  1. {@link decodeChangeBody} — normalise either request shape into a
- *     DesiredState (with a flag recording which shape it was, so the CSV path can
- *     persist the uploaded sheets for legacy revert + re-diff on apply, and a
- *     {@link ChangeScope} recording which sheets a partial upload carried).
- *  2. {@link headRevision} — the wedding's optimistic-concurrency token (§6
- *     "Concurrency guard"), a counter moved by every committed change. The
- *     editor reads it BEFORE loading the rows it seeds a draft from and sends
- *     it with the preview; preview refuses a draft whose token is no longer
- *     the head, and stamps the head on the change row. Apply and revert then
- *     take the wedding with {@link claimChanges} at that head before their
- *     first write, so of two changes prepared against one head only one
- *     writes, and no other apply or revert writes while it does. The
- *     wedding's other writers (a guest's plus-one, a code regeneration) do
- *     not take the claim.
- *  3. {@link clearedHalves} — whether an editor save empties a half of the
- *     wedding, which apply refuses unless the request confirms the count.
- */
 import { events, weddings } from "@cire/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -38,37 +14,11 @@ import { RECONCILE_GRACE_MS } from "./r2-reconcile";
 import { parseEventsCsv, parseGuestsCsv } from "./spreadsheet";
 import type { SpreadsheetParseError } from "./spreadsheet";
 
-// ── Request body shapes ─────────────────────────────────────────────────────
-
-/**
- * The sheet slots a spreadsheet upload can carry.
- *
- * Named once because three separate places have to agree on the list: the
- * struct's own fields, the "at least one sheet" refinement, and the
- * {@link ExclusiveFrontDoor} pre-pass that refuses a body carrying both front
- * doors. The struct still has to spell each field out — Effect Schema needs
- * literal keys — but the two checks derive from this, so adding a third slot
- * cannot leave a door quietly unguarded.
- */
 const CSV_SLOTS = ["eventsCsv", "guestsCsv"] as const;
 
-/**
- * A spreadsheet upload: the CSV texts. Kept distinct from the DesiredState shape
- * so the CSV path can persist the uploaded sheets in R2 (legacy revert +
- * apply-time re-diff read them back), exactly as the import always has.
- *
- * EITHER SHEET MAY BE OMITTED — an organiser who only re-worked the seating can
- * upload guests.csv alone, and one who only moved a ceremony can upload
- * events.csv alone. The omitted sheet is not "an empty sheet": it drops out of
- * the change's {@link ChangeScope} so the diff leaves that half of the wedding
- * untouched. At least one sheet is required; a body carrying neither fails the
- * refinement below (and, being the last union member, surfaces as the shared
- * 400 rather than a confusing empty-sheet parse error).
- */
 const CsvChangeBody = Schema.Struct({
   eventsCsv: Schema.optional(Schema.String),
   guestsCsv: Schema.optional(Schema.String),
-  /** Provenance toggle (§6): widen the diff to also remove manually-added rows. */
   removeManual: Schema.optional(Schema.Boolean),
 }).check(
   Schema.makeFilter((body) =>
@@ -79,54 +29,17 @@ const CsvChangeBody = Schema.Struct({
 );
 type CsvChangeBody = Schema.Schema.Type<typeof CsvChangeBody>;
 
-/**
- * An editor draft-save: the whole DesiredState (ids present for existing rows,
- * absent for new ones) for the half of the wedding named by `scope`.
- *
- * Two fields state the contract the draft is built on rather than leaving the
- * server to assume it:
- *  - `removeManual: true` — the draft is the whole truth for its scope, so an
- *    existing row it does not carry is a removal whatever its provenance. The
- *    only legal value; a body without it is refused.
- *  - `baseRevision` — the {@link headRevision} the editor read BEFORE loading the
- *    rows it seeded the draft from. Preview refuses the draft when the head has
- *    moved since, because a row a co-host added after that load is absent from
- *    the draft for no reason the organiser chose, and would read as a removal.
- */
 const DesiredStateChangeBody = Schema.Struct({
   desiredState: DesiredState,
-  // Which half of the wedding this save is authoritative over. Both editors
-  // send it (`"guests"`, `"events"`); omitted, it defaults to `"both"`.
   scope: Schema.optional(ChangeScope),
   removeManual: Schema.Literal(true),
   baseRevision: Schema.String,
 });
 type DesiredStateChangeBody = Schema.Schema.Type<typeof DesiredStateChangeBody>;
 
-/**
- * Either front door. `Schema.Union` tries each member in order; the two shapes
- * are disjoint (`desiredState` vs `eventsCsv`/`guestsCsv`), so a body decodes to
- * exactly one. A malformed body fails both and surfaces as the shared 400.
- */
 const ChangeBody = Schema.Union([DesiredStateChangeBody, CsvChangeBody]);
 type ChangeBody = Schema.Schema.Type<typeof ChangeBody>;
 
-/**
- * Rejects a body that carries BOTH front doors' fields, before the union above
- * gets to choose between them.
- *
- * A union member that fails falls through to the next one, and the two members
- * differ in far more than shape: the editor door applies `removeManual: true`
- * and `matchByName: false`, the spreadsheet door the opposite pair. So a body
- * holding a `desiredState` AND a CSV slot is decided by whether its
- * `desiredState` happens to parse — a draft with one bad field silently becomes
- * a spreadsheet import of whatever CSV rode along, under diff options the
- * caller never asked for. There is no reading of such a body that is more
- * likely right than the other, so it is refused rather than guessed at.
- *
- * A separate pre-pass rather than a `Schema.filter` on either member, because a
- * `Schema.Struct` strips the other door's keys before a filter can see them.
- */
 const ExclusiveFrontDoor = Schema.Unknown.check(
   Schema.makeFilter((raw) =>
     typeof raw === "object" &&
@@ -137,8 +50,6 @@ const ExclusiveFrontDoor = Schema.Unknown.check(
       : undefined,
   ),
 );
-
-// ── Normalised decode ───────────────────────────────────────────────────────
 
 interface DecodedChange {
   /** The desired state both shapes reduce to — the input `diffAgainstDb` reads. */
@@ -256,8 +167,6 @@ export function currentEventsAsParsed(
         })
         .from(events)
         .where(eq(events.weddingId, weddingId))
-        // Same ordering as the round-trip export, so `sortOrder` below is the
-        // wedding's real schedule order.
         .orderBy(asc(events.sortOrder), asc(events.name))
         .all(),
     );
@@ -273,8 +182,6 @@ export function currentEventsAsParsed(
       address: e.address,
       dressCodeDescription: e.dressCodeDescription,
       dressCodePalette: decodePalette(e.dressCodePalette).palette ?? [],
-      // Same http(s) guard the export applies, so a legacy bad URL degrades to
-      // null instead of travelling on in a desired state.
       pinterestUrl: safeHttpUrl(e.pinterestUrl),
       mapsUrl: safeHttpUrl(e.mapsUrl),
       sortOrder: i,
@@ -298,9 +205,6 @@ export function decodeChangeBody(
     );
 
     if ("desiredState" in body) {
-      // Editor front door: the draft is the whole truth (manage all shown rows).
-      // Its event text is held to the sheet door's rules (`tidyEditorEvent`),
-      // so the download of what it stores re-imports unchanged.
       return {
         desiredState: {
           ...body.desiredState,
@@ -308,8 +212,6 @@ export function decodeChangeBody(
         },
         removeManual: body.removeManual,
         baseRevision: body.baseRevision,
-        // The draft is id-authoritative: every existing row carries its id, so an
-        // id-less row is a genuinely new one, never a same-named existing row.
         matchByName: false,
         uploadedCsv: null,
         kind: "editor",
@@ -318,17 +220,9 @@ export function decodeChangeBody(
       } satisfies DecodedChange;
     }
 
-    // Spreadsheet front door: parse whichever sheets were uploaded into the same
-    // DesiredState. The refinement on CsvChangeBody guarantees at least one.
     const scope: ChangeScope =
       body.eventsCsv === undefined ? "guests" : body.guestsCsv === undefined ? "events" : "both";
 
-    // A guests-only upload matches its attendance columns against the events
-    // that already exist, so hydrate them; an events-only upload carries no
-    // households at all.
-    // Named `desiredEvents`, not `events` — the `events` TABLE is imported at
-    // module scope for the hydration read above, and shadowing it here would be
-    // a trap for the next edit.
     const desiredEvents =
       body.eventsCsv === undefined
         ? yield* currentEventsAsParsed(weddingId)
@@ -341,10 +235,8 @@ export function decodeChangeBody(
         events: desiredEvents as readonly ParsedEvent[],
         families: families as readonly ParsedFamily[],
       },
-      // Provenance default unless the organiser flipped the toggle.
       removeManual: body.removeManual ?? false,
       baseRevision: null,
-      // A sheet's rows are matched by name unless they carry the fidelity ids.
       matchByName: true,
       uploadedCsv: { eventsCsv: body.eventsCsv ?? null, guestsCsv: body.guestsCsv ?? null },
       kind: "import",
@@ -353,8 +245,6 @@ export function decodeChangeBody(
     } satisfies DecodedChange;
   });
 }
-
-// ── Optimistic-concurrency head revision and the change claim ───────────────
 
 /**
  * The wedding's current head revision: its `weddings.change_rev` counter as a
@@ -419,10 +309,6 @@ export function refuseUnlessMoved<E>(
   }).pipe(Effect.withSpan("cire.changes.refuseUnlessMoved"));
 }
 
-/**
- * The counter value a revision names, or `null` for a string no head ever
- * was. Strict, so `"01"` or `" 1"` can never alias a real head.
- */
 function counterOf(revision: string): number | null {
   return /^(0|[1-9]\d*)$/.test(revision) ? Number(revision) : null;
 }
@@ -494,8 +380,6 @@ export function claimChanges(
             eq(weddings.id, weddingId),
             eq(weddings.changeRev, rev),
             isNull(weddings.changeClaim),
-            // A soft-deleted wedding cannot be claimed, so no change starts
-            // writing into one; the delete in turn refuses a live claim.
             weddingIsLive,
           ),
         )
@@ -611,8 +495,6 @@ export function underClaim<A, E, R>(
   );
 }
 
-// ── Emptied halves ──────────────────────────────────────────────────────────
-
 /**
  * How many rows an editor save removes from each half of the wedding it leaves
  * EMPTY. Both counts are 0 for a half the save still populates, does not
@@ -637,7 +519,6 @@ export function clearedHalves(
   plan: Pick<ImportPlan, "eventRemoves" | "familyRemoves">,
   scope: ChangeScope,
 ): ClearedHalves | null {
-  // Not `events`: that name is the table this module imports.
   const eventsRemoved =
     scope !== "guests" && desired.events.length === 0 ? plan.eventRemoves.length : 0;
   const householdsRemoved =

@@ -37,8 +37,6 @@ import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
-// Owner of the seeded sample wedding (see seedBootstrapWedding — the fixed local
-// dev id DEV_OWNER_PROFILE_ID).
 const BOOTSTRAP_OWNER = "usr_dev_bootstrap_owner";
 const OTHER_WEDDING_ID = "wed_other";
 const OTHER_OWNER = "usr_bob";
@@ -49,17 +47,10 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/** Seeds the bootstrap wedding + a second wedding owned by someone else. */
 function buildApp(opts: { withoutEffect?: boolean } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   seedOtherWedding(db);
-  // Generous limiters for every route here that has one: the defaults are
-  // built once per module and keyed on the caller or the test IP, so every
-  // test in this file — refused requests included, since the per-IP limiters
-  // answer before sign-in — would share one bucket and bleed into the next.
-  // The dedicated rate-limit tests below build their own apps with a 1-req
-  // limiter to assert 429.
   const app = createApp(db, {
     effectDb: opts.withoutEffect ? undefined : effectDbFor(localD1Binding(db.$client), "fetch"),
     osnTestKey: auth.key,
@@ -118,7 +109,6 @@ function seedOtherWedding(db: TestDb) {
     .run();
 }
 
-/** Mints an organiser session directly against `db`, returning its raw token. */
 function seedOrganiserSession(db: Db, osnProfileId: string): Promise<string> {
   return Effect.runPromise(
     organiserSessionService
@@ -150,10 +140,6 @@ describe("GET /api/organiser/weddings", () => {
     expect(res.status).toBe(401);
   });
 
-  // `iss` is pinned, so a token minted by a different OSN deployment is
-  // rejected even though its signature and audience are both fine. Signed with
-  // this suite's own key so the issuer is the only thing that differs — the
-  // wrong-key path is a separate case and would pass for the wrong reason.
   it("returns 401 for a token from a different issuer", async () => {
     const { app } = buildApp();
     const token = await auth.sign(BOOTSTRAP_OWNER, { issuer: "https://id.evil.invalid" });
@@ -163,9 +149,6 @@ describe("GET /api/organiser/weddings", () => {
     expect(res.status).toBe(401);
   });
 
-  // Same key, audience and issuer as a token this route accepts — only `exp`
-  // differs, and it sits two minutes back, past the verifier's 30-second clock
-  // tolerance.
   it("returns 401 for an expired token", async () => {
     const { app } = buildApp();
     const token = await auth.sign(BOOTSTRAP_OWNER, { expiresIn: "-120s" });
@@ -176,8 +159,6 @@ describe("GET /api/organiser/weddings", () => {
     expect(await jsonBody(res)).toEqual({ error: "unauthorised" });
   });
 
-  // `createApp` hands its `osnAudience` to the verifier; a token minted for any
-  // other audience must not pass, whatever else about it is right.
   it("returns 401 for a token minted for another audience", async () => {
     const { app } = buildApp();
     const token = await auth.sign(BOOTSTRAP_OWNER, { audience: "osn-refresh" });
@@ -252,8 +233,6 @@ describe("GET /api/organiser/weddings", () => {
     expect((await listed(app)).entitlements).toEqual(["premium_templates"]);
   });
 
-  // The tier alone says what the wedding has; a legacy entitlement row other
-  // than premium_templates grants nothing.
   it("ignores every legacy entitlement row other than premium_templates", async () => {
     const { db, app } = buildApp();
     grant(db, "vendors");
@@ -282,11 +261,6 @@ describe("GET /api/organiser/weddings", () => {
   });
 });
 
-/**
- * Put the sample wedding past its three years from creation, with its first
- * event's Start one the guest-data sweep cannot read (or with no events), so
- * the list warns of the bound. Returns the event's name.
- */
 function pastCreationBound(db: TestDb, opts: { noEvents?: boolean } = {}): string {
   const fourYearsAgo = new Date();
   fourYearsAgo.setUTCFullYear(fourYearsAgo.getUTCFullYear() - 4);
@@ -323,8 +297,6 @@ describe("GET /api/organiser/weddings: the guest-data bound", () => {
     return wedding!.guestDataBound;
   }
 
-  // The seats that can set the events' dates are told; a viewer cannot act on
-  // it, and a helper is not shown the events at all.
   it("tells an owner and an editor, naming the event, and not a viewer or a helper", async () => {
     const { db, app } = buildApp();
     const name = pastCreationBound(db);
@@ -352,7 +324,6 @@ describe("GET /api/organiser/weddings: the guest-data bound", () => {
     expect(await boundFor(app, "usr_bound_helper")).toBeUndefined();
   });
 
-  // Four years old, so only its readable dates keep it off the bound.
   it("says nothing of a wedding whose events all read, however old", async () => {
     const { db, app } = buildApp();
     const fourYearsAgo = new Date();
@@ -364,8 +335,6 @@ describe("GET /api/organiser/weddings: the guest-data bound", () => {
     expect(await boundFor(app, BOOTSTRAP_OWNER)).toBeUndefined();
   });
 
-  // A browser reads the list with the organiser session cookie, not a bearer
-  // token: a live one is told, a dead one is refused before anything is read.
   it("tells an owner signed in by session cookie, and refuses a dead cookie", async () => {
     const { db, app } = buildApp();
     const name = pastCreationBound(db);
@@ -389,10 +358,6 @@ describe("GET /api/organiser/weddings: the guest-data bound", () => {
   });
 });
 
-// The list reads the caller's seats, with each wedding's guest-data bound, in
-// one statement, then which of those weddings hold a premium template, keyed on
-// the first read's ids. Only a wedding warned for an event whose date cannot be
-// read costs a third, for that event's name.
 describe("GET /api/organiser/weddings cost", () => {
   it("costs two statements", async () => {
     const { app, db } = buildApp();
@@ -453,10 +418,8 @@ describe("POST /api/organiser/weddings", () => {
     expect(body.wedding.id).toMatch(/^wed_[0-9a-f]{32}$/);
     expect(body.wedding.slug).toMatch(/^nadia-sam-[0-9a-f]{6}$/);
 
-    // Persisted, owned by the caller.
     const [row] = db.select().from(weddings).where(eq(weddings.id, body.wedding.id)).all();
     expect(row!.codeStyle).toBe("secure");
-    // Owned through an `owner` seat — the only owner a new wedding has.
     const seats = db
       .select()
       .from(weddingHosts)
@@ -465,7 +428,6 @@ describe("POST /api/organiser/weddings", () => {
     expect(seats.map((h) => [h.osnProfileId, h.role, h.addedByOsnProfileId])).toEqual([
       ["usr_newcomer", "owner", "usr_newcomer"],
     ]);
-    // Every new wedding starts on the free tier.
     expect(row!.tier).toBe("ivory");
     expect(body.wedding).toMatchObject({ tier: "ivory", entitlements: [], guestCap: 100 });
   });
@@ -498,7 +460,6 @@ describe("POST /api/organiser/weddings", () => {
     const created = await createWedding(app, { displayName: "Second One" }, "usr_multi");
     const id = ((await created.json()) as { wedding: { id: string } }).wedding.id;
 
-    // Create a second one for the same owner — both must list.
     await createWedding(app, { displayName: "Third One" }, "usr_multi");
 
     const list = await get(app, "/api/organiser/weddings", "usr_multi");
@@ -585,8 +546,6 @@ describe("GET /api/organiser/weddings/:weddingId/guests", () => {
     );
     expect(res.status).toBe(200);
     const rows = (await res.json()) as { firstName: string }[];
-    // Seed data has 6 guests in the bootstrap wedding; the other wedding's
-    // guest must NOT leak in.
     expect(rows).toHaveLength(6);
     expect(rows.find((r) => r.firstName === "Olive")).toBeUndefined();
   });
@@ -617,17 +576,9 @@ describe("GET /api/organiser/weddings/:weddingId/guests", () => {
   });
 });
 
-/**
- * The household-shaped read. It exists because `/guests` is guest-shaped: a
- * household holding no guests produces no rows there, so it is invisible to
- * anything that groups guests into households — including the guest editor's
- * draft, whose absences are DELETIONS. Without this read the next editor save
- * deleted such a household and its live claim code, silently.
- */
 describe("GET /api/organiser/weddings/:weddingId/households", () => {
   const path = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/households`;
 
-  /** A household with no guests at all — the row the guest read can't describe. */
   function seedEmptyHousehold(db: TestDb) {
     db.insert(families)
       .values({
@@ -655,7 +606,6 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
     const empty = rows.find((r) => r.familyId === "fam_codeonly");
     expect(empty).toBeDefined();
     expect(empty!.guestCount).toBe(0);
-    // Populated households come back too, with their real headcount.
     expect(rows.filter((r) => r.guestCount > 0).length).toBeGreaterThan(0);
   });
 
@@ -689,8 +639,6 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
     const { app, db } = buildApp();
     const shared = new Date("2026-07-01T10:00:00Z");
     const cut = new Date("2026-07-02T11:30:00Z");
-    // Two guest-less households with distinct creation times, seeded newest
-    // first so a returned oldest-first order can't be an artefact of insert order.
     db.insert(families)
       .values({
         id: "fam_newer",
@@ -724,8 +672,6 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
     const newer = rows.findIndex((r) => r.familyId === "fam_newer");
     expect(older).toBeLessThan(newer);
 
-    // Drizzle decodes these `timestamp`-mode columns to `Date`; the wire shape is
-    // a number, and the editor's household cards are keyed off it.
     const row = rows[older]!;
     expect(row.codeSharedAt).toBe(shared.getTime());
     expect(row.deactivatedAt).toBe(cut.getTime());
@@ -733,8 +679,6 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
 
   it("is marked uncacheable — the payload carries claim codes", async () => {
     const { app } = buildApp();
-    // `families.public_id` is classified a CREDENTIAL in the compliance data map,
-    // and a response with no freshness directive is heuristically cacheable.
     const res = await get(app, path, BOOTSTRAP_OWNER);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const guestsRes = await get(
@@ -762,8 +706,6 @@ describe("GET /api/organiser/weddings/:weddingId/events", () => {
   });
 
   it("is marked uncacheable — the events editor seeds a draft from it", async () => {
-    // The draft is checked against the change head the editor read just before
-    // this load, so a cached copy older than that head must never be served.
     const { app } = buildApp();
     const res = await get(app, `/api/organiser/weddings/${OTHER_WEDDING_ID}/events`, OTHER_OWNER);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -821,7 +763,6 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-
     );
   }
 
-  /** A real family id in the bootstrap wedding (seed mints random UUIDs). */
   function aBootstrapFamily(db: TestDb): { id: string; publicId: string } {
     const row = db
       .select({ id: families.id, publicId: families.publicId })
@@ -854,21 +795,18 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-
     const body = (await res.json()) as { familyId: string; publicId: string };
     expect(body.familyId).toBe(fam.id);
     expect(body.publicId).not.toBe(fam.publicId);
-    // The new code is persisted; the old one no longer resolves.
     const stored = db
       .select({ publicId: families.publicId })
       .from(families)
       .where(eq(families.id, fam.id))
       .all()[0];
     expect(stored!.publicId).toBe(body.publicId);
-    // New code is in the tiered format (bootstrap defaults to `secure` → 4 segs).
     expect(body.publicId.split("-")).toHaveLength(4);
   });
 
   it("revokes all of the family's sessions atomically", async () => {
     const { db, app } = buildApp();
     const fam = aBootstrapFamily(db);
-    // Plant two live sessions for the family.
     const now = new Date();
     const future = new Date(now.getTime() + 60_000);
     db.insert(sessions)
@@ -881,14 +819,11 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-
 
     const res = await postRegen(app, BOOTSTRAP_WEDDING_ID, fam.id, BOOTSTRAP_OWNER);
     expect(res.status).toBe(200);
-    // All sessions for the family are gone.
     expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(0);
   });
 
   it("returns 404 when the family does not belong to the wedding (cross-tenant guard)", async () => {
     const { app } = buildApp();
-    // fam_other lives under OTHER_WEDDING_ID — the bootstrap owner can't rotate it
-    // through their own wedding's route.
     const res = await postRegen(app, BOOTSTRAP_WEDDING_ID, "fam_other", BOOTSTRAP_OWNER);
     expect(res.status).toBe(404);
   });
@@ -909,8 +844,6 @@ describe("POST /api/organiser/weddings/:weddingId/preview-code", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { publicId: string; slug: string };
     expect(body.publicId).toMatch(/^HOST-[A-F0-9]{32}$/);
-    // The organiser preview opens `${CIRE_WEB_URL}/<slug>?code=<publicId>`, so
-    // the endpoint must hand back the seeded wedding's slug.
     expect(body.slug).toBe("cire-wedding");
   });
 
@@ -962,7 +895,6 @@ describe("POST /api/organiser/weddings/:weddingId/preview-code", () => {
 
   it("does not leak the host preview family into the organiser guest roster", async () => {
     const { app } = buildApp();
-    // Provision the host preview family/guest.
     const minted = await post(app, path, BOOTSTRAP_OWNER);
     expect(minted.status).toBe(200);
 
@@ -973,7 +905,6 @@ describe("POST /api/organiser/weddings/:weddingId/preview-code", () => {
     );
     expect(res.status).toBe(200);
     const rows = (await res.json()) as { firstName: string; publicId: string }[];
-    // Still the 6 real guests — the synthetic "Wedding Host" must not appear.
     expect(rows).toHaveLength(6);
     expect(rows.find((r) => r.firstName === "Wedding")).toBeUndefined();
     expect(rows.find((r) => r.publicId.startsWith("HOST-"))).toBeUndefined();
@@ -1049,7 +980,6 @@ describe("POST /api/organiser/weddings/:weddingId/remint (C3)", () => {
     const beforeById = new Map(before.map((f) => [f.id, f.publicId]));
     for (const f of after) {
       expect(f.publicId).not.toBe(beforeById.get(f.id));
-      // `simple` codes are SURNAME-WORD-HASH with an ungrouped hash → 3 segments.
       expect(f.publicId.split("-")).toHaveLength(3);
     }
   });
@@ -1140,7 +1070,6 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
     expect(body.familyId).toBe(fam.id);
     expect(body.codeSharedAt).toBeGreaterThan(0);
 
-    // The shared timestamp is persisted and exposed on the guest rows.
     const [stored] = db
       .select({ codeSharedAt: families.codeSharedAt })
       .from(families)
@@ -1167,10 +1096,8 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
       BOOTSTRAP_OWNER,
     );
     const beforeRows = (await before.json()) as { firstOpenedAt: number | null }[];
-    // The seed never opens any invite.
     expect(beforeRows.every((r) => r.firstOpenedAt === null)).toBe(true);
 
-    // Simulate a real first open of this family's invite.
     db.update(families).set({ firstOpenedAt: new Date() }).where(eq(families.id, fam.id)).run();
 
     const after = await get(
@@ -1189,9 +1116,6 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
   });
 });
 
-// The preview, remint and mark-shared routes put their per-IP limiter ahead of
-// sign-in, so a request that fails sign-in spends the budget like any other,
-// and remint and mark-shared spend one budget between them.
 describe("per-IP budgets on preview-code, remint and mark-shared", () => {
   const base = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}`;
 
@@ -1337,7 +1261,6 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/deactivate 
     const fam = aBootstrapFamily(db);
     const res = await toggle(app, BOOTSTRAP_WEDDING_ID, fam.id, "deactivate", COHOST);
     expect(res.status).toBe(403);
-    // The family's code still claims — nothing was cut off.
     const [stored] = db
       .select({ deactivatedAt: families.deactivatedAt })
       .from(families)
@@ -1345,8 +1268,6 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/deactivate 
       .all();
     expect(stored!.deactivatedAt).toBeNull();
 
-    // Same rule on the restore direction — a future split of the owner-gated
-    // instance must not silently drop the gate on reactivate.
     await toggle(app, BOOTSTRAP_WEDDING_ID, fam.id, "deactivate", BOOTSTRAP_OWNER);
     const react = await toggle(app, BOOTSTRAP_WEDDING_ID, fam.id, "reactivate", COHOST);
     expect(react.status).toBe(403);
@@ -1369,7 +1290,6 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
   const COHOST = "usr_cohost";
   const path = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/rsvps.csv`;
 
-  /** Make `usr_cohost` a co-host of the bootstrap wedding. */
   function seedCohost(db: TestDb) {
     db.insert(weddingHosts)
       .values({
@@ -1383,7 +1303,6 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
       .run();
   }
 
-  /** Plant one attending RSVP (with dietary) for some guest so the CSV has content. */
   function seedOneRsvp(db: TestDb) {
     const guest = db.select({ id: guests.id }).from(guests).all()[0]!;
     const link = db
@@ -1429,17 +1348,12 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
     expect(res.headers.get("content-type")).toContain("text/csv");
     const disposition = res.headers.get("content-disposition") ?? "";
     expect(disposition).toContain("attachment");
-    // Filename embeds the wedding slug.
     expect(disposition).toContain("cire-rsvps-cire-wedding.csv");
     expect(res.headers.get("cache-control")).toContain("no-store");
 
     const body = await res.text();
     const columns = body.split("\r\n")[0]!.split(",");
 
-    // Dietary is a column PER EVENT now, not one aggregate column that could
-    // only ever show one of a guest's per-event answers. Asserted as the exact
-    // shape rather than a `toContain(" Dietary")`, which any event merely NAMED
-    // "… Dietary" would satisfy without the interleave existing.
     expect(columns.slice(0, 4)).toEqual([
       "Family Code",
       "Family Name",
@@ -1448,8 +1362,6 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
     ]);
     expect(columns.slice(-2)).toEqual(["Recorded By", "Plus-one Of"]);
     expect(columns).not.toContain("Dietary Requirements");
-    // The middle is pairs: every second column from index 4 is a dietary column
-    // named after the status column immediately before it.
     const middle = columns.slice(4, -2);
     expect(middle.length % 2).toBe(0);
     expect(middle.length).toBeGreaterThan(0);
@@ -1512,7 +1424,6 @@ describe("GET /api/organiser/weddings/:weddingId/guests.csv", () => {
     expect(res.headers.get("content-type")).toContain("text/csv");
     const disposition = res.headers.get("content-disposition") ?? "";
     expect(disposition).toContain("attachment");
-    // Filename embeds the wedding slug.
     expect(disposition).toContain("cire-guests-cire-wedding.csv");
     expect(res.headers.get("cache-control")).toContain("no-store");
 
@@ -1520,7 +1431,6 @@ describe("GET /api/organiser/weddings/:weddingId/guests.csv", () => {
     const header = body.split("\r\n")[0]!;
     expect(header).toContain("Family Code");
     expect(header).toContain("Code Status");
-    // Seed guest present, scoped to THIS wedding only.
     expect(body).toContain("Ada");
     expect(body).not.toContain("Olive");
   });
@@ -1576,7 +1486,6 @@ describe("GET /api/organiser/weddings/:weddingId/events.csv", () => {
     expect(res.headers.get("content-type")).toContain("text/csv");
     const disposition = res.headers.get("content-disposition") ?? "";
     expect(disposition).toContain("attachment");
-    // Filename embeds the wedding slug.
     expect(disposition).toContain("cire-events-cire-wedding.csv");
     expect(res.headers.get("cache-control")).toContain("no-store");
 
@@ -1584,7 +1493,6 @@ describe("GET /api/organiser/weddings/:weddingId/events.csv", () => {
     const header = body.split("\r\n")[0]!;
     expect(header).toContain("Event Name");
     expect(header).toContain("Invited Guests");
-    // Seed event present, scoped to THIS wedding only.
     expect(body).toContain("Catholic Ceremony");
     expect(body).not.toContain("Other Party");
   });
@@ -1599,19 +1507,12 @@ describe("GET /api/organiser/weddings/:weddingId/events.csv", () => {
 });
 
 describe("organiser CSV exports read the wedding row once", () => {
-  // The filename carries the wedding's slug. The owner gate already reads the
-  // wedding row to authorise the caller, so the slug comes from that read
-  // rather than a second one.
   const exportsByFilename = [
     ["rsvps.csv", "cire-rsvps-cire-wedding.csv"],
     ["guests.csv", "cire-guests-cire-wedding.csv"],
     ["events.csv", "cire-events-cire-wedding.csv"],
     ["gifts.csv", "cire-gifts-cire-wedding.csv"],
     ["tasks.csv", "cire-tasks-cire-wedding.csv"],
-    // `budget.csv` is not here: it reads the wedding row a second time, for
-    // the currency and the RSVP deadline (`budgetService.exportSnapshot`),
-    // which the owner gate does not select. Its filename still comes from the
-    // gate.
     ["export/events.csv", "cire-export-events-cire-wedding.csv"],
     ["export/guests.csv", "cire-export-guests-cire-wedding.csv"],
   ] as const;
@@ -1650,11 +1551,6 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
       .run();
   }
 
-  /**
-   * One of each kind of gift on the bootstrap wedding, plus the two rows the
-   * export must NOT print: a failed contribution (money that never moved) and a
-   * claim belonging to the other wedding.
-   */
   function seedGifts(db: Db) {
     const now = new Date();
     db.insert(families)
@@ -1718,7 +1614,6 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         updatedAt: now,
       })
       .run();
-    // Other wedding — same shape, must never appear in this wedding's export.
     db.insert(registryItems)
       .values({
         id: "ritem_other",
@@ -1768,7 +1663,6 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
     expect(res.headers.get("content-type")).toContain("text/csv");
     const disposition = res.headers.get("content-disposition") ?? "";
     expect(disposition).toContain("attachment");
-    // Filename embeds the wedding slug.
     expect(disposition).toContain("cire-gifts-cire-wedding.csv");
     expect(res.headers.get("cache-control")).toContain("no-store");
 
@@ -1776,12 +1670,9 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
     const header = body.split("\r\n")[0]!;
     expect(header).toContain("Kind");
     expect(header).toContain("Amount In Your Currency");
-    // The household's claim code is a bearer credential, so the file names the
-    // household and never codes it.
     expect(header).not.toContain("Household Code");
     expect(body).not.toContain("GIFT-AAA-0001");
 
-    // Both kinds of gift, cash first (newest first).
     const lines = body.split("\r\n");
     expect(lines[1]).toContain("Cash gift");
     expect(lines[1]).toContain("125.00");
@@ -1790,16 +1681,10 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
     expect(lines[2]).toContain("Copper Pan");
     expect(lines[2]).toContain("Auntie Ros");
 
-    // Money that never moved is not a gift, and another wedding's gifts are
-    // not this couple's.
     expect(body).not.toContain("Card declined here");
     expect(body).not.toContain("Someone Elses Kettle");
   });
 
-  // The export carries no Gold tier gate, on purpose: the gift log is the
-  // couple's own record, and they must be able to take it away even when the
-  // wedding has dropped below Gold. A tier gate added to the export group
-  // breaks this test, and that is the test's job.
   it("exports the couple's gifts for a wedding below Gold", async () => {
     const { db, app } = buildApp();
     seedGifts(db);
@@ -1820,8 +1705,6 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
   it("answers a failed read with a plain 500, never part of a file", async () => {
     const { db, app } = buildApp();
     seedGifts(db);
-    // Every D1 error reaches the handler as a defect; breaking one of the two
-    // tables the union reads is the cheapest way to raise one here.
     db.$client.exec("DROP TABLE registry_contributions");
     const res = await get(app, path, BOOTSTRAP_OWNER);
     expect(res.status).toBe(500);
@@ -1829,9 +1712,6 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
     expect(res.headers.get("content-disposition")).toBeNull();
   });
 
-  // A browser reaches the download with the organiser session cookie, not a
-  // bearer token. The six exports share one `osnAuth`, so one route stands
-  // for all of them.
   it("serves the CSV to an organiser session cookie", async () => {
     const { db, app } = buildApp();
     const token = await seedOrganiserSession(db, BOOTSTRAP_OWNER);
@@ -1878,8 +1758,6 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
 
   it("refuses a viewer co-host with 403 forbidden too", async () => {
     const { db, app } = buildApp();
-    // The viewer sees the same log on screen; taking a copy away is an owner's
-    // call.
     db.insert(weddingHosts)
       .values({
         id: "whost_giftscsv_viewer",
@@ -1914,11 +1792,6 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
       .run();
   }
 
-  /**
-   * What an Ivory couple entered before the two modules became Gold: two
-   * budget lines, one with a payment, and two tasks. Plus another wedding's
-   * line and task, which must never reach this couple's files.
-   */
   function seedPlanning(db: Db) {
     const now = new Date();
     db.insert(budgetItems)
@@ -2006,9 +1879,6 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     return wedding!.tier;
   }
 
-  // The point of the two files. The modules' own reads refuse a wedding below
-  // Gold, and the files must not: they are how the couple get back what they
-  // entered. A tier gate added to the export group breaks these.
   it("hands an Ivory owner their budget lines and payments, which the module refuses", async () => {
     const { db, app } = buildApp();
     seedPlanning(db);
@@ -2065,8 +1935,6 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     expect(await jsonBody(res)).toEqual({ budgetLines: 2, tasks: 2, gifts: 0, seats: 0 });
   });
 
-  // A wedding an operator moved back below Gold keeps its gift log, and its
-  // locked Registry card offers `gifts.csv` when this count says there is one.
   it("counts the gifts gifts.csv would print, and not a payment that failed", async () => {
     const { db, app } = buildApp();
     const now = new Date();
@@ -2165,9 +2033,6 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
       expect(res.status).toBe(404);
     });
 
-    // An editor and a viewer read the modules on screen when the wedding is
-    // on Gold; taking a copy away, or learning what there is to take, is the
-    // owners' call, like every other export.
     it(`${route}: 403 forbidden for an editor and a viewer co-host`, async () => {
       const { db, app } = buildApp();
       seedPlanning(db);
@@ -2202,9 +2067,6 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
   });
 
   for (const route of ["/budget.csv", "/tasks.csv", "/module-rows"] as const) {
-    // A browser reaches these with the organiser session cookie, not a bearer
-    // token, so each route is shown taking a live cookie and refusing a dead
-    // one and a bearer that does not verify.
     it(`${route}: takes the organiser session cookie, and refuses bad credentials`, async () => {
       const { db, app } = buildApp();
       const token = await seedOrganiserSession(db, BOOTSTRAP_OWNER);
@@ -2227,11 +2089,6 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     });
   }
 
-  // The owner gate reads the wedding row once and names the file from it.
-  // `budget.csv` reads it a second time, for the currency and the RSVP
-  // deadline (`budgetService.exportSnapshot`). `/module-rows` is the gate's
-  // statement plus one more, which counts all three files' rows from the
-  // wedding's own row.
   it("costs budget.csv two wedding reads, and module-rows two statements", async () => {
     const { db, app } = buildApp();
     seedPlanning(db);
@@ -2273,7 +2130,6 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps (read-only JSON view)", (
       .run();
   }
 
-  /** Plant one attending RSVP (with dietary) for some invited guest. */
   function seedOneRsvp(db: TestDb) {
     const guest = db.select({ id: guests.id }).from(guests).all()[0]!;
     const link = db
@@ -2415,7 +2271,6 @@ describe("GET /api/organiser/weddings/:weddingId/export/{events,guests}.csv", ()
     expect(body.split("\r\n")[0]).toBe(
       "Event Name,Start,Timezone,End,Location,Address,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
     );
-    // Scoped to THIS wedding only.
     expect(body).not.toContain("Other Party");
   });
 
@@ -2451,9 +2306,6 @@ describe("GET /api/organiser/weddings/:weddingId/export/{events,guests}.csv", ()
 });
 
 describe("CSV export per-user rate limit", () => {
-  // Mirrors the POST /weddings 429 test above: inject a tight 1-req/min limiter
-  // and verify the second export from the SAME user is 429'd, while a different
-  // user's first export is still 200 (per-user, not per-IP).
   it("429s once the per-user export limit is exceeded", async () => {
     const db = createDb(":memory:");
     seedDb(db);
@@ -2470,10 +2322,6 @@ describe("CSV export per-user rate limit", () => {
     expect(second.status).toBe(429);
   });
 
-  // The budget, checklist and count routes carry no tier gate; the owner
-  // gate and this limiter are what stand in front of them. They share the one
-  // per-user allowance with every other export, `gifts.csv` included, which
-  // also answers to a tighter one of its own first (below).
   for (const route of ["budget.csv", "tasks.csv", "module-rows"] as const) {
     it(`429s ${route} once the per-user export limit is spent`, async () => {
       const db = createDb(":memory:");
@@ -2513,10 +2361,8 @@ describe("CSV export per-user rate limit", () => {
     });
     const ownerPath = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/rsvps.csv`;
     const otherPath = `/api/organiser/weddings/${OTHER_WEDDING_ID}/rsvps.csv`;
-    // Owner exhausts their 1-req bucket on the bootstrap wedding.
     expect((await get(app, ownerPath, BOOTSTRAP_OWNER)).status).toBe(200);
     expect((await get(app, ownerPath, BOOTSTRAP_OWNER)).status).toBe(429);
-    // The other wedding's owner (different user) still has a full bucket.
     expect((await get(app, otherPath, OTHER_OWNER)).status).toBe(200);
   });
 });
@@ -2538,7 +2384,6 @@ describe("the gift export's own per-user limit", () => {
   }
 
   it("counts each gift download against the shared export allowance too", async () => {
-    // So one owner's exports stay within the shared limit in all.
     const app = limitedApp({ exportMax: 1, giftMax: 5 });
     expect((await get(app, `${base}/guests.csv`, BOOTSTRAP_OWNER)).status).toBe(200);
     expect((await get(app, `${base}/gifts.csv`, BOOTSTRAP_OWNER)).status).toBe(429);
@@ -2548,7 +2393,6 @@ describe("the gift export's own per-user limit", () => {
     const app = limitedApp({ exportMax: 2, giftMax: 1 });
     expect((await get(app, `${base}/gifts.csv`, BOOTSTRAP_OWNER)).status).toBe(200);
     expect((await get(app, `${base}/gifts.csv`, BOOTSTRAP_OWNER)).status).toBe(429);
-    // One of the two shared requests is left after the refused gift download.
     expect((await get(app, `${base}/guests.csv`, BOOTSTRAP_OWNER)).status).toBe(200);
     expect((await get(app, `${base}/guests.csv`, BOOTSTRAP_OWNER)).status).toBe(429);
   });
@@ -2565,7 +2409,6 @@ describe("the gift export's own per-user limit", () => {
   });
 
   it("keys the allowance on the caller, not the address", async () => {
-    // Both owners send from the one test address.
     const app = limitedApp({ exportMax: 1_000, giftMax: 1 });
     expect((await get(app, `${base}/gifts.csv`, BOOTSTRAP_OWNER)).status).toBe(200);
     expect((await get(app, `${base}/gifts.csv`, BOOTSTRAP_OWNER)).status).toBe(429);
@@ -2574,8 +2417,6 @@ describe("the gift export's own per-user limit", () => {
   });
 
   it("admits three gift exports a minute by default", async () => {
-    // The default limiter is module-level, so this test's owner is one no
-    // other test signs in as.
     const owner = "usr_gift_default_limit";
     const weddingId = "wed_gift_default_limit";
     const db = createDb(":memory:");
@@ -2597,8 +2438,6 @@ describe("the gift export's own per-user limit", () => {
 });
 
 describe("the wedding exports when the app has no Effect handle", () => {
-  // Each export dies inside its route's pipe, so catchDefect logs the export by
-  // name and answers a plain 500 with no attachment.
   it.each(["rsvps.csv", "guests.csv", "events.csv", "gifts.csv", "seating.csv", "rsvps"])(
     "%s answers 500 and logs the failed export",
     async (exportName) => {

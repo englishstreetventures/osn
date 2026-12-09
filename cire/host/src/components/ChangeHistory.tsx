@@ -12,40 +12,24 @@ import { invalidateGuests } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
 import { scheduleChanged } from "../lib/schedule-changed";
 
-/**
- * A row's label, drawn once per row: the eyebrow's classes on a plain element,
- * without `Eyebrow`'s run-time choice of tag.
- */
 const ROW_LABEL_CLASS = eyebrowClass();
 
-/**
- * One row of the change list as returned by
- * `GET /api/organiser/weddings/:weddingId/changes/list` (the E4 endpoint).
- * `summary` mirrors the counts stored at preview time; an older row whose
- * summary failed to parse comes back as `{}`, so every count field is optional
- * and defaulted to 0 when rendered.
- */
 interface ChangeSummaryCounts {
   eventCreates?: number;
   eventUpdates?: number;
   eventRemoves?: number;
   familyCreates?: number;
-  /** Id-matched household renames. Absent on rows persisted before the field
-   *  existed — defaulted to 0 like every other count. */
   familyUpdates?: number;
   familyRemoves?: number;
   guestCreates?: number;
   guestUpdates?: number;
   guestRemoves?: number;
-  /** Checklist tasks linked to an event the change removed: kept (unlinked)
-   *  and removed with it. Absent when it met none, and from an older API. */
   linkedTasksKept?: number;
   linkedTasksRemoved?: number;
 }
 
 type ChangeStatus = "preview" | "applied" | "reverted";
 type ChangeKind = "import" | "editor";
-/** The halves of the wedding a change saved, and so the halves its revert restores. */
 type ChangeScope = "both" | "events" | "guests";
 
 interface ChangeEntry {
@@ -53,16 +37,10 @@ interface ChangeEntry {
   uploadedAt: number;
   format: string;
   status: ChangeStatus;
-  /** `'import'` = spreadsheet upload, `'editor'` = in-app edit (E3/E4). */
   kind: ChangeKind;
   appliedAt: number | null;
   revertedAt: number | null;
-  /** True when the change still has a usable before-image (E3). A row whose
-   *  before-image aged out (prune-beyond-10) comes back false and is shown as
-   *  non-revertable with a note. Legacy `undefined` ⇒ treated as false. */
   revertable?: boolean;
-  /** The halves a revert restores, decoded server-side. A row from an older
-   *  API without the field is treated as `both`, the server's own default. */
   scope?: ChangeScope;
   summary: ChangeSummaryCounts;
 }
@@ -78,17 +56,11 @@ const STATUS_LABEL = {
   reverted: "Reverted",
 } satisfies Record<ChangeStatus, string>;
 
-/** The change kind, labelled for the organiser — "Spreadsheet import" vs
- *  "In-app edit" (§8). */
 const KIND_LABEL = {
   import: "Spreadsheet import",
   editor: "In-app edit",
 } satisfies Record<ChangeKind, string>;
 
-/**
- * The revert confirm, naming only the halves the revert restores (the server
- * decides them from the change's scope: `revertImport` in cire-api).
- */
 const REVERT_CONFIRM = {
   both: "Revert this change? Guests, households and events are restored to exactly the state before it was applied. RSVPs and seating-chart seats discarded by the change are not restored.",
   events:
@@ -97,11 +69,6 @@ const REVERT_CONFIRM = {
     "Revert this change? Households, guests and their invitations are restored to exactly the state before it was applied. Events are not changed: invitations to an event deleted since are not restored, and invitations to an event added since are kept. RSVPs and seating-chart seats discarded by the change are not restored.",
 } satisfies Record<ChangeScope, string>;
 
-/**
- * What reverting a change does NOT undo for the checklist: the tasks linked to
- * an event it removed stay unlinked, and those removed with it stay removed.
- * Empty when the change met no linked task.
- */
 function linkedTasksRevertNote(summary: ChangeSummaryCounts): string {
   const kept = summary.linkedTasksKept ?? 0;
   const removed = summary.linkedTasksRemoved ?? 0;
@@ -131,10 +98,6 @@ function formatDate(ms: number): string {
   }
 }
 
-/**
- * A compact human summary of a diff, e.g. "+12 guests, −2, 3 events updated".
- * Only non-zero buckets are mentioned; an empty diff reads "No changes".
- */
 function summarise(s: ChangeSummaryCounts): string {
   const parts: string[] = [];
   const guestAdds = s.guestCreates ?? 0;
@@ -185,9 +148,6 @@ export default function ChangeHistory(props: { weddingId: string }) {
   const [revertingId, setRevertingId] = createSignal<string | null>(null);
   const [loaded, setLoaded] = createSignal(false);
 
-  // Held plainly beside `loading`: a toggle read in the same task as the one
-  // that started the read sees it at once, where a signal shows it on the
-  // next flush.
   let reading = false;
 
   async function loadList() {
@@ -213,7 +173,6 @@ export default function ChangeHistory(props: { weddingId: string }) {
   }
 
   function onToggle(open: boolean) {
-    // Lazy-load the first time the disclosure is opened.
     if (open && !loaded() && !reading) {
       void loadList();
     }
@@ -239,17 +198,9 @@ export default function ChangeHistory(props: { weddingId: string }) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error ?? `Revert failed (${res.status})`);
       }
-      // Revert restores the before-image, so this wedding's caches are stale —
-      // drop both, then a full reload re-pulls every module fresh. We refresh
-      // the list first so the row flips to "Reverted" even if the reload no-ops.
       invalidateEvents(props.weddingId);
-      // A revert moves or removes events, and with them linked tasks' times.
-      // The reload below reads the wedding list again.
       scheduleChanged(props.weddingId, { reloading: true });
       invalidateGuests(props.weddingId);
-      // Same three-cache consistency unit as the import apply — a revert can
-      // resurrect or remove households, so the household cache is as stale as
-      // the other two.
       invalidateHouseholds(props.weddingId);
       guestListChanged(props.weddingId);
       await loadList();
@@ -264,7 +215,6 @@ export default function ChangeHistory(props: { weddingId: string }) {
 
   return (
     <Disclosure summary="Change history" onToggle={onToggle}>
-      {/* The notice, the loading line and the list keep a 16px rhythm. */}
       <div class="flex flex-col gap-4">
         <Show when={error()}>
           <Notice tone="danger">{error()}</Notice>
@@ -285,8 +235,6 @@ export default function ChangeHistory(props: { weddingId: string }) {
             <For each={entries() ?? []}>
               {(entry) => {
                 const reverting = () => revertingId() === entry.id;
-                // An applied change that can no longer be reverted (before-image
-                // pruned) shows an explanatory note instead of the button.
                 const agedOut = () => entry.status === "applied" && !entry.revertable;
                 return (
                   <li class="border-border bg-surface/30 flex flex-col gap-2 rounded-sm border p-4 @lg/panel:flex-row @lg/panel:items-center @lg/panel:justify-between">

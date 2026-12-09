@@ -14,18 +14,13 @@ import {
 } from "../../src/services/guest-event-validation";
 import { parseEventsCsv, parseGuestsCsv } from "../../src/services/spreadsheet";
 
-/** The Start/End cell rule as a predicate — the shape both front doors share,
- *  now that reading the wall clock out of the cell and validating it are one
- *  operation (see `lib/event-time.ts`). */
 const isIsoTimestamp = (s: string) => parseWallTime(s) !== null;
-
-// ── Unit: each rule in isolation ──────────────────────────────────────────────
 
 describe("guest-event-validation rules", () => {
   it("isFormulaCell flags = + - @ and their full-width forms (trimming leading whitespace first)", () => {
     for (const marker of ["=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20"]) {
       expect(isFormulaCell(`${marker}SUM(A1)`)).toBe(true);
-      expect(isFormulaCell(`   ${marker}SUM(A1)`)).toBe(true); // leading-ws bypass
+      expect(isFormulaCell(`   ${marker}SUM(A1)`)).toBe(true);
     }
     expect(isFormulaCell("Ada")).toBe(false);
     expect(isFormulaCell("   ")).toBe(false);
@@ -46,15 +41,13 @@ describe("guest-event-validation rules", () => {
       "TBD",
       "18/09/2026 4pm",
       "2026-13-40T99:99",
-      "2026-11-14T15:00 GMT", // a tail `Date` would swallow but we can't re-emit
+      "2026-11-14T15:00 GMT",
     ]) {
       expect(isIsoTimestamp(bad)).toBe(false);
     }
   });
 
   it("parseWallTime reads the LOCAL clock and discards any offset in the cell", () => {
-    // The Timezone column decides what these numbers mean; an offset typed
-    // alongside it is a second opinion nobody asked for.
     expect(parseWallTime("2026-11-14T15:00")).toEqual({
       date: "2026-11-14",
       time: "15:00",
@@ -102,8 +95,6 @@ describe("guest-event-validation rules", () => {
   });
 
   it("parseDressCodePalette skips a pair whose colour is not on the colour allow-list", () => {
-    // A CSS `url(...)` is fetched by any renderer that paints the swatch with
-    // the `background` shorthand, so it must never be stored as a colour.
     expect(parseDressCodePalette("Blue:url(https://attacker.example/p.gif)|Sage:#b2ac88")).toEqual([
       { name: "Sage", color: "#b2ac88" },
     ]);
@@ -118,12 +109,6 @@ describe("guest-event-validation rules", () => {
     expect(isBlank("a")).toBe(false);
   });
 });
-
-// ── Parser-parity: the sheet path uses EXACTLY these rules ─────────────────────
-// The design invariant (§3/§9): both front doors reject/accept identically
-// because they share this module. The parser imports the module's functions, so
-// these tests assert the parser's decisions equal the module's directly — a
-// future drift (a copy of a rule diverging) would fail here.
 
 describe("parser-parity: sheet path ≡ validation module", () => {
   const EVENTS_HEADER =
@@ -144,7 +129,6 @@ describe("parser-parity: sheet path ≡ validation module", () => {
           Effect.orElseSucceed(() => false),
         ),
       );
-      // The parser accepts iff the shared rule says the Start is a valid ISO ts.
       expect(parsedOk).toBe(isIsoTimestamp(start));
     }
   });
@@ -161,7 +145,6 @@ describe("parser-parity: sheet path ≡ validation module", () => {
           Effect.orElseSucceed(() => false),
         ),
       );
-      // Blank is legal (null), a bad scheme (undefined) is rejected.
       expect(parsedOk).toBe(parseHttpUrl(url) !== undefined);
     }
   });

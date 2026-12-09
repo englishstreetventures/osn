@@ -1,22 +1,7 @@
-// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AccountLinkState, FamilyMember, SignedInAccount } from "../../src/components/types";
-
-/**
- * PulseAccountLink owns the guest "Link your musubi account" box for the
- * member the household chose. Sign-in itself is a redirect to the identity
- * app, owned by `@shared/rp-auth` — its sign-in and credentialed fetch are
- * stubbed here; `AuthExpiredError` and `isAuthExpired` are the real ones.
- * What this file asserts is the wiring the component introduces:
- *   - it draws from the link state alone: no request on mount
- *   - signed out ⇒ "Sign in with musubi", sent with prompt=select_account
- *   - signed in, unlinked ⇒ the account's picture, name and @handle before
- *     "Link {name} to @handle?"; Link POSTs with no body
- *   - the four return-visit states of a linked member
- *   - "Not you?" hands off to the panel
- */
 
 const authFetchMock = vi.fn();
 const signInMock = vi.fn();
@@ -114,8 +99,6 @@ describe("PulseAccountLink", () => {
   });
 
   it("falls back to the account's initial when the picture will not load", async () => {
-    // A URL of its own: a picture that fails is not asked for again anywhere
-    // on the page, this file's later tests included.
     const avatarUrl = "https://avatars.example/ada-gone.png";
     const { view } = renderBox({
       signedIn: true,

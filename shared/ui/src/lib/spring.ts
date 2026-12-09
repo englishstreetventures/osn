@@ -1,14 +1,3 @@
-/**
- * The physics a hand-built gesture hands its release to: UIKit's rubber band
- * past an edge, and a critically damped spring started at the finger's speed,
- * sampled into a CSS `linear()` easing so a transition can run it.
- *
- * `@shared/ui`'s `Dialog` sheet settles a drag on it, and cire's guest-site
- * event sheet settles a swipe between its panels on it
- * (`wiki/shared/frontend-patterns.md`, "A gesture follows the finger").
- */
-
-/** How much of a finger's travel past an edge a touch moves the view at first. */
 const BAND_COEFFICIENT = 0.55;
 
 /**
@@ -32,42 +21,15 @@ export function bandSlope(x: number, d: number, c = BAND_COEFFICIENT): number {
   return c / (1 + (c * Math.abs(x)) / d) ** 2;
 }
 
-/**
- * The spring a release settles on: a 0.3s response, so a natural frequency of
- * `2π / 0.3` per second, critically damped so it lands without bouncing.
- */
 const SETTLE_OMEGA = (2 * Math.PI) / 0.3;
-/** The spring is at rest once it is within this many px of its target… */
 const REST_PX = 1;
-/**
- * …and moving slower than this, in px per second. A flick about to pass its
- * target is within a pixel of it while still moving fast, and has not landed.
- */
 const REST_SPEED = 30;
-/** The longest a settle may run, in seconds; a critically damped spring is long at rest by then. */
 const MAX_SETTLE_S = 2;
-/**
- * How far, in px, the sampled curve may stray from the spring at each place
- * between two stops that {@link PROBES} names.
- */
 const SAMPLE_TOLERANCE_PX = 0.35;
-/**
- * Where between two stops the curve is checked against the spring, as shares
- * of the gap. The midpoint alone is not enough: a stretch over a dip, or over
- * the bend from speeding up to slowing down, can sit on its chord there.
- */
 const PROBES = [0.25, 0.5, 0.75];
-/**
- * The shortest gap between two stops, in seconds: far under a frame, so the
- * sampler stops halving there even where the spring bends faster than the
- * tolerance allows, as it does in the first millisecond of a very fast release.
- */
 const MIN_GAP_S = 0.0005;
-/** The most stops a curve carries, its first and last included. */
 const MAX_STOPS = 64;
-/** The first stop's time, in seconds: up to here the curve is the spring's tangent at release. */
 const TANGENT_S = 0.001;
-/** The fallback curve's handles, fitted to the spring from rest. */
 const FALLBACK_X1 = 0.17;
 const FALLBACK_X2 = 0.04;
 
@@ -85,17 +47,10 @@ export interface SettleCurve {
   fallback: string;
 }
 
-/** `n` written short, to `places` decimals, with no trailing zeros. */
 function short(n: number, places: number): string {
   return String(Number(n.toFixed(places)));
 }
 
-/**
- * The lowest `y1` a `cubic-bezier(x1, y1, x2, 1)` may take without its
- * progress dipping below `floor` (a value under 0). Its progress at parameter
- * `s` is `y1·3s(1 − s)² + s²(3 − 2s)`, which falls as `y1` does, so the
- * lowest `y1` is the largest value `(floor − s²(3 − 2s)) / 3s(1 − s)²` takes.
- */
 function lowestY1(floor: number): number {
   let y1 = -Infinity;
   for (let i = 1; i < 1000; i++) {
@@ -144,7 +99,6 @@ export function settleCurve(
   const distance = to - from;
   if (distance === 0) return null;
   const w = SETTLE_OMEGA;
-  // Displacement from rest, x(t) − to = (d0 + b·t)·e^(−ωt), with t in seconds.
   const d0 = -distance;
   const v0 = velocity * 1000;
   const b = v0 + w * d0;
@@ -152,8 +106,6 @@ export function settleCurve(
   const speed = (t: number) => (v0 - w * b * t) * Math.exp(-w * t);
   const progress = (t: number) => 1 - offset(t) / d0;
 
-  // It passes the target once, at −d0/b, when it is released toward it faster
-  // than ω × the distance left.
   const crossing = b * d0 < 0 ? -d0 / b : Infinity;
   let end = MAX_SETTLE_S;
   for (let ms = 1; ms < MAX_SETTLE_S * 1000; ms++) {
@@ -173,10 +125,6 @@ export function settleCurve(
     }
   }
 
-  // Up to the first stop, the release speed exactly; from there, the spring,
-  // halved wherever a straight line would stray past the tolerance at any
-  // probe, down to the shortest gap. A curve that would need more stops than
-  // the cap is sampled again more loosely.
   const first = Math.min(TANGENT_S, end / 2);
   const sample = (tolerancePx: number): [number, number][] => {
     const stops: [number, number][] = [[first, (v0 / distance) * first]];
@@ -195,8 +143,6 @@ export function settleCurve(
       }
     };
     refine(first, stops[0]![1], end, progress(end));
-    // The last stop is the end, which the `1` after them writes: the last
-    // pixel snaps there, as a spring at rest does.
     stops.pop();
     return stops;
   };
@@ -208,11 +154,6 @@ export function settleCurve(
     .map(([t, p]) => `${short(p, 5)} ${short((t / end) * 100, 3)}%`)
     .join(", ")}, 1)`;
 
-  // The same first slope, held under 1 so the curve never passes the rest.
-  // Released moving away from the rest, the slope is negative and the curve
-  // runs the wrong way first; there the handle shortens, where it must, so
-  // the curve goes no further that way than the spring does, at its turn
-  // (t = 1/ω − d0/b, where its speed is 0).
   const slope = (v0 * end) / distance;
   let x1 = slope > 1 / FALLBACK_X1 ? 1 / slope : FALLBACK_X1;
   if (slope < 0) x1 = Math.min(x1, lowestY1(progress(1 / w - d0 / b)) / slope);

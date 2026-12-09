@@ -1,34 +1,12 @@
 import Button, { type ButtonProps } from "@cire/ui/button";
 import { Popper } from "@kobalte/core/popper";
 import { Portal, type JSX } from "@solidjs/web";
-import { createSignal, onCleanup, onSettled, Show, omit } from "solid-js";
-
-/**
- * The tooltip on a control that shows an icon instead of its words, and on a
- * badge that explains itself — one panel for the whole page.
- *
- * A control here builds no tooltip of its own. It carries its name as its
- * `aria-label` and again as `data-tip`; a badge (`TipNote`) carries its
- * explanation as hidden text and as `data-tip`. `TipLayer`, mounted once by the
- * module shell, watches the page and draws one panel beside whichever of them
- * the pointer rests on or the keyboard reaches. A list of 300 households, four
- * icons and a badge each, therefore mounts no popup machinery at all until
- * someone hovers.
- *
- * The panel repeats words the control or badge already gives a screen reader,
- * so it is for the eye only: `aria-hidden`, and nothing points at it — no
- * control carries an `aria-describedby` for it.
- *
- * A view drawn alone, outside the shell, has no layer and so no panels; its
- * controls keep their names.
- */
+import { createSignal, onSettled, Show, omit } from "solid-js";
 
 const PANEL =
   "bg-surface-raised text-text border-border tip-pop z-50 max-w-xs rounded-md border px-2 py-1 text-ui-xs leading-ui-snug shadow-md";
 
-/** How long a mouse rests on a control before its panel opens. */
 const OPEN_DELAY_MS = 300;
-/** Within this long of one panel closing, the next opens at once. */
 const SKIP_DELAY_MS = 300;
 
 /** An icon-only `Button`, named by `label`, with the label as its tooltip.
@@ -57,8 +35,6 @@ export function IconButton(
  */
 export function TipNote(props: { text: string; children: JSX.Element }) {
   return (
-    // `inline-block`, so the box the panel is placed against is the whole
-    // badge, not its last line box.
     <span data-tip={props.text} class="inline-block">
       {props.children}
       <span class="sr-only normal-case">{props.text}</span>
@@ -66,7 +42,6 @@ export function TipNote(props: { text: string; children: JSX.Element }) {
   );
 }
 
-/** The element whose tip an event concerns, if any. */
 function tipOf(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
 }
@@ -102,13 +77,8 @@ export function TipLayer() {
   } | null>(null);
   let via: "pointer" | "focus" = "pointer";
   let timer: number | undefined;
-  // The control a pending open is for, so moving within it does not restart
-  // the delay.
   let pending: HTMLElement | undefined;
   let lastClosed = Number.NEGATIVE_INFINITY;
-  // Set by a pointer press until the click that ends it, so the focus the
-  // press brings does not open a tip. Not cleared on pointerup: a tap's focus
-  // arrives after the finger lifts, at the compatibility mousedown.
   let pressing = false;
   let pressTimer: number | undefined;
 
@@ -164,7 +134,6 @@ export function TipLayer() {
     };
     const down = () => {
       pressing = true;
-      // A press that never clicks — dragged off, or held — lets go anyway.
       window.clearTimeout(pressTimer);
       pressTimer = window.setTimeout(released, 1000);
       hide();
@@ -183,7 +152,6 @@ export function TipLayer() {
     const click = (e: MouseEvent) => {
       const current = shown()?.el;
       if (current?.contains(e.target as Node | null)) hide();
-      // After the click, whatever this press focused has been focused.
       queueMicrotask(released);
     };
     const doc = document;
@@ -209,9 +177,6 @@ export function TipLayer() {
     };
   });
 
-  // Its control gone — a confirmation took the icons' place, a view changed —
-  // the panel goes too. Checked where Popper reads the control's box, which it
-  // does whenever the control resizes, and a control leaving the page does.
   const anchorRect = (el: HTMLElement) => {
     if (!el.isConnected) queueMicrotask(hide);
     return el.getBoundingClientRect();

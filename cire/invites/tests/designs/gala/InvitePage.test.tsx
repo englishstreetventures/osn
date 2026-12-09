@@ -13,10 +13,6 @@ vi.mock("../../../src/designs/gala/UnlockReveal.motion", () => ({
   unlockRevealSequence: vi.fn(() => Promise.resolve()),
 }));
 
-// The page's sheet, as a capture stub. These tests own the page's wiring into
-// it — which panel it opens on, and what it is handed — and `EventSheet`'s own
-// tests own what it does with that. One stub for both panels, so a prop the
-// page forgets fails whichever button opened the sheet.
 const capturedProps: { value: Record<string, unknown> | null } = { value: null };
 
 vi.mock("../../../src/components/EventSheet", () => ({
@@ -26,8 +22,6 @@ vi.mock("../../../src/components/EventSheet", () => ({
   },
 }));
 
-// The claim form's Turnstile challenge, stubbed to record every theme the page
-// hands it, in order. Off, as with no sitekey, so the submit gate is unchanged.
 const turnstileThemes: (string | undefined)[] = [];
 
 vi.mock("../../../src/components/TurnstileWidget", () => ({
@@ -38,28 +32,20 @@ vi.mock("../../../src/components/TurnstileWidget", () => ({
   },
 }));
 
-// Stub the PulseAccountLink island to a marker so InvitePage's tests assert
-// only the mount wiring (post-claim, non-preview, linking offered).
 vi.mock("../../../src/components/PulseAccountLink", () => ({
   PulseAccountLink: () => <div data-testid="pulse-account-link-stub" />,
 }));
 
-// Rendered as a marker, not `() => null`: WHERE the Toaster is mounted is the
-// contract under test (see "save-confirmation plumbing" below), and a null
-// render makes that unassertable.
 vi.mock("@shared/toast", () => ({
   Toaster: () => <div data-testid="toaster-stub" />,
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 const claim: ClaimResult = {
-  // The household sent the reply below itself, so it is greeted as returning.
   householdReplied: true,
   publicId: "SHARMA-JOY-RK97",
   familyName: "Sharma",
-  // Linking offered, so the account-link box has something to mount for.
   accountLink: { enabled: true, signedIn: false, linkedGuestIds: [] },
-  // The member step is on, and the server chose the one member.
   member: { guestId: "guest-1" },
   members: [
     {
@@ -114,19 +100,11 @@ const claim: ClaimResult = {
   ],
 };
 
-// `claim`'s single member is only invited to Mehndi (`eventIds: ["event-1"]`)
-// — `hasHouseholdResponded` requires an invite before it will ever call an
-// event answered, so the confirmation-wiring tests below (which DO answer
-// Reception) need a variant where the member is invited to both.
 const claimBothEvents: ClaimResult = {
   ...claim,
   members: [{ ...claim.members[0]!, eventIds: ["event-1", "event-2"] }],
 };
 
-/**
- * The real (unmocked) EventCard's answer button for a given event's card —
- * "Respond", or "RSVP given" once the household's reply is on file.
- */
 function respondButtonFor(container: HTMLElement, eventName: string) {
   const card = [...container.querySelectorAll("[data-event-card]")].find((el) =>
     el.textContent?.includes(eventName),
@@ -136,7 +114,6 @@ function respondButtonFor(container: HTMLElement, eventName: string) {
   ) as HTMLButtonElement;
 }
 
-/** The Event details button on the card for `eventName`. */
 function detailsButtonFor(container: HTMLElement, eventName: string) {
   const card = [...container.querySelectorAll("[data-event-card]")].find((el) =>
     el.textContent?.includes(eventName),
@@ -147,13 +124,6 @@ function detailsButtonFor(container: HTMLElement, eventName: string) {
 }
 
 describe("gala InvitePage", () => {
-  // `EventCard` reaches the tree through a `lazy()` import now, so the first
-  // test to render a card pays that chunk's transform inside its own assertion
-  // window. The default `findBy*`/`waitFor` budget is 1s, and a loaded CI
-  // runner blows through it on a cold module graph — the events container
-  // renders empty with Suspense still on its fallback. Warm the module once,
-  // up front, where the hook's own budget covers it; each test then waits only
-  // the tick Solid needs to swap the fallback for the card.
   beforeAll(async () => {
     await import("../../../src/components/EventCard");
   });
@@ -175,17 +145,14 @@ describe("gala InvitePage", () => {
 
   it("draws the claim form's challenge in the welcome section's scheme", () => {
     const blank = { headingFont: null, bodyFont: null };
-    // The built-in scheme is dark.
     render(() => <InvitePage apiUrl="https://api.test" />);
     expect(turnstileThemes.at(-1)).toBe("dark");
     cleanup();
-    // A cream invite.
     render(() => (
       <InvitePage apiUrl="https://api.test" theme={{ ...blank, palettePreset: "chapel" }} />
     ));
     expect(turnstileThemes.at(-1)).toBe("light");
     cleanup();
-    // A cream invite whose welcome section sits on a dark card.
     render(() => (
       <InvitePage
         apiUrl="https://api.test"
@@ -201,8 +168,6 @@ describe("gala InvitePage", () => {
   });
 
   it("hands the challenge a theme the browser-side retry brings in later", async () => {
-    // The route had no payload, so the page starts on the built-in (dark)
-    // scheme; the retried invite is cream, and the challenge must follow it.
     turnstileThemes.length = 0;
     const retried = {
       details: { eyebrow: null, heading: null },
@@ -250,15 +215,6 @@ describe("gala InvitePage", () => {
     const cards = container.querySelectorAll("[data-event-card]");
     expect(cards).toHaveLength(2);
 
-    // Each card's two actions, in order. The pack renders the shared
-    // `EventCard` and applies no `order-*` class to the pair, so this DOM order
-    // is what a guest reads and what the keyboard walks. Asserted per pack
-    // because "both packs agree" is the claim, and one of them quietly
-    // rendering its own row is how that claim would stop being true. Gala's
-    // column is wide enough that this row never wraps, so DOM order is the
-    // whole of its story; the painted result is measured against classic's
-    // narrower column in `tests/components/EventCard.actions.browser.test.tsx`.
-    // `claim` has Mehndi answered, so its answer button reads "RSVP given".
     expect(
       [...cards].map((card) => [...card.querySelectorAll("button")].map((b) => b.textContent)),
     ).toEqual([
@@ -266,10 +222,6 @@ describe("gala InvitePage", () => {
       ["Event details", "Respond"],
     ]);
 
-    // Drain handleClaimed's own async reveal (dynamic import + mocked
-    // unlockRevealSequence call) before the next test runs — otherwise it can
-    // still be in flight and consume a later test's `mockRejectedValueOnce`
-    // meant for its own call, since the mock is shared module-wide.
     const { unlockRevealSequence } = await import("../../../src/designs/gala/UnlockReveal.motion");
     await waitFor(() => expect(unlockRevealSequence).toHaveBeenCalled());
   });
@@ -356,10 +308,8 @@ describe("gala InvitePage", () => {
     });
     fireEvent.click(respondButtonFor(document.body, "Mehndi"));
     await waitFor(() => expect(capturedProps.value).not.toBeNull());
-    // The page writes the saved reply back into its claim result.
     (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)(claim.rsvps);
 
-    // Still a first visit: the greeting is about how the invite opened.
     await waitFor(() => expect(capturedProps.value!.existingRsvps).toEqual(claim.rsvps));
     expect(getByText("Dear Priya")).toBeTruthy();
     expect(queryByText(/Welcome back/)).toBeNull();
@@ -391,16 +341,10 @@ describe("gala InvitePage", () => {
 
     fireEvent.click(getByText(/Sign out/));
 
-    // The claim panel is back, the previously claimed household's events are
-    // gone, and the field the household typed into is blank again.
     await waitFor(() => expect(getByText("Enter your code")).toBeTruthy());
     expect(queryByText(/Welcome back/)).toBeNull();
     expect(queryByText("Mehndi")).toBeNull();
 
-    // The same contract classic pins: the returned form must be
-    // USABLE. `submitCode` never clears `loading` on success, so before the
-    // fix this came back with a disabled input and a stuck "Checking…" submit.
-    // Both packs share `createClaimCode`, so both need the guard or they drift.
     const input = getByPlaceholderText(/PATEL-JOY/) as HTMLInputElement;
     expect(input.value).toBe("");
     expect(input.disabled).toBe(false);
@@ -409,7 +353,6 @@ describe("gala InvitePage", () => {
     fireEvent.input(input, { target: { value: "OKAFOR-LILY-AB12CD" } });
     expect(submit.disabled).toBe(false);
 
-    // Focus follows the swap instead of falling to <body>.
     expect(document.activeElement).toBe(input);
   });
 
@@ -459,8 +402,6 @@ describe("gala InvitePage", () => {
       />
     ));
 
-    // Two events are present (per fixture) — the first is enough to exercise
-    // the theme-threading wiring shared by every card.
     await waitFor(() => expect(respondButtonFor(document.body, "Mehndi")).toBeTruthy(), {
       timeout: 2000,
     });
@@ -477,8 +418,6 @@ describe("gala InvitePage", () => {
   });
 
   it("opens the sheet on the panel whose button was pressed, every time", async () => {
-    // One sheet, two ways in. The owner's rule: no memory of the panel the
-    // guest last looked at — each open starts where the button says.
     vi.stubGlobal(
       "fetch",
       noSession(
@@ -501,7 +440,6 @@ describe("gala InvitePage", () => {
     await waitFor(() => expect(getByTestId("rsvp-sheet-stub")).toBeTruthy());
     expect(capturedProps.value!.panel).toBe("rsvp");
     expect((capturedProps.value!.event as { id: string }).id).toBe("event-1");
-    // The details panel stamps its calendar link with the site's origin.
     expect(capturedProps.value!.siteUrl).toBe("https://invite.example.com/w");
 
     (capturedProps.value!.onClose as () => void)();
@@ -538,7 +476,6 @@ describe("gala InvitePage", () => {
     });
     fireEvent.click(getByText("Open invitation"));
 
-    // Two events are present (per fixture) — respond to the first.
     await waitFor(() => expect(respondButtonFor(document.body, "Mehndi")).toBeTruthy(), {
       timeout: 2000,
     });
@@ -601,12 +538,8 @@ describe("gala InvitePage", () => {
   });
 
   it("renders the retried welcome message when the route had no payload", async () => {
-    // The route's own fetch failed, so there is no greeting prop and
-    // `inviteMissing` is set; the browser-side retry's greeting must replace the
-    // built-in default.
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
-      // The browser-side retry of the invite.
       if (url.includes("/api/invite/")) {
         return Promise.resolve(
           new Response(JSON.stringify({ welcome: { message: "Fresh live greeting" } }), {
@@ -615,7 +548,6 @@ describe("gala InvitePage", () => {
           }),
         );
       }
-      // The auto-claim POST (?code= deep-link).
       return Promise.resolve(
         new Response(JSON.stringify({ ...claim, preview: true }), {
           status: 200,
@@ -659,7 +591,6 @@ describe("gala InvitePage", () => {
       <InvitePage apiUrl="https://api.test" slug="cire-wedding" welcomeMessage="Our own greeting" />
     ));
 
-    // The claim landing is the point by which a retry would have run too.
     await waitFor(() => expect(getByText("Our own greeting")).toBeTruthy(), { timeout: 2000 });
     expect(queryByText("Fetched greeting")).toBeNull();
     expect(queryByText("We are delighted to invite you to celebrate with us.")).toBeNull();
@@ -683,8 +614,6 @@ describe("gala InvitePage", () => {
     expect(window.location.search).not.toContain("code");
   });
 
-  // The plus-one prompt hands its changes to the page, which owns the claim
-  // result: a guest named in the welcome panel is in the Respond dialog next.
   it("puts a guest named in the welcome panel into the Respond dialog", async () => {
     const permitted: ClaimResult = {
       ...claim,
@@ -739,8 +668,6 @@ describe("gala InvitePage", () => {
   });
 
   it("hides the closing section until the guest claims their code, then shows it", async () => {
-    // The closing content rides the CLAIM response — the public invite payload
-    // redacts it, so there is no prop to seed it with pre-claim.
     const claimed = {
       ...claim,
       preview: true,
@@ -756,11 +683,9 @@ describe("gala InvitePage", () => {
 
     const { container, queryByText } = render(() => <InvitePage apiUrl="https://api.test" />);
 
-    // Pre-claim: the section is not in the DOM, and neither is its copy.
     expect(container.querySelector("[data-invite-closing]")).toBeNull();
     expect(queryByText("No boxed gifts please")).toBeNull();
 
-    // Claim (the ?code= deep-link path drives it without typing).
     window.history.replaceState(null, "", "/?code=HOST-ABCDEF0123456789ABCDEF01");
     cleanup();
     const after = render(() => <InvitePage apiUrl="https://api.test" />);
@@ -801,20 +726,13 @@ describe("gala InvitePage", () => {
       return el as HTMLElement;
     });
     const img = section.querySelector("img") as HTMLImageElement;
-    // The path is resolved against the API origin, not the guest site's, and
-    // names a bounded variant so it can't mint a transform outside the allowlist.
     expect(img.getAttribute("src")).toBe(
       "https://api.test/api/invite/anita-ben/image/footer?v=7&variant=card",
     );
-    // Off-screen at mount (it sits below every event card), so it must not
-    // race the in-viewport event images for bandwidth.
     expect(img.getAttribute("loading")).toBe("lazy");
     expect(section.querySelector("p")).toBeNull();
   });
 
-  // Whitespace-only is not content — same rule as every other invite segment.
-  // The page's own gate on the switch, beside the API leaving the content out:
-  // a switched-off closing section renders nothing even if content arrives.
   it("omits a switched-off closing section that has a note", async () => {
     vi.stubGlobal(
       "fetch",
@@ -848,12 +766,6 @@ describe("gala InvitePage", () => {
   });
 
   describe("FAQ section", () => {
-    // `FaqSection` reaches the tree through a `lazy()` import of its own, which
-    // the page leaves cold until a claim carries a FAQ. Without this, the first
-    // test here to render it pays that chunk's first transform inside its
-    // one-second `waitFor`, which a loaded CI runner overruns. Loaded here, for
-    // the reason the `EventCard` import at the top of the file gives, each test
-    // waits only for Suspense to swap the section in.
     beforeAll(async () => {
       await import("../../../src/designs/gala/FaqSection");
     });
@@ -870,8 +782,6 @@ describe("gala InvitePage", () => {
       ],
     };
 
-    /** Claim through the host deep link with `extra` on the claim response, and
-     *  wait for it to land so "absent" is never just "not rendered yet". */
     async function claimWith(extra: Record<string, unknown>) {
       vi.stubGlobal(
         "fetch",
@@ -907,7 +817,6 @@ describe("gala InvitePage", () => {
         expect(el).toBeTruthy();
         return el!;
       });
-      // An <h2>, the events heading's sibling, naming the section.
       const heading = getByRole("heading", { level: 2, name: "Questions & Answers" });
       expect(section.getAttribute("aria-labelledby")).toBe(heading.id);
       expect(section.contains(heading)).toBe(true);
@@ -916,7 +825,6 @@ describe("gala InvitePage", () => {
       expect(
         items.map((d) => d.querySelector("summary")?.textContent?.replace("+", "").trim()),
       ).toEqual(["Is there parking?", "Are children invited?"]);
-      // Closed until the guest opens one; the answer keeps its line breaks.
       expect(items.every((d) => !d.open)).toBe(true);
       const answer = items[0]!.querySelector("p")!;
       expect(answer.textContent).toBe("Yes — sixty spaces.\nThe overflow lot is next door.");
@@ -961,8 +869,6 @@ describe("gala InvitePage", () => {
       const { container, getByText } = render(() => (
         <InvitePage
           apiUrl="https://api.test"
-          // Only the details tone is set, so a FAQ bound to any other section's
-          // tone would paint the page ground instead.
           theme={{ headingFont: null, bodyFont: null, tones: { details: "card" } }}
         />
       ));
@@ -996,9 +902,6 @@ describe("gala InvitePage", () => {
       expect(faqSection(container)!.querySelector("img, script")).toBeNull();
     });
 
-    // An RSVP save replaces the claim result with a spread that keeps `faq` at
-    // the same reference; the list must keep its rows, so an answer the guest
-    // has open stays open.
     it("keeps an open answer open across an RSVP save", async () => {
       const { container } = await claimWith({ faq: FAQ });
       await waitFor(() => expect(faqSection(container)).toBeTruthy());
@@ -1039,7 +942,6 @@ describe("gala InvitePage", () => {
     it("omits the FAQ for a claim from an API older than it", async () => {
       const { container } = await claimWith({});
       expect(faqSection(container)).toBeNull();
-      // The rest of the invite is untouched.
       expect(container.querySelector("[data-event-card]")).toBeTruthy();
     });
 
@@ -1060,9 +962,6 @@ describe("gala InvitePage", () => {
     });
   });
 
-  // Gala renders its own events section, so the deadline wiring is a SEPARATE
-  // set of call sites from classic's — the same behaviour has to be pinned on
-  // both or one design silently keeps accepting late replies.
   describe("RSVP deadline", () => {
     async function claimWithDeadline(
       rsvpDeadline: ClaimResult["rsvpDeadline"],
@@ -1085,16 +984,6 @@ describe("gala InvitePage", () => {
       return view;
     }
 
-    /**
-     * A deadline inside the "closing soon" window, measured against the real
-     * clock. `closesAt` floats off `Date.now()`; `date` and `timezone` name the
-     * same instant's UTC day, so the fixture stays internally honest.
-     *
-     * Deliberately not fake timers: the claim above resolves through
-     * `waitFor`, and @testing-library/dom's `waitFor` recognises only Jest's
-     * fake timers — under vitest's it polls a faked interval that never fires
-     * and the test hangs rather than fails.
-     */
     function soonDeadline(daysAway = 3): ClaimResult["rsvpDeadline"] {
       const closesAt = new Date(Date.now() + daysAway * 86_400_000);
       return {
@@ -1105,21 +994,18 @@ describe("gala InvitePage", () => {
       };
     }
 
-    /** Every element on the page whose text is one of the deadline copies. */
     function deadlineCopies() {
       return [...document.querySelectorAll("p")].filter((p) =>
         /respond by|RSVP by|RSVPs close/i.test(p.textContent ?? ""),
       );
     }
 
-    /** The "RSVPs closed" badges beside the event names. */
     function closedBadges() {
       return [...document.querySelectorAll("[data-event-card] span")].filter(
         (s) => s.textContent === "RSVPs closed",
       );
     }
 
-    /** Each card's buttons, by label, in card order. */
     function cardButtons(container: HTMLElement) {
       return [...container.querySelectorAll("[data-event-card]")].map((card) =>
         [...card.querySelectorAll("button")].map((b) => b.textContent),
@@ -1137,7 +1023,6 @@ describe("gala InvitePage", () => {
       expect(document.getElementById("rsvp-deadline-notice")?.textContent).toBe(
         "Kindly respond by Sunday 1 September 2999.",
       );
-      // `claim` has Mehndi answered and Reception not.
       expect(respondButtonFor(container, "Mehndi").textContent).toBe("RSVP given");
       expect(respondButtonFor(container, "Reception").textContent).toBe("Respond");
       expect(respondButtonFor(container, "Mehndi").disabled).toBe(false);
@@ -1153,9 +1038,6 @@ describe("gala InvitePage", () => {
         closed: false,
       });
 
-      // Asserted here as well as in `classic`: each pack hands the panel its
-      // own deadline state, so a pack that stopped passing it would lose this
-      // line with the other pack's test still green.
       const panel = deadlineCopies().find((p) => p.id !== "rsvp-deadline-notice");
       expect(panel?.textContent).toBe("RSVP by Sunday 1 September 2999");
       expect(panel?.textContent).not.toBe(
@@ -1173,13 +1055,9 @@ describe("gala InvitePage", () => {
 
       const copies = deadlineCopies();
       expect(copies.length).toBe(2);
-      // Scoped to the deadline copies, not to the page: the preview chip these
-      // fixtures claim through is a second `role="status"` and always has been.
       const live = copies.filter((p) => p.getAttribute("role") === "status");
       expect(live.length).toBe(1);
       expect(live[0]!.id).toBe("rsvp-deadline-notice");
-      // The quiet copy is quiet because it is not a live region. `aria-hidden`
-      // would take the date away from the reader it was added for.
       expect(copies.every((p) => p.getAttribute("aria-hidden") === null)).toBe(true);
     });
 
@@ -1197,7 +1075,6 @@ describe("gala InvitePage", () => {
       expect(panel?.textContent).toMatch(/ — closing soon$/);
       expect(panel?.className.split(/\s+/)).toContain("border-gold/40");
 
-      // Only the answer is near, not gone.
       expect(document.querySelector("[aria-disabled='true']")).toBeNull();
       expect(closedBadges()).toEqual([]);
     });
@@ -1211,16 +1088,8 @@ describe("gala InvitePage", () => {
       });
 
       const notice = document.getElementById("rsvp-deadline-notice")!;
-      // The rule closes the section header; the line belongs to the cards under
-      // it, not to the heading above — so it comes AFTER the rule…
       expect(notice.previousElementSibling?.tagName).toBe("HR");
-      // …and nothing sits between it and the card list.
       expect(notice.nextElementSibling?.querySelector("[data-event-card]")).not.toBeNull();
-      // Centred on the column, against gala's left-aligned card copy — the line
-      // speaks for the whole list, so it must not read as a note on the first
-      // card. Asserted here as well as in `classic`: the shared component owns
-      // the state-to-treatment mapping, each pack owns its own placement, and
-      // placement is what this pins.
       expect(notice.className).toContain("text-center");
     });
 
@@ -1232,15 +1101,9 @@ describe("gala InvitePage", () => {
         closed: false,
       });
 
-      // Asserted per pack, like the centring above: a pack passes its own
-      // placement classes in, so one can still bring `text-gold` — held only to
-      // the 3:1 UI floor, the wrong bar for a sentence — while the other stays
-      // correct.
       const classes = document.getElementById("rsvp-deadline-notice")!.className.split(/\s+/);
       expect(classes).toContain("text-gold-ink");
       expect(classes).not.toContain("text-gold");
-      // Nothing washed behind the ink either: a tint between the text and the
-      // section composites a backdrop the palette harness never measures.
       expect(classes.filter((c) => c.startsWith("bg-"))).toEqual([]);
     });
 
@@ -1252,27 +1115,20 @@ describe("gala InvitePage", () => {
         closed: true,
       });
 
-      // `claim` has Mehndi answered and nobody invited to Reception has.
       expect(cardButtons(container)).toEqual([["Event details", "RSVP given"], ["Event details"]]);
       expect(closedBadges().length).toBe(2);
       const given = respondButtonFor(container, "Mehndi");
       expect(given.hasAttribute("aria-disabled")).toBe(false);
-      // It points at the section notice — the copy that states the date AND
-      // the one that has to survive into the closed state for the reference to
-      // resolve at all.
       expect(given.getAttribute("aria-describedby")).toBe("rsvp-deadline-notice");
       fireEvent.click(given);
       await waitFor(() => expect(capturedProps.value?.panel).toBe("rsvp"));
       expect(capturedProps.value!.closed).toBe(true);
       const notice = document.getElementById("rsvp-deadline-notice")!;
       expect(notice.textContent).toBe("RSVPs closed on Tuesday 1 September 2020.");
-      // The ink recedes and the box turns neutral — a different shape from the
-      // final week's, not just a different colour.
       const classes = notice.className.split(/\s+/);
       expect(classes).toContain("border-border");
       expect(classes).toContain("text-text-muted");
       expect(classes).not.toContain("border-gold/40");
-      // And the panel copy follows it closed.
       expect(deadlineCopies().find((p) => p.id !== "rsvp-deadline-notice")?.textContent).toBe(
         "RSVPs closed on Tuesday 1 September 2020",
       );
@@ -1307,9 +1163,6 @@ describe("gala InvitePage", () => {
     });
 
     it("opens the sheet on the details after the deadline, told that RSVPs have closed", async () => {
-      // The details offer the way into the form only to a household with a
-      // reply on file — which they can only do if the page tells the sheet the
-      // replies have closed, and whether this household replied.
       const { container } = await claimWithDeadline({
         date: "2020-09-01",
         timezone: "Australia/Sydney",
@@ -1323,7 +1176,6 @@ describe("gala InvitePage", () => {
       expect(capturedProps.value!.replied).toBe(true);
       expect(capturedProps.value!.closedOn).toBe("Tuesday 1 September 2020");
 
-      // Reception has no reply on file, so its details say so.
       capturedProps.value = null;
       fireEvent.click(detailsButtonFor(container, "Reception"));
       await waitFor(() => expect(capturedProps.value?.panel).toBe("details"));
@@ -1331,9 +1183,6 @@ describe("gala InvitePage", () => {
     });
 
     it("keeps a part-answered event viewable after the deadline, unmarked", async () => {
-      // Two members invited to Mehndi, one reply on file: "someone replied"
-      // and "everyone replied" disagree, which is the case that tells the
-      // any-reply wiring from the all-replies one.
       const { container } = await claimWithDeadline(
         {
           date: "2020-09-01",
@@ -1357,7 +1206,6 @@ describe("gala InvitePage", () => {
 
       const given = respondButtonFor(container, "Mehndi");
       expect(given.textContent).toBe("RSVP given");
-      // The fill and tick mean everyone answered; Raj has not.
       expect(given.hasAttribute("data-rsvp-confirmed")).toBe(false);
       expect(given.querySelector("svg")).toBeNull();
 
@@ -1369,8 +1217,6 @@ describe("gala InvitePage", () => {
 
   describe("session restore", () => {
     beforeEach(() => {
-      // Returning guest: the restore is gated on the non-credential
-      // `cire_claimed` hint written by a successful claim.
       noteClaimed();
     });
 
@@ -1392,14 +1238,7 @@ describe("gala InvitePage", () => {
       ));
 
       await waitFor(() => expect(getByText("Mehndi")).toBeTruthy(), { timeout: 2000 });
-      // The fixture household has already replied, so it is welcomed back.
       expect(getByText("Welcome back to your invite, Priya")).toBeTruthy();
-      // The code form is actually GONE too, not merely behind the events.
-      // A restore runs no choreography, so `setRevealed(true)` in `onRestored`
-      // is the only thing that flips it — drop that line and every returning
-      // guest loads their invite with the form still sitting on top of it. The
-      // greeting assertion above cannot see that: textContent queries match
-      // inside a `display: none` subtree.
       expect((getByText("Enter your code").parentElement as HTMLElement).style.display).toBe(
         "none",
       );
@@ -1426,9 +1265,6 @@ describe("gala InvitePage", () => {
     it("skips the unlock choreography on a restore — there is no unlock to perform", async () => {
       const { unlockRevealSequence } =
         await import("../../../src/designs/gala/UnlockReveal.motion");
-      // The pack mock is module-wide and `restoreAllMocks` does not clear a
-      // `vi.fn()` from a `vi.mock` factory, so earlier tests' calls would leak
-      // in. Assert on THIS test's calls only.
       vi.mocked(unlockRevealSequence).mockClear();
       const fetchMock = vi.fn().mockResolvedValue(
         new Response(JSON.stringify({ theme: null }), {
@@ -1463,10 +1299,6 @@ describe("gala InvitePage", () => {
       expect(queryByText("Mehndi")).toBeNull();
     });
   });
-  // Ported verbatim from classic. `LoginSection.test.tsx` proves the panel
-  // follows `revealed`; these prove THIS pack drives it from its own reveal
-  // signal. Without them, passing `claimResult()`-derived state instead —
-  // undoing the choreographed swap entirely — passes.
   describe("form/welcome swap", () => {
     async function claimWith(
       sequence: (
@@ -1499,7 +1331,6 @@ describe("gala InvitePage", () => {
       return screen;
     }
 
-    /** The form's wrapper — the element whose `display` the swap drives. */
     const formPanel = (screen: { getByText: (t: string) => HTMLElement }) =>
       screen.getByText("Enter your code").parentElement as HTMLElement;
 
@@ -1523,11 +1354,6 @@ describe("gala InvitePage", () => {
     });
 
     it("hides the form when REPORTED, not merely when the sequence ends", async () => {
-      // The mirror of the test above. Holding the sequence open after it
-      // reports is the only way to tell "hidden on report" from "hidden by the
-      // `finally`" — once the promise settles the `finally` masks the
-      // difference, which is why dropping the `onFormHidden` wiring was
-      // otherwise invisible.
       let release: (() => void) | undefined;
       const { getByText } = await claimWith((_w, _e, hooks) => {
         hooks?.onFormHidden?.();
@@ -1539,8 +1365,6 @@ describe("gala InvitePage", () => {
     });
 
     it("still completes the swap when the sequence throws", async () => {
-      // A motion chunk that fails to load must never leave the claim form
-      // sitting on top of a claimed invite — the `finally` in handleClaimed.
       const { getByText, queryByText } = await claimWith(() => {
         throw new Error("chunk failed");
       });
@@ -1555,12 +1379,6 @@ describe("gala InvitePage", () => {
   });
 
   describe("recorded-reply confirmation wiring", () => {
-    // Neither `EventCard` nor `EventSheet` alone can catch a bug in the glue
-    // between them — each is tested in isolation with directly-injected props.
-    // These exercise the real (unmocked) `EventCard` behind the mocked
-    // `EventSheet` stub, the same way the production page composes them.
-    // `claim` already carries a second, UNANSWERED event (Reception) alongside
-    // the already-answered Mehndi, so no separate fixture is needed here.
     beforeEach(() => noteClaimed());
     afterEach(() => {
       document.cookie = "cire_claimed=; Path=/; Max-Age=0";
@@ -1584,11 +1402,7 @@ describe("gala InvitePage", () => {
       ));
       await waitFor(() => expect(container.querySelector("[data-event-card]")).toBeTruthy());
 
-      // Mehndi is already on file in the claim payload's `rsvps` — the tick
-      // must come purely from `respondedEventIds`, never having gone through a
-      // live confirmation.
       expect(respondButtonFor(container, "Mehndi").querySelector("svg")).toBeTruthy();
-      // Reception has no row yet — no tick to claim a reply that was never sent.
       expect(respondButtonFor(container, "Reception").querySelector("svg")).toBeNull();
     });
 
@@ -1620,8 +1434,6 @@ describe("gala InvitePage", () => {
         expect(capturedProps.value).not.toBeNull();
         expect((capturedProps.value!.event as { id: string }).id).toBe("event-2");
 
-        // Production order, which this stub has to imitate deliberately since it
-        // is not a real sheet. The write lands at SUBMIT time…
         (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)([
           ...claimBothEvents.rsvps,
           {
@@ -1634,14 +1446,6 @@ describe("gala InvitePage", () => {
           },
         ]);
 
-        // …and then, a full `SAVED_DWELL_MS` later, the RSVP panel fires the cue and
-        // closes itself, in that order (`RsvpPanel`'s `enterSavedState`). Driven as
-        // a pair because production never separates them, and because the order
-        // is load-bearing: `onConfirmed` reads `event()` from the very `<Show>`
-        // that `onClose` disposes. Keeping them together is also what puts this
-        // page in the state production reaches — card celebrating, no sheet over
-        // it. The joint timing itself is `RsvpPanel`'s to prove; this pack owns
-        // the wiring, and `rsvp-confirmation.integration.test.tsx` owns the seam.
         const confirmAndClose = () => {
           (capturedProps.value!.onConfirmed as () => void)();
           (capturedProps.value!.onClose as () => void)();
@@ -1654,7 +1458,6 @@ describe("gala InvitePage", () => {
         let path = respond.querySelector("svg path") as SVGPathElement;
         expect(path.getAttribute("class")).toContain("animate-tick-draw");
 
-        // The celebration settles: fill stays, tick stays, now undrawn.
         await vi.advanceTimersByTimeAsync(TOTAL_DURATION_MS);
         path = respond.querySelector("svg path") as SVGPathElement;
         expect(path).toBeTruthy();
@@ -1662,22 +1465,10 @@ describe("gala InvitePage", () => {
         fill = respond.querySelector("span[aria-hidden='true']") as HTMLElement;
         expect(fill.className).toContain("scale-x-100");
 
-        // The regression this guards: if `onCelebrated` ever stopped resetting
-        // `justRespondedEventId` to null, THIS second confirmation (an edited,
-        // re-submitted reply) would be a silent no-op instead of celebrating
-        // again — `justResponded` would already be stuck `true` with nothing
-        // left to transition from `false`. Editing a reply means REOPENING the
-        // sheet, since the first one closed itself above.
         fireEvent.click(respond);
         await vi.advanceTimersByTimeAsync(0);
         confirmAndClose();
 
-        // Asserted on the tick's DRAW, not on the fill. `confirmed` is monotone
-        // — already true from the first celebration — so `scale-x-100` holds
-        // here whatever happens, including if the reset regressed. `drawing` is
-        // the only observable that separates "celebrated again" from "still
-        // marked from last time". Re-query the path: the `<Show when={drawing()}>`
-        // swaps the node rather than mutating it.
         const redrawn = respond.querySelector("svg path") as SVGPathElement;
         expect(redrawn.getAttribute("stroke-dasharray")).toBe("20");
         expect(redrawn.getAttribute("class")).toContain("animate-tick-draw");
@@ -1689,17 +1480,6 @@ describe("gala InvitePage", () => {
 
   describe("save-confirmation plumbing", () => {
     it("mounts the Toaster at the page root, outside the events section, and in preview too", async () => {
-      // Two bugs in one placement, both fixed by moving it out here:
-      //
-      //  - it used to sit inside `<Show when={!preview}>`, so a host previewing
-      //    the invite had NO toaster mounted and every `toast.success` was
-      //    dropped on the floor;
-      //  - it sat inside the events <section>, which the unlock reveal moves
-      //    with a `transform`. That makes the section the containing
-      //    block AND a stacking context for the `position: fixed` toaster inside
-      //    it, so the toast was positioned against the section instead of the
-      //    viewport and painted below the z-100 RSVP sheet it fires underneath.
-      //    Measured in `InvitePage.browser.test.tsx`; this pins the structure.
       vi.stubGlobal(
         "fetch",
         noSession(
@@ -1716,18 +1496,12 @@ describe("gala InvitePage", () => {
       const { container, getByTestId } = render(() => <InvitePage apiUrl="https://api.test" />);
       await waitFor(() => expect(getByTestId("toaster-stub")).toBeTruthy());
 
-      // Present in preview mode at all.
       const toaster = getByTestId("toaster-stub");
-      // And not nested inside the section the unlock reveal transforms.
       expect(toaster.closest("section")).toBeNull();
       expect(container.querySelector("section [data-testid='toaster-stub']")).toBeNull();
     });
 
     it("holds the Respond mark back until the sheet closes, then puts it up", async () => {
-      // The `covered` wiring, exercised through the real EventCard. The reply is
-      // recorded (`onSubmitted`) a full dwell before the sheet closes, so a mark
-      // driven by the recorded rows alone would appear behind the sheet where no
-      // guest can see it.
       const fetchMock = vi.fn().mockResolvedValue(
         new Response(JSON.stringify({ ...claim, rsvps: [], householdReplied: false }), {
           status: 200,
@@ -1746,7 +1520,6 @@ describe("gala InvitePage", () => {
       fireEvent.click(respond);
       await waitFor(() => expect(capturedProps.value).toBeTruthy());
 
-      // Reply recorded, sheet still open: nothing may show yet.
       const recorded: RsvpSummary[] = [
         {
           guestId: "guest-1",
@@ -1760,7 +1533,6 @@ describe("gala InvitePage", () => {
       (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)(recorded);
       expect(respondButtonFor(container, "Mehndi").hasAttribute("data-rsvp-confirmed")).toBe(false);
 
-      // Sheet closes: the mark goes up.
       (capturedProps.value!.onClose as () => void)();
       await waitFor(() =>
         expect(respondButtonFor(container, "Mehndi").getAttribute("data-rsvp-confirmed")).toBe(

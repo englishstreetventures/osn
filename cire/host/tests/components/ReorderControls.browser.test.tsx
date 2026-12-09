@@ -12,14 +12,6 @@ import ReorderControls from "../../src/components/ReorderControls";
 
 import "../../src/styles/global.css";
 
-/**
- * The grip the gift list, the checklist and the budget all draw is their only
- * pointer affordance for re-ordering, on a portal used on phones, so WCAG 2.2
- * SC 2.5.8 (Target Size, Minimum) puts a 24x24 CSS-pixel floor under it. Only an
- * engine can measure that, so this mounts `ReorderControls` itself — not a copy
- * of its button — inside the narrowest row shape the three lists use: a flex row
- * with a greedy sibling. `MINIMUM_TARGET` is SC 2.5.8's floor, in CSS pixels.
- */
 const MINIMUM_TARGET = 24;
 
 function Row() {

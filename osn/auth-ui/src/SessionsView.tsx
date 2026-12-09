@@ -61,31 +61,19 @@ export interface SessionsViewProps {
   onSignedOutHere?: () => void;
 }
 
-/** The name a session's row and its Sign out carry. */
 const deviceName = (s: SessionSummary) => s.uaLabel ?? "Unknown device";
 
-/**
- * A row's two lines: when the device signed in, then when it was last used.
- * An osn-api older than the sign-in time sends none, and the row draws its
- * last use alone.
- */
 function dateLines(s: SessionSummary): readonly [string] | readonly [string, string] {
   const used = s.lastUsedAt === null ? "Never used" : `Last used ${daysAgoAt(s.lastUsedAt)}`;
   return typeof s.signedInAt === "number" ? [`Signed in ${daysAgoAt(s.signedInAt)}`, used] : [used];
 }
 
-/** This device's rows first; the rest in the server's order (most recently used first). */
 function currentFirst(rows: readonly SessionSummary[]): SessionSummary[] {
   return [...rows.filter((s) => s.isCurrent), ...rows.filter((s) => !s.isCurrent)];
 }
 
 export function SessionsView(props: SessionsViewProps) {
   const sessions = props.read ?? ownRead(async () => (await props.client.list()).sessions);
-  /**
-   * The list once a read has landed, kept on screen while it is read again,
-   * and nothing before the first read lands, after one fails, or after a
-   * write whose effect only the server knows.
-   */
   const list = createMemo(() => {
     const rows = sessions.value();
     return rows === undefined ? undefined : currentFirst(rows);
@@ -95,30 +83,19 @@ export function SessionsView(props: SessionsViewProps) {
   const rowById = (id: string) => list()?.find((row) => row.id === id);
 
   const [error, setError] = createSignal<string | null>(null);
-  // The call out: a device's id, or "others" for every other device.
   const [busy, setBusy] = createSignal<string | null>(null);
   const [asking, setAsking] = createSignal(false);
   const locked = () => busy() !== null || asking();
   const sheetLineId = createUniqueId();
   const [heading, setHeading] = createSignal<HTMLHeadingElement>();
   let everywhereElse: HTMLButtonElement | undefined;
-  /**
-   * Focus back to "Sign out everywhere else" as the sheet closes, however it
-   * closes: the sheet has no trigger, so Kobalte would leave it on the page.
-   */
   function onCloseAutoFocus(event: Event) {
     if (event.defaultPrevented || !everywhereElse?.isConnected) return;
     event.preventDefault();
     everywhereElse.focus();
   }
-  // `DialogContent` passes every prop on to Kobalte's `Dialog.Content`, whose
-  // focus hook this is; its own type names only a `div`'s props.
   const focusHooks = { onCloseAutoFocus };
 
-  /**
-   * Runs a sign-out and tells the read how it ended: `end` reads the rows held
-   * when the call answers and says what the call did to them.
-   */
   async function run<R>(
     what: string,
     request: () => Promise<R>,
@@ -145,15 +122,12 @@ export function SessionsView(props: SessionsViewProps) {
     const answer = await run(
       s.id,
       () => props.client.revoke({ id: s.id }),
-      // Exact only for the rows the press was drawn from: a read that landed
-      // meanwhile may list the device under a new id.
       (held) =>
         held?.some((row) => row.id === s.id)
           ? { outcome: (rows) => rows.filter((row) => row.id !== s.id) }
           : "unknown",
     );
     if (!answer) return;
-    // The pressed Sign out went with its row: focus to the panel's heading.
     heading()?.focus();
     if (answer.revokedSelf) props.onSignedOutHere?.();
   }
@@ -163,8 +137,6 @@ export function SessionsView(props: SessionsViewProps) {
     await run(
       "others",
       () => props.client.revokeAllOther(),
-      // osn-api keeps the device its cookie names (the token's, with no
-      // cookie); the list marks that device only when the cookie names it.
       (held) =>
         held?.some((row) => row.isCurrent)
           ? { outcome: (rows) => rows.filter((row) => row.isCurrent) }
@@ -175,7 +147,6 @@ export function SessionsView(props: SessionsViewProps) {
 
   return (
     <div class="flex flex-col gap-3">
-      {/* The action goes under the heading when the two do not fit on one line. */}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2
           ref={setHeading}
@@ -204,15 +175,10 @@ export function SessionsView(props: SessionsViewProps) {
           </Notice>
         )}
       </Show>
-      {/* The list's place: a row's placeholder for each row the list last
-          landed, one when none is known (this device is always on it), until
-          the read lands; the failure; or the list. */}
       <div aria-busy={sessions.state() === "pending" ? "true" : undefined}>
         <Show when={sessions.state() === "pending"}>
           <div class="flex flex-col gap-2">
             <For each={Array.from({ length: Math.max(1, sessions.rows?.() ?? 1) })} keyed={false}>
-              {/* This device's rows end in a tag: as the host last saw them,
-                  else the first, since this device is on every list. */}
               {(_, i) => (
                 <RowPlaceholder
                   tagged={placeholderKinds()?.[i] === "current" || (!placeholderKinds() && i === 0)}
@@ -232,8 +198,6 @@ export function SessionsView(props: SessionsViewProps) {
         </Show>
         <Show when={list() !== undefined}>
           <ul class="flex flex-col gap-2">
-            {/* By id, so a row read again keeps its element, and with it the
-                focus of a Sign out pressed while the read was out. */}
             <For each={ids()}>
               {(id) => (
                 <Show when={rowById(id)}>
@@ -251,8 +215,6 @@ export function SessionsView(props: SessionsViewProps) {
                               </Chip>
                             }
                           >
-                            {/* Named by its device, so it is never one more
-                                "Sign out" beside the app's own. */}
                             <Button
                               variant="outline"
                               size="sm"
@@ -275,9 +237,6 @@ export function SessionsView(props: SessionsViewProps) {
           </ul>
         </Show>
       </div>
-      {/* Asked before every other device is signed out (the owner's D16 B).
-          Cancel, Escape, a press outside and a drag down all leave it, except
-          while the call runs. */}
       <Dialog
         open={asking()}
         onOpenChange={(open) => {
@@ -307,8 +266,6 @@ export function SessionsView(props: SessionsViewProps) {
               </Button>
             }
           >
-            {/* The sheet's description, and Cancel's: a screen reader hears what
-                Cancel answers. */}
             <DialogDescription id={sheetLineId}>
               Every other phone, computer and browser signed in to your account is signed out, and
               has to sign in again. This device stays signed in.

@@ -26,9 +26,6 @@ describe("waitUntilReady", () => {
       env,
       logPath: join(logDir, "crasher.log"),
     });
-    // The deadline and the bound both sit under bun's 5 s test timeout, so a
-    // wait that ignores the exit fails here, on the message or on the time,
-    // rather than by timing out.
     const started = Date.now();
     await expect(waitUntilReady(proc, async () => false, 3_000)).rejects.toThrow(
       /crasher exited \(code 3\) before it was ready; see .*crasher\.log/,
@@ -58,7 +55,6 @@ describe("waitUntilReady", () => {
 describe("stopAll", () => {
   test("kills the whole process group, grandchildren included", async () => {
     const pidFile = join(logDir, "grandchild.pid");
-    // The leader starts a grandchild that ignores SIGTERM, records its pid and waits.
     const proc = startProcess({
       name: "family",
       command: ["sh", "-c", `sh -c 'trap "" TERM; echo $$ > ${pidFile}; sleep 30' & wait`],
@@ -77,7 +73,6 @@ describe("stopAll", () => {
     await stopAll([proc], 500);
 
     expect(proc.exit).not.toBeNull();
-    // SIGKILL is delivered at once, but the pid lingers until it is reaped.
     for (let i = 0; i < 40 && alive(grandchild); i++) await Bun.sleep(50);
     expect(alive(grandchild)).toBe(false);
   });

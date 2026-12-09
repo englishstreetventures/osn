@@ -57,7 +57,6 @@ describe("isSignal", () => {
     ["a malformed topic", { ...good, topic: "nope" }],
     ["a missing at", { topic: good.topic, kind: good.kind }],
     ["a non-finite at", { ...good, at: Number.NaN }],
-    // A client older than a kind drops it rather than reading it as another.
     ["a kind this build does not know", { ...good, kind: "rows-changed" }],
   ])("refuses %s", (_label, value) => {
     expect(isSignal(value)).toBe(false);

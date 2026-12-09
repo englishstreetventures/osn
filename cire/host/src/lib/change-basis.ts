@@ -1,18 +1,3 @@
-// Which change head the cached guest-list rows were read after.
-//
-// The two change editors save a whole draft against the head they read before
-// loading its rows; the API refuses a draft whose head has moved since. Rows
-// read before that head could miss a row a co-host committed, and the save
-// would read it as removed, so an editor reads the head first and the rows
-// after (wiki: cire-guest-event-editor, §3.2). This module lets a later visit
-// skip both reads: each editor records the head it read and the exact rows
-// array it then loaded for each slice. While a slice's array in its store is
-// still that object, and fresh, its rows are as new as that head or newer, and
-// a draft built from them may carry it. A reload or a patch replaces the array,
-// and a stale mark or a drop ends the basis.
-//
-// Frontend code: no Effect.
-
 export type Slice = "events" | "guests" | "households";
 
 interface Recorded {

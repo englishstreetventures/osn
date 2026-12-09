@@ -70,15 +70,7 @@ export function ShellNotices() {
 
   return (
     <>
-      {/* Here because the shell mounts this once, on every route but the bare
-          ones, and keeps it across navigation and the breakpoint switch: the
-          page cache follows the session with no page reading it, and is
-          cleared when the shell goes. In the shell's lazy chunk rather than
-          the entry. */}
       <PageCacheScope />
-      {/* Here for the same reason: drawn once, above the shell switch, so a
-          create-profile sheet opened from either shell's account menu stays
-          open across 768px. Nothing until its chunk is in. */}
       <Show when={createProfileSheet()}>{(Sheet) => <Dynamic component={Sheet()} />}</Show>
       <Show
         when={shellError() !== null || signedOut() || listFailed() !== undefined || dialogsFailed()}
@@ -95,8 +87,6 @@ export function ShellNotices() {
             <Notice tone="info" size="sm" alert>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span>You've been signed out.</span>
-                {/* Opens once the dialogs' chunk is in, fetching it again if
-                  it failed: a click never opens a dialog later, unasked. */}
                 <Button
                   variant="secondary"
                   size="sm"

@@ -9,17 +9,8 @@ import {
   serveImages,
 } from "./tests/test-support/browser-commands.ts";
 
-/** Shared by both projects — same compiler, and the same Tailwind build the app ships. */
 const plugins = () => [solidPlugin(), tailwindcss()];
 
-/**
- * Escape hatch for environments that ship a prebuilt Chromium whose build
- * number doesn't match the pinned Playwright (dev containers and this repo's
- * cloud sessions both provide one under `$PLAYWRIGHT_BROWSERS_PATH` and set
- * `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`). Without this, Playwright insists on a
- * build it cannot find and the tier is unrunnable there short of a ~300MB
- * download. CI installs the matching browser and leaves this unset.
- */
 const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
 
 /**
@@ -94,7 +85,20 @@ export default defineConfig({
             "**/dist/**",
             "**/*.browser.test.{ts,tsx}",
             "**/*.ssr.test.{ts,tsx}",
+            "**/*.node.test.{ts,tsx}",
           ],
+          setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
+        },
+      },
+      {
+        plugins: plugins(),
+        test: {
+          name: "unit-node",
+          environment: "node",
+          transformMode: { web: [/\.[jt]sx?$/] },
+          include: ["tests/**/*.node.test.{ts,tsx}"],
+          passWithNoTests: true,
+          exclude: ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
         },
       },
@@ -116,15 +120,9 @@ export default defineConfig({
           passWithNoTests: true,
           browser: {
             enabled: true,
-            // `launchOptions` belongs to the PROVIDER, not to an entry in
-            // `instances` — passed there it is accepted and silently ignored.
             provider: playwright(executablePath ? { launchOptions: { executablePath } } : {}),
-            // `headless` must sit at this level too: set inside `instances` it
-            // does not take effect (vitest-dev/vitest#7661).
             headless: true,
             instances: [{ browser: "chromium" }],
-            // Lets a test flip `prefers-reduced-motion` for itself instead of
-            // running the whole suite twice under a second browser instance.
             commands: { emulateMedia, renderGuestFooter, serveImages },
           },
         },

@@ -1,11 +1,3 @@
-/**
- * `bun run test:e2e:repro`: runs the whole suite twice from a clean state and
- * fails unless both runs wrote the same `results.json`, byte for byte.
- *
- * Each run clears `e2e-artifacts/`, so run 1's file is copied out first. The
- * artifacts left behind are run 2's.
- */
-
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";

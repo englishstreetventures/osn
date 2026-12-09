@@ -32,14 +32,7 @@ const LOOK = {
   pill: "base:bg-ui-surface/60 base:rounded-ui-pill",
 } as const satisfies Readonly<Record<SkeletonStandIn, string>>;
 
-/**
- * The classes for `standsFor`, and a card's for anything it does not stand in
- * for: a value cast to `SkeletonStandIn` from stored data must not paint a
- * block with no corner and no fill. `Object.hasOwn`, so `constructor` is not
- * one.
- */
 function standInClass(standsFor: SkeletonStandIn | undefined): string {
-  // `String`, so a missing value is the key "undefined", which no look has.
   return Object.hasOwn(LOOK, String(standsFor)) ? LOOK[standsFor as SkeletonStandIn] : LOOK.card;
 }
 

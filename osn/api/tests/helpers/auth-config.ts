@@ -13,8 +13,6 @@ const BASE_CONFIG = {
   instanceName: "Musubi",
   origin: "http://localhost:5173",
   issuerUrl: "http://localhost:4000",
-  // Any stable 32+ byte string works — the salt only has to be constant
-  // within a test run for pairwise `sub` values to be reproducible.
   pairwiseSalt: "test-pairwise-salt-0123456789abcdef",
 } as const;
 
@@ -32,9 +30,6 @@ export async function makeTestAuthConfig(): Promise<AuthConfig> {
     jwtPublicKey: publicKey,
     jwtKid: kid,
     jwtPublicKeyJwk,
-    // A per-run key, like the signing pair above. Without one the TOTP service
-    // fails closed, which is correct in production and useless in a test. One
-    // key, no previous — the shape every tier has when no rotation is running.
     totpEncryptionKeys: createTotpKeyRing(await generateEphemeralTotpEncryptionKey()),
   };
 }

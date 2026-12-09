@@ -80,8 +80,6 @@ type CheckboxProps = Omit<SafeProps<"div">, "onChange" | "children"> & {
  * a note that comes and goes never remounts the input or takes its focus.
  */
 const Checkbox: Component<CheckboxProps> = (props) => {
-  // The input takes `name`, `value`, `id`, `disabled`, `required` and the
-  // `aria-*` wiring; the outer element takes the rest.
   const others = omit(
     props,
     "class",
@@ -116,10 +114,6 @@ const Checkbox: Component<CheckboxProps> = (props) => {
   const flag = (on: boolean | undefined) => (on ? "" : undefined);
 
   let input!: HTMLInputElement;
-  // A server-rendered page that the browser restores — a reload, a back
-  // navigation the cache missed — can tick or untick the input before it
-  // hydrates, and hydration writes no property. Put the caller's value back
-  // once mounted, so the box never shows a state the caller does not hold.
   onSettled(() => {
     input.checked = props.checked;
   });
@@ -128,7 +122,6 @@ const Checkbox: Component<CheckboxProps> = (props) => {
     <input
       ref={input}
       type="checkbox"
-      // `peer` marks the drawn box's focus outline; it is not a utility.
       class={native() ? NATIVE_CHECKBOX : "peer base:sr-only"}
       checked={props.checked}
       name={props.name}
@@ -148,21 +141,16 @@ const Checkbox: Component<CheckboxProps> = (props) => {
       )}
       aria-invalid={props["aria-invalid"]}
       onClick={(event) => {
-        // A click on the label reaches the input without focusing it in every
-        // engine; focus it, so a keyboard user carries on from here.
         event.currentTarget.focus();
       }}
       onChange={(event) => {
         const next = event.currentTarget.checked;
-        // Controlled: put the element back to the value it was given, and let
-        // `checked` move it if the caller agrees.
         event.currentTarget.checked = props.checked;
         props.onChange?.(next);
       }}
     />
   );
 
-  // The tick is drawn only while ticked, as Kobalte's indicator was.
   const drawnBox = (
     <span
       aria-hidden="true"
@@ -192,21 +180,17 @@ const Checkbox: Component<CheckboxProps> = (props) => {
     </span>
   );
 
-  // Reactive, so a box that changes after mount draws the new one whole.
   const box = () => (native() ? element : [element, drawnBox]);
 
   return (
     <div class={clsx(WRAP, props.class)} {...others}>
       <label
-        // The type is the row's, so the first-line slot and the words share
-        // one line height.
         class={clsx(
           native() ? NATIVE_ROW : DRAWN_ROW,
           native() ? NATIVE_TEXT[size()] : DRAWN_TEXT[size()],
           props.touch && [TOUCH_ROW, TOUCH_PULL],
         )}
       >
-        {/* A box with no words beside it, as in a table cell, is the row. */}
         <Show when={hasWords()} fallback={box()}>
           <span class={FIRST_LINE}>{box()}</span>
         </Show>

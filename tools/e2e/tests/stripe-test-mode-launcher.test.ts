@@ -6,17 +6,11 @@ import { join } from "node:path";
 import { stopAll, type Started } from "../src/processes";
 import { startListen } from "../src/stripe-test-mode-launcher";
 
-// The test-mode entry, run as the nightly job runs it. `--preflight` is the
-// job's first step: it decides whether the run happens, refuses a key that is
-// not a test-mode one before anything installs, and refuses an Environment any
-// branch but main could read the key from. None of it may print the key.
-
 const ENTRY = join(import.meta.dirname, "..", "src", "stripe-test-mode-launcher.ts");
 const key = (kind: string, mode: string, tail = "4eC39HqLyjWDarjtT1zdp7dc"): string =>
   [kind, mode, tail].join("_");
 const ACCOUNT = "acct_1Abc2Def3Ghi";
 
-/** GitHub's environments API, answering for one repository with whichever policy a test sets. */
 let policy: { environment: unknown; branches: unknown } = { environment: null, branches: null };
 const github = Bun.serve({
   port: 0,
@@ -165,8 +159,6 @@ describe("the run", () => {
   });
 });
 
-// `stripe listen` stood in for by a shell script, so what reaches the uploaded
-// log, and each way the CLI can fail to come up, is checked with no Stripe.
 describe("startListen", () => {
   const secret = ["whsec", "listenTestSecret0"].join("_");
   const testKey = key("sk", "test");
@@ -203,7 +195,6 @@ describe("startListen", () => {
       readyMs,
     });
 
-  /** The log once it holds `text`, or as it stands after two seconds. */
   const logWith = async (logPath: string, text: string): Promise<string> => {
     for (let i = 0; i < 40 && !readFileSync(logPath, "utf8").includes(text); i += 1) {
       await Bun.sleep(50);
@@ -250,8 +241,6 @@ describe("startListen", () => {
       await expect(start(cli, logPath, procs)).rejects.toThrow(
         `stripe listen exited (code 1) before it was ready; see ${logPath}`,
       );
-      // The exit can come before the CLI's last line is read, so wait for that
-      // line: an absent masked key proves nothing on a log that never held it.
       const log = await logWith(logPath, "Invalid API Key provided");
       expect(log).toContain("stripe listen exited (code 1)");
       expect(log).toContain(`Invalid API Key provided: ${key("sk", "test", "[redacted]")}`);
@@ -321,9 +310,6 @@ describe("the preflight and the run, refusing what they cannot check", () => {
   });
 });
 
-// The browser runs Stripe's own pages; only the worker calls Stripe, so only
-// the worker holds the key. Playwright gives the browser the runner's whole
-// environment unless the config names one.
 describe("the test-mode Playwright config", () => {
   test("launches the browser without the key, keeping the rest of the environment", async () => {
     const value = key("sk", "test");

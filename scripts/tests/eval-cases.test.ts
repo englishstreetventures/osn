@@ -2,12 +2,6 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The cases under `.claude/evals/` are data that `claude plugin eval` loads.
-// `claude plugin validate` does not read them, and a run bills the owner's
-// plan, so a case that cannot load would otherwise surface only after someone
-// paid for it. These checks hold the shape the format documents
-// (https://code.claude.com/docs/en/plugin-evals.md, "Eval suite reference").
-
 const ROOT = join(import.meta.dir, "..", "..");
 const EVALS = join(ROOT, ".claude", "evals");
 const SKILLS = join(ROOT, ".claude", "skills");
@@ -36,8 +30,6 @@ const GRADER_KEYS: Record<string, readonly string[]> = {
   baseline: ["baseline_file", "criteria"],
 };
 const COMMON_GRADER_KEYS = new Set(["type", "weight", "arm"]);
-// Options the docs give no default for: a grader without one cannot load or
-// grades nothing. `llm` needs a body or `criteria`, checked apart.
 const REQUIRED_GRADER_KEYS: Record<string, readonly string[]> = {
   regex: ["pattern"],
   tool_used: ["tool"],
@@ -60,9 +52,7 @@ const CASE_KEYS = new Set([
   "graders",
 ]);
 const CONTEXT_KEYS = new Set(["scaffold_script", "history_file", "add_dirs"]);
-// Suite-level directories that are not cases.
 const SUITE_DIRS = new Set(["results", "mocks"]);
-// Files the agent is meant to create, so its prompt need not name them.
 const CREATED_BY_AGENT = new Set([
   "prep-pr-missing-test-written/cire/api/tests/lib/guest-note.test.ts",
 ]);
@@ -71,10 +61,8 @@ const PINNED_URL = "https://github.com/englishstreetventures/osn.git";
 const PINNED_FETCH = new RegExp(
   `^git fetch -q --depth 1 ${PINNED_URL.replaceAll(".", "\\.")} [0-9a-f]{40}$`,
 );
-// `set -euo pipefail`, then only blank lines and comments, then the guard.
 const EMPTY_GUARD_FIRST =
   /^set -euo pipefail\n(?:[ \t]*(?:#[^\n]*)?\n)*if \[ -n "\$\(ls -A\)" \]; then\n(?: +[^\n]*\n)*? +exit 1\nfi\n/m;
-// Right after the local identity, so no fixture commit is signed.
 const SIGNING_OFF =
   /^git config user\.name [^\n]*\ngit config commit\.gpgsign false\ngit config tag\.gpgsign false\n/m;
 
@@ -121,7 +109,6 @@ function frontmatter(path: string): { data: Front; body: string } {
 const evalDirs = readdirSync(EVALS, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name);
-// A directory is a case when it holds `prompt.md` or `case.yaml`.
 const cases = evalDirs.filter(isCaseDir).toSorted();
 const skills = readdirSync(SKILLS);
 
@@ -131,16 +118,12 @@ test("every directory under evals is a case or a suite-level directory", () => {
 });
 
 test("every eval case is named after the skill it measures", () => {
-  // `--case '<skill>-*'` is how a run picks one skill's cases; a case no
-  // skill name prefixes is never picked.
   const orphans = cases.filter((name) => !skills.some((skill) => name.startsWith(`${skill}-`)));
   expect(cases.length).toBeGreaterThan(0);
   expect(orphans).toEqual([]);
 });
 
 test("a skill name that prefixes another skill's name is narrowed in the README", () => {
-  // `--case 'retro-*'` also selects every `retro-v2-*` case. Each such pair
-  // must sit in one README paragraph with both globs.
   const pairs = skills.flatMap((short) =>
     skills.filter((long) => long.startsWith(`${short}-`)).map((long) => [short, long] as const),
   );
@@ -189,7 +172,6 @@ test("the README case table matches each case's allowed_tools", () => {
 
 test("every scaffold parses, guards an empty workspace and strips the plugin's instructions", async () => {
   const wrong: string[] = [];
-  // The parse checks share no state, so every `bash -n` runs at once.
   const scaffolds = cases.filter((name) => existsSync(join(EVALS, name, "setup.sh")));
   const parses = await Promise.all(
     scaffolds.map(async (name) => {
@@ -206,8 +188,6 @@ test("every scaffold parses, guards an empty workspace and strips the plugin's i
     const check = parses[index];
     if (check && check.exitCode !== 0) wrong.push(`${name}: bash -n: ${check.stderr.trim()}`);
     const text = readFileSync(path, "utf8");
-    // Scaffolds run as the owner outside the sandbox, so the guard comes
-    // before every other command, and the only remote fetch is the pinned one.
     if (!EMPTY_GUARD_FIRST.test(text)) {
       wrong.push(
         `${name}: the empty-workspace guard is not the first command after set -euo pipefail`,
@@ -229,7 +209,6 @@ test("every scaffold parses, guards an empty workspace and strips the plugin's i
     if (!SIGNING_OFF.test(text)) {
       wrong.push(`${name}: commit.gpgsign and tag.gpgsign are not turned off after the identity`);
     }
-    // All of .claude, or all but metrics/ where the case reads it.
     const wholeClaude = /^rm -rf \.claude \.agents$/m.test(text);
     const keepsMetrics =
       /^find \.claude -mindepth 1 -maxdepth 1 ! -name metrics -exec rm -rf \{\} \+$/m.test(text) &&

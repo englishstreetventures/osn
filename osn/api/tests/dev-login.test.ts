@@ -10,21 +10,6 @@ import { osnLoggerLayer } from "../src/observability";
 import { DEV_PRINCIPAL } from "../src/routes/auth/dev-login";
 import { createTestLayerWithSqlite } from "./helpers/db";
 
-/**
- * The dev sign-in bypass. Passkeys are the only primary login factor, which
- * makes a seeded fixture account unreachable: nobody can enrol a WebAuthn
- * credential for a row a seed script wrote. `GET|POST /dev/login` mints a real
- * OSN session for that fixture so the whole OIDC chain downstream (organiser
- * portal, vendor portal, `@musubi/social`) runs untouched.
- *
- * It is gated twice and both gates must hold:
- *  - tier — `local` or `dev` only, named in the request-scoped env record's
- *    `OSN_ENV`, and failing closed on an unset `OSN_ENV` or a tier string
- *    neither parser recognises;
- *  - secret — `DEV_LOGIN_SECRET`, key-optional: unset ⇒ the routes are never
- *    mounted, so the surface is a 404 rather than a 401 that admits it exists.
- */
-
 let privB64 = "";
 let pubB64 = "";
 const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString("base64");
@@ -37,20 +22,12 @@ beforeAll(async () => {
 
 const SECRET = "d".repeat(32);
 
-/** The local tier, named, with the secret bound — what the Bun devloop hands `buildAppDeps`. */
 const LOCAL = { OSN_ENV: "local", DEV_LOGIN_SECRET: SECRET };
 
-/**
- * `return_to` targets. Its own var — NOT the CORS allowlist, which also feeds
- * the CSRF origin guard, so a redirect target added there would widen that
- * guard for every route.
- */
 const RETURN_ORIGINS = "http://localhost:4322,http://localhost:4326";
 
-/** An origin the local CORS fallback allows, so a POST clears the origin guard. */
 const ALLOWED_ORIGIN = "http://localhost:1422";
 
-/** A deployed env that satisfies every non-local guard, so the tier is what varies. */
 const deployedEnv = (osnEnv: string): Record<string, string> => ({
   OSN_ENV: osnEnv,
   OSN_ISSUER_URL: "https://api.osn.test",
@@ -62,6 +39,7 @@ const deployedEnv = (osnEnv: string): Record<string, string> => ({
   OSN_SESSION_IP_PEPPER: "x".repeat(32),
   OSN_PAIRWISE_SALT: "p".repeat(32),
   INTERNAL_SERVICE_SECRET: "i".repeat(32),
+  OSN_ARC_KID_SECRET: "k".repeat(32),
   OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
 });
 
@@ -88,7 +66,6 @@ const post = (path: string, body: unknown, origin: string | null = ALLOWED_ORIGI
     body: JSON.stringify(body),
   });
 
-/** The form POST the dev sign-in page sends. No Origin: the guard exempts this exact path. */
 const formPost = (fields: Record<string, string>) =>
   new Request("http://localhost/dev/login/form", {
     method: "POST",
@@ -115,8 +92,6 @@ describe("dev-login gate", () => {
   });
 
   it("is absent when OSN_ENV is unset, even with the secret bound", async () => {
-    // Every other gate reads an unset OSN_ENV as local. This one does not: a
-    // Worker that lost its tier var must not gain a passkey-less sign-in.
     const { deps, app } = await build({ DEV_LOGIN_SECRET: SECRET });
     expect(deps.devLogin).toBeNull();
     const res = await app.handle(get("/dev/login"));
@@ -145,9 +120,6 @@ describe("dev-login gate", () => {
     expect((await app.handle(get("/dev/login"))).status).toBe(404);
   });
 
-  // Fails closed the same way the OpenAPI gate does: `isNonLocal` counts
-  // anything that isn't exactly `local` as deployed, and
-  // `parseDeploymentEnvironment` answers `dev` only for `dev`/`development`.
   it("is absent on an unrecognised tier string", async () => {
     const { app } = await build({ ...deployedEnv("developement"), DEV_LOGIN_SECRET: SECRET });
     expect((await app.handle(get("/dev/login"))).status).toBe(404);
@@ -264,14 +236,10 @@ describe("dev-login", () => {
       session: { access_token: string; token_type: string };
       profile: { id: string; handle: string };
     };
-    // The cire dev seed writes this exact profile id as the seeded wedding's
-    // owner, so the session must name it or the organiser portal signs in as a
-    // stranger with nothing to show.
     expect(body.profile.id).toBe(DEV_PRINCIPAL.profileId);
     expect(body.profile.handle).toBe(DEV_PRINCIPAL.handle);
     expect(body.session.token_type).toBe("Bearer");
     expect(body.session.access_token.length).toBeGreaterThan(0);
-    // The refresh token stays out of the body — cookie only.
     expect(JSON.stringify(body.session)).not.toContain("refresh");
 
     const cookie = res.headers.get("set-cookie") ?? "";
@@ -279,8 +247,6 @@ describe("dev-login", () => {
   });
 
   it("provisions the principal exactly once across repeated calls", async () => {
-    // `osn-db-dev` is never reset, so provisioning has to survive being run on
-    // every sign-in and every deploy without piling up rows.
     const { app, db } = await build(LOCAL);
     const first = await app.handle(devLogin(SECRET));
     const second = await app.handle(devLogin(SECRET));
@@ -295,9 +261,6 @@ describe("dev-login", () => {
   });
 
   it("gives a principal provisioned with no passkey one, so its session renews", async () => {
-    // A database provisioned before the principal had a passkey holds the
-    // account already, so provisioning does not run: the sign-in still writes
-    // the passkey, or `/token` refuses the session it mints.
     const { app, db } = await build(LOCAL);
     await app.handle(devLogin(SECRET));
     await db.delete(passkeys);
@@ -322,8 +285,6 @@ describe("dev-login", () => {
   });
 
   it("fails the sign-in when another account holds the principal's credential id", async () => {
-    // A session written without the principal's passkey would be refused at
-    // its first `/token` and `/authorize`; the sign-in says so instead.
     const { app, db } = await build(LOCAL);
     const now = new Date();
     await db.insert(accounts).values({
@@ -348,10 +309,6 @@ describe("dev-login", () => {
   });
 
   it("provisions the principal again beside another default profile of its account", async () => {
-    // An account holds one default profile. With the principal's profile and
-    // organisation deleted and another profile now the account's default, the
-    // next sign-in puts the principal back as a plain profile, not a second
-    // default the index refuses.
     const { app, db } = await build(LOCAL);
     await app.handle(devLogin(SECRET));
     await db.delete(organisationMembers);
@@ -379,9 +336,6 @@ describe("dev-login", () => {
   });
 
   it("names the seeded owner by its literal id", async () => {
-    // Deliberately not `DEV_PRINCIPAL.profileId`: this string is a contract with
-    // `cire/db/seed/data/wedding.ts`, and a test that reads the constant would
-    // stay green through a rename that silently orphans the seeded wedding.
     const { app } = await build(LOCAL);
     const body = (await (await app.handle(devLogin(SECRET))).json()) as {
       profile: { id: string; handle: string };
@@ -414,8 +368,6 @@ describe("dev-login", () => {
     const cookies = res.headers.getSetCookie();
     expect(cookies.some((c) => c.startsWith("osn_session="))).toBe(true);
     expect(cookies.some((c) => c.startsWith("osn_has_session=1"))).toBe(true);
-    // The page's URL can carry return_to, and nothing about a sign-in should
-    // reach another site through Referer.
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
   });
 
@@ -429,9 +381,6 @@ describe("dev-login", () => {
   });
 
   it("mints a session cookie the /token grant actually redeems", async () => {
-    // The whole point of the bypass is that everything downstream runs
-    // untouched — so the cookie has to be a real rotating session, not a
-    // lookalike this route alone understands.
     const { app } = await build(LOCAL);
     const cookie = (await app.handle(devLogin(SECRET))).headers
       .getSetCookie()
@@ -455,9 +404,6 @@ describe("dev-login", () => {
   });
 
   it("answers 500 when provisioning cannot land the principal", async () => {
-    // A squatted handle makes the `users` insert a no-op conflict, so the
-    // profile is still missing after provisioning. Better a loud 500 than a
-    // session for whoever holds the handle.
     const { app, db } = await build(LOCAL);
     const now = new Date();
     db.insert(accounts)
@@ -495,15 +441,11 @@ describe("dev-login", () => {
     const body = (await res.json()) as { profile: { id: string } };
     expect(body.profile.id).toBe(DEV_PRINCIPAL.profileId);
 
-    // No Origin header ⇒ the guard answers before the route ever runs.
     const guarded = await app.handle(post("/dev/login", { secret: SECRET }, null));
     expect(guarded.status).toBe(403);
   });
 
   it("rejects a POST with no secret in the body before touching the DB", async () => {
-    // 422 from the TypeBox body schema, not one of the declared responses —
-    // the secret is `t.String()` there rather than optional, so a bodyless
-    // caller never reaches the constant-time compare.
     const { app, db } = await build(LOCAL);
     const res = await app.handle(post("/dev/login", {}));
     expect(res.status).toBe(422);
@@ -530,7 +472,6 @@ describe("dev-login", () => {
     });
     const target = "https://host.dev.cireweddings.com/dashboard";
     expect((await app.handle(devLogin(SECRET, target))).headers.get("location")).toBe(target);
-    // The tier's CORS origin is a different list and grants nothing here.
     const cors = await app.handle(devLogin(SECRET, "https://app.osn.test/x"));
     expect(cors.status).toBe(400);
   });
@@ -558,15 +499,14 @@ describe("dev-login", () => {
       DEV_LOGIN_RETURN_ORIGINS: RETURN_ORIGINS,
     });
     const targets = [
-      "//evil.test/x", // protocol-relative: no origin at all
-      "http://localhost:4322.evil.test/x", // allowlisted host as a prefix
-      "http://evil.test/http://localhost:4322", // allowlisted origin in the path
-      "https://localhost:4322/x", // right host + port, wrong scheme
-      "http://user@localhost:4322@evil.test/x", // userinfo confusion
-      "javascript:alert(1)", // not http at all
-      "/dashboard", // relative: no origin to check
+      "//evil.test/x",
+      "http://localhost:4322.evil.test/x",
+      "http://evil.test/http://localhost:4322",
+      "https://localhost:4322/x",
+      "http://user@localhost:4322@evil.test/x",
+      "javascript:alert(1)",
+      "/dashboard",
     ];
-    // Keyed by target so a failure names the shape that got through.
     const outcomes: Record<string, { status: number; location: string | null }> = {};
     const expected: Record<string, { status: number; location: string | null }> = {};
     for (const target of targets) {

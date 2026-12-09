@@ -6,72 +6,8 @@ import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The stuck stack on the Guests module, at the size a wedding reaches: 300
- * households, five events, 900 guests, in the real `ModuleShell` under the
- * real `TopBar` (`test-support/organiser-page.tsx`).
- *
- * As the page scrolls, layers hold at the top of the window, each one's top at
- * the foot of the one above: the top bar, the module's view bar, then the
- * view's own — the RSVP table's head row; the households' head strip and the
- * bar of the household on screen; the editor's card header. What is checked,
- * at 1280×800 and 390×844, on each tab:
- *
- * - the layers meet to the pixel, and the whole stack stays inside the owner's
- *   limit (220px on a laptop, 200px on a phone), the fixed rows at their
- *   declared heights;
- * - the household bar that holds is the household on screen, and no other;
- * - a search, made deep in a list, brings the list back to the stack's foot and
- *   leaves focus in the field; made at the top, it moves nothing;
- * - a sub-tab change made with the bar stuck puts the new panel at the foot,
- *   and does not move again when its data lands;
- * - a control taking focus deep in a list is never left under the stack;
- * - a phone scrolls nothing sideways; the rail stays under the top bar;
- * - each view goes narrow below the panel width its wide layout needs and no
- *   sooner, with every action still on screen and reachable either side;
- * - the invite builder's own sticky tabs sit under the bar, or under the top
- *   bar where a module has no bar, and a module with no bar leaves no
- *   `--bar-h` behind;
- * - a reply filter, a sort or another event, chosen deep in the RSVP list,
- *   brings it back to the foot as a search does;
- * - the panel's hold lets go when the data lands, when it fails, and when the
- *   host leaves first; `--bar-h` is written once per settled height, not on
- *   every frame of the bar's slide;
- * - an invite-message link followed from deep in a list lands its heading on
- *   screen;
- * - icon-only controls show their names in the page's one tooltip on keyboard
- *   focus, and a household's mark its explanation on hover; no household
- *   control or editor head mounts a popup of its own;
- * - the household list draws only the households near the screen
- *   (`src/lib/window-list.ts`): at most 30 of the 300, the last reachable at
- *   the end, focus and an open menu's household kept drawn however far the
- *   page moves, Tab and Shift+Tab walking on past the drawn edge, a search
- *   drawing only matches edge to edge, nothing jumping as the page scrolls up
- *   (one window, or three with focus held) or the panel crosses its narrow
- *   line, every household in print, and a line for a screen reader naming
- *   which households are drawn;
- * - the editor's cards are drawn the same way, edited in place: at most 30,
- *   Tab and Shift+Tab past the drawn edge, Add household and "Fix 1 error"
- *   landing focus on screen in a card not drawn (on the Email field when an
- *   address is all that is wrong), focus left where it was when the host
- *   scrolls as the card arrives, an open popover's card and a card's sideways
- *   scroll kept (and dropped on a reload), the page still as a card gains or
- *   loses a guest, the card being read held as Undo, Discard or a reload puts
- *   a household back far above, as the household just above it is deleted and
- *   put back, and on every frame as the panel crosses its narrow line either
- *   way, a deleted card closed over, and every card in print.
- *
- * Artifacts: a screenshot per tab, size and theme, scrolled, and of the
- * editor's save bar offering "Fix 1 error", in `__screenshots__/` beside this
- * file; `cire/host/.vitest/guests-stack/results.json`, one pass or fail per
- * named check, with no pixel values so a rerun writes the same file; and
- * `virtual.json` beside it, how many households or cards and nodes each list
- * drew at each width. All are gitignored.
- */
-
 const { authFetch, changeRows } = vi.hoisted(() => ({
   authFetch: vi.fn(),
-  /** What the RSVP table's read of the rows a guest changed answers; null by default. */
   changeRows: {
     value: null as null | { markSeq: number; rows: { guestId: string; eventId: string | null }[] },
   },
@@ -141,7 +77,6 @@ const FULL: PageRoutes = {
   households: HOUSEHOLDS_300,
 };
 
-/** Every invite section empty: the builder's own fixture. */
 const EMPTY_CUSTOMISATION = {
   designId: "classic",
   hero: { title: null, subtitle: null, imageUrl: null },
@@ -156,20 +91,15 @@ const EMPTY_CUSTOMISATION = {
   },
 };
 
-// ── The record ───────────────────────────────────────────────────────────────
 const results: Record<string, "pass" | "fail"> = {};
-/** How much of the household list is drawn, per width: `virtual.json`. */
 const virtual: Record<string, { households: number; nodes: number }> = {};
 
-/** Assert `ok`, and write the outcome under `name` for the artifact. */
 function expectPass(name: string, ok: boolean, detail = "") {
   results[name] = ok ? "pass" : "fail";
   expect(ok, `${name}${detail ? ` — ${detail}` : ""}`).toBe(true);
 }
 
 beforeAll(() => {
-  // Positions are what is read here; no transition may sit between a change
-  // and its measurement.
   const style = document.createElement("style");
   style.dataset.noTransitions = "";
   style.textContent = "*, *::before, *::after { transition: none !important; }";
@@ -203,7 +133,6 @@ afterAll(async () => {
   }
 });
 
-// ── Page helpers ─────────────────────────────────────────────────────────────
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const frames = (n = 2) =>
@@ -213,16 +142,6 @@ const frames = (n = 2) =>
     step(n);
   });
 
-/**
- * Read `read()` once a frame, until the function returned is called, which
- * hands back every reading, rounded to a tenth of a pixel. Started before a
- * change, its callback is the first of each frame's, so each reading is of
- * the frame before as it was painted — as long as the change itself is made
- * inside a frame's callbacks (`await frames(1)` first), not between frames,
- * where a reading would catch a page the frame's resize observers have not
- * yet answered. The list's own correction, a frame late, runs after the
- * reading, so a frame painted out of place is caught.
- */
 function everyFrame(read: () => number): () => number[] {
   const seen: number[] = [];
   let on = true;
@@ -243,11 +162,6 @@ function render(opts: PageOptions, routes: PageRoutes = FULL) {
   return renderOrganiserPage(opts);
 }
 
-/**
- * Wait until the tab on screen has drawn its list. Each list draws only the
- * rows near the screen, so each is in once a few are drawn, the read is no
- * longer busy, and the page is as long as the whole list.
- */
 async function loaded(sub: string) {
   const selector =
     sub === "list"
@@ -264,43 +178,26 @@ async function loaded(sub: string) {
   await frames();
 }
 
-// ── The households drawn ─────────────────────────────────────────────────────
-/** The households the list has drawn, in the order they are in the page. */
 const drawn = () => [...document.querySelectorAll<HTMLElement>("[role=group][aria-labelledby]")];
 
-/** A household's name, as its bar reads it. */
 const nameOf = (group: Element) =>
   document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent ?? "";
 
-/** A household's number in the fixture: every name ends in it ("Sharma 120"). */
 const numberOf = (group: Element) => Number(/(\d+)$/.exec(nameOf(group))?.[1] ?? Number.NaN);
 
-/** Household `n`, if it is drawn. */
 const household = (n: number) => drawn().find((g) => numberOf(g) === n);
 
-// ── The editor's cards drawn ─────────────────────────────────────────────────
-/** The editor's household cards drawn, in the order they are in the page. */
 const cards = () => [...document.querySelectorAll<HTMLElement>("[data-edit-card]")];
 
-/** A card's household name, as its name field holds it. */
 const cardName = (card: Element) =>
   card.querySelector<HTMLInputElement>("input[aria-label='Household name']")?.value ?? "";
 
-/** A card's household number in the fixture ("Sharma 120"). */
 const cardNumber = (card: Element) => Number(/(\d+)$/.exec(cardName(card))?.[1] ?? Number.NaN);
 
-/** Household `n`'s card, if it is drawn. */
 const cardFor = (n: number) => cards().find((c) => cardNumber(c) === n);
 
-/** The line the editor's cards stick under: the top bar and the view bar. */
 const editLine = (scope: Element) => cssPx("calc(var(--chrome-h) + var(--bar-h, 0px))", scope);
 
-/**
- * Scroll until household `n`'s card is drawn, then put its top `above` px
- * over the foot of the stuck stack (under it). Jumps by the cards' measured
- * height rather than stepping from the top, so a card 200 deep is found in a
- * few moves.
- */
 async function bringCard(n: number, above = 0): Promise<HTMLElement> {
   for (let i = 0; i < 60 && cardFor(n) === undefined; i += 1) {
     const drawnNow = cards().toSorted((a, b) => rect(a).top - rect(b).top);
@@ -319,13 +216,11 @@ async function bringCard(n: number, above = 0): Promise<HTMLElement> {
   return cardFor(n)!;
 }
 
-/** The editor's unsaved-changes bar, once the draft is dirty. */
 const saveBar = () =>
   screen
     .queryByRole("button", { name: /^(Save changes|Working…)$/ })
     ?.closest<HTMLElement>(".fixed") ?? null;
 
-/** Scroll until household `n` is drawn, then put its top `below` px under the stack. */
 async function bringHousehold(n: number, below = 0): Promise<HTMLElement> {
   const group = await revealWhere((g) => numberOf(g) === n, "[role=group][aria-labelledby]");
   window.scrollTo(0, scrollY + rect(group).top - rowLine(group) + below);
@@ -333,12 +228,6 @@ async function bringHousehold(n: number, below = 0): Promise<HTMLElement> {
   return household(n)!;
 }
 
-/**
- * Wait, a frame at a time, until the page has stopped moving: the same scroll
- * position and the same households (or, on Edit, cards) at the same places
- * for 12 frames running, which outlasts the list's 150ms wait for the end of a
- * scroll. Gives up after two seconds' worth of frames.
- */
 async function whenStill() {
   let last = "";
   let same = 0;
@@ -354,7 +243,6 @@ async function whenStill() {
   }
 }
 
-/** The controls in `scope` Tab stops on, in order. */
 const tabStops = (scope: Element) =>
   [
     ...scope.querySelectorAll<HTMLElement>(
@@ -364,25 +252,17 @@ const tabStops = (scope: Element) =>
 
 const rect = (el: Element) => el.getBoundingClientRect();
 
-/** The households drawn, top down. */
 const drawnDown = () => drawn().toSorted((a, b) => rect(a).top - rect(b).top);
 
-/**
- * Whether each of `rows`, top down, starts where the one before ends, to the
- * pixel: the households are placed from measured and estimated heights, so a
- * gap or an overlap between two of them is a sum gone wrong.
- */
 const edgeToEdge = (rows: readonly Element[]) =>
   rows.slice(1).every((g, i) => Math.abs(rect(g).top - rect(rows[i]!).bottom) <= 1);
 const edges = (rows: readonly Element[]) =>
   rows.map((g) => `${numberOf(g)}: ${rect(g).top}–${rect(g).bottom}`).join(", ");
 const viewBar = () => document.querySelector<HTMLElement>("[data-view-bar]")!;
 
-/** The one of `els` whose top sits at `y`, to the pixel. */
 const at = (els: Iterable<Element>, y: number) =>
   [...els].find((el) => Math.abs(rect(el).top - y) <= 1);
 
-/** The stack's layers on the tab on screen, top down, as they hold now. */
 function layers(sub: string, compact: boolean): { name: string; el: Element | undefined }[] {
   const out: { name: string; el: Element | undefined }[] = [
     { name: "top bar", el: topBar() },
@@ -410,16 +290,10 @@ function layers(sub: string, compact: boolean): { name: string; el: Element | un
   return out;
 }
 
-/** The line a view's own rows stick under: the chrome, the bar, the heads. */
 function rowLine(scope: Element): number {
   return cssPx("calc(var(--chrome-h) + var(--bar-h, 0px) + var(--heads-h, 0px))", scope);
 }
 
-/**
- * Scroll to the middle of the page, well into the list — and, on a tab whose
- * layers belong to one household or card, 60px into one, so its layer is held
- * rather than being pushed out by the end of the one before.
- */
 async function scrollMid(sub = "rsvps") {
   window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
   await frames();
@@ -433,7 +307,6 @@ async function scrollMid(sub = "rsvps") {
   await frames();
 }
 
-/** A picture of the window, not the whole page. */
 async function screenshotWindow(name: string) {
   const frame = document.createElement("div");
   frame.style.cssText = "position:fixed;inset:0;pointer-events:none";
@@ -445,20 +318,17 @@ async function screenshotWindow(name: string) {
   frame.remove();
 }
 
-/** Whether `el` is the thing painted at its own centre. */
 function onTop(el: Element): boolean {
   const r = rect(el);
   const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return hit !== null && el.contains(hit);
 }
 
-/** Whether `el` is wholly inside the window and painted on top. */
 function reachable(el: Element): boolean {
   const r = rect(el);
   return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && onTop(el);
 }
 
-/** The px height of a CSS length, measured in the page's own scope. */
 function cssPx(value: string, scope: Element = document.querySelector("main")!): number {
   const probe = document.createElement("div");
   probe.style.cssText = `position:absolute;visibility:hidden;height:${value}`;
@@ -468,7 +338,6 @@ function cssPx(value: string, scope: Element = document.querySelector("main")!):
   return h;
 }
 
-// ── The stack ────────────────────────────────────────────────────────────────
 describe("the stuck stack on Guests", () => {
   for (const [width, height] of SIZES) {
     const compact = width === 390;
@@ -498,8 +367,6 @@ describe("the stuck stack on Guests", () => {
           total <= LIMIT[width],
           `${total}px`,
         );
-        // The fixed rows are the heights the stylesheet declares, which is
-        // what a focused control's scroll margin adds up.
         if (sub === "list") {
           const bar = stack.at(-1)!.el!;
           expectPass(
@@ -550,7 +417,6 @@ describe("the stuck stack on Guests", () => {
         nameOf(group),
       );
       expectPass(`Households ${width}: the held bar is painted`, onTop(ownBar));
-      // Of the households drawn: the list draws only those near the screen.
       const earlier = drawn()
         .filter((g) => numberOf(g) < k)
         .map((g) => g.querySelector("[data-household-bar]")!);
@@ -566,9 +432,6 @@ describe("the stuck stack on Guests", () => {
       await loaded("rsvps");
       await scrollMid();
       const foot = rect(layers("rsvps", compact).at(-1)!.el!).bottom;
-      // A reply button well down the screen, then the page scrolled so it
-      // sits just under the stack, where the browser would take it for on
-      // screen if the stack did not say otherwise.
       const buttons = [
         ...document.querySelectorAll<HTMLButtonElement>("button[aria-label*=' reply for ']"),
       ];
@@ -591,8 +454,6 @@ describe("the stuck stack on Guests", () => {
       render({ module: "guests", sub: "list" });
       await loaded("list");
       await scrollMid("list");
-      // A plus-one switch well down the screen, scrolled to just under the
-      // household's held bar, then focused: the browser must bring it out.
       const stackFoot = () => rect(layers("list", compact).at(-1)!.el!).bottom;
       const foot = stackFoot();
       const switches = [...document.querySelectorAll<HTMLElement>("[role=switch]")];
@@ -615,9 +476,6 @@ describe("the stuck stack on Guests", () => {
     });
   }
 
-  // Phones only: a laptop's tables are wide by design. The household list
-  // draws only the households near the screen, so it is read at the top and
-  // again at the end.
   it(`at 390: nothing on RSVPs or Households scrolls sideways`, async () => {
     await page.viewport(390, 844);
     for (const sub of ["rsvps", "list"] as const) {
@@ -650,7 +508,6 @@ describe("the stuck stack on Guests", () => {
     }
   });
 
-  // Laptops only: a phone has no rail, only the module sheet.
   it(`at 1280: the rail stays under the top bar`, async () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "list" });
@@ -665,8 +522,6 @@ describe("the stuck stack on Guests", () => {
   });
 });
 
-// ── One popup for the page ───────────────────────────────────────────────────
-/** The page's one tooltip panel, if open. `aria-hidden`, so found by attribute. */
 const tipPanel = () => document.querySelector<HTMLElement>("[data-tip-panel]");
 
 describe("one popup for the page, not one per control", () => {
@@ -675,7 +530,6 @@ describe("one popup for the page, not one per control", () => {
       await page.viewport(width, height);
       render({ module: "guests", sub: "list" });
       await loaded("list");
-      // Kobalte's own triggers carry these attributes whatever their state.
       const noTrigger = () =>
         document.querySelector(
           "[data-household-bar] [data-closed], [data-household-bar] [data-expanded], [data-household-bar] [aria-haspopup='true']",
@@ -731,7 +585,6 @@ describe("one popup for the page, not one per control", () => {
       "tip 390: the icon-only sub-tab is not described by it",
       !tab.hasAttribute("aria-describedby"),
     );
-    // The mode switch keeps its own description, the hint under the bar.
     const mode = within(viewBar()).getByRole("radio", { name: "Spreadsheet import" });
     const hint = mode.getAttribute("aria-describedby");
     mode.focus();
@@ -776,14 +629,11 @@ describe("one popup for the page, not one per control", () => {
   });
 });
 
-// ── Searches and view changes ────────────────────────────────────────────────
 describe("the Guests views' bar icon buttons", () => {
-  /** `button`'s fill, edge and ink, each as one comparable paint. */
   const look = (button: Element) => {
     const style = getComputedStyle(button);
     return [style.backgroundColor, style.borderTopColor, style.color].map((c) => over(c, "#000"));
   };
-  /** The bar's hover, as the portal paints it, read off a probe. */
   function lifted() {
     const probe = document.createElement("div");
     probe.style.cssText =
@@ -816,8 +666,6 @@ describe("the Guests views' bar icon buttons", () => {
 
 describe("moving within the stack", () => {
   const searchbox = () => within(viewBar()).getByRole("searchbox");
-  /** The guests' rows the table has drawn: it draws only those near the
-   *  screen, between spacer rows that are no guest's. */
   const guestRows = () => document.querySelectorAll("tbody > tr[data-row-key]");
 
   it("brings a long search result back to the foot of the stack, focus kept", async () => {
@@ -828,11 +676,9 @@ describe("moving within the stack", () => {
     await frames();
     const box = searchbox();
     box.focus({ preventScroll: true });
-    // A surname a twelfth of the list carries: far more than a screen of rows.
     await userEvent.fill(box, "Sharma");
     await frames();
     const rows = guestRows();
-    // The table body stands for every row left, drawn or not.
     expectPass(
       "search deep: more than a screen of rows is left",
       rect(document.querySelector("tbody")!).height > innerHeight,
@@ -862,7 +708,6 @@ describe("moving within the stack", () => {
     await loaded("rsvps");
     window.scrollTo(0, document.documentElement.scrollHeight);
     await frames();
-    // One household's code: a row or two, far shorter than the page was.
     await userEvent.fill(searchbox(), GUESTS_300[200]!.publicId);
     await frames();
     const rows = guestRows();
@@ -877,8 +722,6 @@ describe("moving within the stack", () => {
     );
   });
 
-  // The search is not the only thing that redraws the list: a reply filter, a
-  // sort and another event do too, and each is pressed deep in the list.
   const TRIGGERS = [
     ["the No reply filter", () => within(viewBar()).getByRole("radio", { name: /^No reply/ })],
     [
@@ -904,9 +747,6 @@ describe("moving within the stack", () => {
       const headFoot = rect(document.querySelector("thead th")!).bottom;
       const first = rect(rows[0]!).top;
       expectPass(`${what}: the first row is not under the stack`, first >= headFoot - 1);
-      // Where more than a screen of rows is left, the first sits at the foot.
-      // How many are left is what the table's screen-reader line names: it
-      // draws only the rows near the screen.
       const left = rangeTotal();
       expectPass(
         `${what}: the first row sits at the stack's foot`,
@@ -924,8 +764,6 @@ describe("moving within the stack", () => {
     window.scrollTo(0, document.documentElement.scrollHeight);
     await frames();
     await userEvent.fill(searchbox(), "Sharma");
-    // Every household drawn is a match once the search has taken: the list
-    // draws only those near the screen, so a count alone would pass at once.
     await vi.waitFor(() =>
       expect(drawn().length > 0 && drawn().every((g) => nameOf(g).includes("Sharma"))).toBe(true),
     );
@@ -1012,15 +850,11 @@ describe("moving within the stack", () => {
     expectPass("hold left: let go with RSVPs gone", panel.style.minHeight === "");
   });
 
-  // A short window, so the invite builder the link opens is long enough that
-  // the page is not simply clamped back to its top.
   it("lands the heading an invite-message link opens on screen, from deep in a list", async () => {
     await page.viewport(1280, 400);
     render({ module: "guests", sub: "list" }, { ...FULL, customisation: EMPTY_CUSTOMISATION });
     await loaded("list");
     const link = screen.getByRole("link", { name: "Invite, Codes" });
-    // The links just under the view bar: the module's heading has gone under
-    // the top bar.
     window.scrollTo(0, scrollY + rect(link).top - rect(viewBar()).bottom - 4);
     await frames();
     expectPass(
@@ -1067,8 +901,6 @@ describe("moving within the stack", () => {
       Math.abs(cssPx("var(--bar-h)", document.querySelector("thead")!) - rect(viewBar()).height) <=
         0.5,
     );
-    // Before the bar's first measure there is no --bar-h; a layer then holds
-    // at the top bar's foot rather than nowhere.
     (shell as HTMLElement).style.removeProperty("--bar-h");
     const th = document.querySelector("thead th")!;
     expectPass(
@@ -1090,14 +922,10 @@ describe("moving within the stack", () => {
       if (name === "--bar-h") writes.push(String(value));
       set(name, value, priority);
     };
-    // This case needs the slide itself: the file's transition kill is lifted.
     const still = document.querySelector<HTMLStyleElement>("style[data-no-transitions]")!;
     still.sheet!.disabled = true;
     try {
       view.setSub("rsvps");
-      // While the bar slides to its new height, the layers under it already
-      // hold at the height it is sliding to: --bar-h is the settled height,
-      // not the bar's height of the moment.
       let midSlide = 0;
       let ahead = 0;
       for (let i = 0; i < 30; i += 1) {
@@ -1117,8 +945,6 @@ describe("moving within the stack", () => {
       );
       await loaded("rsvps");
       await wait(600);
-      // One write per height the bar settles at: the placeholder row while the
-      // replies load, then the loaded row, which is the same height today.
       expectPass(
         "bar-h writes: at most one per settled height",
         writes.length >= 1 && writes.length <= 2,
@@ -1144,7 +970,6 @@ describe("moving within the stack", () => {
     box.scrollLeft = 160;
     await vi.waitFor(() => expect(strip.scrollLeft).toBe(box.scrollLeft));
     expectPass("strip: follows the box", strip.scrollLeft === box.scrollLeft);
-    // The columns line up: each head over its own column's cells.
     const heads = [...strip.querySelectorAll("th")];
     const cells = [...box.querySelectorAll("tbody tr:first-child > td")];
     expectPass(
@@ -1152,7 +977,6 @@ describe("moving within the stack", () => {
       heads.length === cells.length &&
         heads.every((h, i) => Math.abs(rect(h).left - rect(cells[i]!).left) <= 1),
     );
-    // Another card's strip is its own.
     const other = document.querySelectorAll<HTMLElement>("[data-edit-card] [data-head-strip]")[0]!;
     expectPass("strip: another card's strip stays put", other.scrollLeft === 0);
   });
@@ -1183,12 +1007,10 @@ describe("moving within the stack", () => {
       "event name: the head says it is open",
       button.getAttribute("aria-expanded") === "true",
     );
-    // The short name is no button.
     expectPass(
       "event name: a name that fits is plain",
       card.querySelector("[data-head-strip] button[aria-label='Event: Mehndi']") === null,
     );
-    // One popover for the editor: no head is a Kobalte trigger of its own.
     expectPass(
       "event name: no head mounts a popover of its own",
       document.querySelector(
@@ -1205,7 +1027,6 @@ describe("moving within the stack", () => {
       "event name: the head says it is closed",
       button.getAttribute("aria-expanded") === "false",
     );
-    // Another card's head opens the same popover there.
     const other = document
       .querySelectorAll("[data-edit-card]")[1]!
       .querySelector<HTMLButtonElement>(
@@ -1218,28 +1039,14 @@ describe("moving within the stack", () => {
       "event name: one popover at a time",
       document.querySelectorAll("[role=dialog]").length === 1,
     );
-    // Its head gone — the card redrawn, or the column grown to fit — the
-    // popover goes too, rather than stay open over nothing.
     other.remove();
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expectPass("event name: no popover outlives its head", screen.queryByRole("dialog") === null);
   });
 });
 
-// ── A long list draws near the screen ────────────────────────────────────────
-/**
- * The household list draws only the households near the screen
- * (`src/lib/window-list.ts`, `cire/host/DESIGN.md` §Long lists draw near the
- * screen). Each case is one way that goes wrong: too much drawn, a household
- * out of reach, focus or a menu's household dropped as the page moves, Tab
- * stopping at the drawn edge, a row showing another household after a search,
- * rows parting or overlapping, rows jumping as the page scrolls up or the
- * panel narrows, a print missing households, and a screen reader left not
- * knowing there is more.
- */
 describe("a long list draws near the screen", () => {
   const searchbox = () => within(viewBar()).getByRole("searchbox");
-  /** The status a search writes, "12 households match". */
   const matchStatus = () =>
     screen
       .queryAllByRole("status")
@@ -1253,8 +1060,6 @@ describe("a long list draws near the screen", () => {
       const groups = drawn();
       const nodes = groups.reduce((n, g) => n + 1 + g.querySelectorAll("*").length, 0);
       virtual[String(width)] = { households: groups.length, nodes };
-      // Halfway down, the households drawn run unbroken across the window,
-      // and past each edge of it by no more than the list's four.
       window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
       await whenStill();
       const mid = drawnDown();
@@ -1312,11 +1117,7 @@ describe("a long list draws near the screen", () => {
       await page.viewport(width, height);
       render({ module: "guests", sub: "list" });
       await loaded("list");
-      // Only the households at the top are measured yet; the rest are laid
-      // out from the estimate the list fitted to those.
       const estimated = document.documentElement.scrollHeight;
-      // A window at a time to the end, so every household is drawn and
-      // measured.
       for (let i = 0; i < 400; i += 1) {
         if (scrollY + innerHeight >= document.documentElement.scrollHeight - 1) break;
         window.scrollBy(0, innerHeight);
@@ -1356,8 +1157,6 @@ describe("a long list draws near the screen", () => {
       await bringHousehold(100, 0);
       const last = drawn().reduce((a, b) => (numberOf(b) > numberOf(a) ? b : a));
       const n = numberOf(last);
-      // Focused from a script, with no scroll: the next household is drawn
-      // before a key is pressed.
       tabStops(last).at(-1)!.focus({ preventScroll: true });
       await frames();
       expectPass(`tab ${width}: focus draws the next household`, household(n + 1) !== undefined);
@@ -1399,8 +1198,6 @@ describe("a long list draws near the screen", () => {
     await loaded("list");
     const group = await bringHousehold(150, 0);
     const trigger = within(group).getByRole("button", { name: /^Actions for / });
-    // A click that leaves focus where it was, as Safari's click on a button
-    // does: the open menu, not focus, keeps its household drawn.
     trigger.click();
     await vi.waitFor(() => expect(document.querySelector("[role=menu]")).not.toBeNull());
     const from = scrollY;
@@ -1410,8 +1207,6 @@ describe("a long list draws near the screen", () => {
     expectPass("menu: its household's ⋯ is still drawn", trigger.isConnected);
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[role=menu]")).toBeNull());
-    // Kobalte 2 hands the focus back once the closed panel has painted: wait
-    // for it, and let the check below say where it went if it never comes.
     await vi
       .waitFor(() => {
         if (document.activeElement !== trigger) throw new Error("focus not back yet");
@@ -1424,9 +1219,6 @@ describe("a long list draws near the screen", () => {
         document.activeElement?.getAttribute("aria-label") ?? ""
       }`,
     );
-    // Closed, the menu holds nothing drawn. Focus, which holds a household
-    // of its own, moves to household 10, and the page goes where neither 10
-    // nor 150 is near the screen.
     const ten = await bringHousehold(10, 0);
     ten.querySelector<HTMLElement>("[role=switch]")!.focus();
     await frames();
@@ -1444,7 +1236,6 @@ describe("a long list draws near the screen", () => {
     await loaded("list");
     const group = await bringHousehold(150, 0);
     const trigger = within(group).getByRole("button", { name: /^Actions for / });
-    // A click that leaves focus where it was, as Safari's does.
     trigger.click();
     const deactivate = await vi.waitFor(() => screen.getByRole("menuitem", { name: "Deactivate" }));
     await userEvent.click(deactivate);
@@ -1469,8 +1260,6 @@ describe("a long list draws near the screen", () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "list" });
     await loaded("list");
-    // Household 0 is not an Okonkwo; the first match is household 1. A row
-    // kept by its place in the list would go on showing household 0.
     await userEvent.fill(searchbox(), "Okonkwo");
     await vi.waitFor(() =>
       expect(drawn().length > 0 && drawn().every((g) => nameOf(g).includes("Okonkwo"))).toBe(true),
@@ -1494,13 +1283,6 @@ describe("a long list draws near the screen", () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "list" });
     await loaded("list");
-    // Okonkwo 145 is the thirteenth Okonkwo: a search for the name keeps it
-    // drawn, held by focus, at index 12 in place of 145. The search lands
-    // with focus in its row (typed, then the row clicked within the wait),
-    // so the row must go on being the same element. A row matched to its
-    // household by the library's index would be lost for the moment the list
-    // is the new one and the library's items still the old, and drawn afresh
-    // without focus.
     const group = await bringHousehold(145, 0);
     const target = group.querySelector<HTMLElement>("[role=switch]")!;
     target.focus();
@@ -1529,7 +1311,6 @@ describe("a long list draws near the screen", () => {
     const group = await bringHousehold(120, 0);
     group.querySelector<HTMLElement>("[role=switch]")!.focus();
     await frames();
-    // Ten codes, 290 to 299: household 120 is not among them.
     await userEvent.fill(searchbox(), "KITE-29");
     await vi.waitFor(() => expect(matchStatus()?.textContent).toBe("10 households match"));
     await whenStill();
@@ -1540,8 +1321,6 @@ describe("a long list draws near the screen", () => {
         household(290) !== undefined,
       drawn().map(numberOf).join(", "),
     );
-    // Left the list, it holds nothing drawn when the search is cleared and
-    // it comes back: focus is in the search field, not in it.
     await userEvent.clear(searchbox());
     await vi.waitFor(() => expect(household(0)).toBeDefined());
     await whenStill();
@@ -1578,9 +1357,6 @@ describe("a long list draws near the screen", () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "list" });
     await loaded("list");
-    // Households first drawn while the page prints are not measured then:
-    // those still on screen after it are, or they sit at their estimates,
-    // over or apart from their neighbours.
     await commands.emulateMedia({ media: "print" });
     try {
       window.dispatchEvent(new Event("beforeprint"));
@@ -1605,22 +1381,12 @@ describe("a long list draws near the screen", () => {
     );
   });
 
-  /**
-   * At the end of the list, the household across the stack's foot moves down
-   * by exactly the window's height when the page scrolls up one window: on
-   * the first frame and every frame after, while the households above it are
-   * drawn and measured. Any difference is a jump. Returns how far it had
-   * moved on each of 20 frames; none when no household was across the foot.
-   */
   async function scrollUpFromEnd(screens = 1): Promise<number[]> {
     window.scrollTo(0, document.documentElement.scrollHeight);
     await whenStill();
     const line = rowLine(drawn()[0]!);
     const group = drawn().find((g) => rect(g).top <= line + 1 && rect(g).bottom > line + 1);
     if (!group) return [];
-    // Past the rows drawn beyond the screen's edge, the household is kept
-    // drawn by holding focus in it, and every household the page scrolls
-    // up to is drawn and measured on screen.
     if (screens > 1) tabStops(group)[0]!.focus({ preventScroll: true });
     await frames();
     const top = rect(group).top;
@@ -1663,8 +1429,6 @@ describe("a long list draws near the screen", () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "list" });
     await loaded("list");
-    // The back half of the list scrolled through first, so the list has
-    // measured those households whole before the search.
     window.scrollTo(0, document.documentElement.scrollHeight);
     await whenStill();
     const screens = Math.ceil((scrollY - document.documentElement.scrollHeight / 2) / innerHeight);
@@ -1674,8 +1438,6 @@ describe("a long list draws near the screen", () => {
     }
     window.scrollTo(0, 0);
     await whenStill();
-    // A first name: each household that matches shows only its Adas, so it
-    // is shorter than the list measured it before the search.
     await userEvent.fill(searchbox(), "Ada");
     await vi.waitFor(() => expect(matchStatus()).toBeDefined());
     await whenStill();
@@ -1693,9 +1455,6 @@ describe("a long list draws near the screen", () => {
     );
   });
 
-  // The page scrolls to whole pixels and households are fractional heights,
-  // so a household put at the stack's foot sits a fraction of a pixel to one
-  // side of it, and the one before it ends there. Each side is checked.
   for (const [side, toWhole] of [
     ["below", Math.floor],
     ["above", Math.ceil],
@@ -1719,11 +1478,6 @@ describe("a long list draws near the screen", () => {
         await panelTo(target);
         await whenStill();
         const moved = stop();
-        // The start is up to a pixel off the foot by design (the scroll is
-        // whole pixels), and the rows settle a fraction of a pixel as the
-        // layout changes, so a frame passes within a pixel of the foot or of
-        // where household 120 stood before the panel moved; the start itself
-        // within a pixel of the foot.
         const before = moved[0] ?? Number.NaN;
         expectPass(
           `place ${layout}, ${side}: household 120 is first under the stack on every frame`,
@@ -1784,33 +1538,16 @@ describe("a long list draws near the screen", () => {
   });
 });
 
-// ── The editor's cards draw near the screen ──────────────────────────────────
-/**
- * The editor draws only the household cards near the screen, as the
- * household list does (`src/lib/window-list.ts`, `cire/host/DESIGN.md` §Long
- * lists draw near the screen). Each case is one way that goes wrong: too much
- * drawn, Add household or "Fix N errors" leaving the card it means off screen
- * or without focus, or focus on the wrong field, or taken from a host who has
- * scrolled away, Tab stopping at the drawn edge, an open event-name popover
- * or a card's sideways scroll lost as the card leaves the page, or kept
- * across a reload, the cut-short heads read from a card no longer drawn, the
- * page moving under the host as a card grows, the list changes above them or
- * the panel crosses its narrow line, even for one frame, a print missing cards, and a screen reader left not knowing there is more.
- */
 describe("the editor's cards draw near the screen", () => {
-  /** Household `h` of the fixture: its guests, in order. */
   const guestsOf = (h: number) => GUESTS_300.filter((g) => g.familyId === `fam_${h}`);
 
-  /** Elements under the cards drawn, each card's own included. */
   const cardNodes = () => cards().reduce((n, c) => n + 1 + c.querySelectorAll("*").length, 0);
 
-  /** A field's value set as typing sets it, without moving the page. */
   function setField(field: HTMLInputElement, value: string) {
     field.value = value;
     field.dispatchEvent(new InputEvent("input", { bubbles: true }));
   }
 
-  /** Wait for the save bar, risen and at rest. */
   async function barUp(): Promise<HTMLElement> {
     const bar = await vi.waitFor(() => {
       const found = saveBar();
@@ -1821,10 +1558,6 @@ describe("the editor's cards draw near the screen", () => {
     return bar;
   }
 
-  /**
-   * Whether `field` landed where the host can see it: below its card's stuck
-   * head and strip, above the save bar, and painted on top.
-   */
   function landed(field: HTMLElement, bar: HTMLElement) {
     const head = field.closest("[data-edit-card]")!.querySelector("[data-card-head]")!;
     return (
@@ -1838,12 +1571,6 @@ describe("the editor's cards draw near the screen", () => {
       rect(field.closest("[data-edit-card]")!.querySelector("[data-card-head]")!).bottom
     }, bar ${bar ? rect(bar).top : "none"}`;
 
-  /**
-   * Put an error on household `h`'s `g`th `field` (its first name, cleared,
-   * unless told otherwise), then leave the page at the top with focus in
-   * household 2's card, so household `h`'s card is not drawn when the host
-   * asks to fix it.
-   */
   async function errorFarDown(h: number, g: number, field = "First name", value = "") {
     const target = await bringCard(h, 0);
     const fields = target.querySelectorAll<HTMLInputElement>(`input[aria-label='${field}']`);
@@ -1897,8 +1624,6 @@ describe("the editor's cards draw near the screen", () => {
       await bringCard(100, 0);
       const last = cards().reduce((a, b) => (cardNumber(b) > cardNumber(a) ? b : a));
       const n = cardNumber(last);
-      // Focused from a script, with no scroll: the next card is drawn before
-      // a key is pressed.
       tabStops(last).at(-1)!.focus({ preventScroll: true });
       await frames();
       expectPass(`edit tab ${width}: focus draws the next card`, cardFor(n + 1) !== undefined);
@@ -1977,8 +1702,6 @@ describe("the editor's cards draw near the screen", () => {
       expect(found).not.toBeNull();
       return found!;
     });
-    // A click that leaves focus where it was, as Safari's does: the open
-    // popover, not focus, keeps its card drawn.
     head.click();
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeNull());
     const from = scrollY;
@@ -2031,10 +1754,8 @@ describe("the editor's cards draw near the screen", () => {
     await vi.waitFor(() =>
       expect(document.querySelector("[data-head-strip] button[data-event-head]")).not.toBeNull(),
     );
-    // Far enough that the first card, whose strip was read, is gone.
     await bringCard(40, 0);
     expectPass("heads: the first card is no longer drawn", cardFor(0) === undefined);
-    // Wide enough that every event name fits its column.
     const main = document.querySelector<HTMLElement>("main")!;
     await page.viewport(3840, 800);
     main.style.setProperty("--page-max", "3800px");
@@ -2072,7 +1793,6 @@ describe("the editor's cards draw near the screen", () => {
         document.documentElement.dataset.theme = theme;
         await frames();
         await screenshotWindow(`edit-fix-errors-${width}-${theme}`);
-        // The danger ink reads on the save bar's own ground.
         const ground = backdrop(fix);
         const ratio = contrastRatio(over(getComputedStyle(fix).color, ground), ground)!;
         expectPass(
@@ -2080,9 +1800,6 @@ describe("the editor's cards draw near the screen", () => {
           ratio >= WCAG_TEXT_MIN,
           `${ratio}`,
         );
-        // Focused: the house ring (§4 Focus), a regular-weight word, and the
-        // underline 2px off the words.
-        // A key press first, so the browser draws the ring a keyboard reader sees.
         await userEvent.keyboard("{Shift}");
         fix.focus();
         await frames();
@@ -2136,7 +1853,6 @@ describe("the editor's cards draw near the screen", () => {
     await page.viewport(1280, 400);
     render({ module: "guests", sub: "edit" });
     await loaded("edit");
-    // Household 154 holds five guests.
     const last = guestsOf(154).length - 1;
     await errorFarDown(154, last);
     await userEvent.click(screen.getByRole("button", { name: "Fix 1 error" }));
@@ -2166,10 +1882,6 @@ describe("the editor's cards draw near the screen", () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "edit" });
     await loaded("edit");
-    // Household 152's first guest holds an address the host gave, a field
-    // they can edit; it is made not an address. Any error on a guest marks
-    // their first name invalid too, but the address is the one thing wrong,
-    // so its field is where to go.
     await errorFarDown(152, 0, "Email", "not an address");
     await userEvent.click(screen.getByRole("button", { name: "Fix 1 error" }));
     const field = await vi.waitFor(() => {
@@ -2198,13 +1910,10 @@ describe("the editor's cards draw near the screen", () => {
     await loaded("edit");
     await errorFarDown(150, 0);
     const before = document.activeElement;
-    // Clicked from a script, which leaves focus where it is, so the frame the
-    // card is first drawn in can be caught before the page comes to rest.
     screen.getByRole("button", { name: "Fix 1 error" }).click();
     for (let i = 0; i < 120 && cardFor(150) === undefined; i += 1) await frames(1);
     const card = cardFor(150);
     expectPass("fix scrolled away: the card is drawn on the way", card !== undefined);
-    // The host turns the wheel back a little as the card arrives.
     document.documentElement.dispatchEvent(
       new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
     );
@@ -2231,9 +1940,6 @@ describe("the editor's cards draw near the screen", () => {
     await page.viewport(1280, 400);
     render({ module: "guests", sub: "edit" });
     await loaded("edit");
-    // A card with a guest's own address on it: that row is taller than an
-    // editable one, so the card is not the height the list estimates for
-    // its guest count.
     const h = HOUSEHOLDS_300.findIndex(
       (x, i) =>
         i >= 100 &&
@@ -2253,7 +1959,6 @@ describe("the editor's cards draw near the screen", () => {
       const end = rect(lastRow()).bottom;
       if (step === "add") addGuest().click();
       else within(host).getByRole("button", { name: "Remove guest" }).click();
-      // Drawn in this task, as the click's own frame paints it.
       flush();
       const moved: string[] = [];
       for (let i = 0; i < 13; i += 1) {
@@ -2304,11 +2009,7 @@ describe("the editor's cards draw near the screen", () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "edit" });
     await loaded("edit");
-    // The card just above the reader's is drawn, past the screen's top edge,
-    // so the one put back by Undo is drawn the moment it is back.
     await bringCard(200, 40);
-    // Each edit made inside a frame's callbacks, after that frame's reading,
-    // and read on each frame from there until 12 after it.
     const holds = async (step: string, act: () => void) => {
       const top = rect(cardFor(200)!).top;
       const stop = everyFrame(() => {
@@ -2333,8 +2034,6 @@ describe("the editor's cards draw near the screen", () => {
       );
       await barUp();
       await whenStill();
-      // Narrowed while the household is out of the list, so no size is known
-      // for it in the narrow layout: Undo draws it for the first time there.
       if (round === "narrowed between") {
         await panelTo(36 * 16 - 1);
         await whenStill();
@@ -2350,15 +2049,11 @@ describe("the editor's cards draw near the screen", () => {
     render({ module: "guests", sub: "edit" });
     await loaded("edit");
     await bringCard(200, 40);
-    // The host's own edit, a rename: it adds and takes away no household, so
-    // the reload is the first change to which households there are.
     setField(
       cardFor(200)!.querySelector<HTMLInputElement>("input[aria-label='Household name']")!,
       "Renamed 200",
     );
     await barUp();
-    // Meanwhile a co-host added a household sixth in the list, and the save
-    // is refused as stale.
     const newcomer = {
       familyId: "fam_new",
       publicId: "NEWX-KITE-999",
@@ -2395,8 +2090,6 @@ describe("the editor's cards draw near the screen", () => {
     const before = cardFor(200)!;
     const top = rect(before).top;
     reload.click();
-    // The rows are drawn afresh once the reload lands: the frames until then
-    // and 12 after.
     const moved: number[] = [];
     let after = -1;
     for (let i = 0; i < 120 && (after < 0 || i - after < 12); i += 1) {
@@ -2431,7 +2124,6 @@ describe("the editor's cards draw near the screen", () => {
       "Renamed 200",
     );
     await barUp();
-    // The save is refused as stale, and the host reloads, keeping the rename.
     routeFetch(authFetch, { ...FULL, head: "rev_2" });
     const routed = authFetch.getMockImplementation()!;
     authFetch.mockImplementation(async (input: unknown, init?: unknown) =>
@@ -2502,9 +2194,6 @@ describe("the editor's cards draw near the screen", () => {
         "edit print: no card lies over the one before",
         rows.slice(1).every((c, i) => rect(c).top >= rect(rows[i]!).bottom - 1),
       );
-      // In the page's flow, each card 24px after the one before, as on
-      // screen: a card left at its place on screen sits where the list
-      // estimated it, which is not where the card before it ends.
       const gaps = rows.slice(1).map((c, i) => Math.round(rect(c).top - rect(rows[i]!).bottom));
       expectPass(
         "edit print: each card starts 24px below the one before",
@@ -2527,11 +2216,6 @@ describe("the editor's cards draw near the screen", () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "edit" });
     await loaded("edit");
-    // The cards three windows above the end are drawn for the first time as
-    // the page comes up to them, and measured then: each must move the page
-    // by what it differs from the list's estimate, or the card the reader is
-    // on jumps. Past the cards drawn beyond the screen's edge, the reader's
-    // card is kept drawn by holding focus in it.
     window.scrollTo(0, document.documentElement.scrollHeight);
     await whenStill();
     const line = editLine(cards()[0]!);
@@ -2555,10 +2239,6 @@ describe("the editor's cards draw near the screen", () => {
     );
   });
 
-  // The card across the stack's foot, 60px into it, as the panel narrows past
-  // the editor's narrow line (36rem) and widens back past it, read on every
-  // frame from the width's change until the page is still. The first crossing
-  // each way, so the narrow layout has no fitted estimate yet.
   it("at 1280: keeps the card at the stack's foot on every frame as the panel crosses its narrow line, both ways", async () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "edit" });
@@ -2575,8 +2255,6 @@ describe("the editor's cards draw near the screen", () => {
         const now = cardFor(120);
         return now ? rect(now).top - editLine(now) - offset : Number.NaN;
       });
-      // The width changes inside a frame's callbacks, after this frame's
-      // reading, so every reading is of a frame as it was painted.
       await frames(1);
       await panelTo(target);
       await whenStill();
@@ -2632,39 +2310,18 @@ describe("the editor's cards draw near the screen", () => {
   });
 });
 
-// ── The replies draw near the screen ─────────────────────────────────────────
-/**
- * The RSVP table, and the stacked replies on a phone, draw only the guests
- * near the screen, as the households and the editor's cards do
- * (`src/lib/window-list.ts`, `cire/host/DESIGN.md` §Long lists draw near the
- * screen) — but in the page's flow, between spacer rows, since a table row
- * cannot be placed with `top`. Each case is one way that goes wrong: too much
- * drawn; a gap, an overlap or a spacer the wrong size; the end out of reach;
- * columns that move; a page that changes length as rows are measured; focus
- * dropped or stopped at the drawn edge; the reply editor jumping, lost with
- * what was typed, or out of the Tab order; focus not back on the reply after
- * Save or Cancel, or taken from a host who has moved on; a search landing on
- * the wrong row; another event's sizes reused; a jump scrolling up; "New"
- * lost on a row not drawn; a print missing guests; a screen reader left not
- * knowing there is more, or told the wrong row numbers.
- */
 describe("the replies draw near the screen", () => {
   const EVENT = RSVPS_300.events[0]!;
   const OTHER = RSVPS_300.events[1]!;
-  /** Event 0's replies in the order the view lists them. */
   const ORDER = mergeRows(EVENT);
   const keyOf = (i: number, event = EVENT, order = ORDER) =>
     `${event.id}/${order[i]?.guestId ?? "none"}`;
   const ROW = "[data-row-key]:not([data-row-key$='/editor'])";
-  /** The guests drawn, in page order. */
   const replies = () => [...document.querySelectorAll<HTMLElement>(ROW)];
-  /** Guest `i` of event 0, if it is drawn. */
   const reply = (i: number) => document.querySelector<HTMLElement>(`[data-row-key="${keyOf(i)}"]`);
-  /** Where a drawn guest is in event 0's list. */
   const indexOf = (row: Element) =>
     ORDER.findIndex((r) => `${EVENT.id}/${r.guestId}` === row.getAttribute("data-row-key"));
   const editorRow = () => document.querySelector<HTMLElement>("[data-row-key$='/editor']");
-  /** The box the replies are drawn in: the table's body, or the stacked list. */
   const box = () =>
     document.querySelector<HTMLElement>("tbody") ??
     document.querySelector<HTMLElement>("ul[aria-label^='Replies']")!;
@@ -2672,7 +2329,6 @@ describe("the replies draw near the screen", () => {
   const replyButton = (row: Element) =>
     row.querySelector<HTMLElement>("[aria-label*=' reply for ']")!;
   const compactNow = () => document.querySelector("tbody") === null;
-  /** The line the replies stick under: the top bar, the view bar and, in the table, its head row. */
   const replyLine = () =>
     cssPx(
       compactNow()
@@ -2683,7 +2339,6 @@ describe("the replies draw near the screen", () => {
   const nameIn = (row: Element) => row.querySelector("[data-name]")?.textContent?.trim() ?? "";
   const searchbox = () => within(viewBar()).getByRole("searchbox");
 
-  /** Wait until the page and the guests drawn hold still for 12 frames. */
   async function repliesStill() {
     let last = "";
     let same = 0;
@@ -2697,7 +2352,6 @@ describe("the replies draw near the screen", () => {
     }
   }
 
-  /** Scroll until guest `i` is drawn, then put its top `below` px under the stack's foot. */
   async function bringReply(i: number, below = 0): Promise<HTMLElement> {
     const row = await revealWhere((r) => r.getAttribute("data-row-key") === keyOf(i), ROW);
     window.scrollTo(0, scrollY + rect(row).top - replyLine() - below);
@@ -2705,7 +2359,6 @@ describe("the replies draw near the screen", () => {
     return reply(i)!;
   }
 
-  /** Whether each child of the box, rows and spacers, starts where the one before ends. */
   const flowing = () => {
     const kids = [...box().children];
     return kids.slice(1).every((r, i) => Math.abs(rect(r).top - rect(kids[i]!).bottom) <= 1);
@@ -2721,12 +2374,6 @@ describe("the replies draw near the screen", () => {
     await loaded("rsvps");
   }
 
-  /**
-   * The replies drawn, the host away on Households and back: the view reads
-   * the replies again on its return, and that read is held until `release`,
-   * which answers with `body` or, without one, with the fixture. `before`
-   * runs while the host is away.
-   */
   async function viaHeldRead(width: number, height: number, before?: () => void) {
     await page.viewport(width, height);
     routeFetch(authFetch, FULL);
@@ -2755,12 +2402,6 @@ describe("the replies draw near the screen", () => {
     return { release: (body?: unknown) => release(body), reads: () => reads };
   }
 
-  /**
-   * Answer a reply's PUT with the stored row, as the API does; `holdNext`
-   * holds the next one, and `nextPut` settles once the next one is sent.
-   * With `"nothing"`, a PUT is answered `{}`, which the view cannot patch a
-   * row from, so it reads the replies again.
-   */
   function answerPuts(answer: "row" | "nothing" = "row") {
     const routed = authFetch.getMockImplementation()!;
     const puts: string[] = [];
@@ -2807,7 +2448,6 @@ describe("the replies draw near the screen", () => {
     };
   }
 
-  /** Open guest `row`'s editor, pick `status`, and wait for the form. */
   async function chooseStatus(row: Element, status: string) {
     replyButton(row).click();
     const select = await vi.waitFor(() => screen.getByRole("combobox", { name: "Status" }));
@@ -2822,7 +2462,6 @@ describe("the replies draw near the screen", () => {
     __resetRsvpsCache();
   });
 
-  // ── R1 ──
   for (const [label, width, height, canEdit] of [
     ["1280, editor", 1280, 800, true],
     ["1280, viewer", 1280, 800, false],
@@ -2859,12 +2498,9 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  // ── R2, R3, R5 ──
   for (const [width, height] of SIZES) {
     it(`at ${width}: lays the replies edge to edge, each spacer the size of the rows it stands for`, async () => {
       await openRsvps(width, height);
-      // Every guest drawn once, so each one's height is known and the list
-      // has measured them all.
       const heights = new Map<string, number>();
       await everyDrawn((row) => {
         heights.set(row.getAttribute("data-row-key")!, rect(row).height);
@@ -2877,8 +2513,6 @@ describe("the replies draw near the screen", () => {
       const before = (i: number) =>
         ORDER.slice(0, i).reduce((sum, _, j) => sum + (heights.get(keyOf(j)) ?? Number.NaN), 0);
       const total = before(ORDER.length);
-      // Where the rows start and end in the box: its first child's top (a
-      // spacer or a row) and its last child's foot, inside any border it has.
       const start = () => rect(box().firstElementChild!).top;
       const end = () => rect(box().lastElementChild!).bottom;
       for (const [where, y] of [
@@ -2957,7 +2591,6 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  // ── R4 ──
   it("at 1280: keeps each column its share of the table, top to end and after a search", async () => {
     await openRsvps(1280, 800);
     const shares = () => {
@@ -2984,7 +2617,6 @@ describe("the replies draw near the screen", () => {
     expectPass("rsvps columns: hold after a search", shares() === top, `${shares()} vs ${top}`);
   });
 
-  // ── R6 ──
   it("at 1280: keeps focus on a reply button whose guest scrolls away", async () => {
     await openRsvps(1280, 800);
     const row = await bringReply(150, 200);
@@ -2998,7 +2630,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R7 ──
   for (const [width, height] of SIZES) {
     it(`at ${width}: Tab and Shift+Tab walk on past the guests drawn`, async () => {
       await openRsvps(width, height);
@@ -3030,9 +2661,6 @@ describe("the replies draw near the screen", () => {
         document.activeElement === (reply(firstIndex - 1) && replyButton(reply(firstIndex - 1)!)),
         `${document.activeElement?.getAttribute("aria-label")}`,
       );
-      // From a guest at the stack's foot, Shift+Tab reaches one under the
-      // stuck stack, which the page brings out with its focus ring (2px at a
-      // 2px offset) clear of the stack.
       await bringReply(150);
       replyButton(reply(150)!).focus({ preventScroll: true });
       await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
@@ -3046,7 +2674,6 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  // ── R8 ──
   for (const [width, height] of SIZES) {
     it(`at ${width}: opens the reply editor under its guest, the page still`, async () => {
       await openRsvps(width, height);
@@ -3089,7 +2716,6 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  // ── R9 ──
   it("at 1280: keeps the open editor, and what was typed, wherever the page goes", async () => {
     await openRsvps(1280, 800);
     const row = await bringReply(120, 100);
@@ -3127,7 +2753,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R10 ──
   it("at 1280: walks Tab into the editor and out to the next guest, also from the last guest drawn", async () => {
     await openRsvps(1280, 800);
     for (const which of ["mid-list", "last drawn"] as const) {
@@ -3157,7 +2782,6 @@ describe("the replies draw near the screen", () => {
     }
   });
 
-  // ── R11 ──
   it("at 1280: gives focus back to the guest's reply after Cancel and Save, the page still", async () => {
     await openRsvps(1280, 800);
     const net = answerPuts();
@@ -3210,16 +2834,9 @@ describe("the replies draw near the screen", () => {
     expectPass("rsvps back: rows and spacers still meet", flowing(), flowEdges());
   });
 
-  // ── A first reply keeps its row ──
-  // A first reply moves a guest from the guests still to answer into the
-  // replies, which can be thousands of pixels from where the host was. The
-  // guest keeps their row until the host changes the sort, so the page holds
-  // and focus goes back to their reply, under every order.
   interface Order {
     name: "replied first" | "household" | "not replied first" | "guest";
-    /** The phone's sort select value. */
     select: string;
-    /** The table's heads to click, in turn, from the order the list is in. */
     heads: readonly string[];
   }
   const ORDERS: readonly Order[] = [
@@ -3235,7 +2852,6 @@ describe("the replies draw near the screen", () => {
     guest: { key: "guest", direction: "ascending" },
   };
 
-  /** Put the list in `order`, from the head row at 1280 or the select at 390. */
   async function orderBy(order: Order) {
     if (compactNow()) {
       const select = within(viewBar()).getByRole("combobox", { name: "Sort guests" });
@@ -3252,14 +2868,11 @@ describe("the replies draw near the screen", () => {
     await repliesStill();
   }
 
-  /** A guest still to answer, deep in the list, whose first reply moves them in `order`. */
   function movingGuest(order: Order) {
     const listed = sortRows(ORDER, SORT_OF[order.name]);
     const silent = listed.filter((r) => !r.responded);
     if (order.name === "replied first") return silent[Math.floor(silent.length / 2)]!;
     if (order.name === "not replied first") return silent[silent.length - 1]!;
-    // Under Household a reply files ahead of the household's guests still to
-    // answer, so a guest with one of those just above them moves.
     return listed.find(
       (r, i) =>
         i > 100 &&
@@ -3317,7 +2930,6 @@ describe("the replies draw near the screen", () => {
           saved ? `${rect(saved).top}–${rect(saved).bottom}` : "not drawn",
         );
 
-        // Another sort and back: the guest files by their reply.
         await orderBy(BY_GUEST);
         await orderBy(order.name === "replied first" ? { ...order, heads: ["Status"] } : order);
         const after = applySavedReply(EVENT, {
@@ -3343,12 +2955,6 @@ describe("the replies draw near the screen", () => {
     }
   }
 
-  /**
-   * Record a first reply for a guest still to answer, deep under the default
-   * order, with a PUT answered `{}`: the view cannot fold that in, so it reads
-   * the replies again, and that read answers with `body(guest)`. Hands back
-   * the guest, the page's moves through the save, and the guest's row after.
-   */
   async function firstReplyReadAgain(body: (guest: (typeof ORDER)[number]) => unknown) {
     await openRsvps(1280, 800);
     const routed = authFetch.getMockImplementation()!;
@@ -3415,10 +3021,7 @@ describe("the replies draw near the screen", () => {
   });
 
   it("at 1280: draws the order afresh when the save's read brings a guest the list did not hold", async () => {
-    // The read swaps a guest far down for one the page has never seen: the
-    // same number of guests, not the same guests, so no place is held.
     const stranger = ORDER.findLast((r) => !r.responded)!.guestId;
-    /** The event with `saved` replied, and the stranger swapped for a guest new to the page. */
     const readBack = (saved: string) => {
       const event = repliedAs(saved);
       const swapAt = event.unresponded.findIndex((g) => g.guestId === stranger);
@@ -3451,9 +3054,6 @@ describe("the replies draw near the screen", () => {
   });
 
   it("at 1280: files a guest by the reply a fresh read brings, never by the order the cache drew", async () => {
-    // The host comes back to rows the cache drew, with a guest still to
-    // answer; the read made on the return says they have replied since. That
-    // read is not a save's, so it draws the order afresh.
     const guest = movingGuest(ORDERS[0]!);
     const after = applySavedReply(EVENT, {
       guestId: guest.guestId,
@@ -3479,7 +3079,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R11 off screen, R20 ──
   for (const [width, height] of SIZES) {
     it(`at ${width}: brings a guest scrolled away back to the stack's foot in one move when its editor closes`, async () => {
       await openRsvps(width, height);
@@ -3489,8 +3088,6 @@ describe("the replies draw near the screen", () => {
         const row = await bringReply(i, 100);
         replyButton(row).click();
         const button = await vi.waitFor(() => screen.getByRole("button", { name: how }));
-        // Off screen, by keyboard: the editor's own button keeps focus, and
-        // the page is three screens on.
         button.focus({ preventScroll: true });
         window.scrollBy(0, 3 * innerHeight);
         await repliesStill();
@@ -3519,7 +3116,6 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  // ── R12 ──
   for (const [what, act, expected] of [
     [
       "a search",
@@ -3579,11 +3175,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  /**
-   * The guest across the stack's foot, and how far it has moved on each of 20
-   * frames once the page scrolls up `screens` windows. With focus held in it
-   * when it would otherwise leave the drawn rows.
-   */
   async function scrollRepliesUp(screens = 1): Promise<number[]> {
     window.scrollTo(0, document.documentElement.scrollHeight);
     await repliesStill();
@@ -3604,7 +3195,6 @@ describe("the replies draw near the screen", () => {
   const steadyBy = (moved: number[], screens: number) =>
     moved.length > 0 && moved.every((m) => Math.abs(m - screens * innerHeight) <= 1);
 
-  // ── R13 ──
   it("at 1280: measures another event's guests afresh, so nothing jumps there", async () => {
     await openRsvps(1280, 800);
     await everyDrawn(() => {}, ROW);
@@ -3622,7 +3212,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R14 ──
   for (const [width, height] of SIZES) {
     it(`at ${width}: does not jump as the page scrolls up three windows from the end, focus held, searched too`, async () => {
       await openRsvps(width, height);
@@ -3635,7 +3224,6 @@ describe("the replies draw near the screen", () => {
       );
       window.scrollTo(0, 0);
       await repliesStill();
-      // A search that keeps about half the guests, each measured before it.
       await userEvent.fill(searchbox(), "o");
       await repliesStill();
       const searched = await scrollRepliesUp(3);
@@ -3647,11 +3235,7 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  // ── R15, R15b ──
   it("at 1280: marks a guest far down New, and scrolls up past guests marked after they were measured, without a jump", async () => {
-    // The change rows name a guest ~400 down and five a window or two above
-    // the end. They arrive with the read made on the host's return, held
-    // until every guest has been measured unmarked.
     const far = ORDER[400]!;
     const nearEnd = ORDER.slice(ORDER.length - 30, ORDER.length - 25);
     const read = await viaHeldRead(1280, 800, () => {
@@ -3686,7 +3270,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R16 ──
   it("at 1280: draws every guest for print, in the page's flow, none over another", async () => {
     await openRsvps(1280, 800);
     await commands.emulateMedia({ media: "print" });
@@ -3719,7 +3302,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R17 ──
   it("at 1280: names the guests drawn and how many there are, the editor not counted", async () => {
     await openRsvps(1280, 800);
     const line = () => screen.getByText(/^Showing guests /);
@@ -3731,8 +3313,6 @@ describe("the replies draw near the screen", () => {
     };
     const check = (label: string) => {
       const got = read();
-      // The run of guests drawn around the screen: a guest kept drawn far
-      // from it (the one the editor is open on, or holding focus) is not.
       const drawnNow = new Set(replies().map(indexOf));
       const foot = replyLine();
       const onScreen = replies().find((r) => rect(r).bottom > foot + 1) ?? replies()[0]!;
@@ -3767,7 +3347,6 @@ describe("the replies draw near the screen", () => {
     expectPass("rsvps range: changes as the page scrolls", later?.first !== top?.first);
   });
 
-  // ── R18 ──
   it("at 1280: keeps the open editor and what was typed as the panel goes narrow", async () => {
     await openRsvps(1280, 800);
     const row = await bringReply(120, 100);
@@ -3795,7 +3374,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R19 ──
   it("at 1280: holds the page as a reply editor opens just after a wheel up", async () => {
     await openRsvps(1280, 800);
     const row = await bringReply(200, 300);
@@ -3815,12 +3393,9 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R21, R21b ──
   for (const [width, height] of SIZES) {
     it(`at ${width}: holds the reader's guest when an editor far above moves or a read closes it`, async () => {
       const read = await viaHeldRead(width, height);
-      // An editor open on guest 20, the host reading guest 60, who opens
-      // their own: the editor moves from above the reader to under them.
       const above = await bringReply(20, 100);
       replyButton(above).click();
       await vi.waitFor(() =>
@@ -3838,8 +3413,6 @@ describe("the replies draw near the screen", () => {
         trail.every((m) => Math.abs(m) <= 1),
         trail.join(", "),
       );
-      // The editor now on guest 60, the host reading guest 100: the held
-      // read lands without guest 60, which closes its editor.
       const later = await bringReply(100, 100);
       await frames(1);
       const top2 = rect(later).top;
@@ -3863,7 +3436,6 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  // ── R22 ──
   it("at 1280: numbers each guest's row for a screen reader, the editor's row counted", async () => {
     await openRsvps(1280, 800);
     const table = document.querySelector("table")!;
@@ -3915,7 +3487,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R23 ──
   it("at 1280: under No reply, gives focus to the next guest's reply after a save, and none after a wheel", async () => {
     await openRsvps(1280, 800);
     const net = answerPuts();
@@ -3949,8 +3520,6 @@ describe("the replies draw near the screen", () => {
       trail.every((m) => Math.abs(m) <= 1),
       trail.join(", "),
     );
-    // The next save is held, and the host wheels the page before it lands:
-    // focus is theirs, and stays where they left it.
     await chooseStatus(noReply(31)!, "declined");
     const release = net.holdNext();
     screen.getByRole("button", { name: "Save reply" }).click();
@@ -3965,7 +3534,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R24 ──
   it("at 1280: under No reply, gives focus to the guest now last after the last one is saved", async () => {
     await openRsvps(1280, 800);
     answerPuts();
@@ -3991,8 +3559,6 @@ describe("the replies draw near the screen", () => {
   it("at 1280: under No reply, gives focus to the search box when the save leaves no guest", async () => {
     await openRsvps(1280, 800);
     answerPuts();
-    // A guest still to reply, found alone by their whole name and household
-    // code: a whole name alone is shared in this list.
     const words = (r: (typeof ORDER)[number]) => `${r.firstName} ${r.lastName} ${r.familyCode}`;
     const only = ORDER.find(
       (r) => r.status === "none" && filterRows(ORDER, words(r), "all").length === 1,
@@ -4011,8 +3577,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R25 ──
-  /** Open guest `i`'s editor, focus `button` in it, and take the page three screens on. */
   async function editorAway(i: number, button: string) {
     const row = await bringReply(i, 100);
     replyButton(row).click();
@@ -4031,7 +3595,6 @@ describe("the replies draw near the screen", () => {
     const sentPut = net.nextPut();
     await userEvent.keyboard("{Enter}");
     await sentPut;
-    // The host goes to the search box and presses a key while the PUT is out.
     searchbox().focus({ preventScroll: true });
     await userEvent.keyboard("{ArrowRight}");
     await frames(1);
@@ -4059,8 +3622,6 @@ describe("the replies draw near the screen", () => {
     await openRsvps(1280, 800);
     answerPuts();
     const save = await editorAway(90, "Save reply");
-    // Clicked from a script, which sends no pointerdown, so the frame the
-    // guest is brought back in can be caught before the return settles.
     save.click();
     const back = () => {
       const row = reply(90);
@@ -4068,7 +3629,6 @@ describe("the replies draw near the screen", () => {
     };
     for (let i = 0; i < 120 && !back(); i += 1) await frames(1);
     expectPass("rsvps wheel on the return: the guest is brought back on screen", back());
-    // The host turns the wheel back a little as the guest arrives.
     document.documentElement.dispatchEvent(
       new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
     );
@@ -4089,13 +3649,11 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R26 ──
   it("at 1280: gives focus back to the guest's reply after a save the replies are read again for, the page still", async () => {
     await openRsvps(1280, 800);
     const i = 150;
     const was = ORDER[i]!;
     const status = was.status === "declined" ? "attending" : "declined";
-    // What the API holds once the save lands: the guest's new reply.
     const stored = structuredClone(RSVPS_300);
     const event = stored.events[0]!;
     const replied = event.guests.find((g) => g.guestId === was.guestId);
@@ -4130,7 +3688,6 @@ describe("the replies draw near the screen", () => {
     const y = scrollY;
     const scrolls = everyFrame(() => scrollY - y);
     screen.getByRole("button", { name: "Save reply" }).click();
-    // Only the read that follows the save can show the new reply.
     const word = status === "declined" ? "Declined" : "Attending";
     await vi.waitFor(() => expect(reply(i)?.textContent).toContain(word));
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull());
@@ -4159,7 +3716,6 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  // ── R27 ──
   for (const [width, height] of SIZES) {
     it(`at ${width}: holds the reader's guest when a read puts in a guest far above`, async () => {
       const read = await viaHeldRead(width, height);
@@ -4186,7 +3742,6 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  // ── R28 ──
   it("at 1280: shows a screen reader the head row and each guest drawn, and no spacer", async () => {
     await openRsvps(1280, 800);
     await bringReply(150, 200);
@@ -4209,7 +3764,6 @@ describe("the replies draw near the screen", () => {
       rows.length === replies().length + 1,
       `${rows.length} rows for ${replies().length} guests`,
     );
-    // Chrome names no row; a row's words are in what it holds.
     const words = (n: AXNode): string =>
       [
         n.ignored ? "" : (n.name?.value ?? "").trim(),
@@ -4229,7 +3783,6 @@ describe("the replies draw near the screen", () => {
   });
 });
 
-// ── Headers for assistive technology ─────────────────────────────────────────
 interface AXNode {
   nodeId: string;
   ignored: boolean;
@@ -4276,8 +3829,6 @@ describe("the households' heads, as Chrome exposes them", () => {
   });
 });
 
-// ── Where each view goes narrow ──────────────────────────────────────────────
-/** Size the page so the module panel is `target` px wide. */
 async function panelTo(target: number) {
   const main = document.querySelector<HTMLElement>("main")!;
   const panel = () => document.querySelector(".\\@container\\/panel")!;
@@ -4304,7 +3855,6 @@ describe("each view goes narrow at its own line", () => {
     const actions = [...firstBar().querySelectorAll("button")];
     expectPass("narrow households: the bar has its icons", actions.length >= 3);
     expectPass("narrow households: every action is reachable", actions.every(reachable));
-    // The confirmation takes the icons' place in the same row.
     await userEvent.click(
       within(firstBar() as HTMLElement).getByRole("button", { name: "Deactivate" }),
     );
@@ -4326,7 +3876,6 @@ describe("each view goes narrow at its own line", () => {
     );
     const menu = within(firstBar() as HTMLElement).getByRole("button", { name: /^Actions for / });
     expectPass("narrow households: the menu is reachable", reachable(menu));
-    // Back across the line by a pixel is not enough: a rem of room first.
     await panelTo(47 * 16 + 1);
     expectPass(
       "narrow households: stays narrow a pixel above",
@@ -4360,14 +3909,7 @@ describe("each view goes narrow at its own line", () => {
   });
 });
 
-// ── Other modules ────────────────────────────────────────────────────────────
 describe("the invite builder's two tiers in the view bar", () => {
-  /**
-   * A window whose module panel clears `SAME_ROW_REM` (58rem) with a classic
-   * scrollbar's gutter taken: the portal's root always reserves one
-   * (`scrollbar-gutter: stable`), 15px where scrollbars are classic, as on CI,
-   * and a 1280px window leaves the panel less than that above the line.
-   */
   const SAME_ROW_WINDOW = 1296;
   const views = () => screen.getByRole("tablist", { name: "Views", hidden: true });
   const sections = () => screen.getByRole("tablist", { name: "Invite sections" });
@@ -4401,8 +3943,6 @@ describe("the invite builder's two tiers in the view bar", () => {
 
   it("fades the sections in and out on the views' row, as Content is chosen and left", async () => {
     await openInvite(SAME_ROW_WINDOW, "template");
-    // This block's measurements run with no transitions; this one watches
-    // them, slowed tenfold so a frame lands mid-way whatever the machine.
     const still = document.querySelector("style[data-no-transitions]")!;
     still.remove();
     document.documentElement.style.setProperty("--motion-scale", "10");
@@ -4414,8 +3954,6 @@ describe("the invite builder's two tiers in the view bar", () => {
           .map((a) => (a as CSSTransition).transitionProperty)
           .toSorted()
           .join(",");
-      // A transition that another replaces rejects its `finished`, so this
-      // waits for none to be left rather than for each to finish.
       const settle = async () => {
         await vi.waitFor(() => expect(track().getAnimations()).toHaveLength(0), {
           timeout: 10_000,
@@ -4502,9 +4040,6 @@ describe("the invite builder's two tiers in the view bar", () => {
     const place = screen.getByRole("button", { name: /Choose a view or section/ });
     expectPass("tiers 390: the pill is in the bar", viewBar().contains(place));
     expectPass("tiers 390: the pill is 28px", Math.abs(rect(place).height - 28) <= 0.5);
-    // Its word and its chevron each on their own glass, which is translucent:
-    // what they sit on is the glass over the bar's ground. The chevron turns
-    // gold under the pointer, so it is read at rest and hovered.
     const [word, chevron] = [...place.children] as HTMLElement[];
     const reads = (el: HTMLElement) => {
       const ground = backdrop(el);
@@ -4566,7 +4101,6 @@ describe("the invite builder's two tiers in the view bar", () => {
     await frames();
     expectPass("tiers failed: the views strip still shows", rect(views()).width > 0);
     expectPass("tiers failed: no pill", place() === null);
-    // The builder says its read failed, rather than loading for ever.
     expectPass(
       "tiers failed: the builder says so",
       screen.queryByRole("alert")?.textContent?.includes("Could not load the invite") === true,
@@ -4599,18 +4133,6 @@ describe("the invite builder's two tiers in the view bar", () => {
   });
 });
 
-// ── What the stuck layers cost ───────────────────────────────────────────────
-/**
- * Layout and style time over a scripted scroll through the 300 households,
- * with the stuck layers and with them forced static, and the script time of
- * the stuck runs: the list draws the households near the screen as it scrolls. Read from Chrome's own
- * counters (`Performance.getMetrics`), which a headless run still keeps. The
- * numbers vary by machine, so they are printed and written beside the results,
- * not asserted; `NEW-FEAT.md` and the pull request carry what was measured.
- * A measurement, not a test, so it runs only when asked:
- * `VITE_GUESTS_STACK_BENCH=1 bun run --cwd cire/host test:browser
- * tests/components/GuestsStack.browser.test.tsx`.
- */
 describe.runIf(import.meta.env.VITE_GUESTS_STACK_BENCH === "1")("the stuck layers' cost", () => {
   it("records layout and style time over a scroll, stuck and unstuck", async () => {
     await page.viewport(1280, 800);
@@ -4625,8 +4147,6 @@ describe.runIf(import.meta.env.VITE_GUESTS_STACK_BENCH === "1")("the stuck layer
       const get = (n: string) => metrics.find((m) => m.name === n)?.value ?? 0;
       return {
         layout: get("LayoutDuration") + get("RecalcStyleDuration"),
-        // The list draws the households near the screen as the page scrolls,
-        // so scrolling now runs script: counted beside the layout it saves.
         script: get("ScriptDuration"),
       };
     };
@@ -4642,7 +4162,7 @@ describe.runIf(import.meta.env.VITE_GUESTS_STACK_BENCH === "1")("the stuck layer
       const done = await metric();
       return { layout: done.layout - start.layout, script: done.script - start.script };
     };
-    await run(); // warm-up
+    await run();
     const stuck: number[] = [];
     const unstuck: number[] = [];
     const scripted: number[] = [];

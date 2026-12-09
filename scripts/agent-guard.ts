@@ -1,24 +1,4 @@
 #!/usr/bin/env bun
-/**
- * PreToolUse guard: refuses a tool call that breaks one of the AGENTS.md
- * standing rules, and says which fix to make instead.
- *
- * `.claude/settings.json` runs main's copy of this file (`git cat-file blob
- * refs/remotes/origin/main:scripts/agent-guard.ts` into a fresh temp
- * directory), never the checkout's, so an edit on a branch changes nothing
- * until it merges. That is also why this file imports nothing but Node
- * built-ins: it runs alone, from a directory holding only itself.
- *
- * It catches slips; it is not enforcement. Every way it can fail lets the call
- * through: unreadable input, a thrown check, a file it cannot read, a git
- * command that fails, a directory it cannot resolve. A broken guard must never
- * stop every tool call in a session.
- *
- * Protocol: the hook input arrives as JSON on stdin. A refusal is one JSON
- * object on stdout (`permissionDecision: "deny"`) and exit 0; an allowed call
- * prints nothing. Tested by scripts/tests/agent-guard.test.ts (the rules) and
- * scripts/tests/agent-guard.cli.test.ts (the command settings.json holds).
- */
 
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
@@ -49,16 +29,12 @@ export interface GuardIo {
   readonly commonDir: (dir: string) => string | null;
 }
 
-// write-pr's own definition of a tracker finding ID (write-pr/SKILL.md).
 const TRACKER_ID = /(^|[^A-Za-z0-9])[SPC]-[A-Z][0-9]+/;
 const TRACKER_REPO = "englishstreetventures/osn-tracker";
 const TEST_FILE = /[._](?:test|spec)\./i;
 /** The GitHub MCP writes the guard reads; `.claude/settings.json` matches the same pattern. */
 export const GITHUB_WRITE =
   /^mcp__github__(create_|update_|add_|issue_write|push_files|pull_request_review_write|sub_issue_write|delete_file|merge_pull_request)/;
-
-// ---------------------------------------------------------------------------
-// Shell parsing
 
 /** One simple command: its words, the text it reads on stdin, what it writes. */
 interface Command {
@@ -114,7 +90,6 @@ export function parse(source: string): Group {
     }
   };
 
-  /** Reads one word after an operator (a heredoc delimiter or a redirect target). */
   const readBareWord = (): string => {
     while (source[i] === " " || source[i] === "\t") i += 1;
     let word = "";
@@ -159,7 +134,6 @@ export function parse(source: string): Group {
       word = (word ?? "") + text;
     };
 
-    /** Reads a `$( … )` or backtick substitution into the current command. */
     const substitution = (kind: "$(" | "`") => {
       const group = parseGroup(kind);
       command.subs.push(group);
@@ -225,7 +199,6 @@ export function parse(source: string): Group {
         continue;
       }
       if (c === "$" && next === "(" && source[i + 2] === "(") {
-        // Arithmetic: read to the matching `))` as plain text.
         const close = source.indexOf("))", i + 3);
         const end = close === -1 ? source.length : close + 2;
         append(source.slice(i, end));
@@ -282,7 +255,6 @@ export function parse(source: string): Group {
         continue;
       }
       if (c === "<" && next === "<" && source[i + 2] === "<") {
-        // A here-string: the word after it is the command's stdin.
         endWord();
         i += 3;
         command.stdin = `${command.stdin ?? ""}${readBareWord()}`;
@@ -303,7 +275,6 @@ export function parse(source: string): Group {
         i += 1;
         if (source[i] === ">") i += 1;
         if (source[i] === "&") {
-          // `>&2`, `2>&1`: a descriptor, not a file.
           i += 1;
           readBareWord();
           continue;
@@ -327,15 +298,9 @@ export function parse(source: string): Group {
   return parseGroup("top");
 }
 
-// ---------------------------------------------------------------------------
-// Evaluation
-
 interface State {
-  /** The directory the next command runs in, or null when it cannot be known. */
   dir: string | null;
-  /** The branch checked out there: a name, "?" for not yet read, null for unknown. */
   branch: string | null | "?";
-  /** Files earlier commands in this line write, absolute. */
   readonly written: Set<string>;
 }
 
@@ -351,7 +316,6 @@ interface Argv {
   readonly unresolved: boolean[];
 }
 
-/** The command's words without leading `VAR=value` assignments. */
 function argv(command: Command): Argv {
   let start = 0;
   while (start < command.words.length && isAssignment(command.words[start] ?? "")) start += 1;
@@ -363,7 +327,6 @@ function branchOf(state: State, ctx: Context): string | null {
   return state.branch;
 }
 
-/** Walks up from `dir` looking for `bun.lock`. */
 function inBunWorkspace(dir: string, io: GuardIo): boolean {
   let current = dir;
   for (;;) {
@@ -374,7 +337,6 @@ function inBunWorkspace(dir: string, io: GuardIo): boolean {
   }
 }
 
-/** A flag's value: `--flag value`, `--flag=value`, or `-xvalue` for a short flag. */
 function flagValues(words: readonly string[], names: readonly string[]): string[] {
   const values: string[] = [];
   for (let k = 0; k < words.length; k += 1) {
@@ -389,7 +351,6 @@ function flagValues(words: readonly string[], names: readonly string[]): string[
   return values;
 }
 
-/** All text this command reads from its substitutions: their words and stdin. */
 function substitutionText(command: Command): string {
   const parts: string[] = [];
   const walk = (item: Command | Group) => {
@@ -405,7 +366,6 @@ function substitutionText(command: Command): string {
   return parts.join("\n");
 }
 
-/** A file argument's text: stdin for `-`, null when it cannot be known. */
 function fileText(path: string, command: Command, state: State, ctx: Context): string | null {
   if (path === "-") return command.stdin;
   if (state.dir === null && !isAbsolute(path)) return null;
@@ -525,18 +485,17 @@ function ghRule(words: string[], command: Command, state: State, ctx: Context): 
 const PRODUCTION_READ =
   "an agent never reads a production database, not even a read-only `SELECT`, and `wrangler d1 execute|export` is refused unless it is clearly local or dev. Run it with `--local`, or against the dev database by its dev name (`cire-db-dev`, `osn-db-dev`, `zap-db-dev`) with no production `--env`. Otherwise make the change safe in code: tolerate the old shape, let the migration guard itself, or add a release-time check that prints counts only (AGENTS.md §Standing rules, Production data).";
 
-/** Production D1 database names, from the Alchemy declarations and the `[env.production]` blocks of the `wrangler.toml` files. */
 const PRODUCTION_DATABASES: ReadonlySet<string> = new Set([
   "cire-db",
   "osn-db",
   "osn-db-prod",
+  "billing-db-prod",
   "zap-db-prod",
   "pulse-db-prod",
 ]);
 
 const isWrangler = (word: string): boolean => basename(word).replace(/@[^/]*$/, "") === "wrangler";
 
-/** Flags of `wrangler d1 execute|export` that take a value as the next word. */
 const VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--env",
   "-e",
@@ -561,13 +520,6 @@ const namesProduction = (words: string[], rest: string[]): boolean =>
 const PRODUCTION_MIGRATE =
   "Wrangler is no deployed database's migrator: each stack migrates its database with Alchemy, so `wrangler d1 migrations apply` would apply again every migration Alchemy applied since it took the ledger over, and `migrations list` reads a production ledger. `wrangler d1 migrations apply|list` passes only with `--local`, or against a dev database by its dev name with no production `--env` (wiki/shared/production-deploy.md §4).";
 
-/**
- * `wrangler d1 execute|export` and `wrangler d1 migrations apply|list` are
- * refused by default. Each passes when `--local` is present, or when the
- * database is named with a `-dev` suffix and nothing (`--env`,
- * `CLOUDFLARE_ENV`, `WRANGLER_ENV`) names production. `words` holds the whole
- * command, leading assignments and an `env` prefix included.
- */
 function productionDbRule(words: string[]): string | null {
   const at = words.findIndex(isWrangler);
   if (at < 0) return null;
@@ -592,13 +544,6 @@ function productionDbRule(words: string[]): string | null {
   return null;
 }
 
-/**
- * Whether wrangler can read the command only as local: one bare `--local`,
- * followed by a flag or nothing, since its parser takes the next word as the
- * flag's value (`--local false` is remote) and keeps every copy of a repeated
- * flag; no other spelling of it (`--local=…`, `--no-local`); no `--remote` or
- * `--preview`; and no `--`, after which wrangler reads no flag.
- */
 function isLocalOnly(rest: string[]): boolean {
   const at = rest.indexOf("--local");
   if (at < 0 || rest.lastIndexOf("--local") !== at) return false;
@@ -615,13 +560,8 @@ function isLocalOnly(rest: string[]): boolean {
   );
 }
 
-/** Flags that redirect what a database name resolves to. */
 const REDIRECT_FLAG = /^(?:--config|--cwd|--env-file|-c)(?:=|$)|^-c[^-]/;
 
-/**
- * The only flags the dev allow path accepts, anywhere in the command. Any
- * other flag, including a camelCase spelling or a grouped short flag, refuses.
- */
 const SAFE_FLAGS: ReadonlySet<string> = new Set([
   "--remote",
   "--json",
@@ -636,11 +576,6 @@ const SAFE_FLAGS: ReadonlySet<string> = new Set([
   "--output",
 ]);
 
-/**
- * The one shape that passes without `--local`: exactly one positional after
- * the verb, a `-dev` name; no redirecting flag; only known flags, anywhere;
- * and no word anywhere that is a production database name or env.
- */
 function isCleanDevCommand(
   words: string[],
   rest: string[],
@@ -675,7 +610,6 @@ function installRule(words: string[], state: State, ctx: Context): string | null
   return null;
 }
 
-/** Whether any command in the group, at any depth, carries a heredoc. */
 function hasHeredoc(group: Group): boolean {
   return group.items.some((item) =>
     item.kind === "group" ? hasHeredoc(item) : item.heredoc || item.subs.some(hasHeredoc),
@@ -722,9 +656,6 @@ function evaluate(group: Group, state: State, ctx: Context): string | null {
   }
   return null;
 }
-
-// ---------------------------------------------------------------------------
-// Tools
 
 function strings(value: unknown): string[] {
   if (typeof value === "string") return [value];
@@ -798,10 +729,6 @@ export function decide(input: HookInput, io: GuardIo, projectDir: string): strin
   return null;
 }
 
-// ---------------------------------------------------------------------------
-// The hook
-
-// Loaded on first use: most calls never read a file or run git.
 const fs = () => process.getBuiltinModule("node:fs");
 
 function git(dir: string, args: readonly string[]): string | null {
@@ -851,9 +778,7 @@ async function main(): Promise<void> {
         },
       }),
     );
-  } catch {
-    // Fail open: a guard that throws lets the call through.
-  }
+  } catch {}
 }
 
 if (import.meta.main) await main();

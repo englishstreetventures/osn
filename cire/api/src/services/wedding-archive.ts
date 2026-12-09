@@ -1,37 +1,3 @@
-/**
- * The whole-wedding archive: one ZIP of everything cire holds for a wedding,
- * for its owners to take away (`routes/wedding-archive.ts`).
- *
- * **Two phases.** {@link weddingArchiveService.read} runs every database read
- * — each file's export and the list of files to fetch — before the response
- * starts, so a failed read is the route's clean 500, never an archive cut
- * short. {@link weddingArchiveService.stream} then writes the archive one entry
- * per pull, fetching each R2 object as its turn comes, so the Worker holds one
- * file at a time. A file it cannot fetch, or that a limit keeps out, is left
- * out and named in `manifest.json`, written last; nothing is ever half
- * written, since each object is read whole before its entry starts.
- *
- * **Limits** ({@link ARCHIVE_LIMITS}). Each R2 object is one read, and one
- * Worker invocation may make 1,000 calls to Cloudflare services, D1's
- * statements included, so the archive reads at most 900 objects. It holds at
- * most 256 MiB of them: the portal keeps the archive in memory as one Blob
- * before saving it, and the ZIP fflate writes has no ZIP64 records. The count
- * is checked before a read; the byte total before a picture's body is read
- * when R2 reports its size, and after every read on the bytes read. Uploads
- * are capped at 5 MiB an image (`MAX_IMAGE_BYTES`), so no single file needs a
- * cap of its own.
- *
- * **What is never fetched.** A picture's key must lie under the wedding's own
- * `assets/<weddingId>/` prefix, and the uploaded sheets are parsed and
- * written again through `serialiseCsv`'s formula guard, like every other
- * spreadsheet cire hands out.
- *
- * **CPU.** Every entry is stored with a native CRC-32 (`lib/stored-zip.ts`), so
- * the CPU goes where the single CSV downloads spend it: serialising rows.
- * Workers Free allows 10 ms a request and each CSV's ceiling is sized to use
- * most of that alone, so on Free (the dev tier) an archive of a wedding with
- * much in it can be stopped; Workers Paid allows 30 s.
- */
 import {
   budgetItems,
   events,
@@ -89,7 +55,6 @@ export interface ArchiveLimits {
 
 export const ARCHIVE_LIMITS: ArchiveLimits = { files: 900, bytes: 256 * 1024 * 1024 };
 
-/** Uploads an archive lists: two sheets each, so the count limit is reached first. */
 const MAX_UPLOAD_ROWS = Math.ceil(ARCHIVE_LIMITS.files / 2);
 
 /**
@@ -149,11 +114,6 @@ export interface ArchivePlan {
   readonly files: readonly PlannedFile[];
 }
 
-/**
- * The extension a stored picture is saved under, by its content type: the
- * three types an upload or a copied gift picture may be (`ALLOWED_IMAGE_TYPES`
- * in `services/invite-assets.ts`).
- */
 const IMAGE_EXTENSIONS = new Map([
   ["image/jpeg", "jpg"],
   ["image/png", "png"],
@@ -177,24 +137,15 @@ export function pathSegment(name: string, fallback: string): string {
   return slug || fallback;
 }
 
-/** A 1-based position, three digits wide: up to 999 sorts in order. */
 const position = (index: number): string => String(index + 1).padStart(3, "0");
 
-/** A day as `YYYY-MM-DD`, in UTC. */
 const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
-/** Whether a data file is whole, with both counts when its ceiling cut it. */
 function dataFile(path: string, text: string, rows?: { count: number; ceiling: number }): DataFile {
   if (!rows || rows.count <= rows.ceiling) return { path, text, complete: true };
   return { path, text, complete: false, rowsInWedding: rows.count, rowsInFile: rows.ceiling };
 }
 
-/**
- * The wedding's settings (for `wedding.csv`) and how many rows each capped
- * file would hold uncut, in one statement on the wedding's row. The seating
- * counts reach their rows through the wedding's events, whose indexes lead
- * there; the seating tables have no index on the wedding.
- */
 function readCounts(weddingId: string) {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -250,11 +201,6 @@ function readCounts(weddingId: string) {
   });
 }
 
-/**
- * The rows that name the wedding's R2 objects: its customisation (which also
- * makes `invite.csv`), its events and its uploads. The gifts' pictures come
- * from the gift list's own read.
- */
 function readFileRows(weddingId: string) {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -302,7 +248,6 @@ function readFileRows(weddingId: string) {
   });
 }
 
-/** Every R2 object the wedding names, in the order the archive writes them. */
 function planFiles(
   rows: {
     readonly customisation: typeof weddingInviteCustomisations.$inferSelect | undefined;
@@ -345,8 +290,6 @@ function planFiles(
       key: item.imageKey,
     });
   });
-  // Stored as CSV whatever was uploaded, and re-written through the formula
-  // guard when fetched: the archive's sheets are always `.csv`.
   rows.uploadRows.forEach((upload, i) => {
     const stem = `files/uploads/${day(upload.uploadedAt)}-${position(i)}`;
     files.push({
@@ -442,8 +385,6 @@ export const weddingArchiveService = {
           stateExportService.downloadEventsCsv(weddingId, "import"),
           stateExportService.downloadGuestsCsv(weddingId, "import"),
         ],
-        // A few at a time: each is one or more round trips to D1, and the
-        // Worker holds every file's rows until the archive is written.
         { concurrency: 4 },
       );
       const data = [
@@ -521,7 +462,6 @@ export const weddingArchiveService = {
     let reads = 0;
     let bytesIn = 0;
     const assetPrefix = `assets/${plan.wedding.id}/`;
-    /** Fetches one planned object, if the limits and the bucket allow; null when left out. */
     const fetchFile = async (
       file: PlannedFile,
     ): Promise<{ path: string; bytes: Uint8Array } | null> => {
@@ -531,8 +471,6 @@ export const weddingArchiveService = {
       };
       const source = file.bucket === "assets" ? sources.assets : sources.sheets;
       if (!source) return leftOut("unavailable");
-      // A picture's key names its wedding (`assets/<weddingId>/…`); one that
-      // names another is never fetched, whatever a row holds.
       if (file.bucket === "assets" && !file.key.startsWith(assetPrefix)) return leftOut("missing");
       if (reads >= limits.files) return leftOut("over_limit");
       reads += 1;
@@ -553,8 +491,6 @@ export const weddingArchiveService = {
         } else {
           const object = await (source as ArchiveSheetsSource).get(file.key);
           if (!object) return leftOut("missing");
-          // The upload's own cells, re-written through the formula guard every
-          // other spreadsheet cire hands out passes through.
           const [header = [], ...rows] = parseCsv(await object.text());
           bytes = encoder.encode(serialiseCsv(header, rows));
           path = `${file.stem}.csv`;

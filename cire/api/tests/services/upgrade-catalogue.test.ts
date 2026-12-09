@@ -5,13 +5,6 @@ import { Effect } from "effect";
 import { type StripeClient, StripeError, type StripePrice } from "../../src/services/stripe";
 import { createUpgradeCatalogue, PRICE_CACHE_TTL_MS } from "../../src/services/upgrade-catalogue";
 
-/**
- * What matters here is what the catalogue REFUSES to do: sell a tier with no
- * configured Price, offer a tier the wedding already has, charge a Gold
- * wedding the full Crimson price, spend a Stripe call per page load, or let one
- * broken Price take the other tier's offer down with it.
- */
-
 function stubStripe(prices: Record<string, StripePrice | "fail">): {
   stripe: StripeClient;
   reads: string[];
@@ -81,7 +74,6 @@ describe("createUpgradeCatalogue", () => {
     expect(cat.priceIdFor("crimson", "gold")).toBeNull();
     expect(await Effect.runPromise(cat.list("gold"))).toEqual([]);
     expect(reads).toEqual([]);
-    // An Ivory wedding is still offered Crimson outright.
     expect(cat.priceIdFor("crimson", "ivory")).toBe("price_c");
   });
 
@@ -94,8 +86,6 @@ describe("createUpgradeCatalogue", () => {
   });
 
   it("does not sell a tier with no configured Price", async () => {
-    // The fail-closed half: absent configuration means no payment surface, and
-    // must never mean "free".
     const { stripe, reads } = stubStripe({ price_g: AUD(4900) });
     const cat = createUpgradeCatalogue({ stripe, prices: { gold: "price_g" } });
 
@@ -107,7 +97,6 @@ describe("createUpgradeCatalogue", () => {
   });
 
   it("treats a blank or whitespace Price id as unconfigured", async () => {
-    // An empty var is how a deployment that has not set one up actually looks.
     const { stripe } = stubStripe({});
     const cat = createUpgradeCatalogue({
       stripe,
@@ -119,8 +108,6 @@ describe("createUpgradeCatalogue", () => {
   });
 
   it("drops a broken Price without taking the other tier's offer down", async () => {
-    // One misconfigured Price is an operator mistake; the whole upgrade surface
-    // disappearing because of it is an outage.
     const { stripe } = stubStripe({ price_g: AUD(4900), price_c: "fail" });
     const cat = createUpgradeCatalogue({
       stripe,
@@ -132,9 +119,6 @@ describe("createUpgradeCatalogue", () => {
   });
 
   it("reads a Price once per TTL, not once per page load", async () => {
-    // The catalogue is fetched on every visit to a locked module. Without the
-    // cache each of those spends an outbound Stripe call on an answer that has
-    // not moved, against the PLATFORM's quota.
     let clock = 1_000_000;
     const { stripe, reads } = stubStripe({ price_g: AUD(4900) });
     const cat = createUpgradeCatalogue({

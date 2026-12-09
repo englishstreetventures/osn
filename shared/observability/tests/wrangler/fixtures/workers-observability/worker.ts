@@ -1,15 +1,3 @@
-/**
- * The fixture Worker for `../../workers-observability.e2e.ts`. It composes the
- * shared observability pieces the way osn-api and cire-api do — the handler
- * installs `ctx.tracing` first, and Effect runs on a module-scope runtime of the
- * redacting logger merged with `WorkersTracingLive` — and runs one probe per
- * request.
- *
- * The test sends two requests, `?role=a` and `?role=b`, at once. Each waits
- * until both have installed their `ctx.tracing`, so whichever ran last is the
- * installed one while both record spans: one request's spans are opened
- * through the other request's `ctx.tracing`.
- */
 import { Data, Effect, Layer, ManagedRuntime } from "effect";
 
 import { loadConfig } from "../../../../src/config";
@@ -22,7 +10,6 @@ interface Context {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-/** Appears in an attribute, an annotation and an error message; must reach no row. */
 const PII = "ada@example.com";
 
 class LookupFailed extends Data.TaggedError("LookupFailed")<{ readonly message: string }> {}
@@ -39,12 +26,6 @@ const runtime = ManagedRuntime.make(
 const REQUESTS = 2;
 let arrived = 0;
 
-/**
- * Waits until every test request has arrived, polling on this request's own
- * timers. A request that awaits a promise another request resolves never
- * resumes on workerd, and a fiber another request's work resumes runs in that
- * request's I/O context, where workerd refuses console and tracing calls.
- */
 const allArrived = async (): Promise<void> => {
   for (;;) {
     if (arrived >= REQUESTS) return;

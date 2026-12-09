@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { keepSentClientAddress } from "../../src/lib/local-client-address";
 
-/**
- * The address osn-api's local Bun server reports for a request when the E2E
- * stack asks it to keep a sent one. Every per-address limiter keys on it, so
- * anything but a well-formed address falls back to the socket peer.
- */
-
 const PEER = { address: "127.0.0.1", family: "IPv4", port: 51234 } as const;
 const peer = () => PEER;
 const sent = (value?: string) =>

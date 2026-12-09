@@ -1,42 +1,3 @@
-/**
- * Points the CSP in a cire app's built `_headers` at the cire-api that build
- * calls. Shared by the organiser portal (`cire/host`), the vendor portal
- * (`cire/vendor`) and the guest site (`cire/invites`); each app's
- * `src/lib/tier-headers.ts` passes its own {@link TierHeadersOptions}.
- *
- * Each app's `public/_headers` is written for production: `connect-src`,
- * `img-src`, `report-uri` and `Reporting-Endpoints` all name
- * `https://api.cireweddings.com`, and a `connect-src` that admits a socket
- * names `wss://api.cireweddings.com` too. Astro copies it into the directory it serves
- * (`dist/` for a static portal, `dist/client/` for the guest-site Worker)
- * unchanged, and the same file would otherwise ship to every tier — the dev
- * tier calls its own cire-api host, derived from the dev domain, which that
- * policy does not allow, and would file its violation reports with the
- * production collector.
- * After the build, this integration swaps the production origin for the origin
- * of the cire-api URL the app's own code resolves, and the socket origin for
- * its `ws:`/`wss:` twin, so each tier's policy names its own API and its own
- * collector. On a production build the file is left
- * byte-for-byte as committed.
- *
- * The env comes from Vite's resolved config, the same object that fills
- * `import.meta.env.PUBLIC_*` in the build, `.env` files and mode included, and
- * goes through the app's own chain ({@link TierHeadersOptions.apiUrl}). As a
- * check that the two agree, the build fails unless some script in the bundle
- * that carries the API URL contains the origin the header now names.
- *
- * Each app's chain falls back to the local cire-api when its env is unset. A
- * deploy build says so through `OSN_DEPLOY_TIER` (`dev`, `production`), which
- * every deploy job's cire build step sets and turbo hashes. On such a build a
- * loopback origin fails the build, so a deploy step that lost its API URL
- * cannot ship a site and a policy that call the machine it was built on; any
- * other tier value fails it too, and a `production` build fails unless it
- * names {@link PRODUCTION_API_ORIGIN}. A local build and CI's test builds
- * leave the tier unset.
- *
- * Build-only: an app's `astro.config.mjs` is the one way in. Never import it
- * from app code — it reads the filesystem.
- */
 import { readdir, readFile, writeFile } from "node:fs/promises";
 
 import type { AstroIntegration } from "astro";
@@ -44,34 +5,15 @@ import type { AstroIntegration } from "astro";
 /** The cire-api origin every app's `public/_headers` is written for. */
 export const PRODUCTION_API_ORIGIN = "https://api.cireweddings.com";
 
-/**
- * The production origin where it ends: not the start of `…com.example`,
- * `…com:8443` or `…community`. A function, so each caller gets its own
- * `lastIndex`.
- */
 const productionOrigin = () => /https:\/\/api\.cireweddings\.com(?![\w.:-])/g;
 
-/** The production socket origin, bounded the same way as {@link productionOrigin}. */
 const productionSocketOrigin = () => /wss:\/\/api\.cireweddings\.com(?![\w.:-])/g;
 
-/**
- * A DNS name as `new URL` leaves it: lowercased, internationalised labels in
- * punycode. URL parsing lets `*`, `;`, `,` and quotes through in a host; any of
- * them written into the policy would widen a source list or start a directive.
- */
 const PLAIN_HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
 
-/**
- * Hosts that resolve to this machine, the only ones a policy may reach over
- * plain http, and ones a deploy build may never name: the local cire-api
- * (`http://localhost:8787`) and the portless devloop's `*.localhost` names.
- * Anything else is a deployed API, and plain http there would let the API and
- * its violation reports, which carry the page URL, travel in cleartext.
- */
 const isLoopback = (hostname: string) =>
   hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "127.0.0.1";
 
-/** The origin of a cire-api URL, or a build error naming the bad value. */
 function originOf(apiUrl: string): string {
   let url: URL;
   try {
@@ -95,15 +37,6 @@ function originOf(apiUrl: string): string {
   return url.origin;
 }
 
-/**
- * `origin`, when the build may name it. The tier comes from `OSN_DEPLOY_TIER`
- * in the build's own environment, read from `process.env` because Vite's
- * resolved env carries only `PUBLIC_*` names. Unset, the build deploys nowhere
- * and any origin goes. Set to anything, empty included, the build deploys:
- * `origin` must not be on this machine (the app's local fallback or a devloop
- * host), the tier must be `dev` or `production`, and a `production` build must
- * name the production API.
- */
 function deployableOrigin(apiUrl: string, origin: string): string {
   const tier = process.env.OSN_DEPLOY_TIER;
   if (tier === undefined) return origin;
@@ -175,11 +108,7 @@ export function tierHeaders({
   apiUrl: resolveApiUrl,
   bundle,
 }: TierHeadersOptions): AstroIntegration {
-  // The API URL Vite's env resolves to. Vite resolves its config more than once
-  // in one `astro build`; every copy carries the same env, so the last one kept
-  // is as good as the first.
   let apiUrl: string | undefined;
-  // Where the server bundle is written, from Astro's final config.
   let serverDir: URL | undefined;
 
   return {

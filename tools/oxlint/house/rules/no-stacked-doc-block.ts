@@ -1,11 +1,6 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
-/**
- * Node types that can carry a leading doc block. `export const x` is reached
- * through the export, not the declaration inside it, because the declaration's
- * preceding token is `export` and no comment sits between the two.
- */
 const declarationTypes = [
   "ExportNamedDeclaration",
   "ExportDefaultDeclaration",
@@ -20,7 +15,6 @@ const declarationTypes = [
   "PropertyDefinition",
 ] as const;
 
-/** A `/** … *\/` block, as opposed to a `//` line or a plain `/* … *\/`. */
 function isDocBlock(comment: ESTree.Comment): boolean {
   return comment.type === "Block" && comment.value.startsWith("*");
 }
@@ -41,8 +35,6 @@ export const noStackedDocBlockRule = defineRule({
   createOnce(context) {
     const visitDeclaration = (node: ESTree.Node) => {
       const leading = context.sourceCode.getCommentsBefore(node).filter(isDocBlock);
-      // A block opening the file documents the module, not the declaration it
-      // happens to precede, so it is never the stacked one.
       const stacked = leading[0]?.loc.start.line === 1 ? leading.slice(1) : leading;
       if (stacked.length < 2) return;
       context.report({

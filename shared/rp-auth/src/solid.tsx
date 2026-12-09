@@ -59,10 +59,6 @@ interface AuthProviderProps extends ParentProps {
 export function AuthProvider(props: AuthProviderProps) {
   const authFetch = createAuthFetch(props.config);
 
-  // The session probe runs on mount for every visitor, signed in or not. It is
-  // one request against the app's own API and it is the only way to know: the
-  // cookie is HttpOnly, so the browser cannot read it. `undefined` is its
-  // answer until the first one lands, so nothing waits on it to draw.
   const config = props.config;
   const [session, guessSession] = createOptimistic<RpSession | null | undefined>(
     () => fetchSession(config),
@@ -75,10 +71,7 @@ export function AuthProvider(props: AuthProviderProps) {
 
   const logout = action(async function* (options?: SignOutOptions) {
     await signOut(config, options);
-    // Back in the action before writing: an `await` leaves it.
     yield;
-    // Signed out at once rather than holding the stale session for the
-    // re-probe's round trip. The guess gives way to the re-probe's answer.
     guessSession(null);
     yield reask(session);
   });

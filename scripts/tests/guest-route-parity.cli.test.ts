@@ -1,21 +1,3 @@
-// The `import.meta.main` block of scripts/guest-route-parity.ts: what reaches
-// the reference child, what each side is asked, what the report says and the
-// exit code (NEW-FEAT.md PF10–PF16, PF21–PF28, PF33, PF38–PF40, PF46, PF47).
-//
-// Each test copies the script, the smoke check it takes `judge()` from and the
-// Node child that starts the reference, byte for byte, into a temporary tree
-// shaped like this repository, with a `package.json` that makes Node load the
-// child as an ES module. Where the child loads cire/invites' wrangler, the tree
-// holds a stand-in module: its `unstable_startWorker` logs the options, the
-// environment, the working directory and the pid it was started with, leaves a
-// `.wrangler` beside the config as Wrangler does, then serves the answers the
-// test wrote on the port it was given. For each probe the guest site answers by
-// asking cire-api, it calls the child's `outboundService` first, the way the
-// guest site's `fetchInvite` does, and serves the built-in shell when cire-api
-// does not answer as it should. The dev host is a Bun process; the fake cire-api
-// is a server in this process that answers only the CI user agent, as Bot Fight
-// Mode does. Real Wrangler runs in guest-route-parity-wrangler.e2e.ts.
-
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   copyFileSync,
@@ -36,8 +18,6 @@ import { run, SEEDED_PROBES, UNKNOWN_SLUG_PROBES } from "../guest-route-parity";
 import { CI_USER_AGENT } from "../smoke-check";
 import { NODE_WARM_UP_LIMIT_MS, warmUpNode } from "./node-warm-up";
 
-// Each test starts Bun, Node and two servers. The longest, PF16, runs to its
-// 4 s deadline; the limit is the backstop for a run that hangs.
 setDefaultTimeout(30_000);
 
 const SCRIPTS = join(import.meta.dir, "..");
@@ -45,7 +25,6 @@ const INVITES = join(SCRIPTS, "..", "cire", "invites");
 
 interface Answer {
   readonly status?: number;
-  /** How long the server waits before it answers. */
   readonly delayMs?: number;
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: string;
@@ -57,7 +36,6 @@ const SEEDED_PAGE: Answer = {
   body: '<!doctype html><html lang="en"><head><title>Ada &amp; Kit — You&#39;re Invited</title></head><body></body></html>',
 };
 
-/** What a working guest site answers, by path; every other path is a plain 404. */
 const ANSWERS: Answers = {
   "/robots.txt": { headers: { "content-type": "text/plain" }, body: "User-agent: *\n" },
   "/": { status: 302, headers: { location: "https://cire.example.test" } },
@@ -75,7 +53,6 @@ const ANSWERS: Answers = {
   },
 };
 
-/** The manifest an Astro build of the guest site writes: its pages and the two routes Astro adds. */
 const MANIFEST = [
   "/",
   "/[slug]",
@@ -90,31 +67,19 @@ const MANIFEST = [
   .map((route) => `{"route":"${route}"}`)
   .join(",");
 
-/** A loopback cire-api origin for the tests that never reach it. */
 const UNUSED_API = "http://127.0.0.1:9";
 
 let root: string;
 
-/** Every process and server a test starts, stopped after the file even when a test times out. */
 const started: { kill: () => void }[] = [];
 
-/** How long the warm-up's Node start took, in ms. */
 let nodeWarmUpMs = 0;
 
-/** PF33's and PF16's failure message: the warm-up's time, which shows whether it took Node's slow first start. */
 const nodeWarmUp = () =>
   `Node's first start in this run, the warm-up before any test, took ${nodeWarmUpMs} ms`;
 
 beforeAll(async () => {
-  // Real path, so it matches the working directory the stand-in reports.
   root = realpathSync(mkdtempSync(join(tmpdir(), "guest-route-parity-cli-")));
-  // Node's first start in a run is paid here, before any test opens a time
-  // window. PF33's 1.5 s and PF16's 3 s readiness windows open when the
-  // reference child is spawned, so they time that child's start alone. Once
-  // warm, a whole PF28 case — Bun starts the script, which starts the child,
-  // which exits 3 — took 0.32–0.36 s on a laptop and 0.44–0.51 s at
-  // background priority, one test at a time; in 84 CI runs with every test
-  // at once, 0.89 s at most.
   nodeWarmUpMs = await warmUpNode();
 }, NODE_WARM_UP_LIMIT_MS);
 
@@ -123,10 +88,6 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/**
- * Serves `answers` in Bun, recording each request's path, Access client id and
- * user agent, and writes its port to stdout, on one line, once it listens.
- */
 const SERVER = `
 const [answersFile, logFile] = process.argv.slice(2);
 const { appendFileSync, readFileSync } = await import("node:fs");
@@ -150,26 +111,16 @@ const server = Bun.serve({
 process.stdout.write(server.port + "\\n");
 `;
 
-/** How the stand-in wrangler behaves once the child loads it. */
 type StandIn =
-  /** Serves, asking cire-api through the child for the probes the guest site does. */
   | "serve"
-  /** Serves the stored answers and never asks cire-api. */
   | "serve-without-cire-api"
-  /** Serves, asking cire-api, and its DevEnv emits an error event once it is ready. */
   | "error-after-ready"
-  /** `unstable_startWorker` throws, as Wrangler does for a config it refuses. */
   | "throw"
-  /** `ready` rejects. */
   | "reject"
-  /** The DevEnv emits an error event and `ready` never settles. */
   | "error-event"
-  /** Starts and never serves. */
   | "never-serve"
-  /** No wrangler under cire/invites at all. */
   | "missing";
 
-/** A CommonJS stand-in for wrangler's package, run inside the Node child. */
 const standInModule = (state: string, mode: StandIn): string => `"use strict";
 const { appendFileSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { EventEmitter } = require("node:events");
@@ -276,10 +227,8 @@ function tree(
   options: {
     readonly manifest?: string;
     readonly build?: boolean;
-    /** The cire-api origin the build calls. */
     readonly apiOrigin?: string;
     readonly standIn?: StandIn;
-    /** What the build's dist/client/.assetsignore holds; no file when undefined. */
     readonly assetsIgnore?: string;
   } = {},
 ): Tree {
@@ -292,11 +241,9 @@ function tree(
   ]) {
     copyFileSync(join(SCRIPTS, file), join(dir, "scripts", file));
   }
-  // smoke-check.ts reads the production host holds from here.
   const sites = join("shared", "infra", "src", "production-sites.ts");
   mkdirSync(join(dir, dirname(sites)), { recursive: true });
   copyFileSync(join(SCRIPTS, "..", sites), join(dir, sites));
-  // As the repository's root package.json does: Node loads the child as an ES module.
   writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
   const invites = join(dir, "cire", "invites");
   mkdirSync(join(invites, "src"), { recursive: true });
@@ -334,14 +281,12 @@ function tree(
   return { dir, state, script: join(dir, "scripts", "guest-route-parity.ts") };
 }
 
-/** The first line `stream` carries, or what it carried before it closed without one. */
 async function firstLine(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let text = "";
   try {
     while (!text.includes("\n")) {
-      // Read until the line ends: each read waits for the next chunk.
       // eslint-disable-next-line no-await-in-loop
       const { done, value } = await reader.read();
       if (done) break;
@@ -353,11 +298,6 @@ async function firstLine(stream: ReadableStream<Uint8Array>): Promise<string> {
   return text.split("\n")[0] ?? "";
 }
 
-/**
- * Starts the stand-in dev host, answering `answers`, each answer with
- * `extraHeaders` too, and returns once it listens: its port line comes after
- * `Bun.serve` binds, so no wait is guessed.
- */
 async function devHost(
   t: Tree,
   answers: Answers,
@@ -383,7 +323,6 @@ async function devHost(
   return { origin: `http://127.0.0.1:${port}`, stop: () => proc.kill() };
 }
 
-/** One request the fake cire-api was sent. */
 interface ApiRequest {
   readonly method: string;
   readonly path: string;
@@ -391,22 +330,6 @@ interface ApiRequest {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-/**
- * A fake cire-api: the seeded wedding by its path and by the query route's
- * POST, 404 for any other slug, and Bot Fight Mode's challenge for any request
- * without the CI user agent — or for every request, when `challenge` is set.
- * `busy` answers 503 to the CI-agent requests for its path whose count, from
- * 1, it lists; the first such request for the seeded wedding's path is the
- * control pair's.
- *
- * `holdOwn` holds the answer to each request without the CI agent — only the
- * control pair's first sends none, since the relay always sets it — until
- * `referenceStarted()` is true and either a CI-agent request arrives or
- * HOLD_MS pass, at most HOLD_CAP_MS; it then answers as usual if the
- * reference had started, and 503 if not. `held` records, for each, whether
- * the reference had started and whether a CI-agent request arrived while it
- * waited.
- */
 function fakeApi(
   options: {
     readonly challenge?: boolean;
@@ -446,7 +369,6 @@ function fakeApi(
           Date.now() - from < HOLD_CAP_MS &&
           !(referenceStarted() && (overlapped() || Date.now() - from >= HOLD_MS))
         ) {
-          // Polled until the hold ends.
           // eslint-disable-next-line no-await-in-loop
           await Bun.sleep(20);
         }
@@ -481,16 +403,9 @@ function fakeApi(
   return { origin: `http://127.0.0.1:${server.port}`, seen, held, stop };
 }
 
-/**
- * How long `holdOwn` holds the control pair's first answer once the reference
- * has started: longer than the stand-in takes to serve and be probed, so a
- * probe that did not wait for the pair reaches cire-api within it.
- */
 const HOLD_MS = 2_000;
-/** The longest it holds: under the 12 s by which Bun's default idle timeout cuts a request with no answer. */
 const HOLD_CAP_MS = 8_000;
 
-/** The control pair, as the fake cire-api answers it: Bun's own agent challenged, the CI agent let through. */
 const CONTROL_PAIR = [
   {
     userAgent: "Bun's own",
@@ -500,12 +415,6 @@ const CONTROL_PAIR = [
   { userAgent: CI_USER_AGENT, status: 200 },
 ];
 
-/**
- * A loopback port that answers nothing: a server the test holds, which drops
- * each connection as it arrives, so every call gets ECONNRESET at once. Held,
- * not closed, so no other server can be given the port while the run still
- * calls it.
- */
 function droppingPort(): Promise<{ readonly port: number; readonly stop: () => void }> {
   return new Promise((resolvePort, reject) => {
     const server = createServer((socket) => socket.destroy());
@@ -590,7 +499,6 @@ const callOf = (t: Tree) => JSON.parse(readFileSync(join(t.state, "call.json"), 
 
 const ACCESS = { CF_ACCESS_CLIENT_ID: "access-id", CF_ACCESS_CLIENT_SECRET: "access-secret" };
 
-/** The stand-in reference started, and the dev host, for a test that runs the whole comparison. */
 async function working(
   answers: Answers = ANSWERS,
   options: {
@@ -609,11 +517,6 @@ async function working(
   return { t, api, host, env };
 }
 
-/**
- * Whether the stand-in reference the run started is gone, its process group
- * killed: within two seconds, the time a killed child takes to be reaped. A
- * stand-in left running serves for 30 s or more.
- */
 async function referenceGone(t: Tree): Promise<boolean> {
   const pid = Number(readFileSync(join(t.state, "reference.pid"), "utf8"));
   for (let waited = 0; waited < 2_000; waited += 50) {
@@ -622,20 +525,17 @@ async function referenceGone(t: Tree): Promise<boolean> {
     } catch {
       return true;
     }
-    // Polled until the kill lands: each try waits out the one before.
     // eslint-disable-next-line no-await-in-loop
     await Bun.sleep(50);
   }
   return false;
 }
 
-/** The relay's port, as the run gave it to the reference child. */
 function relayPortOf(t: Tree): number {
   const { argv } = callOf(t);
   return Number(argv[argv.indexOf("--relay-port") + 1]);
 }
 
-/** Whether anything accepts a connection on loopback `port`. */
 function listening(port: number): Promise<boolean> {
   return new Promise((resolveListening) => {
     const socket = connect(port, "127.0.0.1");
@@ -647,13 +547,6 @@ function listening(port: number): Promise<boolean> {
   });
 }
 
-// One test at a time. A run frees a loopback port and hands it to the
-// reference child, which binds it a moment later. With tests running at once,
-// another test's server can be given that port in between, and then the child
-// fails to listen, or the run takes that server's answers for the
-// reference's. One at a time, every other server a test starts is bound
-// before its run frees the port, and no readiness window shares the runner
-// with other tests' starts.
 describe("guest-route-parity.ts", () => {
   test("PF23: a dev host answering as Wrangler does matches; the reference child gets the build's config, its own origin, no credential, no Access token and no telemetry, and leaves nothing in the build", async () => {
     const { t, api, host, env } = await working();
@@ -686,11 +579,9 @@ describe("guest-route-parity.ts", () => {
     expect(dev.watch).toBe(false);
     expect("registry" in dev).toBe(false);
     expect(dev.outboundService).toBe("[function]");
-    // An empty env file of the run's own: Wrangler loads no `.env` or `.dev.vars`.
     expect(envFiles).toHaveLength(1);
     expect(envFiles[0]).toContain("guest-route-parity-");
     expect(readFileSync(join(t.state, "env-file.txt"), "utf8")).toBe("");
-    // A home of the run's own, so no `wrangler login` token is found.
     expect(call.env.HOME).toMatch(/guest-route-parity-.*\/home$/);
     expect(call.env.XDG_CONFIG_HOME).toMatch(/guest-route-parity-.*\/home$/);
     expect(Object.keys(call.env).filter((name) => /^(CLOUDFLARE_|CF_ACCESS_)/.test(name))).toEqual(
@@ -698,14 +589,12 @@ describe("guest-route-parity.ts", () => {
     );
     expect(call.env.DO_NOT_TRACK).toBe("1");
     expect(call.env.WRANGLER_SEND_METRICS).toBe("false");
-    // The relay token reaches the child, and neither the report nor the log.
     const token = call.env.PARITY_RELAY_TOKEN ?? "";
     expect(token.length).toBeGreaterThanOrEqual(32);
     expect(readFileSync(reportPath(t), "utf8")).not.toContain(token);
     expect(stdout).not.toContain(token);
     expect(existsSync(join(t.dir, "cire", "invites", "dist", "server", ".wrangler"))).toBe(false);
     expect(await referenceGone(t)).toBe(true);
-    // The Access token reaches the dev host and nothing else.
     const asked = readFileSync(join(t.state, "dev.log"), "utf8").trim().split("\n");
     expect(asked.every((line) => JSON.parse(line).id === "access-id")).toBe(true);
     const local = readFileSync(join(t.state, "reference.log"), "utf8").trim().split("\n");
@@ -771,7 +660,6 @@ describe("guest-route-parity.ts", () => {
     });
     expect(relayed[2]).toMatchObject({ method: "POST", path: "/api/invite/resolve" });
     expect(JSON.stringify(cireApi)).not.toMatch(/127\.0\.0\.1:\d/);
-    // Every relayed call reached cire-api as the CI agent, with the query route's body intact.
     const relayedSeen = api.seen.filter((one) => one.headers["user-agent"] === CI_USER_AGENT);
     expect(relayedSeen.filter((one) => one.method === "POST").map((one) => one.body)).toContain(
       JSON.stringify({ slug: "cire-wedding" }),
@@ -918,7 +806,6 @@ describe("guest-route-parity.ts", () => {
   });
 
   test("PF15: a difference that does not hold when asked again is not reported", async () => {
-    // The dev host's first answer for /privacy/ is a 503; the second is the page.
     const { t, api, host, env } = await working(ANSWERS, {
       devAnswers: { ...ANSWERS, "/privacy/#0": { status: 503, body: "busy" } },
     });
@@ -931,15 +818,12 @@ describe("guest-route-parity.ts", () => {
     }
   });
 
-  /** The relayed calls `written` holds for `probe`, as try, status and expected status. */
   const triesOf = (written: WrittenReport, probe: string) =>
     written.cireApi.relayed
       .filter((one) => one.probe === probe)
       .map((one) => ({ try: one.try, status: one.status, expected: one.expected }));
 
   test("PF38: a relayed call cire-api fails once and answers when the page is asked again does not refuse the run, and the report keeps both tries", async () => {
-    // The control pair's CI-agent request is the first for this path; the
-    // first relayed one, for /cire-wedding, is the second.
     const { t, api, host, env } = await working(ANSWERS, {
       busy: { path: "/api/invite/cire-wedding", at: [2] },
     });
@@ -1010,9 +894,6 @@ describe("guest-route-parity.ts", () => {
       host.stop();
       api.stop();
     }
-    // Its first answer, held, came once the reference had started (the stand-in
-    // writes call.json as it starts), and no relayed call reached cire-api while
-    // it waited.
     expect(api.held).toEqual([{ started: true, overlapped: false }]);
     const written = report(t);
     expect(written.cireApi.control).toEqual(CONTROL_PAIR);
@@ -1111,8 +992,6 @@ describe("guest-route-parity.ts", () => {
         { root: t.dir, deadlineMs: 20_000, readyMs: 1_500 },
       );
       expect(result.result).toBe("refused");
-      // Whether the stand-in started inside the window, beside every refusal,
-      // so a failure says which of the two went wrong.
       expect(
         { started: existsSync(join(t.state, "reference.pid")), refusals: result.refusals },
         nodeWarmUp(),
@@ -1120,13 +999,11 @@ describe("guest-route-parity.ts", () => {
         started: true,
         refusals: [expect.stringContaining("the reference did not serve the build within 1.5 s")],
       });
-      // The control pair, asked while the reference started, is in the report all the same.
       expect(result.cireApi.control).toEqual(CONTROL_PAIR);
     } finally {
       api.stop();
     }
     expect(await referenceGone(t)).toBe(true);
-    // The relay the run started for the reference is closed with it.
     expect(await listening(relayPortOf(t))).toBe(false);
   });
 

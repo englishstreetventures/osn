@@ -1,26 +1,3 @@
-/**
- * `OtpInput` in real Chromium: what a DOM shim cannot see.
- *
- * - Geometry. Six boxes share the column's width and never pass 48px; the gaps
- *   close from 8px to 4px before the boxes shrink, so the boxes keep Musubi's
- *   40px touch floor down to a 260px column, the row fits a 320px phone, and a
- *   desktop row is unchanged.
- * - The empty box's edge reads at 3:1 on Musubi's light and dark grounds.
- * - Names and errors as Chrome hands them to a screen reader (its
- *   accessibility tree over CDP, the pattern in `tooltip.browser.test.tsx`).
- * - Focus. `autofocus` and the refocus after an error both wait one task and
- *   then focus box 1 only if it is enabled, because every caller disables the
- *   boxes and sets the state that asks for focus in the same synchronous run,
- *   and re-enables them in a `finally`. Inside a Kobalte dialog the wait also
- *   lets the dialog's own first-focus run first.
- * - Input. The value is a digit string with no gaps; typing over a digit
- *   replaces it; Backspace, Delete and cut remove one; an input that leaves the
- *   value as it was puts the box back; arrow keys move focus but never past the
- *   first empty box; an autofill of the whole code is taken whole.
- * - The focus mark: the text field's ring outside a contrast theme, and an
- *   outline the theme paints on the focused box only inside one.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
@@ -54,7 +31,6 @@ interface Frame {
   childFrames?: Frame[];
 }
 
-/** Chrome's accessibility tree for the frame this test runs in. */
 async function accessibilityTree(): Promise<AXNode[]> {
   const session = cdp();
   const { frameTree } = (await session.send("Page.getFrameTree")) as { frameTree: Frame };
@@ -68,7 +44,6 @@ async function accessibilityTree(): Promise<AXNode[]> {
   return nodes.filter((node) => !node.ignored);
 }
 
-/** The six boxes, wherever they were rendered (a dialog portals them to `<body>`). */
 function boxes(): HTMLInputElement[] {
   const found = [...screen.getByRole("group").querySelectorAll("input")];
   if (found.length !== 6) throw new Error(`expected 6 boxes, found ${found.length}`);
@@ -82,7 +57,6 @@ const shown = () => boxes().map((b) => b.value);
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const task = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-/** Two frames and two tasks: every 0ms timer queued by a mount or an effect has run. */
 async function settle() {
   await frame();
   await frame();
@@ -90,7 +64,6 @@ async function settle() {
   await task();
 }
 
-/** A controlled OtpInput, as every caller writes it. */
 function mountControlled(
   initial: string,
   extra: { status?: () => OtpStatus; disabled?: () => boolean; autofocus?: boolean } = {},
@@ -113,7 +86,6 @@ function mountControlled(
   return { value, onChange };
 }
 
-/** A token's painted colour, as `getComputedStyle` writes a colour. */
 function paint(token: string): string {
   const probe = document.createElement("span");
   probe.style.color = `var(${token})`;
@@ -123,7 +95,6 @@ function paint(token: string): string {
   return colour;
 }
 
-/** The sRGB pixel a colour paints over a ground, read back from a canvas. */
 function composite(color: string, ground: string): [number, number, number] {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
@@ -187,7 +158,6 @@ describe("OtpInput geometry", () => {
     expect(rects[0]!.left).toBe(group().getBoundingClientRect().left);
   });
 
-  /** Each box's width and height, and the gaps between them, in a column of `width`. */
   async function rowIn(width: string) {
     await page.viewport(320, 700);
     render(() => (
@@ -209,7 +179,6 @@ describe("OtpInput geometry", () => {
     for (const gap of gaps) expect(gap).toBeCloseTo(6, 1);
   });
 
-  // Musubi's touch floor (`musubi/social/DESIGN.md` §Responsive layout).
   it("keeps every box 40px wide and 48px tall in a 260px column, 4px apart", async () => {
     const { widths, heights, gaps } = await rowIn("260px");
     for (const width of widths) expect(width).toBeGreaterThanOrEqual(40);
@@ -217,8 +186,6 @@ describe("OtpInput geometry", () => {
     for (const gap of gaps) expect(gap).toBeCloseTo(4, 1);
   });
 
-  // Under 260px a host has broken the touch floor; the row still fits, and
-  // stays over WCAG's 24px minimum target.
   it("keeps every box 48px tall and 32px wide in a 212px column", async () => {
     const { widths, heights } = await rowIn("212px");
     expect(heights).toEqual(Array(6).fill(48));
@@ -227,8 +194,6 @@ describe("OtpInput geometry", () => {
 });
 
 describe("OtpInput edge", () => {
-  // Musubi's light and dark palettes (`musubi/social/src/App.css`): the box is
-  // filled with the ground, and the sign-up sheet around it is `--card`.
   const themes = [
     { theme: "light", ink: "#292929", ground: "#ffffff", around: "#ffffff" },
     { theme: "dark", ink: "#f2f2f2", ground: "#1c1c1c", around: "#242424" },
@@ -262,7 +227,6 @@ describe("OtpInput names and errors", () => {
     expect(groups).toContain("Email code");
     const names = tree.filter((n) => n.role?.value === "textbox").map((n) => n.name?.value);
     expect(names).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Email code Digit ${n}`));
-    // The lookup the sign-up E2E flows take once a call site passes a label.
     const located = page.getByRole("textbox", { name: "Email code Digit 1", exact: true });
     expect(located.element()).toBe(box(1));
   });
@@ -324,8 +288,6 @@ describe("OtpInput focus", () => {
     expect(document.activeElement).toBe(box(1));
   });
 
-  // Register inside AuthDialogs: the focused submit button disables, the step
-  // switches after an await, and busy clears in the same tick.
   it("autofocus lands on box 1 after a step switch inside an open dialog", async () => {
     function Steps() {
       const [step, setStep] = createSignal<"send" | "verify">("send");
@@ -385,7 +347,6 @@ describe("OtpInput focus", () => {
     const [disabled, setDisabled] = createSignal(true);
     const [status, setStatus] = createSignal<OtpStatus>("verifying");
     mountControlled("123456", { status, disabled });
-    // Register's order: the status, then busy cleared in a `finally`.
     setStatus("error");
     setDisabled(false);
     await settle();
@@ -418,8 +379,6 @@ describe("OtpInput input", () => {
     expect(document.activeElement).toBe(box(3));
   });
 
-  // Chrome's own Backspace would delete again from the box the handler has just
-  // rewritten, taking a second digit.
   it("Backspace on a filled box removes its digit and moves the later digits left", async () => {
     const { onChange } = mountControlled("123456");
     await userEvent.click(box(3));
@@ -464,8 +423,6 @@ describe("OtpInput input", () => {
     expect(document.activeElement).toBe(box(4));
   });
 
-  // What Chrome fires after a cut empties the box. A real clipboard cut needs a
-  // permission and a platform shortcut this tier does not have.
   it("a cut that empties a box removes its digit", async () => {
     const { onChange } = mountControlled("123456");
     const third = box(3);
@@ -512,7 +469,6 @@ describe("OtpInput input", () => {
 });
 
 describe("OtpInput focus mark", () => {
-  /** Tab onto box 1 from the button before it; read the mark at once and settled. */
   async function tabOnto(read: (el: Element) => unknown) {
     screen.getByRole("button", { name: "Before" }).focus();
     await userEvent.keyboard("{Tab}");

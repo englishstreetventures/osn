@@ -14,16 +14,6 @@ import GalaInviteHeader from "../../src/designs/gala/InviteHeader";
 import type { InviteCustomisation } from "../../src/designs/types";
 import { Z_CLASS } from "../../src/lib/z-index";
 
-/**
- * The edge loop in a real engine, against the real classic hero.
- *
- * Chromium reports no safe-area inset, so the loop is driven with an injected
- * inset reader (`startEdgeColours`' second argument). Everything else is the
- * real thing: the hero's markup and gradient, the custom properties from
- * global.css, the stacking the z-index classes produce, and scrolling.
- * Whether the device really reports an inset is checked by the E2E flow, not here.
- */
-
 const insets = (top: number, bottom: number) => () => ({ top, bottom });
 
 function invite(): InviteCustomisation {
@@ -57,7 +47,6 @@ async function mountHeader() {
   return container.querySelector("section") as HTMLElement;
 }
 
-/** Let the loop's next animation frame run. */
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 async function scrollTo(y: number) {
@@ -98,8 +87,6 @@ describe("startEdgeColours in the real classic hero", () => {
     expect(document.documentElement.style.getPropertyValue("--edge-bottom-bg")).toBe(grad3);
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(grad1);
 
-    // The hero is one viewport tall, so scrolling 33px leaves it covering the
-    // 34px bottom zone, and 34px takes the strip to the page colour.
     expect(window.scrollY).toBe(0);
     await scrollTo(33);
     expect(window.scrollY, "the page must really scroll").toBe(33);
@@ -149,8 +136,6 @@ describe("startEdgeColours in the real classic hero", () => {
     await mountHeader();
     const { top, bottom } = mountStrips();
     document.documentElement.classList.add("has-safe-top", "has-safe-bottom");
-    // The strip rules live in global.css under html.has-safe-*; these computed
-    // values come from that stylesheet, not from inline styles.
     expect(getComputedStyle(top).pointerEvents).toBe("none");
     expect(getComputedStyle(bottom).pointerEvents).toBe("none");
     expect(getComputedStyle(bottom).position).toBe("fixed");
@@ -167,9 +152,6 @@ describe("startEdgeColours in the real classic hero", () => {
     expect(Number(getComputedStyle(cue).zIndex)).toBeGreaterThan(
       Number(getComputedStyle(strip).zIndex),
     );
-    // A z-index only ranks inside its own stacking context. No ancestor of the
-    // cue below <body> may create one, or the cue could fall under the strip
-    // while the numbers still compare correctly.
     const trapping: string[] = [];
     for (let el = cue.parentElement; el && el !== document.body; el = el.parentElement) {
       const cs = getComputedStyle(el);
@@ -209,8 +191,6 @@ describe("startEdgeColours in the real classic hero", () => {
     "takes the hero colour on the top edge when the %s invite arrives after start-up, with no event sent by the test",
     async (_name, Header) => {
       await page.viewport(390, 844);
-      // A scroll left by an earlier case would clamp when this page's content
-      // changes, and that scroll event would re-run the loop and hide the gap.
       window.scrollTo(0, 0);
       await frame();
       const body = {

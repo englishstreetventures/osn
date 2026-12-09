@@ -2,16 +2,6 @@ import { describe, it, expect } from "vitest";
 
 import { REQUEST_ID_RE, resolveRequestId } from "../src/index";
 
-/**
- * `resolveRequestId` / `REQUEST_ID_RE`.
- *
- * The Workers entry sanitizes x-request-id itself, since the observability
- * plugin is off on Workers: it echoes a client-supplied id only when it matches
- * the strict format, and otherwise mints a fresh one. A client-controlled
- * value must never be echoed back untouched (log / header / terminal
- * injection). These tests exercise the three branches directly.
- */
-
 const withId = (id: string): Request =>
   new Request("https://api.osn.test/", { headers: { "x-request-id": id } });
 
@@ -65,10 +55,6 @@ describe("resolveRequestId", () => {
   });
 
   it("mints a fresh id when the supplied id contains disallowed punctuation", () => {
-    // Control chars / newlines are rejected by the Headers constructor itself,
-    // so the header-bearing path can't carry them — the regex-level rejection of
-    // those is asserted in the REQUEST_ID_RE block above. Here we use a value
-    // the Headers API accepts but the strict format rejects.
     const out = resolveRequestId(withId("path/with:colon"));
     expect(out).toMatch(MINTED_RE);
   });

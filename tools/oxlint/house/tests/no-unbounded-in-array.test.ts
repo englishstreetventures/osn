@@ -8,7 +8,6 @@ const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = dirname(dirname(dirname(packageDirectory)));
 const pluginEntry = join(packageDirectory, "index.ts");
 
-/** One oxlint diagnostic, cut down to the fields these tests assert on. */
 type Diagnostic = {
   message: string;
   code: string;
@@ -17,7 +16,6 @@ type Diagnostic = {
   labels: { span: { line: number } }[];
 };
 
-/** Declarations every fixture shares, so each one only has to parse. */
 const preamble = `
 declare const db: any;
 declare const users: any;
@@ -28,13 +26,7 @@ declare const ids: string[];
 declare const flag: boolean;
 `;
 
-/**
- * Fixtures, keyed by file name. The rule is syntactic plus same-file scope
- * lookup, so a fixture only has to parse — nothing here is type-checked or
- * executed.
- */
 const fixtures = {
-  // The four shapes the rule exists for.
   "variable.ts": `import { inArray } from "drizzle-orm";${preamble}
 export const q = (familyIds: string[]) => inArray(guests.familyId, familyIds);
 `,
@@ -49,7 +41,6 @@ export const q = inArray(rsvps.guestId, db.select({ id: guests.id }).from(guests
 export const q = inArray(events.status, ["a", "b"]);
 `,
 
-  // Reported: a list whose length the source does not fix.
   "member.ts": `import { inArray } from "drizzle-orm";${preamble}
 export const q = (body: { profileIds: string[] }) => inArray(users.id, body.profileIds);
 `,
@@ -123,7 +114,6 @@ export const q = inArray(
 );
 `,
 
-  // Not reported: the bind count is fixed by the source, or is one parameter.
   "literal-as-const.ts": `import { inArray } from "drizzle-orm";${preamble}
 export const q = inArray(events.status, ["upcoming", "ongoing"] as const);
 `,
@@ -195,7 +185,6 @@ export const q = (from: string[]) =>
 
 let fixtureDirectory: string;
 
-/** Run oxlint over `target` with the given config, from `cwd`. */
 function lint(configPath: string, cwd: string, target: string): Diagnostic[] {
   const result = Bun.spawnSync({
     cmd: ["bunx", "--bun", "oxlint", "-c", configPath, "--format=json", target],
@@ -207,12 +196,10 @@ function lint(configPath: string, cwd: string, target: string): Diagnostic[] {
   return parsed.diagnostics ?? [];
 }
 
-/** The diagnostic for the fixture file called exactly `name`. */
 function forFile(diagnostics: Diagnostic[], name: string): Diagnostic | undefined {
   return diagnostics.find((d) => d.filename.split("/").at(-1) === name);
 }
 
-/** The fixture file names the rule reported, deduplicated and sorted. */
 function reportedFiles(diagnostics: Diagnostic[]): string[] {
   return [...new Set(diagnostics.map((d) => d.filename.split("/").at(-1) ?? ""))].toSorted();
 }
@@ -285,10 +272,6 @@ describe("house/no-unbounded-in-array", () => {
   });
 });
 
-// The rule is only worth anything where the root config turns it on. These run
-// oxlint with the repository's own oxlintrc.json, the way `bun run lint` does.
-// Each starts oxlint with the full root config and its JS plugins, so they carry
-// a 30 s budget and a slow CI runner cannot read as a failing rule.
 describe("house/no-unbounded-in-array, as the repository configures it", () => {
   const rootConfig = join(repoRoot, "oxlintrc.json");
   const probe = join(packageDirectory, "tests", "__unbounded-in-array-probe.ts");

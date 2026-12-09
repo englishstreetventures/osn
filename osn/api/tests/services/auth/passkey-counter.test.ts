@@ -1,12 +1,3 @@
-/**
- * A passkey's signature counter only moves forward. The verifier refuses an
- * assertion whose counter is not above the stored one (unless both are 0, a
- * counterless authenticator), and the write holds the same rule: of two
- * assertions verified against one stored counter, the second to write is
- * refused, as it is when they arrive one after the other. A passkey deleted
- * between the read and the write is refused by the same statement.
- */
-
 import { it, expect, describe } from "@effect/vitest";
 import { passkeys } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
@@ -17,12 +8,8 @@ import { beforeAll, beforeEach, vi } from "vitest";
 import { signUpCaller } from "../../helpers/passkey-row";
 import { completePasskeyStepUp } from "../../helpers/step-up-session";
 
-/** The counters the next assertions report, in the order they are verified. */
 const nextCounters = vi.hoisted(() => [] as number[]);
 
-// The verifier is stubbed: a unit test cannot produce a real assertion. The
-// stub applies the library's own counter rule (`@simplewebauthn/server`
-// 13.3.3, `verifyAuthenticationResponse.js:144-151`) to the counter it is given.
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   return {
@@ -95,7 +82,6 @@ const assertion = (credentialId: string) =>
     clientExtensionResults: {},
   }) as never;
 
-/** An account with one passkey whose stored counter is `counter`. */
 const withPasskey = (h: ReturnType<typeof harness>, handle: string, counter: number) =>
   Effect.gen(function* () {
     const profile = yield* auth.registerProfile(`${handle}@example.com`, handle);

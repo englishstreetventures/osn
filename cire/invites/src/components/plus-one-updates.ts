@@ -1,12 +1,5 @@
 import type { ClaimResult, FamilyMember, PlusOneSaved, RsvpSummary } from "./types";
 
-// What the plus-one prompt needs and nothing else does: finding a member's
-// plus-one, how the page's copy of the household changes when one is named,
-// renamed or removed, the refusal wording, and the guard on the API's answer.
-// Pure, so the prompt that makes the requests and the pages that own the claim
-// result share one answer. Only the lazy prompt imports this module, so it
-// loads with the prompt rather than on every invite page.
-
 /** The plus-one `inviterId` brought, if one is named. */
 export function plusOneOf(
   members: readonly FamilyMember[],
@@ -56,7 +49,6 @@ export function withPlusOneSaved(result: ClaimResult, saved: PlusOneSaved): Clai
   if (shown) {
     members = result.members.map((m) => (m === shown ? member : m));
   } else {
-    // After the inviter; at the end if this page does not know them.
     const after = result.members.findIndex((m) => m.guestId === plusOne.plusOneOf) + 1;
     const at = after === 0 ? result.members.length : after;
     members = [...result.members.slice(0, at), member, ...result.members.slice(at)];

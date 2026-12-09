@@ -11,19 +11,9 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, Show } fro
 
 import { DemoModal } from "./DemoModal";
 
-/** An event's date, drawn once per event: the eyebrow's classes on a plain line. */
 const EVENT_DATE_CLASS = `${eyebrowClass()} mb-1`;
 
-/** An event in the demo, the guest site's event card in miniature. Its rows
- *  space themselves with their own margins, as the guest card's do. */
 const EVENT_CARD_CLASS = `${cardClass({ fill: "opaque" })} gap-0`;
-
-// A self-contained, no-backend preview of a Cire invitation. Everything is
-// interactive — you can pick events, toggle attendance, type a dietary note and
-// "send" — but the RSVP is a deliberate NO-OP: nothing leaves the browser. This
-// mirrors the real guest flow closely enough to feel live while making clear it
-// is a demonstration. The same no-op treatment is used for the organiser host
-// preview in cire/invites.
 
 interface DemoMember {
   guestId: string;
@@ -74,7 +64,6 @@ export function DemoRsvp() {
 
   return (
     <div class="border-border bg-surface-raised rounded-ui-lg mx-auto max-w-160 overflow-hidden border shadow-2xl">
-      {/* An honest frame header — a plain label, not imitation browser chrome. */}
       <div class="border-border flex items-center justify-center border-b px-4 py-3">
         <Eyebrow as="span" tone="muted">
           A live Cire invitation
@@ -117,10 +106,6 @@ export function DemoRsvp() {
         </p>
       </div>
 
-      {/* No `<Show>`: `DemoModal` has to stay mounted to animate its exit, and
-          `Modal` already mounts its own children only while it is open. The
-          body's event comes through `heldWhileClosing` so it survives the
-          fade. */}
       <DemoRsvpModal
         event={rsvpEvent()}
         members={DEMO_MEMBERS}
@@ -131,7 +116,6 @@ export function DemoRsvp() {
 }
 
 interface DemoRsvpModalProps {
-  /** `null` while closed, and still the last event while the sheet fades out. */
   event: DemoEvent | null;
   members: DemoMember[];
   onClose: () => void;
@@ -144,8 +128,6 @@ interface MemberState {
 }
 
 function DemoRsvpModal(props: DemoRsvpModalProps) {
-  // The body is built from the event, and closing sets it null — so without
-  // this the sheet would fade out as an empty box.
   const shownEvent = heldWhileClosing(() => props.event);
 
   const eventMembers = createMemo(() =>
@@ -157,16 +139,6 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
   const [submitted, setSubmitted] = createSignal(false);
   const titleId = createUniqueId();
 
-  /*
-   * Reset per event, explicitly.
-   *
-   * The sheet stays mounted so it can animate its own exit, so one instance
-   * serves every event, and a `createSignal` initialiser runs once, while
-   * `props.event` is still null. Without this reset `responses` would stay
-   * `{}`, `current[guestId]?.attending !== null` would read `undefined !==
-   * null`, every guest would count as answered, and the "respond for everyone"
-   * guard would never fire, with nothing on screen looking wrong.
-   */
   createEffect(
     () => shownEvent()?.id,
     () => {
@@ -203,7 +175,6 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
       setError("Please respond for everyone in your party.");
       return;
     }
-    // The deliberate no-op: a real invite would POST here. The demo just confirms.
     setSubmitted(true);
   }
 
@@ -213,8 +184,6 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
         when={!submitted()}
         fallback={
           <div class="py-6 text-center">
-            {/* The dialog's name once the reply is sent: only one side of the
-                `Show` is mounted, so the id stays unique. */}
             <h3 id={titleId} class="font-display text-text text-ui-xl mb-4 font-light italic">
               That&rsquo;s the feeling.
             </h3>
@@ -228,8 +197,6 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
           </div>
         }
       >
-        {/* The event's name, as the guest sheet titles it: "Respond," is for the
-            ear, so the dialog is named for what it does. */}
         <h3 id={titleId} class="font-display text-text text-ui-xl mb-2 font-light italic">
           <span class="sr-only">Respond,</span> {shownEvent()?.name}
         </h3>
@@ -248,18 +215,10 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
             {(member) => {
               const guestId = member.guestId;
               return (
-                // `min-w-0` overrides a `<fieldset>`'s default `min-width:
-                // min-content`, as on the guest sheet. Without it the dietary
-                // picker's scrolling track sets the fieldset's width, and on a
-                // phone the answer pair stretches off the dialog's edge.
                 <fieldset class="border-border m-0 min-w-0 rounded-sm border p-5">
                   <legend class="font-display text-text text-ui-md mb-3 font-normal italic">
                     {member.firstName} {member.lastName}
                   </legend>
-                  {/* The guest sheet's pair (`RsvpPanel`): `Button` `choice`,
-                      side by side while it fits its own box and stacked below
-                      16rem, each at the 44px touch floor. The demo saves
-                      nothing, so the pair never locks. */}
                   <div class="@container">
                     <div class="flex gap-2 @max-[16rem]:flex-col">
                       <Button
@@ -288,9 +247,6 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
                   </div>
                   <Show when={responses()[guestId]?.attending === "attending"}>
                     <div class="mt-3">
-                      {/* `wrap="md"`, as on the real sheet, which keeps the
-                          same width at every viewport and wraps the pills from
-                          `md:` rather than scroll them sideways. */}
                       <DietaryPresets
                         value={responses()[guestId]?.dietaryPresets ?? []}
                         onChange={(next) => setDietaryPresets(guestId, next)}
@@ -298,8 +254,6 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
                         wrap="md"
                       />
                     </div>
-                    {/* Same reveal as the real sheet — this demo is what a
-                        visitor judges the real one by. */}
                     <Reveal when={responses()[guestId]?.dietaryPresets.includes("other") ?? false}>
                       <label class="font-body text-text-muted text-ui-sm mt-3 block">
                         <span class="tracking-ui-wide uppercase">Anything else</span>
@@ -321,8 +275,6 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
             }}
           </For>
 
-          {/* The error line rides in the sticky bar, over the buttons it is
-              about: a line before the bar would sit under it on a short sheet. */}
           <div class="border-border bg-surface sticky bottom-0 -mx-6 -mb-[max(2.5rem,env(safe-area-inset-bottom))] flex flex-col gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:-mb-10 md:pb-4">
             <Show when={error()}>
               <Notice size="inline" tone="danger" alert>

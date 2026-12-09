@@ -1,12 +1,3 @@
-// The pure-function tests in lint-warning-count.test.ts import
-// countWarnings() directly, so none of them exercise the import.meta.main
-// block that scripts/guard-lint-warnings.sh actually calls:
-// `bun scripts/lint-warning-count.ts <path>`. These tests run the real
-// script as a subprocess, the same way scripts/tests/guard-bundle-size.cli.test.ts
-// does, against a hand-written fixture JSON file shaped like a real oxlint
-// `--format=json` report — no oxlint invocation, so this needs no
-// `bun install` (matches every other file under scripts/).
-
 import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

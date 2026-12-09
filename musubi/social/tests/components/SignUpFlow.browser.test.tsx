@@ -6,27 +6,6 @@ import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Musubi's sign-up, walked in a real browser: `AuthDialogs` with the real
- * `@osn/auth-ui` `Register` and `SignIn` inside, against a registration
- * client this file answers for.
- *
- * Each case is one of #2049's checks:
- *
- * - the details lock while a link is pending, and the welcome names the
- *   handle the server answered, not the one typed;
- * - closing the dialog, or a reload (the page's memory gone, the tab's
- *   `sessionStorage` kept), keeps every field typed, and no stored value holds
- *   the request's number;
- * - a date of birth in the future, or more than 120 years ago, is refused with
- *   a line saying so;
- * - after a `429` on Send, Send stays disabled for 60 seconds, counting down;
- * - a reload on the passkey step reopens on it and finishes there;
- * - the sign-in and create-account dialogs link to each other;
- * - each screen at 320px and 768px, light and dark, written under the
- *   gitignored `e2e-artifacts/musubi-signup/`.
- */
-
 const hoisted = vi.hoisted(() => ({
   registration: {
     checkHandle: vi.fn(),
@@ -53,7 +32,6 @@ vi.mock("@shared/toast", () => ({
   toast: { success: hoisted.toastSuccess, error: vi.fn() },
 }));
 
-// The passkey prompt is the browser's; this file answers for it.
 vi.mock("@simplewebauthn/browser", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@simplewebauthn/browser")>()),
   startRegistration: hoisted.startRegistration,
@@ -61,12 +39,10 @@ vi.mock("@simplewebauthn/browser", async (importOriginal) => ({
 
 import { AuthDialogs } from "../../src/components/AuthDialogs";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-signup";
 
 const PAIRING_CODE = "47";
 
-/** A JWT on `aud`, as osn-api writes one; the signature is never read here. */
 function jwt(aud: string, jti?: string): string {
   const part = (value: unknown) =>
     btoa(JSON.stringify(value)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
@@ -74,12 +50,10 @@ function jwt(aud: string, jti?: string): string {
 }
 
 const RESTRICTED = jwt("osn-recovery");
-// A second restricted token for the same account, as a renewal hands out.
 const RESTRICTED2 = jwt("osn-recovery", "renewed");
 const ORDINARY = jwt("osn-access");
 const EXPIRES_AT = Date.now() + 3_600_000;
 
-/** One session object per token, so a call can be matched to the one handed out. */
 const SESSIONS = new Map<
   string,
   { accessToken: string; idToken: null; expiresAt: number; scopes: [] }
@@ -101,7 +75,6 @@ function begun(n: number) {
   };
 }
 
-/** The completing poll, with the handle the server made the account under. */
 function completed(handle: string) {
   return {
     status: "complete" as const,
@@ -115,7 +88,6 @@ function completed(handle: string) {
 const adoptSession = vi.fn(async () => {});
 const refreshHeldSession = vi.fn();
 
-/** Signed out, as anyone who opens these dialogs is, unless `session` says otherwise. */
 function signedOut(session: () => unknown = () => null) {
   const resource = <T,>(read: () => T) =>
     Object.assign(read, {
@@ -135,7 +107,6 @@ function signedOut(session: () => unknown = () => null) {
   };
 }
 
-/** The shell's one-dialog-at-a-time state, as `ShellDialogs` keeps it. */
 function mount(initial: "register" | "signIn" | null, session?: () => unknown) {
   const [open, setOpen] = createSignal(initial);
   render(() => (
@@ -159,11 +130,6 @@ const SIGN_IN = "Sign in to Musubi";
 
 const sheet = (name: string) => waitFor(() => screen.getByRole("dialog", { name }));
 
-/**
- * Waits for the dialog's own motion (its entry, a sheet's rise) to end. A
- * wait's fill behind Resend runs as long as the wait, so anything over five
- * seconds is left running.
- */
 async function settle() {
   const ending = document.getAnimations().filter((a) => {
     const end = a.effect?.getComputedTiming().endTime;
@@ -191,14 +157,11 @@ const send = (dialog: HTMLElement) =>
     name: /^(Send verification link|Sending…|Try again in)/,
   }) as HTMLButtonElement;
 
-/** The countdown's words, without the unseen label that sizes the button. */
 const countdown = (button: HTMLElement) =>
   button.querySelector("span > span:not([aria-hidden])")?.textContent ?? button.textContent;
 
-/** A field's value. */
 const valueOf = (field: HTMLElement) => (field as HTMLInputElement).value;
 
-/** Every value the tab keeps in `sessionStorage`, parsed. */
 function stored(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (let i = 0; i < sessionStorage.length; i++) {
@@ -208,7 +171,6 @@ function stored(): Record<string, unknown> {
   return out;
 }
 
-/** Every key and string value under `value`. */
 function walk(value: unknown, keys: string[] = [], strings: string[] = []) {
   if (typeof value === "string") strings.push(value);
   else if (value && typeof value === "object") {
@@ -220,7 +182,6 @@ function walk(value: unknown, keys: string[] = [], strings: string[] = []) {
   return { keys, strings };
 }
 
-/** A reload, as the page sees it: every component and signal gone, the tab's storage kept. */
 function reload() {
   cleanup();
 }
@@ -243,8 +204,6 @@ beforeEach(() => {
 afterEach(async () => {
   vi.useRealTimers();
   cleanup();
-  // The page's storage outlives this file's frame: the files after it on the
-  // same page would find a sign-up pending and open on the passkey step.
   sessionStorage.clear();
   localStorage.clear();
   document.documentElement.classList.remove("dark");
@@ -268,12 +227,10 @@ describe("the details, once a link is sent", () => {
     await waitFor(() => expect(send(dialog).disabled).toBe(false));
     await userEvent.click(send(dialog));
 
-    // Pending: no field of the details is on screen to edit.
     await within(dialog).findByRole("heading", { name: "Check your email" });
     expect(within(dialog).queryByLabelText("Handle")).toBeNull();
     expect(within(dialog).queryByLabelText("Email")).toBeNull();
 
-    // The only way back to them leaves the request this tab held.
     await userEvent.click(within(dialog).getByRole("button", { name: "Start again" }));
     dialog = await sheet(REGISTER);
     expect(valueOf(within(dialog).getByLabelText("Handle"))).toBe("ada");
@@ -287,18 +244,14 @@ describe("the details, once a link is sent", () => {
       previous?: { requestId: string };
     };
     expect(second.handle).toBe("ada_two");
-    // The first request goes with the new begin, so it can never finish.
     expect(second.previous?.requestId).toBe(begun(1).requestId);
 
-    // The server made the account under a handle of its own answer.
     hoisted.registration.registrationStatus.mockResolvedValue(completed("ada_server"));
     window.dispatchEvent(new Event("focus"));
     await within(dialog).findByRole("button", { name: "Add a passkey" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Add a passkey" }));
 
     await waitFor(() => expect(adoptSession).toHaveBeenCalledWith(sessionWith(ORDINARY)));
-    // One toast for the whole sign-up: the welcome, naming the handle the
-    // server answered. The steps between say themselves on screen.
     expect(hoisted.toastSuccess.mock.calls).toEqual([["Welcome, @ada_server"]]);
   });
 });
@@ -308,11 +261,9 @@ describe("what was typed", () => {
     const { setOpen } = mount("register");
     let dialog = await sheet(REGISTER);
     await fillDetails(dialog, { email: "ada@example.com", handle: "ada", birthdate: "2020-01-01" });
-    // Under 13: not kept.
     expect(walk(stored()).strings).not.toContain("2020-01-01");
     await fillDetails(dialog, { birthdate: "1990-01-01", name: "Ada Lovelace" });
 
-    // Escape or a press outside closes it through the host.
     setOpen(null);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: REGISTER })).toBeNull());
     setOpen("register");
@@ -329,11 +280,8 @@ describe("what was typed", () => {
     expect(valueOf(within(dialog).getByLabelText("Handle"))).toBe("ada");
     expect(valueOf(within(dialog).getByLabelText("Date of birth"))).toBe("1990-01-01");
     expect(valueOf(within(dialog).getByLabelText("Display name (optional)"))).toBe("Ada Lovelace");
-    // The kept handle is checked again, so Send is ready without a keystroke.
     await waitFor(() => expect(send(dialog).disabled).toBe(false));
 
-    // Send, then reload on the wait: it resumes, and Start again brings back
-    // every field, the two the wait does not keep included.
     hoisted.registration.beginRegistration.mockResolvedValueOnce(begun(1));
     await userEvent.click(send(dialog));
     await within(dialog).findByRole("heading", { name: "Check your email" });
@@ -370,7 +318,6 @@ describe("the date of birth", () => {
     await within(dialog).findByText("Check the year. That date is more than 120 years ago.");
     expect(send(dialog).disabled).toBe(true);
 
-    // Both ends are the field's own range too.
     expect(field.getAttribute("max")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(field.getAttribute("min")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -401,8 +348,6 @@ describe("Send after a rate limit", () => {
     expect(send(dialog).disabled).toBe(true);
     expect(countdown(send(dialog))).toBe("Try again in 60s");
     expect(within(dialog).getByRole("alert").textContent).toContain("Too many attempts");
-    // Send went disabled under the press: focus moved to the line saying why,
-    // not to the page.
     expect(document.activeElement?.contains(within(dialog).getByRole("alert"))).toBe(true);
     expect(document.activeElement).not.toBe(document.body);
     await page.screenshot({ path: `${SHOTS}/details-rate-limited-414.png` });
@@ -454,7 +399,6 @@ describe("Send's countdown", () => {
     expect(nine.label).toBe("Try again in 9s");
     expect(nine.sendWidth).toBe(ten.sendWidth);
     expect(nine.cancelX).toBe(ten.cancelX);
-    // Down to the last second, with one digit left, the button holds too.
     vi.advanceTimersByTime(8_000);
     const one = read();
     expect(one.label).toBe("Try again in 1s");
@@ -492,7 +436,6 @@ describe("the passkey step", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Add a passkey" }));
 
     await waitFor(() => expect(adoptSession).toHaveBeenCalledWith(sessionWith(ORDINARY)));
-    // The enrolment ran on the held token, never on a published one.
     expect(hoisted.registration.passkeyRegisterBegin).toHaveBeenCalledWith({
       profileId: "usr_000000000001",
       accessToken: RESTRICTED,
@@ -515,9 +458,7 @@ describe("the passkey step", () => {
 
     const ended = await within(dialog).findByRole("heading", { name: RAN_OUT });
     expect(within(dialog).getByText(RAN_OUT_LINE)).toBeTruthy();
-    // The heading takes focus, so the change is announced and focus never falls to the page.
     await waitFor(() => expect(document.activeElement).toBe(ended));
-    // Never the details again: their address has an account now.
     expect(within(dialog).queryByLabelText("Email")).toBeNull();
     expect(hoisted.registration.passkeyRegisterBegin).not.toHaveBeenCalled();
     expect(adoptSession).not.toHaveBeenCalled();
@@ -532,7 +473,6 @@ describe("the passkey step", () => {
   it("ends the same way when the cookie answers for another account", async () => {
     await toPasskeyStep();
     reload();
-    // Someone signed in as somebody else in another tab meanwhile.
     const part = (value: unknown) =>
       btoa(JSON.stringify(value)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
     const otherAccount = `${part({ alg: "ES256" })}.${part({ sub: "usr_0000000000ff", aud: "osn-access" })}.sig`;
@@ -550,7 +490,6 @@ describe("the passkey step", () => {
   it("says to sign in with the new passkey when the session is gone once it is in", async () => {
     await toPasskeyStep();
     const dialog = screen.getByRole("dialog", { name: REGISTER });
-    // The lift reached a session another tab had already renewed away.
     refreshHeldSession.mockRejectedValue(Object.assign(new Error("refused"), { refused: true }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Add a passkey" }));
 
@@ -573,7 +512,6 @@ describe("the passkey step", () => {
   it("publishes the session an ordinary renewal brings, when the passkey went in from another tab", async () => {
     await toPasskeyStep();
     reload();
-    // The cookie now answers with this account's full session.
     refreshHeldSession.mockResolvedValue({ held: true, session: sessionWith(ORDINARY) });
     mount(null);
     const dialog = await sheet(REGISTER);
@@ -652,15 +590,11 @@ describe("the passkey step", () => {
     async (_, lost) => {
       await toPasskeyStep();
       const dialog = screen.getByRole("dialog", { name: REGISTER });
-      // The server added the passkey and lifted the session, but the tab never
-      // learnt it.
       hoisted.registration.passkeyRegisterComplete.mockRejectedValueOnce(lost);
       await userEvent.click(within(dialog).getByRole("button", { name: "Add a passkey" }));
       await within(dialog).findByRole("alert");
       expect(adoptSession).not.toHaveBeenCalled();
 
-      // The token the tab holds is restricted and its row is not, so begin
-      // answers 401, and the cookie renews into the account's ordinary session.
       hoisted.registration.passkeyRegisterBegin.mockRejectedValueOnce(
         Object.assign(new Error("unauthorized"), { status: 401 }),
       );
@@ -669,7 +603,6 @@ describe("the passkey step", () => {
 
       await waitFor(() => expect(adoptSession).toHaveBeenCalledWith(sessionWith(ORDINARY)));
       expect(hoisted.toastSuccess).toHaveBeenCalledWith("Welcome, @ada");
-      // No second passkey: the second press stopped at the refused begin.
       expect(hoisted.startRegistration).toHaveBeenCalledTimes(1);
       expect(hoisted.registration.passkeyRegisterComplete).toHaveBeenCalledTimes(1);
       expect(within(dialog).queryByRole("heading", { name: RAN_OUT })).toBeNull();
@@ -742,10 +675,6 @@ describe("a session appearing under a kept sign-up", () => {
   });
 });
 
-/**
- * Whether two dialogs were ever in the page together, watched on every change
- * to it, so a frame between two samples cannot hide one.
- */
 function watchForTwoDialogs() {
   const seen = { both: false, dialogs: 0 };
   const look = () => {
@@ -758,7 +687,6 @@ function watchForTwoDialogs() {
   return { seen, stop: () => observer.disconnect() };
 }
 
-/** Each sheet's transform and each scrim's opacity, as a frame holds them. */
 function frame() {
   return {
     sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map((d) => ({
@@ -779,7 +707,6 @@ describe("sign-in and create-account", () => {
     const first = dialog;
     await userEvent.click(within(dialog).getByRole("button", { name: "Create one" }));
     dialog = await sheet(REGISTER);
-    // The first dialog's content is gone before the second one appears.
     expect(first.isConnected).toBe(false);
     expect(within(dialog).getByText(/Already have an account\?/)).toBeTruthy();
     const second = dialog;
@@ -787,7 +714,6 @@ describe("sign-in and create-account", () => {
     dialog = await sheet(SIGN_IN);
     expect(second.isConnected).toBe(false);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: REGISTER })).toBeNull());
-    // Focus is in the dialog that opened, never left on the page under it.
     await settle();
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     watch.stop();
@@ -876,7 +802,6 @@ describe("each screen", () => {
       dialog = await sheet(REGISTER);
       await shot("details");
 
-      // Nothing scrolls sideways, and the cross-link stays on the sheet.
       expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
 
       await fillDetails(dialog, { email: "ada@example.com", handle: "ada" });

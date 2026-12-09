@@ -21,7 +21,6 @@ const SECRET = new Uint8Array(20).fill(7);
 
 const validKeyB64 = Buffer.from("k".repeat(32)).toString("base64");
 
-/** A ring holding one freshly generated key — the shape of an unrotated tier. */
 const loneRing = async (): Promise<TotpKeyRing> =>
   createTotpKeyRing(await generateEphemeralTotpEncryptionKey());
 
@@ -34,11 +33,9 @@ describe("importTotpEncryptionKey", () => {
 
   it("imports the key as non-extractable", async () => {
     const key = await importTotpEncryptionKey(validKeyB64);
-    // Non-extractable so a bug cannot serialise it into a log or a response.
     expect(key.extractable).toBe(false);
   });
 
-  // The guard is only verified once it has been seen to fail.
   it.each([
     ["too short", Buffer.from("k".repeat(31)).toString("base64")],
     ["too long", Buffer.from("k".repeat(33)).toString("base64")],
@@ -49,8 +46,6 @@ describe("importTotpEncryptionKey", () => {
   });
 
   it("applies the same 32-byte check to the PREVIOUS key", async () => {
-    // Optional does not mean lenient. A previous key that is present but wrong
-    // would otherwise stage a rotation that quietly verifies nothing.
     await expect(
       importTotpEncryptionKey(Buffer.from("k".repeat(31)).toString("base64"), {
         envName: "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
@@ -59,14 +54,6 @@ describe("importTotpEncryptionKey", () => {
   });
 
   it("names the variable it was given, so a rotation blames the right secret", async () => {
-    // Mid-rotation two secrets hold a key. A message naming the current one
-    // when the previous one is at fault sends the operator to the wrong value
-    // during the one procedure where that costs the most.
-    //
-    // Both assertions are the LENGTH message, because `Buffer.from` never
-    // rejects base64 — it decodes what it can — so the length check is the only
-    // one a bad value actually reaches. That is the module's own note, and it
-    // is why the unparseable case below lands here too.
     await expect(
       importTotpEncryptionKey("!!!!", { envName: "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS" }),
     ).rejects.toThrow(/^OSN_TOTP_ENCRYPTION_KEY_PREVIOUS must decode to exactly 32 bytes$/);
@@ -83,10 +70,6 @@ describe("importTotpEncryptionKey", () => {
   });
 
   it("states the requirement without publishing the decoded length", async () => {
-    // `index.ts` turns a boot failure into the body of an UNAUTHENTICATED 503,
-    // so the decoded length — a property of the secret's value, and the same
-    // thing every sibling guard declines to interpolate — must not appear in
-    // the message. The operator gets it through `onInvalidLength` instead.
     const reported: number[] = [];
     await expect(
       importTotpEncryptionKey(Buffer.from("k".repeat(31)).toString("base64"), {
@@ -114,16 +97,10 @@ describe("the key ring", () => {
     const key = await generateEphemeralTotpEncryptionKey();
     const ring = createTotpKeyRing(key);
     expect([...ring.keys()]).toEqual([TOTP_KEY_VERSION]);
-    // The column's own default, so a row written before any of this existed
-    // lands on the key the ring calls current.
     expect(TOTP_KEY_VERSION).toBe(totpCredentials.keyVersion.default);
   });
 
   it("puts the PREVIOUS key at the base version and the current one above it", async () => {
-    // The direction is the whole feature. Reversed, the previous key would sit
-    // at a version no row carries — inert — and every new credential would be
-    // written under the outgoing key, which destroys the lot on the day that
-    // secret is deleted.
     const current = await generateEphemeralTotpEncryptionKey();
     const previous = await generateEphemeralTotpEncryptionKey();
     const ring = createTotpKeyRing(current, previous);
@@ -135,9 +112,6 @@ describe("the key ring", () => {
   });
 
   it("refuses to name a current version for an empty ring", () => {
-    // `Math.max()` of nothing is -Infinity, which would stamp rows with a
-    // version nothing can ever look up. A Map is always truthy, so no
-    // `key ? … : fail` check upstream would have caught it.
     expect(() => currentTotpKeyVersion(new Map())).toThrow(/No TOTP encryption key/);
   });
 });
@@ -175,9 +149,6 @@ describe("encrypt / decrypt round trip", () => {
   });
 
   it("writes under the HIGHEST version present, never the previous key", async () => {
-    // A `min`-picking bug round-trips perfectly against its own ring, so it is
-    // only visible here: it would write every new credential under the key the
-    // rotation exists to retire.
     const current = await generateEphemeralTotpEncryptionKey();
     const previous = await generateEphemeralTotpEncryptionKey();
     const ring = createTotpKeyRing(current, previous);
@@ -185,8 +156,6 @@ describe("encrypt / decrypt round trip", () => {
     const encrypted = await encryptTotpSecret(ring, ACCOUNT, SECRET);
     expect(encrypted.keyVersion).toBe(2);
 
-    // And it really is the CURRENT key's ciphertext: a ring holding only the
-    // current key opens it; one holding only the previous key does not.
     await expect(
       decryptTotpSecret(createTotpKeyRing(current), ACCOUNT, {
         secretCiphertext: encrypted.ciphertext,
@@ -212,12 +181,6 @@ describe("encrypt / decrypt round trip", () => {
 
 describe("a key demoted to PREVIOUS still opens its rows", () => {
   it("verifies a row written before the rotation, with nothing but the two secrets changed", async () => {
-    // The rotation as an operator runs it: a row is written under one key, and
-    // the service restarts with that key moved to
-    // OSN_TOTP_ENCRYPTION_KEY_PREVIOUS and a new key installed as
-    // OSN_TOTP_ENCRYPTION_KEY. Both rings come from `createTotpKeyRing`, the
-    // factory `build-deps.ts` calls — hand-building the Maps here would test
-    // the ReadonlyMap rather than the path the operator takes.
     const k1 = await generateEphemeralTotpEncryptionKey();
     const k2 = await generateEphemeralTotpEncryptionKey();
 
@@ -232,16 +195,11 @@ describe("a key demoted to PREVIOUS still opens its rows", () => {
     });
 
     expect(opened.secret).toEqual(SECRET);
-    // Opened by the previous key, which is how the caller knows to re-key it.
     expect(opened.keyVersion).toBe(1);
     expect(currentTotpKeyVersion(after)).toBe(2);
   });
 
   it("opens a row whose stamp names no configured key, and reports the key that worked", async () => {
-    // The property the whole scheme rests on. A rotation is staged by two
-    // secret writes with a gap between them, so a row's stamp and the key it is
-    // really under can disagree; if the stamp selected the key, every row in
-    // that gap would be refused.
     const k1 = await generateEphemeralTotpEncryptionKey();
     const k2 = await generateEphemeralTotpEncryptionKey();
     const row = await encryptTotpSecret(createTotpKeyRing(k1), ACCOUNT, SECRET);
@@ -249,7 +207,7 @@ describe("a key demoted to PREVIOUS still opens its rows", () => {
     const opened = await decryptTotpSecret(createTotpKeyRing(k2, k1), ACCOUNT, {
       secretCiphertext: row.ciphertext,
       iv: row.iv,
-      keyVersion: 99, // no such version exists in the ring
+      keyVersion: 99,
     });
 
     expect(opened.secret).toEqual(SECRET);
@@ -257,11 +215,6 @@ describe("a key demoted to PREVIOUS still opens its rows", () => {
   });
 
   it("attributes a row to the NEWEST key that opens it", async () => {
-    // A rotation's first step stages the outgoing key while the current secret
-    // is unchanged, so for a while both slots hold the same key. Attributing
-    // those rows to the lower slot would re-encrypt the whole population under
-    // the key it is already using, for nothing, and tick the drain counter the
-    // operator is watching while it did so.
     const k1 = await generateEphemeralTotpEncryptionKey();
     const sameTwice = createTotpKeyRing(k1, k1);
     const row = await encryptTotpSecret(createTotpKeyRing(k1), ACCOUNT, SECRET);
@@ -277,9 +230,6 @@ describe("a key demoted to PREVIOUS still opens its rows", () => {
   });
 
   it("still opens drained rows after the previous key is deleted", async () => {
-    // The end of a rotation. `createTotpKeyRing(k2)` numbers the lone key 1
-    // while the drained rows are stamped 2, so this passes only because the
-    // stamp is a hint.
     const k1 = await generateEphemeralTotpEncryptionKey();
     const k2 = await generateEphemeralTotpEncryptionKey();
     const during = createTotpKeyRing(k2, k1);
@@ -297,7 +247,6 @@ describe("a key demoted to PREVIOUS still opens its rows", () => {
 });
 
 describe("what the ring refuses", () => {
-  /** Attempt a decrypt, so each test can assert on the rejection itself. */
   const attempt = (
     ring: TotpKeyRing,
     accountId: string,
@@ -310,9 +259,6 @@ describe("what the ring refuses", () => {
     });
 
   it("refuses to decrypt a row moved to another account", async () => {
-    // The whole point of the AAD: someone with write access to D1 cannot copy
-    // a victim's credential row onto an account they control and then step up
-    // with their own authenticator.
     const ring = await loneRing();
     const encrypted = await encryptTotpSecret(ring, ACCOUNT, SECRET);
     await expect(attempt(ring, OTHER_ACCOUNT, encrypted)).rejects.toBeInstanceOf(
@@ -321,9 +267,6 @@ describe("what the ring refuses", () => {
   });
 
   it("still refuses a moved row when two keys are live", async () => {
-    // Trying a second key must not become a second chance to authenticate the
-    // wrong account: every attempt binds the accountId as additional
-    // authenticated data, so the fallback cannot launder a copied row.
     const k1 = await generateEphemeralTotpEncryptionKey();
     const k2 = await generateEphemeralTotpEncryptionKey();
     const encrypted = await encryptTotpSecret(createTotpKeyRing(k1), ACCOUNT, SECRET);
@@ -372,7 +315,6 @@ describe("what the ring refuses", () => {
       (e: unknown) => e as Error,
     );
 
-    // This message reaches a log line.
     expect(error).toBeInstanceOf(TotpSecretUnreadableError);
     expect(error?.message).not.toContain(Buffer.from(encrypted.ciphertext).toString("base64"));
     expect(error?.message).not.toContain(ACCOUNT);
@@ -380,9 +322,6 @@ describe("what the ring refuses", () => {
 });
 
 describe("the ceremony-store shape survives JSON", () => {
-  // The in-memory ceremony store keeps the value by reference; the shared one
-  // round-trips it through JSON.stringify. A Uint8Array in the entry would pass
-  // every test on the first and come back from the store as {"0":12,"1":200,…}.
   it("survives a stringify/parse cycle and still decrypts", async () => {
     const ring = await loneRing();
     const encrypted = await encryptTotpSecret(ring, ACCOUNT, SECRET);

@@ -1,11 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Writes every dev host a stage serves, derived from `DEV_DOMAIN`:
- * `bun run dev-hosts -- --stage <stage>`. Writes one `key=value` line per
- * value to `$GITHUB_OUTPUT` (stdout when unset) and appends a table of them
- * to `$GITHUB_STEP_SUMMARY` when set. Exits 2, writing nothing, when the
- * domain or the stage is missing or refused.
- */
 import { appendFileSync } from "node:fs";
 
 import { devHostOutputs, readDevDomain } from "../src/hosts";

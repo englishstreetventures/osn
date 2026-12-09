@@ -8,24 +8,6 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Settings → Connected apps draws each app as a bordered row nested inside
- * Settings' card, so it takes the nested-row shape `DESIGN.md` §Radii gives:
- * `Card radius="md" padding="sm"`, an 8px corner and 16px of padding. Measured
- * in a real browser at a phone width and a desktop width, since the row's
- * Revoke button grows to the touch height below `md`, so the row is 74px
- * there and 70px from `md`. A row whose app sent its own screen for removing a
- * person's data draws "Remove my data from <app>" on a line of its own under
- * that, 12px below, at the row's start, at a row action's height, 40px below
- * `md` and 28px from it: 126px and 110px. `AppRowsLoading` holds the same
- * heights, row by row (`LoadingShapes.browser.test.tsx` and
- * `PlaceholderRows.browser.test.tsx` hold the placeholder against the rows
- * that land).
- *
- * The page draws a link only through `followableLink`: `https:`, or `http:` to
- * this machine. Its refusals stay here whatever else covers the list.
- */
-
 const list = vi.hoisted(() => ({ apps: [] as unknown[] }));
 
 vi.mock("../../src/lib/authClients", () => ({
@@ -58,7 +40,6 @@ function app(
 const cire = app("cid_cire", "Cire", CIRE_LINK);
 const pulse = app("cli_pulse", "Pulse", null);
 
-/** A landed session, new per render so each render has a fresh page cache. */
 function SignedIn(props: { children: JSX.Element }) {
   const session = { accessToken: "tkn", idToken: null, expiresAt: 0, scopes: [] };
   const value = { session: Object.assign(() => session, { state: "ready", latest: session }) };
@@ -71,7 +52,6 @@ function SignedIn(props: { children: JSX.Element }) {
 function renderSection() {
   render(() => (
     <SignedIn>
-      {/* Settings' card, as `SettingsPage` draws it. */}
       <Card padding="section">
         <ConnectedAppsSection />
       </Card>
@@ -79,7 +59,6 @@ function renderSection() {
   ));
 }
 
-/** The row `el` sits in. */
 function rowOf(el: HTMLElement): HTMLElement {
   return el.closest<HTMLElement>("[data-app]")!;
 }
@@ -120,8 +99,6 @@ describe("Settings → Connected apps rows", () => {
       expect(pulseRow.getBoundingClientRect().height).toBe(plain);
       expect(cireRow.getBoundingClientRect().height).toBe(withLink);
 
-      // The link: 12px under the row's head, its fill on the row's content
-      // edge, as wide as its words rather than the row.
       const link = screen.getByRole("link", { name: "Remove my data from Cire" });
       const revoke = cireRow.querySelector("button")!;
       const box = link.getBoundingClientRect();
@@ -143,7 +120,6 @@ describe("Settings → Connected apps rows", () => {
     expect(link.getAttribute("href")).toBe(CIRE_LINK);
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    // Its words name the app, so it carries no description to repeat it (`DESIGN.md` §Links).
     expect(link.hasAttribute("aria-describedby")).toBe(false);
   });
 

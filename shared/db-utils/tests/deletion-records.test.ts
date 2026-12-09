@@ -18,12 +18,6 @@ import {
   type R2BucketLike,
 } from "../src/deletion-records";
 
-// The record of an erasure request, kept outside the database a restore can
-// rewind. Each case is one way the record or its store can fail: a value that
-// is not an id reaching storage, keys that stop sorting by time, a store
-// failure read as a defect, and a record left behind by a request that was
-// never accepted.
-
 const erased = (over: Partial<Record<string, unknown>> = {}): DeletionRecord =>
   ({
     v: 1,
@@ -34,7 +28,6 @@ const erased = (over: Partial<Record<string, unknown>> = {}): DeletionRecord =>
     ...over,
   }) as DeletionRecord;
 
-/** A bucket that keeps what it is given, as R2 would. */
 function bucket(): R2BucketLike & { readonly objects: Map<string, string> } {
   const objects = new Map<string, string>();
   return {
@@ -51,7 +44,6 @@ function bucket(): R2BucketLike & { readonly objects: Map<string, string> } {
 
 type Write = (input: void) => Effect.Effect<void, DeletionRecordWriteError | DeletionRecordRefused>;
 
-/** Everything Effect's logger writes while `run` runs; it writes through the console. */
 async function captureConsole(run: () => unknown): Promise<string> {
   const lines: string[] = [];
   const sink = (...args: unknown[]): void => {
@@ -158,26 +150,92 @@ describe("deletion records: a store that fails", () => {
     expect(await failureOf(store.write(erased()))).toBeInstanceOf(DeletionRecordWriteError);
   });
 
-  it("a put answered too late is deleted once it lands", async () => {
+  const lateBucket = () => {
     const target = bucket();
-    let land: () => void = () => {};
-    const store = r2DeletionRecordStore(
-      {
-        put: (key, value) =>
-          new Promise((resolve) => {
-            land = () => {
-              target.objects.set(key, value);
-              resolve(null);
-            };
-          }),
-        delete: target.delete,
+    let land: () => Promise<unknown> = async () => undefined;
+    let deleted: () => void = () => {};
+    const deletion = new Promise<void>((resolve) => {
+      deleted = resolve;
+    });
+    const late = {
+      put: (key: string, value: string) => {
+        const answered = new Promise<null>((resolve) => {
+          land = () => {
+            target.objects.set(key, value);
+            resolve(null);
+            return answered;
+          };
+        });
+        return answered;
       },
-      { timeoutMs: 20 },
-    );
+      delete: async (key: string) => {
+        await target.delete(key);
+        deleted();
+      },
+    };
+    return { target, late, land: () => land(), deletion };
+  };
+
+  it("a put answered too late is deleted once it lands", async () => {
+    const { target, late, land, deletion } = lateBucket();
+    const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
     expect(await failureOf(store.write(erased()))).toBeInstanceOf(DeletionRecordWriteError);
-    land();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await land();
+    await deletion;
     expect(target.objects.size).toBe(0);
+  });
+
+  const withdrawal = {
+    v: 1,
+    kind: "account_deletion_withdrawn",
+    at: 1_790_000_000_000,
+    accountId: "acc_a",
+    jobId: "djob_a",
+  } as const;
+
+  it("a withdrawal's put answered too late stays once it lands, of either withdrawal kind, and its error hands the put back", async () => {
+    const restored = {
+      v: 1,
+      kind: "wedding_restored",
+      at: 1_790_000_000_000,
+      weddingId: "wed_a",
+      profileId: "usr_a",
+    } as const;
+    for (const record of [withdrawal, restored]) {
+      const { target, late, land } = lateBucket();
+      const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
+      // oxlint-disable-next-line no-await-in-loop -- one kind at a time
+      const failure = await failureOf(store.write(record));
+      expect(failure).toBeInstanceOf(DeletionRecordWriteError);
+      expect((failure as DeletionRecordWriteError).landing).toBeInstanceOf(Promise);
+      // oxlint-disable-next-line no-await-in-loop -- one kind at a time
+      await land();
+      expect({ kind: record.kind, kept: target.objects.size }).toEqual({
+        kind: record.kind,
+        kept: 1,
+      });
+    }
+  });
+
+  it("a late withdrawal record stays when the withdrawal stands, and goes once it lands when the database refused it", async () => {
+    for (const refused of [false, true]) {
+      const { target, late, land, deletion } = lateBucket();
+      const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
+      const effect = withDeletionRecord(store, {
+        build: () => withdrawal,
+        perform: (write: Write) =>
+          neverBlocking(write)().pipe(Effect.as(refused ? "refused" : "withdrawn")),
+        accepted: (result) => result === "withdrawn",
+        refused: () => false,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      expect(await Effect.runPromise(effect)).toBe(refused ? "refused" : "withdrawn");
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      await land();
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      if (refused) await deletion;
+      expect({ refused, kept: target.objects.size }).toEqual({ refused, kept: refused ? 0 : 1 });
+    }
   });
 
   it("a put that never settles ends as a write error", async () => {
@@ -240,8 +298,6 @@ describe("deletion records: a request the database refused keeps no record", () 
   });
 
   it("keeps it when the write after it fails with an error that may have landed", async () => {
-    // A database error says nothing of whether the write committed, and a
-    // deletion the database took must stay on record.
     const { store, effect } = run(
       (write) => write().pipe(Effect.andThen(Effect.fail("database down" as const))),
       () => true,
@@ -285,9 +341,6 @@ describe("deletion records: a request the database refused keeps no record", () 
 });
 
 describe("deletion records: the most a route sends", () => {
-  // osn-api's DELETE /account takes at most 200 answers; cire's and zap's
-  // account-deleted bodies at most 100 profile ids. A record that refused the
-  // most a route accepts would refuse that erasure on every retry.
   it("accepts 100 profile ids and 200 answers", async () => {
     const store = memoryDeletionRecordStore();
     await Effect.runPromise(

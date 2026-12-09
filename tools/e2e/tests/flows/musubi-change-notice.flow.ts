@@ -1,31 +1,3 @@
-/**
- * Musubi: the operator's change notice reaches every account once.
- *
- * The production operator workflow drives `POST
- * /internal/change-notices/:noticeId/send` on osn-api with its own bearer,
- * one batch a call; this flow makes the same calls against the stack's
- * osn-api, whose registry is the suite's own (`src/change-notices.json`,
- * through `OSN_CHANGE_NOTICES_FILE`), and reads what reached the mail
- * stand-in, which takes osn-api's real Resend transport.
- *
- * Without the bearer the route answers 401. A dry run counts the accounts it
- * would reach and sends nothing. Then calls of two addresses each run until
- * the route says the run is finished: each account the run covers gets the
- * notice exactly once, and no address outside it gets one, whatever earlier
- * flows left in the database. One address is armed to be refused, as Resend
- * refuses an invalid one in a permissive batch: the run counts it failed and
- * passes it. Each batch went under one idempotency key, in permissive
- * validation. A call after the end sends nothing. The flow ends on the email
- * as the stand-in received it.
- *
- * Every check compares what reached the stand-in with the database as read
- * now, never a fixed number, so the results are the same on every run.
- *
- * It mails every account the stack's osn-api holds, the seeded ones included,
- * so a later flow that reads an account's mail picks its own message, by
- * subject or by the link it carries, never the first one in the inbox.
- */
-
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -53,10 +25,8 @@ interface Answer {
   readonly body: Readonly<Record<string, unknown>>;
 }
 
-/** osn-api's audience margin: an account created less than this before the run is left out. */
 const MARGIN_SECONDS = 60;
 
-/** The addresses of the accounts created at or before `cutoff` and not restricted, sorted. */
 const audience = (cutoff: number): string[] =>
   (
     queryOne<{ emails: string | null }>(
@@ -68,11 +38,6 @@ const audience = (cutoff: number): string[] =>
     .split("\n")
     .filter((email) => email !== "");
 
-/**
- * The flow's own accounts, a day older than the suite clock, so they are in
- * the audience however soon after the launch the flow runs: two active, one
- * inside its deletion window, one under a processing restriction.
- */
 const DAY_BEFORE = Math.floor(CLOCK_T0 / 1_000) - 86_400;
 const OWN = [
   {
@@ -125,7 +90,6 @@ test("musubi-change-notice", async ({ page, flow }) => {
 
   await flow.step("the flow's own accounts", async () => {
     for (const own of OWN) {
-      // `writeRow` binds strings and numbers, so no date is -1, read as NULL.
       writeRow(
         DB_FILES.osn,
         "INSERT INTO accounts (id, email, passkey_user_id, max_profiles, created_at, updated_at, deleted_at, processing_restricted_at) VALUES (?, ?, ?, 5, ?, ?, NULLIF(?, -1), NULLIF(?, -1))",
@@ -145,7 +109,6 @@ test("musubi-change-notice", async ({ page, flow }) => {
   flow.check("dry run: nothing was started", true, dry.body.sentSoFar === 0);
   flow.check("dry run: skips the restricted account", true, Number(dry.body.skipped) >= 1);
 
-  // One address Resend will refuse on its own, as it refuses an invalid one.
   const first = "notice-refused@e2e.test";
   await refuseNextMailTo(first);
 
@@ -181,8 +144,6 @@ test("musubi-change-notice", async ({ page, flow }) => {
   flow.check("the run's row exists", true, run !== undefined);
   const startedAt = run?.started_at ?? 0;
   const covered = audience(startedAt - MARGIN_SECONDS);
-  // The dry run counted a second or so before the run started: within the
-  // accounts made in the seconds either side of the margin.
   flow.check(
     "dry run: counted the run's audience",
     true,

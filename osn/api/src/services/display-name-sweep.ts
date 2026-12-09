@@ -1,38 +1,3 @@
-/**
- * Bringing display names stored before the rule into line with it, one page
- * of profiles a call.
- *
- * The operator's run walks `users` in id order and applies the rule of
- * `@osn/db/display-name` to each stored name: it stores none (NULL, so apps
- * show the handle) for a name the rule refuses or that is only spaces, trims a
- * padded one, and leaves the rest alone. A dry run decides the same and writes
- * no name. Its row in `display_name_sweeps` holds the run's cursor, the last
- * profile a call covered, so the caller holds no profile id; a new run deletes
- * every earlier row, so it ends every earlier run.
- *
- * What keeps a run from writing what it should not:
- *
- * - A name is read whole only when it is text, at most
- *   {@link DISPLAY_NAME_UNREAD_BYTES} bytes and free of NUL. Anything else is
- *   refused unread: a value that is not text, one over the bound in any
- *   encoding, or one holding a control character. A page so reads at most
- *   {@link DISPLAY_NAME_SWEEP_PAGE} short names.
- * - Each write names what it read: the same name, or for one refused unread
- *   the same property, which no name of osn-api's writers and no NULL has. A
- *   name its owner changed or cleared since is left alone.
- * - Each write also needs the run, under its id, to hold the cursor this call
- *   read, and the cursor moves only from that value. On D1 a call's writes and
- *   its move are one atomic batch, so two calls of one run cannot both write a
- *   page or both move the cursor, and a call a later start overtook writes
- *   nothing. bun:sqlite (local, and the E2E stack) has no batch: there two
- *   calls of one run can both write, and two starts at once can leave two
- *   runs, but every write still names what it read, so no name is written
- *   twice.
- *
- * No name and no profile id is logged or answered: logs and answers carry
- * counts.
- */
-
 import { DISPLAY_NAME_MAX_LENGTH, displayNameRefusal, trimDisplayName } from "@osn/db/display-name";
 import { displayNameSweeps, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
@@ -84,9 +49,7 @@ export type DisplayNameSweepCall =
       readonly finished: boolean;
       readonly counts: DisplayNameSweepCounts;
     }
-  /** No run with that id and mode: a later run replaced it. */
   | { readonly kind: "no_run" }
-  /** Another call of the run moved its cursor first; on D1 this one wrote nothing. */
   | { readonly kind: "busy" };
 
 export interface DisplayNameSweepRequest {
@@ -115,10 +78,8 @@ const NO_COUNTS: DisplayNameSweepCounts = {
   written: 0,
 };
 
-/** One call's counts while it decides its page. */
 type CallCounts = { -readonly [K in keyof DisplayNameSweepCounts]: number };
 
-/** The count each outcome adds to. */
 const COUNT_OF = {
   kept: "kept",
   trimmed: "trimmed",
@@ -134,19 +95,13 @@ const COUNT_OF = {
 const NAME = users.displayName;
 const BYTES = sql`length(CAST(${NAME} AS BLOB))`;
 
-/** Why a stored value is refused without reading it, or NULL for one read whole. */
 const UNREAD = sql<"not_text" | "too_long" | "hidden" | null>`CASE
   WHEN typeof(${NAME}) <> 'text' THEN 'not_text'
   WHEN ${BYTES} > ${DISPLAY_NAME_UNREAD_BYTES} THEN 'too_long'
   WHEN instr(CAST(${NAME} AS BLOB), X'00') > 0 THEN 'hidden' END`;
 
-/**
- * True for a stored value the run refuses unread: the condition {@link UNREAD}
- * names, on a value that is there. A NULL is not one: the page read skips it.
- */
 const REFUSED_UNREAD = sql`(${NAME} IS NOT NULL AND (typeof(${NAME}) <> 'text' OR ${BYTES} > ${DISPLAY_NAME_UNREAD_BYTES} OR instr(CAST(${NAME} AS BLOB), X'00') > 0))`;
 
-/** The stored name, when the run reads it whole. */
 const READ_NAME = sql<
   string | null
 >`CASE WHEN typeof(${NAME}) = 'text' AND ${BYTES} <= ${DISPLAY_NAME_UNREAD_BYTES} AND instr(CAST(${NAME} AS BLOB), X'00') = 0 THEN ${NAME} END`;
@@ -170,7 +125,6 @@ type Decision =
 /** The decision for one stored name, by the rule. */
 export const decide = (row: Pick<PageRow, "unread" | "name">): Decision => {
   if (row.unread !== null) return { outcome: row.unread, to: null, from: null };
-  // The query reads a name whole exactly when it finds no reason not to.
   const name = row.name ?? "";
   const refusal = displayNameRefusal(name);
   if (refusal !== undefined) return { outcome: refusal, to: null, from: name };
@@ -179,21 +133,15 @@ export const decide = (row: Pick<PageRow, "unread" | "name">): Decision => {
   return { outcome: stored === null ? "blanked" : "trimmed", to: stored, from: name };
 };
 
-/**
- * Each statement in turn, for bun:sqlite, which has no batch; answers their
- * results in order, as a D1 batch does.
- */
 const inOrder = (statements: ReadonlyArray<BatchItem<"sqlite">>): Promise<unknown[]> =>
   statements.reduce<Promise<unknown[]>>(
     async (done, statement) => [...(await done), await statement],
     Promise.resolve([]),
   );
 
-/** Starts a run: ends every earlier one, and records this one before its first profile. */
 const startRun = (dryRun: boolean, runId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    // A start ends every earlier run: on D1 the table holds one row at most.
     const statements: [BatchItem<"sqlite">, BatchItem<"sqlite">] = [
       db.delete(displayNameSweeps),
       db.insert(displayNameSweeps).values({ runId, dryRun, cursor: "" }),
@@ -201,7 +149,6 @@ const startRun = (dryRun: boolean, runId: string) =>
     yield* query(() => (canBatch(db) ? db.batch(statements) : inOrder(statements)));
   });
 
-/** One call of a run: the next page of profiles after its cursor, decided and, outside a dry run, written. */
 const stepRun = (
   runId: string,
   dryRun: boolean,
@@ -245,12 +192,9 @@ const stepRun = (
       last = row.id;
       if (changes.length >= DISPLAY_NAME_SWEEP_CHANGE_CAP) break;
     }
-    // The run has passed every profile when the page was not full and the
-    // call decided all of it.
     const finished = page.length < DISPLAY_NAME_SWEEP_PAGE && counts.scanned === page.length;
     const next = finished ? null : (last ?? cursor);
 
-    // Each write holds only while the run's cursor is the one read above.
     const current = exists(
       db
         .select({ one: sql`1` })
@@ -275,7 +219,6 @@ const stepRun = (
       .update(displayNameSweeps)
       .set({ cursor: next })
       .where(and(eq(displayNameSweeps.runId, runId), eq(displayNameSweeps.cursor, cursor)));
-    // The writes first, so each sees the cursor this call read; the move last.
     const statements: BatchItem<"sqlite">[] = [...writes, move];
     const results = yield* query(() =>
       canBatch(db)

@@ -1,29 +1,28 @@
-import { eventRsvps, events, pulseWebSessions } from "@pulse/db/schema";
+import { eventRsvps, events, pulseEnrollmentNotices, pulseWebSessions } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { createInternalRoutes, MAX_ACCOUNT_PROFILE_IDS } from "../../src/routes/internal";
-import { createTestLayer, seedCloseFriend, seedEvent } from "../helpers/db";
-import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
-
-/**
- * Route-level coverage for the `/internal` group, every route of which only
- * osn-api calls, verified against the keys osn-api publishes: the deletion
- * preview, the session end, the erasure and the export. Each refuses a call
- * with no token, another service's token, a token for another audience, and a
- * token without its own scope.
- */
+import {
+  createCapturingTestLayer,
+  createTestLayer,
+  seedCloseFriend,
+  seedEvent,
+} from "../helpers/db";
+import { appHolds, HOLDS, osnArc, SERVICE_SECRET } from "../helpers/osn-arc";
 
 let arc: Awaited<ReturnType<typeof osnArc>>;
 
 beforeEach(async () => {
+  vi.stubEnv("INTERNAL_SERVICE_SECRET", SERVICE_SECRET);
   arc = await osnArc();
 });
 
 afterEach(() => {
   arc.restore();
+  vi.unstubAllEnvs();
 });
 
 function post(
@@ -110,9 +109,9 @@ describe("internal routes — refusals", () => {
 
   it.each([
     ["holds no secret", undefined],
-    ["holds secrets too short to key the MAC", "s".repeat(31)],
+    ["holds a secret too short to key the MAC", "s".repeat(31)],
   ])("admits that kid when Pulse %s: the secret is what refuses it", async (_label, secret) => {
-    appHolds({ kidSecret: secret, serviceSecret: secret });
+    appHolds({ kidSecret: secret });
     const [, expiry] = arc.kid.split(".");
     const res = await post(
       routes(),
@@ -123,42 +122,36 @@ describe("internal routes — refusals", () => {
     expect(res.status).toBe(200);
   });
 
-  // The rollout of OSN_ARC_KID_SECRET: whichever of osn-api and Pulse is given
-  // it first, Pulse admits osn-api's real keys.
   it.each([
-    [
-      "holding both secrets admits a key osn-api minted holding only the service secret",
-      "both secrets",
-      "the service secret",
-    ],
-    [
-      "holding only the service secret admits a key osn-api minted holding both",
-      "the service secret",
-      "both secrets",
-    ],
-    [
-      "holding both secrets admits a key osn-api minted holding both",
-      "both secrets",
-      "both secrets",
-    ],
-    // A kid with the kid secret's MAC alone: only the app's own read of
-    // OSN_ARC_KID_SECRET can admit it.
-    [
-      "holding both secrets admits a key osn-api minted holding only the kid secret",
-      "both secrets",
-      "the kid secret",
-    ],
-  ] as const)("Pulse %s, after one fetch", async (_label, holds, osnHolds) => {
-    appHolds(HOLDS[holds]);
+    ["a kid of one MAC", false],
+    ["a 4-part kid an earlier osn-api minted", true],
+  ] as const)("Pulse admits %s, after one fetch", async (_label, secondMac) => {
     const before = arc.fetches();
     const res = await post(
       routes(),
       "/internal/account-deletion-preview",
       { profileIds: ["usr_x"], deletesAt: 1_900_000_000 },
-      await arc.tokenFromOsnHolding("account:deletion-preview", HOLDS[osnHolds]),
+      await arc.tokenFromOsnHolding("account:deletion-preview", HOLDS["the kid secret"], {
+        secondMac,
+      }),
     );
     expect(res.status).toBe(200);
     expect(arc.fetches()).toBe(before + 1);
+  });
+
+  it("Pulse refuses a key whose kid's only MAC is keyed from the service secret's value, before any fetch", async () => {
+    const before = arc.fetches();
+    const res = await post(
+      routes(),
+      "/internal/account-deletion-preview",
+      { profileIds: ["usr_x"], deletesAt: 1_900_000_000 },
+      await arc.tokenFromOsnHolding(
+        "account:deletion-preview",
+        HOLDS["the service secret's value"],
+      ),
+    );
+    expect(res.status).toBe(401);
+    expect(arc.fetches()).toBe(before);
   });
 
   it("/internal/register-service is not a route: osn-api publishes its keys", async () => {
@@ -318,6 +311,22 @@ describe("internal routes — ARC-gated account-export", () => {
     await Effect.runPromise(
       seedCloseFriend("usr_export", "usr_friend").pipe(Effect.provide(layer)),
     );
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        yield* Effect.promise(() =>
+          db.insert(pulseEnrollmentNotices).values([
+            { accountId: "acc_export", state: "joined", requestedAt: 1_900_000_000, sentAt: null },
+            {
+              accountId: "acc_other",
+              state: "left",
+              requestedAt: 1_900_000_100,
+              sentAt: 1_900_001_000,
+            },
+          ]),
+        );
+      }).pipe(Effect.provide(layer)),
+    );
 
     const token = await exportToken("account:export");
     const res = await post(
@@ -349,6 +358,33 @@ describe("internal routes — ARC-gated account-export", () => {
 
     const cf = lines.find((l) => l.section === "pulse.close_friends");
     expect(cf.record.friendId).toBe("usr_friend");
+
+    expect(lines.filter((l) => l.section === "pulse.enrolment")).toEqual([
+      {
+        section: "pulse.enrolment",
+        record: { state: "joined", requestedAt: "2030-03-17T17:46:40.000Z", sentAt: null },
+      },
+    ]);
+    expect(text).not.toContain("acc_export");
+  });
+
+  it("refuses an empty account id or profile id, before any read", async () => {
+    const { layer, captured } = createCapturingTestLayer();
+    const app = createInternalRoutes(layer, arc.verification);
+
+    for (const body of [
+      { account_id: "", profile_ids: ["usr_export"] },
+      { account_id: "acc_export", profile_ids: [""] },
+    ]) {
+      const res = await post(
+        app,
+        "/internal/account-export",
+        body,
+        `ARC ${await exportToken("account:export")}`,
+      );
+      expect(res.status).toBe(422);
+    }
+    expect(captured).toEqual([]);
   });
 
   it("refuses more profile ids than the erasure route accepts, before any read", async () => {

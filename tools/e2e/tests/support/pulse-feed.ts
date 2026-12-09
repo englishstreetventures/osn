@@ -1,29 +1,11 @@
-/**
- * Pulse's explore feed narrowing to what the viewer asks for: the search box,
- * which filters the page the server sent by title, venue, place or host name;
- * the filter rail's chips, each of which asks `GET /events/discover` again
- * with its own query; and "More filters", whose Apply and Clear do the same.
- *
- * `pulse-event-rsvp` calls it on the host's page, signed in on `/` at
- * 1280×720, when the run has made exactly one upcoming event: `title`, free,
- * with no category or venue. The one event the seed writes (`PULSE_SEED`)
- * ended before the suite clock starts, and Discover lists only events from now
- * on, so no step here sees it. It records each discover call's status and its
- * query, its parameters sorted, never a value the clock decides ("Tonight" is
- * not pressed). Leaves the page on `/` with an empty search, "For you" pressed
- * and no advanced filter.
- */
-
 import type { Page, Response } from "@playwright/test";
 
 import { ORIGINS } from "../../src/config";
 import { expect, type Flow } from "./fixtures";
 
-/** The search input's accessible name, its `aria-label`. */
 const SEARCH_NAME = "Search events, people, venues";
 const DISCOVER = `${ORIGINS.pulseApi}/events/discover`;
 
-/** A discover call's query, its parameters sorted, as `a=1&b=2`; empty for none. */
 function sortedQuery(response: Response): string {
   return [...new URL(response.url()).searchParams]
     .map(([key, value]) => `${key}=${value}`)
@@ -41,7 +23,6 @@ export async function exploreFeed(
   const empty = page.getByText("Nothing here yet.", { exact: true });
   const search = page.getByRole("textbox", { name: SEARCH_NAME });
 
-  /** Runs `act`, and returns the discover call it set off. */
   const discover = async (act: () => Promise<void>): Promise<Response> => {
     const answered = page.waitForResponse((r) => {
       const url = new URL(r.url());
@@ -72,7 +53,6 @@ export async function exploreFeed(
     await expect(card).toBeVisible();
   });
 
-  /** A rail chip's button: its glyph, then its label. */
   const chip = (label: string) => page.getByRole("button", { name: new RegExp(`${label}$`) });
 
   const free = await flow.step('explore feed: press "Free"', async () => {
@@ -104,8 +84,6 @@ export async function exploreFeed(
   const applied = await flow.step("explore feed: More filters, price max 30, Apply", async () => {
     await page.getByRole("button", { name: "More filters" }).click();
     await expect(filters).toBeVisible();
-    // The dialog moves focus to its first field on a timer after it opens; a
-    // fill that starts before that types into whichever field then has focus.
     await expect
       .poll(() => filters.evaluate((el) => el.contains(document.activeElement)))
       .toBe(true);

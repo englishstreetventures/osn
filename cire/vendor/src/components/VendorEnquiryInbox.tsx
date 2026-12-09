@@ -9,14 +9,6 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import type { VendorEnquiryListItem } from "../lib/enquiries-store";
 import type { EnquiryInbox } from "../lib/enquiry-inbox";
 import { categoryLabel } from "../lib/service-categories";
-/**
- * A status, as a tone.
- *
- * The old map reached straight for the raw Tailwind palette —
- * `bg-blue-500/10 text-blue-400` for "quoted" — which is a fixed sRGB pair that
- * does not move when the theme flips. On the light ramp it was a bright blue
- * smear. These are ramp tones, so they re-point with everything else.
- */
 function statusTone(status: VendorEnquiryListItem["status"]): ChipTone {
   switch (status) {
     case "open":
@@ -28,13 +20,6 @@ function statusTone(status: VendorEnquiryListItem["status"]): ChipTone {
   }
 }
 
-/**
- * Short relative age: "4m ago", "3h ago", "6d ago".
- *
- * Clamped at zero. `Date.now()` and the server's `lastMessageAt` come from two
- * different clocks, so a message written a second ago on a machine whose clock
- * is a minute slow used to render as "-1m ago".
- */
 function shortDate(epochMs: number): string {
   const diffMins = Math.max(0, Math.floor((Date.now() - epochMs) / 60_000));
   if (diffMins < 60) return `${diffMins}m ago`;
@@ -49,22 +34,16 @@ interface VendorEnquiryInboxProps {
   onOpen: (id: string) => void;
 }
 
-// Module-scoped so the formatter is built once, not on every mount/view-switch.
 const ROW_CLASS = `${cardClass({ interactive: true, padding: "sm" })} w-full gap-1.5`;
 
 const aud = new Intl.NumberFormat(undefined, { style: "currency", currency: "AUD" });
 
 export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
-  // Read again on every mount, so a row a thread just changed is fresh; the
-  // rows already held show meanwhile.
   onSettled(() => {
     void props.inbox.refresh();
   });
   const rows = () => props.inbox.rows();
 
-  // After a next page lands, focus moves to its first row and the count is
-  // announced: the button the vendor pressed may be gone (the last page) and
-  // the new rows arrive below it, out of view of a screen reader.
   const rowButtons = new Map<string, HTMLButtonElement>();
   const [announcement, setAnnouncement] = createSignal("");
   const loadMore = async () => {
@@ -105,9 +84,6 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
           <For each={rows()}>
             {(item) => (
               <li>
-                {/* As in `OrgPicker`: the whole card is the control, so it is
-                    a `<button>` wearing `cardClass` rather than a `Button` or a
-                    `<div role="button">`. */}
                 <button
                   type="button"
                   ref={(el) => rowButtons.set(item.id, el)}
@@ -131,9 +107,6 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
                         {aud.format(item.quotedMinor! / 100)}
                       </span>
                     </Show>
-                    {/* A machine-readable timestamp under the human one: "6d
-                        ago" is unreadable out of context, and a `<time>` is what
-                        gives the exact moment to anything that wants it. */}
                     <time
                       datetime={new Date(item.lastMessageAt).toISOString()}
                       class="font-body text-text-muted text-ui-xs ml-auto"
@@ -147,8 +120,6 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
           </For>
         </ul>
         <Show when={props.inbox.nextCursor() !== null}>
-          {/* `aria-disabled`, not `disabled`, so the button keeps focus while
-              the page loads; `Button` swallows the click meanwhile. */}
           <Button
             variant="quiet"
             size="sm"

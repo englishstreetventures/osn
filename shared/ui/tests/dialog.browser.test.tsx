@@ -1,18 +1,3 @@
-/**
- * `Dialog` in real Chromium: the title's weight, the panel's shadow, the
- * scrim behind it and the sheet's corners, each read from the contract.
- *
- * A DOM shim can see that a class is there; only a stylesheet can show that
- * Tailwind built a rule for it, that the rule won, and that the token is read
- * where a caller's mapping can reach it. The panel portals to `<body>`, so the
- * title's token is set on the panel itself, the nearest place a caller's
- * mapping can reach it, and the shadow's and the scrim's on `<html>`, where an
- * app maps them.
- *
- * The look of the unset title, every computed style and not just the weight,
- * is held apart in `dialog-default.browser.test.tsx`.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -21,21 +6,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../src/ui/dial
 
 import "./test-support/tailwind.css";
 
-/** Gitignored; a rerun of this file draws them again. */
 const shot = (name: string) => `__screenshots__/dialog.browser.test.tsx/${name}.png`;
 
-/**
- * Finish every animation that runs on time: the panel's entry and the scrim's.
- * The fade under `DialogHeader` runs on the panel's scroll; finished, it would
- * hold the fade whole at rest.
- */
 function finishTimed() {
   for (const animation of document.getAnimations()) {
     if (animation.timeline instanceof DocumentTimeline) animation.finish();
   }
 }
 
-/** Open a dialog, finish its entry, and hand back the panel and the scrim behind it. */
 async function openDialog(presentation?: "centred" | "sheet") {
   render(() => (
     <Dialog defaultOpen>
@@ -49,7 +27,6 @@ async function openDialog(presentation?: "centred" | "sheet") {
   ));
   const panel = await vi.waitFor(() => screen.getByRole("dialog"));
   finishTimed();
-  // `DialogContent` draws its own overlay just before the panel, in the same portal.
   const scrim = panel.previousElementSibling;
   if (!(scrim instanceof HTMLElement) || getComputedStyle(scrim).position !== "fixed") {
     throw new Error("no overlay drawn before the panel");
@@ -57,7 +34,6 @@ async function openDialog(presentation?: "centred" | "sheet") {
   return { panel, scrim };
 }
 
-/** The four corners, clockwise from the top left. */
 function corners(element: Element): string[] {
   const s = getComputedStyle(element);
   return [
@@ -95,7 +71,6 @@ describe("DialogContent's shadow", () => {
     const { panel } = await openDialog();
     const shadow = getComputedStyle(panel).boxShadow;
     expect(shadow.endsWith("rgb(1, 2, 3) 0px 0px 0px 7px")).toBe(true);
-    // Tailwind's own `shadow-xl`, which no app mapping reaches.
     expect(shadow).not.toContain("0px 20px 25px -5px");
   });
 
@@ -121,8 +96,6 @@ describe("DialogOverlay's scrim", () => {
 });
 
 describe("DialogContent's corners", () => {
-  // Unmapped, `--ui-radius-sheet` and `--ui-radius-lg` both fall back to 10px.
-  // 767 and 768px sit either side of `md`, where the sheet hands over to the card.
   it.each([390, 700, 767])("the sheet is square along the bottom edge at %ipx", async (width) => {
     await page.viewport(width, 900);
     const { panel } = await openDialog("sheet");

@@ -1,43 +1,10 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
-
-/**
- * The module rail collapsed to its icons, in a real engine.
- *
- * The end-to-end flow proves the toggle, the stored choice across a reload and
- * a locked row's card on the collapsed rail. What only a stylesheet, a layout
- * engine and Chrome's accessibility tree can answer is here:
- *
- * - that no icon or row moves as the rail narrows, and nothing spills past it;
- * - where a collapsed row's label appears, that it paints on top of the panel
- *   and the top bar, and that its ink, and every collapsed icon's, reads in
- *   both themes;
- * - that labels show only on the collapsed rail, and the toggle's on both;
- * - that a collapsed row is named by its label and described by its hint once,
- *   with the label's panel open or closed, and that the toggle has no
- *   description to repeat its name;
- * - that a locked row's card and the labels never sit on top of one another,
- *   and that a resting pointer opens no card on the collapsed rail;
- * - that the labels fade in after a press and never on load, and that the rail
- *   slides on a press and never when the shell crosses a width step;
- * - that a phone, where the sheet stands in for the rail, ignores the choice;
- * - that a reader who asked for no motion gets the narrow rail at once.
- *
- * It renders the real `ModuleShell` on Guests → RSVPs for a Gold wedding, so
- * Vendors is the one locked row, under a stand-in for the page's sticky top bar
- * with the same classes and heights. Where the rail sticks against the real top
- * bar is the end-to-end flow's to check. Screenshots land in `__screenshots__/`
- * beside this file (gitignored).
- *
- * The browser context, and so `localStorage`, is shared by every browser test
- * file in a run: the stored choice is cleared before and after each test here,
- * or a collapsed rail would leak into the other rail suites.
- */
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -64,20 +31,12 @@ import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
 
-/** The rail's two widths: 14rem at this shell width, and the row's own padding
- *  around the 1.125rem icon. */
 const EXPANDED = 224;
 const COLLAPSED = 42;
 
-/** Beside this file, in the gitignored `__screenshots__/`. */
 const shot = (name: string) =>
   `__screenshots__/ModuleSidebar.collapse.browser.test.tsx/${name}.png`;
 
-/** The page around the shell: the frame container, a sticky top bar with the
- *  real one's classes and its height from `--chrome-h`, both inside
- *  `.chrome-scope` as `OrganiserApp` puts them, so the rail's offset under the
- *  bar is the page's own; and the page measure. Gold by default, so Vendors is
- *  the one locked row. */
 function renderPage(guests = 12, tier: Tier = "gold") {
   const payload = { events: [eventPayload("evt_ceremony", "Ceremony", guestList(guests), 0)] };
   authFetch.mockImplementation(
@@ -124,10 +83,6 @@ function renderPage(guests = 12, tier: Tier = "gold") {
   return rows;
 }
 
-/** Wait until the RSVP view holds `rows` guests — a table on a wide panel, a
- *  list of blocks on a phone's. It draws only those near the screen, so its
- *  screen-reader line names how many it holds; it is in once that line names
- *  them all, the first are drawn, and the read is done. */
 async function ready(rows: number) {
   const drawn = () =>
     document.querySelectorAll(
@@ -151,14 +106,11 @@ const row = (name: string | RegExp) => within(nav()).getByRole("button", { name 
 const vendors = () => row(/^Vendors — locked/);
 const heading = () => screen.getByRole("heading", { level: 2, name: "Guests" });
 const upgrade = () => screen.queryByRole("button", { name: "Upgrade to Crimson" });
-/** The open label, if any. It is `aria-hidden`, so a role query skips it. */
 const tip = () => document.querySelector<HTMLElement>("[data-rail-tip]");
 const width = (el: Element) => el.getBoundingClientRect().width;
 const box = (el: Element) => el.getBoundingClientRect();
 const glyph = (el: Element) => el.querySelector("svg")!;
-/** A row's label: the first `<span>` in it, after the icon. */
 const labelOf = (el: Element) => el.querySelector("span")!;
-/** Where every icon on the rail sits, the toggle's first. */
 const marks = () =>
   [...rail().querySelectorAll("svg")].map((svg) => {
     const { left, top } = svg.getBoundingClientRect();
@@ -167,13 +119,11 @@ const marks = () =>
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
-/** Press the toggle and wait for the rail to settle at `to`. */
 async function slide(to: number) {
   await userEvent.click(toggle());
   await expect.poll(() => width(rail())).toBe(to);
 }
 
-/** Wait for a label to open, and for its entrance to finish. */
 async function openTip(): Promise<HTMLElement> {
   const found = await vi.waitFor(
     () => {
@@ -187,8 +137,6 @@ async function openTip(): Promise<HTMLElement> {
   return found;
 }
 
-/** Composite `layers` bottom-up on a 1px canvas, the last at `alpha`, and read
- *  back plain `rgb`. */
 function composite(layers: readonly string[], alpha = 1): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -202,7 +150,6 @@ function composite(layers: readonly string[], alpha = 1): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** Every background up `el`'s tree, outermost first. */
 function backgrounds(el: Element): string[] {
   const layers: string[] = [];
   for (let node: Element | null = el; node; node = node.parentElement) {
@@ -212,12 +159,6 @@ function backgrounds(el: Element): string[] {
   return layers.toReversed();
 }
 
-/**
- * Ink against everything under it, as the screen shows them: the element's
- * own `color` at its own `opacity`, over every background up its tree and any
- * `under` — a wash that is a sibling rather than an ancestor, as the rail's
- * sliding pill is.
- */
 function ratio(el: Element, under: readonly string[] = []): number {
   const backdrop = composite([...backgrounds(el), ...under]);
   const style = getComputedStyle(el);
@@ -225,7 +166,6 @@ function ratio(el: Element, under: readonly string[] = []): number {
   return contrastRatio(ink, backdrop)!;
 }
 
-/** Whether the element painted at a box's centre is that box or inside it. */
 function expectOnTop(el: Element, what: string) {
   const r = el.getBoundingClientRect();
   const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -245,7 +185,6 @@ interface Frame {
   childFrames?: Frame[];
 }
 
-/** Chrome's accessibility tree for the frame this test runs in, ignored nodes included. */
 async function accessibilityTree(): Promise<AXNode[]> {
   const session = cdp();
   const { frameTree } = (await session.send("Page.getFrameTree")) as { frameTree: Frame };
@@ -259,14 +198,8 @@ async function accessibilityTree(): Promise<AXNode[]> {
   return nodes;
 }
 
-/**
- * Chrome carries `text-transform` into the names it computes, and the rail's
- * rows are `uppercase`, so a row is named "OVERVIEW" in the tree. Names are
- * compared without case: what these tests ask is which words, and how often.
- */
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
-/** The one button Chrome exposes under `name`: its description, `""` for none. */
 async function describedAs(name: string): Promise<string> {
   const buttons = (await accessibilityTree()).filter(
     (node) => !node.ignored && node.role?.value === "button" && same(node.name?.value, name),
@@ -275,12 +208,15 @@ async function describedAs(name: string): Promise<string> {
   return buttons[0]!.description?.value ?? "";
 }
 
-/** How many times Chrome hands a screen reader `text` as text it reaches. */
 async function readOut(text: string): Promise<number> {
   return (await accessibilityTree()).filter(
     (node) => !node.ignored && node.role?.value === "StaticText" && same(node.name?.value, text),
   ).length;
 }
+
+beforeAll(async () => {
+  await import("../../src/components/MenuSheet");
+});
 
 beforeEach(() => {
   localStorage.removeItem(RAIL_PREFERENCE_KEY);
@@ -303,16 +239,11 @@ describe("the collapsed rail at desktop width", () => {
       await page.viewport(1280, 800);
       await ready(renderPage());
       expect(width(rail())).toBe(EXPANDED);
-      // No label shows until a pointer or focus asks for one.
       expect(tip()).toBeNull();
-      // Expanded: a row's label sits one gap after its icon, and the toggle
-      // sits above the first module, its icon in the rows' icon column.
       const overviewRow = row("Overview");
       expect(box(labelOf(overviewRow)).left - box(glyph(overviewRow)).right).toBeCloseTo(12, 1);
       expect(box(glyph(toggle())).left).toBe(box(glyph(overviewRow)).left);
       expect(box(toggle()).bottom).toBeLessThan(box(overviewRow).top);
-      // A row shows no label beside it — its name is on screen, and its hint is
-      // its native tooltip — while the toggle, an icon alone, names itself.
       await userEvent.hover(overviewRow);
       await pause(700);
       expect(tip()).toBeNull();
@@ -324,10 +255,6 @@ describe("the collapsed rail at desktop width", () => {
       const before = marks();
 
       await slide(COLLAPSED);
-      // Every icon and the toggle stayed exactly where they were: the row's
-      // padding is the rail's width, and a row keeps its height without its
-      // label, so a second click lands on the toggle again. Nothing in a row
-      // reaches past the narrow rail.
       expect(width(nav())).toBe(COLLAPSED);
       expect(marks()).toEqual(before);
       for (const each of within(nav()).getAllByRole("button")) {
@@ -335,9 +262,6 @@ describe("the collapsed rail at desktop width", () => {
           each.clientWidth,
         );
       }
-      // Collapsed, an icon is the only mark a row shows, so it is held to the
-      // 3:1 a graphic that identifies a control needs: locked, idle and active
-      // (on the sliding pill's wash) alike.
       const pill = getComputedStyle(nav().querySelector("span[aria-hidden='true']")!);
       for (const each of within(nav()).getAllByRole("button")) {
         const active = each.getAttribute("aria-current") === "page";
@@ -347,13 +271,9 @@ describe("the collapsed rail at desktop width", () => {
           `${each.getAttribute("aria-label") ?? each.textContent} icon measured ${measured.toFixed(2)}:1`,
         ).toBeGreaterThanOrEqual(WCAG_UI_MIN);
       }
-      // The open module is still marked by its icon's colour, not only by the
-      // pill behind it.
       expect(getComputedStyle(glyph(row("Guests"))).color).not.toBe(
         getComputedStyle(glyph(row("Overview"))).color,
       );
-      // The toggle's own label may have opened under the resting pointer; it
-      // goes once the pointer leaves.
       await userEvent.hover(heading());
       await vi.waitFor(() => expect(tip()).toBeNull());
       await page.screenshot({ path: shot(`${theme}-1280-collapsed`) });
@@ -378,7 +298,6 @@ describe("the collapsed rail at desktop width", () => {
       }
       await page.screenshot({ path: shot(`${theme}-1280-collapsed-tooltip`) });
 
-      // A locked row's label names the tier, in gold ink that has to read too.
       await userEvent.hover(vendors());
       await vi.waitFor(() => expect(tip()?.textContent).toBe("VendorsIncluded with Crimson"));
       const tier = tip()!.querySelectorAll("span")[1]!;
@@ -394,12 +313,9 @@ describe("the collapsed rail at desktop width", () => {
     await page.viewport(1280, 800);
     await ready(renderPage());
 
-    // Expanded, the hint is the row's native tooltip, and so its description.
     expect(await describedAs("Overview")).toBe("Your wedding at a glance");
     expect(await describedAs("Collapse sidebar")).toBe("");
 
-    // The toggle is first in the tab order, as it is first on screen, and Tab
-    // goes from it to the first module.
     (document.activeElement as HTMLElement | null)?.blur();
     await userEvent.tab();
     expect(document.activeElement).toBe(toggle());
@@ -413,8 +329,6 @@ describe("the collapsed rail at desktop width", () => {
     expect(await describedAs("Overview")).toBe("Your wedding at a glance");
     expect(await describedAs("Expand sidebar")).toBe("");
 
-    // With the label open, nothing changes for a screen reader: the panel is
-    // for the eye only, and the row points at its own hint, not at it.
     await userEvent.hover(row("Overview"));
     await openTip();
     expect(await describedAs("Overview")).toBe("Your wedding at a glance");
@@ -437,15 +351,11 @@ describe("the collapsed rail at desktop width", () => {
     await userEvent.hover(heading());
     await vi.waitFor(() => expect(tip()).toBeNull());
 
-    // A pointer that arrives and presses at once: the label's open delay is
-    // still running when the card opens, and runs out with the card open.
     await userEvent.click(vendors());
     await vi.waitFor(() => expect(upgrade()).not.toBeNull());
     await pause(700);
     expect(tip()).toBeNull();
 
-    // No other label opens while the card is open: not another row's, and not
-    // the toggle's.
     await userEvent.hover(row("Overview"));
     await pause(700);
     expect(tip()).toBeNull();
@@ -454,32 +364,22 @@ describe("the collapsed rail at desktop width", () => {
     expect(tip()).toBeNull();
     expect(upgrade()).not.toBeNull();
 
-    // Closed by a click away, with the pointer off the rail: no label comes
-    // back, not even the one whose delay ran out while the card was open.
     await userEvent.click(heading());
     await vi.waitFor(() => expect(upgrade()).toBeNull());
     await pause(700);
     expect(tip()).toBeNull();
 
-    // A label already showing goes when a press swaps it for the card.
     await userEvent.hover(vendors());
     await openTip();
     await userEvent.click(vendors());
     await vi.waitFor(() => expect(upgrade()).not.toBeNull());
     expect(tip()).toBeNull();
 
-    // A second press on the same row closes its card: open on a press, close
-    // on the next.
     await userEvent.click(vendors());
     await vi.waitFor(() => expect(upgrade()).toBeNull());
-    // A pointer resting on the row past the expanded rail's three-second dwell
-    // opens nothing more: collapsed, the label names the lock and the card
-    // waits for a press.
     await pause(3_400);
     expect(upgrade()).toBeNull();
 
-    // From the keyboard, Escape hands focus back to the row, and focus shows
-    // the row's label again.
     vendors().focus();
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(document.activeElement).toBe(upgrade()));
@@ -494,9 +394,6 @@ describe("the collapsed rail at desktop width", () => {
     await page.viewport(1280, 800);
     await ready(renderPage());
     toggle().click();
-    // The style change is where a transition starts, at its first value, and
-    // Chrome fixes its start time when the next frame commits. Four frames on,
-    // a 0.01ms transition has ended; a 200ms one is barely a sixth of the way.
     expect(width(rail())).toBe(EXPANDED);
     for (let i = 0; i < 4 && width(rail()) !== COLLAPSED; i++) await nextFrame();
     expect(width(rail())).toBe(COLLAPSED);
@@ -513,9 +410,6 @@ describe("the collapsed rail at desktop width", () => {
     expect(fades()).toEqual([]);
     await slide(COLLAPSED);
     toggle().click();
-    // A native click is not one of the testing library's events, which draw
-    // their writes before they return: drawn here, as the browser would before
-    // the next frame.
     flush();
     expect(fades()).toEqual(["rail-label-in"]);
     await expect.poll(() => width(rail())).toBe(EXPANDED);
@@ -545,14 +439,10 @@ describe("the collapsed rail at desktop width", () => {
     document.addEventListener("transitionrun", count, true);
     document.addEventListener("transitionend", land, true);
     try {
-      // Under `@5xl/shell` the expanded rail is 13rem, not 14rem: the window
-      // narrowing takes the shell across that step, and the rail follows at
-      // once, as everything else in the shell does.
       await page.viewport(1000, 800);
       await expect.poll(() => width(rail())).toBe(208);
       await slide(COLLAPSED);
       await slide(208);
-      // The slide has ended, a frame after its last width.
       await expect.poll(() => landed).toBe(2);
       await page.viewport(1280, 800);
       await expect.poll(() => width(rail())).toBe(EXPANDED);
@@ -566,19 +456,11 @@ describe("the collapsed rail at desktop width", () => {
   });
 });
 
-/**
- * What the slide costs, frame by frame, over a wedding-sized table. A
- * measurement rather than a check, so it runs only when asked for:
- * `VITE_RAIL_SLIDE_BENCH=1 bunx --bun vitest run --project browser
- * tests/components/ModuleSidebar.collapse.browser.test.tsx --reporter=verbose`.
- * The figures it prints are the ones `cire/host/DESIGN.md` §5 quotes.
- */
 describe.runIf(import.meta.env.VITE_RAIL_SLIDE_BENCH === "1")("rail slide cost", () => {
   it("slides, frame by frame, over a 300-guest table", async ({ annotate }) => {
     await page.viewport(1280, 800);
     await ready(renderPage(300));
 
-    /** Frame deltas and rail widths from a press until the rail settles. */
     async function record(to: number) {
       const deltas: number[] = [];
       const widths: number[] = [];
@@ -601,14 +483,11 @@ describe.runIf(import.meta.env.VITE_RAIL_SLIDE_BENCH === "1")("rail slide cost",
     const collapse = await record(COLLAPSED);
     await userEvent.hover(heading());
     const expand = await record(EXPANDED);
-    // How many guests the table holds, as its screen-reader line names them,
-    // and how many rows it drew: it draws only those near the screen.
     const drawnRows = document.querySelectorAll("tbody > tr[data-row-key]").length;
     await annotate(
       `${rangeTotal()} guests, ${drawnRows} rows drawn. ${summary("collapse", collapse)}; ${summary("expand", expand)}`,
     );
 
-    // The figures mean something only if both runs slid and landed.
     for (const run of [collapse, expand]) {
       expect(run.widths.some((w) => w > COLLAPSED + 1 && w < EXPANDED - 1)).toBe(true);
     }
@@ -633,11 +512,8 @@ describe("on a phone", () => {
       for (const label of ["Overview", "Guests", "Settings"]) {
         expect(width(within(sheet).getByText(label))).toBeGreaterThan(20);
       }
-      // Each tile's words sit one gap under its icon.
       const overviewTile = within(sheet).getByRole("button", { name: /^Overview/ });
       expect(box(labelOf(overviewTile)).top - box(glyph(overviewTile)).bottom).toBeCloseTo(8, 1);
-      // The menu's tiles show their own words; a locked one shows no label
-      // beside it, even on keyboard focus, which opens one at once on the rail.
       within(sheet)
         .getByRole("button", { name: /^Vendors — locked/ })
         .focus();
@@ -667,15 +543,12 @@ describe("the bar at the foot", () => {
     await ready(renderPage());
     await vi.waitFor(() => expect(bar()).not.toBeNull());
     expect(tabBarOn()).toBe(true);
-    // A save bar, the narrow preview and the toasts all stand at
-    // `bottom: var(--foot-h)`: one probe in that shape stands for them.
     const probe = document.createElement("div");
     probe.style.cssText = "position: fixed; left: 0; right: 0; height: 10px; bottom: var(--foot-h)";
     document.body.append(probe);
     const barTop = bar()!.getBoundingClientRect().top;
     expect(Math.abs(probe.getBoundingClientRect().bottom - barTop)).toBeLessThanOrEqual(1);
     probe.remove();
-    // A toast region sits on the bar too.
     const toaster = document.createElement("div");
     toaster.className = "ui-toaster--bottom-right";
     toaster.style.cssText = "position: fixed; height: 10px; width: 10px";

@@ -1,55 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Watch the Cloudflare free-tier counters and file one issue when a day gets
- * near a ceiling.
- *
- * `wiki/shared/free-tier-limits.md` used to list these ceilings and say to
- * watch them, which meant a person opening a dashboard. Nobody did, so the D1
- * rows-written ceiling was crossed on 2026-08-30 and again on 2026-09-09 and
- * was only found by hand on 2026-09-10 (englishstreetventures/osn#979).
- *
- * Read-only. It asks Cloudflare's GraphQL analytics API for per-day, per-
- * database and per-script totals, compares each day against its ceiling, and
- * writes the result into one GitHub issue that it reopens and edits rather
- * than filing again. A week spent near the line is one thread.
- *
- * It watches one account per run, named by the required `--account`:
- * `production`, or `dev` (the dev tier's own account). The ceilings are per
- * account, and each account files and updates its own issue.
- *
- * The two accounts run different plans (`PLANS`). Dev runs Workers Free, where
- * every line below is a cap. Production runs Workers Paid, where none of Free's
- * daily lines stops anything: they are kept as growth signals, and the one cap
- * left is Paid's size limit for a single database (`linesFor`).
- *
- * Everything above the CLI block is pure: feed it a parsed API response and a
- * database-name map, get back the breaches and the issue body. The CLI block
- * is the only part that makes a network call, shells out to `gh`, or sets an
- * exit code.
- *
- * Fails loudly. Any bad response — a non-2xx, a GraphQL error, an account the
- * token cannot see, a field that is not a number — throws. A watcher that
- * reports all-clear when it is broken is worse than no watcher.
- */
 
-// The Cloudflare free-tier ceilings. The first three are daily and reset at UTC
-// midnight; the last two are running totals. Four are account-wide, across every
-// Worker and every database. `d1DatabaseBytes` is the exception — it binds one
-// database on its own, and it is the storage ceiling that arrives first: at
-// 480 MB a database has stopped taking writes while the account total is still
-// a tenth of its 5 GB.
-//
-// These are the documented limits as of 2026-09-10 and they WILL drift.
-// Re-read Cloudflare's own pages before acting on a figure here —
-// https://developers.cloudflare.com/workers/platform/pricing/,
-// https://developers.cloudflare.com/d1/platform/pricing/ and
-// https://developers.cloudflare.com/d1/platform/limits/ (which is where the
-// two storage figures live). The same numbers are in
-// `wiki/shared/free-tier-limits.md` and have to move with these.
-//
-// Storage uses decimal megabytes and gigabytes, which is how Cloudflare prices
-// it. Were they binary the true ceilings would be larger, so this errs toward
-// warning early.
 export const CEILINGS = {
   d1RowsWritten: 100_000,
   d1RowsRead: 5_000_000,
@@ -267,13 +217,6 @@ function percent(breach: Breach): string {
   return `${Math.round(fraction(breach) * 100)}%`;
 }
 
-/**
- * A database's name, falling back to its id.
- *
- * The fallback is a display concern only — a run whose name lookup failed
- * outright never reaches here, because `listDatabases` throws. This covers the
- * narrower case of a database created between the two calls.
- */
 function databaseName(id: string, names: ReadonlyMap<string, string>): string {
   return names.get(id) ?? id;
 }
@@ -282,7 +225,6 @@ function byAmountDescending(a: Contributor, b: Contributor): number {
   return b.amount - a.amount;
 }
 
-/** Group daily totals by day, keeping each contributor's share of the day. */
 function accumulate(
   rows: readonly { day: string; name: string; amount: number; note?: string }[],
 ): Map<string, Contributor[]> {
@@ -321,10 +263,6 @@ function breachesFor(
   return found;
 }
 
-/**
- * The latest day the storage dataset reports. Storage is a running total, not
- * a daily one, so only the newest reading says anything about the ceiling.
- */
 function latestDay(groups: readonly StorageGroup[]): string | undefined {
   let latest: string | undefined;
   for (const group of groups) {
@@ -381,9 +319,6 @@ export function findBreaches(
       amount: g.max.databaseSizeBytes,
     }));
 
-  // Two ceilings over the same rows. The account one sums them; the per-database
-  // one weighs each alone, so its counter carries the database's name — the
-  // heading has to say which database, not that one of seven is full.
   const storage = accumulate(sizes);
   const perDatabase = sizes.flatMap((size) =>
     breachesFor(
@@ -400,8 +335,6 @@ export function findBreaches(
     ...breachesFor("Workers requests", lines.workersRequests, "count", requests),
     ...breachesFor("D1 storage", lines.d1StorageBytes, "bytes", storage),
     ...perDatabase,
-    // Worst first, and the newer day first where two are equally bad — which
-    // is what two runs of the same over-budget job in a week look like.
   ].toSorted((a, b) => fraction(b) - fraction(a) || b.day.localeCompare(a.day));
 }
 
@@ -419,17 +352,12 @@ export interface Window {
   readonly end: string;
 }
 
-/**
- * What a breach's figure line adds on Workers Paid, where lines differ in kind.
- * The one cap there is a database's size.
- */
 function kindNote(breach: Breach): string {
   return breach.kind === "signal"
     ? " A growth signal: nothing stops at this line on Workers Paid."
     : " A cap: at this size the database stops taking writes.";
 }
 
-/** The closing paragraphs for an account on Workers Free: every line is a cap. */
 function freeFooter(): string[] {
   return [
     "The row and request ceilings are daily and account-wide, across every Worker",
@@ -446,7 +374,6 @@ function freeFooter(): string[] {
   ];
 }
 
-/** The closing paragraphs for an account on Workers Paid: one cap, the rest signals. */
 function paidFooter(): string[] {
   const count = (n: number) => n.toLocaleString("en-US");
   const gigabytes = (bytes: number) => `${bytes / 1_000_000_000} GB`;
@@ -525,18 +452,6 @@ export function renderIssueBody(
 
 const GRAPHQL_ENDPOINT = "https://api.cloudflare.com/client/v4/graphql";
 
-/**
- * One query for all three datasets.
- *
- * `d1AnalyticsAdaptiveGroups` is the shape the 2026-09-10 investigation used.
- * `workersInvocationsAdaptive` and `d1StorageAdaptiveGroups` were read off the
- * API's own schema — `sum { requests }` and `max { databaseSizeBytes }` are
- * the fields it declares, not guesses.
- *
- * Asking for `date` alone as the time dimension collapses the hours the filter
- * selects into one row per day per database or script, which is the figure the
- * ceilings are stated in.
- */
 const USAGE_QUERY = `query($acct: String!, $start: Time!, $end: Time!) {
   viewer {
     accounts(filter: { accountTag: $acct }) {
@@ -597,9 +512,6 @@ export function parseUsage(payload: unknown): Usage {
   }
 
   const account = accounts[0];
-  // Each dataset must come back as an array, even an empty one. Defaulting a
-  // missing key to `[]` would turn a renamed field into a quiet day and report
-  // all-clear on a counter nobody is reading any more.
   for (const dataset of ["d1", "workers", "storage"] as const) {
     if (!Array.isArray(account?.[dataset])) {
       throw new TypeError(`Cloudflare GraphQL returned no '${dataset}' array`);
@@ -675,7 +587,6 @@ async function fetchUsage(token: string, account: string, window: Window): Promi
   return parseUsage(await response.json());
 }
 
-/** Database id to name, so the issue body can say `cire-db-dev` and not a uuid. */
 async function listDatabases(token: string, account: string): Promise<ReadonlyMap<string, string>> {
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database?per_page=100`,

@@ -6,31 +6,11 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * An app's step-up request as people see it: `/confirm/:requestId` inside the
- * real shell, rail on desktop and top bar and tab bar on a phone, Musubi's own
- * stylesheet, in a real Chromium. The request client, the step-up sheet, the
- * way back to the app and the session are stand-ins.
- *
- * Holds what the fast tier cannot see:
- *
- * - nothing scrolls sideways on a 390px phone, the return host included;
- * - Confirm is 40px tall below `md` and `sm`'s 32px from it (DESIGN.md
- *   §Responsive layout);
- * - the placeholder stands at the ready card's height, so nothing moves when
- *   the card lands (DESIGN.md §Empty states and failed loads).
- *
- * Each case writes screenshots to `__screenshots__/` beside this file
- * (gitignored): every state in light and dark, at 390px and 1280px.
- */
-
 const mocks = vi.hoisted(() => ({
   signedIn: true,
   read: vi.fn(),
   confirm: vi.fn(),
   returnTo: vi.fn(),
-  // The real step-up sheet for the walk's case; a stand-in that hands over a
-  // token at once for the rest.
   realSheet: false,
 }));
 
@@ -84,7 +64,6 @@ vi.mock("../../src/lib/authClients", () => ({
   recoveryClient: {},
   registrationClient: {},
   passkeysClient: {},
-  // The sheet's passkey waits; no authenticator on the account.
   stepUpClient: { passkeyBegin: () => new Promise(() => {}) },
   totpClient: { status: () => Promise.resolve({ enrolled: false }) },
   accountClient: {},
@@ -264,8 +243,6 @@ describe("an app's step-up request, in the shell", () => {
       });
 
       it(`a passkey still inside its hold — ${at}`, async () => {
-        // The longest line the card draws: a day and a clock time, which must
-        // wrap inside the card on a phone.
         dark();
         mocks.confirm.mockResolvedValue({ status: "held", holdEndsAt: 1_900_000_000 });
         await open(viewport);

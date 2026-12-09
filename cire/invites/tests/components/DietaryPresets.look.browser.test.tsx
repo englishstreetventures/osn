@@ -5,16 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";
 
-/*
- * A ticked dietary pill on every built-in scheme a couple can choose: its
- * word, in the readable gold `choice` marks a chosen answer with, at 4.5:1 on
- * the page and on the sheet's card, wherever the scheme puts them. The
- * portals' ramps and the marketing site's ground are measured in `@cire/ui`
- * (`tests/dietary-presets.browser.test.tsx`); this is the guest's side, whose
- * colours `derivePalette` makes from the couple's five.
- */
-
-/** The guest page sets a scheme's colours on the root, where `--ui-*` reads them. */
 function applyScheme(scheme: string): void {
   for (const [name, value] of Object.entries(derivePalette(null, scheme))) {
     document.documentElement.style.setProperty(name, value);
@@ -31,7 +21,6 @@ function channel(c: number): number {
   return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 }
 
-/** Paint `layers` bottom-up on a 1px canvas and read back `[r, g, b]`. */
 function paint(layers: readonly string[]): [number, number, number] {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;

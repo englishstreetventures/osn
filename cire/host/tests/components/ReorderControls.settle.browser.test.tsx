@@ -14,29 +14,6 @@ import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * A row dropped with a real pointer eases from where it was let go into its
- * slot (`@shared/sortable`'s settle). Only an engine runs the transition, lays
- * out the slot and paints one row over another, so the settle is held here.
- *
- * Most cases drag a stand-in list: a flex column, as every portal list is, of
- * `relative` rows with `ReorderControls` at their start and the budget row's
- * own fills at rest and lifted. The last case drags the real `BudgetView`, for
- * the one thing the stand-in cannot hold: that a portal list puts the row in
- * its new slot before `onDragEnd` returns.
- *
- * Every duration runs ten times slower (`--motion-scale`), so a slow runner
- * still finds the settle running when it looks; the assertions read the
- * transition's own timing, and pause it where they measure. A case that must
- * read what the release left before any frame runs ends the gesture with a
- * `pointerup` or `pointercancel` of its own, in the same task as the read.
- *
- * Artifact: `cire/host/.vitest/attachments/sortable-settle/` — the first frame
- * of a settle at desktop width in the dark ramp and at phone width in the
- * light one, and the budget's at desktop width in the light ramp. Same rows,
- * same drag, every run.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/api", async (importOriginal) => ({
@@ -60,7 +37,6 @@ const LABELS: Record<string, string> = {
   d: "Dancing",
 };
 
-/** `style` puts custom properties on a box around the list, for the token cases. */
 function List(props: { style?: JSX.CSSProperties }) {
   const [ids, setIds] = createSignal(["a", "b", "c", "d"]);
   const list = createSortableList({
@@ -137,39 +113,31 @@ async function mouse(
   });
 }
 
-/** The id of the next press's pointer, so a test can end its gesture itself. */
 function nextPointer() {
   const pointer = { id: -1 };
   document.addEventListener("pointerdown", (e) => (pointer.id = e.pointerId), { once: true });
   return pointer;
 }
 
-/** End the gesture in this task, so what the handler left is read before any frame runs. */
 const end = (type: "pointerup" | "pointercancel", pointer: { id: number }) =>
   document.dispatchEvent(new PointerEvent(type, { pointerId: pointer.id, bubbles: true }));
 
-/** The transition of `property` on `el`, pending or running, if there is one. */
 const transitionOf = (el: HTMLElement, property: string) =>
   el.getAnimations().find((a) => a instanceof CSSTransition && a.transitionProperty === property);
 
-/** The transform transition running on `el`, if one is. */
 const settling = (el: HTMLElement) => transitionOf(el, "transform");
 
-/** Where `el` is painted, against where it would be with no transform. */
 const shown = (el: HTMLElement) => {
   const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
   return { x: m.m41, y: m.m42 };
 };
 
-/** The row's look as the next frame paints it, lifted or at rest: writes
- *  made by the drag's own events and promises are drawn first. */
 const look = (el: HTMLElement) => {
   flush();
   const style = getComputedStyle(el);
   return { shadow: style.boxShadow, fill: style.backgroundColor, edge: style.borderTopColor };
 };
 
-/** What `transition` with these tokens computes to inside `within`, read off a probe. */
 function computedTiming(duration: string, easing: string, within: Element = document.body) {
   const probe = document.createElement("div");
   probe.style.transition = `transform var(${duration}) var(${easing})`;
@@ -180,11 +148,6 @@ function computedTiming(duration: string, easing: string, within: Element = docu
   return out;
 }
 
-/**
- * Press `handle` and drag it up, drifting right, until the pointer is nearer
- * the row above than any other; return where the pointer is and the dragged
- * row's box at that moment, which is where it is let go.
- */
 async function dragUp(handle: Element) {
   const from = centre(handle);
   await mouse("mouseMoved", from);
@@ -197,7 +160,6 @@ async function dragUp(handle: Element) {
 
 const dragDrinksUp = () => dragUp(grip("b"));
 
-/** Drop Drinks above Ceremony and hold its settle a tenth of the way in. */
 async function settleDrinks() {
   const { at } = await dragDrinksUp();
   await mouse("mouseReleased", at);
@@ -242,21 +204,15 @@ describe("a dropped row settles into its slot", () => {
       run!.pause();
       run!.currentTime = 0;
 
-      // On the app's own rung and curve: `--dur-base` follows the desk ladder.
       const tokens = computedTiming("--dur-base", "--ease-out");
       expect(getComputedStyle(row("b")).transitionDuration).toBe(tokens.duration);
       expect(getComputedStyle(row("b")).transitionTimingFunction).toBe(tokens.easing);
 
-      // The first frame is where the row was let go, drift and all, and the row
-      // still wears the look it was dragged in.
       const first = shown(row("b"));
       expect(Math.abs(first.x)).toBeGreaterThan(4);
       expect(Math.abs(first.y)).toBeGreaterThan(4);
       expect(look(row("b"))).toEqual(lifted);
 
-      // It lands over Ceremony, which now sits below it and is positioned: the
-      // lift's stacking, still on, shows Drinks in the overlap, not Ceremony
-      // painted over it.
       const ceremony = row("a").getBoundingClientRect();
       const overlap = {
         x: ceremony.left + ceremony.width / 2,
@@ -274,7 +230,6 @@ describe("a dropped row settles into its slot", () => {
       expect(getComputedStyle(row("b")).transform).toBe("none");
       expect(row("b").style.transform).toBe("");
       expect(row("b").style.transition).toBe("");
-      // Landed: the lifted look is gone.
       expect(look(row("b")).shadow).toBe("none");
       expect(look(row("b")).fill).not.toBe(lifted.fill);
     },
@@ -289,19 +244,12 @@ describe("a dropped row settles into its slot", () => {
     const { at } = await dragDrinksUp();
     end("pointerup", pointer);
 
-    // Read in the release's own task: the host's global clamp would end a
-    // settle that started anyway within a frame, so only here does a settle
-    // that should not have started still show.
     expect(order()).toEqual(["b", "a", "c", "d"]);
     expect(settling(row("b"))).toBeUndefined();
     expect(row("b").style.transform).toBe("");
     expect(row("b").style.transition).toBe("");
     expect(getComputedStyle(row("b")).transform).toBe("none");
     await mouse("mouseReleased", at);
-    // The clamp gives every property a 0.01ms transition, the lift's shadow
-    // among them, and a slow runner starts it a frame or more after the
-    // release; until then the row shows the lifted shadow. So the look is read
-    // once that transition has ended, however many frames that takes.
     await vi.waitFor(
       () => {
         expect(transitionOf(row("b"), "box-shadow"), "the shadow is still easing").toBeUndefined();
@@ -316,7 +264,6 @@ describe("a dropped row settles into its slot", () => {
     render(() => <List />);
     const { seen } = await settleDrinks();
 
-    // Pressed where it is seen: it stays there, still lifted.
     const press = centre(grip("b"));
     await mouse("mouseMoved", press);
     await mouse("mousePressed", press);
@@ -326,13 +273,11 @@ describe("a dropped row settles into its slot", () => {
     expect(box.left).toBeCloseTo(seen.left, 0);
     expect(look(row("b")).shadow).not.toBe("none");
 
-    // Picked up: it moves with the pointer from there.
     await mouse("mouseMoved", { x: press.x, y: press.y + 10 });
     box = row("b").getBoundingClientRect();
     expect(box.top).toBeCloseTo(seen.top + 10, 0);
     expect(box.left).toBeCloseTo(seen.left, 0);
 
-    // Dropped: the nearest row is Ceremony again, and it settles once more.
     await mouse("mouseReleased", { x: press.x, y: press.y + 10 });
     expect(order()).toEqual(["a", "b", "c", "d"]);
     const again = settling(row("b"));
@@ -356,8 +301,6 @@ describe("a dropped row settles into its slot", () => {
       await mouse("mousePressed", press);
       end(type, pointer);
 
-      // Not a drag, so no move; but the row was off its slot, and it eases
-      // back from where it was caught rather than staying there.
       expect(order()).toEqual(["b", "a", "c", "d"]);
       const run = settling(row("b"));
       expect(run, "the caught row was left off its slot").toBeDefined();
@@ -386,7 +329,6 @@ describe("a dropped row settles into its slot", () => {
     run.currentTime = 0;
     expect(Math.abs(shown(row("b")).y)).toBeGreaterThan(4);
 
-    // Dinner is picked up while Drinks is still off its slot.
     const press = centre(grip("c"));
     await mouse("mouseMoved", press);
     await mouse("mousePressed", press);
@@ -395,8 +337,6 @@ describe("a dropped row settles into its slot", () => {
     expect(shown(row("b")).y).toBeCloseTo(0, 5);
     expect(look(row("b")).shadow).toBe("none");
 
-    // Dinner moves up a row: Ceremony steps aside by exactly one row and its
-    // gap, which only a snapshot taken with Drinks in its slot measures.
     const stride = row("a").offsetTop - row("b").offsetTop;
     await mouse("mouseMoved", { x: press.x, y: press.y - 10 });
     await mouse("mouseMoved", { x: press.x, y: press.y - 40 });
@@ -563,8 +503,6 @@ describe("the budget, a portal list", () => {
     run!.finish();
     await run!.finished;
     const slot = moved.getBoundingClientRect();
-    // From the release into the NEW slot: a list that moved the row later
-    // would settle it into the old one, and these would be a row apart.
     expect(first.x).toBeCloseTo(released.left - slot.left, 0);
     expect(first.y).toBeCloseTo(released.top - slot.top, 0);
     expect(getComputedStyle(moved).transform).toBe("none");

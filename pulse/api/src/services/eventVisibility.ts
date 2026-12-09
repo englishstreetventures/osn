@@ -9,7 +9,7 @@ import { eq, or, sql, type SQL } from "drizzle-orm";
  *
  * Any surface that returns multiple events MUST filter by this predicate
  * so the per-row gate can't silently skip rows after the query has
- * already been LIMITed (S-H12..S-H16, P-W12).
+ * already been LIMITed.
  *
  *   - Public events    → visible to everyone (incl. unauthenticated).
  *   - Private events   → visible to:

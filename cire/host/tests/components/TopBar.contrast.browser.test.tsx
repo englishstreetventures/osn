@@ -5,20 +5,6 @@ import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * Every word in the top bar, as painted over whatever scrolls beneath it.
- *
- * The bar is sticky and lays the page's colour, a little short of opaque, over
- * the content passing under it, blurred. The blur only averages what is
- * beneath, so the extremes are pure black and pure white: a word that reads
- * 4.5:1 over both reads it over anything the portal can scroll under the bar,
- * a couple's photo included. Each word is composited bottom-up — the content,
- * the bar's ground, every ground between the bar and the word, then the
- * word's ink — in both themes, and held to its ink's floor: 4.5:1, or 3:1 for
- * ornament in `--text-faint` (the switcher's ▾), as `DESIGN.md` §2 sets it.
- * Same canvas method as `ModuleSidebar.contrast.browser.test.tsx`.
- */
-
 vi.mock("../../src/lib/touch-feedback", () => ({
   haptic: () => {},
   hapticsAvailable: () => false,
@@ -48,7 +34,6 @@ const RUTH: WeddingSummary = {
 
 const CONTENT = { black: "rgb(0, 0, 0)", white: "rgb(255, 255, 255)" } as const;
 
-/** Composite `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -61,7 +46,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** Every element in `bar` that paints words of its own and is on screen. */
 function wordsIn(bar: Element): Element[] {
   return [...bar.querySelectorAll("*")].filter((el) => {
     const own = [...el.childNodes].some(
@@ -72,13 +56,6 @@ function wordsIn(bar: Element): Element[] {
   });
 }
 
-/**
- * The grounds painted under `el`'s centre inside `bar`, bottom-up: its
- * ancestors' and any layer laid beside it, such as a glass track's sliding
- * highlight, which is a sibling of the words it sits under. Hit testing finds
- * that stack only for elements that take the pointer, so every element in the
- * bar takes it while this reads.
- */
 function groundsUnder(el: Element, bar: Element): string[] {
   const probe = document.createElement("style");
   probe.textContent = "header, header * { pointer-events: auto !important; }";
@@ -94,7 +71,6 @@ function groundsUnder(el: Element, bar: Element): string[] {
   return grounds;
 }
 
-/** A colour token as the engine paints it, read off a probe. */
 function painted(token: string): string {
   const probe = document.createElement("span");
   probe.style.color = `var(${token})`;
@@ -110,7 +86,6 @@ interface Reading {
   floor: number;
 }
 
-/** Each word's ratio over `content`, under the bar and everything between. */
 function readings(bar: Element, content: string): Reading[] {
   const faint = painted("--text-faint");
   return wordsIn(bar).map((el) => {
@@ -123,7 +98,6 @@ function readings(bar: Element, content: string): Reading[] {
   });
 }
 
-/** `--text-faint`'s floor: large text, ornament and disabled, `DESIGN.md` §2. */
 const ORNAMENT_MIN = 3;
 
 function mount(wedding: WeddingSummary | null) {
@@ -171,11 +145,6 @@ describe("the host top bar's words, over what scrolls beneath it", () => {
   }
 });
 
-/*
- * The top bar's actions in the one pill language (DESIGN.md §4): ⌘K a 36px
- * pill with a 16px magnifier, as a search box reads, and Preview invite the
- * portals' secondary `outline`, which takes no fill under the pointer.
- */
 describe("the top bar's actions", () => {
   it("draws ⌘K as a 36px pill led by a 16px magnifier, and Preview invite as an outline", async () => {
     await page.viewport(1280, 800);
@@ -183,7 +152,6 @@ describe("the top bar's actions", () => {
     const palette = screen.getByRole("button", { name: "Search and jump to" });
     const box = palette.getBoundingClientRect();
     expect(box.height).toBe(36);
-    // `quiet`: the hairline on the portals' pill ground, as it was a tile's.
     const probe = document.createElement("div");
     probe.style.cssText = "border:1px solid var(--border);background:var(--pill-ground)";
     document.body.append(probe);
@@ -195,7 +163,6 @@ describe("the top bar's actions", () => {
     );
     const glyph = palette.querySelector("svg")!.getBoundingClientRect();
     expect([glyph.width, glyph.height]).toEqual([16, 16]);
-    // Even room either side of what it holds.
     const words = palette.lastElementChild!.getBoundingClientRect();
     expect(Math.abs(glyph.left - box.left - (box.right - words.right))).toBeLessThanOrEqual(1);
 
@@ -214,15 +181,12 @@ describe("the top bar's actions", () => {
       const bar = container.querySelector("header")!;
       const palette = screen.getByRole("button", { name: "Search and jump to" });
       await userEvent.hover(palette);
-      // The bar's hover, as the portal paints it, read off a probe.
       const probe = document.createElement("div");
       probe.style.cssText =
         "border:1px solid var(--gold);background-color:color-mix(in oklab, var(--surface) 60%, transparent);color:var(--text)";
       document.body.append(probe);
       const want = getComputedStyle(probe);
       const style = getComputedStyle(palette);
-      // Read once the hover has landed and its transition has run: before the
-      // transition starts there are no animations either.
       await vi.waitFor(() => {
         expect(palette.getAnimations()).toEqual([]);
         expect([style.borderTopColor, style.backgroundColor, style.color]).toEqual([

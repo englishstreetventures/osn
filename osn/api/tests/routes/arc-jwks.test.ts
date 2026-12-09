@@ -15,11 +15,6 @@ import {
 } from "../helpers/db";
 import { createArcJwksRoutes } from "../helpers/routes";
 
-/**
- * `GET /.well-known/arc-jwks.json` serves exactly the outbound keys osn-api
- * may still sign with, read fresh, as a JWK Set apps can import.
- */
-
 afterEach(() => {
   _resetOutboundKeyForTests();
   vi.restoreAllMocks();
@@ -80,13 +75,7 @@ describe("GET /.well-known/arc-jwks.json", () => {
   });
 });
 
-/**
- * The route is public, so each caller's address has two budgets: 30 a minute,
- * refused at the edge, and 60 an hour, which bounds the reads one address can
- * cost. The apps' fetch pattern stays far inside both.
- */
 describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
-  /** The address every Worker's cross-zone subrequest arrives from. */
   const WORKER_ADDRESS = "2a06:98c0:3600::103";
 
   const limited = (layer: Parameters<typeof createArcJwksRoutesRaw>[0]) =>
@@ -154,7 +143,6 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
     const app = limited(layer);
     const start = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(start);
-    // A window ends strictly after its length, so each minute here is 61 s.
     const minute = MINUTE_MS + 1_000;
     for (let m = 0; m < 3; m++) {
       clock.mockReturnValue(start + m * minute);
@@ -174,11 +162,6 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
   });
 });
 
-/**
- * In production every Worker's subrequest to another zone arrives from one
- * address, so the apps' fetches are budgeted under their own zone, which
- * another tenant's Worker or a direct caller cannot use.
- */
 describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
   const WORKER_ADDRESS = "2a06:98c0:3600::103";
   const APP_HOSTS = ["api.cire.example", "zap.cire.example"];
@@ -257,7 +240,6 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const platform = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "workers.dev" };
     await spend(routes, platform);
-    // The shared address's budget is spent, whatever zone a Worker names.
     expect(await get(routes, platform)).toBe(429);
     expect(
       await get(routes, { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "other.example" }),
@@ -271,11 +253,6 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
   });
 });
 
-/**
- * What an operator sees, and how an address is counted: an IPv6 caller is
- * budgeted by its /64; each refusal is logged once a minute per lane, with
- * the budget that refused it; a limiter that fails refuses.
- */
 describe("GET /.well-known/arc-jwks.json — counting and seeing refusals", () => {
   type Line = { message: unknown; annotations?: unknown };
   const keep = (lines: Line[]) =>
@@ -343,15 +320,9 @@ describe("GET /.well-known/arc-jwks.json — counting and seeing refusals", () =
   });
 });
 
-/**
- * Which zone is an app's, which budget is asked first, and what an isolate
- * remembers: the edges a lane or a budget can get wrong without the tests
- * above noticing.
- */
 describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", () => {
   const WORKER_ADDRESS = "2a06:98c0:3600::103";
 
-  /** A limiter on `budget` that counts the checks it is asked. */
   const counted = (budget: Parameters<typeof memoryLimiter>[0]) => {
     const inner = memoryLimiter(budget);
     const counter = { checks: 0 };
@@ -389,7 +360,6 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       app.handle(new Request("http://localhost/.well-known/arc-jwks.json", { headers })),
     ).then((res) => res.status);
 
-  /** Spends the Worker address's minute budget, under a zone that is no app's. */
   const spendWorkerAddress = async (app: ReturnType<typeof build>) => {
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
@@ -408,7 +378,6 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
     expect(await from("example")).toBe(429);
     expect(await from("pages.dev")).toBe(429);
     expect(await from(" CIRE.Example ")).toBe(200);
-    // An app on its zone's own apex host.
     expect(await from("zap.example")).toBe(200);
   });
 

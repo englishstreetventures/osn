@@ -1,28 +1,3 @@
-// The guest + event editor DRAFT store (guest+event editor E5, §8).
-//
-// Loads the wedding's current server state into a mutable, id-stable SolidJS
-// store, tracks dirtiness against the loaded baseline, and (on Save) serialises
-// the draft into a DesiredState JSON the `changes/preview` front door consumes.
-// The editor front door diffs with `removeManual: true`, so an omitted row reads
-// as a delete for whichever half the save's `scope` covers. GuestsEditor saves
-// `scope: "guests"` and carries the events only for its attendance columns;
-// EventsEditor saves `scope: "events"` and leaves guests/households empty, which
-// is safe because the scope tells the diff to leave that half alone.
-//
-// The draft also holds the change head it was loaded at (`baseRevision`): the
-// save sends it, and the API refuses a draft once the head has moved, because a
-// row committed since the load would otherwise read as a removal. `rebase`
-// recovers from that refusal: it re-seeds from rows loaded at the new head and
-// replays the organiser's unsaved edits on top (`replayDraft`).
-//
-// In-session UNDO + "discard draft" are pure client state: every mutation pushes
-// the prior snapshot onto an undo stack, so undo/discard are local — no server
-// round-trips while editing (§8). Nothing here talks to the network; the caller
-// owns fetch/preview/apply.
-//
-// Effect is deliberately NOT imported — this is frontend code (cire CLAUDE.md:
-// "Effect is backend + DB only — never import it in cire/invites or cire/host").
-// Plain Solid primitives + a structural clone, matching events-/guests-store.
 import { normaliseGuestEmail, parseGuestEmail } from "@cire/guest-email";
 import {
   createMemo,
@@ -54,13 +29,6 @@ import type { OrganiserGuestRow } from "./guests-store";
 import type { OrganiserHouseholdRow } from "./households-store";
 import { browserTimeZone, isKnownTimeZone } from "./timezones";
 
-// ── Draft row shapes ─────────────────────────────────────────────────────────
-//
-// Rows carry a client-only `key` for stable `<For>` identity + a nullable `id`:
-// an EXISTING row keeps its server id (so a rename is an update, not remove+
-// create), a NEW row has `id: null` (the reconcile mints one server-side).
-
-/** A monotonic client-only key generator for freshly-added rows. */
 let keySeq = 0;
 const nextKey = () => `new-${++keySeq}`;
 
@@ -79,8 +47,6 @@ export interface DraftEvent {
   /** Server id, or `null` for a row added in this session. */
   id: string | null;
   name: string;
-  // The remaining event fields are carried verbatim for round-trip fidelity.
-  // E5 never mutates them (events are display-only here); E6 will.
   startAt: string;
   endAt: string;
   timezone: string;
@@ -178,12 +144,6 @@ export interface DraftState {
   families: DraftFamily[];
 }
 
-// ── DesiredState wire shapes (mirror cire/api schemas/import.ts) ──────────────
-// The editor front door POSTs `{ desiredState: DesiredState }` to changes/preview.
-// These are the field-level shapes `diffAgainstDb` reconciles TO — kept in sync
-// with `cire/api/src/schemas/import.ts` (DesiredState / ParsedEvent / ParsedFamily
-// / ParsedGuest). SOURCE OF TRUTH: that file; this is the client mirror.
-
 interface WireGuest {
   id?: string;
   firstName: string;
@@ -232,35 +192,10 @@ export interface DesiredStateWire {
   families: WireFamily[];
 }
 
-// ── Load: server rows → draft ─────────────────────────────────────────────────
-
-/**
- * Whether the API these rows came from reads an event's run of show, notes and
- * guest policy: it sends `runOfShow` on every event. One older than them sends
- * none, and drops them from a save unstored, so the drawer hides them and the
- * save leaves them out. With no events there is nothing to tell by; the API is
- * taken to be current, the one a deploy order of API first gives.
- */
 function readsEventDetails(events: readonly EventRow[]): boolean {
   return events.every((e) => "runOfShow" in e);
 }
 
-/**
- * Build a draft from the cached server reads. Events come from the shared events
- * cache (the schedule the guests are invited to); guests come from the flat
- * organiser guest rows (one row per guest, grouped here into households by
- * `familyId`). Attendance is resolved event-id → event key so the matrix is
- * keyed the same way the draft references events.
- *
- * `households` is the household-shaped read, and it is load-bearing rather than
- * decorative: the guest rows can only describe households that HOLD a guest, so
- * a code-only household (added and not yet filled, or emptied by an earlier
- * save) would be missing from the draft — and since the draft is the whole truth
- * for a save, missing reads as DELETED. The pass below appends any household the
- * guest rows didn't cover, so it shows up as an empty card the organiser can
- * fill in or delete on purpose. Appended (not merged in place) so the existing
- * first-seen-guest ordering of populated households is unchanged.
- */
 function buildDraft(
   events: EventRow[],
   guests: OrganiserGuestRow[],
@@ -276,10 +211,8 @@ function buildDraft(
       endAt: e.endAt,
       timezone: e.timezone,
       description: e.description,
-      // Absent from an API older than the column: no name.
       venueName: e.venueName ?? null,
       address: e.address,
-      // Absent from an API older than them: none of each.
       runOfShow: (e.runOfShow ?? []).map((item) => runOfShowItem(item.time, item.label)),
       gettingThere: e.gettingThere ?? null,
       childrenPolicy: e.childrenPolicy ?? null,
@@ -294,10 +227,6 @@ function buildDraft(
 
   const eventKeyById = new Map(draftEvents.filter((e) => e.id).map((e) => [e.id!, e.key]));
 
-  // Group the flat guest rows into households, preserving first-seen order.
-  // A plus-one stays out: the household names and removes them, and the save
-  // never matches one, so a draft that carried their id could only go stale —
-  // once the household removed them, the save would be refused.
   const byFamily = new Map<string, DraftFamily>();
   for (const g of guests) {
     if (g.plusOneOf !== undefined && g.plusOneOf !== null) continue;
@@ -318,12 +247,8 @@ function buildDraft(
       firstName: g.firstName,
       lastName: g.lastName,
       nickname: g.nickname,
-      // Resolve invited event ids → the draft's event keys; drop any dangling id
-      // (an event removed out from under us) defensively.
       eventKeys: g.events.map((id) => eventKeyById.get(id)).filter((k): k is string => Boolean(k)),
     };
-    // A row from an API older than addresses carries no `email`; the draft
-    // then says nothing about addresses.
     if (g.email !== undefined) {
       guest.email = g.email ?? "";
       guest.emailLoaded = g.email ?? "";
@@ -346,9 +271,6 @@ function buildDraft(
   return { events: draftEvents, families: Array.from(byFamily.values()) };
 }
 
-// ── Serialise: draft → DesiredState wire ──────────────────────────────────────
-
-/** The text trimmed, or null when nothing is left. */
 function trimmedOrNull(value: string | null): string | null {
   const trimmed = value?.trim() ?? "";
   return trimmed.length > 0 ? trimmed : null;
@@ -379,16 +301,9 @@ export function toDesiredState(
   const events: WireEvent[] = draft.events.map((e) => {
     const wire: WireEvent = {
       name: e.name,
-      // As held, never tidied: the API takes a value equal to the stored one
-      // as stored, so an unchanged Start or End must reach it byte for byte.
       startAt: e.startAt,
       endAt: e.endAt,
       timezone: e.timezone,
-      // Kept, null, because a cire-api older than the venue name requires it:
-      // such an API still takes the save during a deploy, and the current API
-      // keeps the key in the change it stores, so that change still applies
-      // after a rollback. An older API drops `description` and `venueName`, so
-      // values typed while it serves are not stored.
       location: null,
       address: e.address,
       dressCodeDescription: e.dressCodeDescription,
@@ -402,8 +317,6 @@ export function toDesiredState(
       wire.venueName = e.venueName;
     }
     if (scope !== "guests" && eventDetails) {
-      // Trimmed, and blank notes are none, so what is stored is what a
-      // download writes and a re-upload of it reads back unchanged.
       wire.runOfShow = e.runOfShow.map((item) => ({ time: item.time, label: item.label.trim() }));
       wire.gettingThere = trimmedOrNull(e.gettingThere);
       wire.childrenPolicy = e.childrenPolicy;
@@ -446,17 +359,11 @@ export function toDesiredState(
 /** The error a guest row carries when its address is not one address. */
 export const EMAIL_ERROR = "Enter one email address, like name@example.com.";
 
-/** An address in the form the server stores, or null for none. */
 function storedEmail(value: string | undefined): string | null {
   const stored = normaliseGuestEmail(value ?? "");
   return stored.length === 0 ? null : stored;
 }
 
-/**
- * The address change a guest row sends, or null when the organiser made none.
- * Comparing stored forms means retyping the same address in another case, or
- * with spaces around it, is no change.
- */
 function emailEdit(g: DraftGuest): { email: string | null; expected: string | null } | null {
   if (g.email === undefined) return null;
   const email = storedEmail(g.email);
@@ -464,11 +371,6 @@ function emailEdit(g: DraftGuest): { email: string | null; expected: string | nu
   return email === expected ? null : { email, expected };
 }
 
-// ── Replay: keep unsaved edits across a reload ────────────────────────────────
-
-/** The event fields an organiser edits, compared one by one on replay.
- *  `sortOrder` is not one: removing or reordering renumbers every event, so
- *  order is replayed from the sequence of ids instead. */
 const EVENT_FIELDS = [
   "name",
   "startAt",
@@ -490,8 +392,6 @@ const EVENT_FIELDS = [
 
 const GUEST_FIELDS = ["firstName", "lastName", "nickname", "email"] as const;
 
-/** Equal as values. A run of show's client keys are not part of its value:
- *  the fresh rows carry new ones for the same items. */
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a, (k, v: unknown) => (k === "key" ? undefined : v)) ===
   JSON.stringify(b, (k, v: unknown) => (k === "key" ? undefined : v));
@@ -534,19 +434,17 @@ export function replayDraft(
   const notes: string[] = [];
   const out: DraftState = structuredClone(fresh);
 
-  // ── Events ──
   const baseEventById = new Map(baseline.events.filter((e) => e.id).map((e) => [e.id!, e]));
   const curEventById = new Map(current.events.filter((e) => e.id).map((e) => [e.id!, e]));
   const freshEventNames = new Set(out.events.map((e) => normaliseName(e.name)));
   const baseEventNames = new Set(baseline.events.map((e) => normaliseName(e.name)));
 
-  /** Current-draft event key → key of the same event in the result. */
   const eventKeyMap = new Map<string, string>();
   const keptEvents: DraftEvent[] = [];
   for (const evt of out.events) {
     const base = evt.id ? baseEventById.get(evt.id) : undefined;
     const cur = evt.id ? curEventById.get(evt.id) : undefined;
-    if (base && !cur) continue; // removed by the organiser
+    if (base && !cur) continue;
     if (base && cur) {
       for (const field of EVENT_FIELDS) {
         if (!same(cur[field], base[field])) {
@@ -576,7 +474,6 @@ export function replayDraft(
     }
   }
 
-  // Reordered = the ids both lists still hold appear in a different order.
   const baseOrder = baseline.events.filter((e) => e.id && curEventById.has(e.id)).map((e) => e.id);
   const curOrder = current.events.filter((e) => e.id && baseEventById.has(e.id)).map((e) => e.id);
   let ordered: DraftEvent[];
@@ -599,7 +496,6 @@ export function replayDraft(
   const resultEventKeys = new Set(ordered.map((e) => e.key));
   const eventNameByCurrentKey = new Map(current.events.map((e) => [e.key, e.name]));
 
-  /** Map the organiser's attendance keys onto the result, noting any lost. */
   const mapKeys = (keys: readonly string[], guestName: string): string[] => {
     const mapped: string[] = [];
     for (const k of keys) {
@@ -614,7 +510,6 @@ export function replayDraft(
     return mapped;
   };
 
-  // ── Households and guests ──
   const baseFamById = new Map(baseline.families.filter((f) => f.id).map((f) => [f.id!, f]));
   const curFamById = new Map(current.families.filter((f) => f.id).map((f) => [f.id!, f]));
   const freshFamilyNames = new Set(out.families.map((f) => normaliseName(f.familyName)));
@@ -661,7 +556,6 @@ export function replayDraft(
     });
   out.families = [...keptFamilies, ...addedFamilies];
 
-  // A tick the fresh rows still hold on an event the organiser removed.
   for (const fam of out.families) {
     for (const g of fam.guests) g.eventKeys = g.eventKeys.filter((k) => resultEventKeys.has(k));
   }
@@ -678,14 +572,11 @@ export function replayDraft(
     for (const g of fam.guests) {
       const bg = g.id ? baseGuestById.get(g.id) : undefined;
       const cg = g.id ? curGuestById.get(g.id) : undefined;
-      if (bg && !cg) continue; // removed by the organiser
+      if (bg && !cg) continue;
       if (bg && cg) {
         for (const field of GUEST_FIELDS) {
           if (cg[field] !== bg[field]) Object.assign(g, { [field]: cg[field] });
         }
-        // An address edit stays an edit of the address the organiser saw, not
-        // the fresh one: if a guest saved their own since, the server then
-        // finds the edit stale and leaves the guest's address alone.
         if (cg.email !== bg.email) g.emailLoaded = bg.emailLoaded;
         const baseKeys = new Set(bg.eventKeys);
         const curKeys = new Set(cg.eventKeys);
@@ -693,7 +584,6 @@ export function replayDraft(
         const unticked = bg.eventKeys.filter((k) => !curKeys.has(k));
         if (ticked.length > 0 || unticked.length > 0) {
           const drop = new Set(unticked.map((k) => eventKeyMap.get(k)));
-          // A Set keeps insertion order: the fresh ticks first, then the new ones.
           const keys = new Set(g.eventKeys.filter((k) => !drop.has(k)));
           for (const k of mapKeys(ticked, cg.firstName)) keys.add(k);
           g.eventKeys = [...keys];
@@ -726,13 +616,9 @@ export function replayDraft(
   }
 }
 
-/** A row serialised without its client keys, for "did the organiser change
- *  it" checks. */
 function withoutKeys(value: DraftFamily | DraftGuest): string {
   return JSON.stringify(value, (k, v: unknown) => (k === "key" ? undefined : v));
 }
-
-// ── Client-side validation (mirrors guest-event-validation.ts) ────────────────
 
 export interface FieldError {
   /** Draft key of the offending row (family or guest). */
@@ -785,15 +671,12 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
     (baseline?.events ?? []).filter((e) => e.id !== null).map((e) => [e.id!, e]),
   );
 
-  // ── Events ──
   const seenEventName = new Map<string, string>();
   for (const evt of draft.events) {
     const loaded = evt.id === null ? undefined : loadedById.get(evt.id);
     const kept = (field: "name" | "startAt" | "endAt" | "timezone") =>
       loaded !== undefined && evt[field] === loaded[field];
     const setsTime = !kept("startAt") || (!kept("endAt") && evt.endAt !== "");
-    /** An error on one of the four held fields: `stored` while the save
-     *  leaves the field as loaded (and, for the zone, sets no time). */
     const held = (field: "name" | "startAt" | "endAt" | "timezone", message: string) =>
       errors.push({
         key: evt.key,
@@ -815,14 +698,6 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
       }
     }
 
-    // A date-only value is the drawer's half-filled state (a day picked, no
-    // time yet — see `event-datetime.ts`). Still an error, so Save stays shut
-    // and nothing invents a midnight, but named precisely: the organiser is one
-    // field away, and "not a valid date and time" doesn't say which one.
-    //
-    // A value with a readable wall clock but no usable offset can only be a
-    // stored one: the drawer always writes an offset. Entering the time again
-    // stamps the zone's.
     if (isBlankName(evt.startAt)) {
       held("startAt", "Start date & time is required.");
     } else if (isDateOnly(evt.startAt)) {
@@ -832,7 +707,6 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
     } else if (!isStoredTimestamp(evt.startAt)) {
       held("startAt", "Re-enter the start time.");
     }
-    // End is optional ("" ⇒ open-ended); only shape-check a present value.
     if (isDateOnly(evt.endAt)) {
       held("endAt", "End time is required.");
     } else if (evt.endAt.length > 0 && !isIsoTimestamp(evt.endAt)) {
@@ -882,9 +756,6 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
       }
     }
 
-    // The run of show: the cap is the list's, and each item's own errors name
-    // it by the number its fields are labelled with, so the drawer can show
-    // them under the item.
     if (evt.runOfShow.length > MAX_RUN_OF_SHOW_ITEMS) {
       errors.push({
         key: evt.key,
@@ -908,7 +779,6 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
     }
   }
 
-  // ── Guests ──
   for (const fam of draft.families) {
     if (isBlankName(fam.familyName)) {
       errors.push({ key: fam.key, message: "Household name is required." });
@@ -964,8 +834,6 @@ export function draftWarnings(draft: DraftState): string[] {
   return warnings;
 }
 
-// ── The store hook ────────────────────────────────────────────────────────────
-
 interface GuestEventDraft {
   /** The reactive draft store (read in components; mutate via the methods). */
   readonly draft: DraftState;
@@ -1013,16 +881,12 @@ interface GuestEventDraft {
    *  notes and guest policy ({@link readsEventDetails}). */
   readonly eventDetails: () => boolean;
 
-  // Events-tab mutations (each records an undo checkpoint first). A new event's
-  // `sortOrder` lands at the end; reorder rewrites every event's `sortOrder` to
-  // its new index so the plan writes a stable schedule order.
   addEvent: () => string;
   updateEvent: (key: string, patch: EventPatch) => void;
   removeEvent: (key: string) => void;
   /** Move the event at index `from` to index `to`, rewriting every sortOrder. */
   reorderEvents: (from: number, to: number) => void;
 
-  // Guests-tab mutations (each records an undo checkpoint first).
   addFamily: () => string;
   renameFamily: (key: string, name: string) => void;
   removeFamily: (key: string) => void;
@@ -1046,8 +910,6 @@ interface GuestEventDraft {
   toWire: (scope?: "events" | "guests" | "both") => DesiredStateWire;
 }
 
-/** A deep structural clone of the store's plain value — snapshots it for
- *  undo/baseline without leaking Solid proxies. */
 function snapshot(draft: DraftState): DraftState {
   return structuredClone(storeSnapshot(draft)) as DraftState;
 }
@@ -1060,7 +922,6 @@ export interface DraftSeed {
   revision: string;
 }
 
-/** Serialise a draft to a stable string for cheap dirty comparison. */
 const fingerprint = (d: DraftState) => JSON.stringify(toDesiredState(d));
 
 /**
@@ -1080,13 +941,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     seed ? readsEventDetails(seed.events) : true,
   );
   const [baseline, setBaseline] = createSignal<string>(seed ? fingerprint(first) : "");
-  // The loaded state itself, kept alongside its fingerprint so "discard" can
-  // restore it directly. The undo stack can NOT stand in for it: it is bounded,
-  // so a long editing session (every keystroke is a checkpoint) evicts the
-  // oldest snapshots and its first entry stops being the baseline.
   const [baselineDraft, setBaselineDraft] = createSignal<DraftState>(first);
-  // Undo stack of pre-mutation snapshots (bounded — deep editing sessions don't
-  // need unbounded history, and the whole draft is small).
   const [undoStack, setUndoStack] = createSignal<DraftState[]>([]);
   const UNDO_LIMIT = 100;
 
@@ -1097,7 +952,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   const warnings = createMemo(() => (loaded() ? draftWarnings(draft) : []));
   const canUndo = () => undoStack().length > 0;
 
-  /** Push the current state onto the undo stack BEFORE a mutation. */
   function checkpoint() {
     setUndoStack((prev) => {
       const next = [...prev, snapshot(draft)];
@@ -1129,8 +983,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   ): string[] {
     const fresh = buildDraft(events, guests, households);
     setEventDetails(readsEventDetails(events));
-    // `replayDraft` copies what it takes from the live draft and from `fresh`,
-    // so neither needs a copy of its own here.
     const { draft: replayed, notes } = replayDraft(baselineDraft(), storeSnapshot(draft), fresh);
     setDraft(reconcile(replayed, "key"));
     setBaseline(fingerprint(fresh));
@@ -1143,8 +995,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
 
   function reset() {
     const empty: DraftState = { events: [], families: [] };
-    // `loaded` first: every memo reading the draft is gated on it, so nothing
-    // recomputes against a half-cleared store.
     setLoaded(false);
     setDraft(reconcile(empty, "key"));
     setBaseline("");
@@ -1168,12 +1018,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
         name: "",
         startAt: "",
         endAt: "",
-        // Seeded with the organiser's OWN zone rather than blank. A wedding is
-        // overwhelmingly in the zone the person planning it is sitting in, and
-        // the alternative — an empty required field on every new event — made
-        // the zone something to be re-typed by hand each time (which is how a
-        // "+10:00 in November" Sydney event happens). Still fully editable in
-        // the drawer's dropdown.
         timezone: browserTimeZone(),
         description: "",
         venueName: null,
@@ -1198,9 +1042,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     if (ei === -1) return;
     checkpoint();
     const { runOfShow, ...rest } = patch;
-    // A run of show is merged by item key, so an item that is only edited
-    // keeps its identity: `<For>` keeps its row, and the input being typed in
-    // keeps the focus. One write, so the draft's memos recompute once.
     setDraft((d) => {
       const event = d.events[ei]!;
       Object.assign(event, rest);
@@ -1212,9 +1053,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     const ei = eventIndex(key);
     if (ei === -1) return;
     checkpoint();
-    // A removed event's key may still be referenced by a guest's attendance;
-    // strip those dangling keys so the serialiser doesn't resolve them to a name.
-    // The rest renumber in the same write.
     setDraft((d) => {
       d.events.splice(ei, 1);
       for (const fam of d.families) {
@@ -1232,11 +1070,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     const count = draft.events.length;
     if (from === to || from < 0 || from >= count || to < 0 || to >= count) return;
     checkpoint();
-    // Splice AND renumber in one write, not a move followed by a separate
-    // `renumberEvents()`. Solid memos are eager, so two store writes recompute
-    // `dirty`/`errors`/`warnings` twice — and all three walk every household and
-    // guest, so on a large wedding that doubling is most of the cost of a
-    // reorder. No intermediate state is observable either way.
     setDraft((d) => {
       const [moved] = d.events.splice(from, 1);
       d.events.splice(to, 0, moved!);
@@ -1349,10 +1182,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
 
   function discard() {
     if (undoStack().length === 0 && !dirty()) return;
-    // Restore the LOADED state, not the oldest undo snapshot: the undo stack is
-    // capped at UNDO_LIMIT, and every keystroke checkpoints, so in any session
-    // long enough to overflow it `stack[0]` is a mid-edit state — discarding to
-    // it left edits behind and still reported the draft clean.
     setDraft(reconcile(structuredClone(baselineDraft()), "key"));
     setUndoStack([]);
   }

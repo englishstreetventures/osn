@@ -1,9 +1,3 @@
-/**
- * The wire contract shared by a product API, its hub and the browser: which
- * topics exist, what a signal says, and the frames and close codes both ends
- * agree on. It imports nothing, so server, hub and client can all depend on it.
- */
-
 /** Products that own topics. A topic's first segment must be one of these. */
 export const REALTIME_PRODUCTS = ["cire"] as const;
 export type RealtimeProduct = (typeof REALTIME_PRODUCTS)[number];

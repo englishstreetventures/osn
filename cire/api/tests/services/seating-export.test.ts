@@ -20,14 +20,9 @@ import { MAX_SEATING_EXPORT_ROWS, seatingExportService } from "../../src/service
 import { recordStatements } from "../test-helpers";
 import { failingReadOf } from "../test-helpers/d1-bindings";
 
-// The venue file's ceiling: a file can hold every seated guest at every event,
-// so it is bounded by the Worker's CPU rather than by any one chart, and the
-// bound applies to the read, not only to what is printed.
-
 const EVENT = "evt_big";
 const PLAN = "spl_big";
 
-/** One event, one table and `count` seated guests, named in print order. */
 function seatedWedding(count: number): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
@@ -168,7 +163,6 @@ describe("seatingExportService.seatingCsv — the ceiling", () => {
 });
 
 describe("seatingExportService.seatingCsv — a failed read", () => {
-  // The read is one statement, so a rejection fails the export as a defect, which the route answers with 500.
   it("dies with the injected error rather than failing typed", async () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);

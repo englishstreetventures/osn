@@ -1,53 +1,3 @@
-/**
- * Pulse: one person hosts events, a second person finds and answers them, and
- * every write lands in pulse-api's database.
- *
- * Both people hold an OSN account (registered through osn-api, the subject of
- * the Musubi flow) and sign in to Pulse through OSN's OIDC provider. Pulse is a
- * first-party client, so with a live OSN session the authorization endpoint
- * issues a code straight back to pulse-api: Musubi's `/authorize` page never
- * loads. Pulse's own session cookie comes from pulse-api (`localhost:3001`) and
- * rides on the web app's (`localhost:1420`) credentialed fetches.
- *
- * The host skips onboarding, opens both avatar menus and "More filters"
- * (`support/pulse-menus.ts`), and creates an event through the form, with a
- * description and an end time and no price. On the host's page the flow then
- * measures the explore page from 320px to 1440px and reads the header's motion
- * (`support/pulse-explore.ts`), and searches the feed and presses its filter
- * chips and "More filters", each of which asks discovery again
- * (`support/pulse-feed.ts`). The guest, whose browser grants location and
- * notifications, is measured signed out, then signs in, opens the event's
- * link and is sent to `/welcome` by the onboarding gate, and walks all six
- * onboarding steps (`support/pulse-onboarding.ts`).
- *
- * The guest opens the event from a WhatsApp link, which sends the exposure
- * ping, RSVPs going, and reads the counts, the attendee strip and the guest
- * list; then finds the event on their calendar through the nav, with no page
- * load. The header shows the guest signed in on the event and on the
- * calendar, and pulse-api's session probe runs once across the two. The host creates a guest-list event, which refuses the uninvited
- * guest's RSVP and hides its list, and a private event, which the guest cannot
- * open.
- *
- * No Pulse screen writes a status, so the cancel steps go through the API the
- * web app's session cookie authorises, with the web app's Origin, which
- * pulse-api's origin guard requires on a cookie-carrying write. The host
- * cancels the event, which closes its RSVPs and keeps the guest's reply, and
- * cancels a whole series. After every step that reads it, the host hides
- * their attendance in settings.
- *
- * Last, the host's display name changes in osn-api's database, and the next
- * page load shows the new one: pulse-api's session probe asks osn-api for the
- * profile again over ARC (`webSessionService.refreshProfile`). The step clears
- * the session row's `profile_checked_at`, which reads as never checked, so it
- * waits on no clock. It comes last because the feed and calendar steps find
- * the host's events by the name they were created under. cire has no such
- * step: its E2E stack builds no profile-display resolver. After it, with a
- * padded name and then a refused one written the same way, the host creates
- * two events and a series through the API: each row holds the name trimmed,
- * or, in place of the refused one, the handle osn-api serves, which the step
- * sets apart from the session's.
- */
-
 import type {
   APIRequestContext,
   APIResponse,
@@ -72,18 +22,14 @@ import { exploreCreateForm, exploreLayout, exploreMotion } from "../support/puls
 import { exploreFeed } from "../support/pulse-feed";
 import { pulseMenus, trigger as avatarTrigger } from "../support/pulse-menus";
 import { accountIdFor, walkPulseOnboarding } from "../support/pulse-onboarding";
+import { restoreBringsPulseBack } from "../support/pulse-restore";
 
 const EVENT_TITLE = "E2E Launch Party";
 const EVENT_DESCRIPTION = "Doors at six. The suite brings the playlist.";
 const GUEST_LIST_TITLE = "E2E Guest List Night";
 const PRIVATE_TITLE = "E2E Private Dinner";
-/** Where the guest's browser says it is, so the location step resolves at once. */
 const GUEST_POSITION = { latitude: -33.8688, longitude: 151.2093 } as const;
 
-/**
- * A write to pulse-api through `request`'s cookie jar, sent with the web app's
- * Origin and recorded like a browser request.
- */
 async function pulseWrite(
   flow: Flow,
   request: APIRequestContext,
@@ -101,13 +47,8 @@ async function pulseWrite(
   return response;
 }
 
-/** The recorded line of pulse-api's session probe, any status. */
 const SESSION_PROBE = "GET pulse-api /api/auth/session ";
 
-/**
- * Waits for the header to show the signed-in person's controls, then checks
- * the sign-in button has gone: `where` names the page in the checks.
- */
 async function headerSignedIn(flow: Flow, page: Page, where: string): Promise<void> {
   const header = page.locator("header");
   await expect(header.getByRole("button", { name: "Create new event" })).toBeVisible();
@@ -119,28 +60,16 @@ async function headerSignedIn(flow: Flow, page: Page, where: string): Promise<vo
   );
 }
 
-/** True when `response` answers `method` on exactly `url`, its query string aside. */
 function answers(response: Response, method: string, url: string): boolean {
   const { origin, pathname } = new URL(response.url());
   return response.request().method() === method && `${origin}${pathname}` === url;
 }
 
-/**
- * Ticks a radio or checkbox by its `<label>`, as a person does, then waits for
- * the form to show it ticked. `@shared/ui` draws its own box and keeps the
- * input `sr-only`, so the input itself is never the thing under the pointer.
- */
 async function pick(choice: Locator): Promise<void> {
   await choice.locator("xpath=ancestor::label[1]").click();
   await expect(choice).toBeChecked();
 }
 
-/**
- * Creates an event through the explore page's form, opened with "Host":
- * fills it, runs `choose` for anything past the text fields, presses Create,
- * and returns the new event's id once pulse-api has answered 201 and the form
- * has closed.
- */
 async function createThroughForm(
   page: Page,
   fields: { title: string; start: string; end: string; description?: string },
@@ -207,7 +136,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
   await exploreMotion(flow, page);
   await exploreFeed(flow, page, PEOPLE.pulseHost, EVENT_TITLE);
 
-  /** The guest's reply: every RSVP row on the event but the host's own. */
   const guestRsvp = () =>
     queryOne<{ status: string; created_at: number; share_source_first: string | null }>(
       DB_FILES.pulse,
@@ -216,10 +144,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
       eventId,
     );
 
-  // Closed by Playwright at the end of the test, after the fixture has taken
-  // the final screenshot of the guest's page and saved this context's trace.
-  // Location and notifications are granted up front, so onboarding's two
-  // permission steps resolve without a prompt.
   const guestContext: BrowserContext = await browser.newContext({
     permissions: ["geolocation", "notifications"],
     geolocation: GUEST_POSITION,
@@ -233,8 +157,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
   await exploreLayout(flow, guestPage, "guest");
   await signInToPulse(flow, guestPage, "guest", "stay");
   await flow.step("guest: a deep link before onboarding goes to /welcome", async () => {
-    // The onboarding gate runs on every page, so a cold load of the event
-    // sends a guest who has not finished onboarding to `/welcome` too.
     await guestPage.goto(`${ORIGINS.pulseWeb}/events/${eventId}`);
     await expect(guestPage).toHaveURL(`${ORIGINS.pulseWeb}/welcome`);
   });
@@ -253,13 +175,9 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
 
   const guestButton = (name: string) => guestPage.getByRole("button", { name });
 
-  // From here to the calendar, one page load: the event's. The router moves
-  // the guest everywhere else, so the session is probed once.
   const probesBefore = flow.count(SESSION_PROBE);
 
   const exposure = await flow.step("guest: RSVP going", async () => {
-    // The page sends the ping from an effect once the event loads, and waits
-    // for nothing, so the flow waits for its answer.
     const ping = guestPage.waitForResponse((r) =>
       answers(r, "POST", `${ORIGINS.pulseApi}/events/${eventId}/exposure`),
     );
@@ -279,8 +197,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     await guestButton("I'm going").click();
     expect((await saved).ok(), "RSVP saved").toBe(true);
 
-    // The strip and the counts read again after the reply. Creating the event
-    // wrote no RSVP for the host, so the guest is the only one.
     await expect(guestPage.getByLabel(PEOPLE.pulseGuest.name, { exact: true })).toHaveText("GE");
     await expect(guestPage.getByText(/^\d+ going$/)).toHaveText("1 going");
     await expect(guestPage.getByText(/^\d+ maybe$/)).toHaveText("0 maybe");
@@ -323,8 +239,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     await guestPage.getByRole("button", { name: "Calendar", exact: true }).click();
     await expect(guestPage).toHaveURL(`${ORIGINS.pulseWeb}/calendar`);
     const status = (await read).status();
-    // The event starts 2026-11-20 18:00 UTC, weeks past the suite clock, and
-    // the page runs in UTC, so the day and the times read the same every run.
     const card = guestPage.getByRole("link", { name: EVENT_TITLE });
     await expect(card).toBeVisible();
     await expect(card.getByText("Going", { exact: true })).toBeVisible();
@@ -421,8 +335,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
   );
 
   await flow.step("guest: the guest-list event's list is private", async () => {
-    // The modal reads the Going list even while it shows the lock; waiting
-    // for that read keeps it from landing in a later step.
     const going = guestPage.waitForResponse((r) =>
       answers(r, "GET", `${ORIGINS.pulseApi}/events/${guestListId}/rsvps`),
     );
@@ -488,7 +400,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     guestRsvp()?.status ?? "missing",
   );
 
-  // A fresh load with no source, so it sends no exposure ping.
   await flow.step("guest: the event page shows the cancel", async () => {
     await guestPage.goto(`${ORIGINS.pulseWeb}/events/${eventId}`);
     await expect(guestPage.getByRole("heading", { name: EVENT_TITLE })).toBeVisible();
@@ -500,6 +411,8 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
       await expect(guestPage.getByRole("button", { name }), `no "${name}" button`).toHaveCount(0);
     }
   });
+
+  await restoreBringsPulseBack(flow, guestPage, PEOPLE.pulseGuest);
 
   await flow.step("host: maybe_finished is refused", async () => {
     const response = await pulseWrite(flow, page.request, "PATCH", `/events/${eventId}`, {
@@ -555,8 +468,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
       onSuiteClock(instances?.last_cancel ?? undefined),
   );
 
-  // The settings page does not read the saved value back, so the row is the
-  // only proof the choice was kept.
   const settings = await flow.step("host: hide attendance in settings", async () => {
     await expect(page).toHaveURL(`${ORIGINS.pulseWeb}/`);
     await avatarTrigger(page).click();
@@ -627,12 +538,6 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     onSuiteClock(sessionRow?.checked ?? undefined),
   );
 
-  // A new event or series copies the name osn-api serves, which is its column
-  // as stored, after the display-name rule: a padded name is stored trimmed,
-  // and a refused one gives way to the handle. For the refused name, osn-api's
-  // handle differs from the one the session holds, so the stored handle can
-  // only have come from osn-api's answer, never from the session's claims.
-  // The host's name and handle are put back after, whatever happens.
   const hostOsnHandle = `${PEOPLE.pulseHost.handle}_osn`;
   const setHostName = (name: string) =>
     writeRow(

@@ -66,12 +66,6 @@ export function LinkPill(props: LinkPillProps) {
   );
 }
 
-/**
- * `href` when it is an absolute `http:` or `https:` address, and `null`
- * otherwise, so the pill draws nothing. Many of these addresses are typed by
- * a vendor or a co-host, and a `javascript:` link would run in the portal's
- * own origin; the pill refuses one whatever its caller checked.
- */
 function webHref(href: string): string | null {
   try {
     const { protocol } = new URL(href);

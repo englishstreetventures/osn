@@ -1,18 +1,3 @@
-/**
- * Two guarantees the choice parts keep beyond a plain client render.
- *
- * A page the browser restores — a reload, a back navigation the cache missed —
- * can tick an input before the page hydrates, and hydration writes no property.
- * Each part puts the caller's value back once mounted, so a box never shows a
- * state the caller does not hold; that matters most for a consent box. The
- * tests flip the input from a sibling that runs after the part is built and
- * before anything mounts, which is where a restored state sits.
- *
- * And a Windows contrast theme drops `box-shadow` and repaints backgrounds in
- * system colours, so the drawn parts draw focus with an outline there, and the
- * drawn radio's dot and the switch's thumb stay visible.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { createRenderEffect } from "solid-js";
 import { describe, expect, it } from "vitest";
@@ -28,7 +13,6 @@ type Media = { forcedColors?: "active" | "none" };
 const emulate = (media: Media) =>
   (commands as unknown as { emulateMedia: (m: Media) => Promise<void> }).emulateMedia(media);
 
-/** Ticks every box and chooses every radio already built inside `holder`, before mount. */
 function Restore(props: { holder: () => HTMLElement | undefined }) {
   createRenderEffect(
     () => props.holder(),

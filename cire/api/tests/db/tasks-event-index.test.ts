@@ -7,13 +7,6 @@ import { and, eq, inArray } from "drizzle-orm";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 
-// D1 runs with no `sqlite_stat1`, so the planner costs indexes by shape alone.
-// Two reads find a task by the event it is linked to: the probe an event
-// delete's `ON DELETE SET NULL` runs, and a schedule change's read of the
-// tasks linked to the events it removes. Without `tasks_event_idx` the probe
-// walks every task of every wedding.
-
-/** The plan SQLite chooses for a query, one detail line per step. */
 function planOf(db: TestDb, query: { toSQL(): { sql: string; params: unknown[] } }): string {
   const { sql, params } = query.toSQL();
   const rows = db.$client.query(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as never[])) as Array<{
@@ -35,8 +28,6 @@ describe("tasks_event_idx", () => {
     expect(planOf(db, probe)).toContain("tasks_event_idx (event_id=?)");
   });
 
-  // Either index bounds it: through the event it reads the linked tasks, through
-  // the wedding one wedding's checklist. Never every task on the database.
   it("reads a schedule change's linked tasks through an index, never every task", () => {
     const db = seeded();
     const read = db

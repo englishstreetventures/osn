@@ -8,17 +8,6 @@ import EmailAttestationCheck from "../../src/components/EmailAttestationCheck";
 
 import "../../src/styles/global.css";
 
-/**
- * An unchecked checkbox or radio is drawn to sit on its surface: no fill of its
- * own and the strong hairline for an edge. A checked one is left to the browser,
- * whose filled box and tick read as a form control (owner, 2026-10-29;
- * DESIGN.md §4). Ticking must change neither the box's size nor where it sits.
- *
- * The rule is in `global.css`'s base layer, which happy-dom never applies, and
- * the native box has a size no stylesheet states — so only a browser can say
- * what an unchecked box paints and that a checked one is the same size.
- */
-
 const THEMES = ["light", "dark"] as const;
 
 afterEach(() => {
@@ -26,7 +15,6 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-/** `--ui-hairline-strong` as the engine resolves it, by painting it on a probe. */
 function hairlineStrong(): string {
   const probe = document.createElement("div");
   probe.style.borderTop = "1px solid var(--ui-hairline-strong)";
@@ -124,7 +112,6 @@ describe("native checkboxes and radios", () => {
         });
       }
 
-      // The same box either way: the native one's size, or the call site's.
       const size = (name: string) => {
         const { width, height } = look(get(name));
         return { width, height };
@@ -135,7 +122,6 @@ describe("native checkboxes and radios", () => {
       expect(size("radio unchecked")).toEqual(size("radio checked"));
       expect(getComputedStyle(get("radio unchecked")).borderTopLeftRadius).toBe("50%");
 
-      // Ticking moves nothing, in a row or in a line of text.
       for (const name of ["plain unchecked", "inline"]) {
         const box = get(name);
         const before = box.getBoundingClientRect();
@@ -157,8 +143,6 @@ describe("native checkboxes and radios", () => {
     render(() => <Boxes />);
     const get = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
 
-    // `appearance: none` drops the browser's own grey, so the dimming is the
-    // only thing that tells a disabled box from a live one.
     for (const name of ["disabled unchecked", "radio disabled"]) {
       const style = getComputedStyle(get(name));
       expect({ name, appearance: style.appearance, opacity: style.opacity }).toEqual({
@@ -169,11 +153,9 @@ describe("native checkboxes and radios", () => {
     }
     expect(getComputedStyle(get("plain unchecked")).opacity).toBe("1");
 
-    // A box with some of its group ticked is the browser's dash.
     expect(get("indeterminate").indeterminate).toBe(true);
     expect(getComputedStyle(get("indeterminate")).appearance).toBe("auto");
 
-    // The edge goes from the hairline to the secondary ink under the pointer.
     const probe = document.createElement("div");
     probe.style.borderTop = "1px solid var(--ui-ink-secondary)";
     document.body.append(probe);
@@ -190,7 +172,6 @@ describe("native checkboxes and radios", () => {
   });
 });
 
-/** Every property the base rule sets, as the engine computed it. */
 function ruled(el: HTMLElement) {
   const s = getComputedStyle(el);
   const box = el.getBoundingClientRect();
@@ -206,7 +187,6 @@ function ruled(el: HTMLElement) {
   };
 }
 
-/** `name`'s ink against the ground it sits on, both composited, as a WCAG ratio. */
 function inkRatio(el: HTMLElement): number {
   const layers: string[] = [];
   for (let node: Element | null = el; node; node = node.parentElement) {
@@ -258,9 +238,6 @@ describe("@shared/ui's Checkbox and RadioGroup with box=native", () => {
         ["bare disabled", "part disabled"],
         ["bare radio", "part radio"],
       ] as const) {
-        // A ticked box is the browser's: the rule sets nothing on it, and the
-        // part's edge transition has no edge to fade, so its transition is not
-        // compared.
         const ticked = part === "part ticked";
         const read = (name: string) => {
           const all = ruled(get(name));
@@ -292,8 +269,6 @@ describe("@shared/ui's Checkbox and RadioGroup with box=native", () => {
       ));
       for (const ground of ["page", "card"]) {
         const at = document.querySelector<HTMLElement>(`[data-ground="${ground}"]`)!;
-        // The label's words and the description: the inks the part sets. A
-        // note takes its caller's own ink, so it is not measured here.
         const words = [...at.querySelectorAll<HTMLElement>("label span")].filter(
           (el) => el.childElementCount === 0 && el.textContent!.trim().length > 0,
         );

@@ -1,5 +1,61 @@
 # @zap/infra
 
+## 0.4.12
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/infra@0.15.3
+
+## 0.4.11
+
+### Patch Changes
+
+- Updated dependencies [d70c3d7]
+  - @shared/infra@0.15.2
+
+## 0.4.10
+
+### Patch Changes
+
+- Updated dependencies [b8fc677]
+  - @shared/infra@0.15.1
+
+## 0.4.9
+
+### Patch Changes
+
+- Updated dependencies [b7099d7]
+  - @shared/infra@0.15.0
+
+## 0.4.8
+
+### Patch Changes
+
+- 9c34059: After a D1 Time Travel restore, the operator can apply each product's deletion records again. osn-api and zap-api each gain `POST /internal/deletion-records/replay`, behind their own optional secrets `OSN_DELETION_REPLAY_SECRET` and `ZAP_DELETION_REPLAY_SECRET` (off while unset or under 32 characters). The replay reads the records from a minute before the restore point to the minute the restore finished and applies what each says was done, bounded to the ids it lists; anything it cannot settle goes to an operator list in the product's private bucket. Answers carry counts only.
+
+  osn-api holds every deletion job that stood at the restore point: `deletion_jobs` gains `replay_hold` and `replay_since`, the fan-out and hard-delete sweeps skip a held job, and only the operator releases one, by its key. The cron also skips both deletion sweeps while `sweep/stop` sits in `osn-deletion-records`.
+
+  `@shared/db-utils` adds `./deletion-replay`: the window, cursor, operator lists and sweep stop. A withdrawal's record that lands after its write timed out now stays, unless the database refused the withdrawal. `@shared/infra` lists the two secrets as optional production secrets; `@musubi/infra` and `@zap/infra` name them as unset on dev.
+
+- Updated dependencies [9c34059]
+  - @shared/infra@0.14.2
+
+## 0.4.7
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/infra@0.14.1
+
+## 0.4.6
+
+### Patch Changes
+
+- Updated dependencies [809dad7]
+  - @shared/infra@0.14.0
+
 ## 0.4.5
 
 ### Patch Changes

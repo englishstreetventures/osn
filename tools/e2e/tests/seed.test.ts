@@ -81,7 +81,6 @@ describe("seedPulse", () => {
         end_time: Date.parse(event.end) / 1000,
       },
     ]);
-    // Discover lists from the suite clock on, so the feed never shows it.
     expect(Date.parse(event.end)).toBeLessThan(CLOCK_T0);
     expect(all("SELECT count(*) AS n FROM event_rsvps")).toEqual([{ n: 0 }]);
   });

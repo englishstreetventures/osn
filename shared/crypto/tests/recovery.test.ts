@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
 
-/** Bytes for the next `randomBytes` call, or null for the real CSPRNG. */
 const fixedBytes = vi.hoisted(() => ({ next: null as number[] | null }));
 vi.mock("node:crypto", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:crypto")>();

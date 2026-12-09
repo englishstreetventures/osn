@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
-import { weddingHosts, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { eq } from "drizzle-orm";
@@ -14,30 +14,18 @@ import { DDL } from "../src/db/setup";
 import handler from "../src/index";
 import { DAILY_CRON, HAND_BACK_CRON } from "../src/lib/crons";
 import { CIRE_METRICS } from "../src/metrics";
+import type { BillingBinding } from "../src/services/billing";
 import * as osnBridge from "../src/services/osn-bridge";
 import { RECONCILE_STOP_KEY } from "../src/services/r2-reconcile";
 import { type GiftSummaryNotice, retentionService } from "../src/services/retention";
 import { jsonBody } from "./test-helpers";
+import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-binding";
 import { captureLogs } from "./test-helpers/capture-logs";
 import { ddlStatements } from "./test-helpers/ddl-statements";
 import { counterValue } from "./test-helpers/metrics-harness";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
 import { ownerSeat } from "./test-helpers/wedding";
-
-// Boot-time behaviour of the Worker entry point. The organiser dashboard must
-// serve ANY authenticated OSN user with NO special bootstrap config — there is
-// no global boot gate, and no deployed env needs `BOOTSTRAP_OWNER_PROFILE_ID`
-// to name a real `usr_*`. These tests boot the real `handler.fetch` against a
-// workerd-backed D1 (Miniflare) in a deployed-tier env (`OSN_ENV=production`)
-// with NO bootstrap owner set and assert the app boots + routes — i.e. it
-// never fail-closes at the edge with a 503 for the missing var.
-//
-// The tier travels on the `env` BINDING, not `process.env` — on workerd
-// `process.env` is unpopulated during module evaluation and only fills lazily,
-// so `index.ts` reads `env.OSN_ENV`. These tests therefore set the tier in the
-// env object passed to `handler.fetch`, and clear `process.env.OSN_ENV` in
-// `beforeAll`, so each case's tier comes from its binding alone, as on workerd.
 
 let mf: Miniflare;
 let DB: D1Database;
@@ -46,32 +34,19 @@ let savedOsnEnv: string | undefined;
 
 const MF_HOOK_TIMEOUT_MS = 30_000;
 
-// The start of the line a Worker logs when its OSN_ENV names no tier.
 const UNNAMED_TIER = "OSN_ENV is absent or names no tier";
 
-// A stand-in for the native Workers rate-limit binding — matches
-// `WorkersRateLimitBinding` (`{ limit({ key }): Promise<{ success }> }`).
-// `success: true` = never limited, which is all these boot tests need.
 const fakeRateLimiter = { limit: async () => ({ success: true }) };
 
 const BASE_ENV = {
-  // Deployed tier, carried on the binding exactly as wrangler's [env.*.vars]
-  // deliver it. `isDeployedTier()` reads only `local` as local; absent or any
-  // other value is deployed.
   OSN_ENV: "production",
   WEB_ORIGIN: "https://app.example.com",
   OSN_JWKS_URL: "https://id.example.com/.well-known/jwks.json",
   OSN_ISSUER_URL: "https://id.example.com",
   OSN_AUDIENCE: "osn-access",
-  // Deployed-tier boots now REQUIRE the claim rate-limit binding (fail-closed);
-  // supply it so these tests exercise the happy boot path, not the guard.
   CLAIM_RATE_LIMITER: fakeRateLimiter,
 };
 
-// Minimal concrete stand-in for the ambient `Span` abstract class. The handler
-// installs `ctx.tracing` as the Workers trace mirror, so every Effect span a
-// boot runs opens one of these; `isTraced` false makes the mirror end it at
-// once, so the stand-in records nothing.
 class StubSpan {
   get isTraced(): boolean {
     return false;
@@ -82,11 +57,6 @@ class StubSpan {
   setAttributes(_attributes: Record<string, boolean | number | string | undefined>): this {
     return this;
   }
-  // The members below are typed off `Span` rather than restated, so a daily
-  // types release that changes a signature fails here instead of drifting.
-  // Nothing in the boot path reads a span's context, renames it, sets its
-  // status, links it or records an exception, so each does nothing; the
-  // context is the all-zero one W3C trace context defines as invalid.
   spanContext(): ReturnType<Span["spanContext"]> {
     return { traceId: "0".repeat(32), spanId: "0".repeat(16), traceFlags: 0 };
   }
@@ -110,13 +80,8 @@ const ctx: ExecutionContext = {
   waitUntil: () => {},
   passThroughOnException: () => {},
   props: undefined,
-  // `exports` and `abort` became required members of `ExecutionContext` in
-  // @cloudflare/workers-types 5. Neither is reachable from a boot test: the
-  // handler never looks up a sibling entrypoint, and nothing aborts the
-  // invocation.
   exports: {},
   abort: () => {},
-  // The handler never routes a request to a virtual host.
   mapVirtualHost: () => {
     throw new Error("virtual hosts not available in this test context");
   },
@@ -128,8 +93,6 @@ const ctx: ExecutionContext = {
       throw new Error("tracing not available in this test context");
     },
     startSpan: () => new StubSpan(),
-    // No span is ever active in a boot test, and nothing in `src` reads or
-    // sets the active span.
     getActiveSpan: () => undefined,
     withActiveSpan: () => {
       throw new Error("tracing not available in this test context");
@@ -139,8 +102,6 @@ const ctx: ExecutionContext = {
 };
 
 beforeAll(async () => {
-  // Clear the ambient tier so every case is driven purely by its `env` binding,
-  // and the logger, which reads `process.env`, keeps one format for the file.
   savedOsnEnv = process.env.OSN_ENV;
   delete process.env.OSN_ENV;
   delete process.env.BOOTSTRAP_OWNER_PROFILE_ID;
@@ -151,10 +112,6 @@ beforeAll(async () => {
     d1Databases: { DB: "cire-test-index", DB_REALTIME: "cire-test-index-realtime" },
   });
   DB = await mf.getD1Database("DB");
-  // Apply the schema the migrations would produce — crucially with NO seeded
-  // bootstrap wedding row, mirroring a deployed D1 after migration 0015. D1's
-  // exec runs newline-separated statements in one round-trip; collapse internal
-  // whitespace so each statement is on a single line as exec expects.
   const ddl = ddlStatements(DDL)
     .map((s) => s.replace(/\s+/g, " "))
     .join(";\n");
@@ -171,7 +128,6 @@ afterAll(async () => {
 
 describe("Worker boot (no bootstrap-owner config)", () => {
   it("still fail-closes 503 when a genuinely required binding/var is missing", async () => {
-    // WEB_ORIGIN omitted — the real misconfiguration guard must still fire.
     const env = {
       DB,
       OSN_ENV: BASE_ENV.OSN_ENV,
@@ -234,14 +190,6 @@ describe("WEB_ORIGIN boot check", () => {
   });
 });
 
-// Fail-closed guard: the native claim rate-limit binding is MANDATORY unless
-// the Worker is a local run. Absent, createApp would fall back to a per-isolate
-// in-memory limiter, which is no cross-request brute-force defence on the guest
-// claim endpoint, so the guard answers 503 at the edge instead. Only an explicit
-// `OSN_ENV="local"` keeps the in-memory fallback; an absent, empty or
-// unrecognised value is a deployed tier. The tier is read from the `OSN_ENV`
-// BINDING, so each case drives it by setting OSN_ENV in the env object — not
-// `process.env`, which is empty on workerd at the moment this decision is made.
 describe("CLAIM_RATE_LIMITER fail-closed guard", () => {
   const runFetch = (env: Record<string, unknown>) =>
     handler.fetch!(
@@ -250,7 +198,6 @@ describe("CLAIM_RATE_LIMITER fail-closed guard", () => {
       ctx,
     );
 
-  // BASE_ENV minus the native limiter binding, at the requested tier.
   const withoutBindingAt = (tier: string) => {
     const { CLAIM_RATE_LIMITER: _omit, ...rest } = BASE_ENV;
     void _omit;
@@ -263,7 +210,6 @@ describe("CLAIM_RATE_LIMITER fail-closed guard", () => {
     expect(await jsonBody(res)).toEqual({
       error: "Worker misconfigured: missing CLAIM_RATE_LIMITER binding",
     });
-    // The Worker builds this answer itself, outside the app's header.
     expect(res.headers.get("content-type")).toBe("application/json");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   });
@@ -275,8 +221,6 @@ describe("CLAIM_RATE_LIMITER fail-closed guard", () => {
 
   it("boots (in-memory fallback) in the `local` tier when the binding is absent", async () => {
     const res = await runFetch(withoutBindingAt("local"));
-    // Not the guard's 503 — the app boots and the route's own auth gate answers
-    // 401 (no token), proving the in-memory fallback path was taken locally.
     expect(res.status).not.toBe(503);
     expect(res.status).toBe(401);
   });
@@ -304,15 +248,11 @@ describe("CLAIM_RATE_LIMITER fail-closed guard", () => {
 
   it("boots (native binding) in a deployed tier when the binding is present", async () => {
     const res = await runFetch(BASE_ENV);
-    // Binding present ⇒ no guard 503; app boots and the route answers 401.
     expect(res.status).not.toBe(503);
     expect(res.status).toBe(401);
   });
 });
 
-// A Worker whose OSN_ENV names no tier serves as a deployed one, and says so
-// once when it builds the app (once per isolate). The app is cached per D1
-// binding, so each case hands the Worker a binding it has not seen.
 describe("an OSN_ENV that names no tier, on the Worker", () => {
   async function buildAndRead(tier: Record<string, unknown>) {
     const freshBinding = {
@@ -337,7 +277,6 @@ describe("an OSN_ENV that names no tier, on the Worker", () => {
     return { statuses, logs };
   }
 
-  // Serving as deployed is what the 503 cases above prove; these prove it says so.
   it.each([undefined, "prodution"])(
     "logs once, over two requests, that OSN_ENV %p names no tier",
     async (tier) => {
@@ -358,7 +297,6 @@ describe("an OSN_ENV that names no tier, on the Worker", () => {
 });
 
 describe("CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS", () => {
-  // Wedding ids in the shape `weddingsService` mints.
   const LISTED = "wed_0123456789abcdef0123456789abcdef";
   const OTHER = "wed_fedcba9876543210fedcba9876543210";
   const SEED = [
@@ -372,14 +310,9 @@ describe("CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS", () => {
   });
 
   afterAll(async () => {
-    // The household's sessions and its two guests go with it.
     await DB.prepare(`DELETE FROM weddings WHERE id = '${LISTED}'`).run();
   });
 
-  /**
-   * The claim payload and the log lines of a Worker built for `extra`, on a
-   * binding it has not seen (the app is cached per D1 binding).
-   */
   async function claimThroughWorker(
     extra: Record<string, unknown>,
   ): Promise<{ body: unknown; logs: string }> {
@@ -425,7 +358,6 @@ describe("CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS", () => {
 
   it("gives every other wedding the step, and warns of an entry no wedding id looks like", async () => {
     const { body, logs } = await claimThroughWorker({
-      // A name, and two ids with a character too many at either end.
       CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS: `${OTHER}, not-a-wedding, x${LISTED}, ${LISTED}0`,
     });
     expect(body).toHaveProperty("member", null);
@@ -457,10 +389,6 @@ describe("organiser sign-in config on the Worker", () => {
     CIRE_OIDC_CLIENT_SECRET: "not-a-real-secret",
   };
 
-  /**
-   * The OIDC start leg's answer and the log lines of a Worker built for
-   * `extra`, on a binding it has not seen (the app is cached per D1 binding).
-   */
   async function startSignIn(
     extra: Record<string, unknown>,
     returnTo: string,
@@ -488,9 +416,6 @@ describe("organiser sign-in config on the Worker", () => {
   }
 
   it("refuses to start a sign-in, and says why, while a deployed tier lacks a sign-in value", async () => {
-    // The issuer and its JWKS URL are required by the boot guard above every
-    // route; the three sign-in values are not, and each one missing leaves the
-    // rest of the Worker serving.
     for (const missing of Object.keys(OIDC)) {
       const { res, logs } = await startSignIn(
         { ...OIDC, [missing]: undefined },
@@ -523,17 +448,10 @@ describe("organiser sign-in config on the Worker", () => {
 });
 
 describe("money gifts need both Stripe values on the Worker", () => {
-  // Distinctive values, so a log line that carried either would be found.
   const KEY = "stripe-key-under-test-7f3a";
   const WEBHOOK_SECRET = "connect-webhook-secret-under-test-9c1d";
   const WARNING = "money gifts disabled: STRIPE_SECRET_KEY is set without STRIPE_WEBHOOK_SECRET";
 
-  /**
-   * Two guest "give money" requests, with no household cookie, to a Worker
-   * built for `extra` on a binding it has not seen (the app is cached per D1
-   * binding, and the warning is logged when it is built). A mounted route
-   * answers 401 for the missing cookie; an unmounted one answers 404.
-   */
   async function giveThroughWorker(
     extra: Record<string, unknown>,
   ): Promise<{ statuses: number[]; logs: string }> {
@@ -567,7 +485,6 @@ describe("money gifts need both Stripe values on the Worker", () => {
     const { statuses, logs } = await giveThroughWorker({ STRIPE_SECRET_KEY: KEY });
     expect(statuses).toEqual([404, 404]);
     expect(logs.split(WARNING).length - 1).toBe(1);
-    // What the operator does about it: a warm isolate keeps the app it built.
     expect(logs).toContain("the Connect webhook secret is set and the Worker redeployed");
     expect(logs).not.toContain(KEY);
   });
@@ -601,16 +518,40 @@ describe("money gifts need both Stripe values on the Worker", () => {
   });
 });
 
+describe("the operator's erasure on the Worker", () => {
+  const SECRET = "operator-erasure-".repeat(3);
+
+  async function callThroughWorker(extra: Record<string, unknown>): Promise<number> {
+    const freshBinding = {
+      prepare: (query: string) => DB.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
+      withSession: (constraint: string) => DB.withSession(constraint),
+    };
+    const env = { ...BASE_ENV, ...extra, DB: freshBinding } as unknown as Parameters<
+      NonNullable<typeof handler.fetch>
+    >[1];
+    const request = new Request("https://api.example.com/internal/erase-cire-data", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer not-the-operator-secret",
+        "cf-connecting-ip": "203.0.113.65",
+      },
+      body: JSON.stringify({ profileIds: ["usr_x"] }),
+    }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+    return (await handler.fetch!(request, env, ctx)).status;
+  }
+
+  it("answers 503 until a run puts its secret, then checks the bearer", async () => {
+    expect(await callThroughWorker({})).toBe(503);
+    expect(await callThroughWorker({ CIRE_OPERATOR_ERASURE_SECRET: SECRET })).toBe(401);
+  });
+});
+
 describe("connecting an existing Stripe account needs the client id on the Worker", () => {
-  // Distinctive values, so a log line that carried either would be found.
   const KEY = "stripe-key-under-test-oauth-7c1d";
   const WARNING = "stripe connect oauth disabled: STRIPE_CONNECT_CLIENT_ID is not a ca_ id";
 
-  /**
-   * Stripe's redirect back, with a state no start minted, to a Worker built for
-   * `extra` on a binding it has not seen. A mounted callback answers a 302 to
-   * the portal (`expired`); an unmounted one answers 404.
-   */
   async function returnThroughWorker(
     extra: Record<string, unknown>,
   ): Promise<{ statuses: number[]; logs: string }> {
@@ -670,18 +611,11 @@ describe("connecting an existing Stripe account needs the client id on the Worke
 });
 
 describe("upgrades need the platform webhook secret on the Worker", () => {
-  // Distinctive values, so a log line that carried either would be found.
   const KEY = "stripe-key-under-test-4b8e";
   const PLATFORM_SECRET = "platform-webhook-secret-under-test-2d6a";
   const WARNING =
     "upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET";
 
-  /**
-   * Two catalogue reads, with no session, to a Worker built for `extra` on a
-   * binding it has not seen (the app is cached per D1 binding, and the warning
-   * is logged when it is built). A mounted route answers 401 for the missing
-   * session, before any Stripe call; an unmounted one answers 404.
-   */
   async function catalogueThroughWorker(
     extra: Record<string, unknown>,
   ): Promise<{ statuses: number[]; bodies: unknown[]; logs: string }> {
@@ -718,7 +652,6 @@ describe("upgrades need the platform webhook secret on the Worker", () => {
     expect(statuses).toEqual([404, 404]);
     expect(bodies).toEqual([{ error: "Not found" }, { error: "Not found" }]);
     expect(logs.split(WARNING).length - 1).toBe(1);
-    // What the operator does about it: a warm isolate keeps the app it built.
     expect(logs).toContain("the platform webhook secret is set and the Worker redeployed");
     expect(logs).not.toContain(KEY);
   });
@@ -759,26 +692,13 @@ describe("upgrades need the platform webhook secret on the Worker", () => {
   });
 });
 
-// D1 Sessions API wiring, asserted at the edge rather than in isolation. The
-// unit tests in `db/d1-session.test.ts` prove the shim routes to whatever
-// session is on the async context; these prove the Worker actually PUTS one
-// there, on both entry points, and that no query escapes to the raw binding.
-// That is the failure that would be invisible otherwise: everything keeps
-// working, replication is simply never used.
 describe("D1 session routing at the entry points", () => {
-  /**
-   * A D1 binding that records what it was asked for, delegating to the real
-   * Miniflare database so the request under test still gets real answers.
-   * Every probe is a fresh object, which also forces `index.ts` to rebuild its
-   * isolate-cached app (the cache is keyed on binding identity).
-   */
   function probeD1() {
     const constraints: string[] = [];
     const sessionQueries: string[][] = [];
     const bindingQueries: string[] = [];
 
     const binding = {
-      // Reaching these two means a query bypassed the session entirely.
       prepare: (query: string) => {
         bindingQueries.push(query);
         return DB.prepare(query);
@@ -795,9 +715,6 @@ describe("D1 session routing at the entry points", () => {
         return {
           prepare: (query: string) => {
             queries.push(query);
-            // Drizzle parameterises every value, so the SQL text alone cannot
-            // say WHICH request a query belonged to. Record the bound
-            // parameters too — that is what the concurrency test reads.
             const statement = session.prepare(query);
             return new Proxy(statement as object, {
               get(target, prop, receiver) {
@@ -824,17 +741,12 @@ describe("D1 session routing at the entry points", () => {
     return { binding, constraints, sessionQueries, bindingQueries };
   }
 
-  // Unauthenticated, and it reads D1 — an unknown slug still costs the lookup
-  // that answers 404, which is all this needs. The organiser routes the rest of
-  // this file uses would 401 before touching the database.
   const inviteRequest = (slug = "no-such-slug"): Parameters<NonNullable<typeof handler.fetch>>[0] =>
     new Request(`https://api.example.com/api/invite/${slug}`) as unknown as Parameters<
       NonNullable<typeof handler.fetch>
     >[0];
 
   it("gives each request its own session", async () => {
-    // Two requests through the SAME isolate-cached app — the app graph and its
-    // Drizzle handle are shared, so the session is the only per-request thing.
     const probe = probeD1();
     const env = { ...BASE_ENV, DB: probe.binding } as unknown as Parameters<
       NonNullable<typeof handler.fetch>
@@ -851,12 +763,6 @@ describe("D1 session routing at the entry points", () => {
   });
 
   it("keeps two concurrent requests on their own sessions", async () => {
-    // The hazard the whole design turns on, asserted against the real thing:
-    // the shared `ManagedRuntime` behind `runCire`, the shared app graph, the
-    // shared Drizzle handle, two requests in flight at once. If the async
-    // context could cross, one request's read could be served by a replica
-    // pinned to the other's older bookmark — a stale answer, with nothing
-    // failing. Each session must see its own slug and only its own.
     const probe = probeD1();
     const env = { ...BASE_ENV, DB: probe.binding } as unknown as Parameters<
       NonNullable<typeof handler.fetch>
@@ -879,11 +785,6 @@ describe("D1 session routing at the entry points", () => {
     expect(probe.bindingQueries).toEqual([]);
   });
 
-  // `scripts/d1-latency-probe.ts` times these two requests against the dev tier
-  // and reports the difference as the cost of one D1 query. That only holds if
-  // they differ by exactly one query, so this drives the probe's own requests
-  // through the Worker and counts. A renamed cookie or a reshaped auth plugin
-  // fails here rather than turning the query arm into a second control.
   it("costs the latency probe's control no query and its query arm exactly one", async () => {
     const send = async (request: ProbeRequest) => {
       const probe = probeD1();
@@ -892,8 +793,6 @@ describe("D1 session routing at the entry points", () => {
       >[1];
       const res = await handler.fetch!(
         new Request(request.url, {
-          // Cloudflare adds this to every deployed request, and the limiter in
-          // front of the route refuses a request without one.
           headers: { ...request.headers, "cf-connecting-ip": "203.0.113.7" },
         }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0],
         env,
@@ -901,7 +800,6 @@ describe("D1 session routing at the entry points", () => {
       );
       return { res, probe };
     };
-    // Drizzle records the bound values beside each statement; count statements.
     const statements = (queries: string[] | undefined) =>
       (queries ?? []).filter((entry) => !entry.startsWith("bind:"));
     const { control, query } = probeRequests("https://api.example.com", "no-such-session");
@@ -909,7 +807,6 @@ describe("D1 session routing at the entry points", () => {
     const withoutCookie = await send(control);
     const withCookie = await send(query);
 
-    // Same status and body from both, so nothing but the query tells them apart.
     expect(withoutCookie.res.status).toBe(401);
     expect(withCookie.res.status).toBe(401);
     expect(await jsonBody(withoutCookie.res)).toEqual({ error: "Unauthorized" });
@@ -927,18 +824,6 @@ describe("D1 session routing at the entry points", () => {
     expect(withCookie.probe.bindingQueries).toEqual([]);
   });
 
-  // The per-IP limiter on each route below must answer before `sessionAuth`
-  // looks the cookie up: a refused request costs no D1 query. (The registry
-  // contribute route checks the session first; `tests/app.test.ts` pins that.)
-  // Each case mounts a refusing binding for the limiter that route reads, and
-  // sends an unknown `cire_session` cookie that would otherwise cost one
-  // `sessions` lookup. The account-link POST also checks an OSN credential, so
-  // it is sent once more with an unknown `cire_org_session` cookie, which would
-  // otherwise cost one `organiser_sessions` lookup. The invite builder's
-  // organiser routes read the same binding, so they are sent the organiser
-  // cookie alone. An unknown cookie names no profile, so these cases pin
-  // `osnAuth`'s place behind the limiter, not the role gates';
-  // `tests/app.test.ts` covers those with a live session.
   describe("a refused guest request never reaches the session lookup", () => {
     const refusingLimiter = { limit: async () => ({ success: false }) };
     const GUEST_COOKIE = "cire_session=no-such-session";
@@ -1025,7 +910,6 @@ describe("D1 session routing at the entry points", () => {
           method,
           headers: {
             "cf-connecting-ip": "203.0.113.7",
-            // The CSRF guard refuses a write without an allowed Origin.
             origin: BASE_ENV.WEB_ORIGIN,
             cookie,
             ...(method === "GET" ? {} : { "content-type": "application/json" }),
@@ -1055,8 +939,6 @@ describe("D1 session routing at the entry points", () => {
     }
 
     it("the same cookie on an allowed request does cost the lookup", async () => {
-      // Control: without it, a cookie the Worker never parsed would pass the
-      // cases above too.
       const { res, statements } = await send("DELETE", "/api/account/link/gst_probe", {});
 
       expect(res.status).toBe(401);
@@ -1067,9 +949,6 @@ describe("D1 session routing at the entry points", () => {
     });
 
     it("the organiser cookie on a route that checks it first does cost the lookup", async () => {
-      // Control for the organiser cookie: an organiser route with no limiter
-      // in front looks it up, so the case above is not passing on a cookie the
-      // Worker never read.
       const { res, statements } = await send(
         "GET",
         "/api/organiser/weddings",
@@ -1084,9 +963,6 @@ describe("D1 session routing at the entry points", () => {
   });
 
   it("answers a realtime upgrade inside the request's session", async () => {
-    // `/realtime/*` runs before the Elysia app, so it is the one entry point
-    // this describe's other cases cannot reach. An unknown session cookie
-    // still costs the session lookup that answers 401.
     const portal = "https://host.example.com";
     const probe = probeD1();
     const env = {
@@ -1125,8 +1001,6 @@ describe("D1 session routing at the entry points", () => {
     expect(probe.bindingQueries).toEqual([]);
   });
 
-  // `onWaitUntil` runs as each sweep is handed to `waitUntil`, so a test can
-  // place that hand-off in the same log stream as the handler's own lines.
   const runCron = async (
     extraEnv: Record<string, unknown> = {},
     onWaitUntil?: () => void,
@@ -1151,18 +1025,9 @@ describe("D1 session routing at the entry points", () => {
       env,
       cronCtx,
     );
-    // `allSettled`: a sweep failing on this bare schema is not what is under
-    // test — that its queries rode a session of its own is.
     await Promise.allSettled(pending);
     return { pending, probe };
   };
-
-  // A cron run takes every scheduled sweep through Miniflare's D1 proxy, where
-  // each prepare and bind is a blocking round trip to workerd. That is seconds,
-  // not milliseconds, on a CI runner busy with the rest of the suite, so every
-  // test below that calls `runCron` carries a 30 s budget rather than bun's 5 s
-  // default. A timeout here is worse than a failure: bun kills workerd, and the
-  // next blocking call waits on it forever, so `bun test` never exits.
 
   it("runs every sweep on the mirrored runtime, so each opens its span in the cron's trace", async () => {
     const opened: string[] = [];
@@ -1196,7 +1061,6 @@ describe("D1 session routing at the entry points", () => {
       installWorkersTracing(undefined);
     }
 
-    // One per sweep; with no mail transport the digest does not run.
     expect([...new Set(opened)].toSorted()).toEqual(
       [
         "cire.assets.reconcileOrphans",
@@ -1214,8 +1078,6 @@ describe("D1 session routing at the entry points", () => {
     );
   }, 30_000);
 
-  // A named tier saying nothing is checked in the `production` case of the
-  // RESEND_API_URL cron test below, which captures a whole cron run's logs.
   it("says once per cron run, after every sweep is handed off, that an absent OSN_ENV names no tier", async () => {
     const handedOff = "<sweep handed to waitUntil>";
     const sink = (globalThis as typeof globalThis & { console: Console }).console;
@@ -1227,22 +1089,12 @@ describe("D1 session routing at the entry points", () => {
   }, 30_000);
 
   it("gives each scheduled sweep its own session", async () => {
-    // One session per sweep — deliberately NOT one shared by all of them.
-    // Sharing would couple unrelated delete-heavy sweeps to a single bookmark
-    // each of them keeps advancing, so every read would be forwarded to the
-    // primary regardless. With no mail transport the digest does not run, so
-    // eleven sweeps.
     const { pending, probe } = await runCron();
     expect(pending).toHaveLength(11);
     expect(probe.constraints).toEqual(Array.from({ length: 11 }, () => D1_SESSION_CONSTRAINT));
     expect(probe.bindingQueries).toEqual([]);
   }, 30_000);
 
-  /**
-   * The daily pass that finishes upgrade payments a webhook could not. It
-   * needs only a Stripe key — a refund cire owes is asked for even where no
-   * tier is sold any more — and with none there is nothing it could do.
-   */
   it("runs the upgrade reconciliation where there is a Stripe key, on a session of its own", async () => {
     const reads = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
       probe.sessionQueries.filter((queries) =>
@@ -1262,11 +1114,6 @@ describe("D1 session routing at the entry points", () => {
     expect(reads(without.probe)).toHaveLength(0);
   }, 60_000);
 
-  /**
-   * The 04:30 trigger runs the retired Standard account hand-back alone, on
-   * an invocation of its own; with no Stripe OAuth there is nothing it could
-   * hand back, and it starts nothing.
-   */
   it("runs the hand-back alone on its own trigger, where Stripe OAuth is set up", async () => {
     const { pending, probe } = await runCron(
       {
@@ -1303,9 +1150,6 @@ describe("D1 session routing at the entry points", () => {
   }, 30_000);
 
   it("gives the wedding purge a session of its own", async () => {
-    // The purge's candidate reads are the only cron queries that compare
-    // `deleted_at` with a cutoff; every statement in that session is the
-    // purge's own, on `weddings`, and the two reads go in one batch.
     const { probe } = await runCron();
     const purge = probe.sessionQueries.filter((queries) =>
       queries.some((q) => /deleted_at" <= \?/.test(q)),
@@ -1318,10 +1162,6 @@ describe("D1 session routing at the entry points", () => {
   }, 30_000);
 
   it("gives the cire-sheets reconciliation a session of its own: a live sample read first, then one lookup", async () => {
-    // The reconciler's reads must open a session of their own, so the first of
-    // them reaches the primary: a stale replica could make a live sheet look
-    // like an orphan. One live row and one old object in the bucket give it
-    // something to judge, so both of its reads run.
     await DB.batch([
       DB.prepare(
         "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES (?, ?, ?, 0, 0)",
@@ -1344,7 +1184,6 @@ describe("D1 session routing at the entry points", () => {
             truncated: false,
           }),
         delete: () => Promise.resolve(),
-        // Every object but the operator's stop is there.
         head: (key: string) =>
           Promise.resolve(key === RECONCILE_STOP_KEY ? null : { key, uploaded }),
         get: () => Promise.resolve(null),
@@ -1413,7 +1252,6 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       off = await runCron({ SHEETS: bucket, ASSETS: bucket, CIRE_R2_RECONCILE_DISABLED: "true" });
     });
-    // Every other sweep still runs, each in a session of its own.
     expect(off?.pending).toHaveLength(9);
     expect(off?.probe.constraints).toEqual(Array.from({ length: 9 }, () => D1_SESSION_CONSTRAINT));
     expect(listed).toBe(0);
@@ -1428,7 +1266,6 @@ describe("D1 session routing at the entry points", () => {
     expect(listed).toBe(2);
   }, 30_000);
 
-  /** Stubs Resend's API, recording every email and the order of `events`. */
   const stubResend = (events: string[]) => {
     const sent: Array<{ subject: string; to: string[] }> = [];
     const spy = spyOn(globalThis, "fetch").mockImplementation(((
@@ -1489,11 +1326,6 @@ describe("D1 session routing at the entry points", () => {
     }
   }, 30_000);
 
-  /**
-   * Lands one refund Stripe refused a day ago through the Worker's `scheduled`
-   * entry, with Stripe, osn-api and Resend stubbed at `fetch`, and reports
-   * what reached each and the record left behind.
-   */
   async function landRefundThroughCron(id: string, env: Record<string, unknown>) {
     const db = createD1Db(DB);
     const now = new Date();
@@ -1512,7 +1344,6 @@ describe("D1 session routing at the entry points", () => {
       .insert(weddingHosts)
       .values(ownerSeat(`wed_${id}`, "usr_cron_owner"))
       .onConflictDoNothing();
-    // Decided a day ago and refused since: the oldest refund in the queue.
     const decided = Math.floor(now.getTime() / 1000) - 24 * 60 * 60;
     await DB.batch([
       DB.prepare(
@@ -1556,7 +1387,6 @@ describe("D1 session routing at the entry points", () => {
         }
         return Promise.resolve(Response.json({ id: "email_test", data: [{ id: "email_test" }] }));
       }
-      // Any other sweep's call is not what is under test.
       return Promise.resolve(Response.json({}, { status: 404 }));
     }) as typeof fetch);
     try {
@@ -1580,9 +1410,6 @@ describe("D1 session routing at the entry points", () => {
     return { ours, lookups, told, record };
   }
 
-  // The daily run is the second way a refund lands, and the cron builds its
-  // own owner notices for it: a refund it completes mails the wedding's owner,
-  // through Resend, at the address osn-api gives.
   it("mails the wedding's owner when the daily run lands a refund Stripe refused before", async () => {
     const landed = await landRefundThroughCron("cron", {
       RESEND_API_KEY: "re_test",
@@ -1594,8 +1421,6 @@ describe("D1 session routing at the entry points", () => {
     expect(landed.record?.owners_notified_at).not.toBeNull();
   }, 30_000);
 
-  // Owner mail needs both the address lookup and a transport. With osn-api
-  // but no Resend key the refund still lands, and nobody is looked up or told.
   it("lands the refund but tells nobody without a Resend key", async () => {
     const landed = await landRefundThroughCron("cron_quiet", await osnArc());
     expect(landed.ours).toHaveLength(1);
@@ -1604,6 +1429,193 @@ describe("D1 session routing at the entry points", () => {
     expect(landed.record).toMatchObject({ status: "auto_refunded", refund_id: "re_cron_quiet" });
     expect(landed.record?.owners_notified_at).toBeNull();
   }, 30_000);
+
+  async function sweepGatedEnquiryThroughCron(
+    id: string,
+    env: Record<string, unknown>,
+    resendRefuses = false,
+  ) {
+    const db = createD1Db(DB);
+    const now = new Date();
+    const weddingId = `wed_${id}`;
+    const listingId = `dv_${id}`;
+    const couple = `usr_${id}_couple`;
+    await db
+      .insert(weddings)
+      .values({
+        id: weddingId,
+        slug: id.replaceAll("_", "-"),
+        displayName: "Gate Cron",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, couple)).onConflictDoNothing();
+    await db
+      .insert(directoryVendors)
+      .values({
+        id: listingId,
+        ownerOrgId: `org_${id}`,
+        claimedByProfileId: `usr_${id}_vendor`,
+        name: "Gate Florist",
+        email: `${id}@vendor.example.test`,
+        listed: "live",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(directoryVendors)
+      .values({
+        id: `${listingId}_pending`,
+        reviewOrgId: `org_${id}_pending`,
+        reviewProfileId: `usr_${id}_pending`,
+        name: "Pending Florist",
+        listed: "draft",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(vendors)
+      .values({
+        id: `ven_${id}`,
+        weddingId,
+        directoryVendorId: listingId,
+        name: "Gate Florist",
+        category: "florist",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(vendorEnquiries)
+      .values({
+        id: `enq_${id}`,
+        weddingId,
+        directoryVendorId: listingId,
+        vendorId: `ven_${id}`,
+        pendingBody: "Are you free in March?",
+        status: "open",
+        createdBy: couple,
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+
+    const billing = fakeBillingBinding(vendorProAnswer(false));
+    const mail: { to: string[]; subject: string; reply_to?: string; text?: string }[] = [];
+    const lookedUp: string[] = [];
+    const spy = spyOn(globalThis, "fetch").mockImplementation(((
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === "https://osn.example.test/internal/accounts/emails") {
+        lookedUp.push(String(init?.body));
+        return Promise.resolve(
+          Response.json({ emails: [{ profile_id: couple, email: `${id}@couple.example.test` }] }),
+        );
+      }
+      if (url.startsWith("https://api.resend.com/")) {
+        const body = JSON.parse(String(init?.body)) as unknown;
+        for (const one of Array.isArray(body) ? body : [body]) {
+          mail.push(one as { to: string[]; subject: string; reply_to?: string; text?: string });
+        }
+        return Promise.resolve(
+          resendRefuses
+            ? Response.json({ message: "down" }, { status: 500 })
+            : Response.json({ id: "email_test", data: [{ id: "email_test" }] }),
+        );
+      }
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    }) as typeof fetch);
+    try {
+      await captureLogs(() =>
+        runCron({ BILLING: billing.binding, RESEND_API_KEY: "re_test", ...env }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const row = await DB.prepare(
+      "SELECT routing, email_due_at, zap_chat_id, pending_body FROM vendor_enquiries WHERE id = ?",
+    )
+      .bind(`enq_${id}`)
+      .first<{
+        routing: string;
+        email_due_at: number | null;
+        zap_chat_id: string | null;
+        pending_body: string | null;
+      }>();
+    const toVendor = mail.filter((m) => m.to.includes(`${id}@vendor.example.test`));
+    const reminders = mail.filter((m) => m.subject.includes("waiting for review"));
+    const checks = billing.calls.filter(
+      (c) => c.method === "check" && c.input.ref.endsWith(`:org_${id}`),
+    );
+    const coupleLookedUp = lookedUp.some((body) => body.includes(couple));
+    return { checks, toVendor, reminders, row, coupleLookedUp };
+  }
+
+  it("sends a free vendor's buffered enquiry as an email from the daily run, without the couple's address", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("gate_cron", {
+      VENDOR_BILLING_ENFORCED: "true",
+      CIRE_OPS_EMAIL: "ops@example.test",
+      ...(await osnArc()),
+    });
+    expect(swept.checks).toEqual([
+      {
+        method: "check",
+        input: { ref: "https://id.example.com:org_gate_cron", feature: "vendor_pro" },
+      },
+    ]);
+    expect(swept.toVendor).toEqual([
+      expect.objectContaining({ to: ["gate_cron@vendor.example.test"] }),
+    ]);
+    expect(swept.toVendor[0]?.reply_to).toBeUndefined();
+    expect(JSON.stringify(swept.toVendor)).not.toContain("gate_cron@couple.example.test");
+    expect(swept.coupleLookedUp).toBe(false);
+    expect(swept.row).toEqual({
+      routing: "email",
+      email_due_at: null,
+      zap_chat_id: null,
+      pending_body: "Are you free in March?",
+    });
+    expect(swept.reminders).toHaveLength(1);
+  });
+
+  it("keeps the email owed when Resend refuses it in the daily run", async () => {
+    const swept = await sweepGatedEnquiryThroughCron(
+      "gate_cron_refused",
+      { VENDOR_BILLING_ENFORCED: "true", ...(await osnArc()) },
+      true,
+    );
+    expect(swept.toVendor).toHaveLength(1);
+    expect(swept.row).toMatchObject({ routing: "email", pending_body: "Are you free in March?" });
+    expect(swept.row?.email_due_at).not.toBeNull();
+  });
+
+  it("asks billing nothing in the daily run while VENDOR_BILLING_ENFORCED is unset", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("gate_cron_off", {
+      VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+      VENDOR_BILLING_INR_ENABLED: "true",
+      ...(await osnArc()),
+    });
+    expect(swept.checks).toEqual([]);
+    expect(swept.toVendor).toEqual([]);
+    expect(swept.row).toMatchObject({ routing: "thread", email_due_at: null });
+  });
+
+  it("leaves a free vendor's enquiry buffered without Resend, and still asks billing", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("gate_cron_no_mail", {
+      VENDOR_BILLING_ENFORCED: "true",
+      RESEND_API_KEY: undefined,
+      ...(await osnArc()),
+    });
+    expect(swept.checks).toHaveLength(1);
+    expect(swept.toVendor).toEqual([]);
+    expect(swept.row).toMatchObject({ routing: "thread", zap_chat_id: null, email_due_at: null });
+  });
 
   it("adds the RSVP digest, in a session of its own, only when it has a transport and osn-api", async () => {
     const jwk = await exportKeyToJwk((await generateArcKeyPair()).privateKey);
@@ -1615,26 +1627,19 @@ describe("D1 session routing at the entry points", () => {
     expect(full.probe.constraints).toEqual(Array.from({ length: 12 }, () => D1_SESSION_CONSTRAINT));
     expect(full.probe.bindingQueries).toEqual([]);
 
-    // Either half missing: no digest.
     expect((await runCron(mail)).pending).toHaveLength(11);
     expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(11);
   }, 30_000);
 
-  // The retention sweep mails its parting summaries only through a real
-  // transport to an address osn-api gives. Without either, it gets no notifier
-  // and sweeps silently; a log transport standing in would be mail nobody
-  // reads, recorded as the couple having been told.
   const osnArc = async () => ({
     OSN_API_URL: "https://osn.example.test",
     CIRE_API_ARC_PRIVATE_KEY: await exportKeyToJwk((await generateArcKeyPair()).privateKey),
     CIRE_API_ARC_KEY_ID: "kid_test",
   });
-  /** Runs the cron and returns the notifier the retention sweep was handed. */
   const cronNotifier = async (extraEnv: Record<string, unknown>) => {
     const sweep = spyOn(retentionService, "sweepExpiredGuestData");
     try {
       await captureLogs(() => runCron(extraEnv));
-      // The sweep runs either way; only its third argument differs.
       expect(sweep).toHaveBeenCalledTimes(1);
       return sweep.mock.calls[0]?.[2];
     } finally {
@@ -1658,7 +1663,6 @@ describe("D1 session routing at the entry points", () => {
         );
       }
       if (url.startsWith("https://api.resend.com/")) {
-        // The batch endpoint takes an array of emails, the single one an email.
         const body = JSON.parse(String(init?.body)) as { to: unknown } | { to: unknown }[];
         sent.push(...(Array.isArray(body) ? body : [body]).map((email) => email.to));
         return Promise.resolve(Response.json({ data: [{ id: "email_test" }] }));
@@ -1689,7 +1693,6 @@ describe("D1 session routing at the entry points", () => {
       fetchSpy.mockRestore();
     }
 
-    // Delivery is a real send: the address osn-api gave, through Resend.
     expect(sent).toEqual([["owner@example.test"]]);
   }, 30_000);
 
@@ -1710,12 +1713,9 @@ describe("D1 session routing at the entry points", () => {
     30_000,
   );
 
-  // `undefined` is a Worker whose OSN_ENV is absent: a deployed tier too.
   it.each(["production", undefined])(
     "skips the RSVP digest when WEB_ORIGIN fails the boot check, with OSN_ENV %p",
     async (tier) => {
-      // A cron-only isolate never runs the `fetch` check, and the digest builds
-      // its portal links from WEB_ORIGIN.
       const jwk = await exportKeyToJwk((await generateArcKeyPair()).privateKey);
       let result: Awaited<ReturnType<typeof runCron>> | undefined;
       const logs = await captureLogs(async () => {
@@ -1737,10 +1737,6 @@ describe("D1 session routing at the entry points", () => {
   it.each(["production", undefined])(
     "sends no cron mail, and logs why after every sweep is handed off, when a deployed tier (OSN_ENV %p) carries RESEND_API_URL",
     async (tier) => {
-      // Everything the digest needs is present except a transport it may use:
-      // the override is refused in a deployed tier, so no mail goes anywhere and
-      // every sweep still runs. The reason is logged last, so no sweep waits on
-      // the logger.
       const jwk = await exportKeyToJwk((await generateArcKeyPair()).privateKey);
       const handedOff = "<sweep handed to waitUntil>";
       const sink = (globalThis as typeof globalThis & { console: Console }).console;
@@ -1771,8 +1767,6 @@ describe("D1 session routing at the entry points", () => {
   );
 
   it("asks osn-api for owners' addresses only when there is a Resend transport to mail them", async () => {
-    // Owner notices with no transport would be looked up and then dropped on
-    // the log stand-in, so a refused override must also switch the lookup off.
     const jwk = await exportKeyToJwk((await generateArcKeyPair()).privateKey);
     const withMail = {
       ...BASE_ENV,
@@ -1805,9 +1799,6 @@ describe("D1 session routing at the entry points", () => {
   it.each(["production", undefined])(
     "still serves, and logs why mail is off, when a deployed tier (OSN_ENV %p) carries RESEND_API_URL",
     async (tier) => {
-      // A fresh binding forces a fresh app build, which is where the reason is
-      // logged. cire's email is fail-soft: a refused override costs mail, never
-      // the Worker.
       const probe = probeD1();
       const env = {
         ...BASE_ENV,
@@ -1818,8 +1809,6 @@ describe("D1 session routing at the entry points", () => {
       } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
       const statuses: number[] = [];
       const logs = await captureLogs(async () => {
-        // The second request reuses the isolate's cached app, so the reason is
-        // logged once, at the build, not on every request.
         statuses.push((await handler.fetch!(inviteRequest(), env, ctx)).status);
         statuses.push((await handler.fetch!(inviteRequest(), env, ctx)).status);
       });
@@ -1830,12 +1819,6 @@ describe("D1 session routing at the entry points", () => {
   );
 });
 
-// The CSP collector labels a report by the site its document came from, using
-// the origins the Worker reads out of `WEB_ORIGIN` (guest invite, organiser
-// portal, vendor portal). Driven through the real entry point with the
-// committed production list, so a change to that mapping in `src/index.ts` or
-// to the list's order in `wrangler.toml` shows up here. The dev list's order is
-// the cire stack's, which its K1 test (`cire/infra/tests/stack.test.ts`) holds.
 describe("CSP report site labels from WEB_ORIGIN", () => {
   it("labels a report from the vendor portal as vendor", async () => {
     const toml = await Bun.file(new URL("../wrangler.toml", import.meta.url)).text();
@@ -1845,8 +1828,6 @@ describe("CSP report site labels from WEB_ORIGIN", () => {
     const vendorOrigin = webOrigin.split(",").map((origin) => origin.trim())[2];
     expect(vendorOrigin).toBeDefined();
 
-    // The Worker caches its app per D1 binding, so a binding it has not seen
-    // makes it build one from this env's WEB_ORIGIN.
     const freshBinding = {
       prepare: (query: string) => DB.prepare(query),
       batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
@@ -1904,7 +1885,6 @@ describe("RSVP CSV export at the Worker entry", () => {
       >[1],
       ctx,
     );
-    // A 500 here means the wiring lost the Effect handle: the export dies without it.
     expect(res.status).toBe(200);
     expect(res.headers.get("content-disposition")).toContain("cire-rsvps-csv.csv");
   });
@@ -1914,13 +1894,6 @@ describe("realtime subscribe at the Worker entry", () => {
   const PORTAL = "https://host.example.com";
   const TOPIC_PATH = `/realtime/${encodeURIComponent("cire:wedding:wed_rt")}`;
 
-  /**
-   * A new object over the same database. The Worker caches its app keyed on
-   * the identity of `env.DB`, so a fresh binding makes it rebuild with this
-   * test's env — the same trick as `probeD1` above. Methods are bound to the
-   * real binding, as `probeD1` does, so nothing reaches Miniflare's internals
-   * through the proxy.
-   */
   const freshBinding = (): D1Database =>
     new Proxy(DB_REALTIME, {
       get(target, prop) {
@@ -1976,9 +1949,6 @@ describe("realtime subscribe at the Worker entry", () => {
   });
 
   it("refuses by itself, before Elysia: no 404, and no CORS headers even for the portal", async () => {
-    // The portal's own origin with no session: Elysia's CORS plugin would echo
-    // this origin on any response it built, so a missing header proves the
-    // refusal never went through the app.
     const res = await handler.fetch!(
       new Request(`https://api.example.com${TOPIC_PATH}`, {
         headers: {
@@ -2016,7 +1986,6 @@ describe("realtime subscribe at the Worker entry", () => {
       );
     });
     expect(realtime.status).toBe(503);
-    // Loud in a deployed tier: the missing binding is logged as an error.
     expect(logs).toMatch(new RegExp(`ERROR \\(#\\d+\\): ${HUB_MISSING}`));
     const list = await handler.fetch!(
       new Request("https://api.example.com/api/organiser/weddings", {
@@ -2067,8 +2036,6 @@ describe("realtime subscribe at the Worker entry", () => {
       })
       .onConflictDoNothing();
 
-    // A hub whose publish is held until the test lets it go. Run inline, it
-    // would hold the response with it.
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     const published: string[] = [];
@@ -2104,10 +2071,6 @@ describe("realtime subscribe at the Worker entry", () => {
         env,
         recordingCtx,
       );
-      // Under the publish timeout (2 s), which an inline publish would hold the
-      // response for. The limit is 1.8 s, not tighter: this handler took 1,073 ms
-      // on a loaded CI runner, and a publish held inline never returns at all, so
-      // a generous limit still catches the regression.
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timedOut = new Promise<"timed out">((resolve) => {
         timer = setTimeout(() => resolve("timed out"), 1800);
@@ -2118,8 +2081,6 @@ describe("realtime subscribe at the Worker entry", () => {
       expect(first).not.toBe("timed out");
       expect((first as Response).status).toBe(200);
       expect(published).toEqual(["cire:wedding:wed_rt"]);
-      // The held publish is one of the promises the Worker handed to
-      // `waitUntil`, still running after the response went out.
       const states = await Promise.all(
         scheduled.map((promise) =>
           Promise.race([
@@ -2143,11 +2104,8 @@ describe("co-host add at the Worker entry", () => {
   const PORTAL = "https://host.example.com";
   const OSN_API = "https://osn.example.test";
   const OWNER = "usr_add_owner";
-  /** Handle → profile id, as osn-api's profile-by-handle answers it. */
   const PROFILES: Record<string, string> = { blocker: "usr_add_blocker", friend: "usr_add_friend" };
 
-  /** A new object over the same database, so the Worker rebuilds its cached
-   *  app with this test's env (the app is cached on `env.DB`'s identity). */
   const freshBinding = (): D1Database =>
     new Proxy(DB_REALTIME, {
       get(target, prop) {
@@ -2236,13 +2194,6 @@ describe("osn-api's ARC key ids on the Worker", () => {
   const WARNING =
     "osn-api's ARC key ids are not checked: OSN_ARC_KID_SECRET is shorter than 32 characters";
 
-  /**
-   * One deletion preview from osn-api through the Worker, built for `extra`
-   * on a binding it has not seen (the app is cached per D1 binding, and the
-   * warning is logged when it is built): with a made-up kid, or with osn-api's
-   * real key. The made-up kid is published too, so only the kid check can
-   * refuse it. Counts the Worker's fetches of osn-api's key list.
-   */
   async function previewThroughWorker(
     extra: Record<string, unknown>,
     kid: "made-up" | "real",
@@ -2312,5 +2263,113 @@ describe("osn-api's ARC key ids on the Worker", () => {
     const { status, fetches, logs } = await previewThroughWorker({}, "made-up");
     expect({ status, fetches }).toEqual({ status: 200, fetches: 1 });
     expect(logs).not.toContain(WARNING);
+  });
+});
+
+describe("vendor billing on the Worker's fetch entry", () => {
+  const ORG = "org_entry_billing";
+  const ADMIN = "usr_entry_billing_admin";
+  const status: BillingBinding["status"] = async (ref) => ({
+    ok: true,
+    customerRef: ref,
+    subscriptions: [],
+    grants: [],
+    features: { vendor_pro: { allowed: false, reason: "none", status: null, until: null } },
+  });
+  const catalogue: BillingBinding["catalogue"] = async () => ({
+    ok: true,
+    plans: [
+      {
+        planId: "vendor_pro_monthly",
+        name: "Vendor Pro, monthly",
+        group: "vendor",
+        lookupKey: "vendor_pro_monthly_v1",
+        available: true,
+        priceId: "price_m",
+        interval: "month",
+        taxBehavior: "exclusive",
+        defaultCurrency: "AUD",
+        prices: [
+          { currency: "AUD", unitAmount: 4900 },
+          { currency: "INR", unitAmount: 199900 },
+        ],
+      },
+    ],
+  });
+
+  async function getBilling(env: Record<string, unknown>) {
+    const token = await seedOrganiserSession(createD1Db(DB_REALTIME), ADMIN);
+    const freshBinding = {
+      prepare: (query: string) => DB_REALTIME.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB_REALTIME.batch(statements),
+      withSession: (constraint: string) => DB_REALTIME.withSession(constraint),
+    };
+    const spy = spyOn(globalThis, "fetch").mockImplementation(((input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith("https://osn.example.test/organisations/internal/membership")) {
+        return Promise.resolve(Response.json({ role: "admin" }));
+      }
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    }) as typeof fetch);
+    try {
+      return await handler.fetch!(
+        new Request(`https://api.example.com/api/vendor/orgs/${ORG}/billing`, {
+          headers: { "cf-connecting-ip": "203.0.113.30", cookie: `cire_org_session=${token}` },
+        }) as Parameters<NonNullable<typeof handler.fetch>>[0],
+        {
+          ...BASE_ENV,
+          DB: freshBinding,
+          OSN_API_URL: "https://osn.example.test",
+          CIRE_API_ARC_PRIVATE_KEY: await exportKeyToJwk((await generateArcKeyPair()).privateKey),
+          CIRE_API_ARC_KEY_ID: "kid_test",
+          ...env,
+        } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1],
+        ctx,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("answers the organisation's billing from BILLING with VENDOR_BILLING_CHECKOUT_ENABLED, INR only with its flag", async () => {
+    const plain = fakeBillingBinding({ status, catalogue });
+    const res = await getBilling({
+      BILLING: plain.binding,
+      VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { plans: Array<{ prices: Array<{ currency: string }> }> };
+    expect(body.plans.flatMap((plan) => plan.prices.map((p) => p.currency))).toEqual(["AUD"]);
+    expect(plain.calls.map((c) => c.method).toSorted()).toEqual(["catalogue", "status"]);
+    expect(plain.calls).toContainEqual({
+      method: "status",
+      input: { ref: `https://id.example.com:${ORG}` },
+    });
+
+    const inr = fakeBillingBinding({ status, catalogue });
+    const withInr = await getBilling({
+      BILLING: inr.binding,
+      VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+      VENDOR_BILLING_INR_ENABLED: "true",
+    });
+    const inrBody = (await withInr.json()) as {
+      plans: Array<{ prices: Array<{ currency: string }> }>;
+    };
+    expect(inrBody.plans.flatMap((plan) => plan.prices.map((p) => p.currency))).toEqual([
+      "AUD",
+      "INR",
+    ]);
+  });
+
+  it("mounts no billing route without VENDOR_BILLING_CHECKOUT_ENABLED or without BILLING", async () => {
+    const { binding, calls } = fakeBillingBinding({ status, catalogue });
+    for (const env of [
+      { BILLING: binding },
+      { BILLING: binding, VENDOR_BILLING_ENFORCED: "true", VENDOR_BILLING_INR_ENABLED: "true" },
+      { VENDOR_BILLING_CHECKOUT_ENABLED: "true" },
+    ]) {
+      expect((await getBilling(env)).status).toBe(404);
+    }
+    expect(calls).toEqual([]);
   });
 });

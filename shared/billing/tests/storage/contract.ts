@@ -1,8 +1,3 @@
-/**
- * The `BillingStorage` contract, as a suite any adapter runs against itself:
- * bun:sqlite in `sqlite.test.ts`, Miniflare D1 in `../d1/storage.test.ts`.
- */
-
 import { Effect } from "effect";
 
 import type { BillingStorage, SubscriptionWrite } from "../../src/storage/port";
@@ -121,14 +116,12 @@ export function storageContract(
       await run(storage.clearCheckout({ customerId: id, sessionId: "cs_3" }));
       expect((await run(storage.findCustomer("org_1")))!.pendingCheckout).toBeNull();
 
-      // A nonce that never got a session is abandoned only by its own holder.
       await claim(null, "n4");
       await run(storage.abandonCheckout({ customerId: id, nonce: "n9" }));
       expect((await run(storage.findCustomer("org_1")))!.pendingCheckout?.nonce).toBe("n4");
       await run(storage.abandonCheckout({ customerId: id, nonce: "n4" }));
       expect((await run(storage.findCustomer("org_1")))!.pendingCheckout).toBeNull();
 
-      // Or puts back the checkout it replaced.
       await claim(null, "n5");
       const previous = {
         sessionId: "cs_paid",
@@ -183,7 +176,6 @@ export function storageContract(
       expect(customer.nextAccessBoundaryAt).toEqual(at(100));
       let last = customer.accessVersion;
 
-      // An earlier boundary is kept: the row is already due.
       await run(
         storage.recordPaidPeriod({
           providerSubscriptionId: "sub_1",
@@ -217,7 +209,6 @@ export function storageContract(
       customer = (await run(storage.findCustomer("org_1")))!;
       expect(customer.accessVersion > last).toBe(true);
 
-      // A later boundary is pulled in to now.
       const lease = await run(
         storage.acquireAccess({ customerRef: "org_1", now: at(500), until: at(500 + HOUR) }),
       );
@@ -310,7 +301,6 @@ export function storageContract(
           }),
         );
       expect(await claim(0)).toBe("claimed");
-      // The first claim overran its lease and a redelivery took the event.
       expect(await claim(61_000)).toBe("claimed");
       await run(storage.releaseEvent("evt_1", at(60_000)));
       expect(await claim(62_000)).toBe("held");
@@ -341,14 +331,12 @@ export function storageContract(
       const lease = await run(
         storage.acquireAccess({ customerRef: "org_1", now: at(0), until: at(60_000) }),
       );
-      // Each grant of the lease raises the version, so each holder's token is new.
       const first = lease!.version;
       expect(first > 0).toBe(true);
       expect(
         await run(storage.acquireAccess({ customerRef: "org_1", now: at(1), until: at(60_001) })),
       ).toBeNull();
 
-      // A write lands under the lease: completion refuses, the row stays due.
       await run(storage.upsertSubscription(subscriptionWrite(), at(2)));
       expect(
         await run(
@@ -373,7 +361,6 @@ export function storageContract(
         storage.acquireAccess({ customerRef: "org_1", now: at(4), until: at(60_004) }),
       ))!.version;
       expect(second > first).toBe(true);
-      // The first holder's token no longer completes or releases anything.
       expect(
         await run(
           storage.completeAccess({
@@ -434,7 +421,6 @@ export function storageContract(
         "org_c",
         "org_a",
       ]);
-      // A lease past its expiry no longer hides the row.
       expect(await run(storage.listDueCustomers(at(2_000), 1))).toEqual(["org_e"]);
     });
 
@@ -462,7 +448,6 @@ export function storageContract(
         return (await run(storage.findCustomer("org_1")))!.nextAccessBoundaryAt;
       };
       expect(await release(20, false)).toEqual(at(HOUR));
-      // A write under the failed attempt keeps the row due now.
       expect(await release(30, true)).toEqual(at(30));
     });
 
@@ -496,7 +481,6 @@ export function storageContract(
         currentPeriodStart: at(now - 3 * HOUR),
         currentPeriodEnd: at(now + 30 * DAY),
       });
-      // Younger than the 2 h lower bound: Stripe has not yet tried the charge.
       await write("sub_too_new", {
         currentPeriodStart: at(now - HOUR),
         currentPeriodEnd: at(now + 30 * DAY),
@@ -534,7 +518,6 @@ export function storageContract(
         "sub_trial_past",
         "sub_unconfirmed",
       ]);
-      // Never-attempted rows come before attempted ones.
       expect(ids.at(-1)).toBe("sub_old_attempt");
       expect(
         await run(storage.listSubscriptionsToReconcile({ ...selection, limit: 2 })),
@@ -558,7 +541,6 @@ export function storageContract(
           leaseUntil: at(DAY + 1),
         }),
       );
-      // At most `limit` a run, oldest first.
       expect(await run(storage.pruneEvents(at(HOUR), 1))).toBe(1);
       expect(await run(storage.pruneEvents(at(HOUR), 10))).toBe(1);
       expect(await run(storage.pruneEvents(at(HOUR), 10))).toBe(0);
@@ -619,17 +601,22 @@ export function storageContract(
           ),
         );
       }
-      // A token that is not the lease's deletes nothing.
-      expect(
-        await run(storage.forgetCustomer({ customerRef: "org_1", token: at(60_000) })),
-      ).toBeNull();
-      expect((await run(storage.listGrants("org_1"))).length).toBe(1);
-      expect((await run(storage.listSubscriptions("org_1"))).length).toBe(1);
+      const forget = (token: Date, providerCustomerId: string | null) =>
+        run(storage.forgetCustomer({ customerRef: "org_1", token, providerCustomerId }));
+      const left = async () => [
+        (await run(storage.listGrants("org_1"))).length,
+        (await run(storage.listSubscriptions("org_1"))).length,
+        (await run(storage.findCustomer("org_1"))) !== null,
+      ];
+      expect(await forget(at(60_000), "cus_1")).toBe(false);
+      expect(await left()).toEqual([1, 1, true]);
 
       await run(storage.acquireAccess({ customerRef: "org_1", now: at(3), until: at(60_003) }));
-      expect(
-        await run(storage.forgetCustomer({ customerRef: "org_1", token: at(60_003) })),
-      ).toEqual({ providerCustomerId: "cus_1" });
+      expect(await forget(at(60_003), null)).toBe(false);
+      expect(await forget(at(60_003), "cus_other")).toBe(false);
+      expect(await left()).toEqual([1, 1, true]);
+
+      expect(await forget(at(60_003), "cus_1")).toBe(true);
       expect([
         await run(storage.findCustomer("org_1")),
         await run(storage.findCustomerByProviderId("cus_1")),
@@ -649,7 +636,13 @@ export function storageContract(
       const lease = await run(
         storage.acquireAccess({ customerRef: "org_1", now: at(10), until: at(60_010) }),
       );
-      await run(storage.forgetCustomer({ customerRef: "org_1", token: at(60_010) }));
+      await run(
+        storage.forgetCustomer({
+          customerRef: "org_1",
+          token: at(60_010),
+          providerCustomerId: null,
+        }),
+      );
       await run(storage.ensureCustomer("org_1", at(1_000)));
       const again = await run(
         storage.acquireAccess({ customerRef: "org_1", now: at(1_000), until: at(61_000) }),

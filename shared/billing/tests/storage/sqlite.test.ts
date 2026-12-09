@@ -32,7 +32,7 @@ describe("createBillingSqliteSchema", () => {
 });
 
 describe("forgetCustomer under a lease lost mid-call", () => {
-  it("answers null and leaves every row when the lease is taken between its read and its deletes", async () => {
+  it("answers false and leaves every row when the lease is taken as its deletes are built", async () => {
     const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
     const { db, schema, storage } = await createTestStorage();
     const now = new Date("2030-06-01T00:00:00.000Z");
@@ -40,8 +40,6 @@ describe("forgetCustomer under a lease lost mid-call", () => {
     await run(storage.ensureCustomer("org_1", now));
     await run(storage.upsertSubscription(subscriptionWrite(), now));
     await run(storage.acquireAccess({ customerRef: "org_1", now, until: later(60_000) }));
-    // The deletes are built after the lease check; another holder takes the
-    // lease at that moment (bun:sqlite runs the update at once).
     let stolen = false;
     const racing = new Proxy(db, {
       get(target, key, receiver) {
@@ -58,8 +56,14 @@ describe("forgetCustomer under a lease lost mid-call", () => {
     });
     const forgetting = createSqliteBillingStorage({ db: racing, schema });
     expect(
-      await run(forgetting.forgetCustomer({ customerRef: "org_1", token: later(60_000) })),
-    ).toBeNull();
+      await run(
+        forgetting.forgetCustomer({
+          customerRef: "org_1",
+          token: later(60_000),
+          providerCustomerId: null,
+        }),
+      ),
+    ).toBe(false);
     expect(stolen).toBe(true);
     expect(await run(storage.findCustomer("org_1"))).not.toBeNull();
     expect(await run(storage.listSubscriptions("org_1"))).toHaveLength(1);
@@ -69,7 +73,6 @@ describe("forgetCustomer under a lease lost mid-call", () => {
 describe("the reconcile selection's query plan", () => {
   it("seeks an index for every branch and never scans the subscriptions table", async () => {
     const { db, storage } = await createTestStorage();
-    // drizzle's bun:sqlite session prepares each statement with `query`.
     const client = (db as unknown as { $client: Database }).$client;
     const seen: string[] = [];
     const query = client.query.bind(client);
@@ -134,7 +137,6 @@ describe("a failed storage call", () => {
     expect(inspect(error, { depth: 8 }).includes(SENTINEL)).toBe(false);
     expect(logged[0]!.includes(SENTINEL)).toBe(false);
 
-    // A real constraint failure keeps SQLite's code.
     const refused = await Effect.runPromise(
       Effect.flip(
         storage.upsertGrant(

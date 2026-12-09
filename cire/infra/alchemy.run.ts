@@ -17,6 +17,7 @@ import {
   requireSecrets,
   retainedBucket,
   retainedD1,
+  serviceBinding,
   siteWorker,
   stackOptions,
   tierOf,
@@ -47,17 +48,23 @@ class UnresolvedBindingError extends Data.TaggedError("UnresolvedBindingError")<
   readonly message: string;
 }> {}
 
-/**
- * Each described binding as the value Alchemy binds: a database or bucket
- * this stack declares, the Images service, a rate limiter, or a Durable
- * Object namespace the Worker hosts. A storage binding resolves by its name,
- * so it can only reach this stack's resources.
- */
+type ServiceBindingValue = Effect.Success<ReturnType<typeof serviceBinding>>;
+
+const resolveServices = (described: Readonly<Record<string, BindingDescription>>) =>
+  Effect.gen(function* () {
+    const services: Record<string, ServiceBindingValue> = {};
+    for (const [name, binding] of Object.entries(described)) {
+      if (binding.kind === "service") services[name] = yield* serviceBinding(binding.target);
+    }
+    return services;
+  });
+
 function toBindings(
   described: Readonly<Record<string, BindingDescription>>,
   storage: {
     readonly databases: Readonly<Record<string, Cloudflare.D1.Database>>;
     readonly buckets: Readonly<Record<string, Cloudflare.R2.Bucket>>;
+    readonly services: Readonly<Record<string, ServiceBindingValue>>;
   },
 ): Cloudflare.WorkerBindingProps {
   return Object.fromEntries(
@@ -74,8 +81,17 @@ function toBindings(
         case "images":
           return [name, Cloudflare.Images.Images(name)];
         case "durable-object":
-          // No script name: the class lives on this Worker, which exports it.
           return [name, Cloudflare.DurableObject(binding.className)];
+        case "service": {
+          const service = storage.services[name];
+          if (service === undefined) {
+            throw new UnresolvedBindingError({
+              binding: name,
+              message: `No service is resolved for the service binding ${name}.`,
+            });
+          }
+          return [name, service];
+        }
         case "d1":
         case "r2": {
           const resource = binding.kind === "d1" ? storage.databases[name] : storage.buckets[name];
@@ -97,16 +113,6 @@ function writeSeed(path: string, sql: string): void {
   writeFileSync(path, sql);
 }
 
-/**
- * The cire stack on production: cire-api with its database and buckets and
- * the guest site's Worker, each adopted under today's name, and each site
- * `modes` does not turn off, with no custom domain while `holds` holds its
- * host. Every build is checked to be production's before anything is written
- * or declared. It reads no secret (production's stay on the Workers), and
- * writes only the guest site's staged server output and cire-db's migrations,
- * which Alchemy applies to cire-db in the stack job's migrate step, before the
- * deploy. Anything else declared fails the scope check before the plan.
- */
 const cireProductionStack = (input: {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly stage: string;
@@ -123,7 +129,6 @@ const cireProductionStack = (input: {
     for (const site of [...apis.prebuilt, ...sites.prebuilt]) {
       assertSiteBuiltFor({ ...site, directory: join(input.workingDir, site.directory) });
     }
-    // Read and checked here, written below.
     const invitesServer = planPrebuiltStage({
       source: join(input.workingDir, apis.invitesServer.source),
       main: apis.invitesServer.main,
@@ -134,8 +139,6 @@ const cireProductionStack = (input: {
     flattenMigrations({ ...CIRE_DB_PRODUCTION_MIGRATIONS, target: apis.cireDb.migrations });
     writePrebuiltStage(invitesServer, apis.invitesServer.target);
 
-    // Binding `db` makes cire-api wait for the database's reconcile, which
-    // applies its migrations.
     const db = yield* retainedD1("CireDb", apis.cireDb);
     const assets = yield* retainedBucket("CireAssets", apis.cireAssets);
     const sheets = yield* retainedBucket("CireSheets", apis.cireSheets);
@@ -145,6 +148,7 @@ const cireProductionStack = (input: {
       bindings: toBindings(apis.cireApi.bindings, {
         databases: { DB: db },
         buckets: { ASSETS: assets, SHEETS: sheets, DELETION_RECORDS: deletionRecords },
+        services: yield* resolveServices(apis.cireApi.bindings),
       }),
       secrets: apiSecrets,
     });
@@ -207,7 +211,6 @@ export const cireStack = (input: {
       });
     }
     const hosts = hostsFor(stage, env);
-    // A GitHub variable, not a secret: the profile that owns the seeded wedding.
     const ownerSeat = ownerSeatSql(env.CIRE_DEV_OWNER_PROFILE_ID);
     const declared = cireDeclaration({
       stage,
@@ -218,7 +221,6 @@ export const cireStack = (input: {
     for (const site of declared.prebuilt) {
       assertSiteBuiltFor({ ...site, directory: join(input.workingDir, site.directory) });
     }
-    // Read and checked here, written below with the other generated files.
     const invitesServer = planPrebuiltStage({
       source: join(input.workingDir, declared.invitesServer.source),
       main: declared.invitesServer.main,
@@ -230,7 +232,6 @@ export const cireStack = (input: {
     if (ownerSeat !== null) writeSeed(declared.seeds.ownerSeat, ownerSeat);
     writePrebuiltStage(invitesServer, declared.invitesServer.target);
 
-    // Logical ids key the state rows, so they never change: a renamed id is a new resource.
     const db = yield* retainedD1("CireDb", declared.cireDb);
     const assets = yield* retainedBucket("CireAssets", declared.cireAssets);
     const sheets = yield* retainedBucket("CireSheets", declared.cireSheets);
@@ -243,6 +244,7 @@ export const cireStack = (input: {
       bindings: toBindings(declared.cireApi.bindings, {
         databases: { DB: db },
         buckets: { ASSETS: assets, SHEETS: sheets, DELETION_RECORDS: deletionRecords },
+        services: yield* resolveServices(declared.cireApi.bindings),
       }),
       secrets: apiSecrets,
     });

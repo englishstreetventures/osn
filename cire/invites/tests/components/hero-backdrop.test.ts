@@ -21,12 +21,9 @@ describe("createHeroBackdrop", () => {
     await createRoot(async (dispose) => {
       const [src, setSrc] = createSignal<string | null>("/a");
       const hb = createHeroBackdrop(src);
-      // The re-arm effect's first run (adopting the initial src into `prevSrc`)
-      // is queued, not synchronous outside a component render tree — flush it
-      // before asserting, same as the onSettled flush below.
       await Promise.resolve();
       hb.onLoad();
-      setSrc("/a"); // same value — Solid won't re-run, state stays loaded
+      setSrc("/a");
       await Promise.resolve();
       expect(hb.state()).toBe("loaded");
       setSrc("/b");
@@ -37,12 +34,10 @@ describe("createHeroBackdrop", () => {
   });
 
   it("marks loaded on mount when the ref'd image already completed", async () => {
-    // jsdom images are never complete-with-naturalWidth; simulate via a stub object.
     await createRoot(async (dispose) => {
       const [src] = createSignal<string | null>("/a");
       const hb = createHeroBackdrop(src);
       hb.setImgRef({ complete: true, naturalWidth: 100 } as HTMLImageElement);
-      // onSettled runs after createRoot body in Solid's microtask; flush:
       await Promise.resolve();
       expect(hb.state()).toBe("loaded");
       dispose();
@@ -50,8 +45,6 @@ describe("createHeroBackdrop", () => {
   });
 
   it("marks error on mount when the ref'd image already failed", async () => {
-    // An image that fails before the island hydrates fires its `error` event
-    // before `onError` is attached; it is complete with no width.
     await createRoot(async (dispose) => {
       const [src] = createSignal<string | null>("/a");
       const hb = createHeroBackdrop(src);

@@ -21,11 +21,6 @@ const [toasts, setToastsSignal] = createSignal<Toast[]>([], { ownedWrite: true }
 
 export { toasts };
 
-/**
- * The queue as the store last wrote it. The signal shows a write once Solid
- * flushes, and the store's own reads can follow a write in the same tick (two
- * raises from one handler), so they read this instead.
- */
 let queue: Toast[] = [];
 
 function setToasts(next: Toast[]) {
@@ -33,7 +28,6 @@ function setToasts(next: Toast[]) {
   setToastsSignal(next);
 }
 
-/** Timers keyed by toast id, so an update can restart a toast's clock. */
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /**
@@ -47,15 +41,6 @@ export const EXIT_MS = 200;
 let seq = 0;
 let autoId = 0;
 
-/**
- * Hard cap on the QUEUE, as opposed to `Toaster`'s `limit`, which caps what
- * renders. The two are different: a toast that never mounts never starts its
- * own clock, so without a cap here a burst raised inside one Solid batch (every
- * event handler is batched) leaves the toasts beyond `limit` in the array for
- * the life of the page. Comfortably above any sane `limit`, so it only ever
- * catches runaway raises — a degraded backend pumping error toasts at a
- * long-lived tab.
- */
 const MAX_QUEUED = 24;
 
 function clearTimer(id: string) {
@@ -92,12 +77,6 @@ export function dismiss(id?: string) {
   );
 }
 
-/**
- * A leaving toast's one timer is its removal, so its clock can be neither
- * paused nor restarted. The row `dismiss` replaces can still hold focus, and
- * its `focusout` runs inside `dismiss`'s own write; the store's state is the
- * only thing that knows by then that the toast is leaving.
- */
 function leaving(id: string): boolean {
   return queue.some((t) => t.id === id && t.dismissing);
 }
@@ -155,15 +134,7 @@ export function upsert(input: UpsertInput): string {
   const existing = queue.find((t) => t.id === id);
 
   if (existing) {
-    // Reviving a toast that was on its way out: kill the pending removal, or
-    // the stale timer fires a moment later and takes the revived toast with it.
-    // `upsert` restarts the dwell below, once `dismissing` is false again.
     if (existing.dismissing) clearTimer(id);
-    // REPLACE the options rather than merging over them. An upsert declares the
-    // toast's whole new state, and a merge would let the previous state's
-    // fields leak into it — `toast.promise` turning a `loading` (pinned at
-    // `Infinity`) into a `success` would carry that duration across and pin the
-    // result on screen for ever. Only `seq` survives, so raise order holds.
     setToasts(
       queue.map((t) => (t.id === id ? { ...input, id, seq: t.seq, dismissing: false } : t)),
     );
@@ -172,8 +143,6 @@ export function upsert(input: UpsertInput): string {
     if (next.length <= MAX_QUEUED) {
       setToasts(next);
     } else {
-      // Evict the oldest entries that are not already leaving — a dismissing
-      // toast is mid-animation and owns its own removal.
       const overflow = next.length - MAX_QUEUED;
       const doomed = next.filter((t) => !t.dismissing).slice(0, overflow);
       for (const t of doomed) clearTimer(t.id);
@@ -182,11 +151,6 @@ export function upsert(input: UpsertInput): string {
     }
   }
 
-  // The STORE starts the clock, not the rendered item — one owner. A toast
-  // beyond the Toaster's `limit` never mounts, and a paused toast pushed out of
-  // the visible window unmounts without `onMouseLeave` ever firing; with an
-  // item-owned clock neither ever starts, and the entry sits in the queue for
-  // the life of the page.
   scheduleDismiss(id, input.duration ?? DEFAULT_DURATION);
   return id;
 }

@@ -104,8 +104,6 @@ describe("tasksService", () => {
     if (!Exit.isSuccess(created)) throw new Error("create failed");
     const id = created.value.id;
     const STALE = new Date(1_000_000);
-    // An open task carrying a stale time, and a done task carrying none: neither
-    // has a completion to keep, so marking it done stamps now.
     for (const seeded of [
       { status: "open", completedAt: STALE },
       { status: "done", completedAt: null },
@@ -191,7 +189,6 @@ describe("tasksService", () => {
         Option.getOrUndefined(Cause.findErrorOption(res.cause)) instanceof TaskNotInWedding,
       ).toBe(true);
     }
-    // The task is untouched.
     const row = db
       .select({ title: tasks.title })
       .from(tasks)
@@ -237,7 +234,6 @@ describe("tasksService", () => {
       if (!Exit.isSuccess(r)) throw new Error("create failed");
       ids.push(r.value.id);
     }
-    // New order: C, A, B
     await run(db, tasksService.reorder(BOOTSTRAP_WEDDING_ID, "3m", [ids[2]!, ids[0]!, ids[1]!]));
     const list = await run(db, tasksService.list(BOOTSTRAP_WEDDING_ID));
     if (!Exit.isSuccess(list)) throw new Error("list failed");
@@ -246,7 +242,6 @@ describe("tasksService", () => {
 
   it("reorder is wedding-scoped: foreign ids under another wedding are a no-op (tenancy)", async () => {
     const db = db0();
-    // Two tasks in the bootstrap wedding's "6m" bucket (sort_order 0, 1).
     const ids: string[] = [];
     for (const title of ["A", "B"]) {
       const r = await run(
@@ -262,10 +257,6 @@ describe("tasksService", () => {
       if (!Exit.isSuccess(r)) throw new Error("create failed");
       ids.push(r.value.id);
     }
-    // Attempt to reorder the bootstrap wedding's tasks while scoping the call to
-    // the OTHER wedding. Every UPDATE is (wedding, bucket)-scoped, so no row
-    // matches and the bootstrap order stays untouched — an owner of wedding B
-    // cannot shuffle wedding A's checklist.
     await run(db, tasksService.reorder(OTHER, "6m", [ids[1]!, ids[0]!]));
     const list = await run(db, tasksService.list(BOOTSTRAP_WEDDING_ID));
     if (!Exit.isSuccess(list)) throw new Error("list failed");
@@ -289,21 +280,16 @@ describe("tasksService.update — empty patch", () => {
     );
     if (!Exit.isSuccess(created)) throw new Error("create failed");
 
-    // PATCH {} → the unchanged row echoes back through the select branch.
     const res = await run(
       db,
       tasksService.update({ weddingId: BOOTSTRAP_WEDDING_ID, taskId: created.value.id, patch: {} }),
     );
     if (!Exit.isSuccess(res)) throw new Error("empty patch failed");
-    // createdAt compared loosely: the DTO from create carries ms, the read-back
-    // row is stored at whole-second precision.
     const { createdAt, ...rest } = res.value;
     const { createdAt: createdAtBefore, ...restBefore } = created.value;
     expect(rest).toEqual(restBefore);
     expect(Math.abs(createdAt - createdAtBefore)).toBeLessThan(1000);
 
-    // The select branch keeps the tenancy contract: an unknown/foreign id with
-    // an empty patch still fails TaskNotInWedding, not a defect.
     const missing = await run(
       db,
       tasksService.update({ weddingId: OTHER, taskId: created.value.id, patch: {} }),

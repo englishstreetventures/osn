@@ -59,11 +59,6 @@ const ROW = {
     "base:relative base:flex base:cursor-pointer base:select-none base:items-center base:rounded-ui-menu-row base:px-2 base:py-1.5 base:text-ui-base base:outline-none " +
     "base:focus:bg-ui-surface-sunk base:focus:text-ui-ink base:focus:outline-hidden " +
     "base:data-[disabled]:pointer-events-none base:data-[disabled]:opacity-50",
-  // The ring is inset (-2px), not the dashboard's 2px outside: Kobalte scrolls
-  // a highlighted row flush to the edge of a menu that scrolls, ignoring
-  // `scroll-padding`, and the panel clips a ring drawn outside the row there.
-  // It shows for the keyboard only; a pointer's highlight is the wash. The
-  // colour fade names its properties, so the ring never fades in.
   accent:
     "base:relative base:flex base:w-full base:cursor-pointer base:select-none base:items-center base:gap-4 base:rounded-ui-menu-row base:px-3 base:py-2 " +
     "base:font-ui-body base:text-ui-sm base:text-ui-ink base:no-underline base:outline-none " +
@@ -78,21 +73,11 @@ const LABEL_BOX = {
   accent: "base:px-3 base:py-2 base:font-ui-body base:text-ui-sm",
 } satisfies Readonly<Record<MenuVariant, string>>;
 
-/**
- * `heading` names a group and leads the menu — semibold, full ink. `identity`
- * is the block at the top of an account menu that says who you are signed in
- * as: context rather than a heading, so it recedes.
- */
 const LABEL_TONE = {
   heading: "base:text-ui-ink base:font-semibold",
   identity: "base:text-ui-ink-secondary base:font-normal",
 } satisfies Readonly<Record<Exclude<MenuLabelTone, "eyebrow">, string>>;
 
-/**
- * A group label in small caps, the secondary ink: in a menu, accent ink marks
- * state (the highlighted row, the chosen check, a switch that is on), and a
- * label that cannot be chosen does not wear it.
- */
 const EYEBROW = {
   default:
     "base:px-2 base:pt-1.5 base:pb-1 base:text-ui-xs base:tracking-ui-widest base:uppercase base:font-normal base:text-ui-ink-secondary",
@@ -100,14 +85,6 @@ const EYEBROW = {
     "base:px-3 base:pt-2 base:pb-1 base:font-ui-body base:text-ui-xs base:tracking-ui-widest base:uppercase base:font-normal base:text-ui-ink-secondary",
 } satisfies Readonly<Record<MenuVariant, string>>;
 
-/**
- * The line is the 1px hairline fill, so both looks set `border-0`: the
- * separator is an `<hr>`, which keeps preflight's 1px top border in the
- * panel's ink, and that border covers the fill wherever an app's base styles
- * leave its colour alone. A contrast theme replaces the fill with the page
- * colour, so both looks draw the top border back there for the theme to
- * paint.
- */
 const SEPARATOR = {
   default:
     "base:bg-ui-hairline base:-mx-1 base:my-1 base:h-px base:border-0 base:forced-colors:border-t",

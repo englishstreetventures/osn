@@ -8,42 +8,9 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * The deletion flow as people see it: the page inside the real shell, rail on
- * desktop and top bar and tab bar on a phone, Musubi's own stylesheet, in a
- * real Chromium. The account client, the step-up sheet and the session are
- * stand-ins.
- *
- * Holds what the fast tier cannot see:
- *
- * - nothing on any step scrolls sideways on a 320px or 390px phone, the long
- *   words of an app's action, words an app wrote with no space to break at,
- *   and the member picker included;
- * - each step's buttons, the "Delete everything" row, the choices' rows and
- *   an app's "Open in …" link are at least 40px tall below `md` (DESIGN.md
- *   §Touch targets), and the step buttons are `sm`'s 32px from `md`;
- * - the step's heading, not the page, has focus as a step opens;
- * - an unchosen radio's circle and box's edge clear 3:1 on the card in both
- *   themes, read from the painted colours (DESIGN.md §Choices);
- * - "Delete everything" dims each choice once, to 50%, words and circle alike,
- *   and leaves a choice with nothing to pick, which happens whatever is
- *   answered, at full strength;
- * - every radio and box is drawn on the one rule (`@shared/ui`'s §Choice
- *   controls), at 390px and 1280px in both themes: the chosen dot in the centre
- *   of its circle as painted at device pixel ratios 1 and 2, each control on
- *   its words' first line, a radio as far from its words as a box, and an
- *   organisation's three choices evenly apart though one wraps.
- *
- * Each case writes screenshots to `__screenshots__/` beside this file
- * (gitignored): every step and state in light and dark, at 390px and 1280px.
- * The viewports are tall so a whole step is in one picture.
- */
-
 const mocks = vi.hoisted(() => ({
   preview: vi.fn<() => Promise<AccountDeletionPreview>>(),
   deleteAccount: vi.fn(),
-  // The real step-up sheet for the walk's case; a stand-in that hands over a
-  // token at once for the rest.
   realSheet: false,
 }));
 
@@ -91,7 +58,6 @@ vi.mock("../../src/lib/authClients", () => ({
   recoveryClient: {},
   registrationClient: {},
   passkeysClient: {},
-  // The sheet's passkey waits; no authenticator on the account.
   stepUpClient: { passkeyBegin: () => new Promise(() => {}) },
   totpClient: { status: () => Promise.resolve({ enrolled: false }) },
   accountClient: {
@@ -190,7 +156,6 @@ const EVENT: AccountDeletionOpenAction = {
   link: null,
 };
 
-/** One choice that is its default: it happens whatever is answered. */
 const PAYOUT: AccountDeletionOpenAction = {
   id: "cire:payout:w_2",
   app: "cire",
@@ -209,7 +174,6 @@ const PAYOUT: AccountDeletionOpenAction = {
   link: "https://host.cireweddings.example/#/w/w_2/registry/settings",
 };
 
-/** An app's words with no space to break at: 60 characters each. */
 const UNBROKEN: AccountDeletionOpenAction = {
   id: "pulse:event:ev_2",
   app: "pulse",
@@ -251,7 +215,6 @@ async function painted() {
   await document.fonts.ready;
 }
 
-/** The flow at step 1, inside the shell for the viewport's width. */
 async function open(viewport: Viewport) {
   await atViewport(viewport);
   renderAt(
@@ -279,7 +242,6 @@ async function toConfirm() {
   await painted();
 }
 
-/** Nothing on the page scrolls sideways. */
 function expectNoSideScroll(viewport: Viewport) {
   expect(document.documentElement.scrollWidth).toBe(viewport.width);
   const main = document.querySelector("main")!;
@@ -295,7 +257,6 @@ function boxHeight(element: Element) {
   return element.getBoundingClientRect().height;
 }
 
-/** Paint `layers` bottom-up on a 1px canvas and read back the colour. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -308,7 +269,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** A drawn choice's edge against the card it sits on, as painted. */
 function edgeRatio(control: HTMLElement): number {
   const drawn = control.parentElement!.querySelector<HTMLElement>('span[aria-hidden="true"]')!;
   const layers: string[] = [];
@@ -319,7 +279,6 @@ function edgeRatio(control: HTMLElement): number {
   return contrastRatio(composite([ground, getComputedStyle(drawn).borderTopColor]), ground)!;
 }
 
-/** What an element is painted at: its opacity and every ancestor's, multiplied. */
 function shownOpacity(element: Element): number {
   let opacity = 1;
   for (let node: Element | null = element; node; node = node.parentElement) {
@@ -328,7 +287,6 @@ function shownOpacity(element: Element): number {
   return opacity;
 }
 
-/** The first text node in `root` that holds words. */
 function firstText(root: Element): Text {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) =>
     node.textContent!.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
@@ -336,7 +294,6 @@ function firstText(root: Element): Text {
   return walker.nextNode() as Text;
 }
 
-/** The first line box of a choice's words: the top of the block holding them, one line tall. */
 function firstLine(row: Element) {
   const text = firstText(row);
   let block = text.parentElement!;
@@ -350,7 +307,6 @@ function firstLine(row: Element) {
   };
 }
 
-/** The bottom of the last line of words in `row`. */
 function lastLineBottom(row: Element): number {
   const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
   let bottom = -Infinity;
@@ -362,7 +318,6 @@ function lastLineBottom(row: Element): number {
   return bottom;
 }
 
-/** A drawn radio's circle, or a drawn box. */
 const drawnOf = (control: HTMLElement) => control.nextElementSibling as HTMLElement;
 
 async function shot(name: string, viewport: Viewport, theme: "light" | "dark") {
@@ -445,7 +400,6 @@ describe("the deletion flow, in the shell", () => {
         expect(shownOpacity(day)).toBeCloseTo(0.5, 2);
       }
       expect(shownOpacity(screen.getByText(ORG.label))).toBe(1);
-      // A choice with nothing to pick is not out of play: its words stay.
       expect(shownOpacity(screen.getByText(PAYOUT.choices[0]!.description))).toBe(1);
     }, 30_000);
   }
@@ -485,8 +439,6 @@ describe("the deletion flow, in the shell", () => {
           `gaps ${gaps.join(", ")}`,
         ).toBeLessThanOrEqual(1);
 
-        // The resting edge in the chosen edge's colour, so the two pictures
-        // differ by the dot alone.
         org.style.setProperty("--ui-choice-edge", "var(--ui-accent)");
         const transfer = screen.getByRole("radio", { name: "@bobwhite becomes the owner." });
         for (const scale of [1, 2] as const) {
@@ -531,7 +483,6 @@ describe("the deletion flow, in the shell", () => {
         await shot("2-delete-everything", viewport, theme);
         fireEvent.click(screen.getByRole("checkbox", { name: "Delete everything" }));
 
-        // Continue with the wedding unanswered marks it.
         fireEvent.click(button("Continue"));
         expect(screen.getByText("Choose what happens to this.")).toBeTruthy();
         await shot("2-unanswered", viewport, theme);

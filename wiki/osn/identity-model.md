@@ -11,7 +11,7 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-09
 ---
 # Identity Model
 
@@ -163,6 +163,8 @@ Access tokens live only in the page's memory: `@osn/client` writes no token to s
 
 **Issuer pinning.** Access and step-up JWTs are signed with `iss = AuthConfig.issuerUrl` and every verify pins `issuer` with a **30s `clockTolerance`** (`signJwt` / `verifyJwt` in `osn/api/src/services/auth/helpers.ts`). A token minted by a different OSN deployment is rejected. The downstream `@shared/osn-auth-client` verifier carries the same contract — rollout is **verifier-first**: the tolerant verifier must deploy before the signer enforces `iss`, or every legacy iss-less token would be rejected the instant the signer rolls out.
 
+The downstream verifier ([verify.ts](../../shared/osn-auth-client/src/verify.ts), [jwks-cache.ts](../../shared/osn-auth-client/src/jwks-cache.ts)) keeps a flood of junk tokens from reaching the issuer. Only a signature that fails against a key it did find forces a fresh JWKS fetch; an unknown `kid` is final, so the negative cache holds. The cache bounds its negative entries, shares one fetch among concurrent callers, times each fetch out, and limits forced refetches per `kid`: kids are public, so without these a caller could drive one upstream fetch per request. The verifier requires `exp` and ignores a trailing slash on `iss`. An expected issuer that is set but empty fails closed; one left undefined is not checked.
+
 ### Server-side sessions (Copenhagen Book C1)
 
 Session tokens (formerly "refresh tokens") are **opaque** — not JWTs. The server stores only the **SHA-256 hash** of each token in the `sessions` table. A database leak does not expose valid tokens because the tokens have 160 bits of entropy.
@@ -292,6 +294,8 @@ enrol a passkey — see [[recovery-codes]] and [[account-recovery-factors]].
 | ARC S2S | No profile context | Service-to-service only |
 | Login response | `{ session, profile: PublicProfile }` | Wire format + SDK types renamed to match identity model |
 
+Deleting one profile (`osn/api/src/services/profile.ts`) does not reach these rows: Pulse RSVPs and Zap chat memberships that name it stay, keyed on a profile id nothing resolves, and do nothing. Account erasure is different; it fans out to every app ([[account-deletion]]).
+
 ## Privacy Rules
 
 1. **`accountId` never appears in**: API responses, JWT claims (except refresh tokens, which only the account holder sees), log entries (enforced via redaction deny-list), metric attributes, span attributes, or any data sent to other services. Exceptions: the account deletion's erasure call to each app (`POST /internal/account-deleted`, once the deletion window has passed), where it keys the app's record of the erasure so a repeat answers the same, and the data export's call to each app (`account_id` beside the profile ids). No other call to an app carries it: the deletion preview and Pulse's session end send the profile ids alone ([[account-deletion#The app contract]]). An app also reads it back from `/internal/step-up/verify`, for the person who stepped up to that app's own deletion purpose; for a host's removal of their Cire data, that answer adds every profile id of the account, released only to a request the person confirmed on Musubi ([[step-up#App step-up requests]]).
@@ -307,7 +311,7 @@ Settings-surface operations over an account's existing credentials. All routes b
 
 | Endpoint | Purpose | Step-up required? |
 |----------|---------|-------------------|
-| `GET /passkeys` | List credentials with label / created / last-used / backup-eligible flags | No |
+| `GET /passkeys` | List credentials with label / created / last-used / backup-eligible flags. Never the `credentialId`: a bundled dependency could read it and learn which authenticator models a person uses, for targeted phishing | No |
 | `PATCH /passkeys/:id` | Rename (label-only, 1–64 chars trimmed) | No |
 | `DELETE /passkeys/:id` | Remove + invalidate other sessions + write `security_events{kind: "passkey_delete"}` | **Yes** |
 

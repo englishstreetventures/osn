@@ -1,4 +1,4 @@
-import { onCleanup, onSettled } from "solid-js";
+import { onSettled } from "solid-js";
 
 /**
  * ⌘K / Ctrl+K, bound at the document.

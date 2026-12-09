@@ -1,12 +1,3 @@
-/**
- * The switch, measured where its state is actually shown.
- *
- * A switch says "on" or "off" with nothing but paint: the thumb's position and
- * the track's colour. The unit tier can confirm `aria-checked` and a class
- * string and cannot tell whether either class emitted a rule, so every claim
- * below is made against computed style and layout in real Chromium.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
@@ -21,14 +12,12 @@ const emulateMedia = (options: MotionPreference) =>
     options,
   );
 
-/** The track and thumb of the switch named `label`. */
 function partsOf(label: string): { track: HTMLElement; thumb: HTMLElement } {
   const input = screen.getByRole("switch", { name: label });
   const track = input.nextElementSibling as HTMLElement;
   return { track, thumb: track.firstElementChild as HTMLElement };
 }
 
-/** Where the thumb sits inside its track, once any transition has finished. */
 async function thumbOffset(label: string): Promise<number> {
   const { track, thumb } = partsOf(label);
   await Promise.all(thumb.getAnimations().map((a) => a.finished));
@@ -45,8 +34,6 @@ describe("Switch", () => {
     ));
     const off = await thumbOffset("off");
     const on = await thumbOffset("on");
-    // The track is 36px wide and the thumb 14px: the thumb travels most of the
-    // difference, not a pixel or two a stray rule could explain.
     expect(on - off).toBeGreaterThanOrEqual(14);
   });
 
@@ -60,7 +47,7 @@ describe("Switch", () => {
     const off = getComputedStyle(partsOf("off").track).backgroundColor;
     const on = getComputedStyle(partsOf("on").track).backgroundColor;
     expect(on).not.toBe(off);
-    expect(on).toBe("rgb(47, 75, 216)"); // --ui-accent in the test palette
+    expect(on).toBe("rgb(47, 75, 216)");
   });
 
   it("paints read-only exactly as the live control, because the state is the content", () => {

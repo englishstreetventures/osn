@@ -18,7 +18,6 @@ const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const TIERS: readonly Tier[] = ["dev", "production"];
 
 const sources = new Map<string, string>();
-/** Every source file under `dir`, concatenated. */
 function sourceText(dir: string): string {
   const cached = sources.get(dir);
   if (cached !== undefined) return cached;
@@ -35,7 +34,6 @@ const reads = (dir: string, name: string): boolean =>
 
 const read = (path: string): string => readFileSync(join(REPO_ROOT, path), "utf8");
 
-/** The secrets osn/api/wrangler.toml marks `REQUIRED non-local`: osn-api refuses to serve outside local without them. */
 const OSN_API_REQUIRED_NON_LOCAL = [
   ...read("osn/api/wrangler.toml").matchAll(/^#\s+([A-Z][A-Z0-9_]+)\s.*REQUIRED non-local/gm),
 ].map((match) => match[1]!);
@@ -90,8 +88,6 @@ describe("secret inventory", () => {
   });
 
   test("osn-api declares every secret it fails closed without, on both tiers", () => {
-    // OSN_PAIRWISE_SALT: every OIDC subject is derived from it, and a release
-    // refuses osn-api while it is not live.
     const failClosed = [...OSN_API_REQUIRED_NON_LOCAL, "OSN_PAIRWISE_SALT"];
     expect(OSN_API_REQUIRED_NON_LOCAL.length).toBeGreaterThan(0);
     for (const tier of TIERS) {
@@ -100,8 +96,6 @@ describe("secret inventory", () => {
   });
 
   test("production forbids every name a deployed Worker refuses, so a release refuses a Worker holding one", () => {
-    // osn-api: the passkey-less sign-in, the local mail emulator and the
-    // stand-in token verifier; cire-api: the local mail emulator.
     expect(tierSecrets("osn-api", "production").forbidden).toEqual(
       expect.arrayContaining([
         "DEV_LOGIN_SECRET",
@@ -129,6 +123,18 @@ describe("secret inventory", () => {
     expect(tierSecrets("cire-api", "production").optional).toContain("CIRE_OPS_EMAIL");
     expect(tierSecrets("cire-api", "production").secrets).not.toContain("CIRE_OPS_EMAIL");
     expect(tierSecrets("cire-api", "dev").secrets).not.toContain("CIRE_OPS_EMAIL");
+  });
+
+  test("a release refuses cire-api while an operator's erasure secret is left on it, which no tier needs", () => {
+    const name = "CIRE_OPERATOR_ERASURE_SECRET";
+    expect(tierSecrets("cire-api", "production").forbidden).toContain(name);
+    for (const tier of TIERS) {
+      const row = tierSecrets("cire-api", tier);
+      expect({ tier, needed: row.secrets.includes(name) || row.optional.includes(name) }).toEqual({
+        tier,
+        needed: false,
+      });
+    }
   });
 
   test("dev forbids the local mail emulator's address, which a deployed Worker refuses", () => {
@@ -169,8 +175,7 @@ describe("secret inventory", () => {
     }
   });
 
-  test("osn-api, zap-api and cire-api keep the ARC key-id secret on both tiers once set, and need it on neither", () => {
-    // Required, an unset `dev` Environment secret would fail the dev deploy.
+  test("osn-api, zap-api and cire-api need the ARC key-id secret on both tiers", () => {
     const name = "OSN_ARC_KID_SECRET";
     for (const worker of ["osn-api", "zap-api", "cire-api"] as const) {
       for (const tier of TIERS) {
@@ -180,18 +185,14 @@ describe("secret inventory", () => {
           tier,
           optional: row.optional.includes(name),
           required: row.secrets.includes(name),
-        }).toEqual({ worker, tier, optional: true, required: false });
+        }).toEqual({ worker, tier, optional: false, required: true });
       }
     }
   });
 
   test("cire-api needs the owner-notice mark key on both tiers, and no other Worker holds it", () => {
-    // Without it cire-api keeps no owner-notice mark, so a D1 restore could
-    // email an owner twice; the stacks refuse a deploy without it.
     const name = "CIRE_OWNER_NOTICE_MARK_SECRET";
     expect(reads("cire/api/src", name)).toBe(true);
-    // The Worker entry hands its own binding of it to the mark store, in code,
-    // not only in a comment.
     const entry = read("cire/api/src/index.ts")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "");
@@ -218,6 +219,19 @@ describe("secret inventory", () => {
     expect(reads("zap/api/src", "GROWTHBOOK_CLIENT_KEY")).toBe(false);
     expect(tierSecrets("zap-api", "production").forbidden).toContain("GROWTHBOOK_CLIENT_KEY");
     expect(tierSecrets("cire-api", "production").secrets).toContain("GROWTHBOOK_CLIENT_KEY");
+  });
+
+  test("the billing Worker holds its own Stripe key and webhook secret on both tiers, never cire-api's platform key; production's stay on the Worker", () => {
+    for (const tier of ["dev", "production"] as const) {
+      const row = tierSecrets("billing-api", tier);
+      expect(row.secrets).toEqual(["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"]);
+      expect(row.optional).toEqual([]);
+      expect(row.forbidden).toContain("STRIPE_SECRET_KEY");
+    }
+    expect(tierSecrets("billing-api", "production")).toMatchObject({
+      scriptName: "billing-api-production",
+      source: "worker",
+    });
   });
 
   test("no name collides with what Alchemy or the deploy job sets", () => {

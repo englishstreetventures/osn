@@ -1,17 +1,3 @@
-/**
- * `Button variant="choice"`, measured in Chromium against cire's two ramps.
- *
- * A choice is one answer among several with the chosen one marked: the guest
- * sheet's Attending and Not attending, the host's preview toggle, palette
- * presets and registry pictures. Each case is one way it can fail the person
- * choosing: the answer they just gave fades while it saves, a locked answer
- * still takes a click or still reacts to the pointer, the host's busy pictures
- * stop fading, chosen and unchosen look alike, the hover stops sitting halfway
- * between the two, the chosen and a hovered answer differ by gold strength
- * alone, a chosen radio loses its ring under the pointer, a word falls under
- * 4.5:1, or a hover or a choice moves on the wrong clock.
- */
-
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,7 +21,6 @@ function Ramp(props: { ramp?: Ramp; children: JSX.Element }) {
   );
 }
 
-/** A colour as painted over the element's backdrop, as `[r, g, b]`. */
 function onGround(el: Element, color: string): [number, number, number] {
   const ground = getComputedStyle(el.parentElement!).backgroundColor;
   return composite([ground, color]);
@@ -45,23 +30,19 @@ function distance(a: readonly number[], b: readonly number[]): number {
   return Math.hypot(...a.map((v, i) => v - b[i]!));
 }
 
-/** The colour a `box-shadow` ring paints, or `none`. */
 function ringColor(el: Element): string {
   const shadow = getComputedStyle(el).boxShadow;
   if (shadow === "none") return "none";
-  // Chromium writes the colour first: "oklch(… / 0.6) 0px 0px 0px 1px, …".
   const rings = shadow.split(/,(?![^(]*\))/).map((s) => s.trim());
   const visible = rings.find((r) => !r.startsWith("rgba(0, 0, 0, 0)") && !/\/ 0\)/.test(r));
   return visible ? visible.replace(/\s+-?\d+(\.\d+)?px.*$/, "") : "none";
 }
 
-/** The spread of the ring `ringColor` reads, in px, or 0. */
 function ringSpread(el: Element): number {
   const shadow = getComputedStyle(el).boxShadow;
   if (shadow === "none") return 0;
   const rings = shadow.split(/,(?![^(]*\))/).map((s) => s.trim());
   const visible = rings.find((r) => !r.startsWith("rgba(0, 0, 0, 0)") && !/\/ 0\)/.test(r));
-  // Offsets, blur, then the spread: the last length is the ring's width.
   const lengths = visible?.match(/-?\d+(\.\d+)?px/g) ?? [];
   return lengths.length ? Number.parseFloat(lengths.at(-1)!) : 0;
 }
@@ -70,7 +51,6 @@ async function settled(el: Element) {
   await Promise.all(el.getAnimations().map((a) => a.finished));
 }
 
-/** Rest, so a later assertion can say "nothing changed". */
 function look(el: Element) {
   const style = getComputedStyle(el);
   return {
@@ -159,7 +139,6 @@ describe('Button variant="choice"', () => {
       expect(onGround(chosen, getComputedStyle(chosen).borderTopColor)).not.toEqual(
         onGround(other, getComputedStyle(other).borderTopColor),
       );
-      // A ring outside the edge: the sign that is not colour alone.
       expect(ringColor(chosen)).not.toBe("none");
       expect(ringColor(other)).toBe("none");
     });
@@ -186,7 +165,6 @@ describe('Button variant="choice"', () => {
       const share = distance(restEdge, hoverEdge) / distance(restEdge, chosenEdge);
       expect(share).toBeGreaterThan(0.3);
       expect(share).toBeLessThan(0.7);
-      // A ring arrives, fainter than the chosen answer's.
       expect(ringColor(other)).not.toBe("none");
       const ground = onGround(other, "transparent");
       expect(distance(ground, onGround(other, ringColor(other)))).toBeLessThan(
@@ -216,8 +194,6 @@ describe('Button variant="choice"', () => {
     render(() => (
       <Ramp>
         <div role="radiogroup" aria-label="Picture">
-          {/* A radio group of `Button`s, as the registry's picture picker draws
-              one: the case is the `aria-checked` half of the chosen mark. */}
           {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role */}
           <Button variant="choice" role="radio" aria-checked="true">
             Sage
@@ -248,9 +224,6 @@ describe('Button variant="choice"', () => {
   });
 
   it("draws the chosen ring twice as wide as a hovered one, so the two differ by more than gold", async () => {
-    // While the pointer rests on the unchosen answer both wear a ring. Told
-    // apart by strength alone, they look alike to someone who cannot tell gold
-    // strengths apart; the chosen ring's width is the mark a hover never adds.
     render(() => (
       <Ramp>
         <Button variant="choice" aria-pressed="true">
@@ -285,8 +258,6 @@ describe('Button variant="choice"', () => {
   });
 
   it("keeps the chosen answer's edge apart from a hovered one's, in both ramps", async () => {
-    // While the pointer rests on the unchosen answer both wear a ring; the
-    // chosen one's edge and ring are the full accent, the hovered one's half.
     for (const ramp of RAMPS) {
       render(() => (
         <Ramp ramp={ramp}>
@@ -305,16 +276,12 @@ describe('Button variant="choice"', () => {
       const ground = onGround(other, "transparent");
       const chosenEdge = onGround(chosen, getComputedStyle(chosen).borderTopColor);
       const hoverEdge = onGround(other, getComputedStyle(other).borderTopColor);
-      // At least a third of the way from the ground to the chosen edge apart.
       expect(distance(chosenEdge, hoverEdge)).toBeGreaterThan(distance(ground, chosenEdge) / 3);
       cleanup();
     }
   });
 
   it("moves its hover on the fast step, never the focus ring", () => {
-    // Values apart from the fallbacks, so the tokens are what is read. The
-    // chosen states' clocks, one per property, are held by
-    // `portal-pills.browser.test.tsx` "the clock each change runs on".
     render(() => (
       <div style={{ "--dur-fast": "70ms", "--dur-base": "170ms" }}>
         <Ramp>

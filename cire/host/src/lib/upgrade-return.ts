@@ -1,13 +1,3 @@
-// Coming back from Stripe.
-//
-// The receipt rides in the QUERY (`?upgrade=<id>&w=<weddingId>&m=<module>`),
-// never the fragment: the portal is hash-routed, so the hash is the route, and
-// nothing in this product asks Stripe to preserve a fragment.
-//
-// NOTHING HERE GRANTS ANYTHING. A purchase raises the wedding's tier when the
-// signature-verified webhook says so; this only asks what happened. A
-// hand-typed `?upgrade=` therefore buys nobody anything — at worst it polls a
-// purchase that is not theirs and is told 404.
 import { isDotSegment, isModule, type Module } from "./dashboard-route";
 
 interface UpgradeReturn {
@@ -29,7 +19,6 @@ export function readUpgradeReturn(search: string): UpgradeReturn | null {
   const purchaseId = params.get("upgrade");
   const weddingId = params.get("w");
   if (!purchaseId || !weddingId) return null;
-  // Both land in an API path; a dot segment would resolve to a different route.
   if (isDotSegment(purchaseId) || isDotSegment(weddingId)) return null;
   const rawModule = params.get("m");
   return {

@@ -81,7 +81,6 @@ describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
     seedClaim(db, "vc_expired", new Date(NOW.getTime() - 1000));
     seedClaim(db, "vc_expired_consumed", new Date(NOW.getTime() - 1000), NOW);
     seedClaim(db, "vc_live", new Date(NOW.getTime() + 1000));
-    // Consumed but unexpired: kept until expiry (audit value).
     seedClaim(db, "vc_live_consumed", new Date(NOW.getTime() + 1000), NOW);
 
     const deleted = await Effect.runPromise(
@@ -104,7 +103,6 @@ describe("maintenanceSweeps.sweepStalePreviews", () => {
     const staleAt = NOW.getTime() - PREVIEW_STALE_AFTER_MS - 1000;
     seedImport(db, "imp_stale", "preview", staleAt);
     seedImport(db, "imp_fresh", "preview", NOW.getTime() - 1000);
-    // Applied rows are the change history — never swept here, however old.
     seedImport(db, "imp_applied_old", "applied", staleAt);
 
     const reaped: string[] = [];
@@ -141,8 +139,6 @@ describe("maintenanceSweeps.sweepStalePreviews", () => {
 });
 
 describe("maintenanceSweeps — error channel", () => {
-  // The cron handler catches MaintenanceSweepError via Effect.catch; a throw
-  // that escaped as a defect would slip past it. These pin the typed mapping.
   const throwingDb = {
     delete: () => {
       throw new Error("boom: delete");
@@ -193,15 +189,6 @@ describe("maintenanceSweeps — error channel", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Handing a retired Standard account back
-// ---------------------------------------------------------------------------
-
-/**
- * A retired Standard account stays connected 120 days, then the daily sweep
- * hands it back with `POST /oauth/deauthorize`, judged per account over every
- * unreleased retired row naming it.
- */
 describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
   const OLD = new Date(NOW.getTime() - 121 * DAY_MS);
@@ -253,7 +240,6 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
       .run();
   }
 
-  /** `weddingId`'s settings name `account`, connected at `connectedAt`. */
   function names(db: TestDb, weddingId: string, account: string, connectedAt = NOW) {
     db.insert(registrySettings)
       .values({
@@ -299,7 +285,6 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   const refused = (status: number, code?: string) =>
     Effect.fail(new StripeError({ reason: "refused", status, ...(code ? { code } : {}) }));
 
-  /** A Stripe stand-in that records each call; by default every call succeeds. */
   function stripe(
     opts: {
       deauthorize?: (id: string) => Effect.Effect<void, StripeError>;
@@ -519,18 +504,15 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
       result = await sweep(layer, failing.client);
     });
     expect(result).toMatchObject({ released: 0, failed: 1 });
-    // The attempt is marked on the account's unreleased row alone.
     expect(rows(db)).toEqual([
       { account: "acct_a", released: earlier, tried: null },
       { account: "acct_a", released: null, tried: NOW },
     ]);
-    // The account's id, for a hand fix.
     expect(logs).toMatch(/stripe account not handed back[\s\S]*acct_a/);
     expect(await counterValue(CIRE_METRICS.registryStripeHandBack, { result: "failed" })).toBe(
       before + 1,
     );
 
-    // A newer retire, never tried, goes before the account that failed.
     retire(db, "acct_b", { retiredAt: new Date(OLD.getTime() + DAY_MS) });
     const next = stripe({ deauthorize: () => refused(400, "invalid_client") });
     await sweep(layer, next.client, new Date(NOW.getTime() + DAY_MS));
@@ -567,7 +549,6 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   it("clears a wedding that connected the account before Stripe answered, and leaves one connected after", async () => {
     const { db, layer } = setup();
     retire(db, "acct_a");
-    // The run's own clock is long past; Stripe answers now.
     const before = new Date(NOW.getTime() + 1000);
     const after = new Date(Date.now() + 60_000);
     const s = stripe({
@@ -593,8 +574,6 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   it("clears a wedding whose connect landed after Stripe revoked the account, when Stripe no longer reaches it", async () => {
     const { db, layer } = setup();
     retire(db, "acct_a");
-    // The attach of a connect made at Stripe before the revoke commits after
-    // the release, stamped later than the call.
     const s = stripe({
       deauthorize: () =>
         Effect.sync(() => names(db, "w2", "acct_a", new Date(Date.now() + 60_000))),
@@ -626,7 +605,6 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
         deauthorize: (id) => (id === "acct_a" ? Effect.sync(() => landing(db)) : Effect.void),
       });
       expect(await sweep(layer, s.client)).toMatchObject({ handedBack: 2, held: 1 });
-      // The account that is still due after the landing is handed back.
       expect(s.calls).toEqual(["deauthorize acct_a", "deauthorize acct_c"]);
     },
   );
@@ -666,15 +644,11 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     expect(result).toMatchObject({ handedBack: 1, failed: 1 });
     failing.restore();
     expect(logs).toMatch(/stripe account hand-back failed[\s\S]*acct_a/);
-    // The write that would mark the attempt may be what failed, so none is
-    // made: the account stays first in line.
     expect(rows(db).map((row) => [row.account, row.released !== null, row.tried])).toEqual([
       ["acct_a", false, null],
       ["acct_b", true, null],
     ]);
 
-    // Stripe let acct_a go on that first call; now it refuses it, and the
-    // control account proves the key still reaches the platform.
     names(db, "w2", "acct_live");
     const next = stripe({
       deauthorize: () => refused(400, "invalid_client"),

@@ -1,53 +1,3 @@
-/**
- * What counts as a literal motion value, decided in one place for both halves
- * of the check: `house/no-literal-motion` reads TypeScript and JavaScript,
- * which oxlint parses, and `scripts/check-motion-literals.ts` reads `.css` and
- * `.astro` files, which oxlint never parses. Both import this file, so the two
- * cannot disagree about a value.
- *
- * A motion's duration, delay and curve come from a token chosen by its job
- * (wiki/shared/design-tokens.md §Motion; cire's `--dur-*` and `--ease-*`), so
- * a change of pace is one edit and every motion that shares a job moves with
- * it. A number written where it is used follows nothing.
- *
- * A **motion declaration** is one whose property is in `MOTION_PROPERTIES`.
- * Custom properties never are: `--dur-fast: 120ms` is a token's definition,
- * which is where a literal belongs. In a motion declaration's value, after
- * every `calc(…)` holding `var(--motion-scale` and then every `var(…)` are
- * removed (so a fallback never counts), a literal is:
- *
- * - a non-zero time (`200ms`, `.2s`); zero chooses no timing and passes;
- * - an easing written out: `cubic-bezier(…)`, `steps(…)`, `linear(…)`, or a
- *   keyword (`ease`, `ease-in`, `ease-out`, `ease-in-out`, `linear`,
- *   `step-start`, `step-end`);
- * - `all` in `transition` or `transition-property`: it animates whatever
- *   changes next, layout included, and names nothing a reader can check.
- *
- * A property is matched without regard to case or a vendor prefix:
- * `-webkit-transition` is `transition`.
- *
- * Nothing inside `@media (prefers-reduced-motion: reduce)` is a literal: the
- * near-zero durations there switch motion off rather than time it. A query
- * that negates or lists (`not (…: reduce)`, `(…: reduce), (min-width: 0)`)
- * also matches where motion is on, so it exempts nothing. A declaration also
- * passes when it carries a `/* motion-literal: <reason> *\/` comment with a
- * reason, inside it, on the line above it, or after its `;` on the same line:
- * the house form for a literal no token of its job can replace.
- *
- * A Tailwind class is judged by what it compiles to (Tailwind 4.3):
- * `duration-200` and `delay-150` write the number, `ease-linear` writes
- * `linear`, and arbitrary values (`duration-[…]`, `ease-[…]`, `animate-[…]`,
- * `[transition:…]`) write what is in the brackets. `ease-in`, `ease-out` and
- * `ease-in-out` read the app's `--ease-*` theme variable: a token where the
- * app sets one (`themeEasingsFor`), Tailwind's stock curve where it does not.
- * Every named `animate-*` passes. `transition-all` is
- * `transition-property: all`.
- *
- * This file imports nothing and uses only erasable TypeScript: CI's
- * `script-tests` job runs it with no install, and `bun run lint` loads it
- * under Node's type stripping.
- */
-
 /** One literal found: where, what was written, and the literals in it. */
 export type MotionFinding = {
   /** 1-based line in the text given. */
@@ -60,14 +10,12 @@ export type MotionFinding = {
   readonly literals: readonly string[];
 };
 
-/** A finding before it is positioned: its offset in the whole text. */
 type Found = {
   readonly offset: number;
   readonly text: string;
   readonly literals: readonly string[];
 };
 
-/** The properties whose values time or shape a motion. */
 const MOTION_PROPERTIES = new Set([
   "transition",
   "transition-property",
@@ -101,12 +49,6 @@ export type ThemeEasings = ReadonlySet<string>;
 
 const NO_THEME_EASINGS: ThemeEasings = new Set();
 
-/**
- * Every cire app's stylesheet (`cire/*\/src/styles/global.css`) sets
- * `--ease-out` and `--ease-in-out` in `@theme static`, so there `ease-out` and
- * `ease-in-out` read cire's ladder. No other app sets any `--ease-*`, and none
- * sets `--ease-in`.
- */
 const CIRE_THEME_EASINGS: ThemeEasings = new Set(["ease-out", "ease-in-out"]);
 
 /** The named easings whose theme variable the app holding `path` sets. */
@@ -125,10 +67,6 @@ export function formatLiterals(literals: readonly string[]): string {
   return literals.map((literal) => `\`${literal}\``).join(", ");
 }
 
-// ---------------------------------------------------------------------------
-// Values
-
-/** Index of the `)` closing the `(` at `open`, or the end of `text`. */
 function closingParen(text: string, open: number): number {
   let depth = 0;
   for (let i = open; i < text.length; i++) {
@@ -141,7 +79,6 @@ function closingParen(text: string, open: number): number {
   return text.length - 1;
 }
 
-/** `text` with every call of `name(…)` that `blankIf` accepts replaced by spaces. */
 function blankCalls(text: string, name: string, blankIf: (call: string) => boolean): string {
   const pattern = new RegExp(`(?<![\\w-])${name}\\(`, "g");
   let out = text;
@@ -187,10 +124,6 @@ export function declarationLiterals(property: string, value: string): string[] {
   return found.toSorted((a, b) => a.at - b.at).map((f) => f.text);
 }
 
-// ---------------------------------------------------------------------------
-// Positions
-
-/** Turns an offset into a 1-based line and column. */
 function locator(text: string): (offset: number) => { line: number; column: number } {
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === "\n") starts.push(i + 1);
@@ -206,15 +139,10 @@ function locator(text: string): (offset: number) => { line: number; column: numb
   };
 }
 
-/** A `motion-literal:` comment body with a reason after the colon. */
 function isMarker(body: string): boolean {
   return /^\s*motion-literal:\s*\S/.test(body);
 }
 
-/**
- * `text` with each of `ranges` (`[from, to)`, in order, not overlapping)
- * replaced by spaces, newlines kept, built in one pass.
- */
 function blankRanges(text: string, ranges: readonly (readonly [number, number])[]): string {
   if (ranges.length === 0) return text;
   const parts: string[] = [];
@@ -227,21 +155,11 @@ function blankRanges(text: string, ranges: readonly (readonly [number, number])[
   return parts.join("");
 }
 
-// ---------------------------------------------------------------------------
-// CSS
-
-/** CSS text made safe to split, and where its markers are. */
 type MaskedCss = {
-  /** The text with comments and string contents blanked, offsets kept. */
   readonly masked: string;
-  /** Where each marker comment starts. */
   readonly markers: readonly number[];
 };
 
-/**
- * CSS text with every comment and the inside of every quoted string blanked,
- * offsets kept, and the start offset of each marker comment.
- */
 function maskCss(text: string): MaskedCss {
   const ranges: [number, number][] = [];
   const markers: number[] = [];
@@ -267,27 +185,20 @@ function maskCss(text: string): MaskedCss {
 }
 
 const REDUCED_MOTION = /@media\b[^{]*\bprefers-reduced-motion\s*(?::\s*reduce\b|\))/i;
-/** A query that negates or lists: it can match where motion is on. */
 const NOT_ONLY_REDUCED = /\bnot\b|,/i;
 const DECLARATION = /^\s*(-?[A-Za-z][\w-]*)\s*:/;
 const APPLY = /^\s*@apply\b/;
 
-/** Whether an at-rule prelude applies only where the reader asked for reduced motion. */
 function onlyReducedMotion(prelude: string): boolean {
   return REDUCED_MOTION.test(prelude) && !NOT_ONLY_REDUCED.test(prelude);
 }
 
-/**
- * The offset of the `;` a marker trails on the same line, or undefined when
- * the marker sits inside or above a declaration instead.
- */
 function trailedSemicolon(masked: string, marker: number): number | undefined {
   let i = marker - 1;
   while (i >= 0 && (masked[i] === " " || masked[i] === "\t")) i--;
   return masked[i] === ";" ? i : undefined;
 }
 
-/** Findings in `text[from, to)`, with offsets into the whole of `text`. */
 function cssFindings(text: string, from: number, to: number, themeEasings: ThemeEasings): Found[] {
   const { masked, markers } = maskCss(text.slice(from, to));
   const trailing = markers.map((at) => trailedSemicolon(masked, at));
@@ -295,7 +206,6 @@ function cssFindings(text: string, from: number, to: number, themeEasings: Theme
   const reduced: boolean[] = [];
   let start = 0;
 
-  /** Whether a marker keeps the declaration in `[start, end)`. */
   const kept = (end: number): boolean =>
     markers.some((at, i) => {
       const trails = trailing[i];
@@ -337,7 +247,6 @@ function cssFindings(text: string, from: number, to: number, themeEasings: Theme
   return findings;
 }
 
-/** `found`, positioned by line and column in `text` and in order. */
 function positioned(text: string, found: readonly Found[]): MotionFinding[] {
   if (found.length === 0) return [];
   const locate = locator(text);
@@ -360,10 +269,6 @@ export function checkCss(
   return positioned(text, cssFindings(text, 0, text.length, themeEasings));
 }
 
-// ---------------------------------------------------------------------------
-// Tailwind classes
-
-/** `token` split on `:` outside brackets and parentheses. */
 function splitVariants(token: string): string[] {
   const parts: string[] = [];
   let depth = 0;
@@ -381,7 +286,6 @@ function splitVariants(token: string): string[] {
   return parts;
 }
 
-/** An arbitrary value as CSS: Tailwind reads `_` as a space. */
 function arbitrary(value: string): string {
   return value.replaceAll("_", " ");
 }
@@ -421,7 +325,6 @@ export function classLiterals(
 
 const CLASS_TOKEN = /[^\s"'`]+/g;
 
-/** Findings among the class tokens of `text[from, to)`, with offsets into all of `text`. */
 function classFindings(
   text: string,
   from: number,
@@ -444,9 +347,6 @@ export function checkClassTokens(
 ): MotionFinding[] {
   return positioned(text, classFindings(text, 0, text.length, themeEasings));
 }
-
-// ---------------------------------------------------------------------------
-// Strings in TypeScript
 
 const CSS_DECLARATION =
   /(?<![[\w-])(?:-(?:webkit|moz|ms|o)-)?(?:transition|animation)(?:-(?:property|duration|delay|timing-function))?\s*:/i;
@@ -474,14 +374,9 @@ export function checkDeclaration(property: string, value: string): string[] {
   return markers.length > 0 ? [] : declarationLiterals(property, masked);
 }
 
-// ---------------------------------------------------------------------------
-// Astro
-
-/** A comment in Astro markup: an HTML comment, or a JS comment in braces. */
 const MARKUP_COMMENT = /<!--([\s\S]*?)-->|\{\s*\/\*([\s\S]*?)\*\/\s*\}/g;
 const BLOCK = /<(style|script)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
 const STYLE_ATTRIBUTE = /(?<![\w-])style\s*=\s*(["'])([\s\S]*?)\1/g;
-/** A line of script that is only a `motion-literal:` comment with a reason. */
 const SCRIPT_MARKER = /^\s*(?:\/\/|\/\*)\s*motion-literal:\s*\S/;
 
 /**
@@ -501,7 +396,6 @@ export function checkAstro(
   const lines = text.split("\n");
   const locate = locator(text);
 
-  /** Whether the line above the one holding `offset` is a script marker. */
   const scriptMarked = (offset: number): boolean =>
     SCRIPT_MARKER.test(lines[locate(offset).line - 2] ?? "");
 
@@ -524,7 +418,6 @@ export function checkAstro(
   found.push(...script.filter((finding) => !scriptMarked(finding.offset)));
   let markup = blankRanges(text, blanked);
 
-  /** End offsets of marker comments; every comment is blanked from the markup. */
   const markerEnds = new Set<number>();
   const comments: [number, number][] = [];
   for (const match of markup.matchAll(MARKUP_COMMENT)) {
@@ -533,7 +426,6 @@ export function checkAstro(
   }
   markup = blankRanges(markup, comments);
 
-  /** Whether the tag holding `offset` has a marker straight before it. */
   const marked = (offset: number): boolean => {
     let i = markup.lastIndexOf("<", offset);
     if (i === -1) return false;

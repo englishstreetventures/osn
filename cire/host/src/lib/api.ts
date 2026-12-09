@@ -1,8 +1,3 @@
-// All cire/api calls go through useAuth().authFetch so the cire session
-// cookie rides along on every request. Components call useAuth() directly
-// (they all render under the single AuthProvider root in OrganiserApp)
-// rather than importing a fetch singleton — authFetch lives in the
-// AuthProvider context.
 import { CIRE_API_URL } from "./osn";
 
 export const apiUrl = (path: string) => `${CIRE_API_URL}${path}`;
@@ -20,28 +15,18 @@ export const apiUrl = (path: string) => `${CIRE_API_URL}${path}`;
 export const weddingPath = (weddingId: string, rest = "") =>
   `/api/organiser/weddings/${encodeURIComponent(weddingId)}${rest}`;
 
-/**
- * The tag as an error NAME at the head of the printout — bare, or behind
- * Effect's `(FiberFailure)` prefix. Anchored, not a substring scan:
- * errors reaching this predicate include `EnquiryApiError`, whose message is
- * the server's `error` code verbatim, so an unanchored match would let a
- * server-supplied string decide to sign the organiser out.
- */
 const FIBER_FAILURE_PRINTOUT = /^(?:\(FiberFailure\)\s*)?AuthExpiredError\b/;
 
 /**
  * `authFetch` rejects with `AuthExpiredError` (from `@shared/rp-auth`) when
- * cire/api answers 401 — the session cookie is gone or expired. The error may
- * arrive wrapped, so the printout check catches a FiberFailure form too.
+ * cire/api answers 401 — the session cookie is gone or expired. The check reads
+ * the error's `_tag` first, then its printout, anchored at the head.
  * Callers should redirect to sign-in when this returns true.
  */
 export function isAuthExpired(err: unknown): boolean {
   if (typeof err === "object" && err !== null && "_tag" in err) {
     if ((err as { _tag: unknown })._tag === "AuthExpiredError") return true;
   }
-  // `String(x)` throws on a null-prototype object (no `toString` to reach).
-  // This runs inside `catch` blocks, so a throw here would swap a recoverable
-  // expiry for an unhandled rejection.
   try {
     return FIBER_FAILURE_PRINTOUT.test(String(err));
   } catch {
@@ -49,11 +34,6 @@ export function isAuthExpired(err: unknown): boolean {
   }
 }
 
-/**
- * The login page's path with any trailing slashes. Start-anchored, so a run of
- * slashes elsewhere in a crafted address is read once, not once per slash; and
- * free of a quoted `/login`, so the bundle names the page only as it is linked.
- */
 const LOGIN_PAGE = /^\/login\/*$/;
 
 /**
@@ -77,7 +57,6 @@ export function redirectToLogin(): void {
   window.location.href = target;
 }
 
-/** Set from the moment a sign-out starts: see {@link signOutToLogin}. */
 let signingOut = false;
 
 /**
@@ -106,24 +85,12 @@ export async function signOutToLogin(logout: () => Promise<void>): Promise<void>
  * observe — overriding `window.location` wholesale is what hangs happy-dom.
  */
 export function navigateTo(url: string): void {
-  // Scheme-checked before assignment. Assigning a `javascript:` URL to
-  // `location.href` from same-origin script EXECUTES it in this origin, so an
-  // unchecked version is a script-execution sink whose safety depends on every
-  // present and future caller having sanitised its input. Today the only caller
-  // passes a Stripe Checkout URL that our API validated as `typeof === "string"`
-  // and nothing more. Refusing here makes the function safe by construction
-  // instead.
   let parsed: URL;
   try {
-    // Parsed with NO base, so a relative string is refused rather than
-    // resolved against the current page. This function exists to LEAVE the app
-    // for a payment provider; anything that is not an absolute URL is not that,
-    // and silently navigating somewhere same-origin would hide the mistake.
     parsed = new URL(url);
   } catch {
     return;
   }
-  // `http:` stays admissible for local dev, where the portal is not on HTTPS.
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return;
   window.location.href = parsed.href;
 }
@@ -149,8 +116,6 @@ export async function allAuthFirst<T extends readonly Promise<unknown>[]>(
   promises: readonly [...T],
 ): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
   const results = await Promise.allSettled(promises);
-  // An expired session wins over any other reason; failing that, the first
-  // rejection, which is what `Promise.all` would have thrown anyway.
   let chosen: { readonly reason: unknown } | undefined;
   for (const result of results) {
     if (result.status !== "rejected") continue;
@@ -161,9 +126,5 @@ export async function allAuthFirst<T extends readonly Promise<unknown>[]>(
     chosen ??= result;
   }
   if (chosen) throw chosen.reason;
-  // Nothing rejected, so every promise is already settled and this resolves on
-  // the next tick with the values in order. Deferring to `Promise.all` here
-  // rather than collecting them by hand is what lets the return type be its
-  // type: no assertion, and no chance of the two drifting apart.
   return Promise.all(promises);
 }

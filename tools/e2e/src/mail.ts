@@ -7,8 +7,8 @@
  * `RESEND_API_URL` are both set (`osn/api/src/local.ts`,
  * `cire/api/src/lib/resend-email.ts`); they post to `/emails`
  * and `/emails/batch` (`shared/email/src/resend.ts`). This server takes both,
- * keeps every message in arrival order, and serves them back at
- * `GET /__e2e/mail?to=<address>`.
+ * keeps every message in arrival order, with its reply-to address, and serves
+ * them back at `GET /__e2e/mail?to=<address>`.
  *
  * A flow can make the next send to one address fail: `POST /__e2e/mail/refuse`
  * with `{ "to": "<address>" }` arms it, and that send gets a 403 in Resend's
@@ -33,6 +33,8 @@ export interface CapturedMail {
   readonly subject: string;
   readonly text: string;
   readonly html: string;
+  /** Where a reply goes (`reply_to`), or "" when the message names none. */
+  readonly replyTo: string;
   /** The batch call's `Idempotency-Key`, or "" when it had none or came alone. */
   readonly idempotencyKey: string;
   /** The batch call's `x-batch-validation`, or "" when it had none or came alone. */
@@ -44,6 +46,7 @@ interface ResendPayload {
   readonly subject?: string;
   readonly text?: string;
   readonly html?: string;
+  readonly reply_to?: string | readonly string[];
 }
 
 function capture(payload: ResendPayload, headers?: Headers): CapturedMail {
@@ -53,6 +56,8 @@ function capture(payload: ResendPayload, headers?: Headers): CapturedMail {
     subject: payload.subject ?? "",
     text: payload.text ?? "",
     html: payload.html ?? "",
+    replyTo:
+      typeof payload.reply_to === "string" ? payload.reply_to : (payload.reply_to ?? []).join(","),
     idempotencyKey: headers?.get("idempotency-key") ?? "",
     batchValidation: headers?.get("x-batch-validation") ?? "",
   };
@@ -64,7 +69,6 @@ export interface MailServer {
   stop(): Promise<void>;
 }
 
-/** The refusal a flow arms: Resend's 403 for a sender domain it has not verified. */
 function refusal(to: string): Response {
   return Response.json(
     {

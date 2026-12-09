@@ -36,11 +36,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-// The seating chart's routes over the real app on bun:sqlite. Every case maps
-// to a failure mode listed for this module before its code was written:
-// who may read and write, what the database refuses, which guests a chart
-// shows, and what the venue file prints.
-
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_editor";
 const VIEWER = "usr_viewer";
@@ -51,7 +46,6 @@ const W = BOOTSTRAP_WEDDING_ID;
 const REC = "evt_rec";
 const CER = "evt_cer";
 const OTHER_EVENT = "evt_other";
-/** An event of this wedding with no seating plan yet. */
 const PARTY = "evt_party";
 
 let auth: OsnTestAuth;
@@ -59,14 +53,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/**
- * One wedding with three events — the reception has no stated end (`""`) — and
- * four households: Alpha (Ada, Bo), the host-preview household, a withdrawn
- * household (Gwen) and Charlie (Cy, invited to the ceremony only). The
- * reception and the ceremony each have one selected plan (`PLAN`); the after
- * party, which invites Ada and Bo, has none. A second wedding owned by a
- * stranger has its own event, plan, household and guest.
- */
 function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
@@ -128,8 +114,6 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
       },
     ])
     .run();
-  // Every event but the after party has its one plan, selected, as the API
-  // makes it with the event's first table.
   db.insert(seatingPlans)
     .values(
       [
@@ -202,11 +186,6 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
   return db;
 }
 
-/** A fresh app on a fresh database; each app has its own plan-write budget,
- *  as the Worker's isolates do, at the Worker's size unless one is given. The
- *  export limiter is the app's own too, and wide, so the venue-file reads here
- *  spend no other test file's budget; its limit is tested in
- *  `organiser-weddings.test.ts`. */
 function setup(
   tier: "ivory" | "gold" | "crimson" = "gold",
   seatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
@@ -243,8 +222,6 @@ async function req(
 
 const base = `/api/organiser/weddings/${W}`;
 const theirBase = "/api/organiser/weddings/wed_other";
-/** Each event's selected plan, as `buildDb` writes it; any other event's is a
- *  plan nobody has. */
 const PLAN: Record<string, string> = {
   [REC]: "spl_rec",
   [CER]: "spl_cer",
@@ -256,10 +233,8 @@ const chartPath = (eventId: string, planId?: string) =>
 const plansPath = (eventId: string) => `${base}/seating/events/${eventId}/plans`;
 const planPath = (planId: string) => `${base}/seating/plans/${planId}`;
 const selectPath = (eventId: string) => `${base}/seating/events/${eventId}/selected-plan`;
-/** The tables of an event's selected plan. */
 const tablesPath = (eventId: string) => `${base}/seating/plans/${planOf(eventId)}/tables`;
 const tablePath = (tableId: string) => `${base}/seating/tables/${tableId}`;
-/** A guest's seat in an event's selected plan. */
 const seatPath = (eventId: string, guestId: string) =>
   `${base}/seating/plans/${planOf(eventId)}/guests/${guestId}`;
 
@@ -290,7 +265,6 @@ interface ChartDto {
   guests: GuestDto[];
 }
 
-/** A table in the event's selected plan, or in `planId`. */
 async function createTable(
   app: App,
   eventId: string,
@@ -309,15 +283,12 @@ async function chart(app: App, eventId: string, as = EDITOR, planId?: string): P
   return (await res.json()) as ChartDto;
 }
 
-/** A new plan at the event: blank, or a copy of `copyFrom`. */
 async function createPlan(app: App, eventId: string, name: string, copyFrom?: string) {
   const res = await req(app, "POST", plansPath(eventId), EDITOR, { name, copyFrom });
   expect(res.status).toBe(200);
   return ((await res.json()) as { plan: PlanDto }).plan;
 }
 
-/** Every plan's tables and seats at an event, by plan, as the database holds
- *  them: table names in order, and each guest with their table's name. */
 function plansIn(db: TestDb, eventId: string) {
   const plans = db
     .select()
@@ -350,7 +321,6 @@ function plansIn(db: TestDb, eventId: string) {
   });
 }
 
-/** The stranger's wedding seats its one guest at "Their table". */
 async function seatTheirGuest(app: App) {
   const created = await req(
     app,
@@ -371,11 +341,9 @@ async function seatTheirGuest(app: App) {
   return table;
 }
 
-/** How many rows a table holds. */
 const rowsIn = (db: TestDb, table: SQLiteTable) =>
   db.select({ n: sqlCount() }).from(table).get()?.n ?? 0;
 
-/** Each plan's seats at an event, keyed by plan id. */
 const seatsByPlan = (db: TestDb, eventId: string) =>
   Object.fromEntries(plansIn(db, eventId).map((plan) => [plan.id, plan.seats]));
 
@@ -435,7 +403,6 @@ describe("seating — who may read and write", () => {
       { name: "By cookie" },
     ]);
 
-    // The plan writes sit on an instance of their own, with their own gate.
     const plansBefore = rowsIn(db, seatingPlans);
     expect(
       (await withCookie(dead, "POST", plansPath(REC), { name: "Dead", copyFrom: PLAN[REC] }))
@@ -655,8 +622,6 @@ describe("seating — tables", () => {
     const res = await req(app, "POST", tablesPath(REC), EDITOR, { name: "One more", capacity: 8 });
     expect(res.status).toBe(409);
     expect(await errorOf(res)).toBe("table_limit");
-    // The cap is per plan: another plan of the same event, and the ceremony's,
-    // still take one.
     const alt = await createPlan(app, REC, "Alt");
     await createTable(app, REC, "Alt table", 8, alt.id);
     await createTable(app, CER, "Ceremony table");
@@ -673,7 +638,6 @@ describe("seating — tables", () => {
     expect(
       db.select().from(seatingTables).where(eq(seatingTables.id, table.id)).get()?.capacity,
     ).toBe(4);
-    // Exactly the seated count is allowed.
     expect((await req(app, "PATCH", tablePath(table.id), EDITOR, { capacity: 2 })).status).toBe(
       200,
     );
@@ -724,8 +688,6 @@ describe("seating — tables", () => {
     const { app, db } = setup();
     const one = await createTable(app, REC, "Table 1");
     const two = await createTable(app, REC, "Table 2");
-    // Each id has a valid run at one end, so a pattern anchored at only one
-    // end would take it.
     for (const id of ["x y", 'stb"x', "$.x", `${one.id}"`]) {
       const seat = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: id });
       const reorder = await req(app, "PATCH", `${tablesPath(REC)}/reorder`, EDITOR, {
@@ -820,7 +782,6 @@ describe("seating — limits and other weddings", () => {
     const empty = await req(app, "PATCH", tablePath(mine.id), EDITOR, {});
     expect(empty.status).toBe(200);
     expect(((await empty.json()) as { table: TableDto }).table).toEqual(mine);
-    // An empty patch reads the table back and writes nothing, not even the time.
     expect(db.select().from(seatingTables).where(eq(seatingTables.id, mine.id)).get()).toEqual(
       written,
     );
@@ -840,8 +801,6 @@ describe("seating — seats", () => {
     expect(await jsonBody(move)).toEqual({ guestId: "g_ada", tableId: two.id });
     expect(seatsOf(db, REC)).toEqual([{ tableId: two.id, guestId: "g_ada" }]);
 
-    // The same guest may sit at the ceremony too: one seat per PLAN, and a
-    // plan is one event's.
     const cer = await createTable(app, CER, "Ceremony row");
     await req(app, "PUT", seatPath(CER, "g_ada"), EDITOR, { tableId: cer.id });
     expect(seatsOf(db, CER)).toEqual([{ tableId: cer.id, guestId: "g_ada" }]);
@@ -849,7 +808,6 @@ describe("seating — seats", () => {
     const unseat = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: null });
     expect(await jsonBody(unseat)).toEqual({ guestId: "g_ada", tableId: null });
     expect(seatsOf(db, REC)).toEqual([]);
-    // Unseating again changes nothing and says so the same way.
     const again = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: null });
     expect(await jsonBody(again)).toEqual({ guestId: "g_ada", tableId: null });
   });
@@ -885,7 +843,6 @@ describe("seating — seats", () => {
     expect(await delta()).toEqual({ seat: 2, move: 1, unseat: 0, full: 1 });
     await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: null });
     expect(await delta()).toEqual({ seat: 2, move: 1, unseat: 1, full: 1 });
-    // Unseating a guest with no seat is a no-op, and counts as one.
     await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: null });
     expect(await delta()).toEqual({ seat: 2, move: 1, unseat: 1, full: 1 });
   });
@@ -914,7 +871,6 @@ describe("seating — seats", () => {
     const two = await createTable(app, REC, "Table 2");
     await req(app, "PATCH", tablePath(one.id), EDITOR, { name: "Head table" });
     await req(app, "PATCH", `${tablesPath(REC)}/reorder`, EDITOR, { orderedIds: [two.id, one.id] });
-    // An empty reorder writes nothing, and counts nothing.
     const empty = await req(app, "PATCH", `${tablesPath(REC)}/reorder`, EDITOR, { orderedIds: [] });
     expect(empty.status).toBe(200);
     await req(app, "DELETE", tablePath(two.id), EDITOR);
@@ -965,22 +921,18 @@ describe("seating — seats", () => {
     expect(refusal(() => seat(two.id, PLAN[REC]!, REC, "g_ada"))).toMatch(
       /UNIQUE constraint failed: seating_assignments\.plan_id, seating_assignments\.guest_id/,
     );
-    // A seat claiming one event while its table sits at another is refused too.
     const cer = await createTable(app, CER, "Ceremony row");
     expect(refusal(() => seat(cer.id, PLAN[CER]!, REC, "g_bo"))).toMatch(
       /FOREIGN KEY constraint failed/,
     );
-    // So is a guest the event does not invite.
     expect(refusal(() => seat(one.id, PLAN[REC]!, REC, "g_cy"))).toMatch(
       /FOREIGN KEY constraint failed/,
     );
-    // And a seat claiming a plan its table is not in.
     const alt = await createPlan(app, REC, "Alt");
     const altTable = await createTable(app, REC, "Alt table", 8, alt.id);
     expect(refusal(() => seat(altTable.id, PLAN[REC]!, REC, "g_bo"))).toMatch(
       /FOREIGN KEY constraint failed/,
     );
-    // The same guest in a second plan is a second seat the database allows.
     seat(altTable.id, alt.id, REC, "g_ada");
     expect(seatsByPlan(db, REC)).toEqual({
       [PLAN[REC]!]: ["g_ada@Table 1"],
@@ -1002,7 +954,6 @@ describe("seating — seats", () => {
       { tableId: small.id, guestId: "g_ada" },
       { tableId: big.id, guestId: "g_bo" },
     ]);
-    // Seating a guest where they already sit is not a second seat at a full table.
     const same = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: small.id });
     expect(await jsonBody(same)).toEqual({ guestId: "g_ada", tableId: small.id });
   });
@@ -1022,8 +973,6 @@ describe("seating — seats", () => {
     expect(await errorOf(withdrawn)).toBe("household_withdrawn");
     expect(seatsOf(db, REC)).toEqual([]);
 
-    // A table of another event of this wedding is not this plan's table, and
-    // nor is one of another plan of the same event.
     const cer = await createTable(app, CER, "Ceremony row");
     const wrongEvent = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: cer.id });
     expect(wrongEvent.status).toBe(404);
@@ -1035,7 +984,6 @@ describe("seating — seats", () => {
     });
     expect(wrongPlan.status).toBe(404);
     expect(await errorOf(wrongPlan)).toBe("table_not_found");
-    // And another wedding's plan is not this wedding's.
     const otherPlan = await req(app, "PUT", seatPath(OTHER_EVENT, "g_xeno"), EDITOR, {
       tableId: null,
     });
@@ -1048,7 +996,6 @@ describe("seating — seats", () => {
     const { app, db } = setup();
     const one = await createTable(app, REC, "Table 1");
     const two = await createTable(app, REC, "Table 2");
-    // Seated while the invitation stood, then withdrawn.
     db.update(families).set({ deactivatedAt: null }).where(eq(families.id, "fam_gone")).run();
     await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: one.id });
     db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_gone")).run();
@@ -1084,7 +1031,6 @@ describe("seating — the chart", () => {
       ["g_ada", "attending", false, null],
       ["g_bo", "declined", false, null],
     ]);
-    // What the screen shows, and nothing it does not.
     expect(Object.keys(read.guests[0]!).toSorted()).toEqual([
       "firstName",
       "id",
@@ -1116,8 +1062,6 @@ describe("seating — the chart", () => {
 });
 
 describe("seating — plans", () => {
-  /** The reception's plan with two tables: Ada and Bo at Table 1, Gwen's
-   *  household withdrawn after she was seated at Table 2. */
   async function arranged(app: App, db: TestDb) {
     const one = await createTable(app, REC, "Table 1", 4);
     const two = await createTable(app, REC, "Table 2", 6);
@@ -1168,7 +1112,6 @@ describe("seating — plans", () => {
     expect(copiedIds).toHaveLength(2);
     expect(copiedIds).not.toContain(one.id);
     expect(copiedIds).not.toContain(two.id);
-    // The copy reads as its own chart.
     const read = await chart(app, REC, EDITOR, copy.id);
     expect(read.planId).toBe(copy.id);
     expect(read.tables.map((t) => t.name)).toEqual(["Table 2", "Table 1"]);
@@ -1181,7 +1124,6 @@ describe("seating — plans", () => {
     const { app, db } = setup();
     await arranged(app, db);
     await createTable(app, REC, "Table 3", 2);
-    // Every table at one place: the source orders them by age, then id.
     db.update(seatingTables)
       .set({ sortOrder: 0 })
       .where(eq(seatingTables.planId, PLAN[REC]!))
@@ -1207,12 +1149,8 @@ describe("seating — plans", () => {
         .from(seatingCopyBudget)
         .all()
         .toSorted((a, b) => a.weddingId.localeCompare(b.weddingId));
-    // A blank plan copies nothing, so it writes no count at all.
     await createPlan(app, CER, "Blank first");
     expect(spent()).toEqual([]);
-    // Two tables and three seats: a copy writes five rows. The wedding has
-    // copied all but five today; another wedding's count from yesterday is
-    // stale.
     db.insert(seatingCopyBudget)
       .values([
         { weddingId: W, day: today, copied: MAX_COPIED_ROWS_PER_DAY - 5 },
@@ -1241,15 +1179,12 @@ describe("seating — plans", () => {
     expect(counts()).toEqual(before);
     expect(await refusedBudget()).toBe(refusedBefore + 1);
 
-    // A blank plan copies nothing, so it is made and spends nothing, even
-    // with the day's count past the ceiling.
     db.update(seatingCopyBudget)
       .set({ copied: MAX_COPIED_ROWS_PER_DAY + 1 })
       .where(eq(seatingCopyBudget.weddingId, W))
       .run();
     await createPlan(app, REC, "Blank");
     expect(spent()).toEqual([{ weddingId: W, day: today, copied: MAX_COPIED_ROWS_PER_DAY + 1 }]);
-    // Another wedding's copies are counted on their own.
     const theirs = await req(
       app,
       "POST",
@@ -1291,7 +1226,6 @@ describe("seating — plans", () => {
         ),
       ).toMatch(/seating table plan is not a plan of its event/);
     }
-    // Moving the table's event away from its plan is refused the same way.
     expect(
       refusal(() =>
         db.update(seatingTables).set({ eventId: CER }).where(eq(seatingTables.id, table.id)).run(),
@@ -1350,7 +1284,6 @@ describe("seating — plans", () => {
       expect(await errorOf(res)).toBe("plan_limit");
     }
     expect(counts()).toEqual(before);
-    // The cap is per event.
     await createPlan(app, CER, "Ceremony alt");
   });
 
@@ -1364,7 +1297,6 @@ describe("seating — plans", () => {
       ["POST", plansPath(OTHER_EVENT), { name: "Mine" }, "event_not_found"],
       ["POST", plansPath("evt_nope"), { name: "Mine" }, "event_not_found"],
       ["POST", plansPath(REC), { name: "Mine", copyFrom: theirs }, "plan_not_found"],
-      // A plan of another event of this wedding is not this event's to copy.
       ["POST", plansPath(REC), { name: "Mine", copyFrom: PLAN[CER] }, "plan_not_found"],
       ["PATCH", planPath(theirs), { name: "Mine" }, "plan_not_found"],
       ["DELETE", planPath(theirs), undefined, "plan_not_found"],
@@ -1433,7 +1365,6 @@ describe("seating — plans", () => {
     expect(selected()).toEqual([copy.id]);
     const after = await chart(app, REC);
     expect(after.planId).toBe(copy.id);
-    // The plan in use leads the list; the rest keep their age order.
     expect(after.plans.map((p) => [p.id, p.selected])).toEqual([
       [copy.id, true],
       [PLAN[REC], false],
@@ -1446,14 +1377,11 @@ describe("seating — plans", () => {
       "Reception,Garden,8,Ada,Alpha,Attending",
     ]);
 
-    // Selecting the selected plan again changes nothing; an unknown plan
-    // leaves the selection where it was.
     expect((await req(app, "PUT", selectPath(REC), EDITOR, { planId: copy.id })).status).toBe(200);
     const unknown = await req(app, "PUT", selectPath(REC), EDITOR, { planId: "spl_nope" });
     expect(unknown.status).toBe(404);
     expect(await errorOf(unknown)).toBe("plan_not_found");
     expect(selected()).toEqual([copy.id]);
-    // The first plan, unused now, can go.
     expect((await req(app, "DELETE", planPath(PLAN[REC]!), EDITOR)).status).toBe(200);
     expect(selected()).toEqual([copy.id]);
   });
@@ -1497,7 +1425,6 @@ describe("seating — plans", () => {
         error: "plan_not_found",
       });
     }
-    // A plan id that is not one is refused before it is read.
     for (const query of ["?plan=spl%20x", "?plan=", `?plan=${"x".repeat(200)}`]) {
       const res = await req(app, "GET", `${chartPath(REC)}${query}`, EDITOR);
       expect({ query: query.slice(0, 20), status: res.status }).toEqual({
@@ -1505,8 +1432,6 @@ describe("seating — plans", () => {
         status: 400,
       });
     }
-    // An event with no plan yet: nothing selected, no tables, every guest it
-    // invites unseated.
     const party = await chart(app, PARTY);
     expect(party).toMatchObject({ plans: [], planId: null, tables: [] });
     expect(party.guests.map((g) => [g.id, g.tableId])).toEqual([
@@ -1543,18 +1468,14 @@ describe("seating — plans", () => {
     const refusedDelete = await req(app, "DELETE", planPath(PLAN[REC]!), EDITOR);
     expect(refusedDelete.status).toBe(429);
     expect(plansIn(db, REC)).toEqual(before);
-    // The budget is the plan writes': a table and a seat still land.
     const table = await createTable(app, REC, "Table 1");
     expect(
       (await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: table.id })).status,
     ).toBe(200);
-    // Another person's budget is their own.
     expect((await req(app, "POST", plansPath(REC), OWNER, { name: "Owner's" })).status).toBe(200);
   });
 
   it("gives each person ten plan writes a minute by default, counted before the role gate", async () => {
-    // The Worker's own limiter, which every app without one shares: a profile
-    // no other test uses keeps this test's count its own.
     const db = buildDb();
     const app = createApp(db, { osnTestKey: auth.key });
     const probe = "usr_plan_limit_probe";
@@ -1590,7 +1511,6 @@ describe("seating — plans", () => {
       expect({ body, status: res.status }).toEqual({ body, status: 400 });
     }
     expect(rowsIn(db, seatingPlans)).toBe(before);
-    // A name at its limit is taken.
     expect((await req(app, "POST", plansPath(REC), EDITOR, { name: "x".repeat(80) })).status).toBe(
       200,
     );
@@ -1618,7 +1538,6 @@ describe("seating — plans", () => {
     await req(app, "DELETE", planPath(copy.id), EDITOR);
     await req(app, "DELETE", planPath(blank.id), EDITOR);
     for (let i = rowsIn(db, seatingPlans); i < MAX_PLANS_PER_EVENT + 2; i++) {
-      // Two plans sit at the ceremony and the other wedding's event.
       await createPlan(app, REC, `Alt ${i}`);
     }
     await req(app, "POST", plansPath(REC), EDITOR, { name: "One more" });
@@ -1687,7 +1606,6 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
     const inUse = plansIn(db, REC).find((p) => p.id === PLAN[REC]);
     expect(inUse).toMatchObject({ tables: ["Table 2/8", "Table 1/8"], seats: ["g_ada@Table 2"] });
     expect(plansIn(db, REC).find((p) => p.id === alt.id)).toEqual(altBefore);
-    // A table of another plan is not the plan in use's to seat at.
     const altTable = await createTable(app, REC, "Alt table", 8, alt.id);
     const wrong = await req(app, "PUT", eventSeat(REC, "g_bo"), EDITOR, { tableId: altTable.id });
     expect(wrong.status).toBe(404);
@@ -1718,15 +1636,12 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
       });
     }
     expect(plansIn(db, OTHER_EVENT).map((p) => p.tables)).toEqual([[]]);
-    // The after party has no plan: clearing a seat changes nothing, and a
-    // table there does not exist.
     expect(
       await jsonBody(await req(app, "PUT", eventSeat(PARTY, "g_ada"), EDITOR, { tableId: null })),
     ).toEqual({ guestId: "g_ada", tableId: null });
     const noTable = await req(app, "PUT", eventSeat(PARTY, "g_ada"), EDITOR, { tableId: "stb_x" });
     expect(noTable.status).toBe(404);
     expect(await errorOf(noTable)).toBe("table_not_found");
-    // A reorder at an event with no plan, or another wedding's, writes nothing.
     expect(
       (await req(app, "PATCH", `${eventTables(PARTY)}/reorder`, EDITOR, { orderedIds: ["stb_x"] }))
         .status,
@@ -1740,8 +1655,6 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
     await req(app, "PUT", eventSeat(REC, "g_ada"), EDITOR, { tableId: small.id });
     const before = plansIn(db, REC);
     for (const [guestId, status, error] of [
-      // Bo fits nowhere at a full table; Cy is not invited to the reception;
-      // Xeno is another wedding's; Gwen's household was withdrawn.
       ["g_bo", 409, "table_full"],
       ["g_cy", 404, "guest_not_found"],
       ["g_xeno", 404, "guest_not_found"],
@@ -1790,7 +1703,6 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
     const planMade = () => counterValue(CIRE_METRICS.seatingPlanWrite, { action: "create" });
     const tableMade = () => counterValue(CIRE_METRICS.seatingTableWrite, { action: "create" });
     const before = { plans: await planMade(), tables: await tableMade() };
-    // The first table makes the plan; the second finds it.
     for (const [name, plans] of [
       ["Table 1", 1],
       ["Table 2", 1],
@@ -1835,11 +1747,9 @@ describe("seating — the venue file", () => {
     await req(app, "PUT", seatPath(REC, "g_bo"), EDITOR, { tableId: one.id });
     await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: two.id });
     await req(app, "PUT", seatPath(CER, "g_cy"), EDITOR, { tableId: cer.id });
-    // Withdrawn after being seated: printed, and said so.
     db.update(families).set({ deactivatedAt: null }).where(eq(families.id, "fam_gone")).run();
     await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: one.id });
     db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_gone")).run();
-    // A "maybe" prints as Maybe.
     db.insert(rsvps)
       .values({
         id: "rsvp_cy",
@@ -1849,8 +1759,6 @@ describe("seating — the venue file", () => {
         createdAt: new Date(),
       })
       .run();
-    // The host-preview household can never be seated through the API; one
-    // that exists in the database is still left off the venue's list.
     db.insert(seatingAssignments)
       .values({
         tableId: cer.id,
@@ -1860,11 +1768,9 @@ describe("seating — the venue file", () => {
         createdAt: new Date(),
       })
       .run();
-    // A plan not selected is never in the file.
     const alt = await createPlan(app, REC, "Alt", PLAN[REC]);
     const altTable = await createTable(app, REC, "Alt table", 8, alt.id);
     await req(app, "PUT", `${planPath(alt.id)}/guests/g_ada`, EDITOR, { tableId: altTable.id });
-    // Another wedding's seat is never in this wedding's file.
     await seatTheirGuest(app);
 
     const res = await req(app, "GET", `${base}/seating.csv`, OWNER);
@@ -1889,8 +1795,6 @@ describe("seating — the venue file", () => {
   it("prints no other wedding's table, even one filed under this wedding's plan", async () => {
     const { app, db } = setup();
     await seatTheirGuest(app);
-    // The database refuses such a row itself; with that check dropped, the
-    // file's join on the event still leaves it out.
     db.$client.exec("DROP TRIGGER seating_tables_plan_at_event");
     const now = new Date();
     db.insert(seatingTables)
@@ -1925,16 +1829,11 @@ describe("seating — the venue file", () => {
     const garden = await createPlan(app, REC, "Garden", PLAN[REC]);
     const lawn = await createTable(app, REC, "Lawn", 6, garden.id);
     await req(app, "PUT", `${planPath(garden.id)}/guests/g_bo`, EDITOR, { tableId: lawn.id });
-    // The newer plan, by a minute, is put in use, so only the in-use term
-    // puts it first.
     db.update(seatingPlans)
       .set({ createdAt: new Date(Date.now() + 60_000) })
       .where(eq(seatingPlans.id, garden.id))
       .run();
     await req(app, "PUT", selectPath(REC), EDITOR, { planId: garden.id });
-    // The ceremony, earlier in the event order, has a plan not in use too: it
-    // prints after the reception's plan in use, so a cut at the ceiling drops
-    // plans not in use first.
     const front = await createTable(app, CER, "Front row", 4);
     await req(app, "PUT", seatPath(CER, "g_cy"), EDITOR, { tableId: front.id });
     const aisle = await createPlan(app, CER, "Aisle", PLAN[CER]);
@@ -1954,7 +1853,6 @@ describe("seating — the venue file", () => {
       "Ceremony,Aisle,No,Front row,4,Cy,Charlie,No reply",
       "Reception,Plan 1,No,Table 1,8,Ada,Alpha,Attending",
     ]);
-    // Any other value is the venue file, and the file stays the owner's.
     const venue = await req(app, "GET", `${base}/seating.csv?plans=selected`, OWNER);
     expect((await venue.text()).split("\r\n")).toEqual([
       "Event,Table,Capacity,Guest,Household,RSVP",
@@ -1974,14 +1872,9 @@ describe("seating — the venue file", () => {
     await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: rec.id });
     await req(app, "PUT", seatPath(REC, "g_bo"), EDITOR, { tableId: rec.id });
     await req(app, "PUT", seatPath(CER, "g_ada"), EDITOR, { tableId: cer.id });
-    // A copy of the reception's plan holds two more seats. The locked card's
-    // file prints every plan, so the count counts them too.
     await createPlan(app, REC, "Alt", PLAN[REC]);
-    // A table nobody sits at is a row of the file, and so of the count.
     await createTable(app, CER, "Empty");
-    // Another wedding's seat is not this wedding's.
     await seatTheirGuest(app);
-    // Moved below the module's tier: the count, like the file, is still served.
     setTier(db, W, "ivory");
     const counts = await req(app, "GET", `${base}/module-rows`, OWNER);
     expect(await jsonBody(counts)).toMatchObject({ seats: 6 });
@@ -2009,8 +1902,6 @@ describe("seating — what each answer says, and what a failure hides", () => {
     const theirChart = await req(app, "GET", chartPath(OTHER_EVENT), EDITOR);
     expect(theirChart.status).toBe(404);
     expect(await errorOf(theirChart)).toBe("event_not_found");
-    // Seating in another wedding's plan names the plan, not this wedding's
-    // table that was sent with it.
     const theirSeat = await req(app, "PUT", seatPath(OTHER_EVENT, "g_xeno"), EDITOR, {
       tableId: one.id,
     });
@@ -2029,8 +1920,6 @@ describe("seating — what each answer says, and what a failure hides", () => {
     const table = await createTable(app, REC, "Secret table");
     await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: table.id });
     const alt = await createPlan(app, REC, "Secret plan");
-    // Every D1 error reaches a handler as a defect; dropping the chart's
-    // tables is the cheapest way to raise one on every route.
     db.$client.exec(
       "DROP TABLE seating_assignments; DROP TABLE seating_tables; DROP TABLE seating_plans;",
     );
@@ -2045,7 +1934,6 @@ describe("seating — what each answer says, and what a failure hides", () => {
       ["updateTable", "PATCH", tablePath(table.id), { name: "Secret table" }],
       ["removeTable", "DELETE", tablePath(table.id), undefined],
       ["seat", "PUT", seatPath(REC, "g_ada"), { tableId: table.id }],
-      // The event's own addresses, which act on its plan in use.
       [
         "createTable",
         "POST",

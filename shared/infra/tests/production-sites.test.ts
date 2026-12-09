@@ -25,7 +25,6 @@ const source = readFileSync(
   "utf8",
 );
 
-/** A hold on cire vendor's host, as an entry in PRODUCTION_HOST_HOLDS reads. */
 const VENDOR_HELD: readonly HostHold[] = [
   {
     site: "cire_vendor",
@@ -51,6 +50,8 @@ describe("production-sites.ts", () => {
         "osn-api-production",
         "osn-db-prod",
         "osn-deletion-records",
+        "billing-api-production",
+        "billing-db-prod",
         "cire-api-production",
         "cire-invites",
         "cire-db",
@@ -81,7 +82,6 @@ describe("production-sites.ts", () => {
     expect(siteDomain("musubi_landing", "worker", [])).toBe("www.musubi.social");
     expect(siteDomain("cire_landing", "off", [])).toBeNull();
     expect(siteDomain("cire_vendor", "worker", VENDOR_HELD)).toBeNull();
-    // A hold on one site leaves every other site its host.
     expect(siteDomain("cire_host", "worker", VENDOR_HELD)).toBe("host.cireweddings.com");
     expect(heldHost("cire_vendor", VENDOR_HELD)).toEqual(VENDOR_HELD[0]);
     expect(heldHost("cire_host", VENDOR_HELD)).toBeUndefined();
@@ -92,7 +92,6 @@ describe("production-sites.ts", () => {
       const host = productionHost(surface);
       expect({ host, zone: PRODUCTION_ZONES.includes(zoneOf(host)) }).toEqual({ host, zone: true });
     }
-    // Each workspace `@<product>/<name>` lives in `<product>/<name>` and builds into `dist`.
     for (const surface of SITE_SURFACES) {
       const build = SITE_BUILDS[surface];
       expect(build.directory).toBe(`${build.package.slice(1)}/dist`);
@@ -104,6 +103,7 @@ describe("production-sites.ts", () => {
       cire_api_origin: "https://api.cireweddings.com",
       cire_invites_origin: "https://invite.cireweddings.com",
       osn_api_origin: "https://id.musubi.social",
+      billing_api_origin: "https://billing.musubi.social",
       zap_api_origin: "https://zap.cireweddings.com",
       cire_host_origin: "https://host.cireweddings.com",
       cire_vendor_origin: "https://vendor.cireweddings.com",
@@ -111,7 +111,6 @@ describe("production-sites.ts", () => {
       osn_social_origin: "https://musubi.social",
       musubi_landing_origin: "https://www.musubi.social",
     });
-    // An off site has none.
     const outputs = Object.fromEntries(
       productionHostOutputs({ ...PRODUCTION_SITE_MODES, osn_social: "off" }),
     );
@@ -135,8 +134,6 @@ describe("production-sites.ts", () => {
 });
 
 describe("PS7: each production host hold", () => {
-  // Read on every entry the owner adds: these hold the list's shape, never
-  // its contents, so a pull request that adds or removes an entry passes.
   test("names a site whose Worker serves its host, and that site's production host", () => {
     for (const hold of PRODUCTION_HOST_HOLDS) {
       expect({ hold, mode: PRODUCTION_SITE_MODES[hold.site] }).toEqual({ hold, mode: "worker" });
@@ -173,7 +170,6 @@ describe("PS7: each production host hold", () => {
   });
 });
 
-/** Why `reason` is not a hold's reason, or undefined when it is one. */
 function reasonProblem(reason: string): string | undefined {
   if (reason.trim() === "") return "empty";
   if (/[\r\n]/.test(reason)) return "more than one line";

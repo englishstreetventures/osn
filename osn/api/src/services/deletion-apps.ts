@@ -1,32 +1,6 @@
-/**
- * The apps an account deletion reaches, and the contract each implements.
- *
- * Every app is sent every account; nothing checks enrolment. An app takes
- * part through two ARC calls:
- *
- * - `POST /internal/account-deletion-preview`, scope `account:deletion-preview`,
- *   with `{ profileIds, deletesAt }`, answering
- *   `{ openActions: [{ id, kind, label, choices: [{ choice, description,
- *   erasedOn }], defaultChoice, link }] }`: what the app holds that needs an
- *   answer, or is shown beside the answers. Every id starts with `<app>:`. An
- *   action with a default never blocks the deletion; one whose only choice is
- *   its default states what happens whatever was answered, so the scheduled
- *   email shows its words even under "delete everything".
- * - `POST /internal/account-deleted`, scope `account:erase`, with
- *   `{ accountId, profileIds, choices, deleteEverything }` once the window has
- *   passed, answering `{ kept: [{ what, erasedOn, requestUrl }] }`: what the
- *   app keeps, until when, and where to ask about it. A repeat of the call
- *   answers the same. No app is sent the person's email address.
- *   `accountId` keys the app's record of the erasure. Of the other calls
- *   only the account export's (`services/account-export.ts`) carries it, as
- *   `account_id`, which Pulse's receiver requires and cire's drops unread.
- *
- * Adding an app is one more entry in {@link DELETION_APPS}, its `*_done_at`
- * column on `deletion_jobs`, its URL variable, and its host in the stacks.
- */
-
 import { deletionJobs } from "@osn/db/schema";
 import type { Db } from "@osn/db/service";
+import { ARC_KID_SECRET_MIN_LENGTH, arcKidMacSecret } from "@shared/crypto/arc-kid";
 import {
   DELETION_ACTION_ID_PATTERN,
   DELETION_CHOICE_PATTERN,
@@ -96,10 +70,6 @@ const APP_NAMES: ReadonlySet<string> = new Set(DELETION_APPS.map((entry) => entr
 
 const isDeletionApp = (name: string): name is DeletionApp => APP_NAMES.has(name);
 
-// ---------------------------------------------------------------------------
-// Configuration
-// ---------------------------------------------------------------------------
-
 /** Where each app is on this tier. */
 export interface DeletionAppsConfig {
   /** A local run (`OSN_ENV` unset or `local`), where an app with no URL is skipped. */
@@ -115,10 +85,8 @@ export interface DeletionAppsConfig {
   readonly fanoutTimeoutMs: number;
 }
 
-/** {@link DeletionAppsConfig.previewTimeoutMs} on every tier. */
 const PREVIEW_TIMEOUT_MS = 8_000;
 
-/** {@link DeletionAppsConfig.fanoutTimeoutMs} on every tier. */
 const FANOUT_TIMEOUT_MS = 10_000;
 
 /**
@@ -129,7 +97,7 @@ export const NO_DELETION_APPS: DeletionAppsConfig = {
   local: true,
   urls: {},
   absent: new Set(),
-  arc: { kidSecret: undefined, serviceSecret: undefined },
+  arc: { kidSecret: undefined },
   previewTimeoutMs: PREVIEW_TIMEOUT_MS,
   fanoutTimeoutMs: FANOUT_TIMEOUT_MS,
 };
@@ -142,6 +110,7 @@ export interface DeletionAppsEnv {
   readonly CIRE_API_URL?: string;
   readonly OSN_DELETION_ABSENT_APPS?: string;
   readonly OSN_ARC_KID_SECRET?: string;
+  /** Read only to refuse a kid secret equal to it. */
   readonly INTERNAL_SERVICE_SECRET?: string;
 }
 
@@ -153,17 +122,12 @@ export class DeletionAppsConfigError extends Error {
   }
 }
 
-/** Plain HTTP reaches only this machine, where the local and E2E stacks run. */
 const isLoopbackHost = (hostname: string): boolean =>
   hostname === "localhost" ||
   hostname.endsWith(".localhost") ||
   hostname === "127.0.0.1" ||
   hostname === "[::1]";
 
-/**
- * Whether the deletion may send a token and the person's data to `url`:
- * `https:` anywhere, and `http:` only to a loopback host on a local run.
- */
 const isUsableAppUrl = (url: string, local: boolean): boolean => {
   if (!URL.canParse(url)) return false;
   const { protocol, hostname } = new URL(url);
@@ -175,10 +139,13 @@ const isUsableAppUrl = (url: string, local: boolean): boolean => {
  * fallback address. Throws {@link DeletionAppsConfigError} for a name in
  * `OSN_DELETION_ABSENT_APPS` that is no app, an app both given a URL and
  * declared absent, an app URL that is not `https:` (or, on a local run,
- * `http:` to a loopback host), or a deployed tier without
- * `INTERNAL_SERVICE_SECRET`, whose calls every app holding only that secret
- * would refuse. `OSN_ARC_KID_SECRET` is optional: unset, kids carry the
- * service secret's MAC alone.
+ * `http:` to a loopback host), a deployed tier without an `OSN_ARC_KID_SECRET`
+ * of at least 32 characters, whose calls every app holding the secret would
+ * refuse, or, on any tier, an `OSN_ARC_KID_SECRET` equal to
+ * `INTERNAL_SERVICE_SECRET`: the kid secret goes to cire-api, which must never
+ * hold the bearer of service-key registration, and keys a MAC published on
+ * every key id. A local run may leave the kid secret unset; its kids then
+ * carry no MAC.
  */
 export function deletionAppsConfig(env: DeletionAppsEnv): DeletionAppsConfig {
   const local = !env.OSN_ENV || env.OSN_ENV === "local";
@@ -193,8 +160,6 @@ export function deletionAppsConfig(env: DeletionAppsEnv): DeletionAppsConfig {
     }
     absent.add(trimmed);
   }
-  // Each read by name, so a check of what osn-api reads
-  // (musubi/infra/tests/reads.test.ts) sees every one.
   const given = {
     PULSE_API_URL: env.PULSE_API_URL,
     ZAP_API_URL: env.ZAP_API_URL,
@@ -216,19 +181,22 @@ export function deletionAppsConfig(env: DeletionAppsEnv): DeletionAppsConfig {
     }
     urls[entry.app] = url.replace(/\/+$/, "");
   }
-  // Both secrets key the kid's MACs: an app checks the one it holds.
   const kidSecret = env.OSN_ARC_KID_SECRET || undefined;
-  const serviceSecret = env.INTERNAL_SERVICE_SECRET || undefined;
-  if (!local && !serviceSecret) {
+  if (!local && arcKidMacSecret(kidSecret) === undefined) {
     throw new DeletionAppsConfigError(
-      "INTERNAL_SERVICE_SECRET must be set: apps that hold only it refuse osn-api's ARC calls without its key-id MAC",
+      `OSN_ARC_KID_SECRET must be set to at least ${ARC_KID_SECRET_MIN_LENGTH} characters: every app refuses osn-api's ARC calls without its key-id MAC`,
+    );
+  }
+  if (kidSecret !== undefined && kidSecret === env.INTERNAL_SERVICE_SECRET) {
+    throw new DeletionAppsConfigError(
+      "OSN_ARC_KID_SECRET must not equal INTERNAL_SERVICE_SECRET: generate it on its own",
     );
   }
   return {
     local,
     urls,
     absent,
-    arc: { kidSecret, serviceSecret },
+    arc: { kidSecret },
     previewTimeoutMs: PREVIEW_TIMEOUT_MS,
     fanoutTimeoutMs: FANOUT_TIMEOUT_MS,
   };
@@ -237,9 +205,7 @@ export function deletionAppsConfig(env: DeletionAppsEnv): DeletionAppsConfig {
 /** How the deletion reaches one app on this tier. */
 export type AppTarget =
   | { readonly kind: "url"; readonly url: string }
-  /** The tier does not run the app: nothing to preview or erase there. */
   | { readonly kind: "skip" }
-  /** A deployed tier with neither a URL nor a declaration: fail closed. */
   | { readonly kind: "unconfigured" };
 
 export function appTarget(config: DeletionAppsConfig, app: DeletionApp): AppTarget {
@@ -249,19 +215,12 @@ export function appTarget(config: DeletionAppsConfig, app: DeletionApp): AppTarg
   return { kind: "unconfigured" };
 }
 
-// ---------------------------------------------------------------------------
-// The contract's answers
-// ---------------------------------------------------------------------------
-
-/** Most open actions one app may answer. */
 const MAX_APP_ACTIONS = 200;
 
-/** Most kept items one app may answer. */
 const MAX_KEPT_ITEMS = 100;
 
 const Text = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max));
 
-/** Unix seconds, or null when the item has no date. */
 const UnixSecondsOrNull = Schema.NullOr(
   Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 32_503_680_000 })),
 );
@@ -270,21 +229,10 @@ const HttpsUrlOrNull = Schema.NullOr(
   Schema.String.check(Schema.isMaxLength(2048), Schema.isPattern(/^https:\/\/[^\s]+$/)),
 );
 
-/**
- * An open action's link: `https:`, or `http:` in the shape only, which
- * {@link checkActions} admits to a loopback host on a local run, where the
- * local and E2E stacks serve every app over plain HTTP.
- */
 const HttpUrlOrNull = Schema.NullOr(
   Schema.String.check(Schema.isMaxLength(2048), Schema.isPattern(/^https?:\/\/[^\s]+$/)),
 );
 
-/**
- * An action's id and a choice token keep the shapes a deletion record takes
- * (`@shared/db-utils/deletion-records`): an app answering another shape is
- * outside the contract and cannot be checked, rather than accepted and then
- * refused by the record after the person's step-up.
- */
 const ActionId = Text(128).check(Schema.isPattern(DELETION_ACTION_ID_PATTERN));
 const ChoiceToken = Text(32).check(Schema.isPattern(DELETION_CHOICE_PATTERN));
 
@@ -323,18 +271,11 @@ export type AppOpenAction = typeof AppOpenActionSchema.Type;
 /** One thing an app keeps after the account is gone. */
 export type KeptItem = typeof KeptItemSchema.Type;
 
-/** An app's answer that does not keep the contract. */
 class AppAnswerRefused extends Data.TaggedError("AppAnswerRefused")<{
   readonly app: DeletionApp;
   readonly reason: string;
 }> {}
 
-/**
- * The answer's actions, each id led by `<app>:` and named once, each default
- * one of its own choices, each link one the deletion may hand the person
- * (`https:`, or `http:` to a loopback host on a local run); otherwise
- * refused, so no app answers for another.
- */
 function checkActions(
   app: DeletionApp,
   actions: ReadonlyArray<AppOpenAction>,
@@ -361,10 +302,6 @@ function checkActions(
   }
   return Effect.succeed(actions);
 }
-
-// ---------------------------------------------------------------------------
-// Preview
-// ---------------------------------------------------------------------------
 
 /** One app's part of a deletion preview. */
 export type AppPreview =
@@ -449,10 +386,6 @@ export const previewDeletionApps = (
     { concurrency: "unbounded" },
   );
 
-// ---------------------------------------------------------------------------
-// Fan-out
-// ---------------------------------------------------------------------------
-
 /** What the fan-out sends one app. */
 export interface AccountDeletedBody {
   readonly accountId: string;
@@ -505,10 +438,6 @@ export function choicesForApp(
       .map(([action, answer]) => [action, { choice: answer.choice }]),
   );
 }
-
-// ---------------------------------------------------------------------------
-// Sessions at the soft delete
-// ---------------------------------------------------------------------------
 
 /**
  * Ends the person's sessions in each app that keeps its own

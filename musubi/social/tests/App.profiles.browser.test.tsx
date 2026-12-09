@@ -6,22 +6,6 @@ import { page, userEvent } from "vitest/browser";
 
 import "../src/App.css";
 
-/**
- * Adding and deleting profiles, signed in, in a real browser: `Layout` with a
- * session and two profiles whose list changes as the provider's does. The
- * account menu offers "Add a profile", which opens the create sheet over the
- * page; Settings' Profile tab lists every profile and deletes any but the one
- * in use, after asking (DESIGN.md §Layout, The account menu; Settings'
- * profiles).
- *
- * The provider is a stand-in: `createProfile` adds to the list and
- * `deleteProfile` takes from it, as the real ones do once their refetch
- * lands. `CreateProfileForm` is `@osn/auth-ui`'s own, with no handle check
- * (the mocked `registrationClient` has none), so a valid handle is enough.
- *
- * Each width's shots go under the gitignored `e2e-artifacts/musubi-profiles/`.
- */
-
 interface Profile {
   id: string;
   handle: string;
@@ -37,37 +21,26 @@ const WORK: Profile = {
   avatarUrl: null,
 };
 
-/** An unsigned token carrying the claims the shell reads for display. */
 const tokenFor = (claims: Record<string, string>) => `e30.${btoa(JSON.stringify(claims))}.sig`;
 
-// What the stand-in provider was asked, and the switches to its state.
 const control = vi.hoisted(() => ({
   created: [] as [string, string | undefined][],
   switched: [] as string[],
   deleted: [] as string[],
-  /** When set, `updateProfile` rejects with it. */
   updateFails: null as unknown,
   refetches: 0,
-  /** When set, `deleteProfile` rejects with it. */
   deleteFails: null as unknown,
-  /** When set, `createProfile` rejects with it. */
   createFails: null as unknown,
-  /** When true, `createProfile`, `updateProfile` and `deleteProfile` wait on `release`. */
   hold: false,
   release: null as null | (() => void),
-  /** When set, `switchProfile` waits on it. */
   heldSwitch: null as null | (() => void),
-  /** How many times `logout` was called. */
   logouts: 0,
-  /** When set, `logout` rejects with it. */
   logoutFails: null as unknown,
-  /** What `logout` resolves: whether osn-api cleared the session. */
   logoutCleared: true,
   set: null as null | {
     profiles: (list: Profile[]) => void;
     active: (id: string | null) => void;
     token: (token: string | null) => void;
-    /** The cap the account's list came with; null when it is unknown. */
     max: (cap: number | null) => void;
   },
 }));
@@ -81,7 +54,6 @@ vi.mock("@osn/client/solid", async () => {
     const [token, setToken] = createSignal<string | null>(null);
     const [max, setMax] = createSignal<number | null>(5);
     control.set = { profiles: setProfiles, active: setActive, token: setToken, max: setMax };
-    // One object per token, as the real resource: the page cache keys on it.
     const current = createMemo(() => {
       const accessToken = token();
       return accessToken ? { accessToken, expiresAt: Date.now() + 300_000 } : null;
@@ -184,7 +156,6 @@ vi.mock("@osn/client/solid", async () => {
     };
   });
 });
-// The banners fetch account state; this file tests profiles.
 vi.mock("../src/components/AccountBanners", () => ({ AccountBanners: () => null }));
 vi.mock("../src/lib/authClients", () => ({
   accountClient: {},
@@ -202,10 +173,8 @@ import { clearShellError } from "../src/lib/shell-error";
 import { SettingsPage } from "../src/pages/SettingsPage";
 import { railChunks, topBarChunks } from "./test-support/shell-chunks";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../e2e-artifacts/musubi-profiles";
 
-/** `ProfileOnboarding`'s own key, which its dismiss sets; cleared after each case. */
 const DISMISSED_KEY = "@osn/ui:profile_onboarding_dismissed";
 
 function renderApp(path: string) {
@@ -226,7 +195,6 @@ function renderApp(path: string) {
   );
 }
 
-/** Signed in as alice, with `list` under the cap `max`, the active id known or not. */
 function signIn(
   list: Profile[] | undefined,
   options: { active?: string | null; sub?: boolean; max?: number | null } = {},
@@ -243,9 +211,7 @@ const trigger = (shell: "aside" | "header") =>
   document.querySelector<HTMLElement>(`${shell} [data-account-menu]`);
 const radioRows = () => screen.queryAllByRole("menuitemradio");
 const sheet = () => screen.queryByRole("dialog", { name: "Create a new profile" });
-/** The create sheet, once it has opened. */
 const openedSheet = () => screen.findByRole("dialog", { name: "Create a new profile" });
-/** Until no dialog is left on the page, its closing fade included. */
 const noDialog = () => waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
 
 async function openMenu(shell: "aside" | "header") {
@@ -254,12 +220,10 @@ async function openMenu(shell: "aside" | "header") {
   return waitFor(() => screen.getByRole("menuitem", { name: "Add a profile" }));
 }
 
-/** A press outside every open layer, as a tap on the scrim is. */
 function pressOutside() {
   document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
 }
 
-/** Every animation on the page that ends: a sheet's rise, a menu's fade. */
 async function settle() {
   const ending = document
     .getAnimations()
@@ -267,7 +231,6 @@ async function settle() {
   await Promise.all(ending.map((a) => a.finished.catch(() => {})));
 }
 
-/** The Profiles section on Settings' Profile tab. */
 const profilesSection = () =>
   waitFor(() => screen.getByRole("region", { name: "Profiles" }) as HTMLElement);
 const rowOf = (section: HTMLElement, handle: string) =>
@@ -299,15 +262,10 @@ beforeEach(() => {
 afterEach(async () => {
   control.heldSwitch?.();
   control.release?.();
-  // The sheet's open flag is the page's, and outlives an unmount: close it,
-  // and let its closing run out, or its scrim outlives the render.
   closeCreateProfile();
   await noDialog();
   cleanup();
-  // The shell's line is the page's too, and outlives an unmount.
   clearShellError();
-  // The toast queue is the page's too: a toast one case raised would sit over
-  // the next case's shots.
   resetToasts();
   vi.restoreAllMocks();
   localStorage.removeItem(DISMISSED_KEY);
@@ -315,13 +273,11 @@ afterEach(async () => {
 });
 
 describe("the account menu's Sign out", () => {
-  /** Every toast on the page, by its message. */
   const toastTexts = () =>
     [...document.querySelectorAll<HTMLElement>("[data-toast-id] .ui-toast__message")].map((t) =>
       t.textContent?.trim(),
     );
 
-  // Both shells are drawn from one menu; whichever ran it, one toast says so.
   it.each([
     ["the top bar", "header", 390, 844],
     ["the rail", "aside", 1440, 900],
@@ -337,9 +293,6 @@ describe("the account menu's Sign out", () => {
     expect(toastTexts()).toEqual(["Signed out"]);
   });
 
-  // osn-api never answered, so its cookies may stand and a reload can sign
-  // the browser back in: nothing says "Signed out", and the shell's line says
-  // what to do, above the page.
   it("says the browser may still be signed in, in the shell's line, when osn-api was not reached", async () => {
     control.logoutCleared = false;
     await page.viewport(1440, 900);
@@ -375,7 +328,6 @@ describe("the account menu's Sign out", () => {
     expect(toastTexts()).toEqual([]);
     expect(control.logouts).toBe(1);
 
-    // A second try clears it first, and a sign-out that goes through says so.
     control.logoutFails = null;
     await openMenu("aside");
     await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
@@ -396,7 +348,6 @@ describe("the account menu's Add a profile", () => {
     await page.viewport(1440, 900);
     await railChunks();
     const add = await openMenu("aside");
-    // After the profile rows, before Sign out.
     const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')];
     expect(items.map((item) => item.textContent?.trim())).toEqual([
       expect.stringContaining("Alice@alice"),
@@ -538,7 +489,6 @@ describe("the account menu's Add a profile", () => {
     await waitFor(() => expect(sheet()).toBeNull());
     signIn([ALICE, WORK]);
     await waitFor(() => expect(trigger("aside")).not.toBeNull());
-    // Long enough for a reopen to have drawn.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(sheet()).toBeNull();
   }, 30_000);
@@ -556,7 +506,6 @@ describe("Settings' profiles", () => {
     expect(within(alice).queryByRole("button", { name: /^Delete/ })).toBeNull();
     expect(within(work).queryByText("Active")).toBeNull();
     expect(within(work).getByRole("button", { name: "Delete @alice_work" })).toBeTruthy();
-    // The field that said "coming soon" is gone; the name heads the card.
     expect(screen.queryByText("Profile editing coming soon.")).toBeNull();
     expect(screen.queryByText("Display name", { exact: true })).toBeNull();
     expect(screen.queryByPlaceholderText("No display name set")).toBeNull();
@@ -616,7 +565,6 @@ describe("Settings' profiles", () => {
     await railChunks();
     const section = await profilesSection();
     const del = within(section).getByRole("button", { name: "Delete @alice_work" });
-    // Before the request: Escape closes it.
     await userEvent.click(del);
     await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
     await settle();
@@ -654,7 +602,6 @@ describe("Settings' profiles", () => {
     );
     await settle();
     await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
-    // Mid-exit: the sheet is still on the page, sliding out, and still names the profile.
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Delete @alice_work?");
     await noDialog();
   }, 30_000);
@@ -668,7 +615,6 @@ describe("Settings' profiles", () => {
     const confirm = await waitFor(() =>
       screen.getByRole("dialog", { name: "Delete @alice_work?" }),
     );
-    // Another tab switched to it.
     control.set!.active(WORK.id);
     await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
     await noDialog();
@@ -687,8 +633,6 @@ describe("Settings' profiles", () => {
       expect(list.getAttribute("aria-busy")).toBe("true");
       const placeholder = list.querySelector("li")!.getBoundingClientRect().height;
       const add = within(section).getByRole("button", { name: "Add a profile" });
-      // From the list's top: the add-a-profile card above the tabs arrives with
-      // a one-profile list too, and moves the whole card.
       const addTop = add.getBoundingClientRect().top - list.getBoundingClientRect().top;
 
       control.set!.profiles([ALICE]);
@@ -702,8 +646,6 @@ describe("Settings' profiles", () => {
     30_000,
   );
 
-  // The sheet stays open over a refusal, the line above its buttons: the
-  // handle, then the copy map's sentence, never the server's own words.
   it("keeps the row and the sheet, says why in it, and lists again after a 400", async () => {
     control.deleteFails = Object.assign(new Error("PLANTED server text"), {
       status: 429,
@@ -725,8 +667,6 @@ describe("Settings' profiles", () => {
     );
     expect(alert.textContent).not.toContain("PLANTED");
     expect(alert.compareDocumentPosition(del) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Behind the open sheet the page is hidden from the accessibility tree,
-    // so the rows are counted as elements.
     expect(section.querySelectorAll("li")).toHaveLength(2);
     expect(control.refetches).toBe(0);
 
@@ -742,7 +682,6 @@ describe("Settings' profiles", () => {
       ),
     );
 
-    // Cancel takes the line with the sheet: open again, it asks afresh.
     await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
     await noDialog();
     await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
@@ -787,7 +726,6 @@ describe("Settings' profiles", () => {
   }, 30_000);
 });
 
-/** `count` of alice's profiles: alice, alice_work, then alice_2, alice_3… */
 function profilesOf(count: number): Profile[] {
   const more = Array.from({ length: Math.max(0, count - 2) }, (_, i) => ({
     id: `usr_alice_${i + 2}`,
@@ -798,11 +736,9 @@ function profilesOf(count: number): Profile[] {
   return [ALICE, WORK, ...more].slice(0, count);
 }
 
-/** The line an account at its cap reads, in both places. */
 const capLine = (cap: number) =>
   `You've reached this account's limit of ${cap} ${cap === 1 ? "profile" : "profiles"}.`;
 
-/** Opens the menu and waits for Sign out, the one row every menu has. */
 async function openAnyMenu(shell: "aside" | "header") {
   await waitFor(() => expect(trigger(shell)).not.toBeNull());
   await userEvent.click(trigger(shell)!);
@@ -811,9 +747,6 @@ async function openAnyMenu(shell: "aside" | "header") {
 
 const addRow = () => screen.queryByRole("menuitem", { name: "Add a profile" });
 
-// The cap is the account's own, from osn-api's list: these use caps other
-// than sign-up's five, so a five written into the app would fail them
-// (DESIGN.md §Layout, The account menu; Settings' profiles).
 describe("an account at its profile cap", () => {
   it.each([
     ["the rail", "aside", 1440, 900],
@@ -830,7 +763,6 @@ describe("an account at its profile cap", () => {
       expect(addRow()).toBeNull();
       const line = screen.getByRole("menuitem", { name: capLine(3) });
       expect(line.getAttribute("aria-disabled")).toBe("true");
-      // Where the add row was: after the profiles, before Sign out.
       const items = screen.getAllByRole("menuitem").map((item) => item.textContent?.trim());
       expect(items).toEqual([capLine(3), "Sign out"]);
       for (const theme of ["light", "dark"] as const) {
@@ -857,8 +789,6 @@ describe("an account at its profile cap", () => {
       expect(within(section).queryByRole("button", { name: "Add a profile" })).toBeNull();
       const line = within(section).getByText(capLine(3));
       expect(line.tagName).toBe("P");
-      // The section's own intro line: its ink, size and leading, 12px under
-      // the list (DESIGN.md §Layout, Settings' profiles).
       const intro = within(section).getByText(/^Each profile has its own handle/);
       const look = (el: Element) => {
         const style = getComputedStyle(el);
@@ -910,8 +840,6 @@ describe("an account at its profile cap", () => {
     expect(screen.getByRole("menuitem", { name: capLine(3) })).toBeTruthy();
   });
 
-  // An account of one profile is offered the add-a-profile card above the
-  // tabs too; at a cap of one it would offer what the section refuses.
   it("at a cap of one, names one profile and offers no add-a-profile card", async () => {
     signIn([ALICE], { max: 1 });
     await page.viewport(1440, 900);
@@ -925,8 +853,6 @@ describe("an account at its profile cap", () => {
     expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
   });
 
-  // Settings stays open while the list changes under it: a create from the
-  // account menu, or one in another tab that a relist brings in.
   it("in Settings, follows the list to the cap and back", async () => {
     signIn(profilesOf(2), { max: 3 });
     await page.viewport(1440, 900);
@@ -980,7 +906,6 @@ describe("Settings' display name", () => {
   const nameField = () => screen.queryByRole("textbox", { name: "Display name" });
   const editName = () => screen.getByRole("button", { name: "Edit name" });
 
-  /** The head's longest name and handle: 100 characters and 30, neither with a break. */
   const LONGEST = {
     id: ALICE.id,
     handle: "a".repeat(30),
@@ -988,9 +913,6 @@ describe("Settings' display name", () => {
     avatarUrl: null,
   };
 
-  // DESIGN.md §Layout, Settings' profile head: the longest name and handle
-  // stay inside the card, the field's buttons are 40px tall below md, and a
-  // refusal's line sits 8px under the field, inside the card.
   it.each([
     [320, 640],
     [390, 844],
@@ -1003,7 +925,6 @@ describe("Settings' display name", () => {
       renderApp("/settings");
       await (width < 768 ? topBarChunks() : railChunks());
       await profilesSection();
-      // The head's row, then the card it is the first row of.
       const card = editName().parentElement!.parentElement!.getBoundingClientRect();
       const inside = (el: Element) => {
         const box = el.getBoundingClientRect();
@@ -1019,7 +940,6 @@ describe("Settings' display name", () => {
       await userEvent.fill(field, "Alice Liddell");
       const save = screen.getByRole("button", { name: "Save" });
       const cancel = screen.getByRole("button", { name: "Cancel" });
-      // 40px below md, `sm`'s 32px from it.
       const tall = width < 768 ? 40 : 32;
       expect([save.offsetHeight, cancel.offsetHeight]).toEqual([tall, tall]);
       expect([save, cancel, field].every(inside)).toBe(true);
@@ -1030,8 +950,6 @@ describe("Settings' display name", () => {
       });
       await userEvent.click(save);
       const line = await screen.findByRole("alert");
-      // From md the field shares its row with Save and Cancel, so the line
-      // sits under that row.
       const above = Math.max(
         field.getBoundingClientRect().bottom,
         width < 768 ? 0 : save.getBoundingClientRect().bottom,
@@ -1054,7 +972,6 @@ describe("Settings' display name", () => {
     await profilesSection();
     await userEvent.click(editName());
     await userEvent.fill(nameField()!, "Alice Liddell");
-    // Off Cancel, which takes Edit name's place under the pointer.
     await userEvent.hover(screen.getByRole("heading", { level: 1 }));
     await settle();
     await page.screenshot({ path: `${SHOTS}/display-name-edit-${width}-${theme}.png` });
@@ -1093,7 +1010,6 @@ describe("pictures", () => {
         const { unmount } = renderApp("/settings");
         await (width < 768 ? topBarChunks() : railChunks());
         const section = await profilesSection();
-        // Off every row, so no hover wash or red Delete is in the shot.
         await userEvent.hover(screen.getByRole("heading", { level: 1 }));
         await settle();
         await page.screenshot({ path: `${SHOTS}/settings-profiles-${width}-${theme}.png` });

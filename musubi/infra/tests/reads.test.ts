@@ -9,13 +9,8 @@ import { musubiDeclaration } from "../src/declaration";
 
 const osnApiSource = fileURLToPath(new URL("../../../osn/api/src", import.meta.url));
 
-/** `env.NAME`, `env?.NAME` and `env["NAME"]`, `process.env` included. */
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
-/**
- * Names osn-api's source reads that the dev stack deliberately leaves unset,
- * each with why, checked at the read site.
- */
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   CLOUDFLARE_ACCOUNT_ID:
     "the Cloudflare Email Service fallback (lib/email-layer.ts); Resend is the transport whenever RESEND_API_KEY is set, and it is required",
@@ -24,6 +19,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   OSN_ACCESS_TOKEN_TTL: "defaults to 300 seconds (build-deps.ts); production sets none either",
   OSN_CHANGE_NOTICE_SECRET:
     "neither operator run (change notice, display names) runs on dev: unset, both routes answer 501 (routes/change-notices.ts, routes/display-name-sweep.ts)",
+  OSN_DELETION_REPLAY_SECRET:
+    "the operator replays production's deletion records alone: unset, the replay route answers 501 (routes/deletion-replay.ts); put by hand for a dev drill",
   OSN_CHANGE_NOTICES_FILE:
     "read only by src/local.ts, the Bun dev server, and only while OSN_ENV is local; the E2E suite names its own registry",
   OSN_DELETION_FANOUT_MAX_JOBS:

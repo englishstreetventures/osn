@@ -16,8 +16,6 @@ import { runCire } from "../observability";
 import { OrganiserRsvpBody } from "../schemas/rsvp";
 import { organiserRsvpService } from "../services/organiser-rsvp";
 
-// Sentinel parse hook — same idiom as the other organiser PUT routes: the
-// handler parses by hand so a malformed payload degrades to the schema's 400.
 const manualParse = { parse: () => ({}) };
 
 /**
@@ -71,9 +69,6 @@ export const createOrganiserRsvpRoutes = (
       group.use(weddingEditor(db)).put(
         "/guests/:guestId/rsvps/:eventId",
         async ({ weddingId, osnProfileId, params, request, set }) => {
-          // weddingEditor() always resolves the wedding, and refuses a request
-          // without a profile; the guard keeps a future remount without either
-          // plugin from compiling into an unscoped or unattributed write.
           if (!weddingId || !osnProfileId) {
             set.status = 500;
             return { error: "Internal error" };
@@ -83,27 +78,15 @@ export const createOrganiserRsvpRoutes = (
             Effect.gen(function* () {
               const body = yield* Schema.decodeUnknownEffect(OrganiserRsvpBody)(raw);
 
-              // A body naming neither dietary field is a status-only reply;
-              // the service decides what that keeps.
               const dietaryEdit = body.dietary !== undefined || body.dietaryPresets !== undefined;
               const dietary = body.dietary ?? "";
 
-              // Art. 9(2)(a) gate (mirrors the guest path): special-category
-              // dietary data may only be stored WITH consent — here the
-              // organiser's attestation. Presets count as much as free text, so
-              // a reply recorded entirely from the picker is gated too. The form
-              // blocks this, so reaching it means a tampered client.
               const requestedPresets = body.dietaryPresets ?? [];
               const hasDietaryData = dietary.length > 0 || requestedPresets.length > 0;
               if (hasDietaryData && !body.dietaryConsent) {
                 set.status = 422;
                 return { error: "Dietary requirements need the guest's consent to store" };
               }
-              // The attestation must name words this API stamps. A portal
-              // built from another commit showed other words, so its tick is
-              // refused rather than stored as evidence of copy that was not on
-              // screen. Which of the two fits this guest the service decides,
-              // once it knows whether the row is a plus-one's.
               if (
                 hasDietaryData &&
                 body.dietaryAttestation !== ORGANISER_DIETARY_ATTESTATION.version &&
@@ -114,9 +97,6 @@ export const createOrganiserRsvpRoutes = (
                 return { error: "dietary_attestation_outdated" };
               }
 
-              // Free text implies `other`, as on the guest path: an organiser
-              // typing a note the picker has no key for must still leave the row
-              // able to reveal it.
               const dietaryPresets =
                 dietary.trim().length > 0 && !requestedPresets.includes("other")
                   ? ([...requestedPresets, "other"] as const)

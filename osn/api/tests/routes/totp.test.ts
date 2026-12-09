@@ -8,12 +8,6 @@ import { createTestLayer } from "../helpers/db";
 import { createAuthRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * The HTTP surface: status codes, the step-up gates, and — most importantly —
- * what the wire is allowed to carry. `GET /totp/status` must never leak the
- * secret, the ciphertext or the replay step.
- */
-
 let config: AuthConfig;
 
 beforeAll(async () => {
@@ -22,14 +16,12 @@ beforeAll(async () => {
 
 const STEP_SECONDS = 30;
 
-/** A route app and a service sharing ONE layer, so both see the same database. */
 function makeApp() {
   const layer = createTestLayer();
   const app = createAuthRoutes(config, layer);
   const auth = createAuthService(config);
   const svc = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.runPromise(effect.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
-  /** Register an account and return it with a live access token. */
   const seed = async (emailAddr: string, handle: string) => {
     const profile = await svc(auth.registerProfile(emailAddr, handle));
     const tokens = await svc(
@@ -60,8 +52,6 @@ describe("POST /totp/enroll/begin", () => {
   });
 
   it("403s with a valid bearer token but no step-up token", async () => {
-    // The gate that matters: an access token alone must not bind an
-    // authenticator to the account.
     const { app, seed } = makeApp();
     const { tokens } = await seed("r-a@example.com", "rtotpa");
 
@@ -89,13 +79,10 @@ describe("POST /totp/enroll/begin", () => {
       }),
     );
     expect(res.status).toBe(200);
-    // Secret material must never sit in a shared cache.
     expect(res.headers.get("cache-control")).toBe("no-store");
 
     const body = (await res.json()) as { otpauthUri: string; totpSecret: string };
     expect(body.otpauthUri).toMatch(/^otpauth:\/\/totp\//);
-    // The field names are the logger deny-list entries. Renaming either
-    // silently un-redacts the secret, so pin them.
     expect(Object.keys(body).toSorted()).toEqual(["otpauthUri", "totpSecret"]);
   });
 });
@@ -138,8 +125,6 @@ describe("the enrol → confirm → status round trip", () => {
     expect(statusRes.headers.get("cache-control")).toBe("no-store");
 
     const status = (await statusRes.json()) as Record<string, unknown>;
-    // Assert the WHOLE body. A projection that grew a column would otherwise
-    // ship the ciphertext, the IV or the replay step without a failing test.
     expect(Object.keys(status).toSorted()).toEqual([
       "createdAt",
       "enrolled",
@@ -220,8 +205,6 @@ describe("DELETE /totp", () => {
         },
       }),
     );
-    // Nothing enrolled, so this is the idempotent branch — the point is that the
-    // header satisfied the gate rather than 403ing.
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ disabled: false });
   });
@@ -288,7 +271,6 @@ describe("POST /step-up/totp/complete", () => {
       }),
     );
 
-    // A later step than enrolment consumed, so this is a clean first use.
     const code = await deriveTotpCode(secret, nowStep + 1);
     const first = await app.handle(
       json("/step-up/totp/complete", {

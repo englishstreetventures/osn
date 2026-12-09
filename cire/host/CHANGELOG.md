@@ -1,5 +1,94 @@
 # @cire/host
 
+## 0.64.5
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/db-utils@0.15.1
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+  - @shared/realtime@0.2.37
+  - @shared/rp-auth@0.2.19
+  - @shared/sortable@0.3.10
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+  - @cire/theme@0.3.13
+  - @cire/waves@0.1.6
+  - @cire/ui@0.6.21
+
+## 0.64.4
+
+### Patch Changes
+
+- 7468186: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [7434743]
+- Updated dependencies [5d337e7]
+  - @cire/dietary@0.1.8
+  - @cire/envelope@0.1.9
+  - @cire/guest-email@0.0.4
+  - @cire/invite-designs@0.2.15
+  - @cire/waves@0.1.5
+  - @cire/ui@0.6.20
+  - @cire/theme@0.3.12
+
+## 0.64.3
+
+### Patch Changes
+
+- cab8e62: Reword the `isAuthExpired` doc comments to state what the check does now.
+
+## 0.64.2
+
+### Patch Changes
+
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+
+## 0.64.1
+
+### Patch Changes
+
+- 3c25484: Tests only: the tests that open the phone menu sheet or the narrow invite preview load the sheet's `MenuSheet` chunk or the Gilded wave module in a `beforeAll` first. A cold load of either, on a loaded CI runner, could outlast the one-second wait for the sheet or the preview, and failed `ModuleSidebar.test.tsx` and `InviteBuilder.test.tsx` now and then.
+
+## 0.64.0
+
+### Minor Changes
+
+- d70c3d7: The couple is told before they send when a vendor replies by email. `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach` answers `{ listing: { id, repliesByEmail, canReceive } }` from the same gate answer the open path uses, to an owner or editor of a Crimson wedding, behind a per-user limiter of its own (`enquiryReachLimiter`, 20 a minute), for live listings only. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. The enquiry composer reads it when it opens, and aborts the read if it closes first: under the message box, above Send, it says "This vendor replies by email and will receive your email address." when that holds, and for a vendor that cannot take an enquiry it turns off the box and Send and says why. `POST …/enquiries` takes `repliesByEmailShown`, a boolean; an enquiry the gate would send by email without it answers 409 `replies_by_email` and writes, mails and posts nothing, and the composer then shows the line, announced, ending "Send again to go ahead.", with no toast, and sends again with it set. `cire.enquiry.disclosure_refused.count` counts those refusals. A new enquiry to a listing that is not live answers 404 before billing is asked.
+
+  An email enquiry's thread shows what happened in place of a reply box: sending, sent with the sender's address (named as such to the other hosts), sent without it, or given up. The enquiry answer gains `emailed`, `emailCarriesAddress` and `emailFailed` for this, and every writer keeps `email_carries_address` true to the email that went: the sweep records an address-less retry as such, and its thread-to-email conversion keeps what an email already sent carried. `open` answers what the row holds after its send.
+
+  The local dev server can answer the `BILLING` binding from a loopback stand-in (`BILLING_HTTP_URL`) and build the vendor chat client when `CIRE_LOCAL_VENDOR_CHAT` is `true`; both are forbidden on deployed tiers. The E2E suite runs cire-api with the vendor gate on, against billing and Zap stand-ins, and `cire-registry-money` enquires with a vendor before and after it subscribes.
+
+## 0.63.6
+
+### Patch Changes
+
+- Updated dependencies [bffe977]
+  - @shared/db-utils@0.14.1
+
+## 0.63.5
+
+### Patch Changes
+
+- Updated dependencies [be28952]
+  - @cire/ui@0.6.19
+
+## 0.63.4
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+
+## 0.63.3
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/db-utils@0.13.0
+
 ## 0.63.2
 
 ### Patch Changes

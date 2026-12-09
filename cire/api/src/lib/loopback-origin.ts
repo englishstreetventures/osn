@@ -1,0 +1,31 @@
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * `raw` as a bare loopback origin, or `undefined` when it is unset or blank.
+ * `label` names the stand-in in a refusal ("a local Stripe stand-in").
+ */
+export function loopbackOrigin(
+  name: string,
+  raw: string | undefined,
+  label: string,
+): string | undefined {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${name} is not a URL; it may only name ${label}`);
+  }
+  const bare = url.pathname === "/" && url.search === "" && url.hash === "";
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    !LOOPBACK_HOSTS.has(url.hostname) ||
+    url.username !== "" ||
+    url.password !== "" ||
+    !bare
+  ) {
+    throw new Error(`${name} must be a loopback origin (${label}) and nothing else`);
+  }
+  return url.origin;
+}

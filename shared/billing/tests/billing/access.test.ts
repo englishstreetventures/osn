@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { subscriptionWrite } from "../storage/contract";
-import { counting, createHarness, DAY, flip, run, T0 } from "../support/billing";
+import { APP_ORIGIN, counting, createHarness, DAY, flip, run, T0 } from "../support/billing";
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
@@ -26,7 +26,6 @@ describe("applying access", () => {
           Effect.gen(function* () {
             seen.push(decision.features.workspace.allowed);
             if (calls++ === 0) {
-              // The subscription is canceled while the first decision is applied.
               yield* h.storage.upsertSubscription(
                 subscriptionWrite({ status: "canceled", fetchStartedAt: later(1) }),
                 h.now(),
@@ -103,7 +102,6 @@ describe("applying access", () => {
     const lease = await run(
       h.storage.acquireAccess({ customerRef: "org_1", now: h.now(), until: later(30_000) }),
     );
-    // The holder lets go a moment later; the waiter then applies itself.
     expect(lease).not.toBeNull();
     setTimeout(
       () =>
@@ -148,7 +146,6 @@ describe("applying access", () => {
     expect(
       (await flip(h.billing.revokeGrant({ customerRef: "org_1", featureId: "workspace" })))._tag,
     ).toBe("AccessBusy");
-    // Due, and the sweep reaches it once the holder's lease runs out.
     h.advance(30_000);
     expect(await run(h.storage.listDueCustomers(h.now(), 10))).toEqual(["org_1"]);
   });
@@ -167,13 +164,10 @@ describe("applying access", () => {
         expiresAt: null,
       }),
     );
-    // Wait until the grant has written (a version above the lease's) and is
-    // polling the busy lease.
     for (let i = 0; i < 200; i += 1) {
       if ((await run(h.storage.findCustomer("org_1")))!.accessVersion > leased) break;
       await new Promise((resolve) => setTimeout(resolve, 1));
     }
-    // The other holder lets go, applies the grant itself, and the lease is busy again.
     await run(
       Effect.gen(function* () {
         yield* h.storage.releaseAccess({
@@ -245,7 +239,6 @@ describe("applying access", () => {
       true,
     ]);
     expect(row.accessLockUntil).not.toBeNull();
-    // Hidden from the sweep while the lease runs, due once it has run out.
     expect(await run(h.storage.listDueCustomers(h.now(), 10))).toEqual([]);
     h.advance(30_000);
     expect(await run(h.storage.listDueCustomers(h.now(), 10))).toEqual(["org_1"]);
@@ -274,7 +267,6 @@ describe("applying access", () => {
         )
       )._tag,
     ).toBe("AccessBusy");
-    // A 75 ms budget from 1 ms, doubling: at most 9 reads, and one acquire.
     expect(calls.get("acquireAccess")).toBe(1);
     expect((calls.get("findCustomer") ?? 0) <= 9).toBe(true);
   });
@@ -351,7 +343,6 @@ describe("forgetCustomer", () => {
     );
 
   it("tells the hook every feature is denied, above every earlier version, then deletes the rows", async () => {
-    // The fence the hook contract documents: write only a larger version.
     const mirror = { appliedVersion: -1, allowed: false, rowAtHook: true };
     const h = await createHarness({
       hooks: {
@@ -368,18 +359,106 @@ describe("forgetCustomer", () => {
     await grantWorkspace(h);
     expect(mirror.allowed).toBe(true);
 
-    expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toEqual({
-      providerCustomerId: null,
-    });
+    expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toBe(true);
     expect([mirror.allowed, mirror.rowAtHook]).toEqual([false, true]);
     expect(await run(h.storage.findCustomer("org_1"))).toBeNull();
     expect((await run(h.billing.check("org_1", "workspace"))).allowed).toBe(false);
-    expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toBeNull();
+    expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toBe(false);
+    expect(h.stripe.calls).toEqual([]);
 
-    // The same ref, granted again later: its decisions pass the consumer's fence.
     h.advance(1_000);
     await grantWorkspace(h);
     expect(mirror.allowed).toBe(true);
+  });
+
+  const customerAtStripe = async (h: Harness) => {
+    await run(
+      h.billing.checkout({
+        customerRef: "org_1",
+        planId: "monthly",
+        currency: "AUD",
+        successUrl: `${APP_ORIGIN}/done`,
+        cancelUrl: `${APP_ORIGIN}/billing`,
+      }),
+    );
+    await activeUntil(h, later(10 * DAY));
+    await grantWorkspace(h);
+    return (await run(h.storage.findCustomer("org_1")))!.providerCustomerId!;
+  };
+
+  const rowsOf = async (h: Harness) => ({
+    customer: (await run(h.storage.findCustomer("org_1"))) !== null,
+    subscriptions: (await run(h.storage.listSubscriptions("org_1"))).length,
+    grants: (await run(h.storage.listGrants("org_1"))).length,
+  });
+
+  it("deletes the Stripe customer while its rows still stand, then the rows", async () => {
+    const h = await createHarness();
+    const stripeId = await customerAtStripe(h);
+    const rowsAtDelete: Awaited<ReturnType<typeof rowsOf>>[] = [];
+    h.stripe.setIntercept(async (call) => {
+      if (call.method === "DELETE") rowsAtDelete.push(await rowsOf(h));
+      return undefined;
+    });
+
+    expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toBe(true);
+    expect(h.stripe.callsTo("DELETE", `/v1/customers/${stripeId}`)).toHaveLength(1);
+    expect(rowsAtDelete).toEqual([{ customer: true, subscriptions: 1, grants: 1 }]);
+    expect(h.stripe.customers.has(stripeId)).toBe(false);
+    expect(await rowsOf(h)).toEqual({ customer: false, subscriptions: 0, grants: 0 });
+  });
+
+  it("keeps every row and frees the lease when Stripe fails the delete, so a retry finishes", async () => {
+    const h = await createHarness();
+    const stripeId = await customerAtStripe(h);
+    h.stripe.setIntercept((call) =>
+      call.method === "DELETE" ? new Response("upstream down", { status: 503 }) : undefined,
+    );
+    expect((await flip(h.billing.forgetCustomer({ customerRef: "org_1" })))._tag).toBe(
+      "BillingProviderError",
+    );
+    expect(await rowsOf(h)).toEqual({ customer: true, subscriptions: 1, grants: 1 });
+    expect(h.stripe.customers.has(stripeId)).toBe(true);
+
+    h.stripe.setIntercept(() => undefined);
+    expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toBe(true);
+    expect(h.stripe.customers.has(stripeId)).toBe(false);
+    expect(await rowsOf(h)).toEqual({ customer: false, subscriptions: 0, grants: 0 });
+  });
+
+  it("counts a Stripe customer already gone as deleted", async () => {
+    const h = await createHarness();
+    const stripeId = await customerAtStripe(h);
+    h.stripe.customers.delete(stripeId);
+    expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toBe(true);
+    expect(h.stripe.callsTo("DELETE", `/v1/customers/${stripeId}`)).toHaveLength(1);
+    expect(await rowsOf(h)).toEqual({ customer: false, subscriptions: 0, grants: 0 });
+  });
+
+  it("deletes the Stripe customer a checkout records between the erasure's read and its deletes", async () => {
+    let raced = false;
+    const h: Harness = await createHarness({
+      wrap: (storage) => ({
+        ...storage,
+        forgetCustomer: (input) =>
+          Effect.gen(function* () {
+            if (!raced) {
+              raced = true;
+              const row = (yield* storage.findCustomer(input.customerRef))!;
+              h.stripe.customers.add("cus_raced");
+              yield* storage.setProviderCustomerId(row.id, "cus_raced");
+            }
+            return yield* storage.forgetCustomer(input);
+          }),
+      }),
+    });
+    await grantWorkspace(h);
+
+    expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toBe(true);
+    expect(raced).toBe(true);
+    expect(h.stripe.callsTo("DELETE", "/v1/customers/cus_raced")).toHaveLength(1);
+    expect(await run(h.storage.findCustomerByProviderId("cus_raced"))).toBeNull();
+    expect(await rowsOf(h)).toEqual({ customer: false, subscriptions: 0, grants: 0 });
   });
 
   it("deletes nothing while another process holds the lease, and fails busy", async () => {

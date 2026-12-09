@@ -1,13 +1,3 @@
-/**
- * The Stripe implementation of {@link BillingProvider}.
- *
- * Every call goes through {@link createStripeRequest} (pinned API version, one
- * timeout over the fetch and the body, the global `fetch` by default) and
- * {@link stripeCall} (a span, the duration metric, errors narrowed to the
- * port's). Connect is never used: no call sets `Stripe-Account`, and the
- * webhook refuses any event naming an account.
- */
-
 import { Effect } from "effect";
 
 import { BillingProviderError, WebhookSignatureError } from "../errors";
@@ -29,6 +19,7 @@ import { decodeStripe, stripeCall } from "./instrument";
 import { invoiceSubscriptionId, paidPeriodOf } from "./paid-period";
 import {
   StripeCheckoutSession,
+  StripeDeleted,
   StripeEventEnvelope,
   StripeIdOnly,
   StripeInvoice,
@@ -89,20 +80,15 @@ function checkoutForm(input: SubscriptionCheckoutInput): StripeFormParams {
     customer: input.customerId,
     client_reference_id: input.clientReferenceId,
     line_items: [{ price: input.priceId, quantity: 1 }],
-    // Always explicit: the page shows one currency and the buyer pays in it.
     currency: input.currency.toLowerCase(),
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
-    // Stripe refuses fewer than one day, so an ineligible customer sends none.
     subscription_data:
       input.trialDays === null ? undefined : { trial_period_days: input.trialDays },
     automatic_tax: tax.automatic ? { enabled: true } : undefined,
     tax_id_collection: tax.collectTaxIds
       ? { enabled: true, required: tax.requireTaxId ? "if_supported" : undefined }
       : undefined,
-    // The customer exists before Checkout, so Checkout must be told to write
-    // back what the buyer enters: the address tax is computed from, and the
-    // name a tax id is registered to.
     customer_update:
       tax.automatic || tax.collectTaxIds
         ? {
@@ -144,7 +130,6 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
   ): Effect.Effect<ProviderEvent, WebhookSignatureError | BillingProviderError> =>
     Effect.gen(function* () {
       const envelope = yield* decodeStripe(StripeEventEnvelope)(raw).pipe(
-        // Signed but not an event at all: nothing a retry can fix.
         Effect.mapError(() => new WebhookSignatureError({ reason: "malformed" })),
       );
       const base = { id: envelope.id, type: envelope.type };
@@ -188,9 +173,6 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
           if (envelope.type === "invoice.payment_failed") {
             return { kind: "subscription", ...base, subscriptionId } as const;
           }
-          // The event's invoice is Stripe's own signed record. `paid` is
-          // final for an invoice, so a late or replayed delivery cannot
-          // confirm something that was not paid.
           return {
             kind: "invoice_paid",
             ...base,
@@ -212,13 +194,27 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
         request(
           "POST",
           "/v1/customers",
-          // Only what never changes, so a retry under the same key is the same
-          // request. The name arrives from Checkout (`customer_update[name]`).
           { metadata: { billing_customer: input.billingCustomerId } },
           { idempotencyKey: input.idempotencyKey },
         ).pipe(
           Effect.flatMap(decodeStripe(StripeIdOnly)),
           Effect.map((customer) => ({ id: customer.id })),
+        ),
+      ),
+
+    deleteCustomer: (id) =>
+      stripeCall(
+        "delete_customer",
+        request("DELETE", `/v1/customers/${encodeURIComponent(id)}`).pipe(
+          Effect.flatMap(decodeStripe(StripeDeleted)),
+          Effect.flatMap((deleted) =>
+            deleted.deleted === true
+              ? Effect.void
+              : Effect.fail(new BillingProviderError({ reason: "not_deleted" })),
+          ),
+          Effect.catchTag("StripeError", (error) =>
+            error.status === 404 ? Effect.void : Effect.fail(error),
+          ),
         ),
       ),
 
@@ -231,7 +227,6 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
             request("GET", "/v1/prices", {
               lookup_keys: keys,
               active: true,
-              // `currency_options` is includable: absent unless expanded.
               expand: ["data.currency_options"],
               limit: 100,
             }).pipe(Effect.flatMap(decodeStripe(StripePriceList))),

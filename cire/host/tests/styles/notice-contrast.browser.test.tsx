@@ -8,24 +8,6 @@ import { cleanup, render } from "@tools/solid-testing";
 import "../../src/styles/global.css";
 import { afterEach, describe, expect, it } from "vitest";
 
-/**
- * Every `Notice` tone and `@cire/ui`'s `Note` hold their words to 4.5:1 on each
- * ground the portal sets a notice on, at each size, in both themes. A boxed
- * notice lays a tint of its tone under its own ink, so a ground that passes for
- * the bare ink can fail once the tint is on it; this measures the composite.
- *
- * The grounds are the page, `@cire/ui`'s card at its wash, opaque and well
- * fills (its own classes), the raised surface a menu or a sheet sits on, and a
- * row on the run sheet's coming-up wash (`bg-gold/8`). `--bg-deep`, what the
- * page recedes to under a scrim, is left out: the gold note reads 4.35:1 on it
- * in light, so no note is set there, and the last test holds that fact so the
- * exclusion is looked at again if it changes.
- *
- * `danger` is measured with the rest. Its worst ground is a card's well, where
- * the light ramp's red reads 4.63:1 with its 5% box on and 5.00:1 as a line;
- * that well is why the light red sits at L 46%.
- */
-
 const THEMES = ["light", "dark"] as const;
 const TONES = [
   "danger",
@@ -50,7 +32,6 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-/** Paint `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -63,7 +44,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** The notice's words against everything painted under them, from the page in. */
 function ratioOf(box: Element): number {
   const layers: string[] = [];
   for (let node: Element | null = box; node; node = node.parentElement) {

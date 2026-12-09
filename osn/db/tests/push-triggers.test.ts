@@ -7,12 +7,6 @@ import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vitest";
 
-// The local database `bun run dev` serves is built by `db:push`, not by the
-// migrations. drizzle-kit cannot declare a trigger, so the script adds them
-// after the push; without that step the local stack takes writes every other
-// database refuses. Runs the package's real `db:push`, twice, as `db:reset`
-// and a developer re-pushing a schema change would.
-
 const PACKAGE_DIR = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const REFUSAL = "organisation member role is not admin or member";
 const EMAIL_REFUSAL = "account email is not lower case";
@@ -47,6 +41,8 @@ it("a database built by db:push, then pushed again, refuses a member role outsid
         "accounts_email_lower_case_update",
         "deletion_jobs_delete_everything_no_choices",
         "deletion_jobs_delete_everything_no_choices_update",
+        "deletion_jobs_replay_hold_shape",
+        "deletion_jobs_replay_hold_shape_update",
         "organisation_members_role_known",
         "organisation_members_role_known_update",
         "sessions_restriction_known",

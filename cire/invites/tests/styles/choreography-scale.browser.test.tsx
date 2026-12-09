@@ -1,20 +1,3 @@
-/**
- * The guest site's choreography longer than `--dur-slow` — the bloom fill on
- * Respond, the tick drawn behind it, and the hero scroll cue's entry and
- * drift — read off the engine at two values of `--motion-scale`.
- *
- * `--motion-scale` slows every cire duration so a motion can be judged frame
- * by frame (`cire/invites/DESIGN.md` §5). A time written as a literal runs at
- * full speed whatever the scale says, and an easing written as a CSS keyword
- * runs the browser's curve rather than the house one. Neither shows in a class
- * or a regex over the stylesheet; both show in what `getComputedStyle` and an
- * animation's timing report.
- *
- * The times are `rsvp-responded.ts`'s constants, which the sheet's tests and
- * timers share, so the stylesheet and the script are held to one number. The
- * curves are read off the root's `--ease-out` and `--ease-in-out`, so the
- * tokens decide them, not this file.
- */
 import { render } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -47,7 +30,6 @@ const event: EventSummary = {
 
 const noop = () => {};
 
-/** A house easing token as the engine serialises it. */
 function token(name: "--ease-out" | "--ease-in-out"): string {
   const probe = document.createElement("div");
   probe.style.transitionTimingFunction = `var(${name})`;
@@ -65,7 +47,6 @@ afterEach(() => {
   document.documentElement.style.removeProperty("--motion-scale");
 });
 
-/** A card whose household has just replied: the fill sweeping, the tick drawing. */
 function celebratingCard() {
   const [justResponded, setJustResponded] = createSignal(false);
   const { container } = render(() => (

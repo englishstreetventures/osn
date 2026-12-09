@@ -1,14 +1,3 @@
-/**
- * Operator alert: cire's R2 orphan reconciler is holding, has resumed, or is
- * stopped.
- *
- * The daily cron sends one per bucket per run while a reconciler is held or
- * stopped, one when a hold ends, and one a run while a whole tier has the
- * reconcilers disabled. It carries counts, a bucket name and commands, never an
- * object key or guest data: the address is an operator's, and the runbook
- * (`wiki/compliance/backup-dr.md`) holds the rest.
- */
-
 import type { RenderedEmail } from "./index";
 
 /** Which deployment sent it; dev alerts say so in the subject. */
@@ -51,7 +40,6 @@ export type R2ReconcileAlertData =
       readonly env: AlertTier;
     };
 
-/** The longest a stop object should stay in place; the runbook states it too. */
 const STOP_LIMIT_DAYS = 14;
 
 const RUNBOOK = "wiki/compliance/backup-dr.md";
@@ -64,10 +52,8 @@ const wrap = (bodyHtml: string): string =>
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** A whole, non-negative number, so a stray fraction never reads as "1.5 runs". */
 const whole = (n: number): number => Math.max(0, Math.trunc(n));
 
-/** A bucket name as it may appear in a subject or a command: no spaces or line breaks. */
 const bucketName = (name: string): string => name.replace(/[^A-Za-z0-9._-]/g, "");
 
 const stopCommand = (bucket: string): string =>

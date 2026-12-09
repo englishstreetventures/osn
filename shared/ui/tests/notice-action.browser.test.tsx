@@ -1,15 +1,3 @@
-/**
- * `NoticeAction`: the underlined button that ends an error line — "Try again"
- * after "Your profiles didn't load.", "Lost your passkey?" after a failed
- * sign-in.
- *
- * Each guarantee here is a computed style or a browser behaviour a DOM shim
- * does not have: the ink it inherits from the notice rather than paints, the
- * underline at rest, its weight against the sentence's, a click that submits
- * no form around it, and the focus mark from the keyboard alone, in a contrast
- * theme too.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -28,7 +16,6 @@ const emulateMedia = (options: { forcedColors: "active" | "none" }) =>
 
 const shot = (name: string) => `__screenshots__/notice-action.browser.test.tsx/${name}.png`;
 
-/** A failed load's line, as the apps draw it, in `tone`. */
 function Line(props: { tone: NoticeTone; onRetry?: () => void }) {
   return (
     <Notice tone={props.tone} size="inline" data-testid="line">
@@ -38,7 +25,6 @@ function Line(props: { tone: NoticeTone; onRetry?: () => void }) {
   );
 }
 
-/** The element the notice's words sit in, which carries the tone's ink. */
 const words = () => screen.getByTestId("line");
 
 describe("NoticeAction's look", () => {
@@ -86,7 +72,6 @@ describe("NoticeAction's press", () => {
 });
 
 describe("NoticeAction's focus", () => {
-  /** Tab from the plain button before `target` onto it. */
   async function tabOnto(target: HTMLElement) {
     const before = target.closest("[data-testid=frame]")?.querySelector("button");
     if (!(before instanceof HTMLButtonElement)) throw new Error("no button before the target");

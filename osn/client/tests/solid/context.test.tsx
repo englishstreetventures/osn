@@ -17,10 +17,6 @@ import type { PublicProfile } from "../../src/tokens";
 const DEFAULT = "usr_default00001";
 const OTHER = "usr_other0000001";
 
-/**
- * F19, the provider half: an unmounted `AuthProvider` must stop listening, or
- * a later session change would write into a disposed tree.
- */
 it("F19: AuthProvider unsubscribes from the runtime when it unmounts", () => {
   const listeners = new Set<(change: SessionChange) => void>();
   const unsubscribe = vi.fn();
@@ -46,10 +42,6 @@ it("F19: AuthProvider unsubscribes from the runtime when it unmounts", () => {
   expect(listeners.size).toBe(0);
 });
 
-/**
- * A runtime whose service answers from memory and records each operation the
- * provider runs, so a test can see what a session change made it send.
- */
 function fakeRuntime() {
   const listeners = new Set<(change: SessionChange) => void>();
   const ran: string[] = [];
@@ -86,7 +78,6 @@ function fakeRuntime() {
       return () => listeners.delete(listener);
     },
   };
-  /** What the real runtime does: change the service's state, then tell the listeners. */
   const emit = (change: SessionChange) => {
     if (change.kind === "profile-reset") active = change.profileId;
     for (const listener of listeners) listener(change);
@@ -102,7 +93,6 @@ function mount(runtime: OsnAuthRuntime) {
     auth = useAuth();
     return null;
   }
-  // Rendered, not called: the provider hands its context to children it draws.
   const dispose = render(
     () => (
       <AuthProvider auth={runtime}>
@@ -134,7 +124,6 @@ it("F32/F33: a profile reset shows the new profile, reloads the session and list
 });
 
 it("draws a reader outside any <Loading> signed out while the first session load runs", () => {
-  // A load that has not answered: the session is `undefined`, never a suspended read.
   const runtime: OsnAuthRuntime = {
     authFetch: vi.fn(),
     run: () => new Promise<never>(() => {}),
@@ -201,18 +190,11 @@ const bob = {
   avatarUrl: null,
 };
 
-/**
- * A runtime whose `listProfiles` answers each call from a queue of steps, so a
- * test can fail one list, or end the session in the middle of one, the way
- * the real runtime's `authFetch` does when its renewal is refused.
- */
 function listingRuntime(
   steps: Array<(emit: (change: SessionChange) => void) => Effect.Effect<unknown, unknown>>,
   options: {
     failFirstLoad?: boolean;
-    /** What `updateProfile` answers; never, when not given. */
     update?: (profileId: string, patch: { displayName: string }) => Effect.Effect<unknown, unknown>;
-    /** What `createProfile` answers; never, when not given. */
     create?: (handle: string, displayName?: string) => Effect.Effect<unknown, unknown>;
   } = {},
 ) {
@@ -263,14 +245,12 @@ function listingRuntime(
       return () => listeners.delete(listener);
     },
   };
-  /** The session goes away with no `ended`: the next load finds none. */
   const dropSessionQuietly = () => {
     signedIn = false;
   };
   return { runtime, emit, listProfiles, dropSessionQuietly };
 }
 
-/** A list answer: these profiles, under the sign-up cap of five. */
 const listed = (...profiles: PublicProfile[]) => ({ profiles, maxProfiles: 5 });
 
 const serverFailure = () =>
@@ -291,7 +271,6 @@ it("a failed relist keeps the list it had, and says why without throwing", async
   expect(() => auth().profiles()).not.toThrow();
   expect(auth().profiles()).toEqual([alice, bob]);
   expect(auth().profilesError()).toBeInstanceOf(ProfileManagementError);
-  // The cap belongs to the list kept.
   expect(auth().maxProfiles()).toBe(5);
   dispose();
 });
@@ -371,8 +350,6 @@ it("a log out clears a list error it outlives", async () => {
   dispose();
 });
 
-// Another account's list must not stand in for this one's, even when this
-// one's list fails.
 it("adopting a session over another drops the old list, even if the new list fails", async () => {
   const { runtime } = listingRuntime([
     () => Effect.succeed(listed(alice, bob)),
@@ -395,8 +372,6 @@ it("adopting a session over another drops the old list, even if the new list fai
   dispose();
 });
 
-// A failed load leaves the session resource in error, and reading
-// `session.latest` then rethrows that error.
 it("adopting a session after the stored one failed to load lists the profiles once", async () => {
   const { runtime, listProfiles } = listingRuntime([() => Effect.succeed(listed(alice))], {
     failFirstLoad: true,
@@ -420,8 +395,6 @@ it("adopting a session after the stored one failed to load lists the profiles on
   dispose();
 });
 
-// The real order: a list's own renewal is refused, so the runtime tells the
-// listeners the session ended before the list call itself rejects.
 it("a list that fails after the session ended (a server failure) leaves no error and no old list behind", async () => {
   const { runtime } = listingRuntime([
     () => Effect.succeed(listed(alice, bob)),
@@ -430,7 +403,6 @@ it("a list that fails after the session ended (a server failure) leaves no error
         emit({ kind: "ended" });
         return Effect.fail(serverFailure());
       }),
-    // The next account's list has not arrived yet.
     () => Effect.never,
   ]);
   const { auth, dispose } = mount(runtime);
@@ -443,7 +415,6 @@ it("a list that fails after the session ended (a server failure) leaves no error
   expect(auth().profiles()).toBeNull();
   expect(auth().profilesError()).toBeUndefined();
 
-  // Signed in again: neither the old list nor the old error comes back.
   void auth().adoptSession({
     accessToken: "token-2",
     idToken: null,
@@ -466,9 +437,6 @@ it("an expired session while listing leaves no error to show", async () => {
   dispose();
 });
 
-// A first session turns the list's source on, which lists by itself; listing
-// again from `adoptSession` would send the same request twice on every
-// sign-in, against a rate-limited route.
 it("adopting a first session lists the profiles once", async () => {
   const { runtime, emit, listProfiles } = listingRuntime([
     () => Effect.succeed(listed(alice)),
@@ -503,14 +471,12 @@ it("a list held when the session goes away by another path never shows in the ne
   await settle();
   expect(auth().profiles()).toEqual([alice, bob]);
 
-  // A session reload that finds none, with no `ended` from the runtime.
   dropSessionQuietly();
   emit({ kind: "profile-reset", profileId: alice.id });
   await settle();
   expect(auth().session()).toBeNull();
   expect(auth().profiles()).toBeNull();
 
-  // Another account signs in, and its first list fails.
   await auth().adoptSession({
     accessToken: "token-2",
     idToken: null,
@@ -547,18 +513,12 @@ it("adopting a session over another lists the profiles again", async () => {
   dispose();
 });
 
-/** An unsigned JWT on audience `aud`: the provider reads it without verifying. */
 const tokenOn = (aud: string) => {
   const enc = (o: object) =>
     btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
   return `${enc({ alg: "none" })}.${enc({ sub: DEFAULT, aud })}.sig`;
 };
 
-/**
- * A session of an account whose deletion is pending reaches only the deletion
- * status, the download and the restore: the provider says so, and lists no
- * profiles, whose route would refuse it.
- */
 it("a pending-deletion session lists no profiles, and the provider follows a change of audience", async () => {
   const listeners = new Set<(change: SessionChange) => void>();
   let aud = "osn-access";
@@ -587,7 +547,6 @@ it("a pending-deletion session lists no profiles, and the provider follows a cha
   expect(auth().pendingDeletion()).toBe(false);
   expect(listProfiles).toHaveBeenCalledTimes(1);
 
-  // Another tab asked for the deletion: a renewal here brought a pending token.
   aud = "osn-pending-deletion";
   for (const listener of listeners) listener({ kind: "pending-deletion", pending: true });
   await settle();
@@ -596,7 +555,6 @@ it("a pending-deletion session lists no profiles, and the provider follows a cha
   expect(auth().profiles()).toBeNull();
   expect(listProfiles).toHaveBeenCalledTimes(1);
 
-  // Kept: the next renewal is ordinary again, and the list comes back.
   aud = "osn-access";
   for (const listener of listeners) listener({ kind: "pending-deletion", pending: false });
   await settle();
@@ -606,14 +564,7 @@ it("a pending-deletion session lists no profiles, and the provider follows a cha
   dispose();
 });
 
-/**
- * `renewSession` after a deletion is asked for: the page reads as pending
- * before the renewal answers, so nothing the shell would send goes out; a
- * pending account renews to its default profile, which is not a failure; and
- * a renewal that fails leaves the page as its token says, not as pending.
- */
 describe("renewSession", () => {
-  /** A provider whose service renews by `refresh` and loads `token()` as its session. */
   function renewing(refresh: () => Effect.Effect<unknown, unknown>, token: () => string) {
     const service = {
       loadSession: () =>
@@ -677,8 +628,6 @@ describe("renewSession", () => {
   });
 
   it("after a deletion, stays pending when the renewal fails: the deletion stands", async () => {
-    // Red on a page that puts the shell back, on a session it can no longer
-    // serve, the moment a renewal fails after the deletion was scheduled.
     const { auth, dispose } = renewing(
       () => Effect.fail(new StorageError({ cause: "PLANTED" })),
       () => tokenOn("osn-access"),
@@ -691,10 +640,6 @@ describe("renewSession", () => {
   });
 
   it("lists no profiles while the renewal that brought a pending token lands", async () => {
-    // Red on clearing the page's "pending soon" mark when the runtime says
-    // the audience changed, before the session refetch holds the new token:
-    // for that moment the old token reads as ordinary, the shell's profile
-    // list goes out on the pending session, and `/profiles/list` refuses it.
     const listeners = new Set<(change: SessionChange) => void>();
     let aud = "osn-access";
     const listProfiles = vi.fn(() => Effect.succeed(listed()));
@@ -775,7 +720,6 @@ it("a relist reads as pending until it answers, and a refused relist keeps the l
 });
 
 describe("updateProfile", () => {
-  /** A promise the test settles, and an effect that waits on it. */
   function gate<T>() {
     let open!: (value: T) => void;
     const opened = new Promise<T>((resolve) => {
@@ -800,7 +744,6 @@ describe("updateProfile", () => {
     expect(answer).toEqual(renamed);
     expect(auth().profiles()).toEqual([renamed, bob]);
     expect(auth().maxProfiles()).toBe(2);
-    // The answer is the profile as it stands: nothing is listed again.
     expect(listProfiles).toHaveBeenCalledTimes(1);
     dispose();
   });
@@ -829,7 +772,6 @@ describe("updateProfile", () => {
     const { runtime, listProfiles } = listingRuntime(
       [
         () => Effect.succeed(listed(alice, bob)),
-        // Out before the rename committed: it still carries the old name.
         () => stale.wait,
         () => Effect.succeed(listed(renamed, bob)),
       ],
@@ -894,7 +836,6 @@ describe("updateProfile", () => {
     const { auth, dispose } = mount(runtime);
     await settle();
 
-    // No answer: the write may have landed, so the list is read again.
     await expect(auth().updateProfile(alice.id, { displayName: "Ada" })).rejects.toMatchObject({
       status: 0,
     });
@@ -902,14 +843,12 @@ describe("updateProfile", () => {
     expect(listProfiles).toHaveBeenCalledTimes(2);
     expect(auth().profiles()).toEqual([renamed, bob]);
 
-    // A server error: the same.
     await expect(auth().updateProfile(alice.id, { displayName: "Ada" })).rejects.toMatchObject({
       status: 500,
     });
     await settle();
     expect(listProfiles).toHaveBeenCalledTimes(3);
 
-    // A refusal wrote nothing: nothing is listed.
     await expect(auth().updateProfile(alice.id, { displayName: "Ada" })).rejects.toMatchObject({
       status: 400,
     });
@@ -940,11 +879,8 @@ describe("createProfile", () => {
     const failures = [atCap, taken, limited, failed];
     const { runtime, listProfiles } = listingRuntime(
       [
-        // Listed before the account reached its cap: it still offers a create.
         () => Effect.succeed(listed(alice)),
         () => Effect.succeed({ profiles: [alice], maxProfiles: 1 }),
-        // Answers a list no refusal below should send, so one sent shows in
-        // the count rather than as a hang.
         () => Effect.succeed({ profiles: [alice], maxProfiles: 1 }),
       ],
       { create: () => Effect.fail(failures.shift()) },
@@ -953,15 +889,11 @@ describe("createProfile", () => {
     await settle();
     expect(auth().maxProfiles()).toBe(5);
 
-    // At the cap: the list is read again, so the page holds the account's own
-    // cap, and the create's own error still reaches the caller.
     await expect(auth().createProfile("bob")).rejects.toBe(atCap);
     expect(listProfiles).toHaveBeenCalledTimes(2);
     expect(auth().maxProfiles()).toBe(1);
     expect(auth().profiles()).toEqual([alice]);
 
-    // Only the cap's refusal lists again: not a taken handle, a rate limit or a
-    // server error.
     await expect(auth().createProfile("bob")).rejects.toBe(taken);
     await expect(auth().createProfile("bob")).rejects.toBe(limited);
     await expect(auth().createProfile("bob")).rejects.toBe(failed);

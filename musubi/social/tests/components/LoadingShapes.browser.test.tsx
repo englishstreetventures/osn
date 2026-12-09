@@ -7,24 +7,6 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Every Musubi loading placeholder holds the place of what replaces it, in a
- * real browser: the region that holds the placeholders is the only busy one
- * while the read is out, holds at least one `aria-hidden` block, is exactly as
- * tall as the content that lands in it, and is no longer busy once it has
- * (`DESIGN.md` §Empty states and failed loads). Each fixture lands as many
- * rows as the page draws placeholders — one, since a first load with nothing
- * known draws one (`PlaceholderRows.browser.test.tsx` holds the count a page
- * last landed) — so the region's height covers every block and row. Run at a phone width and a
- * desktop width, since a row's buttons grow to the touch height below `md`.
- *
- * Each case shoots the page with its placeholders on screen, into
- * `e2e-artifacts/musubi-loading/`. Each read is held until the test lands it; a lazy section is held the same
- * way, by a wrapper that suspends on its own read until the test lets it go.
- * The factories are written literally: the shared-factory idiom in
- * `test-support/` does not resolve in the browser project.
- */
-
 const reads = vi.hoisted(() => {
   const pending = new Map<string, (value: unknown) => void>();
   return {
@@ -77,8 +59,6 @@ vi.mock("../../src/components/ShellDialogs", async (importOriginal) => ({
   useShellDialogs: () => ({ load: () => Promise.resolve(), open: () => {} }),
 }));
 vi.mock("../../src/lib/webauthn-registration", () => ({ runPasskeyRegistration: () => {} }));
-// Each lazy section suspends on its own held read, so its Suspense fallback
-// stays on screen until the test lets the section's code "arrive".
 vi.mock("../../src/components/ConnectedAppsSection", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/components/ConnectedAppsSection")>();
   const { createResource, Show } = await import("solid-js");
@@ -115,10 +95,8 @@ import { OrganisationsPage } from "../../src/pages/OrganisationsPage";
 import { OrgDetailPage } from "../../src/pages/OrgDetailPage";
 import { SettingsPage } from "../../src/pages/SettingsPage";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-loading";
 
-/** An unsigned access token carrying the `sub` claim Settings reads. */
 const ACCESS_TOKEN = `header.${btoa(JSON.stringify({ sub: "prof_1", handle: "ada" }))}.signature`;
 
 function authValue() {
@@ -149,18 +127,15 @@ function mountAt(path: string, route: string, component: Component) {
   });
 }
 
-/** The blocks a reader would see: a block hidden at this width takes no box. */
 function shownBlocks(region: HTMLElement): HTMLElement[] {
   return [...region.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter(
     (block) => block.getClientRects().length > 0,
   );
 }
 
-/** The one busy region on the page, once it holds `blocks` blocks a reader sees. */
 function busyRegion(blocks: number): Promise<HTMLElement> {
   return waitFor(() => {
     const busy = [...document.querySelectorAll<HTMLElement>("[aria-busy]")];
-    // The elements themselves, so a failure shows which regions are busy.
     expect(busy.map((el) => el.outerHTML.slice(0, 160))).toHaveLength(1);
     const region = busy[0]!;
     expect(region.getAttribute("aria-busy")).toBe("true");
@@ -169,10 +144,6 @@ function busyRegion(blocks: number): Promise<HTMLElement> {
   });
 }
 
-/**
- * Lands `value` on the held `read` and waits for `landed` and for no region to
- * be busy; `el`'s height before and after.
- */
 async function land(el: HTMLElement, read: string, value: unknown, landed: string) {
   const held = el.getBoundingClientRect().height;
   reads.release(read, value);
@@ -183,7 +154,6 @@ async function land(el: HTMLElement, read: string, value: unknown, landed: strin
 
 const person = (handle: string, displayName: string) => ({ handle, displayName });
 
-/** The session list's one row on a first load: this device's. */
 const THIS_DEVICE = {
   id: "aaaa000000000001",
   uaLabel: "Firefox on macOS",
@@ -205,7 +175,6 @@ afterEach(() => {
 
 describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   beforeEach(async () => {
-    // Tall enough that no page scrolls, so no scrollbar takes a column.
     await page.viewport(width, 2400);
   });
 
@@ -264,14 +233,11 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   it("an organisation: its head, then one member row", async () => {
     mountAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
     await busyRegion(2);
-    // Read by an admin, so a member's row carries Remove.
     reads.release("org", {
       organisation: { handle: "acme", name: "Acme Inc", avatarUrl: null, description: null },
       caller: { role: "admin", owner: false },
     });
     await screen.findByRole("heading", { name: "Acme Inc" });
-    // The roster's own region, now the page's only busy one. Its row is one a
-    // person acts on, with Remove.
     const region = await busyRegion(1);
     await page.screenshot({ path: `${SHOTS}/org-members-${width}.png` });
     const height = await land(
@@ -305,18 +271,14 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
 
   it("Settings → Connected apps: the section's code, then its one app", async () => {
     mountAt("/settings#apps", "/settings", SettingsPage);
-    // While the section's code loads, the Suspense fallback's own wrapper is
-    // the busy region, and goes with it.
     const fallback = await busyRegion(1);
     const card = fallback.parentElement!;
     await page.screenshot({ path: `${SHOTS}/connected-apps-${width}.png` });
     const held = card.getBoundingClientRect().height;
     await waitFor(() => expect(reads.held("apps-chunk")).toBe(true));
     reads.release("apps-chunk", true);
-    // The section's own placeholder, in the same place, while its list is read.
     await waitFor(() => expect(fallback.isConnected).toBe(false));
     const placeholder = await busyRegion(1);
-    // The row's own corner, as the row that lands takes (`DESIGN.md` §Radii).
     expect(getComputedStyle(shownBlocks(placeholder)[0]!).borderTopLeftRadius).toBe("8px");
     expect(card.getBoundingClientRect().height).toBeCloseTo(held, 0);
     const height = await land(
@@ -338,10 +300,6 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
     expect(height.landed).toBeCloseTo(height.held, 0);
   });
 
-  // The fallback copies the passkey panel's head and its row placeholder,
-  // which `@osn/auth-ui` keeps internal, so each is held against the real one
-  // here: the fallback's blocks against the view's head and placeholder, and
-  // that placeholder against the row that lands.
   it("Settings → Security: the section's code, then its views, then one passkey", async () => {
     mountAt("/settings#security", "/settings", SettingsPage);
     const fallback = await busyRegion(2);
@@ -349,14 +307,11 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
       (b) => b.getBoundingClientRect().height,
     );
 
-    await page.screenshot({ path: `${SHOTS}/security-${width}.png` }); // The fallback shows from the moment the lazy import starts; the wrapper
-    // holds it once the section's module has loaded.
+    await page.screenshot({ path: `${SHOTS}/security-${width}.png` });
     await waitFor(() => expect(reads.held("security-chunk")).toBe(true));
     reads.release("security-chunk", true);
     const add = await screen.findByRole("button", { name: "Add a passkey" });
     expect(fallback.isConnected).toBe(false);
-    // The session list lands first (its own case is below), so the passkey
-    // list's placeholder is the page's only busy region.
     await waitFor(() => expect(reads.held("sessions")).toBe(true));
     reads.release("sessions", { sessions: [THIS_DEVICE] });
     const list = await busyRegion(1);
@@ -384,8 +339,6 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
     expect(height.landed).toBeCloseTo(height.held, 0);
   });
 
-  // This device's row ends in its tag, not in buttons, so below `md` it is
-  // shorter than a row with a Sign out; its placeholder is too.
   it("Settings → Security: the session list's placeholder, then this device's row", async () => {
     mountAt("/settings#security", "/settings", SettingsPage);
     await waitFor(() => expect(reads.held("security-chunk")).toBe(true));
@@ -402,14 +355,6 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 });
 
-/**
- * Step 2 of the account's deletion, while the apps are asked. What lands is
- * the "Delete everything" card, then 24px to an app's section: its name, then
- * its actions' cards 12px apart. The placeholder holds the card's height, the
- * gap and the name's line; an action's card is as tall as what its app says,
- * so those two blocks are not held. One block per side of `md`, at a
- * 360–430px phone's height, so it runs at 390px and on desktop.
- */
 describe.each([390, 1440])("the deletion flow's step 2 placeholder at %ipx", (width) => {
   beforeEach(async () => {
     await page.viewport(width, 2400);
@@ -450,7 +395,6 @@ describe.each([390, 1440])("the deletion flow's step 2 placeholder at %ipx", (wi
     });
     const heading = await screen.findByRole("heading", { level: 3, name: "Pulse" });
     await waitFor(() => expect(document.querySelector("[aria-busy]")).toBeNull());
-    // The section's sibling before it: the card that holds "Delete everything".
     const everything = heading.closest("section")!.previousElementSibling!;
     within(everything as HTMLElement).getByRole("checkbox", { name: "Delete everything" });
     const landedCard = everything.getBoundingClientRect();

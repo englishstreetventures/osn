@@ -55,36 +55,18 @@ export const LOCAL_SQLITE_BUSY_TIMEOUT_MS = 5000;
  * safe there only because `skipLibCheck` skips that package's `.d.ts`.
  */
 export async function createDrizzleClient(dbPath: string): Promise<SQLiteBunDatabase> {
-  // An indirect (non-literal) specifier so esbuild/wrangler cannot statically
-  // resolve it and leaves it as a runtime import instead of pulling
-  // `bun:sqlite` (Bun-only, unresolvable in workerd) into the Worker bundle.
-  // This code runs only on Bun (`local` dev + tests); it is never executed on
-  // Workers, so the runtime import never fires there.
-  const bunSqliteDriver = "drizzle-orm/bun-sqlite";
-  const { drizzle } = (await import(bunSqliteDriver)) as typeof import("drizzle-orm/bun-sqlite");
+  const specifierBundlersCannotResolve = "drizzle-orm/bun-sqlite";
+  const { drizzle } = (await import(
+    specifierBundlersCannotResolve
+  )) as typeof import("drizzle-orm/bun-sqlite");
   const db = drizzle(dbPath);
-  // Another process reading the file (the E2E launcher, a fixture, a seed)
-  // holds a shared lock, and a commit that meets it fails at once unless a
-  // busy timeout is set.
   db.$client.run(`PRAGMA busy_timeout = ${LOCAL_SQLITE_BUSY_TIMEOUT_MS}`);
-  // SQLite defaults `foreign_keys` to OFF, so every reference declared in the
-  // schema is unenforced on Bun while D1 enforces them. That makes the cheap,
-  // fast environment the permissive one: a statement that orphans a row, or
-  // deletes a parent before its children, passes the whole suite and fails on
-  // deploy with `FOREIGN KEY constraint failed`. Turning it on here is what
-  // makes local runs and tests agree with production about what is a legal
-  // write.
   db.$client.run("PRAGMA foreign_keys = ON");
   return db;
 }
 
 export function makeDbLive<A extends { readonly db: Db }>(
   tag: Context.Key<any, A>,
-  // Accepts a thunk so a caller whose path derivation is Bun-only (e.g.
-  // `fileURLToPath(import.meta.url)`, which throws on workerd where
-  // `import.meta.url` is undefined) can defer it INTO the lazy Layer. On the
-  // Workers runtime `DbLive` is imported as a value but its layer is never
-  // built (the entry uses `makeD1DbLive`), so the thunk never runs there.
   dbPath: string | (() => string),
 ) {
   return Layer.effect(
@@ -128,37 +110,10 @@ export function makeD1DbLive(tag: Context.Key<any, { readonly db: Db }>, d1: D1D
 export const dbQuery = <A>(run: () => A | Promise<A>): Effect.Effect<A> =>
   Effect.promise(() => Promise.resolve(run()));
 
-/**
- * Commit a write set atomically across both drivers. D1 has no interactive
- * transaction (`db.transaction(async tx => …)`), so flows that need
- * all-or-nothing semantics build their statements up front — in FK-dependency
- * order — and hand them here:
- *  - D1 (`dev`/`staging`/`prod`): a single `db.batch([...])`. A batch IS a
- *    transaction, so this is atomic and one round-trip.
- *  - bun:sqlite (`local`/tests): no `.batch()` exists; awaited sequentially in
- *    the same order. In-process, so no round-trip cost.
- *
- * `batch` exists only on the async D1 driver, so feature-detection picks the
- * path — the same call site works on both. Mirrors the in-repo idiom first used
- * by `cire/api`'s `commitWriteSet`.
- */
 type Batchable = {
-  /**
-   * D1 answers with one driver result per statement, in order. `commitBatch`
-   * wants the write committed, not the results — so the reply is typed `void`
-   * (which any return type satisfies) rather than handed on as `unknown` for a
-   * caller to guess at. A call site that needs the results should reach for the
-   * driver's own `batch`, which types them properly.
-   */
   batch: (s: [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]) => Promise<void>;
 };
 
-/**
- * True when this handle is the D1 driver, which is the only one carrying
- * `.batch()`. The broadened {@link Db} type doesn't declare it (bun:sqlite has
- * no such method), so the check is a real property probe rather than a claim
- * about the type.
- */
 function supportsBatch(db: Db): db is Db & Batchable {
   return "batch" in db && typeof db.batch === "function";
 }
@@ -166,17 +121,42 @@ function supportsBatch(db: Db): db is Db & Batchable {
 export async function commitBatch(db: Db, statements: BatchItem<"sqlite">[]): Promise<void> {
   if (statements.length === 0) return;
   if (supportsBatch(db)) {
-    // Non-empty by the guard above; TS can't narrow an array's length.
     await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
     return;
   }
-  // Sequential FK order, in-process — bun:sqlite has no batch. Chained rather
-  // than gathered with `Promise.all`: the caller built the list children-first
-  // and running it together would drop a parent out from under a child.
   await statements.reduce<Promise<unknown>>(
     (chain, stmt) => chain.then(() => stmt),
     Promise.resolve<unknown>(undefined),
   );
+}
+
+/**
+ * {@link commitBatch}, answering what each statement answered, in statement
+ * order: a write's run result (read its change count with {@link rowsChanged}),
+ * the rows of a SELECT or of a write's `.returning()`. For a caller that must
+ * know what each guarded write matched, which no read after the batch can tell
+ * once another request may have written. An empty list answers `[]`.
+ *
+ * bun:sqlite runs the statements one at a time, outside a transaction, as
+ * {@link commitBatch} does.
+ */
+export async function commitBatchResults(
+  db: Db,
+  statements: BatchItem<"sqlite">[],
+): Promise<unknown[]> {
+  if (statements.length === 0) return [];
+  if (supportsBatch(db)) {
+    const results: unknown = await db.batch(
+      statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+    );
+    return results as unknown[];
+  }
+  const results: unknown[] = [];
+  await statements.reduce<Promise<unknown>>(
+    (chain, stmt) => chain.then(async () => results.push(await stmt)),
+    Promise.resolve(),
+  );
+  return results;
 }
 
 /**
@@ -197,15 +177,10 @@ export async function commitBatch(db: Db, statements: BatchItem<"sqlite">[]): Pr
  * free of bound values.
  */
 export function driverErrorText(error: unknown, depth = 0): string {
-  // Read by shape, not `instanceof Error`: an error built in another realm
-  // (Miniflare's workerd) is still an error. Bounded, so a cause chain that
-  // loops back on itself still ends.
   if (depth >= 8 || typeof error !== "object" || error === null) return "";
   const parts: string[] = [];
   if ("message" in error && typeof error.message === "string") parts.push(error.message);
   if ("cause" in error) parts.push(driverErrorText(error.cause, depth + 1));
-  // An Effect `Cause` keeps its failures in `reasons`, each holding its error. The
-  // effect drivers fail with a Cause, so its errors must be read here too.
   if ("reasons" in error && Array.isArray(error.reasons)) {
     for (const reason of error.reasons) {
       if (typeof reason === "object" && reason !== null && "error" in reason) {

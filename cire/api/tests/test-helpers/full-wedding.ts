@@ -52,11 +52,6 @@ export const WEDDING_CHILD_TABLES = [
  *  case, as the claim route normalises what a guest types. */
 export const fullWeddingCode = (id: string): string => `CODE-${id.toUpperCase()}`;
 
-/**
- * The `cire-assets` keys {@link fullWeddingStatements} writes: one for every
- * slot in `INVITE_IMAGE_SLOTS`, so a slot added there is seeded without an edit
- * here, then the event's and the registry item's.
- */
 function assetKeys(id: string): { slots: string[]; event: string; registry: string } {
   return {
     slots: INVITE_IMAGE_SLOTS.map((slot) => `assets/${id}/${slot}-1`),
@@ -79,15 +74,8 @@ export function fullWeddingKeys(id: string): { sheets: string[]; assets: string[
   };
 }
 
-/** A crop rectangle, as the crop columns store it. */
 const FULL_FRAME_CROP = JSON.stringify({ x: 0, y: 0, w: 1, h: 1 });
 
-/**
- * The customisation row's slot columns and their values: each slot's R2 key,
- * and a crop in each of its crop columns. The crop columns hold values too, so
- * a purge that read one as a key would hand it to the reap and fail the purge
- * tests' exact key lists.
- */
 function slotCells(id: string): { columns: SQL; values: SQL } {
   const keys = assetKeys(id).slots;
   const columns: SQL[] = [];

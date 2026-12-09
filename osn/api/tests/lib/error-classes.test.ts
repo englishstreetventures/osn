@@ -11,10 +11,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { errorClasses } from "../../src/lib/error-classes";
 import { makeAppRunner } from "../../src/lib/route-runtime";
 
-// `errorClasses` names a failure in a log line without its text: the class of
-// each error on the chain and the first code-shaped `code`. The failures here
-// are real bun:sqlite ones, raised by a trigger that refuses every insert.
-
 let dir: string;
 let dbPath: string;
 
@@ -33,7 +29,6 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** The error a drizzle write throws when the trigger refuses it. */
 async function refusedWriteError(): Promise<unknown> {
   const db = drizzle({ client: new Database(dbPath) });
   try {

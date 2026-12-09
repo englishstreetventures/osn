@@ -41,7 +41,6 @@ function buildDb(): Db {
   return db;
 }
 
-/** Stands in for the upstream osnAuth() plugin by resolving a fixed profile. */
 function buildApp(profileId?: string) {
   const db = buildDb();
   return new Elysia({ aot: false })

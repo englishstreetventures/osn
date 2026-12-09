@@ -7,28 +7,6 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * A first load draws as many placeholder rows as its page last landed, one
- * when nothing is known, and the count goes with the session that saw it
- * (`DESIGN.md` §Empty states and failed loads). Held on an organisation's
- * roster, the one page whose first loads come often after another of its
- * kind: one row for the first organisation; three for the next, after the
- * first landed three, exactly as tall as the three that land; one again
- * under a new session. Run at a phone width and a desktop width, since a
- * row's Remove grows to the touch height below `md`. Shots go to
- * `e2e-artifacts/musubi-loading/`.
- *
- * The other data pages draw more than one placeholder only on a first load
- * after a failed read, which takes the rows and keeps their count: each lands
- * three rows, fails its next read, and is shown again, and its three blocks
- * are as tall as the three rows that land, gaps included. One of Connected
- * apps' three carries its app's removal link, a taller row, so its blocks hold
- * each row's own height rather than one height for all. The first of the
- * session list's three is this device's, which ends in its tag rather than a
- * Sign out, so its block is shorter below `md` than the other two.
- */
-
-// Which of Settings → Security's lists a case holds: the other answers at once.
 const securityHeld = vi.hoisted(() => ({ name: "passkeys" as "passkeys" | "sessions" }));
 
 const reads = vi.hoisted(() => {
@@ -68,8 +46,6 @@ vi.mock("../../src/lib/api", () => ({
 }));
 vi.mock("../../src/lib/authClients", () => ({
   connectionsClient: { list: () => reads.hold("apps") },
-  // Settings → Security: only the list a case holds waits; the rest answer.
-  // The change of email asks nothing until its form is used.
   accountClient: {},
   passkeysClient: {
     list: () =>
@@ -112,10 +88,8 @@ import { DiscoverPage } from "../../src/pages/DiscoverPage";
 import { OrganisationsPage } from "../../src/pages/OrganisationsPage";
 import { OrgDetailPage } from "../../src/pages/OrgDetailPage";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-loading";
 
-/** Signed in as an admin's profile, `ada`, so the roster's member rows carry Remove. */
 const ACCESS_TOKEN = `header.${btoa(JSON.stringify({ sub: "prof_ada", handle: "ada" }))}.signature`;
 const newSession = () => ({ accessToken: ACCESS_TOKEN, idToken: null, expiresAt: 0, scopes: [] });
 const [session, setSession] = createSignal(newSession());
@@ -128,7 +102,6 @@ const auth = {
   }),
 };
 
-/** The router's history of the page the test drew last. */
 let history: MemoryHistory;
 
 function mountAt(path: string) {
@@ -140,14 +113,12 @@ function mountAt(path: string) {
   }));
 }
 
-/** The blocks a reader would see: a block hidden at this width takes no box. */
 function shownBlocks(region: HTMLElement): HTMLElement[] {
   return [...region.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter(
     (block) => block.getClientRects().length > 0,
   );
 }
 
-/** The one busy region on the page, once it holds `blocks` blocks a reader sees. */
 function busyRegion(blocks: number): Promise<HTMLElement> {
   return waitFor(() => {
     const busy = [...document.querySelectorAll<HTMLElement>('[aria-busy="true"]')];
@@ -165,7 +136,6 @@ const roster = (...handles: string[]) => ({
   members: handles.map((handle) => ({ handle, displayName: `Member ${handle}`, role: "member" })),
 });
 
-/** Opens `handle`'s page and lands its head; the roster's read stays held. */
 async function openOrganisation(handle: string, name: string) {
   history.set({ value: `/organisations/${handle}` });
   await waitFor(() => expect(reads.held(`org:${handle}`)).toBe(true));
@@ -207,7 +177,6 @@ describe.each([320, 1440])("a roster's placeholder rows at %ipx", (width) => {
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
     expect(region.getBoundingClientRect().height).toBeCloseTo(held, 0);
 
-    // A new session: nothing it has seen, so one row again.
     setSession(newSession());
     await waitFor(() => expect(reads.held("org:globex")).toBe(true));
     reads.release("org:globex", org("globex", "Globex"));
@@ -225,7 +194,6 @@ const DATA_PAGES: {
   Page: Component;
   rows: unknown;
   last: string;
-  /** Settings → Security's list the case holds, when it is the sessions. */
   holds?: "sessions";
 }[] = [
   {
@@ -269,8 +237,6 @@ const DATA_PAGES: {
     title: "Connected apps",
     read: "apps",
     Page: ConnectedAppsSection,
-    // The middle app sends its own removal screen, so its row is taller, and
-    // its placeholder with it.
     rows: {
       connections: three.map((name) => ({
         clientId: `cli_${name}`,
@@ -318,8 +284,6 @@ const DATA_PAGES: {
     last: "Device dan",
   },
   {
-    // No row marked as this device (a cookie osn-api no longer ties to it):
-    // every row ends in a Sign out, and so does every block.
     title: "Security sessions, none marked",
     read: "sessions",
     Page: () => <SecuritySection profileId="prof_1" />,
@@ -376,7 +340,6 @@ describe.each([320, 1440])("three placeholder rows after a failed read, at %ipx"
     reads.release(read, rows);
     await screen.findByText(last);
 
-    // Shown again, the read behind the rows fails: the rows go, the count stays.
     showAgain();
     await waitFor(() => expect(reads.held(read)).toBe(true));
     reads.fail(read);
@@ -400,8 +363,6 @@ describe("a Pending row at 320px, its Accept busy", () => {
     await page.viewport(320, 800);
   });
 
-  // Busy labels are longer than resting ones; a long name gives way to them
-  // rather than pushing the row past the column.
   it("truncates the name and keeps the buttons inside the row", async () => {
     ({ history } = renderAt(
       "/connections",
@@ -428,8 +389,6 @@ describe("a Pending row at 320px, its Accept busy", () => {
     const row = text.closest<HTMLElement>(".rounded-lg")!;
     await page.screenshot({ path: `${SHOTS}/pending-row-busy-320.png` });
 
-    // One line, cut short: the row stays the 60px a connection row is below
-    // `md` (`DESIGN.md` §Empty states), the height its placeholder holds.
     expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
     expect(row.getBoundingClientRect().height).toBeCloseTo(60, 0);
     expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(

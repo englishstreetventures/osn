@@ -50,22 +50,12 @@ interface EventTableProps {
 
 export default function EventTable(props: EventTableProps) {
   const { authFetch } = useAuth();
-  // Events live in a module-scoped, weddingId-keyed cache (`../lib/events-store`)
-  // so this fetch fires once per wedding and is reused when the dashboard tabs
-  // unmount/remount us on a Guests ↔ Events switch. A wedding change keys to a
-  // fresh entry; an import apply invalidates the entry (see ImportPanel) so the
-  // next mount refetches.
   const events = () => eventsAccessor(props.weddingId)() ?? [];
-  // Show the skeleton only while we have nothing to render yet — a cache hit
-  // means we already have rows, so a remount paints them immediately.
   const [loading, setLoading] = createSignal(!hasCachedEvents(props.weddingId));
   const [error, setError] = createSignal<string | null>(null);
 
   onSettled(() => {
     void (async () => {
-      // ensureEventsLoaded resolves immediately on a cache hit and dedupes an
-      // in-flight fetch with any sibling panel mounting in the same tick — one
-      // request per wedding either way.
       try {
         await ensureEventsLoaded(props.weddingId, async () => {
           const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
@@ -85,14 +75,10 @@ export default function EventTable(props: EventTableProps) {
     })();
   });
 
-  /** Patch one event row's imageUrl in place after an upload/remove. An upload or
-   * remove also resets the crop server-side, so clear it locally to match.
-   * Writes through the cache so the edit survives a tab switch. */
   function patchImage(eventId: string, imageUrl: string | null) {
     patchCachedEvent(props.weddingId, eventId, { imageUrl, imageCrop: null });
   }
 
-  /** Patch one event row's crop in place after a crop save/reset. */
   function patchCrop(eventId: string, imageCrop: ImageCrop | null) {
     patchCachedEvent(props.weddingId, eventId, { imageCrop });
   }
@@ -100,9 +86,6 @@ export default function EventTable(props: EventTableProps) {
   const eventImageBase = (eventId: string) =>
     weddingPath(props.weddingId, `/events/${encodeURIComponent(eventId)}/image`);
 
-  // One image per event — a re-upload REPLACES the current one (the API points
-  // the single `event_image_key` column at the new R2 object). Mirrors the
-  // InviteBuilder uploadImage/removeImage toast pattern.
   async function uploadImage(eventId: string, file: File) {
     setError(null);
     try {
@@ -138,8 +121,6 @@ export default function EventTable(props: EventTableProps) {
     }
   }
 
-  // Save (or reset, with `crop: null`) an event image's crop rectangle. Throws on
-  // failure so the modal can keep itself open and surface a retry.
   async function saveCrop(eventId: string, crop: ImageCrop | null) {
     const res = await authFetch(apiUrl(`${eventImageBase(eventId)}/crop`), {
       method: "PUT",
@@ -178,13 +159,8 @@ export default function EventTable(props: EventTableProps) {
         }
       />
 
-      {/* Busy while the first read is out: it holds the placeholders and what
-          replaces them, never a form or the heading. Hidden when empty, so it
-          adds no gap. */}
       <div class="flex flex-col gap-6 empty:hidden" aria-busy={loading() ? "true" : undefined}>
         <Show when={loading()}>
-          {/* The count line's room, empty, then event cards at the height a
-              loaded card draws (DESIGN.md §4, Skeletons). */}
           <div aria-hidden="true" class="h-5" />
           <div class="auto-grid [--auto-grid-min:26rem]">
             <For each={[1, 2, 3, 4]}>{() => <Skeleton class="h-46" />}</For>
@@ -208,17 +184,9 @@ export default function EventTable(props: EventTableProps) {
             replaces the current one
           </p>
 
-          {/* Event cards two-up (and more) once the panel allows: a schedule is
-            read by scanning, and a stack of full-width cards on a widescreen
-            means scrolling past mostly-empty rows. `items-start` keeps a card
-            with a photo from stretching its neighbour. */}
           <ul class="auto-grid items-start [--auto-grid-min:26rem]">
             <For each={events()}>
               {(event) => (
-                // `@container/card` — the details grid inside must measure the
-                // CARD, not the panel. Querying the panel was already slightly
-                // wrong; with two cards per row it would put two columns of
-                // details into a half-width card.
                 <li class={EVENT_CARD_CLASS}>
                   <header class="flex flex-col gap-1">
                     <h3 class="font-display text-text text-ui-lg font-light">{event.name}</h3>
@@ -241,11 +209,6 @@ export default function EventTable(props: EventTableProps) {
                     <Show when={event.dressCodeDescription}>
                       <Detail label="Dress code" value={event.dressCodeDescription!} span />
                     </Show>
-                    {/* What the guest's details sheet adds for this event, each
-                      shown when the sheet would show it (`invite-emptiness`).
-                      The run of show is in the order guests read it, by time
-                      from the start, an item after midnight last and marked;
-                      the drawer keeps the organiser's order. */}
                     <Show when={hasRunOfShow(event.runOfShow)}>
                       <Detail
                         label="Run of show"
@@ -292,10 +255,6 @@ export default function EventTable(props: EventTableProps) {
                             class="border-border bg-bg font-body text-text-muted text-ui-xs tracking-ui-wide inline-flex items-center gap-2 rounded-sm border px-2 py-1 uppercase"
                             title={swatch.color}
                           >
-                            {/* `background-color`, never the `background` shorthand:
-                              the stored colour is not checked server-side, and
-                              the shorthand would load a `url(…)` from any https
-                              host the portal's `img-src` admits. */}
                             <span
                               class="border-border rounded-hair inline-block h-3 w-3 border"
                               style={{ "background-color": swatch.color }}
@@ -321,7 +280,6 @@ export default function EventTable(props: EventTableProps) {
                       </Show>
                       <Show when={event.pinterestUrl}>
                         {(href) => (
-                          // Pinterest has no mark in the portal's icon set; a pin stands in.
                           <LinkPill
                             href={href()}
                             mark={Pin}
@@ -350,11 +308,6 @@ export default function EventTable(props: EventTableProps) {
   );
 }
 
-/**
- * Per-event image control — file input (JPEG/PNG/WebP), preview thumbnail, and a
- * Remove button when an image is set. Reuses the look + behaviour of the
- * InviteBuilder's ImageField. One image per event: re-uploading replaces it.
- */
 function EventImageField(props: {
   url: string | null;
   crop: ImageCrop | null;
@@ -364,17 +317,12 @@ function EventImageField(props: {
 }) {
   const [cropping, setCropping] = createSignal(false);
   const absoluteUrl = (): string | null => (props.url ? apiUrl(props.url) : null);
-  // WYSIWYG thumbnail: render the cropped region with the same fraction technique
-  // the guest event card uses; fall back to the plain object-cover image with no
-  // crop.
   const cropStyle = () => {
     const url = absoluteUrl();
     return url ? cropBackgroundStyle(url, props.crop) : null;
   };
 
   return (
-    // One more of the card's fields, under its label like the others: no box
-    // of its own, which on every card read as an empty slot.
     <div class="mt-1 flex flex-col gap-2">
       <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
         Event image
@@ -394,8 +342,6 @@ function EventImageField(props: {
             {(style) => (
               <div
                 aria-label="Event image (cropped)"
-                // WYSIWYG with the guest event card: the box adopts the crop's true
-                // pixel aspect, the region scales uniformly inside it (no stretch).
                 class="border-border rounded-ui-field w-full max-w-xs overflow-hidden border"
                 style={{
                   ...style(),
@@ -443,16 +389,12 @@ function EventImageField(props: {
   );
 }
 
-/** One labelled detail. `multiline` keeps the organiser's own line breaks, as
- *  the invite's About does. */
 function Detail(props: { label: string; value: string; span?: boolean; multiline?: boolean }) {
   return (
     <div class={props.span ? "@md/card:col-span-2" : ""}>
       <dt class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
         {props.label}
       </dt>
-      {/* `wrap-anywhere`: a link or a long word in organiser text breaks
-          rather than widening the card. */}
       <dd class={["text-text wrap-anywhere", { "whitespace-pre-line": props.multiline }]}>
         {props.value}
       </dd>

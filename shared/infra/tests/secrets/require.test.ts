@@ -10,11 +10,13 @@ import {
 } from "../../src/secrets/require";
 import type { Tier } from "../../src/stage";
 
-/** Values that meet the dev tier's rules, for the names it sets one for. */
 const RULE_ABIDING: Readonly<Record<string, string>> = {
   STRIPE_SECRET_KEY: "sk_test_value-of-STRIPE_SECRET_KEY",
+  BILLING_STRIPE_SECRET_KEY: "rk_test_value-of-BILLING_STRIPE_SECRET_KEY",
+  STRIPE_BILLING_WEBHOOK_SECRET: "whsec_value-of-STRIPE_BILLING_WEBHOOK_SECRET",
   DEV_LOGIN_SECRET: "value-of-DEV_LOGIN_SECRET-32-characters-or-more",
   INTERNAL_SERVICE_SECRET: "value-of-INTERNAL_SERVICE_SECRET-32-characters",
+  OSN_ARC_KID_SECRET: "value-of-OSN_ARC_KID_SECRET-32-characters-or-more",
 };
 
 const envFor = (worker: WorkerKey, tier: Tier): Record<string, string> =>
@@ -43,13 +45,18 @@ describe("requireSecrets", () => {
   });
 
   test("SW1: production reads no secret: whatever the job's env holds, nothing is returned to upload", () => {
-    for (const worker of ["osn-api", "cire-api", "zap-api", "cire-invites"] as const) {
+    for (const worker of [
+      "osn-api",
+      "billing-api",
+      "cire-api",
+      "zap-api",
+      "cire-invites",
+    ] as const) {
       const row = tierSecrets(worker, "production");
       expect(row.source).toBe("worker");
       const names = [...row.secrets, ...row.optional, ...row.forbidden, "DEV_LOGIN_SECRET"];
       const set = Object.fromEntries(names.map((name) => [name, `value-of-${name}`]));
       expect(requireSecrets({ worker, stage: "production", env: set })).toEqual({});
-      // Unset, padded or short values refuse nothing either: none is read.
       const broken = Object.fromEntries(names.map((name) => [name, " short\n"]));
       expect(requireSecrets({ worker, stage: "production", env: broken })).toEqual({});
       expect(requireSecrets({ worker, stage: "production", env: {} })).toEqual({});
@@ -136,6 +143,41 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
       expect(message).not.toContain(value);
     },
   );
+
+  test.each(["sk_live_51Hx0placeholder", "rk_live_51Hx0placeholder", "pk_test_51Hx0", "whsec_0"])(
+    "BILLING_STRIPE_SECRET_KEY %s on dev: refused, naming the secret and the rule, never the value",
+    (value) => {
+      const env = { ...envFor("billing-api", "dev"), BILLING_STRIPE_SECRET_KEY: value };
+      const error = thrown(() => requireSecrets({ worker: "billing-api", stage: "dev", env }));
+      expect(error).toMatchObject({ breaksRule: ["BILLING_STRIPE_SECRET_KEY"] });
+      expect((error as Error).message).toContain("sk_test_ or rk_test_");
+      expect((error as Error).message).not.toContain(value);
+    },
+  );
+
+  test.each(["sk_test_51Hx0placeholder", "whsec-0"])(
+    "STRIPE_BILLING_WEBHOOK_SECRET %s on dev: refused, naming the secret and the rule, never the value",
+    (value) => {
+      const env = { ...envFor("billing-api", "dev"), STRIPE_BILLING_WEBHOOK_SECRET: value };
+      const error = thrown(() => requireSecrets({ worker: "billing-api", stage: "dev", env }));
+      expect(error).toMatchObject({ breaksRule: ["STRIPE_BILLING_WEBHOOK_SECRET"] });
+      expect((error as Error).message).toContain("whsec_");
+      expect((error as Error).message).not.toContain(value);
+    },
+  );
+
+  test("the billing Worker on dev takes a test-mode or restricted key and a webhook signing secret", () => {
+    for (const key of ["sk_test_51Hx0placeholder", "rk_test_51Hx0placeholder"]) {
+      const env = {
+        ...envFor("billing-api", "dev"),
+        BILLING_STRIPE_SECRET_KEY: key,
+        STRIPE_BILLING_WEBHOOK_SECRET: "whsec_placeholder",
+      };
+      const out = requireSecrets({ worker: "billing-api", stage: "dev", env });
+      expect(Redacted.value(out.BILLING_STRIPE_SECRET_KEY)).toBe(key);
+      expect(Redacted.value(out.STRIPE_BILLING_WEBHOOK_SECRET)).toBe("whsec_placeholder");
+    }
+  });
 
   test("STRIPE_SECRET_KEY on dev takes a test-mode secret or restricted key", () => {
     for (const value of ["sk_test_51Hx0placeholder", "rk_test_51Hx0placeholder"]) {
@@ -239,7 +281,7 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     }
   });
 
-  test("OSN_ARC_KID_SECRET under 32 characters is refused on dev for each Worker that holds it; 32 is taken, and unset deploys", () => {
+  test("OSN_ARC_KID_SECRET under 32 characters, or unset, is refused on dev for each Worker that holds it; 32 is taken", () => {
     const short = "s3cr3t".padEnd(31, "x");
     for (const worker of ["osn-api", "zap-api", "cire-api"] as const) {
       const env = { ...envFor(worker, "dev"), OSN_ARC_KID_SECRET: short };
@@ -251,9 +293,11 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
       expect(
         Redacted.value(requireSecrets({ worker, stage: "dev", env: long }).OSN_ARC_KID_SECRET),
       ).toBe("s3cr3t".padEnd(32, "x"));
-      expect(
-        requireSecrets({ worker, stage: "dev", env: envFor(worker, "dev") }),
-      ).not.toHaveProperty("OSN_ARC_KID_SECRET");
+      const unset: Record<string, string | undefined> = { ...envFor(worker, "dev") };
+      delete unset.OSN_ARC_KID_SECRET;
+      expect(thrown(() => requireSecrets({ worker, stage: "dev", env: unset }))).toMatchObject({
+        missing: ["OSN_ARC_KID_SECRET"],
+      });
     }
   });
 

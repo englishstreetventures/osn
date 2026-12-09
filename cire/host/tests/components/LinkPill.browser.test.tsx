@@ -1,14 +1,3 @@
-/**
- * A link that stands alone, drawn as a pill, measured with the portal's own
- * stylesheet in Chromium.
- *
- * Each case is one way the pill can fail someone: it is not the portal's 28px
- * pill height; a marked pill keeps its word in a row too narrow for it, or
- * loses its name when it drops the word; a pill with no mark turns into an
- * empty circle; or its gold word under the pointer falls under 4.5:1 on the
- * page or a card in either theme.
- */
-
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
 import type { JSX } from "@solidjs/web";
@@ -49,7 +38,6 @@ function pills() {
 }
 
 const box = (el: Element) => el.getBoundingClientRect();
-/** The word's own box: zero-sized once it is visually hidden. */
 const word = (link: HTMLElement) => box(link.querySelector("span")!);
 
 describe("LinkPill", () => {
@@ -62,14 +50,12 @@ describe("LinkPill", () => {
       expect(word(link).width).toBeGreaterThan(10);
       const radius = Number.parseFloat(getComputedStyle(link).borderTopLeftRadius);
       expect(radius).toBeGreaterThanOrEqual(14);
-      // `Button`'s `sm`: its label on the small step, medium weight.
       const probe = document.createElement("div");
       probe.style.fontSize = "var(--ui-text-xs)";
       document.body.append(probe);
       expect(getComputedStyle(link).fontSize).toBe(getComputedStyle(probe).fontSize);
       probe.remove();
       expect(getComputedStyle(link).fontWeight).toBe("500");
-      // `outline`: the word in readable gold.
       const ink = document.createElement("div");
       ink.style.color = "var(--ui-accent-ink)";
       document.body.append(ink);
@@ -86,7 +72,6 @@ describe("LinkPill", () => {
       expect(box(link).height).toBe(28);
       expect(word(link).width).toBeLessThanOrEqual(1);
     }
-    // A pill with no mark has nothing to show as a circle: it keeps its word.
     const plain = screen.getByRole("link", {
       name: "Link to the shop page for Napkins (opens in a new tab)",
     });
@@ -112,7 +97,6 @@ describe("LinkPill", () => {
   }
 });
 
-/** Paint `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -125,8 +109,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** What `element` paints its word over: the page's ground, then every
- *  background from the outermost ancestor in, its own last. */
 function backdropOf(element: Element): string {
   const layers: string[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {

@@ -29,7 +29,6 @@ export default function OrgPicker(props: OrgPickerProps) {
   const { authFetch } = useAuth();
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
-  // Read outside any `<Loading>`: `undefined` until it answers.
   const orgs = createMemo(
     async () => {
       try {
@@ -42,7 +41,6 @@ export default function OrgPicker(props: OrgPickerProps) {
     { loadingValue: undefined },
   );
 
-  // Loaded, no error, and the caller belongs to no organisations.
   const isEmpty = () => orgs() !== undefined && !loadError() && orgs()!.length === 0;
 
   return (
@@ -62,17 +60,10 @@ export default function OrgPicker(props: OrgPickerProps) {
       <Show when={(orgs() ?? []).length > 0}>
         <div class="flex flex-col gap-3">
           <Eyebrow as="h2">Your organisations</Eyebrow>
-          {/* One column until there is room for two whole cards. An org row is
-              a name and a handle — short enough that a single column on a
-              widescreen is mostly empty space. */}
           <ul class="auto-grid list-none p-0 [--auto-grid-min:20rem]">
             <For each={orgs()}>
               {(org) => (
                 <li class="contents">
-                  {/* A `<button>` wearing `cardClass`, which is the form
-                      `@cire/ui`'s Card exports its classes FOR: the whole
-                      rectangle is the control, and `<div role="button">` is a
-                      worse answer than either a div or a button. */}
                   <button
                     type="button"
                     onClick={() => props.onPick(org)}

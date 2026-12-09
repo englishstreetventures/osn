@@ -1,26 +1,3 @@
-// The gift registry on the sample wedding — settings, items, claims. Consumed
-// only by cire/db/seed/generate.ts.
-//
-// The registry is the one module gated by an entitlement no production wedding
-// holds (see entitlements.ts), so the dev tier is the ONLY place it can be
-// exercised end to end. It shipped with no seed data, which left the unlocked
-// module as empty as the locked one: no list, no gift log, no claimed/purchased
-// states, and a guest-side registry that 404s because `published` was never set.
-//
-// Prices are MINOR units of the wedding's currency (AUD — see wedding.ts).
-//
-// `image_key` is NULL on every item on purpose. It is an R2 object key, not a
-// URL, so a key with no bytes behind it renders a broken image on both the
-// organiser list and the guest site; the images that DO exist on a dev bucket
-// are the invite assets uploaded by `assets:seed:dev`, and none of them is a
-// gift. The link-preview path fills this column in normally when an organiser
-// pastes a URL.
-//
-// `external_url` points at example.com rather than a real retailer: the column
-// is rendered into an `<a href>` on the guest site, and seeding live third-party
-// links would put URLs in front of testers that rot, redirect, or track. The
-// hrefs are stored in the same normal form the write path produces (URL.href).
-
 export type SeedRegistrySettings = {
   readonly published: boolean;
   readonly headline: string;
@@ -63,9 +40,6 @@ export type SeedRegistryClaim = {
   readonly daysAgo: number;
 };
 
-// `published` is on so the guest-side registry actually answers on dev. It is a
-// second, independent gate from the entitlement: both must hold, so leaving this
-// off would 404 the guest page on a wedding that holds the comp.
 export const registrySettings = {
   published: true,
   headline: "Our registry",
@@ -188,8 +162,6 @@ export const registryItems = [
     sortOrder: 8,
   },
   {
-    // Deliberately price-free: the column is nullable and the list, the guest
-    // page and the gift log all have to render a line with no number on it.
     kind: "product",
     id: item(10),
     title: "A recipe you actually cook",
@@ -202,10 +174,6 @@ export const registryItems = [
     sortOrder: 9,
   },
   {
-    // A cash fund, with a goal the couple alone see. Money gifts are off on
-    // dev (`cashGiftsEnabled` above, and no Stripe account), so it shows in
-    // the organiser's list and not on the guest page, which offers a fund only
-    // while money can be taken.
     kind: "cash_fund",
     id: item(11),
     title: "Honeymoon in Kyoto",
@@ -218,9 +186,6 @@ export const registryItems = [
     sortOrder: 10,
   },
   {
-    // A group gift: one item several households give money towards, which
-    // the couple buy themselves. Like the fund above, it shows in the
-    // organiser's list and not on the guest page while money gifts are off.
     kind: "cash_fund",
     id: item(12),
     title: "A record player and speakers",
@@ -235,10 +200,6 @@ export const registryItems = [
   },
 ] as const satisfies readonly SeedRegistryItem[];
 
-// Three claims across the canonical households (guests.ts), covering every
-// state the gift log branches on: purchased-and-thanked, purchased-not-yet-
-// thanked, and a reservation that is still just a reservation. The two-wanted
-// items are claimed once, so the "1 of 2 left" arithmetic has something to show.
 export const registryClaims = [
   {
     id: "rgc_c4b8a2f1-0000-4000-8000-000000000001",

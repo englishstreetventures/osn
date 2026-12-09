@@ -39,7 +39,7 @@
  */
 
 export const RECOVERY_LOCKOUT_THRESHOLD = 5;
-export const RECOVERY_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+export const RECOVERY_LOCKOUT_MS = 15 * 60 * 1000;
 
 export type RecoveryLockoutBackend = "memory" | "durable_object";
 

@@ -48,7 +48,6 @@ function buildApp() {
       })
       .run();
   }
-  // A second wedding the stranger owns, for the cross-wedding cases.
   insertWedding(db, {
     id: "wed_other",
     slug: "other-wedding",
@@ -69,11 +68,6 @@ async function put(app: App, path: string, profileId: string | undefined, body: 
   return appRequest(app, path, { method: "PUT", headers, body: JSON.stringify(body) });
 }
 
-/**
- * The plus-ones of a household as the portal is shown them: read through
- * `GET …/guests`, the list the portal builds its confirmation from, and cut to
- * the three fields a removal echoes back.
- */
 async function shownPlusOnes(app: App, familyId: string, guestId?: string) {
   const res = await appRequest(app, `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/guests`, {
     headers: { Authorization: `Bearer ${await auth.sign(OWNER)}` },
@@ -91,7 +85,6 @@ async function shownPlusOnes(app: App, familyId: string, guestId?: string) {
     .map(({ guestId: id, firstName, lastName }) => ({ guestId: id, firstName, lastName }));
 }
 
-/** A request carrying the given raw headers and no bearer token of ours. */
 function putWith(app: App, path: string, headers: Record<string, string>, body: unknown) {
   return appRequest(app, path, {
     method: "PUT",
@@ -103,7 +96,6 @@ function putWith(app: App, path: string, headers: Record<string, string>, body: 
 const allowedOf = (db: TestDb, guestId: string) =>
   db.select({ a: guests.plusOneAllowed }).from(guests).where(eq(guests.id, guestId)).get()?.a;
 
-/** The host-preview household and its one guest, created the way the portal does. */
 async function hostHousehold(db: TestDb): Promise<{ familyId: string; guestId: string }> {
   await Effect.runPromise(
     hostCodeService
@@ -176,7 +168,6 @@ describe("PUT …/guests/:guestId/plus-one", () => {
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     const shown = await shownPlusOnes(app, bo.familyId, bo.id);
 
-    // Renamed under the same id: the organiser agreed to remove Sam, not Kit.
     db.update(guests).set({ firstName: "Kit" }).where(eq(guests.id, samId)).run();
     const renamed = await put(app, guestPath(bo.id), OWNER, {
       allowed: false,
@@ -185,7 +176,6 @@ describe("PUT …/guests/:guestId/plus-one", () => {
     expect(renamed.status).toBe(409);
     expect(await jsonBody(renamed)).toEqual({ error: "plus_one_named", named: 1 });
 
-    // Replaced by a new row.
     db.delete(guests).where(eq(guests.id, samId)).run();
     const patId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     const replaced = await put(app, guestPath(bo.id), OWNER, {
@@ -387,8 +377,6 @@ describe("the organiser plus-one routes — metrics", () => {
     seedPlusOne(db, guestNamed(db, "Dot").id, { firstName: "Pat" });
     const householdOff = await set("household", "off");
     const removedBefore = await removed();
-    // A refused call counts nothing, whether it confirmed nobody or a list that
-    // has gone stale.
     const shown = await shownPlusOnes(app, bo.familyId);
     await put(app, familyPath(bo.familyId), OWNER, { allowed: false });
     await put(app, familyPath(bo.familyId), OWNER, {
@@ -408,7 +396,6 @@ describe("the organiser plus-one routes — metrics", () => {
     const removed = () =>
       counterValue(CIRE_METRICS.plusOneChanged, { action: "removed", actor: "organiser" });
 
-    // One guest, their plus-one confirmed: one removal.
     seedPlusOne(db, bo.id, { firstName: "Sam" });
     let before = await removed();
     await put(app, guestPath(bo.id), OWNER, {
@@ -417,7 +404,6 @@ describe("the organiser plus-one routes — metrics", () => {
     });
     expect(await removed()).toBe(before + 1);
 
-    // One guest whose confirmed plus-one was already taken back: none.
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     const shownOne = await shownPlusOnes(app, bo.familyId, bo.id);
     db.delete(guests).where(eq(guests.id, samId)).run();
@@ -429,7 +415,6 @@ describe("the organiser plus-one routes — metrics", () => {
     expect(await jsonBody(none)).toMatchObject({ plusOneRemoved: false });
     expect(await removed()).toBe(before);
 
-    // A household with two confirmed, one taken back since: one removal.
     const patId = seedPlusOne(db, bo.id, { firstName: "Pat" });
     seedPlusOne(db, guestNamed(db, "Dot").id, { firstName: "Kit" });
     const shownTwo = await shownPlusOnes(app, bo.familyId);

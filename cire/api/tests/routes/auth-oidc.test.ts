@@ -20,8 +20,6 @@ import {
 } from "../test-helpers/oidc-issuer";
 import type { OidcTestIssuer } from "../test-helpers/oidc-issuer";
 
-// Spelled out rather than imported: `lib/cookie.ts` keeps its names private, and
-// a test that hard-codes the wire name catches a rename that would log everyone out.
 const GUEST_COOKIE_NAME = "cire_session";
 const ORGANISER_COOKIE_NAME = "cire_org_session";
 const OIDC_TX_COOKIE_NAME = "cire_oidc_tx";
@@ -37,10 +35,6 @@ const freshDb = (): Db => {
   return db;
 };
 
-// The default OIDC limiters are module-level singletons shared across every
-// createApp in this file, so the suite's many redirect-leg hits would exhaust
-// them and 429. Inject high-cap limiters (as the claim/rsvp tests do) so the
-// rate limit is only asserted where a test sets its own tight bucket.
 const permissiveLimiters = () => ({
   oidcStartLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
   oidcSessionLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
@@ -48,13 +42,11 @@ const permissiveLimiters = () => ({
 const mkApp = (db: Db, opts: Parameters<typeof createApp>[1] = {}) =>
   createApp(db, { ...permissiveLimiters(), ...opts });
 
-/** Reads one named cookie out of a response's repeated `Set-Cookie` headers. */
 const setCookie = (res: Response, name: string): string | undefined =>
   res.headers.getAll("set-cookie").find((c: string) => c.startsWith(`${name}=`));
 
 const cookieValue = (header: string): string => header.split(";")[0]!.split("=")[1]!;
 
-/** Runs leg 1 for real, so the tx cookie and state always match production. */
 async function startedTx(config: OidcConfig, returnTo = TEST_RETURN_TO) {
   const started = await beginLogin(config, returnTo);
   if (!started) throw new Error("beginLogin refused an allowed return_to");
@@ -63,10 +55,6 @@ async function startedTx(config: OidcConfig, returnTo = TEST_RETURN_TO) {
   return { tx: started.tx, state, nonce };
 }
 
-/**
- * Signs an organiser in end-to-end and hands back their session cookie value,
- * the same way a browser would come out of the callback.
- */
 async function signIn(
   db: Db,
   overrides: Parameters<OidcTestIssuer["signIdToken"]>[0] = {},
@@ -88,9 +76,6 @@ async function signIn(
 
 describe("GET /api/auth/oidc/start", () => {
   it("sends the browser to the login page when the tier has no OIDC credentials", async () => {
-    // A tier that was never given a client secret must not half-work. On a
-    // top-level "Sign in" navigation that means a redirect to the login page
-    // with a marker, not a raw 503 the browser would render in the address bar.
     const app = mkApp(freshDb());
     const res = await appRequest(app, `/api/auth/oidc/start?return_to=${TEST_RETURN_TO}`);
     expect(res.status).toBe(302);
@@ -125,8 +110,6 @@ describe("GET /api/auth/oidc/start", () => {
 
     const tx = setCookie(res, OIDC_TX_COOKIE_NAME)!;
     expect(tx).toContain("HttpOnly");
-    // Lax, never Strict: the callback is a top-level cross-site navigation, and
-    // Strict would drop this cookie on the way back in.
     expect(tx).toContain("SameSite=Lax");
     expect(tx).toContain("Path=/");
     expect(tx).toContain("Max-Age=600");
@@ -155,8 +138,6 @@ describe("GET /api/auth/oidc/start", () => {
   });
 
   it("drops any other prompt rather than forwarding it", async () => {
-    // `none` is the one that matters: forwarded, it would ask the issuer for a
-    // silent grant with no screen at all, from a query string anyone can write.
     const app = mkApp(freshDb(), { oidc: issuer.config() });
     for (const prompt of ["none", "login", "consent", "select_account login"]) {
       const res = await appRequest(
@@ -169,7 +150,6 @@ describe("GET /api/auth/oidc/start", () => {
   });
 
   it("rate-limits the redirect leg (429 once the per-IP bucket is spent)", async () => {
-    // A tight bucket overrides the permissive default from mkApp.
     const app = createApp(freshDb(), {
       oidc: issuer.config(),
       oidcStartLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
@@ -223,7 +203,6 @@ describe("GET /api/auth/oidc/callback", () => {
     const location = new URL(res.headers.get("location")!);
     expect(location.origin + location.pathname).toBe(TEST_RETURN_TO);
     expect(location.searchParams.get("auth_error")).toBe("sign_in_declined");
-    // The issuer's own error string is unbounded outside text — never echoed.
     expect(res.headers.get("location")).not.toContain("access_denied");
     expect(setCookie(res, OIDC_TX_COOKIE_NAME)).toContain("Max-Age=0");
   });
@@ -231,8 +210,6 @@ describe("GET /api/auth/oidc/callback", () => {
   it("sends the browser to the login page when the issuer refused with no transaction to land", async () => {
     const app = mkApp(freshDb(), { oidc: issuer.config() });
     const res = await appRequest(app, "/api/auth/oidc/callback?error=access_denied");
-    // No trusted return_to survives (no tx cookie), so it lands on the
-    // allowlisted login page rather than rendering JSON.
     expect(res.status).toBe(302);
     expect(new URL(res.headers.get("location")!).searchParams.get("auth_error")).toBe(
       "sign_in_declined",
@@ -311,8 +288,6 @@ describe("GET /api/auth/oidc/callback", () => {
       expect(location.searchParams.get("returnTo")).toBe(path);
     });
 
-    // A run of slashes is read once, not once per slash: the path is whoever
-    // started the sign-in, and the check runs on the Worker.
     it("reads a long run of slashes in the page at once", async () => {
       const path = `/x${"/".repeat(30_000)}y`;
       const config = portalConfig();
@@ -333,8 +308,6 @@ describe("GET /api/auth/oidc/callback", () => {
       ["the sign-in page with a trailing slash", "/login/"],
       ["the sign-in page with two trailing slashes", "/login//"],
     ])("carries no page for %s on a portal", async (_, path) => {
-      // The origin is the allowlist's; the path is whoever started the sign-in.
-      // The panel would refuse these too; the API does not hand them over.
       const config = portalConfig();
       const { tx } = await startedTx(config, `${HOST}${path}`);
       const res = await appRequest(
@@ -371,7 +344,6 @@ describe("GET /api/auth/oidc/callback", () => {
       const idToken = await issuer.signIdToken({ nonce });
       const db = createDb(":memory:");
       seedDb(db);
-      // The insert fails as D1 refusing it would.
       db.$client.exec("DROP TABLE organiser_sessions");
       const app = mkApp(db, {
         oidc: { ...config, _fetch: stubTokenEndpoint(() => tokenResponse(idToken)).fetch },
@@ -439,14 +411,11 @@ describe("GET /api/auth/oidc/callback", () => {
         expect(res.status).toBe(302);
         const location = new URL(res.headers.get("location")!);
         expect(location.origin + location.pathname).toBe(landing);
-        // The unchecked return_to picks a portal and is carried nowhere.
         expect([...location.searchParams.keys()]).toEqual(["auth_error"]);
         expect(location.searchParams.get("auth_error")).toBe("sign_in_unavailable");
       },
     );
 
-    // The local server takes the organiser origin from `WEB_ORIGIN` as typed,
-    // slashes and all. The landing is still the portal's `/login/`.
     it.each(["/", "//"])(
       "an unavailable sign-in lands on /login/ when the organiser origin ends in %s",
       async (tail) => {
@@ -510,7 +479,6 @@ describe("GET /api/auth/oidc/callback", () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(TEST_RETURN_TO);
-    // A clean landing — no error marker for the frontend to act on.
     expect(res.headers.get("location")).not.toContain("auth_error");
 
     const session = setCookie(res, ORGANISER_COOKIE_NAME)!;
@@ -523,8 +491,6 @@ describe("GET /api/auth/oidc/callback", () => {
 
 describe("GET /api/auth/session", () => {
   it("reports signed out rather than 401 when there is no cookie", async () => {
-    // The organiser shell probes this on every page load; a signed-out visitor
-    // is the expected case, not an error.
     const app = mkApp(freshDb(), { oidc: issuer.config() });
     const res = await appRequest(app, "/api/auth/session");
     expect(res.status).toBe(200);
@@ -556,7 +522,6 @@ describe("GET /api/auth/session", () => {
     expect(body["handle"]).toBe("person");
     expect(body["displayName"]).toBe("Test Person");
     expect(typeof body["expiresAt"]).toBe("string");
-    // The pairwise subject is an internal join key, not something to hand out.
     expect(body["osnSub"]).toBeUndefined();
   });
 
@@ -585,7 +550,6 @@ describe("GET /api/auth/session", () => {
 
   it("ignores a guest cookie — the two session systems do not cross", async () => {
     const db = freshDb();
-    // A live organiser token, sent under the guest cookie's name.
     const token = await signIn(db);
     const app = mkApp(db, { oidc: issuer.config() });
     const res = await appRequest(app, "/api/auth/session", {
@@ -608,7 +572,6 @@ describe("POST /api/auth/signout", () => {
     expect(out.status).toBe(200);
     expect(setCookie(out, ORGANISER_COOKIE_NAME)).toContain("Max-Age=0");
 
-    // Even a browser that kept the cookie value is now signed out.
     const after = await appRequest(app, "/api/auth/session", {
       headers: { cookie: `${ORGANISER_COOKIE_NAME}=${token}` },
     });

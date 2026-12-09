@@ -1,15 +1,3 @@
-/**
- * `Field` with `labelTreatment="plain"`: the label `Label` draws by default —
- * sentence case, full ink, weight 500, the control type step — in place of
- * cire's small caps, and nothing else about the field changed.
- *
- * Musubi and `@osn/auth-ui` write their forms as a `Label` above a control.
- * The plain treatment lets those forms take `Field`'s wiring without taking
- * cire's label, so the two claims worth a browser are that the plain label
- * paints what a `Label` paints, and that the hint, the errors and the gaps
- * are the default's own. `field-default.browser.test.tsx` holds the default.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
@@ -56,20 +44,15 @@ describe("the plain label", () => {
     const caps = screen.getByText("Phone");
 
     expect(look(plain)).toEqual(look(probe));
-    // Spelled out as well, since a `Label` that drifted would carry this with it.
     const style = getComputedStyle(plain);
     expect(style.textTransform).toBe("none");
     expect(style.fontWeight).toBe("500");
-    // `--ui-ink` in the test palette, and `--ui-text-base`'s 0.9rem fallback.
     expect(style.color).toBe("rgb(26, 26, 34)");
     expect(style.fontSize).toBe("14.4px");
 
-    // The stylesheet tells the two treatments apart, so the equality above
-    // is not two unstyled labels agreeing.
     expect(getComputedStyle(caps).fontSize).not.toBe(style.fontSize);
     expect(getComputedStyle(caps).textTransform).toBe("uppercase");
 
-    // Still the control's name.
     expect(screen.getByRole("textbox", { name: "Email" })).toBeTruthy();
   });
 });
@@ -121,7 +104,6 @@ describe("everything but the label", () => {
     const input = screen.getByRole("textbox", { name: "Email" });
     const alert = screen.getByRole("alert");
     expect(alert.getBoundingClientRect().top - input.getBoundingClientRect().bottom).toBe(6);
-    // `--ui-text-sm`'s 0.8rem fallback.
     expect(getComputedStyle(alert.querySelector("p")!).fontSize).toBe("12.8px");
     expect(input.getAttribute("aria-describedby")).toBe(alert.id);
   });

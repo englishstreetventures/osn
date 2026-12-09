@@ -55,11 +55,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * osn-api's two account-deletion calls on cire-api: who may make them and
- * what they refuse.
- */
-
 const PREVIEW = "/internal/account-deletion-preview";
 const ERASE = "/internal/account-deleted";
 const PORTAL = "https://host.example.test";
@@ -295,11 +290,6 @@ const previews = (result: "ok" | "error") =>
 const erasures = (result: "done" | "not_finished" | "error") =>
   counterValue(CIRE_METRICS.accountDeletionErasures, { result });
 
-/**
- * cire-api holding `OSN_ARC_KID_SECRET`: it refuses a kid with no MAC under
- * that secret before it fetches osn-api's key list, and never falls back to
- * admitting a kid it cannot check.
- */
 describe("ARC on the account-deletion calls, with the kid secret", () => {
   const madeUpKids = (expiry: string) => [
     "made-up-kid",
@@ -325,7 +315,7 @@ describe("ARC on the account-deletion calls, with the kid secret", () => {
     expect(untouched(db)).toBe(true);
   });
 
-  it("admits osn-api's real key once osn-api holds the secret too, after one fetch", async () => {
+  it("admits osn-api's real key, minted under the same secret, after one fetch", async () => {
     const { app } = setup([P, OTHER], KID_SECRET);
     const preview = await post(
       app,
@@ -337,9 +327,9 @@ describe("ARC on the account-deletion calls, with the kid secret", () => {
     expect(arc.fetches()).toBe(1);
   });
 
-  it("refuses a key osn-api minted holding only the service secret, before any fetch", async () => {
+  it("refuses a key whose kid's only MAC is keyed from the service secret's value, before any fetch", async () => {
     arc.restore();
-    arc = await osnArc(OSN_HOLDS["the service secret"]);
+    arc = await osnArc(OSN_HOLDS["the service secret's value"]);
     const { db, app } = setup([P, OTHER], KID_SECRET);
     const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
     expect(res.status).toBe(401);
@@ -349,7 +339,7 @@ describe("ARC on the account-deletion calls, with the kid secret", () => {
 
   it("without the secret, admits that key, as it admits any kid it cannot check", async () => {
     arc.restore();
-    arc = await osnArc(OSN_HOLDS["the service secret"]);
+    arc = await osnArc(OSN_HOLDS["the service secret's value"]);
     const { app } = setup();
     const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
     expect(res.status).toBe(200);
@@ -417,7 +407,6 @@ describe("the account-deletion calls", () => {
         express: a.choices[0]?.description.includes("connect.stripe.com/express_login"),
       })),
     ).toEqual(
-      // Seats made in the same instant: by wedding id.
       (
         [
           ["w_express", true],
@@ -487,10 +476,6 @@ describe("the account-deletion calls", () => {
     expect(second.status).toBe(200);
   });
 
-  // osn-api reads any 2xx as cire finished and goes on to the hard delete, so
-  // a failed batch must answer 500 for osn-api to call again.
-  // Each case fails the first statement of one step: on bun:sqlite a batch is
-  // not atomic, and on D1 a failed batch writes nothing.
   it.each([
     ["the read of owned weddings", /^select .* from "wedding_hosts"/i],
     ["a wedding's batch", /^update "weddings" set "deleted_at"/i],
@@ -536,7 +521,6 @@ describe("a seat the erased person created", () => {
         createdAt: new Date(),
       })
       .run();
-    // The owner seat stays named by its adder, whose handle resolves.
     db.update(weddingHosts)
       .set({ addedByOsnProfileId: OTHER })
       .where(eq(weddingHosts.osnProfileId, "usr_owner"))
@@ -575,7 +559,6 @@ describe("a seat the erased person created", () => {
     expect(editorSeat).toBeDefined();
     expect(editorSeat && "addedByOsnProfileId" in editorSeat).toBe(false);
     expect(editorSeat && "addedByHandle" in editorSeat).toBe(false);
-    // The seat's own holder is still named.
     expect(editorSeat?.handle).toBe(`h_${EDITOR}`);
     expect(body.hosts.find((h) => h.osnProfileId === "usr_owner")).toMatchObject({
       addedByOsnProfileId: OTHER,
@@ -588,12 +571,6 @@ describe("a seat the erased person created", () => {
   });
 });
 
-/**
- * Each erasure osn-api's fan-out asks of cire is recorded outside cire's
- * database before anything is erased (`lib/deletion-records.ts`), so a
- * restore of cire's database alone cannot bring the person's data back once
- * osn-api has marked cire done. The other owner's seat is checked untouched.
- */
 describe("the deletion record of an erasure", () => {
   const otherSeat = (db: TestDb) =>
     db.select().from(weddingHosts).where(eq(weddingHosts.osnProfileId, OTHER)).all().length;
@@ -610,8 +587,6 @@ describe("the deletion record of an erasure", () => {
         at: expect.any(Number),
         accountId: "acc_erased",
         profileIds: [P],
-        // Another owner keeps the wedding: a replay takes the seat and
-        // deletes nothing, whoever owns it on the restored rows.
         outcome: {
           deletedWeddings: [],
           removedSeats: [{ weddingId: "w1", profileId: P }],
@@ -647,7 +622,6 @@ describe("the deletion record of an erasure", () => {
   it("records a call that leaves owned weddings for the next as not finished", async () => {
     const store = memoryDeletionRecordStore();
     const { app, db } = setup([P], undefined, store);
-    // More weddings than one call takes, so the clean-up waits for a later call.
     for (const id of ["w2", "w3", "w4"]) {
       insertWedding(db, { id, slug: `slug-${id}`, displayName: id, owners: [P] });
     }
@@ -690,7 +664,6 @@ describe("the deletion record of an erasure", () => {
       const logs = await captureLogs(async () => {
         res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
       });
-      // The email never decides the answer or the record.
       expect({ lookup, status: res!.status }).toEqual({ lookup, status: 200 });
       expect(store.records()).toEqual([
         expect.objectContaining({
@@ -705,16 +678,12 @@ describe("the deletion record of an erasure", () => {
         }),
       ]);
       expect(mail.recorded()).toHaveLength(lookup === "answers" ? 1 : 0);
-      // The test's log transport prints each message it is handed, address
-      // included; production sends through Resend. Every other line names
-      // neither the person nor the owner's address.
       const lines = logs
         .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)
         .filter((line) => !line.includes("[email:log]"));
       for (const named of [P, "acc_erased", `${OTHER}@example.test`]) {
         for (const line of lines) expect(line).not.toContain(named);
       }
-      // The notice's own lines name no id at all, the wedding's included.
       const notice = lines.filter((line) => line.includes("owner notice"));
       if (lookup === "fails") expect(notice.join("\n")).toContain("owner notice not sent");
       for (const line of notice) expect(line).not.toContain("w1");
@@ -738,14 +707,12 @@ describe("the deletion record of an erasure", () => {
       res = await post(app, ERASE, token, eraseBody);
     });
     expect(res!.status).toBe(200);
-    // The record as first written: a replay deletes no wedding for it.
     expect(memory.records()).toEqual([expect.not.objectContaining({ outcome: expect.anything() })]);
     expect(keys).toHaveLength(1);
     expect(logs).toContain("deletion record settle failed");
     expect(logs).toContain("kind: account_erased");
     expect(logs).toContain("reason: timeout");
     expect(logs).toContain(`key: ${keys[0]}`);
-    // The erasure's own log names the wedding; nothing names the person.
     for (const named of [P, OTHER, "acc_erased"]) {
       expect(logs).not.toContain(named);
     }
@@ -794,7 +761,6 @@ describe("the deletion record of an erasure", () => {
   it("keeps the record of an erasure that fails part way, saying what it did before", async () => {
     const store = memoryDeletionRecordStore();
     const { db, app } = setup([P], undefined, store);
-    // The wedding's batch commits; the account's clean-up then fails.
     const failing = failStatements(db, (statement) =>
       /^delete from "registry_stripe_oauth_states"/i.test(statement),
     );
@@ -808,7 +774,6 @@ describe("the deletion record of an erasure", () => {
       deletedWeddings: ["w1"],
       removedSeats: [{ weddingId: "w1", profileId: P }],
       unsettledWeddings: [],
-      // The clean-up's batch was sent when the call failed.
       cleanUp: "unsettled",
       finished: false,
     });
@@ -829,13 +794,10 @@ describe("the deletion record of an erasure", () => {
     });
     failing.restore();
     expect(res!.status).toBe(500);
-    // The wedding's batch committed before the failure: the seat is gone.
     expect(untouched(db)).toBe(false);
 
     const people = [P, OTHER, EDITOR, "acc_erased"];
     for (const named of people) expect(logs).not.toContain(named);
-    // The failure's own lines name no wedding either. (Each wedding the
-    // erasure reached is logged by its id as it goes, by design.)
     const entries = logs.split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/);
     const failures = entries.filter((entry) => /failed/.test(entry));
     expect(failures.length).toBeGreaterThan(0);
@@ -850,7 +812,6 @@ describe("the deletion record of an erasure", () => {
     for (const span of failed) expect(values(span)).not.toContain("w1");
   });
 
-  /** The wedding batch's own delete of the account's seats. */
   const weddingSeatDelete = (statement: string) =>
     /^delete from "wedding_hosts" where \(\("wedding_hosts"."wedding_id" = \?/i.test(statement);
 
@@ -858,8 +819,6 @@ describe("the deletion record of an erasure", () => {
     const store = memoryDeletionRecordStore();
     const { db, app } = setup([P, OTHER], undefined, store);
     const token = await arc.token("account:erase");
-    // Every statement of the wedding's batch runs; its last one then throws,
-    // as a D1 batch can commit and its answer still be lost.
     const failing = failAfterRunning(db, weddingSeatDelete);
     let res: Response | undefined;
     let spans: Awaited<ReturnType<typeof captureSpans>> = [];
@@ -872,8 +831,6 @@ describe("the deletion record of an erasure", () => {
     expect(res!.status).toBe(500);
     expect(failing.failed()).toBe(1);
     expect(untouched(db)).toBe(false);
-    // The database never confirmed what the batch did, so the record lists
-    // nothing for the wedding and leaves it to a person.
     expect(store.records()).toEqual([
       expect.objectContaining({
         kind: "account_erased",
@@ -886,7 +843,6 @@ describe("the deletion record of an erasure", () => {
         },
       }),
     ]);
-    // The wedding batch's failure names the wedding, by design, and no one.
     expect(logs).toContain("account erasure: a wedding's batch failed");
     for (const named of [P, OTHER, EDITOR, "acc_erased"]) {
       expect(logs).not.toContain(named);
@@ -948,10 +904,7 @@ describe("the deletion record of an erasure", () => {
     const { db, app } = setup([P], undefined, store);
     const SECOND = "usr_erased_second";
     const body = { ...eraseBody, profileIds: [P, SECOND] };
-    // The batch's answer will be lost after it runs.
     const failing = failAfterRunning(db, weddingSeatDelete);
-    // Another request seats the account's second profile on the wedding just
-    // before the wedding's batch takes the seats it read.
     beforeStatement(
       db,
       /^delete from "wedding_hosts" where \(\("wedding_hosts"."wedding_id" = \?/i,
@@ -970,7 +923,6 @@ describe("the deletion record of an erasure", () => {
     );
     expect((await post(app, ERASE, await arc.token("account:erase"), body)).status).toBe(500);
     failing.restore();
-    // The batch took only the seat it read; the new one stands.
     expect(
       db
         .select({ id: weddingHosts.id })
@@ -979,9 +931,6 @@ describe("the deletion record of an erasure", () => {
         .all(),
     ).toEqual(expect.arrayContaining([{ id: "whost_second" }]));
 
-    // osn-api's next call takes it in the clean-up, and its record lists it.
-    // The first call's wedding stays unsettled: a seat listed on it later
-    // says nothing about what its batch did.
     expect((await post(app, ERASE, await arc.token("account:erase"), body)).status).toBe(200);
     const [first, second] = store.records() as Extract<
       DeletionRecord,
@@ -1007,8 +956,6 @@ describe("the deletion record of an erasure", () => {
   it("leaves the notice row of a seat added after the call's first read with that seat", async () => {
     const { db, app } = setup([P, OTHER]);
     const SECOND = "usr_erased_second";
-    // Another request seats the account's second profile as an owner, with
-    // its notice row, just before the wedding's batch.
     beforeStatement(
       db,
       /^delete from "host_rsvp_notices" where \(\("host_rsvp_notices"."wedding_id" = \?/i,
@@ -1037,7 +984,6 @@ describe("the deletion record of an erasure", () => {
       ...eraseBody,
       profileIds: [P, SECOND],
     });
-    // The seat stands, so the call leaves it for the next.
     expect(await jsonBody(res)).toEqual({ error: "not_finished" });
     expect(
       db.select().from(hostRsvpNotices).where(eq(hostRsvpNotices.osnProfileId, SECOND)).all(),
@@ -1047,8 +993,6 @@ describe("the deletion record of an erasure", () => {
   it("records a wedding the batch deleted though another request had taken the seats first", async () => {
     const store = memoryDeletionRecordStore();
     const { db, app } = setup([P], undefined, store);
-    // The wedding is deleted; then, before the batch takes the seats, another
-    // request has taken them.
     beforeStatement(
       db,
       /^delete from "wedding_hosts" where \(\("wedding_hosts"."wedding_id" = \?/i,
@@ -1063,7 +1007,6 @@ describe("the deletion record of an erasure", () => {
   });
 
   it("takes seats below owner a bounded share at a time, every share fitting its record", async () => {
-    // The most seats one call can remove fits the most a record lists.
     expect(
       MAX_OWNED_WEDDINGS_PER_CALL * DELETION_RECORD_MAX_PROFILES + MAX_LOWER_SEATS_PER_CALL,
     ).toBeLessThanOrEqual(DELETION_RECORD_MAX_SEATS);
@@ -1093,10 +1036,7 @@ describe("the deletion record of an erasure", () => {
     expect(firstRecord?.outcome).toEqual(
       expect.objectContaining({ deletedWeddings: ["w1"], cleanUp: "done", finished: false }),
     );
-    // The wedding's seat and the clean-up's share of the seats below owner.
     expect(firstRecord?.outcome?.removedSeats).toHaveLength(1 + MAX_LOWER_SEATS_PER_CALL);
-    // An account's erasure ends the sessions at once, seats left or not:
-    // osn-api makes the next call.
     expect(sessions()).toEqual([]);
 
     expect((await post(app, ERASE, await arc.token("account:erase"), eraseBody)).status).toBe(200);
@@ -1126,9 +1066,6 @@ describe("the deletion record of an erasure", () => {
 });
 
 describe("the remaining owners' email, after a restore", () => {
-  // A D1 Time Travel restore puts the erased holder's seat back, so the next
-  // erasure call takes it again. The marker in the deletion-record bucket,
-  // which no restore rewinds, is what stops the owners being told twice.
   const THIRD = "usr_third_owner";
   const addressOf = (id: string) => `${id}@example.test`;
 
@@ -1144,11 +1081,6 @@ describe("the remaining owners' email, after a restore", () => {
       })
       .run();
 
-  /**
-   * A wedding whose payout account P holds, and a way to put its database back
-   * to how it stood before any call: a copy of the bytes, opened as a new
-   * database under a new app, as a Time Travel restore leaves the Worker.
-   */
   function restorable(owners: readonly string[], extra: Partial<AppOptions> = {}) {
     const records = memoryDeletionRecordStore();
     const mail = makeLogEmailLive();
@@ -1223,7 +1155,6 @@ describe("the remaining owners' email, after a restore", () => {
         await Effect.runPromise(markers.digest("w1", THIRD)),
       ].toSorted(),
     });
-    // Other people appear only as keyed digests; no address, no name.
     for (const named of [OTHER, THIRD, addressOf(OTHER), "Ama & Jonah"]) {
       expect(JSON.stringify(mark)).not.toContain(named);
     }
@@ -1244,7 +1175,6 @@ describe("the remaining owners' email, after a restore", () => {
       status = await erase(after.app);
     });
     expect(status).toBe(200);
-    // The erasure ran again in full and recorded itself; only the email held.
     expect(holderSeat(after.db)).toBe(0);
     expect(records.records()).toEqual([
       expect.objectContaining({ kind: "account_erased", outcome }),
@@ -1260,8 +1190,6 @@ describe("the remaining owners' email, after a restore", () => {
   });
 
   it("an owner removed before the first email, whom a restore seats again, is told by the next call, and no one twice", async () => {
-    // The mark holds a keyed digest of each owner told, so the call after the
-    // restore mails the owner the first send never reached, and only them.
     const markers = memoryOwnerNoticeMarkers();
     const { db, app, told, restored } = restorable([P, OTHER, THIRD], {
       ownerNoticeMarkers: markers,
@@ -1285,8 +1213,6 @@ describe("the remaining owners' email, after a restore", () => {
     ]);
     const [mark] = markers.markers();
     expect(mark?.told).toHaveLength(2);
-    // The test's log transport prints each address it is handed; every other
-    // line names no one.
     const lines = logs
       .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)
       .filter((line) => !line.includes("[email:log]"));
@@ -1294,7 +1220,6 @@ describe("the remaining owners' email, after a restore", () => {
       for (const line of lines) expect(line).not.toContain(named);
     }
 
-    // A third call on the restored rows tells no one.
     expect(await erase(restored().app)).toBe(200);
     expect(told()).toHaveLength(2);
   });
@@ -1318,12 +1243,10 @@ describe("the remaining owners' email, after a restore", () => {
     expect(told()).toHaveLength(1);
     expect(memory.markers()).toEqual([]);
 
-    // The first call after a restore sends one more, and this time marks it.
     expect(await erase(restored().app)).toBe(200);
     expect(told()).toHaveLength(2);
     expect(memory.markers()).toHaveLength(1);
 
-    // A second restore sends nothing more.
     expect(await erase(restored().app)).toBe(200);
     expect(told()).toHaveLength(2);
   });
@@ -1350,7 +1273,6 @@ describe("the remaining owners' email, after a restore", () => {
     expect(status).toBe(200);
     expect(records.records()).toEqual([expect.objectContaining({ outcome })]);
     expect(told()).toEqual([["registry-payout-holder-erased", addressOf(OTHER)]]);
-    // The first read, and the read again before the write.
     expect({ read: await counted("read"), write: await counted("write") }).toEqual({
       read: before.read + 2,
       write: before.write + 1,
@@ -1366,7 +1288,6 @@ describe("the remaining owners' email, after a restore", () => {
     for (const named of [P, OTHER, EDITOR, "acc_erased", addressOf(OTHER)]) {
       for (const entry of entries) expect(entry).not.toContain(named);
     }
-    // Neither marker line names the wedding either.
     for (const entry of [read, write]) expect(entry).not.toContain("w1");
 
     const markerSpans = spans.filter((span) => span.name.startsWith("cire.ownerNotice.marker."));
@@ -1386,8 +1307,6 @@ describe("the remaining owners' email, after a restore", () => {
   });
 
   it("a marker store that crashes changes neither the erasure, its record nor its answer, and the owners are still told", async () => {
-    // Run inline, as on the Bun entry and here, the notice shares the
-    // erasure's fiber: a defect in it must stop at the notice.
     const crashing: OwnerNoticeMarkerStore = {
       read: () => Effect.die(new Error("marker store crashed for usr_erased")),
       mark: () => Effect.die(new Error("marker store crashed for usr_erased")),
@@ -1414,8 +1333,6 @@ describe("the remaining owners' email, after a restore", () => {
   });
 
   it("a marker store that throws instead of failing ends only the notice, logged by its tag", async () => {
-    // A store that breaks its own interface throws as the write is asked of
-    // it, before the mark call can catch it; the notice's own edge stops it.
     const throwing = {
       read: () => Effect.succeed(null),
       digest: memoryOwnerNoticeMarkers().digest,
@@ -1436,7 +1353,6 @@ describe("the remaining owners' email, after a restore", () => {
     expect(failed).toContain("kind: payout_holder_erased");
     expect(failed).toContain("error: defect");
     expect(failed).not.toContain("w1");
-    // The email went before the write was asked for.
     expect(told()).toEqual([["registry-payout-holder-erased", addressOf(OTHER)]]);
     const lines = logs
       .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)

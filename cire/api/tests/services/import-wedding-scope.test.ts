@@ -14,29 +14,13 @@ import { BASE_GUEST_CAP } from "../../src/services/tiers";
 import { setTier } from "../test-helpers";
 import { fullWeddingStatements, WEDDING_CHILD_TABLES } from "../test-helpers/full-wedding";
 
-/**
- * `applyImport` writes only the wedding it is given, whatever plan it is
- * handed. Every plan reaching it today is built from that wedding's own reads,
- * so these tests build plans by hand: each names one of wedding B's rows and is
- * applied under wedding A's id. Every statement in the write set carries A's
- * scope itself, so nothing in B changes. An update or delete of B's row matches
- * nothing; an insert whose parent is B's is refused, as an insert whose parent
- * does not exist is.
- *
- * The same plan applied under B's own id does change B — the control that shows
- * each plan reaches a real row, so it was the scope that stopped it.
- */
-
 const A = "wed_a";
 const B = "wed_b";
 const family = (w: string) => `fam_${w}`;
 const guest = (w: string) => `gst_${w}`;
 const event = (w: string) => `evt_${w}`;
-/** A second event in each wedding, with no invitations. */
 const event2 = (w: string) => `evt2_${w}`;
 
-/** Two weddings with a household, a guest with an address, an event with an
- *  invitation, an RSVP, a run of show and seating, and an uninvited event. */
 function twoWeddings(): TestDb {
   const db = createDb(":memory:");
   for (const w of [A, B]) {
@@ -48,7 +32,6 @@ function twoWeddings(): TestDb {
   return db;
 }
 
-/** Every row of every table a wedding's data lives in, sorted per table. */
 function dump(db: TestDb): Record<string, string[]> {
   return Object.fromEntries(
     ["weddings", ...WEDDING_CHILD_TABLES].map((table) => [
@@ -113,8 +96,6 @@ function apply(db: TestDb, p: ImportPlan, weddingId: string, options?: ApplyImpo
 
 type Outcome = "applied" | "refused";
 
-/** What the apply came to: written, or refused by a failed write with no
- *  capacity attached. Anything else fails the test. */
 function outcome(exit: Exit.Exit<unknown, unknown>): Outcome {
   if (Exit.isSuccess(exit)) return "applied";
   const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
@@ -124,16 +105,11 @@ function outcome(exit: Exit.Exit<unknown, unknown>): Outcome {
 }
 
 interface Case {
-  /** The failure mode it pins. */
   name: string;
   plan: ImportPlan;
-  /** What the apply comes to under A's id. */
   underA: Outcome;
   options?: ApplyImportOptions;
-  /** Rows to add before the apply. */
   seed?: (db: TestDb) => void;
-  /** Whether the same plan under B's own id changes B. False only where the
-   *  plan names a row of both weddings, or B's own id refuses it too. */
   control: boolean;
 }
 
@@ -153,8 +129,6 @@ const CASES: Case[] = [
     control: true,
   },
   {
-    // B's event has an item at the position the new one takes, so the insert
-    // collides with it; what this case shows is that the old item survives.
     name: "an event update restating B's event's run of show deletes none of its items",
     plan: plan({
       eventUpdates: [
@@ -165,8 +139,6 @@ const CASES: Case[] = [
     control: true,
   },
   {
-    // B's second event has no items, so only the (event, wedding) foreign key
-    // stands between the insert and B's event.
     name: "an event update giving B's event a run of show writes no item onto it",
     plan: plan({
       eventUpdates: [
@@ -313,19 +285,15 @@ describe("applyImport under one wedding's id writes nothing in another", () => {
   it("a guest create naming B's household is refused as such, not as a full wedding, when A is at its cap", async () => {
     const db = twoWeddings();
     setTier(db, A, "ivory");
-    // The fixture's one guest and these fill A to the cap.
     for (let i = 1; i < BASE_GUEST_CAP; i++) {
       db.run(
         sql`INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES (${`gst_fill_${i}`}, ${family(A)}, 'Fill', 1, 1)`,
       );
     }
-    // Each plan carries a cap above the live one, so the check before the
-    // write passes and the insert itself checks the cap.
     const into = (familyId: string) =>
       plan({ guestCreates: [newGuest("gst_new", familyId)], derivedCap: BASE_GUEST_CAP * 5 });
     const before = dump(db);
 
-    // A is full: a guest of its own is refused as a full wedding.
     const full = await apply(db, into(family(A)), A);
     expect(
       Exit.isFailure(full) ? Option.getOrUndefined(Cause.findErrorOption(full.cause)) : undefined,

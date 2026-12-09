@@ -8,17 +8,6 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Where a failed action's line sits (DESIGN.md §Empty states and failed
- * loads, A failed action), read off the rendered page in Chromium: a row
- * action's line 16px over its list (Connections), and a sheet's 12px under
- * its words and 16px over its buttons (an organisation's Delete). One case
- * per placement, at a phone's width and a desktop's.
- *
- * The factory is written literally: the shared-factory idiom in
- * `test-support/` does not resolve in the browser project.
- */
-
 const mocks = vi.hoisted(() => ({
   listConnections: vi.fn(),
   listPendingRequests: vi.fn(),
@@ -47,7 +36,6 @@ vi.mock("../../src/lib/api", () => ({
 import { ConnectionsPage } from "../../src/pages/ConnectionsPage";
 import { OrgDetailPage } from "../../src/pages/OrgDetailPage";
 
-/** A signed-in reader: a fresh session object per render, so the page cache starts empty. */
 function auth() {
   const resource = <T,>(value: T) =>
     Object.assign(() => value, {
@@ -80,7 +68,6 @@ function mountAt(path: string, route: RouteDefinition) {
   });
 }
 
-/** No dialog left on the page, its closing included. */
 const noDialog = () => waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
 
 afterEach(async () => {

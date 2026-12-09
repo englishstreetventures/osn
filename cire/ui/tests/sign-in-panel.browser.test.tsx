@@ -1,13 +1,3 @@
-/**
- * The sign-in panel in its card, measured in Chromium against cire's two
- * ramps, at the width a 390px phone gives it: the page frame's 20px gutters
- * leave a 350px card, and its 1px edges and 32px padding a 284px button.
- *
- * Each case is one way the page can stop reading as the owner chose it: copy,
- * a button label or a danger notice's words under 4.5:1 on the opaque card,
- * and a press whose "Connecting to musubi…" wraps or resizes the button.
- */
-
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -32,7 +22,6 @@ function stubAuth(marker: string | null): SignInAuth {
   };
 }
 
-/** The page's ground, the card at the phone's width, the panel inside it. */
 function Page(props: { ramp: Ramp; children: JSX.Element }) {
   return (
     <div

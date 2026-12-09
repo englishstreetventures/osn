@@ -1,13 +1,8 @@
-// What the run-sheet view decides about its rows in the browser, against the
-// browser's own clock: which tasks are "coming up", when that next changes,
-// and which rows are the reader's. Pure, so the view's timer and these rules
-// are tested apart. Frontend code: no Effect.
 import type { RunSheetItem } from "./run-sheet-store";
 
 /** How long before a task starts it is flagged as coming up. */
 export const COMING_UP_MS = 30 * 60_000;
 
-/** A task's start, as an instant, when it has one that can be read. */
 function startOf(item: RunSheetItem): number | null {
   if (item.kind !== "task" || item.status !== "open" || item.runAt === null) return null;
   const at = Date.parse(item.runAt);

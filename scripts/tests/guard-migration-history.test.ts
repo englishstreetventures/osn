@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 
-import { type Change, parseNameStatus, refusals } from "../guard-migration-history";
+import { LIVE_DIRS } from "../check-migration-orders";
+import { type Change, MIGRATION_DIRS, parseNameStatus, refusals } from "../guard-migration-history";
 
 const FILES: Record<string, string> = {
   "cire/db/migrations/20261021031500_add_bio.sql": "ALTER TABLE `weddings` ADD `bio` text;",
@@ -28,14 +29,15 @@ const read = (path: string): string => {
 };
 const check = (changes: Change[], allowRewrite = false) =>
   refusals(changes, read, { allowRewrite });
-/** The single reason `changes` are refused, so a test can name the rule that fired. */
 const onlyReason = (changes: Change[], allowRewrite = false): string => {
   const reasons = check(changes, allowRewrite);
   expect(reasons).toHaveLength(1);
   return reasons[0]!;
 };
 
-// ── what an ordinary migration pull request does ─────────────────────────────
+test("guards every directory wrangler applies migrations from", () => {
+  expect(MIGRATION_DIRS).toEqual(expect.arrayContaining(LIVE_DIRS));
+});
 
 test("a new timestamped migration passes", () => {
   expect(check([{ status: "A", path: "cire/db/migrations/20261021031500_add_bio.sql" }])).toEqual(
@@ -60,8 +62,6 @@ test("removing drizzle-kit's meta/ journal is not a rewrite: wrangler never read
 test("files outside the migration directories are not its business", () => {
   expect(check([{ status: "D", path: "cire/db/src/schema.ts" }])).toEqual([]);
 });
-
-// ── refusals: history that already ran ───────────────────────────────────────
 
 test("refuses an edited migration", () => {
   expect(
@@ -110,8 +110,6 @@ test("refuses a file added to the archive, which only a squash does", () => {
   );
 });
 
-// ── refusals: a new file that is not a migration wrangler will run ───────────
-
 test("refuses a numbered file: the number is what two branches collide on", () => {
   expect(onlyReason([{ status: "A", path: "cire/db/migrations/0091_seating.sql" }])).toContain(
     "is not named <YYYYMMDDHHMMSS>_<snake_name>.sql",
@@ -142,8 +140,6 @@ test("refuses a copy-and-swap table rebuild", () => {
   ).toContain("copy-and-swap");
 });
 
-// ── the label ────────────────────────────────────────────────────────────────
-
 test("the migrations:rewrite label lets a squash or a deliberate rebuild through", () => {
   const squash: Change[] = [
     {
@@ -168,8 +164,6 @@ test("the label never lets a migration with no statement through", () => {
   ).toContain("holds no statement");
 });
 
-// ── reading git ──────────────────────────────────────────────────────────────
-
 test("parseNameStatus reads adds, edits, deletes and renames from NUL-separated output", () => {
   expect(
     parseNameStatus(
@@ -183,9 +177,6 @@ test("parseNameStatus reads adds, edits, deletes and renames from NUL-separated 
   ]);
 });
 
-// ── the command, on a real repository ────────────────────────────────────────
-
-/** Run the guard in a throwaway repository whose last commit makes `change`. */
 function runOnCommit(change: (root: string) => void, args: string[] = []) {
   const root = mkdtempSync(join(tmpdir(), "guard-history-"));
   const git = (...a: string[]) =>
@@ -237,16 +228,12 @@ test("the command lets an edit through with --allow-rewrite", () => {
 });
 
 test("the command checks an added file whose name git would quote, not skip it", () => {
-  // Without NUL-separated output git writes this path quoted, with escapes, and
-  // it would match no migration directory: every added-file rule skipped.
   const quoted = runOnCommit((root) =>
     writeFileSync(join(root, "cire/db/migrations/20261021031500_café.sql"), "-- nothing to run\n"),
   );
   expect(quoted.exitCode).toBe(1);
   expect(quoted.output).toContain("20261021031500_café.sql");
 });
-
-// ── the workflow: main's guard decides, whatever the pull request changes ────
 
 interface WorkflowStep {
   readonly name?: string;
@@ -261,7 +248,6 @@ interface WorkflowStep {
 const REPO = join(import.meta.dir, "..", "..");
 const ON_PULL_REQUEST = "github.event_name == 'pull_request'";
 
-/** The guard job's steps, and the four the guarantee rests on. */
 function workflowSteps() {
   const workflow = Bun.YAML.parse(
     readFileSync(join(REPO, ".github/workflows/migration-history.yml"), "utf8"),
@@ -280,12 +266,6 @@ function workflowSteps() {
 
 const pathOf = (step: WorkflowStep): string => String(step.with?.path ?? "");
 
-/**
- * Lay out a runner workspace as the workflow does — `main`'s checkout holding
- * this repository's scripts, the pull request's checkout as a repository whose
- * last commit edits a merged migration after `tamper` ran — then run the guard
- * step's own `run:` text where the step runs it.
- */
 function runWorkflowGuard({
   tamper = () => {},
   allowRewrite = false,
@@ -316,7 +296,6 @@ function runWorkflowGuard({
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "change");
 
-    // Only ALLOW_REWRITE comes from the event; every other value is literal.
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(guard.env ?? {})) {
       if (!value.includes("${{")) env[name] = value;
@@ -426,12 +405,10 @@ test("the workflow checks main out beside the pull request, pins main's Bun and 
   expect([pathOf(main), pathOf(pr)].every((path) => path !== "" && !path.includes("/"))).toBe(true);
   expect(bun.with).toEqual({ "bun-version-file": `${pathOf(main)}/.bun-version` });
   expect(guard["working-directory"]).toBe(pathOf(pr));
-  // setup-bun reads main's pin, so main's checkout comes first; the guard needs both.
   const at = (step: WorkflowStep) => steps.indexOf(step);
   expect(at(main)).toBeLessThan(at(bun));
   expect(at(pr)).toBeLessThan(at(bun));
   expect(at(bun)).toBeLessThan(at(guard));
-  // A merge-queue group has no checkout: every step but its echo is skipped there.
   const [echo, ...rest] = steps;
   expect(echo?.if).toBe("github.event_name == 'merge_group'");
   expect(rest.map((step) => step.if)).toEqual(rest.map(() => ON_PULL_REQUEST));

@@ -1,5 +1,77 @@
 # @osn/pulse
 
+## 0.24.151
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [358527e]
+- Updated dependencies [b7848e3]
+  - @pulse/api@0.30.27
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+  - @shared/rp-auth@0.2.19
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+
+## 0.24.150
+
+### Patch Changes
+
+- @pulse/api@0.30.26
+
+## 0.24.149
+
+### Patch Changes
+
+- Updated dependencies [d312452]
+  - @pulse/api@0.30.25
+
+## 0.24.148
+
+### Patch Changes
+
+- @pulse/api@0.30.24
+
+## 0.24.147
+
+### Patch Changes
+
+- Updated dependencies [b8fc677]
+  - @pulse/api@0.30.23
+
+## 0.24.146
+
+### Patch Changes
+
+- Updated dependencies [bffe977]
+  - @pulse/api@0.30.22
+
+## 0.24.145
+
+### Patch Changes
+
+- @pulse/api@0.30.21
+
+## 0.24.144
+
+### Patch Changes
+
+- @pulse/api@0.30.20
+
+## 0.24.143
+
+### Patch Changes
+
+- 71ab7b9: Drop `@vitest/coverage-istanbul` and the unit project's `coverage` block. Vitest reads `coverage` only from the root `test` block, so the provider never loaded and no script or CI step asked for coverage. In `@pulse/web`, also delete the unit project's `dangerouslyIgnoreUnhandledErrors`, which Vitest likewise reads only from the root config.
+
+## 0.24.142
+
+### Patch Changes
+
+- Updated dependencies [8197309]
+  - @pulse/api@0.30.19
+
 ## 0.24.141
 
 ### Patch Changes

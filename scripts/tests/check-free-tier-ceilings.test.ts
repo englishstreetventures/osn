@@ -1,13 +1,3 @@
-// The pure half of scripts/check-free-tier-ceilings.ts: threshold arithmetic,
-// the issue body, response narrowing, the create/edit/reopen choice, each
-// account's issue title and credentials, and the `gh` calls (through a fake
-// runner). The network half is two `fetch` calls and the real `gh` spawn,
-// which is why the parsing is a separate exported function from the fetching.
-// The exit codes are in the .cli.test.ts beside this file.
-//
-// No `bun install`: this imports `bun:test` and the script under test, matching
-// every other file under scripts/.
-
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,11 +46,9 @@ function storage(databaseId: string, date: string, databaseSizeBytes: number): S
 
 const EMPTY: Usage = { d1: [], workers: [], storage: [] };
 
-/** The production issue's title before the alert learnt a second account. */
 const PRODUCTION_TITLE = "Cloudflare free tier: a daily counter is near its ceiling";
 
 test("the day the ceiling was crossed fires, with the database named", () => {
-  // The real 2026-08-30 figures, the first of the two overruns nobody saw.
   const usage: Usage = {
     ...EMPTY,
     d1: [d1("bf0510eb", "2026-08-30", 104_091), d1("6e835474", "2026-08-30", 657)],
@@ -154,7 +142,6 @@ test("storage reads the newest day only, so yesterday's size is not added to tod
 
   expect(account).toBeDefined();
   expect(account!.day).toBe("2026-09-10");
-  // 3 GB + 1.1 GB from the newest day, not 6 GB + 1.1 GB across both days.
   expect(account!.used).toBe(4_100_000_000);
 });
 
@@ -163,7 +150,6 @@ test("one database over its own 500 MB line fires while the account total is qui
 
   const breaches = findBreaches(usage, NAMES, "dev");
 
-  // 480 MB is 9.6% of the account's 5 GB and 96% of one database's 500 MB.
   expect(breaches).toHaveLength(1);
   expect(breaches[0]!.counter).toBe("D1 database size: cire-db");
   expect(breaches[0]!.day).toBe("2026-09-10");
@@ -237,7 +223,6 @@ test("the body names the counter, the day, the figure and the database", () => {
   expect(body).toContain("104,091 of 100,000 (104%)");
   expect(body).toContain("`cire-db-dev`");
   expect(body).toContain("wiki/shared/free-tier-limits.md");
-  // A database that spent nothing that day is not worth a row.
   expect(body).not.toContain("`cire-db`");
 });
 
@@ -307,7 +292,6 @@ test("parseUsage throws on a body that is not an object", () => {
 test("the window is whole UTC days ending with the day given", () => {
   expect(windowFor("2026-09-10", 2)).toEqual({ start: "2026-09-09", end: "2026-09-10" });
   expect(windowFor("2026-09-10", 1)).toEqual({ start: "2026-09-10", end: "2026-09-10" });
-  // Across a month boundary, which is where hand-rolled date arithmetic fails.
   expect(windowFor("2026-09-01", 3)).toEqual({ start: "2026-08-30", end: "2026-09-01" });
 });
 
@@ -353,8 +337,6 @@ test("F1: the production issue keeps its title, so the open one is still found",
 
 test("F2: the dev account files its own issue, and each run finds only its own", () => {
   expect(issueTitle("dev")).not.toBe(issueTitle("production"));
-  // GitHub's title search matches words, so one account's search lists the
-  // other's issue too; the exact title is what separates them.
   const listed = JSON.stringify([
     { number: 41, title: issueTitle("dev"), state: "OPEN" },
     { number: 42, title: issueTitle("production"), state: "OPEN" },
@@ -397,7 +379,6 @@ test("C-1: production runs Workers Paid, so its daily lines are growth signals, 
   );
   expect(body).toContain("104,091 of 100,000 (104%). A growth signal: nothing stops");
   expect(body).toContain("Workers Paid");
-  // Nothing on a Paid account stops at a daily line, so the body must not say it does.
   expect(body).not.toContain("D1 queries error");
   expect(body).not.toContain("move to Workers Paid");
 });
@@ -442,7 +423,6 @@ test("C-3: dev runs Workers Free, so every line is a cap and the body says what 
 const tempDir = mkdtempSync(join(tmpdir(), "free-tier-ceilings-"));
 afterAll(() => rmSync(tempDir, { recursive: true, force: true }));
 
-/** A `gh` that records its arguments and answers a listing with `listed`. */
 function fakeGh(listed: string) {
   const calls: string[][] = [];
   const run = async (args: readonly string[]): Promise<string> => {

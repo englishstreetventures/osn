@@ -1,8 +1,3 @@
-/**
- * Path work for `test:mutation`: turning what a person types from a package
- * into the repo-root paths Stryker reads, and a branch's diff into line ranges.
- */
-
 import { isAbsolute, join, relative } from "node:path";
 
 const MUTABLE = /\/src\/.*\.tsx?$/;

@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { renderTemplate } from "../src/templates";
 
-/**
- * The email a wedding's owners get when cire refunds an upgrade payment it
- * could not grant. It says the money went back and how to reach cire; it
- * carries no guest data and no reason that could expose another owner's act.
- */
 describe("upgrade-refund", () => {
   const data = {
     weddingName: "Ama & <Jonah>",

@@ -1,13 +1,3 @@
-/**
- * pulse's guest list, `RsvpModal`, under pulse's stylesheet at a phone width:
- * the one `Dialog` that scrolls a list of its own inside the panel, below a
- * tab row that stays put. `@shared/ui`'s panel is capped and scrolls at every
- * width, with a fade under its header once the panel scrolls; the guest list
- * sets its own cap and a column the list fills, so the panel itself fits and
- * only the list scrolls. With 60 guests on a 390×600 window: the panel does
- * not scroll, the list does, and scrolled to its end the header draws no fade.
- */
-
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";

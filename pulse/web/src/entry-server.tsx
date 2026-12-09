@@ -1,4 +1,3 @@
-// @refresh reload
 import { createHandler, StartServer, type StartHandler } from "@solidjs/start/server";
 
 const handler: StartHandler = createHandler(() => (

@@ -12,14 +12,6 @@ import {
 } from "../../src/lib/gift-registry-display";
 import type { GiftRegistryItem } from "../../src/lib/gift-registry-read";
 
-/**
- * What the gift list looks like on the invitation's band and on its own page:
- * its order, its picture URLs, where its page lives and its section copy. All
- * of it has to hold without a DOM, because the page's shell is Astro (there is
- * no Astro test harness in this workspace) and the shell is where the heading
- * and the route come from.
- */
-
 const API = "https://api.test";
 const SLUG = "anita-and-ben";
 
@@ -67,7 +59,6 @@ describe("giftRegistryImageBase", () => {
 
 describe("giftRegistryPath", () => {
   it("encodes a slug that would otherwise change the URL's shape", () => {
-    // Query encoding preserves slugs that include URL punctuation.
     expect(giftRegistryPath("a b")).toBe("/cire/registry?slug=a%20b");
     expect(giftRegistryPath("../other")).toBe("/cire/registry?slug=..%2Fother");
     expect(giftRegistryPath("a?b#c")).toBe("/cire/registry?slug=a%3Fb%23c");
@@ -86,11 +77,6 @@ describe("the section copy", () => {
     expect(giftRegistryBody(null, null)).toBeNull();
   });
 
-  /**
-   * Blank is unset, not an answer. A `??` chain took the first NON-NULL value,
-   * so a heading saved as `""` beat both the module's headline and the built-in
-   * default — an empty `<h1>`, and on the gift page an empty browser tab.
-   */
   it("treats blank copy as unset", () => {
     expect(giftRegistryHeading("   ", "Our List")).toBe("Our List");
     expect(giftRegistryHeading("", "")).toBe(DEFAULT_GIFT_REGISTRY_HEADING);

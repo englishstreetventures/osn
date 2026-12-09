@@ -16,13 +16,8 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 
-// The collector is keyed per-IP and fail-closed on an unresolved IP, so every
-// request needs a resolvable `cf-connecting-ip` (simulates the CF edge).
 const TEST_CF_IP = "203.0.113.42";
 
-// The production tier's site origins, read from the committed `WEB_ORIGIN`
-// (guest invite, organiser portal, vendor portal — the order `src/index.ts`
-// maps onto `webOrigin`, `organiserOrigin` and `vendorPortalOrigin`).
 const committedToml = await Bun.file(new URL("../../wrangler.toml", import.meta.url)).text();
 const productionOrigins = (
   Bun.TOML.parse(committedToml) as { env: { production: { vars: { WEB_ORIGIN: string } } } }
@@ -43,7 +38,6 @@ const VENDOR_ORIGIN = productionOrigin(2);
 function buildApp() {
   const db = createDb(":memory:");
   seedDb(db);
-  // Generous limiter so the multi-request tests don't trip it.
   const app = createApp(db, {
     webOrigin: INVITES_ORIGIN,
     organiserOrigin: HOST_ORIGIN,
@@ -53,11 +47,9 @@ function buildApp() {
   return app;
 }
 
-/** The counter's value for one whole attribute set (see the metrics harness). */
 const cspReportCount = (attrs: { effectiveDirective: string; site: string; disposition: string }) =>
   counterValue(CIRE_METRICS.cspReport, attrs);
 
-/** `ip: null` sends no `cf-connecting-ip`, so the client address is unresolved. */
 function post(
   app: ReturnType<typeof createApp>,
   opts: { contentType: string; body: string; ip?: string | null; contentLength?: string },
@@ -75,10 +67,6 @@ function post(
     ),
   );
 }
-
-// ---------------------------------------------------------------------------
-// Pure normalisation helpers.
-// ---------------------------------------------------------------------------
 
 describe("reduceBlockedUri", () => {
   it("reduces a full URL with a query string to its origin (no PII leak)", () => {
@@ -319,10 +307,6 @@ describe("normaliseCspReports", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Route integration — always 204, abuse-hardened.
-// ---------------------------------------------------------------------------
-
 describe("POST /api/csp-report", () => {
   it("accepts a legacy application/csp-report body → 204, empty", async () => {
     const app = buildApp();
@@ -369,8 +353,6 @@ describe("POST /api/csp-report", () => {
     expect(res.status).toBe(204);
     expect(await cspReportCount(attrs)).toBe(before);
 
-    // Control: the same body under its true length is counted, so the
-    // unchanged count above is the size cap's doing.
     await post(app, { contentType: "application/csp-report", body });
     expect(await cspReportCount(attrs)).toBe(before + 1);
   });
@@ -391,7 +373,6 @@ describe("POST /api/csp-report", () => {
     expect(res.status).toBe(204);
     expect(await cspReportCount(attrs)).toBe(before);
 
-    // Control: the same report without the padding is counted.
     await post(app, {
       contentType: "application/csp-report",
       body: JSON.stringify({ "csp-report": report }),
@@ -400,10 +381,6 @@ describe("POST /api/csp-report", () => {
   });
 
   it("stops reading a streamed body with no declared length once it passes the cap", async () => {
-    // 1,000 chunks of 1 KiB against a 16 KiB cap: a route that buffered the
-    // body before checking its size would pull all of them. The whitespace
-    // leads a real report, so the whole body is valid JSON that only the cap
-    // keeps from being counted.
     const encode = (text: string) => new TextEncoder().encode(text);
     const { body, seen } = countedStream(
       encode(" ".repeat(1024)),
@@ -430,8 +407,6 @@ describe("POST /api/csp-report", () => {
 
   it("is reachable cross-origin / Origin-less (the CSRF guard does not gate it)", async () => {
     const app = buildApp();
-    // A real browser CSP report carries no claim cookie and a cross-origin (or
-    // absent) Origin — assert the origin guard never 403s this route.
     const res = await app.fetch(
       new Request("http://localhost/api/csp-report", {
         method: "POST",
@@ -465,7 +440,6 @@ describe("POST /api/csp-report", () => {
     const first = await post(app, { contentType: "application/csp-report", body });
     expect(await cspReportCount(attrs)).toBe(before + 1);
     const second = await post(app, { contentType: "application/csp-report", body });
-    // Both 204 — the limiter drop is silent (fail-open), never a 429.
     expect(first.status).toBe(204);
     expect(second.status).toBe(204);
     expect(await cspReportCount(attrs)).toBe(before + 1);
@@ -490,10 +464,6 @@ describe("POST /api/csp-report", () => {
     expect(await cspReportCount(attrs)).toBe(before);
   });
 });
-
-// ---------------------------------------------------------------------------
-// The `cire.csp.report` counter's bounded attributes.
-// ---------------------------------------------------------------------------
 
 describe("POST /api/csp-report counts by directive, site and disposition", () => {
   it("counts a legacy report from the organiser portal as host, enforce", async () => {
@@ -575,10 +545,6 @@ describe("POST /api/csp-report counts by directive, site and disposition", () =>
     expect(await cspReportCount(attrs)).toBe(before + 1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// The log line, and the per-request cap.
-// ---------------------------------------------------------------------------
 
 describe("POST /api/csp-report log line", () => {
   it("logs each report's origin, path, site and disposition, never its query or fragment", async () => {

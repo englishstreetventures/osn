@@ -54,9 +54,6 @@ function Row(props: {
         "border-border bg-card flex items-center gap-3 rounded-lg border p-3",
         {
           "ring-primary/40 z-10 shadow-lg ring-2": sortable.isActiveDraggable(),
-          // Animate the OTHER rows shifting aside, never the dragged one — that
-          // must track the pointer without easing. Only while a drag is live, so
-          // the post-drop settle isn't double-animated.
           "transition-transform": props.active() && !sortable.isActiveDraggable(),
         },
       ]}
@@ -64,9 +61,6 @@ function Row(props: {
       <button
         {...sortable.dragActivators}
         {...props.item.gripProps()}
-        // `touch-none` is required — without it the browser scrolls instead of
-        // handing the gesture over. `py-2` brings the grip to the WCAG 2.5.8
-        // 24px minimum target.
         class="text-muted-foreground hover:text-foreground focus-visible:text-foreground focus-visible:ring-ring cursor-grab touch-none rounded px-1 py-2 text-lg leading-none focus-visible:ring-2 focus-visible:outline-none active:cursor-grabbing"
       >
         ⠿
@@ -103,10 +97,6 @@ function List(props: { initial: string[]; label: string }) {
       next.splice(to, 0, moved!);
       setItems(next);
     },
-    // The package reports phases; a consumer decides what they mean. The host
-    // portal maps these to haptics — here they are just printed, which is the
-    // cheapest way to see that `step` fires once per row crossed rather than
-    // once per pointer event.
     onPhase: setPhase,
   });
 
@@ -118,16 +108,13 @@ function List(props: { initial: string[]; label: string }) {
   );
 }
 
-/** Split out so it can read `useDragDropContext`, which only resolves under the provider. */
 function DragInner(props: {
   label: string;
   items: () => string[];
   reorder: ReturnType<typeof createSortableList>;
   phase: () => string;
 }) {
-  // Non-null: this only ever renders inside the provider above.
   const [state] = useDragDropContext()!;
-  /** True while a drag is live — gates the shift transition on the other rows. */
   const active = state.dragging;
   return (
     <section class="flex w-96 flex-col gap-3">

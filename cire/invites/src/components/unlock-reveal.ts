@@ -1,24 +1,3 @@
-/**
- * The unlock reveal: what a household sees once its code is accepted. The code
- * form closes at once, the welcome rises with a shimmer on its heading, then
- * the events rise with their cards one after another. The form holds a live
- * field and button, so it never fades: a fading form would still take a tap or
- * a key in a box that is going away.
- *
- * The motion is CSS (`styles/global.css`, "The unlock reveal"). This module
- * only orders it: it marks each element with the step it plays
- * (`data-unlock`) and the design pack whose timing it plays it on
- * (`data-unlock-pack`), waits for that step's animations to end, writes the
- * end state inline and takes both marks off. A CSS animation holds its last
- * frame only while its rule still matches, and the events section's base is
- * the `opacity-0` class, so without the inline end state the whole invite
- * would vanish the moment the marks come off.
- *
- * Every wait is capped and every step guarded: an animation that stalls,
- * throws or never starts (no stylesheet, a hidden element) can delay the
- * reveal by at most a second past its own end, and never hide the invite.
- */
-
 import { motionScale } from "../lib/motion-scale";
 
 /** A design pack's reveal. */
@@ -74,13 +53,10 @@ export interface RevealHooks {
   waitForEvents?: () => Promise<void>;
 }
 
-/** The steps `global.css` styles under `[data-unlock]`. */
 type Step = "welcome" | "shimmer" | "section" | "card";
 
-/** How long past a step's own end the sequence waits before going on without it. */
 const SLACK_MS = 1000;
 
-/** True when the guest's device asks for reduced motion. */
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -89,13 +65,6 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-/**
- * The reveal's end state, applied with no animation: code form gone, welcome
- * and events visible. Every animated step below settles on the same state, so
- * a reduced-motion guest sees exactly the same invite — it simply arrives at
- * once. The `display` of the form and the welcome stays with SolidJS
- * ({@link RevealHooks}).
- */
 function settleRevealed(welcomeEl: HTMLElement, eventsSection: HTMLElement, hooks?: RevealHooks) {
   hooks?.onFormHidden?.();
   welcomeEl.style.opacity = "1";
@@ -103,7 +72,6 @@ function settleRevealed(welcomeEl: HTMLElement, eventsSection: HTMLElement, hook
   eventsSection.style.opacity = "1";
 }
 
-/** The reveal's own animations, by the `unlock-` prefix its keyframes share. */
 function isRevealAnimation(animation: Animation): boolean {
   return (
     "animationName" in animation &&
@@ -112,29 +80,20 @@ function isRevealAnimation(animation: Animation): boolean {
   );
 }
 
-/** When an animation ends, delay included, in ms from its start. */
 function endTimeOf(animation: Animation): number {
   return Number(animation.effect?.getComputedTiming().endTime) || 0;
 }
 
-/**
- * Starts `step` on `elements` and resolves when it is over: finished, capped,
- * cancelled or thrown. With no animation to wait for — no stylesheet, or an
- * element out of the layout — it resolves at once.
- */
 function play(pack: RevealPack, step: Step, elements: readonly HTMLElement[]): Promise<void> {
   try {
     for (const el of elements) {
       el.dataset.unlockPack = pack.name;
       el.dataset.unlock = step;
     }
-    // `getAnimations` brings style up to date, so the step's animations exist
-    // by the time it returns. jsdom has none.
     const animations = elements.flatMap((el) =>
       typeof el.getAnimations === "function" ? el.getAnimations().filter(isRevealAnimation) : [],
     );
     if (animations.length === 0) return Promise.resolve();
-    // Capped from the step's own end, so a long stagger is not cut short.
     const cap = Math.max(...animations.map(endTimeOf)) + SLACK_MS;
     return Promise.race([
       Promise.all(animations.map((animation) => animation.finished)).then(() => undefined),
@@ -145,7 +104,6 @@ function play(pack: RevealPack, step: Step, elements: readonly HTMLElement[]): P
   }
 }
 
-/** Takes the step's marks off, ending its animations with them. */
 function release(elements: readonly HTMLElement[]) {
   for (const el of elements) {
     delete el.dataset.unlock;
@@ -166,36 +124,24 @@ export async function runUnlockReveal(
   eventsSection: HTMLElement,
   hooks?: RevealHooks,
 ) {
-  // Reduced motion: no step at all, the same end state.
   if (prefersReducedMotion()) {
     settleRevealed(welcomeEl, eventsSection, hooks);
     return;
   }
 
-  // 1. The form closes at once, and the welcome is in the layout to rise.
   hooks?.onFormHidden?.();
 
-  // 2. The welcome rises and its heading shimmers, neither awaited: the
-  // events' step starts on the beat, not when these end.
   welcomeEl.style.opacity = "1";
   void play(pack, "welcome", [welcomeEl]).then(() => release([welcomeEl]));
   const heading = welcomeEl.querySelector("h2");
   if (heading) void play(pack, "shimmer", [heading]).then(() => release([heading]));
 
-  // 3. The events. Wait for the cards to be in the DOM — the caller caps that
-  // wait — alongside the layout beat rather than after it: the beat only gives
-  // the section a moment in the layout, which has nothing to do with when the
-  // card chunk lands.
   eventsSection.style.display = "";
   await Promise.all([
     hooks?.waitForEvents?.() ?? Promise.resolve(),
     new Promise((resolve) => setTimeout(resolve, pack.layoutBeatMs * motionScale())),
   ]);
 
-  // Queried after both waits, so a card that rendered during them is in the
-  // step. Only the section carries `opacity-0`, so each card is hidden inline
-  // before the section can paint — or it would show at full opacity until its
-  // own delay ends — and given its place in the stagger.
   const cards = [...eventsSection.querySelectorAll<HTMLElement>("[data-event-card]")];
   cards.forEach((card, index) => {
     card.style.opacity = "0";
@@ -205,9 +151,6 @@ export async function runUnlockReveal(
   try {
     await Promise.all([play(pack, "section", [eventsSection]), play(pack, "card", cards)]);
   } finally {
-    // Never leave the section on its `opacity-0` class or a card on the `0`
-    // written above: that is an invisible invite. Every step is capped, so
-    // this runs even when an animation stalls or throws.
     eventsSection.style.opacity = "1";
     for (const card of cards) card.style.opacity = "1";
     release([eventsSection, ...cards]);

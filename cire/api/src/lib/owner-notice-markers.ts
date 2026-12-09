@@ -1,31 +1,3 @@
-/**
- * The mark that a wedding's remaining owners were told an account erasure took
- * the holder of their payout account (`registry-payout-holder-erased`), kept
- * in cire's deletion-record bucket (`DELETION_RECORDS`) beside the records.
- *
- * A D1 Time Travel restore puts the erased holder's owner seat back, so the
- * next erasure call takes it again and would tell the owners a second time.
- * The bucket is outside the database, so a restore leaves the marks: the
- * notice reads its mark first and mails only the owners it does not hold
- * (`lib/owner-notice-email.ts`).
- *
- * One mark per wedding and erased account, under
- * `owner-notices/payout-holder-erased/<SHA-256 of "<wedding>:<account>">.json`:
- * no id is in the key, so no listing and no trace of the R2 call names anyone.
- * The object holds the two ids, the time, a fixed kind and, for each owner a
- * copy went to, the HMAC-SHA-256 of `<wedding id>:<profile id>` under
- * `CIRE_OWNER_NOTICE_MARK_SECRET`; anything else is refused before the bucket
- * is asked. The key is a cire-api secret the bucket does not hold, so a reader
- * of the bucket cannot tell which profiles a digest stands for; the wedding id
- * in the input makes one owner's digest differ from wedding to wedding, so no
- * two weddings' marks can be joined on an owner. The bucket's lifecycle rule
- * deletes a mark 31 days after its last write, as it does a record.
- *
- * With no key, or one under 32 characters, the store reads, writes and
- * digests nothing and answers `no_key`: no digest is ever written unkeyed.
- *
- * Workers-safe: no `node:*` import.
- */
 import { Data, Effect, Schema } from "effect";
 
 /** Where the marks live in the bucket; the records are under `records/`. */
@@ -40,17 +12,9 @@ export const MIN_MARK_SECRET_LENGTH = 32;
  */
 export const LOCAL_OWNER_NOTICE_MARK_SECRET = "local-owner-notice-mark-secret-not-for-deploy";
 
-/** An id as the products mint them; the deletion records' own pattern. */
 const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/));
 const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 
-/**
- * Owners one mark can hold. `told` gathers every owner reached across the
- * calls of the mark's life, and each write starts its 31 days again; a wedding
- * holds at most 50 hosts at a time (`MAX_HOSTS_PER_WEDDING`), so this is ten
- * full turnovers. A write past it is refused and logged, which costs at most
- * one more copy each after a restore.
- */
 const MAX_TOLD = 500;
 
 const OwnerNoticeMarkerSchema = Schema.Struct({
@@ -62,7 +26,6 @@ const OwnerNoticeMarkerSchema = Schema.Struct({
   ),
   weddingId: Id,
   accountId: Id,
-  /** HMAC-SHA-256 hex of `<wedding id>:<profile id>`, one per owner a copy went to, sorted. */
   told: Schema.Array(Digest).check(Schema.isMaxLength(MAX_TOLD)),
 });
 export type OwnerNoticeMarker = typeof OwnerNoticeMarkerSchema.Type;
@@ -124,7 +87,6 @@ const sha256Hex = (text: string): Effect.Effect<string> =>
     Effect.map((digest) => toHex(new Uint8Array(digest))),
   );
 
-/** The ids, once each has passed its pattern. */
 const validId = (id: OwnerNoticeMarkerId) =>
   Schema.decodeUnknownEffect(Id)(id.weddingId).pipe(
     Effect.andThen(Schema.decodeUnknownEffect(Id)(id.accountId)),
@@ -132,14 +94,12 @@ const validId = (id: OwnerNoticeMarkerId) =>
     Effect.as(id),
   );
 
-/** `owner-notices/payout-holder-erased/<hex digest>.json`. The ids never reach the key. */
 const markerKey = (id: OwnerNoticeMarkerId): Effect.Effect<string, OwnerNoticeMarkerError> =>
   validId(id).pipe(
     Effect.andThen(() => sha256Hex(`${id.weddingId}:${id.accountId}`)),
     Effect.map((hex) => `${OWNER_NOTICE_MARKER_PREFIX}${id.kind.replaceAll("_", "-")}/${hex}.json`),
   );
 
-/** A store that touches nothing and answers `reason` to every call. */
 const refusing = (reason: "no_bucket" | "no_key"): OwnerNoticeMarkerStore => {
   const none = Effect.fail(new OwnerNoticeMarkerError({ reason }));
   return { read: () => none, mark: () => none, digest: () => none };
@@ -159,7 +119,6 @@ export function r2OwnerNoticeMarkers(
   const secret = options.key;
   if (secret === undefined || secret.length < MIN_MARK_SECRET_LENGTH) return refusing("no_key");
   const timeoutMs = options.timeoutMs ?? OWNER_NOTICE_MARKER_TIMEOUT_MS;
-  // Imported on the first digest and kept for the store's life.
   let hmacKey: Promise<CryptoKey> | undefined;
   const keyOnce = () =>
     (hmacKey ??= crypto.subtle.importKey(

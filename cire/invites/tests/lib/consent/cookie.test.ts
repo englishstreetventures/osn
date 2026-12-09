@@ -60,8 +60,6 @@ describe("readConsentCookieValue", () => {
   });
 
   it("does not match a cookie whose name merely CONTAINS the consent name", () => {
-    // `not_cire_consent` and `cire_consent_backup` are different cookies; a
-    // substring match would let an unrelated value be read as the decision.
     const header = `not_${CONSENT_COOKIE_NAME}=tampered; ${CONSENT_COOKIE_NAME}_backup=stale`;
     expect(readConsentCookieValue(header, false)).toBeNull();
   });
@@ -72,11 +70,6 @@ describe("readConsentCookieValue", () => {
     );
   });
 
-  // Which name is read depends on the origin, and only one ever is. On https
-  // the consent cookie is the `__Host-` one, which a sibling
-  // *.cireweddings.com origin cannot set; a bare `cire_consent` there may have
-  // been planted by one, so it is never read, however it got there. On http
-  // (local dev) `__Host-` cannot be set at all, so the bare name is the cookie.
   describe("which name is read", () => {
     it("reads only the __Host- name on https", () => {
       const header = `${PREFIXED_CONSENT_COOKIE_NAME}=${encoded}`;
@@ -125,14 +118,10 @@ describe("serialiseConsentCookie", () => {
   });
 
   it("uses SameSite=Lax so a guest arriving from the emailed link keeps their decision", () => {
-    // SameSite=Strict would withhold the cookie on the cross-site top-level
-    // navigation from the couple's email — re-prompting someone who already chose.
     expect(serialiseConsentCookie(record, true)).toContain("SameSite=Lax");
   });
 
   it("adds Secure on https and omits it otherwise", () => {
-    // A Secure cookie is silently dropped on http://localhost, which would make
-    // consent look like it doesn't persist in dev while working in production.
     expect(serialiseConsentCookie(record, true)).toContain("; Secure");
     expect(serialiseConsentCookie(record, false)).not.toContain("Secure");
   });
@@ -143,10 +132,6 @@ describe("serialiseConsentCookie", () => {
     expect(readConsentRecord(header, false)?.grants).toEqual(allGrants());
   });
 
-  // Written as `__Host-cire_consent` when secure so a script on a sibling
-  // *.cireweddings.com origin can't set a same-named Domain-scoped cookie
-  // that silently overrides a guest's stored refusal; falls back to the bare
-  // name on http dev, where `__Host-` cookies are rejected outright.
   describe("cookie name", () => {
     it("writes the __Host- prefixed name when secure", () => {
       const serialised = serialiseConsentCookie(record, true);
@@ -154,8 +139,6 @@ describe("serialiseConsentCookie", () => {
     });
 
     it("writes the bare name when not secure", () => {
-      // __Host- cookies are rejected outright without Secure; falling back to
-      // the bare name is what keeps consent persisting on http://localhost.
       const serialised = serialiseConsentCookie(record, false);
       expect(serialised.startsWith(`${CONSENT_COOKIE_NAME}=${encoded}`)).toBe(true);
       expect(serialised.startsWith(PREFIXED_CONSENT_COOKIE_NAME)).toBe(false);
@@ -173,20 +156,12 @@ describe("writeConsentToDocumentAndVerify read-back", () => {
   });
 
   it("returns false when the read-back does not show the new value", () => {
-    // Simulate a blocked/overridden write: something else holds the bare name
-    // to a DIFFERENT value than the one we're about to try to write, and
-    // `document.cookie` here (jsdom, http) never accepts the prefixed name
-    // because it isn't secure — so the write can't land on the plain
-    // assignment path and the read-back has to catch it.
     clearBothCookies();
     const originalCookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
     Object.defineProperty(document, "cookie", {
       configurable: true,
       get: () => `${CONSENT_COOKIE_NAME}=${otherEncoded}`,
-      set: () => {
-        // Swallow the write entirely — nothing lands, exactly like a browser
-        // configured to block cookies outright.
-      },
+      set: () => {},
     });
     try {
       expect(writeConsentToDocumentAndVerify(record)).toBe(false);
@@ -198,12 +173,6 @@ describe("writeConsentToDocumentAndVerify read-back", () => {
   });
 });
 
-/**
- * On https a bare `cire_consent` may have been planted by a sibling
- * *.cireweddings.com origin as a `Domain=.cireweddings.com` cookie, so it is
- * never honoured and never carried over onto the `__Host-` name. A guest whose
- * choice exists only under the bare name is asked again.
- */
 describe("on a secure origin", () => {
   it("ignores a planted bare cookie: no decision is read", () => {
     onSecureOriginWithJar(`${CONSENT_COOKIE_NAME}=${encoded}`, () => {

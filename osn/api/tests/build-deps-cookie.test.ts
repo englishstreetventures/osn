@@ -8,14 +8,6 @@ import { createInMemoryCoordination } from "../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../src/observability";
 import { createTestLayer } from "./helpers/db";
 
-/**
- * OSN_COOKIE_DOMAIN passes straight through the composition root to
- * cookieConfig. The marker must be readable from a different host than the
- * issuer that sets it, so if the value stops arriving nothing throws: every
- * cold-start browser on a split-host deployment reads as signed out and asks
- * for a token on every load.
- */
-
 let privB64 = "";
 let pubB64 = "";
 const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString("base64");
@@ -38,6 +30,7 @@ function nonLocalEnv(over: Partial<Record<string, string>> = {}): EnvVars {
     OSN_SESSION_IP_PEPPER: "x".repeat(32),
     OSN_PAIRWISE_SALT: "p".repeat(32),
     INTERNAL_SERVICE_SECRET: "i".repeat(32),
+    OSN_ARC_KID_SECRET: "k".repeat(32),
     OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
     ...over,
   };
@@ -62,9 +55,6 @@ describe("buildAppDeps cookie config", () => {
   });
 
   it("leaves the marker host-only when the var is unset", async () => {
-    // Correct for local dev, where the issuer and the app share a host. On a
-    // split-host deployment it is a misconfiguration, not a crash — hence the
-    // comment on OSN_COOKIE_DOMAIN in wrangler.toml's production block.
     const built = await buildAppDeps(nonLocalEnv(), parts());
 
     expect(built.deps.cookieConfig.markerDomain).toBeUndefined();
@@ -72,9 +62,6 @@ describe("buildAppDeps cookie config", () => {
   });
 
   it("never widens the session cookie itself — it stays __Host- prefixed", async () => {
-    // The `__Host-` prefix FORBIDS a Domain attribute. Widening the credential
-    // to the parent domain would hand it to every subdomain; the marker carries
-    // no secret and can be widened safely, the session token cannot.
     const built = await buildAppDeps(nonLocalEnv({ OSN_COOKIE_DOMAIN: "musubi.social" }), parts());
 
     const session = buildSessionCookie("ses_abc", built.deps.cookieConfig);

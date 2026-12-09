@@ -16,14 +16,6 @@ import {
 } from "../../src/lib/guests-store";
 import { markHouseholdShared } from "../../src/lib/mark-shared";
 
-/**
- * Telling the API a household's code went out, and keeping the cached guest
- * rows in step so Guests → Households shows "Sent" on its next mount without a
- * reload. The helper patches only a list that is loaded and fresh: a cold list
- * is left cold and a stale one is left for its refetch, so a patch never builds
- * a list from nothing or lands under a load that will overwrite it.
- */
-
 const URL = "https://api.test/api/organiser/weddings/wed_1/families/fam_a/mark-shared";
 
 function row(over: Partial<OrganiserGuestRow>): OrganiserGuestRow {
@@ -43,7 +35,6 @@ function row(over: Partial<OrganiserGuestRow>): OrganiserGuestRow {
   };
 }
 
-/** Two of fam_a's rows — the second a plus-one — and one of fam_b's. */
 const ROWS = [
   row({ guestId: "g1" }),
   row({ guestId: "g2", firstName: "Guest", plusOneOf: "g1" }),
@@ -98,7 +89,6 @@ describe("markHouseholdShared", () => {
       ["g2", 5],
       ["g3", null],
     ]);
-    // Another household's row keeps its object, so a keyed view keeps its DOM.
     expect(rows[2]).toBe(ROWS[2]);
     expect(hasCachedGuests("wed_1")).toBe(true);
   });
@@ -114,7 +104,6 @@ describe("markHouseholdShared", () => {
     );
 
     const marking = markHouseholdShared(authFetch, "wed_1", "fam_a");
-    // A plus-one switch lands while the POST is in flight.
     setCachedGuests(
       "wed_1",
       ROWS.map((r) => (r.guestId === "g3" ? { ...r, plusOneAllowed: true } : r)),
@@ -130,7 +119,6 @@ describe("markHouseholdShared", () => {
   it("leaves a cold list cold, and makes the next load ask the server", async () => {
     const authFetch = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
 
-    // Recorded by the server, so still a success for the caller.
     await expect(markHouseholdShared(authFetch, "wed_1", "fam_a")).resolves.toBe(true);
 
     expect(guestsAccessor("wed_1")()).toBeNull();
@@ -155,7 +143,6 @@ describe("markHouseholdShared", () => {
     const authFetch = vi.fn(async () => new Response(null, { status: 204 }));
 
     await expect(markHouseholdShared(authFetch, "wed_1", "fam_a")).resolves.toBe(true);
-    // Unreadable answer: the list is sent back to the server rather than guessed at.
     expect(hasCachedGuests("wed_1")).toBe(false);
   });
 });

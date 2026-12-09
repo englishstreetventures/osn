@@ -6,20 +6,6 @@ import "../../../src/styles/global.css";
 import { SectionSample } from "../../../src/components/invite/previews";
 import PaletteField from "../../../src/components/PaletteField";
 
-/*
- * The organiser's two previews of the guest's gold "Respond" button paint it
- * the way the guest site does: the scheme's gold, with the derived on-gold
- * label.
- *
- * The portal has an `--color-on-gold` of its own, and each preview reads the
- * invite's from the derived token map on its wrapper. A chip that kept the
- * page colour, or fell through to the portal's ink, would show an organiser a
- * button their guests never see — cream on brass on chapel, where the guest
- * site writes near-black. Read back as painted colours, because the inline
- * `var()` strings say nothing about which declaration wins.
- */
-
-/** A colour as Chromium resolves it, so a `var()` chain and an `oklch()` compare. */
 function paint(value: string): string {
   const probe = document.createElement("div");
   probe.style.color = value;

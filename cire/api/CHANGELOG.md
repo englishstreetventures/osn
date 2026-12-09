@@ -1,5 +1,110 @@
 # @cire/api
 
+## 0.70.3
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/crypto@0.18.3
+  - @shared/db-utils@0.15.1
+  - @shared/email@0.25.1
+  - @shared/feature-flags@0.3.20
+  - @shared/legal@0.2.3
+  - @shared/observability@0.28.4
+  - @shared/osn-auth-client@0.8.21
+  - @shared/rate-limit@0.4.4
+  - @shared/realtime@0.2.37
+  - @shared/turnstile@0.2.46
+  - @cire/theme@0.3.13
+
+## 0.70.2
+
+### Patch Changes
+
+- 7434743: Delete prose comments, as `landmines-style/no-comments` requires. One-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and the `@license` header stay. No code changes.
+- Updated dependencies [7434743]
+- Updated dependencies [5d337e7]
+  - @cire/db@0.46.1
+  - @cire/dietary@0.1.8
+  - @cire/envelope@0.1.9
+  - @cire/guest-email@0.0.4
+  - @cire/invite-designs@0.2.15
+  - @cire/theme@0.3.12
+  - @shared/crypto@0.18.2
+  - @shared/osn-auth-client@0.8.20
+
+## 0.70.1
+
+### Patch Changes
+
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+  - @shared/crypto@0.18.1
+  - @shared/osn-auth-client@0.8.19
+
+## 0.70.0
+
+### Minor Changes
+
+- a83dff2: cire-api asks the billing Worker about vendor organisations over the `BILLING` service binding, which the cire stack declares on dev and investigation stages only. With `VENDOR_BILLING_CHECKOUT_ENABLED` on, `GET /api/vendor/orgs/:orgId/billing` answers an organisation's billing state and plans to any member, and `POST …/billing/checkout` and `…/billing/portal` answer a Stripe URL to an admin. The currency must be exactly `AUD` or `INR`, the return URLs come from the vendor portal's origin, and a Worker refusal keeps its own code. `VENDOR_BILLING_INR_ENABLED` lists INR prices.
+
+  With `VENDOR_BILLING_ENFORCED` on, an enquiry to a listing whose organisation does not hold `vendor_pro` is sent as an email, with the couple's address and Reply going to them, and no thread in Cire; `vendor_enquiries` gains `routing` (`thread` or `email`) for it. When billing cannot answer, after a second try inside the first call's 3 seconds, the enquiry opens as for a subscriber. Opening an email enquiry again once its organisation subscribes turns it into a thread. The daily hand-off asks the gate too, and sends a buffered enquiry to an organisation without `vendor_pro` as an email without the couple's address or a reply-to, asking the vendor to subscribe. The email path refuses with 409 `vendor_cannot_receive`, 503 `couple_email_unavailable` or 409 `couple_email_missing` before any write. Two opens of one listing at once answer the same enquiry. Dev turns the routes on and leaves the gate and INR off; production declares none of it.
+
+  A refused email stays owed (`email_due_at`) and the daily run tries it again, up to five a run, least recently tried first; it is given up (`email_failed_at`) after five refused sends, or at once when its listing has no address. A retry carries the couple's address only for an email routed at open whose creator still holds a seat on the wedding. `vendor_enquiries` also gains `email_carries_address`, `emailed_at` (so an email is sent once), `email_attempts` and `handoff_until` (so one writer at a time hands an enquiry to Zap).
+
+- d70c3d7: The couple is told before they send when a vendor replies by email. `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach` answers `{ listing: { id, repliesByEmail, canReceive } }` from the same gate answer the open path uses, to an owner or editor of a Crimson wedding, behind a per-user limiter of its own (`enquiryReachLimiter`, 20 a minute), for live listings only. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. The enquiry composer reads it when it opens, and aborts the read if it closes first: under the message box, above Send, it says "This vendor replies by email and will receive your email address." when that holds, and for a vendor that cannot take an enquiry it turns off the box and Send and says why. `POST …/enquiries` takes `repliesByEmailShown`, a boolean; an enquiry the gate would send by email without it answers 409 `replies_by_email` and writes, mails and posts nothing, and the composer then shows the line, announced, ending "Send again to go ahead.", with no toast, and sends again with it set. `cire.enquiry.disclosure_refused.count` counts those refusals. A new enquiry to a listing that is not live answers 404 before billing is asked.
+
+  An email enquiry's thread shows what happened in place of a reply box: sending, sent with the sender's address (named as such to the other hosts), sent without it, or given up. The enquiry answer gains `emailed`, `emailCarriesAddress` and `emailFailed` for this, and every writer keeps `email_carries_address` true to the email that went: the sweep records an address-less retry as such, and its thread-to-email conversion keeps what an email already sent carried. `open` answers what the row holds after its send.
+
+  The local dev server can answer the `BILLING` binding from a loopback stand-in (`BILLING_HTTP_URL`) and build the vendor chat client when `CIRE_LOCAL_VENDOR_CHAT` is `true`; both are forbidden on deployed tiers. The E2E suite runs cire-api with the vendor gate on, against billing and Zap stand-ins, and `cire-registry-money` enquires with a vendor before and after it subscribes.
+
+### Patch Changes
+
+- Updated dependencies [a83dff2]
+- Updated dependencies [a83dff2]
+  - @cire/db@0.46.0
+  - @shared/email@0.25.0
+
+## 0.69.3
+
+### Patch Changes
+
+- b8fc677: osn-api's ARC key ids carry one MAC, keyed from `OSN_ARC_KID_SECRET` alone; `INTERNAL_SERVICE_SECRET` keys none. `ArcKidSecrets` holds only `kidSecret`. A deployed osn-api refuses to boot while the kid secret is unset or shorter than 32 characters, and every osn-api while it equals `INTERNAL_SERVICE_SECRET`. The secret inventory requires it on osn-api, zap-api and cire-api on both tiers. Apps still take a 4-part key id when either MAC part verifies. zap-api logs once per app build when its kid secret is too short to check a key id.
+- Updated dependencies [b8fc677]
+  - @shared/crypto@0.18.0
+  - @shared/osn-auth-client@0.8.18
+
+## 0.69.2
+
+### Patch Changes
+
+- Updated dependencies [bffe977]
+  - @shared/db-utils@0.14.1
+  - @shared/crypto@0.17.17
+  - @shared/osn-auth-client@0.8.17
+
+## 0.69.1
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+  - @shared/crypto@0.17.16
+  - @shared/osn-auth-client@0.8.16
+
+## 0.69.0
+
+### Minor Changes
+
+- 8c83c61: An operator can erase a person's Cire data at their written request while they hold a wedding's payout account: `POST /internal/erase-cire-data`, behind a bearer secret (`CIRE_OPERATOR_ERASURE_SECRET`, at least 32 characters) the operator puts on the Worker for one run and deletes after; without it the route answers 503. The body names the account's profile ids; osn-api must place them all in one account (404 `unknown_account`, 409 `several_accounts`). Each live wedding the account alone owns needs a `delete` answer first (409 `open_actions`, naming each). The call records the request outside the database (kind `cire_data_erased`), then runs the account erasure in a new `all_but_payout` scope: everything an account's erasure takes, organiser sessions, guest account links, Stripe OAuth states, budget rows and every column naming the profiles, except each owner seat that holds a live wedding's payout account beside another owner, which keeps its notice row and the wedding's record of who holds the account. It answers 202 `not_finished` past three owned weddings, and once done names each wedding whose seat it kept, with its Money gifts link. It deletes only a wedding the person answered `delete` for: one the account comes to own alone during the call keeps its seats and the next call asks, and "Remove my Cire data" now does the same. Each wedding a seat went from re-reads its members and closes the person's sockets. New counter `cire.operator_erasure.requests`. The hosts' privacy notice says what an emailed request keeps.
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/db-utils@0.13.0
+  - @shared/crypto@0.17.15
+  - @shared/osn-auth-client@0.8.15
+
 ## 0.68.4
 
 ### Patch Changes

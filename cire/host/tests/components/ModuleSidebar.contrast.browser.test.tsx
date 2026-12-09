@@ -1,27 +1,15 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, render } from "@tools/solid-testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
 import "../../src/styles/global.css";
-
-/**
- * The selected module's label, as painted.
- *
- * The label is the one piece of text that says where the organiser is, and it
- * sits on a gold wash: the sheet row carries `bg-gold/10` itself, and the rail
- * row sits over the sliding pill, a sibling that carries the same wash. The
- * fast tier proves the label's class; only a stylesheet and a compositor can
- * say what the ink measures against the wash over the page, in each theme.
- * Same canvas-compositing method as `ImportPanel.browser.test.tsx`.
- */
 
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: () => {} }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch: vi.fn() }) }));
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 
-/** Composite `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -34,7 +22,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** Every ancestor background of `element`, outermost first, its own last. */
 function ancestorLayers(element: Element): string[] {
   const layers: string[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {
@@ -44,7 +31,6 @@ function ancestorLayers(element: Element): string[] {
   return layers.toReversed();
 }
 
-/** The label's ink against its backdrop, both composited as the screen shows them. */
 function ratio(label: Element, extraBackdrop: readonly string[] = []): number {
   const backdrop = composite([...ancestorLayers(label), ...extraBackdrop]);
   const ink = composite([backdrop, getComputedStyle(label).color]);
@@ -72,14 +58,15 @@ afterEach(async () => {
 });
 
 describe("ModuleSidebar — the selected label, as painted", () => {
+  beforeAll(async () => {
+    await import("../../src/components/MenuSheet");
+  });
   for (const scheme of ["light", "dark"] as const) {
     it(`reads at 4.5:1 or more on the rail's pill in the ${scheme} theme`, async () => {
       await commands.emulateMedia({ colorScheme: scheme });
       const { container } = mountAt(1200);
       const row = container.querySelector("nav button[aria-current='page']")!;
       const label = row.querySelector("span")!;
-      // The pill is the nav's first child, under the rows rather than their
-      // ancestor, so its wash is added to the label's backdrop by hand.
       const pill = row.parentElement!.querySelector("span[aria-hidden='true']")!;
       const measured = ratio(label, [getComputedStyle(pill).backgroundColor]);
       expect(measured, `rail label measured ${measured.toFixed(2)}:1`).toBeGreaterThanOrEqual(
@@ -90,7 +77,6 @@ describe("ModuleSidebar — the selected label, as painted", () => {
     it(`reads at 4.5:1 or more on the menu's selected tile in the ${scheme} theme`, async () => {
       await commands.emulateMedia({ colorScheme: scheme });
       mountAt(375);
-      // The bar is portalled to <body>, out of the mounted container.
       document
         .querySelector<HTMLButtonElement>("button[aria-label$='open wedding navigation']")!
         .click();

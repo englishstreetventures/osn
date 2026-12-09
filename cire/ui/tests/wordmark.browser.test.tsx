@@ -1,12 +1,3 @@
-/**
- * The top bar's wordmark, measured in Chromium against cire's two ramps.
- *
- * Each case is one way it can stop being the mark the owner chose: a star or
- * a word that reads under 4.5:1 on the bar or on its hover wash, a hover that
- * paints no wash, a focus ring that is not the house ring or that fades in,
- * and a ring that runs into the divider beside it in the bars' `gap-2` row.
- */
-
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -31,11 +22,6 @@ afterEach(async () => {
   cleanup();
 });
 
-/**
- * The bars' left end: the page's ground, a `gap-2` row, the mark, a 1px
- * divider, a section label. The row's 16px padding stands in for the page
- * frame's gutter, so the mark's pull to the left has room.
- */
 function Bar(props: { ramp: Ramp; children: JSX.Element }) {
   return (
     <div data-ramp={props.ramp === "light" ? "light" : undefined} class="bg-ui-ground">
@@ -108,12 +94,8 @@ describe("Wordmark", () => {
     const box = button.getBoundingClientRect();
     const style = getComputedStyle(button);
     const ringReach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
-    // The ring's outer edge — the box plus the painted outline's offset and
-    // width, which a bounding rect leaves out — and the gap left to the divider.
     const clear = divider.getBoundingClientRect().left - (box.right + ringReach);
     expect(clear).toBeGreaterThanOrEqual(3.5);
-    // The pull to the left: the box starts 4px before the row's content edge,
-    // and its 6px padding puts the star 2px inside it.
     const contentLeft =
       row.getBoundingClientRect().left + parseFloat(getComputedStyle(row).paddingLeft);
     expect(contentLeft - box.left).toBeCloseTo(4, 1);
@@ -124,8 +106,6 @@ describe("Wordmark", () => {
 
   it("fades its wash on the app's ease-out, and not at all with reduced motion", async () => {
     const { button } = renderBar("dark");
-    // The app's `--ease-out`: the portals set the house curve; here it is
-    // Tailwind's own, which is what an app that sets none gets.
     const squash = (value: string) => value.replace(/\s+/g, "");
     expect(squash(getComputedStyle(button).transitionTimingFunction)).toBe(
       squash(token(button, "--ease-out")),
@@ -136,8 +116,6 @@ describe("Wordmark", () => {
 
   for (const ramp of RAMPS) {
     it(`lands the boot bar's copy on the button's glyphs, ${ramp}`, () => {
-      // Two bars of the same shape, one over the other: each glyph must sit at
-      // the same x in both, and at the same height within its bar.
       const { container } = render(() => (
         <>
           <Bar ramp={ramp}>

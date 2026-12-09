@@ -43,25 +43,10 @@ import ModuleSidebar from "./ModuleSidebar";
  */
 export const meta = { title: "cire/host/ModuleSidebar", layout: "padded" as const };
 
-/**
- * One rule, and it is the lab's problem rather than the portal's.
- *
- * The lab brings its own Tailwind build and so does the portal, so two
- * stylesheets reach the page and the bundler decides their order. The portal's
- * lands first, which means the lab's plain `.hidden` outranks the portal's
- * `@2xl/shell:flex` at equal specificity and the rail never appears — in the
- * app there is one stylesheet and the question does not arise. Re-asserting the
- * rail's own rule inside the story's wrapper restores it without touching the
- * component or leaking past this bench.
- *
- * The sheet needs nothing: its `@2xl/shell:hidden` has no competitor.
- */
 const RAIL_IN_LAB = `
   .lab-shell [data-rail] { display: flex; }
 `;
 
-/** What the shell supplies. `@2xl/shell` is what swaps the rail for the sheet,
- *  so a surface with no `@container/shell` ancestor renders neither. */
 function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) {
   return (
     <div class={`@container/shell ${props.wide ? "lab-shell" : ""}`} style={{ width: props.width }}>
@@ -71,8 +56,6 @@ function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) 
   );
 }
 
-/** A line of what-to-try, so the bench says what it is for without a reader
- *  having to find this file. */
 function Guidance(props: { children: JSX.Element }) {
   return (
     <p class="font-body text-text-muted text-ui-sm leading-ui-normal max-w-prose">
@@ -87,8 +70,6 @@ interface Args {
   tier: Tier;
 }
 
-/** A select rather than free text: a tier the portal does not know is not a
- *  state the sidebar can be in. */
 const controls = { tier: { kind: "select", options: TIERS } } as const;
 
 /**

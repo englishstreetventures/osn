@@ -4,34 +4,15 @@ import { createSignal, omit } from "solid-js";
 
 import type { SafeProps } from "./props";
 
-/**
- * The element Kobalte's trigger renders as: a plain inline `<span>`.
- *
- * Kobalte's trigger is a `<button>` by default, which puts every badge in the
- * tab order. It also adds two attributes this span must not carry. `type` is a
- * button's, and `aria-describedby` points at the open panel, which Chrome then
- * exposes as the trigger's description, so a screen reader hears the words a
- * second time even though the panel is `aria-hidden`. Kobalte sets both on the
- * element it renders, so the element declines them.
- * Everything else is spread: the ref the panel is positioned against and the
- * pointer handlers that open it.
- */
 function TriggerSpan(props: SafeProps<"span"> & { type?: string }) {
   const rest = omit(props, "type", "aria-describedby");
   return <span {...rest} />;
 }
 
-/** How long the pointer rests on a label before its panel opens. */
 const OPEN_DELAY = 400;
 
-/**
- * How long a panel stays once the pointer leaves its label: none. Kobalte's
- * safe area still keeps it while the pointer crosses the gap onto it, so the
- * panel can be hovered (WCAG 2.1 SC 1.4.13); leaving anywhere else closes it.
- */
 const CLOSE_DELAY = 0;
 
-/** How soon after one panel closes the next opens with no wait and no entry. */
 const SKIP_DELAY = 300;
 
 interface TooltipProps {
@@ -85,7 +66,6 @@ export function Tooltip(props: TooltipProps) {
   const [open, setOpen] = createSignal(false);
   const [instant, setInstant] = createSignal(false);
   let arrivedAt = Number.NEGATIVE_INFINITY;
-  // Both land in the same flush, so the panel mounts with `data-instant` set.
   const onOpenChange = (next: boolean) => {
     setInstant(next && performance.now() - arrivedAt < OPEN_DELAY / 2);
     setOpen(next);
@@ -100,14 +80,9 @@ export function Tooltip(props: TooltipProps) {
       open={open()}
       onOpenChange={onOpenChange}
     >
-      {/* `inline-block`, so the box the panel is placed against is the whole
-          of the children. An inline span's box is its last line box only, and a
-          badge that wraps to two lines would have its first line covered. */}
       <KobalteTooltip.Trigger
         as={TriggerSpan}
         class="base:inline-block"
-        // Kobalte calls this before its own handler, so the time is set before
-        // an open it triggers at once.
         onPointerEnter={() => (arrivedAt = performance.now())}
       >
         {props.children}

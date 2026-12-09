@@ -88,7 +88,6 @@ describe("withPlusOneSaved", () => {
   it("places a new plus-one straight after the member who brought them", () => {
     const next = withPlusOneSaved(household([bo, cleo]), saved());
     expect(next.members.map((m) => m.guestId)).toEqual(["g-bo", "g-sam", "g-cleo"]);
-    // Everything the rest of the page reads from a member, filled in.
     expect(next.members[1]).toEqual({
       guestId: "g-sam",
       firstName: "Sam",
@@ -130,7 +129,6 @@ describe("withPlusOneSaved", () => {
   });
 
   it("replaces a stale plus-one the server no longer has, with their replies", () => {
-    // Another device removed Sam and named Alex; this page still shows Sam.
     const next = withPlusOneSaved(
       household([bo, sam], [reply("g-sam", "e1")]),
       saved({ guestId: "g-alex", firstName: "Alex", lastName: "" }, { created: false }),
@@ -222,7 +220,6 @@ describe("isValidPlusOneSaveResponse", () => {
     expect(isValidPlusOneSaveResponse(body)).toBe(true);
   });
 
-  // An API that predates `dietaryCleared` also clears nothing on a rename.
   it("accepts an answer without dietaryCleared", () => {
     const { dietaryCleared: _d, ...older } = body;
     expect(isValidPlusOneSaveResponse(older)).toBe(true);

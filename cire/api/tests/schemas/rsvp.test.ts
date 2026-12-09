@@ -14,8 +14,6 @@ import {
   RsvpBody,
 } from "../../src/schemas/rsvp";
 
-// v4 replaces Either with Result: the tags are "Success"/"Failure", not
-// "Right"/"Left".
 const dec = <A>(s: Schema.Codec<A>, v: unknown) => Schema.decodeUnknownResult(s)(v);
 
 const base = {
@@ -25,17 +23,6 @@ const base = {
   dietaryConsent: true,
 } as const;
 
-/**
- * The preset union and its length cap are the only things standing between an
- * arbitrary client and the `rsvps.dietary_presets` column — special-category
- * data under GDPR Art. 9. Nothing downstream re-checks: `parsePresets` is
- * deliberately total and silently drops what it does not recognise, so a widened
- * union is invisible from every other test in this suite.
- *
- * `DietaryPresets` is module-private, so it is reached through the three bodies
- * that embed it. Each is asserted, because each is a separate `Schema.Struct`
- * and a field dropped from one of them would not show up in the others.
- */
 describe("dietary presets in the RSVP bodies", () => {
   it("accepts every key in the vocabulary", () => {
     expect(dec(RsvpBody, { ...base, dietaryPresets: [...DIETARY_PRESETS] })._tag).toBe("Success");
@@ -45,24 +32,17 @@ describe("dietary presets in the RSVP bodies", () => {
     expect(dec(RsvpBody, { ...base, dietaryPresets: ["vegetarian", "gluten_free"] })._tag).toBe(
       "Failure",
     );
-    // Case matters — the column stores exactly what the union admits.
     expect(dec(RsvpBody, { ...base, dietaryPresets: ["Vegetarian"] })._tag).toBe("Failure");
     expect(dec(RsvpBody, { ...base, dietaryPresets: [""] })._tag).toBe("Failure");
   });
 
   it("admits a repeated key, because the server canonicalises rather than rejects", () => {
-    // `serialisePresets` deduplicates and the server stores what it serialises,
-    // so a repeat is a normalisation, not a 422. Pinned because it is the only
-    // reason the cap below can be reached at all.
     expect(dec(RsvpBody, { ...base, dietaryPresets: ["nuts", "nuts", "nuts"] })._tag).toBe(
       "Success",
     );
   });
 
   it("caps the array at the size of the vocabulary", () => {
-    // The cap is `DIETARY_PRESETS.length`, so an over-length array cannot hold
-    // distinct keys — 17 entries necessarily repeat one. That is the only
-    // fixture that can exercise the bound.
     const atCap = [...DIETARY_PRESETS];
     expect(atCap).toHaveLength(16);
     expect(dec(RsvpBody, { ...base, dietaryPresets: atCap })._tag).toBe("Success");
@@ -89,8 +69,6 @@ describe("dietary presets in the RSVP bodies", () => {
   });
 
   it("applies the same union and cap on the organiser body", () => {
-    // The organiser body takes guest and event from the path, so it carries
-    // only the answer.
     const organiser = { status: "attending", dietaryConsent: true } as const;
     expect(dec(OrganiserRsvpBody, { ...organiser, dietaryPresets: ["kosher"] })._tag).toBe(
       "Success",
@@ -137,10 +115,6 @@ describe("OrganiserRsvpBody.dietaryAttestation", () => {
   });
 });
 
-/**
- * `@cire/db` cannot import these constants, so its seed holds copies. A copy
- * that drifts seeds rows the live write path can no longer produce.
- */
 describe("seeded consent versions", () => {
   it("match the versions the API stamps", () => {
     expect(SEED_DIETARY_CONSENT_VERSION).toBe(DIETARY_CONSENT_VERSION);

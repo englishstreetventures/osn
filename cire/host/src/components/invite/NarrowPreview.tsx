@@ -1,34 +1,3 @@
-/**
- * The composed preview below the builder's wide breakpoint, where there is no
- * room for the sticky side pane: the view bar's Preview button opens it with a
- * wave, and "Back to editing" runs the wave back. There are two waves, picked
- * by the page's `?preview-wave=` parameter:
- *
- * - **Gilded** (the default, `@cire/waves/gilded`): the preview is a fixed
- *   frame over the panel, from the foot of the view bar to the bottom of the
- *   window. It is portalled to `<body>`, because the shell's container boxes
- *   are the containing block of anything `position: fixed` inside them, and it
- *   sits outside the builder, which goes `inert` under it. It mounts only
- *   while open, so a closed preview takes no token writes.
- * - **Distortion** (`?preview-wave=distortion`, `@cire/waves/distortion`): the
- *   form column and the preview are the wave's two views, as upstream lays them
- *   out; the builder wraps the column (`InviteBuilder.tsx`), the controller
- *   makes the hidden view inert, and the page scrolls to the column's top on
- *   opening and back on closing.
- *
- * Each wave is a dynamic import, warmed when the pointer or focus reaches the
- * button. An import that fails opens the frame with no wave.
- *
- * Three states, so the wave always has a frame to run on: `wanted` (the
- * button's choice), `mounted` (the Gilded frame in the DOM, closed until the
- * flip) and `revealed` (the wave's target). The bar's words change at the
- * hand-over for Gilded, and at the press for Distortion, as upstream does.
- * Escape inside the preview, or on the button, goes back; focus moves to the
- * preview, the region named "Live preview", on opening and back to the button
- * on closing. Choosing a section or a view, or the builder turning wide,
- * closes it at once.
- */
-
 import type { DistortionWaveHandle } from "@cire/waves/distortion";
 import { Portal, type JSX } from "@solidjs/web";
 import { type Accessor, createEffect, createSignal, onFlush, onSettled, untrack } from "solid-js";
@@ -46,9 +15,6 @@ export function previewWaveFrom(search: string): PreviewWave {
   return new URLSearchParams(search).get("preview-wave") === "distortion" ? "distortion" : "gilded";
 }
 
-// One import per wave per page. A failure is forgotten, so a later press asks
-// again; a browser that keeps a failed module (Chromium does, as the module map
-// says to) refuses at once, and the preview opens with no wave.
 let gildedLoad: Promise<GildedModule> | undefined;
 let distortionLoad: Promise<DistortionModule> | undefined;
 
@@ -135,13 +101,9 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
   let builder: HTMLElement | undefined;
   let region: HTMLElement | undefined;
   let handle: DistortionWaveHandle | undefined;
-  /** The page's scroll before Distortion moved it, to put it back. */
   let scrolled: number | null = null;
-  /** This opening runs Distortion's wave rather than the frame. */
   let viaDistortion = false;
 
-  // Distortion wraps the form column whenever the preview can open, so its
-  // first picture is taken at idle, before the press, as upstream does.
   createEffect(
     () => options.kind === "distortion" && options.previewable(),
     (warm) => {
@@ -153,8 +115,6 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
     },
   );
 
-  // While the frame is up, it follows the bar: the page can still move under
-  // a wheel over the bar, and the window can change size.
   createEffect(mounted, (up) => {
     if (!up) return;
     let frame = 0;
@@ -214,7 +174,6 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
       return;
     }
     viaDistortion = false;
-    // Distortion's page with no Distortion module opens the frame with no wave.
     const mod = options.kind === "gilded" ? await loadGilded().catch(() => null) : null;
     if (!wanted()) return;
     setAway(true);
@@ -263,7 +222,6 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
         return;
       }
       setAway(false);
-      // Once the builder is no longer inert: the write shows on the flush.
       onFlush(focusButton);
     },
     onGildedFinish(shown) {
@@ -311,12 +269,9 @@ export function PreviewView(props: PreviewPaneProps) {
 export function PreviewFrame(props: { preview: NarrowPreview; children: JSX.Element }) {
   let frame!: HTMLElement;
   const p = props.preview;
-  // The wave on the frame once it is in the document: `null` without the
-  // Gilded module, where the frame shows and hides at once.
   const [wave, setWave] = createSignal<InstanceType<GildedModule["GildedWave"]> | null>();
   onSettled(() => {
     p.setRegion(frame);
-    // Escape anywhere inside the frame goes back, as the modal's did.
     frame.addEventListener("keydown", p.onKeyDown);
     const Wave = untrack(p.gilded)?.GildedWave;
     if (!Wave) {
@@ -324,7 +279,6 @@ export function PreviewFrame(props: { preview: NarrowPreview; children: JSX.Elem
       return;
     }
     const made = new Wave(frame);
-    // The first call places the frame, closed; the effect's first run opens it.
     made.update({ revealed: false });
     setWave(made);
     return () => made.destroy();

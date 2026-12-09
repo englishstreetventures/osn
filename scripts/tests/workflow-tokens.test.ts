@@ -1,15 +1,3 @@
-// Holds what the workflows' job token may do and where it may be left.
-//
-// `actions/checkout` writes the job token into the checkout's .git/config
-// unless `persist-credentials: false`, and every later step of the job can
-// read it there. The workflows listed below never push or fetch after their
-// checkouts, so none of their checkouts may leave it behind.
-// production-release.yml is held to the same in deploy-workflows.test.ts.
-//
-// A workflow that names no `permissions` gets the repository's default token
-// rights, which the workflow file cannot see; each workflow names them, at the
-// top or on every job.
-
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

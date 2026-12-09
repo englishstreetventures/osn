@@ -24,7 +24,6 @@ import {
   vendorsAccessor,
 } from "../lib/vendors-store";
 import EnquireDialog from "./EnquireDialog";
-/** Vendor pipeline stages in workflow order. */
 const VENDOR_STATUSES = [
   { key: "researching", label: "Researching" },
   { key: "contacted", label: "Contacted" },
@@ -45,9 +44,6 @@ interface VendorsViewProps {
   canManage?: boolean;
 }
 
-/** Compact quote line (no cents). Delegates to the shared `lib/money` formatter —
- *  memoised `Intl` instead of one per `<For>` row, and the currency's real
- *  minor-unit exponent rather than a fixed `/ 100`. */
 const fmtMinor = (minor: number, currency: string): string =>
   formatMinor(minor, currency, { wholeUnits: true });
 
@@ -56,7 +52,6 @@ export default function VendorsView(props: VendorsViewProps) {
   const vendors = vendorsAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
 
-  // Add-vendor form state.
   const [newName, setNewName] = createSignal("");
   const [newCategory, setNewCategory] = createSignal<ServiceCategory>(SERVICE_CATEGORIES[0]!.key);
   const [newStatus, setNewStatus] = createSignal<VendorStatus>("researching");
@@ -65,15 +60,11 @@ export default function VendorsView(props: VendorsViewProps) {
   const [newPhone, setNewPhone] = createSignal("");
   const [newQuoted, setNewQuoted] = createSignal("");
 
-  // Enquire flow state — holds the vendor being enquired.
   const [enquireVendor, setEnquireVendor] = createSignal<VendorRow | null>(null);
 
-  // Listing-in-directory state — keyed by vendorId being listed.
   const [listingId, setListingId] = createSignal<string | null>(null);
   const [listEmail, setListEmail] = createSignal("");
   const [listCategories, setListCategories] = createSignal<string[]>([]);
-  // The address the claim invite went to, and whether the email was sent. The
-  // response does not carry the claim link.
   const [invite, setInvite] = createSignal<{ email: string; sent: boolean } | null>(null);
   const [listingLoading, setListingLoading] = createSignal(false);
 
@@ -111,7 +102,6 @@ export default function VendorsView(props: VendorsViewProps) {
     if (cur) setCachedVendors(props.weddingId, fn(cur));
   };
 
-  // Vendors grouped by status in pipeline order (memoised — O(n×statuses) work).
   const grouped = createMemo(() => {
     const rows = vendors() ?? [];
     return VENDOR_STATUSES.map((s) => ({
@@ -120,7 +110,6 @@ export default function VendorsView(props: VendorsViewProps) {
     })).filter((g) => g.vendors.length > 0);
   });
 
-  // ── Add vendor ────────────────────────────────────────────────────────────
   const addVendor = async (e: Event) => {
     e.preventDefault();
     const name = newName().trim();
@@ -166,7 +155,6 @@ export default function VendorsView(props: VendorsViewProps) {
     }
   };
 
-  // ── Patch status ──────────────────────────────────────────────────────────
   const patchStatus = async (v: VendorRow, status: VendorStatus) => {
     patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
     haptic("commit");
@@ -190,7 +178,6 @@ export default function VendorsView(props: VendorsViewProps) {
     }
   };
 
-  // ── Delete vendor ─────────────────────────────────────────────────────────
   const deleteVendor = async (v: VendorRow) => {
     patchVendors((vs) => vs.filter((x) => x.id !== v.id));
     haptic("commit");
@@ -203,7 +190,6 @@ export default function VendorsView(props: VendorsViewProps) {
       );
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`delete ${res.status}`);
-      // A directory listing may have said the wedding has this vendor.
       invalidateDirectoryPage(props.weddingId);
     } catch {
       haptic("reject");
@@ -212,7 +198,6 @@ export default function VendorsView(props: VendorsViewProps) {
     }
   };
 
-  // ── List in directory + invite to claim ──────────────────────────────────
   const openListing = (v: VendorRow) => {
     setListingId(v.id);
     setListEmail(v.email ?? "");
@@ -268,7 +253,6 @@ export default function VendorsView(props: VendorsViewProps) {
         </Notice>
       </Show>
 
-      {/* Add vendor (editor). */}
       <Show when={props.canEdit}>
         <form onSubmit={addVendor} class={FIELD_BAR_CLASS}>
           <Field label="Vendor name" class="min-w-48 flex-1">
@@ -369,7 +353,6 @@ export default function VendorsView(props: VendorsViewProps) {
                         <span class="text-text text-ui-base min-w-40 flex-1 font-medium">
                           {v.name}
                         </span>
-                        {/* Category chip */}
                         <Chip treatment="tag">{categoryLabel(v.category)}</Chip>
                         <Show when={v.contactName ?? v.email ?? v.phone}>
                           <span class="text-text-muted text-ui-sm">
@@ -388,7 +371,6 @@ export default function VendorsView(props: VendorsViewProps) {
 
                         <Show when={props.canEdit}>
                           <div class="flex items-center gap-2">
-                            {/* Status picker */}
                             <Select
                               size="form-compact"
                               aria-label={`Status for ${v.name}`}
@@ -401,7 +383,6 @@ export default function VendorsView(props: VendorsViewProps) {
                                 {(s) => <option value={s.key}>{s.label}</option>}
                               </For>
                             </Select>
-                            {/* List in directory */}
                             <Button
                               variant="link"
                               type="button"
@@ -410,7 +391,6 @@ export default function VendorsView(props: VendorsViewProps) {
                             >
                               List in directory
                             </Button>
-                            {/* Enquire — only available when linked to a directory vendor */}
                             <Show when={v.directoryVendorId}>
                               <Button
                                 variant="link"
@@ -421,7 +401,6 @@ export default function VendorsView(props: VendorsViewProps) {
                                 Enquire
                               </Button>
                             </Show>
-                            {/* Delete */}
                             <Button
                               variant="bareDanger"
                               type="button"
@@ -434,7 +413,6 @@ export default function VendorsView(props: VendorsViewProps) {
                         </Show>
                       </div>
 
-                      {/* Directory listing form */}
                       <Show when={listingId() === v.id}>
                         <div class="border-border/60 ml-2 flex flex-col gap-3 border-l pl-3">
                           <Show
@@ -507,7 +485,6 @@ export default function VendorsView(props: VendorsViewProps) {
         </For>
       </Show>
 
-      {/* Enquire dialog — one instance at root */}
       <Show when={enquireVendor()}>
         {(v) => (
           <EnquireDialog

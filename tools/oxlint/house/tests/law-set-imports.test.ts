@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = dirname(dirname(dirname(packageDirectory)));
 
-/** One oxlint diagnostic, cut down to the fields these tests assert on. */
 type Diagnostic = {
   message: string;
   help?: string;
@@ -15,16 +14,7 @@ type Diagnostic = {
   filename: string;
 };
 
-// A Bend law set (`<workspace>/laws/<topic>/`) ships in no build: the deploy
-// map redeploys nothing for it and it needs no changeset. The root
-// oxlintrc.json's `no-restricted-imports` override stops a workspace's `src/`
-// importing one (scripts/tests/law-set-references.test.ts covers what oxlint
-// does not read). A later override that sets the same rule for an overlapping
-// glob replaces it silently, and a mistyped glob matches nothing, so these run
-// oxlint with the repository's own config over probes in real workspaces.
 const LAW_PROBE = "__law-set-import-probe.ts";
-// A side-effect import of a model that exists, so the probe type-checks if
-// a concurrent `tsc` happens to see it.
 const lawImport = `import "../laws/account-deletion/model.mjs";\n`;
 const lawProbes = {
   osnSource: `osn/api/src/${LAW_PROBE}`,
@@ -33,10 +23,6 @@ const lawProbes = {
   osnTests: `osn/api/tests/${LAW_PROBE}`,
 };
 
-// pulse-api reaches OSN over HTTP; of OSN's packages its `src/` imports only
-// the display-name rule. The override that says so sits on the same rule as
-// the law-set one, so a probe per specifier shows both the refusal and the
-// one import the negated pattern lets through.
 const OSN_PROBE = "__osn-import-probe.ts";
 const osnProbes = {
   root: { path: `pulse/api/src/${OSN_PROBE}`, specifier: "@osn/db" },
@@ -55,7 +41,6 @@ const probeFiles: [path: string, source: string][] = [
 
 let hits: Diagnostic[] = [];
 
-// One oxlint run over every probe; each `describe` reads its own files' hits.
 beforeAll(() => {
   for (const [path, source] of probeFiles) writeFileSync(join(repoRoot, path), source);
   const result = Bun.spawnSync({
@@ -65,7 +50,6 @@ beforeAll(() => {
       "oxlint",
       "-c",
       join(repoRoot, "oxlintrc.json"),
-      // The probes' names are gitignored, so they stay out of git and turbo.
       "--no-ignore",
       "--format=json",
       ...probeFiles.map(([path]) => path),

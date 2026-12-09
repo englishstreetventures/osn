@@ -1,20 +1,3 @@
-/**
- * The plan tiers, as the portal reads them.
- *
- * A wedding is on exactly one tier. The API decides what each tier opens — its
- * tier gate answers 402 for a module the wedding's tier does not include — and
- * the portal reads the same rule here only so that it never offers a module
- * the API would refuse. `cire/api/src/services/tiers.ts` is the authority; this
- * is its mirror, and the two lists must name the same tiers in the same order —
- * `tests/lib/tiers.contract.test.ts` reads both and fails when they differ.
- *
- * - `ivory` — free: the invite, the guest list, RSVPs and import.
- * - `gold` — adds the budget, the checklist, the gift registry and the seating
- *   chart.
- * - `crimson` — adds vendors (the CRM, the directory and enquiries) and every
- *   premium invite design.
- */
-
 /** The tiers, lowest first. The order is the ranking. */
 export const TIERS = ["ivory", "gold", "crimson"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -42,13 +25,7 @@ export function tierAtLeast(held: Tier, min: Tier): boolean {
   return TIERS.indexOf(held) >= TIERS.indexOf(min);
 }
 
-/**
- * The tier a wedding list from an API that predates tiers implies, read from
- * the legacy entitlement keys it still sends — the same mapping migration 0073
- * applied to the stored rows: `vendors` or `capacity_1000` is Crimson,
- * `registry` or `capacity_500` is Gold, anything else Ivory.
- */
-// Removed by englishstreetventures/osn#1315, once every API this portal talks to sends `tier`.
+// DEFER: serves APIs that predate tiers until englishstreetventures/osn#1315 lands.
 export function legacyTierFromEntitlements(entitlements: readonly string[]): Tier {
   if (entitlements.includes("vendors") || entitlements.includes("capacity_1000")) {
     return "crimson";

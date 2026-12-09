@@ -53,7 +53,6 @@ describe("FaqList", () => {
     expect(items).toHaveLength(2);
     for (const item of items) {
       expect(item.open).toBe(false);
-      // The summary is the question; the marker glyph is hidden from AT.
       const summary = item.querySelector("summary")!;
       expect(summary.querySelector("[aria-hidden='true']")?.textContent).toBe("+");
     }
@@ -62,8 +61,6 @@ describe("FaqList", () => {
   });
 
   it("draws organiser-written markup in a question or an answer as text", () => {
-    // Couples and co-hosts write these, and every guest who has claimed reads
-    // them; the shared Disclosure must insert them as text, never parse them.
     const markup = '<img src="x" onerror="window.__faqScript = 1">';
     const { container } = render(() => (
       <FaqList entries={[{ question: markup, answer: markup }]} />

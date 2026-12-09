@@ -1,15 +1,3 @@
-// A `weddingId`-keyed cache for the organiser's gift registry — sibling of
-// `vendors-store.ts`/`budget-store.ts`. Fetch-lift so switching modules doesn't
-// refetch, and so the two registry sub-views (the gift list and the gift log)
-// share ONE fetch. Effect is deliberately NOT imported (frontend code).
-// Timestamps are ms-epoch numbers; money is minor units.
-//
-// This caches the WHOLE snapshot rather than the item list, because one GET
-// answers with the settings, the items, the first page of the gift log and the
-// wedding's primary currency together. Splitting them into separate caches here
-// would mean three entries fed by one response, and a partial invalidation would
-// then be able to leave the item list and the gift log disagreeing about which
-// response they came from.
 import { type Accessor, type Setter } from "solid-js";
 
 import { createSharedSignal } from "./shared-signal";
@@ -19,15 +7,11 @@ import { isWeddingClosed } from "./wedding-scope";
  *  The first that applies; the API owns the order. */
 export type MoneyGiftsBlock =
   | "payments_unavailable"
-  /** The account's holder is no owner of the wedding now, or nobody is
-   *  recorded: to owners only, since an editor reads `stripe_not_ready`. */
   | "payout_holder_absent"
   | "stripe_not_ready"
   | "stripe_currency_unknown"
   | "currency_mismatch"
   | "cash_gifts_off"
-  /** Guests are offered no money, and the reason is for those who can edit
-   *  the settings: a viewer is never told about the payout currency. */
   | "not_offered";
 
 /** Registry-level settings. The portal reads these; the Stripe fields are
@@ -329,12 +313,9 @@ export function invalidateRegistry(weddingId: string): void {
   generation.set(weddingId, generationOf(weddingId) + 1);
 }
 
-/** Monotonic per-wedding load generation, bumped by every invalidation. */
 const generation = new Map<string, number>();
 const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 
-/** Wedding ids whose cached snapshot is known out of date but still worth
- *  showing while the refetch is in flight. */
 const stale = new Set<string>();
 
 /** How many of an item's wanted quantity are still unspoken for. Never negative
@@ -346,16 +327,6 @@ export function stillWanted(item: RegistryItem): number {
 
 const inflight = new Map<string, Promise<boolean>>();
 
-/**
- * Weddings whose Stripe capability has already been re-read this page load.
- *
- * It lives here rather than in the settings panel because the panel is behind a
- * `<Show>` and remounts on every sub-tab switch, and module state in the panel
- * would then outlive the cache it guards — including across tests. The state it
- * re-reads for (an account mid-onboarding) can sit unchanged for days; a page
- * reload is the one moment the answer is likely to have moved, and a reload
- * clears this.
- */
 const stripeChecked = new Set<string>();
 
 /** Claim the one live Stripe read this page load allows. False if already taken. */
@@ -369,8 +340,6 @@ export function ensureRegistryLoaded(
   weddingId: string,
   fetcher: () => Promise<RegistrySnapshot>,
 ): Promise<boolean> {
-  // A closed wedding loads nothing: the caller is a view that has already
-  // been torn down.
   if (isWeddingClosed(weddingId)) return Promise.resolve(false);
   if (hasCachedRegistry(weddingId)) return Promise.resolve(true);
   let pending = inflight.get(weddingId);
@@ -379,21 +348,12 @@ export function ensureRegistryLoaded(
     const load = fetcher()
       .then(
         (snap) => {
-          // A newer invalidation landed while this was in flight — its snapshot
-          // describes state that has since been mutated, so drop it rather than
-          // cache it.
           if (generationOf(weddingId) !== startedAt) return false;
           setCachedRegistry(weddingId, snap);
           stale.delete(weddingId);
           return true;
         },
         (err: unknown) => {
-          // The refetch was refused or failed. The snapshot still on screen was
-          // fetched under an authorisation this request could not confirm, so
-          // it stops being shown: a demoted organiser must not keep reading
-          // registry detail behind an error banner. Same generation guard — if
-          // a newer invalidation has landed, a newer load owns the entry and
-          // this one touches nothing.
           if (generationOf(weddingId) === startedAt) {
             entryFor(weddingId).setSnapshot(null);
             stale.delete(weddingId);
@@ -402,8 +362,6 @@ export function ensureRegistryLoaded(
         },
       )
       .finally(() => {
-        // Only clear the slot if it is still OURS: an invalidation may already
-        // have replaced it with a newer load.
         if (inflight.get(weddingId) === load) inflight.delete(weddingId);
       });
     pending = load;

@@ -68,8 +68,6 @@ export function zapDeclaration(input: {
       main: "../api/src/index.ts",
       bundle: true,
       assets: null,
-      // Wrangler's flags plus the module registry Wrangler deploys with; a
-      // bundled Worker gets the new registry unless this flag is listed.
       compatibility: {
         date: "2025-03-01",
         flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
@@ -77,15 +75,8 @@ export function zapDeclaration(input: {
       domain: hosts.zapApi,
       crons: [],
       workersDev: false,
-      // Off until per-pull-request previews (englishstreetventures/osn#1578):
-      // each version's preview URL is a public workers.dev host that no
-      // Access application covers.
+      // DEFER: preview URLs stay off, as no Access app covers them, until englishstreetventures/osn#1578 lands.
       previewUrls: false,
-      // Production's Wrangler names, plus OSN_ENV, which marks a deployed
-      // tier so zap-api runs its fail-closed checks on the JWKS URL, the
-      // issuer and the CORS list, and ZAP_CORS_ORIGIN, the one browser origin
-      // on dev that calls it. OSN_ISSUER_URL must equal osn-api's own issuer
-      // byte for byte, or every authenticated request is refused.
       vars: {
         OSN_ENV: "dev",
         ZAP_CORS_ORIGIN: origin(hosts.musubiSocial),
@@ -93,10 +84,7 @@ export function zapDeclaration(input: {
         OSN_ISSUER_URL: issuer,
         OSN_API_URL: issuer,
       },
-      // DELETION_RECORDS: each account erasure, recorded outside the database
-      // before it is written (zap/api/src/lib/deletion-records.ts).
       bindings: { DB: { kind: "d1" }, DELETION_RECORDS: { kind: "r2" } },
-      // Invocation logs on, as zap-api's Wrangler config leaves them when unset.
       observability: {
         logs: true,
         headSamplingRate: 1,
@@ -175,8 +163,6 @@ export function zapProductionApis(input: {
         OSN_ISSUER_URL: issuer,
         OSN_API_URL: issuer,
       },
-      // DELETION_RECORDS: each account erasure, recorded outside the database
-      // before it is written (zap/api/src/lib/deletion-records.ts).
       bindings: { DB: { kind: "d1" }, DELETION_RECORDS: { kind: "r2" } },
       observability: {
         logs: false,

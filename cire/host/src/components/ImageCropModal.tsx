@@ -71,7 +71,6 @@ export interface ImageCropModalProps {
   onClose: () => void;
 }
 
-/** Clamp a fraction into [0,1] — geometry can report a hair outside on edge drags. */
 function clamp01(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.min(1, Math.max(0, n));
@@ -82,35 +81,18 @@ export default function ImageCropModal(props: ImageCropModalProps) {
   let cropper: Cropper | undefined;
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  // The active aspect preset. Re-opening restores the preset the saved crop was
-  // made with (best-effort, from its captured dims); a fresh crop opens on the
-  // slot's default preset ("Original").
   const [preset, setPreset] = createSignal<AspectPresetId>(
     presetForCrop(props.initialCrop, props.slot),
   );
 
-  /** The live `<cropper-selection>`, or undefined before the cropper is built. */
   function selection(): CropperSelection | undefined {
     return cropper?.getCropperSelection() ?? undefined;
   }
 
-  /** The live `<cropper-image>`, or undefined before the cropper is built. */
   function cropperImage(): CropperImage | undefined {
     return cropper?.getCropperImage() ?? undefined;
   }
 
-  /**
-   * The displayed image's box in `<cropper-canvas>` pixel space — the
-   * coordinate space all selection geometry lives in — for `picture` under
-   * `matrix`.
-   *
-   * Arithmetic only, no layout read. cropperjs lays `<cropper-image>` out at the
-   * canvas origin at the picture's natural size and moves it only through its
-   * transform matrix, applied about the image's centre. The template allows
-   * scale and translate and nothing else, and every scale a wheel or a pinch
-   * makes is positive, so the matrix is `[a, 0, 0, d, e, f]` with `a, d > 0`.
-   * Undefined until the picture's natural size is known.
-   */
   function imageBoxFor(picture: HTMLImageElement, matrix: readonly number[]): Box | undefined {
     const width = picture.naturalWidth;
     const height = picture.naturalHeight;
@@ -124,26 +106,10 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     };
   }
 
-  /**
-   * The displayed image's box, as {@link imageBoxFor} last worked it out. The
-   * containment veto runs on every pointer move of a drag and reads only this.
-   * Recomputed once cropperjs has laid the image out, on every image
-   * `transform` — the only way the image moves in canvas space — and on window
-   * `resize`, which moves nothing in canvas space and costs a few
-   * multiplications. An update that cannot work a box out keeps the last one.
-   */
   let imageBounds: Box | undefined;
 
-  // Rounding slack for the containment veto below — see `boxWithinBounds`.
   const EDGE_EPS = 1;
 
-  /**
-   * Veto any selection change that leaves the displayed image (Cropper v2's
-   * `change` event is cancellable exactly for this). v1 constrained the crop box
-   * to the image for us; v2's selection roams the whole canvas by default, which
-   * let organisers drag/resize the box onto the letterbox background — regions
-   * that don't exist in the source image and got silently clamped away on save.
-   */
   function onSelectionChange(e: Event) {
     const detail = (e as CustomEvent<{ x: number; y: number; width: number; height: number }>)
       .detail;
@@ -155,14 +121,6 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     }
   }
 
-  /**
-   * Lock the selection to the given aspect ratio (NaN ⇒ unlocked / free) and
-   * re-fit the box INSIDE the displayed image: the largest ratio-correct box
-   * centred on the current selection, clamped to the image bounds. Fitting to
-   * the image (not just re-snapping the top-left corner) matters twice over —
-   * a corner-anchored resize can push the box past the image edge, where the
-   * containment veto would reject it and the preset button would appear dead.
-   */
   function applyAspectRatio(ratio: number) {
     const sel = selection();
     if (!sel) return;
@@ -177,13 +135,6 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     sel.$render();
   }
 
-  /**
-   * Open the selection over the whole displayed image, honouring the active
-   * aspect lock. This replaces `initial-coverage`'s canvas-covering default: a
-   * letterboxed image (aspect ≠ canvas aspect) would otherwise start with the
-   * box overflowing onto the background, and saving that clamps to the
-   * degenerate full-frame rect — the "crop does nothing" bug.
-   */
   function fitSelectionToImage(ratio: number) {
     const sel = selection();
     const bounds = imageBounds;
@@ -197,16 +148,6 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     const el = imgEl;
     if (!el) return;
     cropper = new Cropper(el, {
-      // A custom template mirroring the v1 editor: the image pans/zooms inside the
-      // canvas, a shaded overlay dims the un-selected area, and the selection box
-      // is movable + resizable with corner/edge handles. No `initial-coverage` —
-      // it would cover the CANVAS, not the image; `fitSelectionToImage` opens the
-      // box over the displayed image once it's ready (v1's `autoCropArea: 1`).
-      // No `rotatable`: a saved crop carries no rotation, and with it a pinch
-      // tilts the image as it zooms, so the frame saved would not be the one
-      // shown. Without it cropperjs turns a pinch into a plain zoom. The shade,
-      // grid and crosshair only draw, so assistive technology is told nothing
-      // about them; the grid carries no `role`, having no rows or cells.
       template: `<cropper-canvas background style="width:100%;height:100%">
         <cropper-image scalable translatable></cropper-image>
         <cropper-shade hidden aria-hidden="true"></cropper-shade>
@@ -236,27 +177,15 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     const unlistenSelection = () => sel?.removeEventListener("change", onSelectionChange);
     if (!img) return unlistenSelection;
 
-    /** Recompute {@link imageBounds} from the matrix the image carries now. */
     const refreshImageBounds = () => {
       imageBounds = imageBoxFor(img.$image, img.$getTransform()) ?? imageBounds;
     };
 
-    // cropperjs fires `transform` with the matrix it applies the moment the
-    // event returns, and nothing in this editor cancels it, so the box is
-    // current before the next selection change is checked against it.
     const onImageTransform = (e: Event) => {
       const { matrix } = (e as CustomEvent<{ matrix: number[] }>).detail;
       imageBounds = imageBoxFor(img.$image, matrix) ?? imageBounds;
     };
 
-    // Position the box once cropperjs has sized and centred the image. Its own
-    // `load` handler does that, and cropperjs added it when `<cropper-image>`
-    // connected inside `new Cropper` above, so this one runs after it. Not
-    // `$ready`: for a picture the browser already holds — the dashboard shows
-    // this one first — it resolves before that handler has run, and the box
-    // would open over a layout about to change. A saved crop re-opens on its
-    // stored rect; otherwise open over the whole image (aspect-fitted),
-    // replacing `initial-coverage`'s canvas-wide default.
     const openSelection = () => {
       refreshImageBounds();
       if (props.initialCrop) {
@@ -276,27 +205,15 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     };
   });
 
-  /**
-   * Map the saved `{x,y,w,h}` source fractions onto the live selection. v2's
-   * selection geometry is in `<cropper-canvas>` pixel space, so we project the
-   * fractions through the displayed image's box ({@link imageBounds}, which
-   * reflects the image's scale + position inside the canvas).
-   */
   function seedInitialCrop() {
     const c = props.initialCrop;
     const sel = selection();
     const bounds = imageBounds;
     if (!c || !sel || !bounds) return;
-    // Canvas-local coordinates of the saved crop region.
     const x = bounds.x + c.x * bounds.w;
     const y = bounds.y + c.y * bounds.h;
     const width = c.w * bounds.w;
     const height = c.h * bounds.h;
-    // NaN ratio for this one change: restore EXACTLY the saved rect. Passing the
-    // preset lock here would "cover"-adjust the box whenever the stored crop's
-    // aspect differs even fractionally from the matched preset, silently growing
-    // it past what was saved. The lock (sel.aspectRatio) still governs the
-    // organiser's subsequent resizes.
     sel.$change(x, y, width, height, Number.NaN, true);
     sel.$render();
   }
@@ -306,10 +223,8 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     cropper = undefined;
   });
 
-  /** Switch the locked aspect ratio of the crop box (Free ⇒ NaN ⇒ unlocked). */
   function choosePreset(id: AspectPresetId) {
     setPreset(id);
-    // A shape change re-locks the crop box under the finger — a step, not a commit.
     haptic("step");
     applyAspectRatio(presetAspectRatio(id, props.slot));
   }
@@ -326,9 +241,6 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       setError("Could not read the image size — try re-uploading.");
       return;
     }
-    // Derive 0..1 source fractions from the live geometry: the selection box over
-    // the displayed image box. These fractions are resolution-independent, so they
-    // equal the same fractions v1's `getData(true)` produced in source pixels.
     const imgRect = img.getBoundingClientRect();
     const selRect = sel.getBoundingClientRect();
     if (imgRect.width <= 0 || imgRect.height <= 0) {
@@ -343,8 +255,6 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       natW: naturalW,
       natH: naturalH,
     };
-    // Guard the box against the bottom/right edge so x+w / y+h never exceed 1
-    // (the server rejects that). Rounding can push it a hair over.
     if (crop.x + crop.w > 1) crop.w = 1 - crop.x;
     if (crop.y + crop.h > 1) crop.h = 1 - crop.y;
     setBusy(true);
@@ -376,20 +286,6 @@ export default function ImageCropModal(props: ImageCropModalProps) {
   }
 
   return (
-    // Was a `fixed inset-0 z-50` scrim in a `<Portal>`, portalled because the
-    // dashboard shell sets `container-type` on its layout boxes, which brings
-    // `contain: layout` and makes them the containing block for `position:
-    // fixed` descendants. A top-layer dialog is outside every stacking context,
-    // so neither is needed — and it brings a focus trap and Escape, neither of
-    // which this had.
-    //
-    // `open` is a literal, not a prop: all three call sites `lazy()` this
-    // component behind a `<Show>`, because it drags `cropperjs` in with it.
-    // Mounting it to keep an exit animation would defeat that, so this is the
-    // one shape where unmounting the dialog is right and the exit is forgone.
-    //
-    // `dismissable` is reactive: a backdrop click must not throw away a crop
-    // that is mid-save.
     <Modal
       open
       onClose={props.onClose}
@@ -411,9 +307,6 @@ export default function ImageCropModal(props: ImageCropModalProps) {
         </Notice>
       </Show>
 
-      {/* Aspect-ratio presets — one choice among several, so `glass` pills:
-            the active shape wears the strip's glass. Selecting one re-locks
-            the crop box. */}
       <div class="flex flex-col gap-1.5">
         <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">Shape</span>
         {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set */}
@@ -435,20 +328,6 @@ export default function ImageCropModal(props: ImageCropModalProps) {
         </div>
       </div>
 
-      {/* Bounded height so the cropper canvas fits the modal; Cropper.js v2 hides
-            this `<img>` and injects a `<cropper-canvas>` sibling that fills the box.
-
-            No `crossOrigin` here. The editor only reads geometry and
-            `naturalWidth`/`naturalHeight` — never canvas pixels — so a no-cors
-            image is all it needs, and Cropper.js copies `crossorigin` onto its
-            own image only when this <img> carries it. A CORS-mode load would cost
-            something: the dashboard thumbnail loads this exact URL as a plain
-            (no-cors) <img> first, and the API sends `Vary: Accept, Origin`, so the
-            browser cannot answer a CORS-mode request from that cached copy and
-            fetches the image again on every switch of mode. An anonymous CORS
-            load also sends no cookie, and the closing image is linked at the
-            organiser image route, which answers 401 without the organiser
-            session. */}
       <div class="bg-surface rounded-ui-field h-[55vh] overflow-hidden">
         <img
           ref={imgEl}

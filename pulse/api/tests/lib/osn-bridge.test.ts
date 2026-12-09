@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Key generation is slow under the test runner and beside the point here.
 vi.mock("@shared/crypto", () => ({
   generateArcKeyPair: vi.fn().mockResolvedValue({
     privateKey: {} as CryptoKey,
@@ -13,8 +12,6 @@ vi.mock("@shared/crypto", () => ({
 
 import { notifyAppJoined, notifyAppLeft, verifyStepUp } from "../../src/lib/osn-bridge";
 
-// workerd fills `process.env` only inside a handler, so osn-api's origin is
-// read at each call: these set it after the module has loaded.
 describe("osn-bridge calls the OSN_API_URL set after the module loaded", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -67,9 +64,6 @@ describe("osn-bridge refuses a plain-http OSN_API_URL on a deployed tier", () =>
   });
 });
 
-// The ARC token goes to osn-api's configured origin and nowhere else: a
-// redirect, to `http://` or anywhere, comes back as its 3xx status and fails
-// the call.
 describe("osn-bridge does not follow a redirect from osn-api", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -91,5 +85,31 @@ describe("osn-bridge does not follow a redirect from osn-api", () => {
     expect(exit._tag).toBe("Failure");
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
+  });
+});
+
+describe("osn-bridge aborts an interrupted enrolment call", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each<readonly [string, () => Effect.Effect<unknown, unknown>]>([
+    ["notifyAppLeft", () => notifyAppLeft("acc_alice")],
+    ["notifyAppJoined", () => notifyAppJoined("acc_alice")],
+  ])("%s", async (_, call) => {
+    vi.stubEnv("OSN_API_URL", "https://osn.slow.test");
+    const signals: AbortSignal[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      const signal = init?.signal;
+      if (signal) signals.push(signal);
+      return new Promise<Response>((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      );
+    });
+    const answer = await Effect.runPromise(call().pipe(Effect.timeoutOption("20 millis")));
+    expect(answer._tag).toBe("None");
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
   });
 });

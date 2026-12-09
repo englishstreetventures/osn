@@ -16,11 +16,6 @@ import { scopeMark } from "../lib/page-cache";
 import { sentRequests, suggestions } from "../lib/page-data";
 import { usePageTitle } from "../lib/page-title";
 
-/**
- * The line under a suggested profile explaining why they're being suggested.
- * Mutual connections are the stronger signal and win the label; a shared
- * organisation is what a brand-new account has instead.
- */
 function suggestionReason(suggestion: Suggestion): string {
   if (suggestion.reason === "mutual_connections") {
     return `${suggestion.mutualCount} mutual connection${suggestion.mutualCount === 1 ? "" : "s"}`;
@@ -39,21 +34,11 @@ export function DiscoverPage() {
   const { session } = useAuth();
   usePageTitle(() => "Discover");
 
-  // Through the page cache: shown again, the last suggestions draw at once
-  // and are read again behind them.
   const recommendations = suggestions.use(() => []);
 
   const [sending, setSending] = createSignal<Set<string>>(new Set());
-  /** A refused Connect: who it was for, then the copy map's sentence. */
   const [failure, setFailure] = createSignal<string | null>(null);
 
-  /**
-   * Busy from the press. Waits for any read of the suggestions that is out,
-   * and sends nothing for a card that read removed (`DESIGN.md` §Empty
-   * states). A card asked is taken off at once: osn-api suggests nobody with
-   * a request in flight. A refusal is a line above the cards, cleared by the
-   * next press.
-   */
   async function connect(handle: string) {
     if (sending().has(handle)) return;
     setFailure(null);
@@ -107,10 +92,7 @@ export function DiscoverPage() {
             when={recommendations()}
             fallback={
               <div class="grid gap-3 md:grid-cols-2">
-                {/* As many as the page last landed, one when nothing is known. */}
                 {Array.from({ length: recommendations.rows }, () => (
-                  // A card is 114px, and 126px below `md`, where Connect
-                  // takes the touch height.
                   <ResponsiveSkeleton standsFor="card" height={28.5} phoneHeight={31.5} />
                 ))}
               </div>
@@ -131,8 +113,6 @@ export function DiscoverPage() {
               <div class="grid gap-3 md:grid-cols-2">
                 <For each={recommendations()?.suggestions}>
                   {(suggestion) => (
-                    // A card, not a row: the tile itself is not a control (its
-                    // Connect button is), so it takes no hover wash.
                     <Card padding="sm" class="flex flex-col gap-3">
                       <div class="flex items-center gap-3">
                         <ProfileAvatar profile={suggestion} class="size-10" decorative />

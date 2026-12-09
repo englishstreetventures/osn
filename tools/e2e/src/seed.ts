@@ -1,15 +1,3 @@
-/**
- * Builds the databases the stack boots on, with fixed rows only.
- *
- * Schemas come from each package's `applySchema`, which emits DDL from the live
- * Drizzle schema, and rows go in through typed Drizzle inserts — so a schema
- * change that breaks the seed fails `tsc` or this module, never a flow halfway
- * through. cire-api builds and seeds its own file at boot (`CIRE_LOCAL_DB_PATH`).
- *
- * Refuses to write into an existing file: a database from an earlier run carries
- * rows the flows did not expect, and they would read as this run's.
- */
-
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -74,12 +62,6 @@ export async function generateCireArcKey(): Promise<CireArcKey> {
   };
 }
 
-/**
- * The scopes cire-api's ARC tokens need on this stack: the owners' addresses
- * (`/internal/accounts/emails`), for its owner notices; and, for a host's
- * removal of their Cire data, the step-up request (`/internal/step-up/*`) and
- * the account behind a profile (`/graph/internal/profile-account`).
- */
 const CIRE_API_ARC_SCOPES = "account:email-read,step-up:verify,graph:resolve-account";
 
 function freshDatabase(path: string): Database {
@@ -91,7 +73,6 @@ function freshDatabase(path: string): Database {
   return sqlite;
 }
 
-/** A first-party OIDC client row for osn-api's `oauth_clients`. */
 function firstPartyClient(
   client: {
     rowId: string;
@@ -109,15 +90,12 @@ function firstPartyClient(
     redirectUris: [client.redirectUri],
     clientSecretHash: createHash("sha256").update(client.secret).digest("hex"),
     sectorIdentifier: new URL(client.redirectUri).host,
-    // First-party skips consent and puts `osn_profile_id` in the ID token,
-    // which is what each relying party keys its session on.
     isFirstParty: true,
     createdAt: Math.floor(CLOCK_T0 / 1000),
     manageDataUrl: client.manageDataUrl ?? null,
   };
 }
 
-/** `THIRD_PARTY_OIDC`'s row: a public client that always asks for consent. */
 function thirdPartyClient() {
   const client = THIRD_PARTY_OIDC;
   return {
@@ -146,7 +124,6 @@ function thirdPartyClient() {
 export function seedOsn(path: string, cireArc?: CireArcKey): void {
   const sqlite = freshDatabase(path);
   try {
-    // One transaction: on a file each autocommitted statement syncs its own journal.
     sqlite.transaction(() => {
       applyOsnSchema(sqlite);
       const db = drizzle({ client: sqlite });
@@ -158,7 +135,6 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
         ])
         .run();
 
-      // Parents first: the connection enforces foreign keys.
       const { member, otherOrg } = MUSUBI_ORG;
       const at = new Date(CLOCK_T0);
       db.insert(accounts)
@@ -222,7 +198,6 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
             updatedAt: at,
           })
           .run();
-        // Inert: no authenticator in the run holds its private key.
         db.insert(passkeys)
           .values({
             id: recover.lostPasskey.id,
@@ -285,7 +260,6 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
         })
         .run();
 
-      // Its organisation: the heir, an admin, joined before the member.
       for (const other of [leaver.heir, leaver.member]) {
         db.insert(accounts)
           .values({
@@ -335,8 +309,6 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           .run();
       }
 
-      // `cire-remove-my-data`'s two people: the remover, signed in to Musubi,
-      // and the keeper, who is mailed when the remover leaves their wedding.
       const remover = CIRE_REMOVAL_PERSON;
       for (const person of [remover, remover.keeper]) {
         db.insert(accounts)
@@ -361,7 +333,6 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           .run();
       }
 
-      // `cire-guest-remove-data`'s guest, signed in to Musubi.
       const guestRemover = CIRE_GUEST_REMOVAL_PERSON;
       db.insert(accounts)
         .values({
@@ -384,8 +355,6 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
         })
         .run();
 
-      // The remover has signed in to cire through Musubi, so Musubi's
-      // Connected apps lists cire, with its link to the removal screen.
       db.insert(oauthConsents)
         .values({
           id: "ocs_e2e_remover_cire",
@@ -397,10 +366,6 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
         })
         .run();
 
-      // Each account holding a seeded session holds a passkey: osn-api renews
-      // no ordinary session of an account with none. Its own, stamped as an
-      // account's first passkey is, from a key the flow can hand its
-      // authenticator (`src/passkey.ts`).
       for (const [accountId, passkeyId] of [
         [leaver.accountId, leaver.passkeyId],
         [leaver.heir.accountId, leaver.heir.passkeyId],
@@ -421,9 +386,6 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           .run();
       }
 
-      // Sessions as a sign-in leaves them: the row holds the token's SHA-256,
-      // never the token. Each lasts the run (the suite clock starts at
-      // `CLOCK_T0`), and its first grant rotates it as any other.
       for (const [accountId, session] of [
         [leaver.accountId, leaver.session],
         [leaver.heir.accountId, leaver.heir.session],
@@ -484,8 +446,6 @@ export function seedPulse(path: string): void {
           updatedAt: at,
         })
         .run();
-      // Already past, so stored as the read path would leave it: a direct
-      // read applies no status change and writes nothing.
       db.insert(events)
         .values({
           id: event.id,

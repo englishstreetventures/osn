@@ -24,17 +24,6 @@ import * as bridge from "../../src/services/graphBridge";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
 import { createTestLayer } from "../helpers/db";
 
-/**
- * The Pulse web sign-in surface end to end. Both OIDC legs run against the
- * shared fake issuer (`@shared/osn-auth-client/testing/oidc-issuer`) — no
- * socket is touched: `_testKey` stands in for the JWKS fetch and `_fetch` for
- * the back-channel exchange.
- *
- * Per-IP limiting keys on `x-forwarded-for` here, with `trustedProxyCount: 1`:
- * under `app.handle(...)` there is no socket peer, and the policy is
- * fail-closed, so a request with no forwarded IP is denied.
- */
-
 const RETURN_ORIGIN = "https://pulse.test.invalid";
 const RETURN_TO = `${RETURN_ORIGIN}/home`;
 const LOGIN_FALLBACK = `${RETURN_ORIGIN}/login`;
@@ -51,7 +40,6 @@ beforeAll(async () => {
 });
 
 interface HarnessOptions {
-  /** `null` models a tier with no OIDC credentials configured. */
   oidc?: OidcConfig | null;
   startLimiter?: RateLimiterBackend;
   sessionLimiter?: RateLimiterBackend;
@@ -59,15 +47,8 @@ interface HarnessOptions {
   respond?: (call: TokenEndpointCall) => Response | Promise<Response>;
 }
 
-/**
- * One app plus a runtime over the SAME layer, so a test can mint sessions
- * directly and have the routes see them (`createTestLayer` is a
- * `Layer.succeed` over one in-memory DB).
- */
 const harness = (options: HarnessOptions = {}) => {
   const layer: Layer.Layer<Db> = createTestLayer();
-  // Filled in by the test before the callback leg runs — the ID token has to
-  // carry the nonce that `/oidc/start` minted, which is not known until then.
   const idToken = { value: "" };
   const stub = stubTokenEndpoint(options.respond ?? (() => tokenResponse(idToken.value)));
   const oidc = options.oidc === undefined ? issuer.config({ _fetch: stub.fetch }) : options.oidc;
@@ -97,13 +78,11 @@ const post = (app: App, path: string, headers: Record<string, string> = {}) =>
     }),
   );
 
-/** The `name=value` pair of one Set-Cookie on a response, ready to send back. */
 const cookieFrom = (res: Response, name: string): string | null => {
   const header = res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
   return header ? (header.split(";")[0] ?? null) : null;
 };
 
-/** Run leg 1 and hand back everything leg 2 needs. */
 const startLogin = async (app: App, query = `?return_to=${encodeURIComponent(RETURN_TO)}`) => {
   const res = await get(app, `/api/auth/oidc/start${query}`);
   expect(res.status).toBe(302);
@@ -128,10 +107,6 @@ const identity: WebIdentity = {
   avatarUrl: null,
 };
 
-// ---------------------------------------------------------------------------
-// GET /api/auth/oidc/start
-// ---------------------------------------------------------------------------
-
 describe("GET /api/auth/oidc/start", () => {
   it("redirects to the issuer with PKCE and remembers the transaction", async () => {
     const { app } = harness();
@@ -145,8 +120,6 @@ describe("GET /api/auth/oidc/start", () => {
     expect(authorizeUrl.searchParams.get("code_challenge")).toBeTruthy();
     expect(authorizeUrl.searchParams.get("state")).toBeTruthy();
     expect(authorizeUrl.searchParams.get("nonce")).toBeTruthy();
-    // `return_to` rides in our own transaction, never in the redirect URI —
-    // the issuer only ever sees the one registered callback.
     expect(authorizeUrl.searchParams.get("redirect_uri")).not.toContain("return_to");
 
     const cookie = res.headers.getSetCookie().find((c) => c.startsWith("pulse_oidc_tx="));
@@ -164,8 +137,6 @@ describe("GET /api/auth/oidc/start", () => {
     );
     expect(created.authorizeUrl.searchParams.get("prompt")).toBe("create");
 
-    // `prompt=none` asks for a silent grant. The query string is
-    // attacker-reachable, so anything but `create` is dropped, not forwarded.
     const silent = await startLogin(app, `?return_to=${encodeURIComponent(RETURN_TO)}&prompt=none`);
     expect(silent.authorizeUrl.searchParams.get("prompt")).toBeNull();
   });
@@ -182,7 +153,6 @@ describe("GET /api/auth/oidc/start", () => {
     const { app } = harness({ oidc: null });
     const res = await get(app, `/api/auth/oidc/start?return_to=${encodeURIComponent(RETURN_TO)}`);
     expect(res.status).toBe(302);
-    // A top-level navigation must land on a page, not on a JSON error body.
     const location = new URL(res.headers.get("location") ?? "");
     expect(location.origin + location.pathname).toBe(LOGIN_FALLBACK);
     expect(location.searchParams.get("auth_error")).toBe("sign_in_unavailable");
@@ -207,10 +177,6 @@ describe("GET /api/auth/oidc/start", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// GET /api/auth/oidc/callback
-// ---------------------------------------------------------------------------
-
 describe("GET /api/auth/oidc/callback", () => {
   it("exchanges the code and lands the browser back with a session cookie", async () => {
     const { app, idToken, stub } = harness();
@@ -229,11 +195,8 @@ describe("GET /api/auth/oidc/callback", () => {
       .find((c) => c.startsWith("pulse_web_session="));
     expect(sessionHeader).toContain("Max-Age=604800");
     expect(sessionHeader).toContain("HttpOnly");
-    // Spent transaction: single-use by construction, so it goes with the reply.
     expect(res.headers.getSetCookie()).toContainEqual(expect.stringContaining("pulse_oidc_tx=;"));
 
-    // The cookie it minted really signs the browser in, and on the profile id
-    // rather than the pairwise subject.
     const probe = await get(app, "/api/auth/session", { cookie: session ?? "" });
     expect(await probe.json()).toMatchObject({
       signedIn: true,
@@ -255,7 +218,6 @@ describe("GET /api/auth/oidc/callback", () => {
     );
     expect(res.status).toBe(302);
     const location = new URL(res.headers.get("location") ?? "");
-    // Back to where the login started, since the transaction still names it.
     expect(location.origin + location.pathname).toBe(RETURN_TO);
     expect(location.searchParams.get("auth_error")).toBe("sign_in_declined");
     expect(location.search).not.toContain("access_denied");
@@ -269,7 +231,6 @@ describe("GET /api/auth/oidc/callback", () => {
     const res = await get(app, "/api/auth/oidc/callback?code=abc&state=not-the-state", { cookie });
     const location = new URL(res.headers.get("location") ?? "");
     expect(location.searchParams.get("auth_error")).toBe("sign_in_failed");
-    // The code is never spent on a transaction that failed its CSRF binding.
     expect(stub.calls).toHaveLength(0);
     expect(cookieFrom(res, "pulse_web_session")).toBeNull();
   });
@@ -285,7 +246,6 @@ describe("GET /api/auth/oidc/callback", () => {
   it("refuses an ID token with no osn_profile_id claim", async () => {
     const { app, idToken } = harness();
     const { state, nonce, cookie } = await startLogin(app);
-    // A pairwise subject alone names nothing in the OSN graph.
     idToken.value = await issuer.signIdToken({ nonce, osnProfileId: null });
 
     const res = await get(app, `/api/auth/oidc/callback?code=abc&state=${state}`, { cookie });
@@ -313,14 +273,8 @@ describe("GET /api/auth/oidc/callback", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// GET /api/auth/session
-// ---------------------------------------------------------------------------
-
 describe("GET /api/auth/session", () => {
   it("answers 200 `signedIn: false` for a visitor, not 401", async () => {
-    // Every page load runs this probe; a signed-out visitor is the expected
-    // case, not an error.
     const { app } = harness();
     const res = await get(app, "/api/auth/session");
     expect(res.status).toBe(200);
@@ -345,7 +299,6 @@ describe("GET /api/auth/session", () => {
       avatarUrl: null,
     });
     expect(new Date(String(body["expiresAt"])).getTime()).toBeGreaterThan(Date.now());
-    // The opaque token is never handed back to the page.
     expect(JSON.stringify(body)).not.toContain(created.token);
   });
 
@@ -400,10 +353,6 @@ describe("GET /api/auth/session", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// POST /api/auth/signout
-// ---------------------------------------------------------------------------
-
 describe("POST /api/auth/signout", () => {
   it("clears the cookie and drops the session row", async () => {
     const { app, runtime } = harness();
@@ -417,15 +366,12 @@ describe("POST /api/auth/signout", () => {
     expect(cleared).toContain("pulse_web_session=;");
     expect(cleared).toContain("Max-Age=0");
 
-    // Not just the browser's copy — the row itself is gone.
     expect(await (await get(app, "/api/auth/session", { cookie })).json()).toEqual({
       signedIn: false,
     });
   });
 
   it("answers 200 with no cookie, and for a token that was never issued", async () => {
-    // Signing out is idempotent, and saying whether a token was live would be
-    // a free oracle.
     const { app } = harness();
     expect((await post(app, "/api/auth/signout")).status).toBe(200);
 
@@ -456,7 +402,6 @@ describe("POST /api/auth/signout", () => {
         ).json(),
       ).toEqual({ signedIn: false });
     }
-    // Another profile's sessions are untouched.
     expect(
       await (
         await get(app, "/api/auth/session", { cookie: `pulse_web_session=${other.token}` })

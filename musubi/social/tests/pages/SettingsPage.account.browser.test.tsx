@@ -5,13 +5,6 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Settings → Account in the shell, in a real Chromium: "Your data" and the
- * danger zone. Holds that the data buttons and "Delete account…" are 40px
- * tall below `md` and `sm`'s 32px from it, and that nothing scrolls sideways
- * on a 320px phone, where the data buttons stay inside the card's padding.
- */
-
 vi.mock("@osn/client/solid", async () => {
   const actual = await vi.importActual<typeof import("@osn/client/solid")>("@osn/client/solid");
   const resource = <T,>(value: T) =>
@@ -91,7 +84,6 @@ async function open(width: number, height: number) {
 
 const height = (element: Element) => element.getBoundingClientRect().height;
 
-/** The Settings card that holds `el`: the ancestor `main` holds directly. */
 function settingsCard(el: HTMLElement): HTMLElement {
   let node = el;
   while (node.parentElement && node.parentElement.tagName !== "MAIN") node = node.parentElement;
@@ -111,8 +103,6 @@ describe("Settings → Account", () => {
     const link = screen.getByRole("button", { name: "Send me a link" });
     expect(height(download)).toBe(40);
     expect(height(link)).toBe(40);
-    // Both inside the card's padding at 320px: their row wraps rather than
-    // squeeze or overflow.
     const card = settingsCard(download);
     const inner =
       card.getBoundingClientRect().right -

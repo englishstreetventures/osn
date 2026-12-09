@@ -25,25 +25,16 @@ import {
 } from "../lib/preferences";
 import { haptic, hapticsAvailable } from "../lib/touch-feedback";
 
-/** "System" first because it is the default, and the only one that keeps
- *  following the host's OS after they close the menu. */
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "System" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
 
-/** The avatar circle the menu opens from: a control with its own look, which
- *  the menu's trigger renders as (`as`), as it would a `Button`. */
 function AvatarButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" {...props} class={avatarTriggerClass} />;
 }
 
-/**
- * The first seven characters of the commit this portal was built from, which
- * CI sets as `PUBLIC_BUILD_SHA` on each deploy build; "local" for a build
- * without it, as the guest site's footer says.
- */
 function buildVersion(): string {
   const sha = import.meta.env.PUBLIC_BUILD_SHA?.trim();
   return sha ? sha.slice(0, 7) : "local";
@@ -74,7 +65,6 @@ export default function ProfileMenu(props: {
 }) {
   const name = () =>
     props.session?.displayName ?? props.session?.handle ?? props.session?.email ?? "Your account";
-  // The secondary line — skipped when it would only repeat the primary one.
   const detail = () => {
     const s = props.session;
     if (!s) return null;
@@ -101,9 +91,6 @@ export default function ProfileMenu(props: {
         </div>
         <DropdownMenuSeparator />
 
-        {/* Appearance and haptics stay open on select: both are things you
-            try, look at (or feel), and try again — closing the menu after
-            each one would make comparing them a three-click job. */}
         <DropdownMenuGroup>
           <DropdownMenuLabel tone="eyebrow">Appearance</DropdownMenuLabel>
           <DropdownMenuRadioGroup
@@ -120,17 +107,12 @@ export default function ProfileMenu(props: {
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
 
-        {/* Offered wherever the portal can deliver feedback — which includes
-            iOS, where the API check says no and the switch fallback says yes.
-            Feedback a host cannot turn off is the failure worth avoiding. */}
         <Show when={hapticsAvailable()}>
           <DropdownMenuCheckboxItem
             checked={hapticsEnabled()}
             indicator="switch"
             onChange={(checked) => {
               setHapticsEnabled(checked);
-              // Fire the confirmation *after* enabling, so turning it on
-              // demonstrates itself.
               if (checked) haptic("commit");
             }}
           >
@@ -142,16 +124,11 @@ export default function ProfileMenu(props: {
         <DropdownMenuItem onSelect={() => props.onSecurity()}>
           Security &amp; passkeys
         </DropdownMenuItem>
-        {/* A page that explains before it asks anything, so a row like its
-            neighbours: nothing is removed from here. */}
         <DropdownMenuItem onSelect={() => props.onRemoveData()}>
           Remove my Cire data
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => props.onSignOut()}>Sign out</DropdownMenuItem>
         <DropdownMenuSeparator />
-        {/* The build, as the guest site's and the marketing site's footers
-            print it, so a report from a phone names the build it saw. Not a
-            row: nothing to choose, so the keyboard passes it by. */}
         <p
           class="font-body text-text-muted text-ui-xs px-3 pt-1.5 pb-2 tabular-nums"
           translate="no"

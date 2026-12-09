@@ -40,13 +40,6 @@ export function issuerPreconnect(): Plugin {
       return [
         {
           tag: "link",
-          // `use-credentials`, NOT a bare `crossorigin` — an empty value means
-          // anonymous mode, and the connection-pool key includes the
-          // credentials flag. The call this warms (`GET /authorize/context`) is
-          // `credentials: "include"`, so an anonymous preconnect lands in a
-          // different pool bucket: the handshake is not reused AND an extra
-          // idle TLS connection is opened. That is strictly worse than
-          // shipping no tag at all.
           attrs: { rel: "preconnect", href: origin, crossorigin: "use-credentials" },
           injectTo: "head-prepend" as const,
         },
@@ -103,24 +96,13 @@ export function barrelIsSideEffectFree(source: string): boolean {
 export function webauthnBarrelHasNoSideEffects(): Plugin {
   return {
     name: "webauthn-barrel-has-no-side-effects",
-    // Build only — the flag this sets only matters to Rollup's tree-shaker,
-    // which the dev server never runs.
     apply: "build",
-    // Must win the resolveId race against Vite's own resolver
-    // (`vite:resolve`) — the first plugin to return a non-null result
-    // resolves the specifier, and only this plugin's result carries the
-    // `moduleSideEffects: false` flag Rollup needs. A plugin placed in
-    // `build.rollupOptions.plugins` instead runs too late to win that race,
-    // since Vite's core resolver already sits ahead of it.
     enforce: "pre",
     async resolveId(source, importer, options) {
       if (source !== "@simplewebauthn/browser") return null;
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
       if (!resolved || resolved.id.includes("?")) return resolved;
       if (!resolved.id.endsWith("@simplewebauthn/browser/esm/index.js")) return resolved;
-      // Never take the claim on trust — see `barrelIsSideEffectFree`. Falling
-      // back to the unflagged resolution costs the chunk split, never
-      // correctness.
       const barrel = await readFile(resolved.id, "utf8").catch(() => null);
       if (barrel === null || !barrelIsSideEffectFree(barrel)) return resolved;
       return { ...resolved, moduleSideEffects: false };
@@ -139,17 +121,10 @@ export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 /** Vite's resolved env, as a build reads it: `VITE_*` strings, and `DEV`/`PROD`/`SSR` booleans. */
 type BuildEnv = Readonly<Record<string, string | boolean | undefined>>;
 
-/** The issuer `src/lib/auth.ts` calls when `VITE_OSN_ISSUER_URL` is unset. */
 const LOCAL_ISSUER_URL = "http://localhost:4000";
 
-/**
- * A DNS name as `new URL` leaves it. URL parsing lets `*`, `;`, `,` and quotes
- * through in a host; written into the policy, any of them would widen a source
- * list or start a directive.
- */
 const PLAIN_HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
 
-/** Hosts on this machine: the only ones the policy may reach over plain http. */
 const isLoopback = (hostname: string) =>
   hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "127.0.0.1";
 
@@ -294,7 +269,6 @@ export function contentSecurityPolicy(): Plugin {
   };
 }
 
-// https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [
     tailwindcss(),
@@ -305,10 +279,6 @@ export default defineConfig(async () => ({
   ],
 
   clearScreen: false,
-  // Portless assigns the port and passes it as `PORT`; the literal is the
-  // fallback for a devloop without portless (`PORTLESS=0`, or running
-  // `dev:app` directly). `strictPort` keeps the old promise that the app
-  // fails rather than silently moving to another port.
   server: {
     port: devPort(1422),
     strictPort: true,
@@ -317,14 +287,6 @@ export default defineConfig(async () => ({
   build: {
     rollupOptions: {
       output: {
-        // `@simplewebauthn/browser`'s single-entry barrel (see above) also
-        // means Rollup's default chunking groups `startAuthentication` and
-        // `startRegistration` into one shared vendor chunk regardless of
-        // source-level organisation. Without the split the security-events
-        // banner — mounted on every route a signed-in user sees — ends up
-        // pulling in `startRegistration`, which only `SecuritySection` (opened
-        // rarely) needs. Splitting on the underlying method files forces
-        // Rollup to place each method's compiled body in its own chunk.
         manualChunks(id: string) {
           if (id.includes("@simplewebauthn/browser/esm/methods/startAuthentication")) {
             return "webauthn-authentication";

@@ -3,12 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PERMITTED_OSN_SCOPES, requireOsnArc } from "../../src/lib/arc-middleware";
 import { HOLDS, osnArc } from "../helpers/osn-arc";
 
-/**
- * Pulse lets osn-api use four scopes and nothing else, whatever osn-api's key
- * signs: a token for any other scope is refused before Pulse fetches a key.
- * Every route's own refusals are in `tests/routes/internal.test.ts`.
- */
-
 let arc: Awaited<ReturnType<typeof osnArc>>;
 beforeEach(async () => {
   arc = await osnArc();
@@ -31,7 +25,7 @@ describe("requireOsnArc", () => {
       await requireOsnArc(
         await arc.token("graph:read"),
         set,
-        { osnIssuer: arc.verification.issuer, ...HOLDS["both secrets"] },
+        { osnIssuer: arc.verification.issuer, ...HOLDS["the kid secret"] },
         "graph:read",
       ),
     ).toBe(false);
@@ -44,7 +38,7 @@ describe("requireOsnArc", () => {
       await requireOsnArc(
         await arc.token("account:erase"),
         set,
-        { osnIssuer: arc.verification.issuer, ...HOLDS["both secrets"] },
+        { osnIssuer: arc.verification.issuer, ...HOLDS["the kid secret"] },
         "account:erase",
       ),
     ).toBe(true);

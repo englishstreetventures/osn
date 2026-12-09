@@ -66,6 +66,14 @@ run_case "the skill symlink alone" skip \
 run_case "skills-lock.json alone" skip \
   'skills-lock.json'
 
+# Git hook config: lefthook reads it on commit and push, no build does.
+run_case "lefthook.yml alone" skip \
+  'lefthook.yml'
+
+run_case "lefthook.yml plus one source file" required \
+  'lefthook.yml
+cire/api/src/index.ts'
+
 # The source file comes first on purpose. The loop breaks at the first path it
 # will not allow, so with the skill file first this case returns `required`
 # whether or not `.agents/*` is on the allowlist — it would stay green with the

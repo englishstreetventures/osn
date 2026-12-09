@@ -143,10 +143,6 @@ export const MODULE_NAV: ModuleDef[] = [
   },
 ];
 
-/** Built once. `moduleDef` is called from the shell's header, its panel keys,
- *  the rail, the sheet and the command palette — a linear scan per call turns
- *  one navigation into dozens of ten-element searches for an answer that never
- *  changes. */
 const BY_ID = new Map(MODULE_NAV.map((mod) => [mod.id, mod]));
 
 /** The entry for a module. Falls back to Overview, which is also where an

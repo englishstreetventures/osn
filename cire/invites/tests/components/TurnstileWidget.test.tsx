@@ -8,13 +8,6 @@ import {
   turnstileSiteKey,
 } from "../../src/components/TurnstileWidget";
 
-/**
- * Key-optional render contract for the guest-site Turnstile widget. The sitekey
- * is read from `import.meta.env.PUBLIC_TURNSTILE_SITEKEY` (stubbed here). When
- * unset, the widget renders nothing and never injects the Cloudflare script, so
- * the claim + RSVP forms behave exactly as before Turnstile existed.
- */
-
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
@@ -47,8 +40,6 @@ describe("TurnstileWidget render", () => {
 
   it("fails closed when render() throws: hint shown, onToken(null)", async () => {
     vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
-    // A pre-loaded `window.turnstile` makes loadTurnstileScript resolve
-    // immediately; a throwing render() exercises the onSettled catch.
     (globalThis as { turnstile?: unknown }).turnstile = {
       render: () => {
         throw new Error("render boom");
@@ -77,11 +68,6 @@ describe("TurnstileWidget theme", () => {
     "error-callback"?: () => void;
   };
 
-  /**
-   * A stand-in `window.turnstile` that records each draw and removal. Each draw
-   * puts a focusable frame stand-in in the container, and removal takes it out,
-   * as Cloudflare's iframe comes and goes.
-   */
   function fakeTurnstile() {
     const draws: Opts[] = [];
     const frames = new Map<string, HTMLElement>();
@@ -224,7 +210,6 @@ describe("TurnstileWidget theme", () => {
     setTheme("light");
     await settle();
     expect(document.activeElement).toBe(container);
-    // Where focus lands has a name a screen reader can announce.
     expect(container.getAttribute("role")).toBe("group");
     expect(document.getElementById(container.getAttribute("aria-labelledby")!)?.textContent).toBe(
       "Human verification challenge",

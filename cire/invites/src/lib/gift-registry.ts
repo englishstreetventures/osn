@@ -1,33 +1,3 @@
-/**
- * Guest-side client for the gift registry.
- *
- * NAMING: everything this feature adds to the guest site carries the
- * `gift-registry` / `GiftRegistry*` prefix. `src/designs/registry.ts` is the
- * invite DESIGN-PACK map and predates this module — an unrelated use of the
- * word. Nothing here may be called `Registry*`, and no gift code belongs under
- * `src/designs/`.
- *
- * The list read itself, and the shape of the list, are in `gift-registry-read.ts`;
- * what the list looks like is in `gift-registry-display.ts`. The invitation
- * needs only those two, so it never downloads this module: the claim, release
- * and money calls here belong to the gift list's own page.
- *
- * Two properties this module exists to keep:
- *
- *  1. **Every credentialed call passes `credentials: "include"`.** `cire_session`
- *     is HttpOnly and host-scoped to the API ORIGIN, which is a different origin
- *     from the guest site. A cross-origin `fetch` on the default `same-origin`
- *     mode drops the cookie silently — no error, just no session, and the call
- *     reads as "signed out" forever.
- *  2. **Failures are values, not throws, and they are told apart.** The 409
- *     "someone else took the last one" race is the ORDINARY case here, not an
- *     edge: two guests tapping the last item at the same moment is what a shared
- *     invite link produces. It must reach the caller as its own result so the UI
- *     can refetch the counts and say what happened, rather than being swallowed
- *     into a generic "something went wrong" — or worse, optimistically reported
- *     as a success.
- */
-
 import { giftRegistryBase, type GiftRegistryItem } from "./gift-registry-read";
 
 /** Mirrors `HouseholdClaimDto`'s `status` (a released claim is never returned). */
@@ -59,10 +29,6 @@ export interface GiftRegistryHousehold {
   preview?: true;
 }
 
-/**
- * The code a write answers the host preview household with (403). Read by its
- * code, never its status: the origin guard answers 403 too.
- */
 const PREVIEW_READ_ONLY = "preview_read_only";
 
 /** The household read. `signed-out` is the 401 that a guest with no claim gets. */
@@ -110,11 +76,6 @@ export interface GiftRegistryClaimBody {
 /** The server's own bound (`ClaimItemBody`: 1..99). Mirrored for the input's `max`. */
 export const GIFT_REGISTRY_MAX_QUANTITY = 99;
 
-/**
- * Read the `error` code out of a response body without letting a non-JSON body
- * (an HTML error page from a proxy, an empty 404) become a throw. Returns `null`
- * when there is no readable code — callers then fall back on the status alone.
- */
 async function errorCode(res: Response): Promise<string | null> {
   try {
     const body = (await res.json()) as { error?: unknown };
@@ -124,13 +85,9 @@ async function errorCode(res: Response): Promise<string | null> {
   }
 }
 
-/** Map a non-OK write response onto the union above. */
 async function writeFailure(res: Response): Promise<GiftRegistryWrite> {
   if (res.status === 401) return { kind: "signed-out" };
   if (res.status === 429) {
-    // `retry-after` is seconds here (the shared limiter sends `"60"`). A missing
-    // or unparseable header is `null` rather than a guessed number — the UI says
-    // "try again in a moment" instead of naming a duration nobody promised.
     const raw = res.headers.get("retry-after");
     const seconds = raw === null ? Number.NaN : Number.parseInt(raw, 10);
     return {
@@ -139,8 +96,6 @@ async function writeFailure(res: Response): Promise<GiftRegistryWrite> {
     };
   }
   if (res.status === 409) {
-    // Only one 409 exists on these routes, but read the code anyway so a future
-    // conflict cannot silently inherit the "someone took the last one" copy.
     return (await errorCode(res)) === "item_fully_claimed"
       ? { kind: "fully-claimed" }
       : { kind: "error" };
@@ -159,7 +114,7 @@ async function writeFailure(res: Response): Promise<GiftRegistryWrite> {
 
 /**
  * This household's own claims (and the shipping address, when the couple has
- * released it). Credentialed — see the module header.
+ * released it). Credentialed: the session cookie lives on the API origin.
  */
 export async function fetchGiftRegistryHousehold(
   apiUrl: string,
@@ -256,12 +211,6 @@ export async function contributeGift(
     }
     if (!res.ok) return { kind: "error" };
     const payload = (await res.json()) as { url?: unknown };
-    // A 200 without a USABLE url is not a success — sending a guest nowhere is
-    // worse than telling them it did not work, and sending them somewhere else
-    // is worse than both. The destination of this hand-off is a fixed, known
-    // origin, so it is asserted rather than assumed: one bad response body
-    // otherwise turns "Continue to payment" into an open redirect, which is the
-    // single worst place for one.
     return typeof payload?.url === "string" && isStripeCheckoutUrl(payload.url)
       ? { kind: "ok", url: payload.url }
       : { kind: "error" };
@@ -270,7 +219,6 @@ export async function contributeGift(
   }
 }
 
-/** Stripe's own hosted checkout, and nowhere else. */
 function isStripeCheckoutUrl(raw: string): boolean {
   try {
     return new URL(raw).origin === "https://checkout.stripe.com";
@@ -290,7 +238,6 @@ function isStripeCheckoutUrl(raw: string): boolean {
  */
 export const GIFT_AMOUNT_PRESETS_MINOR = [5_000, 10_000, 20_000] as const;
 
-/** The server's own bounds (`ContributeBody`). Mirrored for the input's min/max. */
 const MIN_GIFT_AMOUNT_MINOR = 500;
 const MAX_GIFT_AMOUNT_MINOR = 1_000_000;
 
@@ -314,11 +261,6 @@ export function parseGiftAmountMinor(raw: string, currency: string): number | nu
   return minor;
 }
 
-/**
- * How many decimal places a currency has. JPY has none and KWD has three; a
- * fixed 2 is wrong by 100× in both directions, which on a payment screen is not
- * a rounding nit.
- */
 function giftCurrencyExponent(currency: string): number {
   const formatter = priceFormatter(currency);
   return formatter?.resolvedOptions().maximumFractionDigits ?? 2;
@@ -431,20 +373,10 @@ export function giftRegistryQuantityHint(max: number, wanted: number): string | 
   return max === 1 ? "You can reserve 1." : `You can reserve up to ${max}.`;
 }
 
-/**
- * `Intl.NumberFormat` instances, memoised by currency.
- *
- * Constructing one is the expensive part (locale + currency data resolution);
- * formatting with a built one is cheap, and a registry renders one price per
- * card inside a `<For>`. The FAILURE is cached too, as `null`: `Intl` THROWS on
- * an unknown currency code, and a throw per row is worse than the construction
- * it replaced.
- */
 const priceFormatters = new Map<string, Intl.NumberFormat | null>();
 
 function priceFormatter(currency: string): Intl.NumberFormat | null {
   const hit = priceFormatters.get(currency);
-  // `null` is a remembered failure, `undefined` a miss; nothing stores `undefined`.
   if (hit !== undefined) return hit;
   let built: Intl.NumberFormat | null = null;
   try {
@@ -472,25 +404,11 @@ export function formatGiftPrice(priceMinor: number | null, currency: string): st
   if (priceMinor === null || !Number.isFinite(priceMinor)) return null;
   const formatter = priceFormatter(currency);
   if (!formatter) {
-    // Unknown/malformed currency code: show the amount rather than nothing, at
-    // the 2-decimal default, and let the couple's own copy carry the currency.
     return (priceMinor / 100).toFixed(2);
   }
   const exponent = formatter.resolvedOptions().maximumFractionDigits ?? 2;
   return formatter.format(priceMinor / 10 ** exponent);
 }
-
-/* ------------------------------------------------------------------------- *
- * The gift list's own page
- *
- * The gift list has its own route, `/cire/registry?slug=…`, because guests
- * return to it to review and change reservations or open gifts in a shop.
- *
- * The helpers below are the parts of that page that must hold without a DOM:
- * what it is called, and how the list is read out. Where it lives, and the
- * copy, order and pictures it shares with the invitation's band, are in
- * `gift-registry-display.ts`.
- * ------------------------------------------------------------------------- */
 
 /**
  * The gift page's `<title>`, shaped like the invite's own (`inviteTitle`):

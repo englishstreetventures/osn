@@ -90,12 +90,10 @@ export function giftMoneyMessage(
 ): string {
   switch (result.kind) {
     case "ok":
-      // The caller navigates; nothing is said, because the page is leaving.
       return "";
     case "unavailable":
       return "The couple aren’t taking money gifts at the moment.";
     case "fund-closed":
-      // Said in a toast, not the status line; see `showFundClosed`.
       return chose.groupGift === true
         ? "This group gift is no longer available."
         : "This fund is no longer available.";
@@ -114,15 +112,6 @@ export function giftMoneyMessage(
   }
 }
 
-/**
- * The visible mark of a chosen row: a ring, filled with a dot when chosen.
- *
- * The radios themselves are visually hidden so the whole row can be the
- * control, which leaves the border's colour as the only sign of the choice. A
- * guest who cannot tell gold from grey still has to see which fund the money
- * goes to, so the shape carries it too. Decoration to assistive technology:
- * the hidden radio already says checked.
- */
 function ChoiceMark(props: { chosen: boolean }) {
   return (
     <span
@@ -139,21 +128,12 @@ function ChoiceMark(props: { chosen: boolean }) {
   );
 }
 
-/**
- * One id for the closed-fund toast, so a second refusal updates the one on
- * screen rather than stacking a copy, and a new attempt can take it away.
- */
 const FUND_CLOSED_TOAST = "gift-fund-closed";
 
 export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
-  // `null` is the "Other" row: a preset is a number, and typing is its absence.
   const [preset, setPreset] = createSignal<number | null>(GIFT_AMOUNT_PRESETS_MINOR[0]);
-  // The fund the money goes to, by id; `null` is "wherever they choose".
   const [fundId, setFundId] = createSignal<string | null>(null);
   const funds = createMemo(() => props.funds ?? []);
-  // A fund the couple removed leaves the list on the next read. A choice that
-  // still named it would send money nowhere the page shows, so it goes back
-  // to the couple in general.
   createEffect(() => {
     const chosen = fundId();
     if (chosen !== null && !funds().some((fund) => fund.id === chosen)) setFundId(null);
@@ -164,7 +144,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
   const [status, setStatus] = createSignal("");
   const [busy, setBusy] = createSignal(false);
 
-  /** The amount as the server would read it, or `null` while it is unusable. */
   const amountMinor = createMemo(() => {
     const chosen = preset();
     if (chosen !== null) return chosen;
@@ -173,15 +152,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
 
   const priceLabel = (minor: number) => formatGiftPrice(minor, props.currency) ?? String(minor);
 
-  /**
-   * The chosen fund has closed. Said in a toast with a Refresh that reads the
-   * list again; the fresh list drops the fund, and the effect above hands the
-   * choice back to the couple.
-   *
-   * Pinned, with a close button: the toast carries the way to a fresh list,
-   * and one that leaves on its own takes that way with it. The panel's status
-   * line stays empty, so the guest is told once.
-   */
   function showFundClosed(groupGift: boolean) {
     const options: ToastOptions = {
       id: FUND_CLOSED_TOAST,
@@ -199,7 +169,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
     if (amount === null || busy() || props.preview) return;
     setBusy(true);
     setStatus("");
-    // A new attempt has its own outcome; the last closed fund's toast goes.
     toast.dismiss(FUND_CLOSED_TOAST);
     const trimmedName = displayName().trim();
     const trimmedMessage = message().trim();
@@ -207,13 +176,10 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
     const result = await contributeGift(props.apiUrl, props.slug, {
       amountMinor: amount,
       itemId: chosen,
-      // Empty means "I said nothing", which is `null` on the wire, not `""`.
       displayName: trimmedName === "" ? null : trimmedName,
       message: trimmedMessage === "" ? null : trimmedMessage,
     });
     if (result.kind === "ok") {
-      // The hand-off. `assign`, not `replace`: the browser's back button should
-      // bring a guest who changes their mind back to the couple's list.
       const go = props.navigate ?? ((url: string) => window.location.assign(url));
       go(result.url);
       return;
@@ -237,10 +203,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
       </p>
 
       <form onSubmit={(event) => void submit(event)}>
-        {/* Where the money goes. Radio-shaped for the same reason the amounts
-            are: one choice, heard as a choice. Each fund is its name, its
-            picture and the couple's words — the picture is decoration
-            (`alt=""`), since the name beside it says what it is. */}
         <Show when={funds().length > 0}>
           <fieldset data-gift-money-funds class="mb-6 border-0 p-0 text-left">
             <legend class="font-body text-text-muted text-ui-sm mb-2">What it’s for</legend>
@@ -311,9 +273,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                           </span>
                         )}
                       </Show>
-                      {/* What a group gift is, said once on the row: money
-                          towards one thing, which the couple buy themselves.
-                          Never how near it is — that is theirs alone. */}
                       <Show when={fund.groupGift === true}>
                         <span class="text-text-muted text-ui-sm leading-ui-normal">
                           Guests give towards it together, and the couple buy it with what comes in.
@@ -327,9 +286,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
           </fieldset>
         </Show>
 
-        {/* The presets are radio-shaped, not buttons: only one amount is being
-            given, and a screen reader should hear a choice rather than four
-            things to press. */}
         <fieldset class="mb-5 border-0 p-0">
           <legend class="sr-only">How much to give</legend>
           <div class="flex flex-wrap justify-center gap-2">
@@ -351,7 +307,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                     checked={preset() === minor}
                     onChange={() => setPreset(minor)}
                   />
-                  {/* The tick is the chosen amount's sign that is not a colour. */}
                   <Show when={preset() === minor}>
                     <span data-gift-choice-mark aria-hidden="true" class="mr-1.5">
                       ✓
@@ -387,9 +342,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
           </div>
         </fieldset>
 
-        {/* `Reveal`: "Another amount" grows its field open above the name
-            and note rather than shoving them down in one frame; a set amount
-            takes it away at once. */}
         <Reveal pace="slow" when={preset() === null}>
           <label class="font-body text-text-muted text-ui-sm mb-5 block">
             <span class="mb-1 block">Amount ({props.currency})</span>
@@ -441,8 +393,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
           {busy() ? "Taking you to pay…" : "Continue to payment"}
         </Button>
 
-        {/* Said before they press, not after: where they are about to go, and
-            who sees what they just typed. */}
         <p class="font-body text-text-muted text-ui-xs leading-ui-normal mt-3">
           You’ll pay on Stripe’s own page. Your name and note go to the couple — never to the other
           guests.
@@ -460,8 +410,6 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
           <Show when={status().includes("invite code")}>
             <a
               href={props.inviteHref}
-              // A link standing alone is a pill, at the guest site's 44px
-              // touch floor.
               class={`${buttonClass({ variant: "outline", size: "md" })} min-h-11`}
             >
               Open the invitation

@@ -25,7 +25,7 @@ import type { Tier } from "../stage";
  * <tier>` compares either tier with what is live and reports any forbidden
  * name a Worker still holds.
  */
-export type WorkerKey = "osn-api" | "cire-api" | "zap-api" | "cire-invites";
+export type WorkerKey = "osn-api" | "billing-api" | "cire-api" | "zap-api" | "cire-invites";
 
 /**
  * Where a tier's Worker secrets come from: the GitHub Environment, which the
@@ -78,6 +78,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         secrets: [
           "DEV_LOGIN_SECRET",
           "INTERNAL_SERVICE_SECRET",
+          "OSN_ARC_KID_SECRET",
           "OSN_JWT_PRIVATE_KEY",
           "OSN_JWT_PUBLIC_KEY",
           "OSN_PAIRWISE_SALT",
@@ -85,21 +86,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_TOTP_ENCRYPTION_KEY",
           "RESEND_API_KEY",
         ],
-        // CIRE_INTERNAL_REVOKE_SECRET: the bearer for cire-api's organiser-session
-        // revoke, held by both Workers (SHARED_SECRET_VALUES); unset, the revoke is
-        // skipped. OSN_ARC_KID_SECRET: keys a MAC on osn-api's ARC key ids for
-        // that alone, held with zap-api and cire-api (SHARED_SECRET_VALUES); unset,
-        // the key ids carry INTERNAL_SERVICE_SECRET's MAC alone. Optional until
-        // every Worker holds it (englishstreetventures/osn#2540).
-        // OSN_TOTP_ENCRYPTION_KEY_PREVIOUS: set only while a TOTP key rotation
-        // drains (osn/api/wrangler.toml secrets block).
-        optional: [
-          "CIRE_INTERNAL_REVOKE_SECRET",
-          "OSN_ARC_KID_SECRET",
-          "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
-        ],
-        // RESEND_API_URL and OSN_EMAIL_VERIFICATION_EMULATOR_URL point osn-api at
-        // local stand-ins; it refuses to boot with either outside a local stack.
+        optional: ["CIRE_INTERNAL_REVOKE_SECRET", "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS"],
         forbidden: ["OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
       },
       production: {
@@ -107,6 +94,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         source: "worker",
         secrets: [
           "INTERNAL_SERVICE_SECRET",
+          "OSN_ARC_KID_SECRET",
           "OSN_JWT_PRIVATE_KEY",
           "OSN_JWT_PUBLIC_KEY",
           "OSN_PAIRWISE_SALT",
@@ -115,20 +103,33 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "RESEND_API_KEY",
           "TURNSTILE_SECRET_KEY",
         ],
-        // OSN_CHANGE_NOTICE_SECRET: the bearer of the operator's change-notice
-        // run (wiki/osn/change-notices.md) and of its display-name run
-        // (wiki/shared/production-deploy.md §3.6); unset, both routes answer
-        // 501, so neither runs. Production only: neither runs on dev.
-        // Kept off ENVIRONMENT_WORKER_SECRETS, though the production
-        // Environment holds it for the operator workflow, since
-        // `secrets:check-github` would then require a secret that is optional.
         optional: [
           "CIRE_INTERNAL_REVOKE_SECRET",
-          "OSN_ARC_KID_SECRET",
           "OSN_CHANGE_NOTICE_SECRET",
+          "OSN_DELETION_REPLAY_SECRET",
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
         forbidden: ["DEV_LOGIN_SECRET", "OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
+      },
+    },
+  },
+  {
+    worker: "billing-api",
+    sourceDir: "musubi/billing-api/src",
+    tiers: {
+      dev: {
+        scriptName: "billing-api-dev",
+        source: "environment",
+        secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
+        optional: [],
+        forbidden: ["STRIPE_SECRET_KEY"],
+      },
+      production: {
+        scriptName: "billing-api-production",
+        source: "worker",
+        secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
+        optional: [],
+        forbidden: ["STRIPE_SECRET_KEY"],
       },
     },
   },
@@ -139,38 +140,28 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
       dev: {
         scriptName: "cire-api-dev",
         source: "environment",
-        // CIRE_OWNER_NOTICE_MARK_SECRET: keys the HMAC each owner-notice mark
-        // keeps per owner told (cire/api/src/lib/owner-notice-markers.ts),
-        // held by cire-api alone; without it no mark is kept.
         secrets: [
           "CIRE_API_ARC_KEY_ID",
           "CIRE_API_ARC_PRIVATE_KEY",
           "CIRE_OIDC_CLIENT_SECRET",
           "CIRE_OWNER_NOTICE_MARK_SECRET",
+          "OSN_ARC_KID_SECRET",
           "STRIPE_PLATFORM_WEBHOOK_SECRET",
           "STRIPE_SECRET_KEY",
           "STRIPE_WEBHOOK_SECRET",
         ],
-        // CIRE_INTERNAL_REVOKE_SECRET: what osn-api must present to end organiser
-        // sessions; unset, that route answers 503.
-        // CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS: weddings kept off the household
-        // member step; unset, every household gets the step (cire/api/wrangler.toml,
-        // top-level vars note).
-        // STRIPE_CONNECT_CLIENT_ID: the platform's Stripe Connect OAuth client id
-        // (`ca_…`); unset, no owner may connect a Stripe account they already
-        // have. Not secret, but set with the other Stripe values.
-        // OSN_ARC_KID_SECRET: checks osn-api's ARC key ids before any key fetch;
-        // unset, none is checked (osn-api's row).
         optional: [
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
-          "OSN_ARC_KID_SECRET",
           "STRIPE_CONNECT_CLIENT_ID",
         ],
-        // RESEND_API_URL, STRIPE_API_URL, STRIPE_CONNECT_URL: local stand-ins
-        // only; the last two would send the platform's Stripe key elsewhere.
-        forbidden: ["RESEND_API_URL", "STRIPE_API_URL", "STRIPE_CONNECT_URL"],
-        // osn-api's dev origin, derived from the dev domain; a secret on production.
+        forbidden: [
+          "BILLING_HTTP_URL",
+          "CIRE_LOCAL_VENDOR_CHAT",
+          "RESEND_API_URL",
+          "STRIPE_API_URL",
+          "STRIPE_CONNECT_URL",
+        ],
         plainVars: ["OSN_API_URL"],
       },
       production: {
@@ -183,16 +174,21 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_OWNER_NOTICE_MARK_SECRET",
           "GROWTHBOOK_CLIENT_KEY",
           "OSN_API_URL",
+          "OSN_ARC_KID_SECRET",
         ],
-        // CIRE_OPS_EMAIL: the operator's address for the daily cron's claim
-        // reminder and the R2 reconcilers' alerts; unset, the cron only logs.
         optional: [
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "CIRE_OPS_EMAIL",
-          "OSN_ARC_KID_SECRET",
         ],
-        forbidden: ["RESEND_API_URL", "STRIPE_API_URL", "STRIPE_CONNECT_URL"],
+        forbidden: [
+          "BILLING_HTTP_URL",
+          "CIRE_LOCAL_VENDOR_CHAT",
+          "CIRE_OPERATOR_ERASURE_SECRET",
+          "RESEND_API_URL",
+          "STRIPE_API_URL",
+          "STRIPE_CONNECT_URL",
+        ],
       },
     },
   },
@@ -203,20 +199,15 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
       dev: {
         scriptName: "zap-api-dev",
         source: "environment",
-        secrets: ["INTERNAL_SERVICE_SECRET"],
-        // OSN_ARC_KID_SECRET: checks osn-api's ARC key ids with
-        // INTERNAL_SERVICE_SECRET (osn-api's row).
-        optional: ["OSN_ARC_KID_SECRET"],
-        // No zap code reads a GrowthBook key.
+        secrets: ["INTERNAL_SERVICE_SECRET", "OSN_ARC_KID_SECRET"],
+        optional: [],
         forbidden: ["GROWTHBOOK_CLIENT_KEY"],
       },
       production: {
         scriptName: "zap-api-production",
         source: "worker",
-        secrets: ["INTERNAL_SERVICE_SECRET"],
-        optional: ["OSN_ARC_KID_SECRET"],
-        // No zap code reads a GrowthBook key; the release refuses zap-api
-        // while it is live (englishstreetventures/osn#1532).
+        secrets: ["INTERNAL_SERVICE_SECRET", "OSN_ARC_KID_SECRET"],
+        optional: ["ZAP_DELETION_REPLAY_SECRET"],
         forbidden: ["GROWTHBOOK_CLIENT_KEY"],
       },
     },
@@ -254,17 +245,10 @@ export const SHARED_SECRET_VALUES: readonly {
   readonly name: string;
   readonly workers: readonly WorkerKey[];
 }[] = [
-  // zap-api registers its ARC key at osn-api with this value, and checks a MAC
-  // on osn-api's outbound key ids with it, so both must hold the same one.
   { tier: "dev", name: "INTERNAL_SERVICE_SECRET", workers: ["osn-api", "zap-api"] },
   { tier: "production", name: "INTERNAL_SERVICE_SECRET", workers: ["osn-api", "zap-api"] },
-  // osn-api presents this value to cire-api's organiser-session revoke, which
-  // compares it with its own: one value on both, or every revoke is refused.
   { tier: "dev", name: "CIRE_INTERNAL_REVOKE_SECRET", workers: ["cire-api", "osn-api"] },
   { tier: "production", name: "CIRE_INTERNAL_REVOKE_SECRET", workers: ["cire-api", "osn-api"] },
-  // osn-api keys a MAC on its ARC key ids with this value, and zap-api and
-  // cire-api check that MAC with theirs: one value on all three, or an app
-  // holding another refuses osn-api's calls.
   { tier: "dev", name: "OSN_ARC_KID_SECRET", workers: ["cire-api", "osn-api", "zap-api"] },
   {
     tier: "production",
@@ -281,18 +265,7 @@ export const SHARED_SECRET_VALUES: readonly {
  * to each Environment read.
  */
 export const WORKFLOW_SECRETS = {
-  dev: [
-    // Fixes the key Astro writes into the guest site's build, read by the
-    // cire stack job's build step (deploy.yml).
-    "ASTRO_KEY",
-    // The Cloudflare Access service token the smoke checks of the dev browser
-    // hosts and the guest route comparison send (deploy.yml;
-    // wiki/shared/dev-environment.md §5).
-    "CF_ACCESS_CLIENT_ID",
-    "CF_ACCESS_CLIENT_SECRET",
-  ],
-  // production-release.yml's jobs read the production account's pair, and
-  // ENVIRONMENT_WORKER_SECRETS' production names.
+  dev: ["ASTRO_KEY", "CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"],
   production: [],
 } as const satisfies Readonly<Record<Tier, readonly string[]>>;
 
@@ -304,8 +277,6 @@ export const WORKFLOW_SECRETS = {
  */
 export const ENVIRONMENT_WORKER_SECRETS = {
   dev: [],
-  // osn-api's production smoke check sends it to /health/coordination, which
-  // answers only the value the Worker holds.
   production: ["INTERNAL_SERVICE_SECRET"],
 } as const satisfies Readonly<Record<Tier, readonly string[]>>;
 

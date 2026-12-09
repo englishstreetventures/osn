@@ -2,14 +2,6 @@ import type { JSX } from "@solidjs/web";
 
 import { createWelcomeBack, HERO_FALLBACK_TITLE, WELCOME_BACK } from "./returning-household";
 
-/**
- * Where the shorter string sits in the cell the longer one sizes. Literal
- * class strings, so Tailwind's scanner emits them.
- *
- * - `center`: in the middle of the cell, for a title block centred in the hero.
- * - `end`: on the cell's bottom edge, against the subtitle, for a title block
- *   anchored to the hero's foot.
- */
 const ALIGN = {
   center: "items-center",
   end: "items-end",
@@ -23,7 +15,6 @@ interface HeroFallbackTitleProps {
   align: HeroFallbackTitleAlign;
 }
 
-/** Both strings share the grid's one cell. */
 const SLOT = "col-start-1 row-start-1";
 
 /**

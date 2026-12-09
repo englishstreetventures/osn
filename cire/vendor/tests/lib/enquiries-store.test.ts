@@ -36,7 +36,6 @@ describe("enquiries-store", () => {
     const result = await listEnquiries(authFetch);
     expect(result.enquiries).toHaveLength(1);
     expect(result.enquiries[0]!.id).toBe("e1");
-    // Assert weddingName passes through
     expect(result.enquiries[0]!.weddingName).toBe("Alice & Bob");
     expect(result.nextCursor).toBe("1700000000.e1");
     expect(String(authFetch.mock.calls[0]![0])).toMatch(/\/api\/vendor\/enquiries$/);
@@ -50,7 +49,6 @@ describe("enquiries-store", () => {
     );
   });
 
-  // The portal can reach production before the API that pages the inbox.
   it("listEnquiries reads a response with no nextCursor as the last page", async () => {
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ enquiries: [baseEnquiry] }));
     expect((await listEnquiries(authFetch)).nextCursor).toBeNull();

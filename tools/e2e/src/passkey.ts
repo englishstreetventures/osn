@@ -1,21 +1,3 @@
-/**
- * A seeded person's passkey, derived from its row id so the seed and the
- * flow's virtual authenticator agree on it without passing anything between
- * processes. `seedOsn` writes the public half on the person's `passkeys` row;
- * a flow that steps up or signs in with it hands the private half to its
- * page's virtual authenticator (`addVirtualAuthenticator(page).hold`).
- *
- * An account with no passkey holds no ordinary session that osn-api will
- * renew (`ordinarySessionAllowed` in osn/api/src/services/auth/sessions.ts),
- * so every seeded person whose session a flow uses holds one of these. The
- * keys are fixtures of a local stack, like `DEV_LOGIN_SECRET`: nothing but
- * the E2E seed writes these accounts.
- *
- * The P-256 private scalar is SHA-256 of a label. It falls outside the P-256
- * range for about one label in 2^32; `setPrivateKey` throws for such a label,
- * so the run fails rather than writing a bad key.
- */
-
 import { createECDH, createHash, createPrivateKey } from "node:crypto";
 
 const P256 = "prime256v1";
@@ -42,7 +24,6 @@ const scalar = (passkeyId: string): Buffer => digest(`osn-e2e-passkey-key:${pass
 const rawCredentialId = (passkeyId: string): Buffer =>
   digest(`osn-e2e-passkey-credential:${passkeyId}`).subarray(0, 16);
 
-/** The uncompressed public point (`04 || x || y`) for `passkeyId`'s key. */
 function publicPoint(passkeyId: string): Buffer {
   const ecdh = createECDH(P256);
   ecdh.setPrivateKey(scalar(passkeyId));
@@ -52,8 +33,6 @@ function publicPoint(passkeyId: string): Buffer {
 /** The passkey row `seedOsn` writes for `passkeyId`. */
 export function seededPasskey(passkeyId: string): SeededPasskey {
   const point = publicPoint(passkeyId);
-  // COSE_Key, EC2: {1: 2 (kty EC2), 3: -7 (ES256), -1: 1 (P-256), -2: x, -3: y},
-  // in CBOR: a map of five, two 32-byte strings.
   const cose = Buffer.concat([
     Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]),
     point.subarray(1, 33),

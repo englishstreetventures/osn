@@ -4,36 +4,6 @@ import { commands, page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The portal's corners and field heights, read from a real engine: a text field
- * is the 14px `field` corner, an action button is a pill, and a field is one of
- * two heights by what it does (DESIGN.md §4, "One form-field height").
- *
- * - A filter — the RSVP search box and, on a phone, its sort select, the vendor
- *   directory's category, keyword and location, the seating chart's event — is
- *   28px, so the 14px corner is half its height: a pill. The button beside a
- *   filter — Clear filters, Print, Download seating CSV — is 28px too.
- * - A form field — any field that enters or edits a value, at either size — is
- *   34px, so the same corner leaves a straight side. A button in a row with one
- *   is 34px too: the budget's Add item, Add payment and the budget's own Save
- *   and Cancel, the registry's Find pictures, the co-host form's Add host.
- * - None of those heights is the font's: a field or a button drawn from its
- *   padding and the font's line would be 27px on Linux where macOS draws 28px,
- *   so the filters are measured again under a font with a tall line, where
- *   only a fixed height holds them at 28px.
- *
- * The corners come from the host stylesheet's role map (`--ui-radius-field`,
- * `--ui-radius-control`), which no unit test resolves: happy-dom computes no
- * `var()` and lays nothing out, so only a browser can say what a field paints
- * and how tall it is.
- *
- * Each case leaves screenshots under `__screenshots__/` beside this file
- * (gitignored), at a phone's width and a laptop's, light and dark: the RSVP bar
- * with the search box it measures, the reply editor open, the budget's fields,
- * the registry's add form and inline editor, the co-host form, the directory's
- * and the seating chart's filters, and those filters under the tall line.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({
   useAuth: () => ({ authFetch, activeProfileId: () => "usr_amy" }),
@@ -70,34 +40,21 @@ const VIEWPORTS = [
 ] as const;
 const THEMES = ["light", "dark"] as const;
 
-/** Beside this file, in the gitignored `__screenshots__/`. */
 const shot = (name: string) => `__screenshots__/soft-shapes.browser.test.tsx/${name}.png`;
 
 const corner = (el: Element) => getComputedStyle(el).borderTopLeftRadius;
 
-/**
- * A field's height, its corner and whether that corner rounds its ends, named
- * so a failure says which field. A corner of at least half the height is the
- * radius a box needs before its ends are round.
- */
 function shape(name: string, el: Element) {
   const height = Math.round(el.getBoundingClientRect().height * 100) / 100;
   const radius = corner(el);
   return { name, height, corner: radius, pill: Number.parseFloat(radius) >= height / 2 };
 }
 
-/** A filter in a bar: 28px, so the 14px corner rounds its ends. */
 const FILTER = { height: 28, corner: "14px", pill: true };
-/** A form field: 34px, so the 14px corner leaves a straight side. */
 const FORM_FIELD = { height: 34, corner: "14px", pill: false };
 
-/** A button in a row with a form field: the field's height. */
 const ACTION_HEIGHT = 34;
 
-/**
- * Every field in `fields` and button in `actions` that is not the shape it
- * should be, as measured, so `toEqual([])` names each one that is off.
- */
 function misfits(fields: Record<string, Element>, actions: Record<string, Element> = {}) {
   const off: object[] = [];
   for (const [name, field] of Object.entries(fields)) {
@@ -134,7 +91,6 @@ async function renderRsvps(compact: boolean) {
   await document.fonts.ready;
 }
 
-/** Opens the reply editor on the first row that has one to record. */
 async function openEditor() {
   const [record] = await screen.findAllByRole("button", { name: /^Record reply for / });
   record!.click();
@@ -160,10 +116,6 @@ describe("the RSVP page's corners", () => {
         document.documentElement.dataset.theme = theme;
         await renderRsvps(viewport.compact);
 
-        // The search box filters the list, so it is a filter's 28px and the
-        // field role's 14px corner rounds its ends; on a phone the sort select
-        // beside it is the same (DESIGN.md §4, "One form-field height"). A laptop
-        // sorts from the head row and draws no select.
         const searchBox = document.querySelector('input[type="search"]')!;
         expect(shape("search", searchBox)).toEqual({ name: "search", ...FILTER });
         const sort = screen.queryByRole("combobox", { name: "Sort guests" });
@@ -174,10 +126,6 @@ describe("the RSVP page's corners", () => {
         await page.screenshot({ path: shot(`rsvp-bar-${viewport.name}-${theme}`) });
 
         const form = await openEditor();
-        // The editor's own fields, written by hand in the view, take it too,
-        // and at their height it leaves a straight side: not a pill. Its
-        // status select is a form field, 34px; the textarea keeps its own
-        // two-row height.
         const fields = [...form.querySelectorAll("select, textarea")];
         expect(fields.length).toBeGreaterThan(0);
         for (const field of fields) {
@@ -187,14 +135,8 @@ describe("the RSVP page's corners", () => {
         expect(misfits({ status: within(form).getByRole("combobox", { name: "Status" }) })).toEqual(
           [],
         );
-        // The editor opens inside the list's 6px frame — a table cell, or a
-        // row on a phone — so it takes the nested step, never a corner larger
-        // than the frame around it.
         expect(corner(form)).toBe("6px");
 
-        // An action is a pill: its corner reaches at least half its height,
-        // which is the radius a box needs before its ends are round, and is
-        // over 16px, so it is neither the field step nor the card step.
         const save = within(form).getByRole("button", { name: "Save reply" });
         const saveCorner = Number.parseFloat(corner(save));
         expect(saveCorner).toBeGreaterThanOrEqual(save.getBoundingClientRect().height / 2);
@@ -211,8 +153,6 @@ describe("the RSVP page's corners", () => {
     await page.viewport(phone.width, phone.height);
     await renderRsvps(true);
     const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Sort guests" });
-    // The room the chosen label has: the select's box less its padding, which
-    // holds the chevron. A label wider than that is cut mid-word.
     const style = getComputedStyle(select);
     const room =
       select.clientWidth -
@@ -251,7 +191,6 @@ const BUDGET = {
   payments: [],
   budgetTotalMinor: null,
   currency: "AUD",
-  // An API that sends the event list can store a price per head.
   events: [],
 };
 
@@ -263,8 +202,6 @@ describe("the budget's form fields", () => {
       it(`draws every field and the buttons beside them at 34px, ${viewport.name}px ${theme}`, async () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
-        // The payment and per-head panels grow open; with reduced motion they
-        // open at once, so the screenshots never catch one part-way.
         await commands.emulateMedia({ reducedMotion: "reduce" });
         authFetch.mockResolvedValue(json(BUDGET));
         render(() => <BudgetView weddingId="wed_1" canEdit canManage />);
@@ -274,7 +211,6 @@ describe("the budget's form fields", () => {
         await screen.findByRole("textbox", { name: "Payment label" });
         await document.fonts.ready;
 
-        // The budget's own total, with its Save and Cancel beside it.
         const total = screen.getByRole("spinbutton", { name: "Total budget (AUD)" });
         const capRow = within(total.closest("div:has(> button)") as HTMLElement);
         expect(
@@ -286,7 +222,6 @@ describe("the budget's form fields", () => {
             },
           ),
         ).toEqual([]);
-        // The add-item form at the top and its Add item.
         expect(
           misfits(
             {
@@ -297,7 +232,6 @@ describe("the budget's form fields", () => {
             { "Add item": screen.getByRole("button", { name: "Add item" }) },
           ),
         ).toEqual([]);
-        // An item's money cell, its payment form and its price per head.
         expect(
           misfits(
             {
@@ -376,8 +310,6 @@ describe("the registry's form fields", () => {
         const gift = await screen.findByRole("textbox", { name: "Gift" });
         await document.fonts.ready;
 
-        // The add form. Its Add gift stands on a line of its own under the
-        // picture, not beside a field, so it keeps its own height.
         expect(
           misfits({
             gift,
@@ -389,7 +321,6 @@ describe("the registry's form fields", () => {
         gift.scrollIntoView({ block: "start" });
         await page.screenshot({ path: shot(`registry-add-${viewport.name}-${theme}`) });
 
-        // The inline editor, with the shop link and Find pictures beside it.
         screen.getByRole("button", { name: "Edit Copper pan" }).click();
         const save = await screen.findByRole("button", { name: "Save" });
         const editor = within(save.closest("form")!);
@@ -435,8 +366,6 @@ describe("the co-host form", () => {
       const handle = await screen.findByRole("combobox", { name: "OSN handle" });
       await document.fonts.ready;
 
-      // `UsernameInput` takes the height through its wrapper (HostsPanel), so
-      // this is the one field that reaches it by a descendant selector.
       expect(
         misfits(
           { handle },
@@ -449,7 +378,6 @@ describe("the co-host form", () => {
   }
 });
 
-/** Each filter that is not the 28px pill, and each button beside one that is not 28px. */
 function filterMisfits(filters: Record<string, Element>, actions: Record<string, Element> = {}) {
   const off: object[] = [];
   for (const [name, el] of Object.entries(filters)) {
@@ -472,7 +400,6 @@ const SEATING_CHART = {
   guests: [],
 };
 
-/** The vendor directory, with its filter bar's three filters and its Clear filters. */
 async function renderDirectory() {
   authFetch.mockResolvedValue(json({ listings: [], total: 0 }));
   render(() => <DirectoryBrowseView weddingId="wed_1" canEdit />);
@@ -488,7 +415,6 @@ async function renderDirectory() {
   };
 }
 
-/** The seating chart, with its Event select and the two buttons beside it. */
 async function renderSeating() {
   setCachedEvents("wed_1", [
     {
@@ -542,14 +468,6 @@ describe("the filters outside a view bar", () => {
   }
 });
 
-/**
- * A face whose normal line is far taller than any platform's sans: whichever of
- * Arial, Helvetica, Liberation Sans and DejaVu Sans the machine has, with its
- * ascent and descent overridden to a 2em line. Forced onto every field and
- * button, it stands in for a platform whose line metrics differ from this
- * one's — Linux draws a control that takes its height from its padding and the
- * font's line a pixel shorter than macOS does.
- */
 const TALL_FACE = "Tall line";
 const TALL_FONT_CSS = `
 @font-face {
@@ -577,8 +495,6 @@ describe("a filter's height", () => {
     style.textContent = TALL_FONT_CSS;
     document.head.append(style);
     document.documentElement.classList.add("tall-line");
-    // The face must load, or the case would measure the platform's own line and
-    // pass whether or not a filter has a height of its own.
     expect(await document.fonts.load(`13px "${TALL_FACE}"`)).not.toEqual([]);
 
     await renderRsvps(true);

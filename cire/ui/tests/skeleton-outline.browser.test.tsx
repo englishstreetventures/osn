@@ -1,17 +1,3 @@
-/**
- * `SkeletonOutline`, painted in Chromium against cire's two ramps.
- *
- * The unit tests read which text becomes a run; these read what the outline
- * paints and what it leaves alone. Each case is one way it can stop being the
- * placeholder the owner chose (englishstreetventures/osn#1955, Q6 C and Q7 C):
- * a run of text that is not one bar per line, at the ink's 10% and a 4px
- * corner; a boxed control that is not one block; a glyph drawn as itself; a
- * picture that paints its pixels; a frame, hairline or ground the outline
- * repaints; a placeholder that is not the loaded markup's size; something
- * inside a host can reach; or a pulse off `Skeleton`'s. The classes are arbitrary Tailwind values, and a typo in one
- * emits no CSS while every class-name assertion still passes.
- */
-
 import { Meter } from "@shared/ui/ui/meter";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render } from "@tools/solid-testing";
@@ -30,11 +16,9 @@ type Ramp = (typeof RAMPS)[number];
 
 afterEach(cleanup);
 
-/** A picture of one red square, loaded from no host. */
 const RED_SQUARE =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='%23f00'/%3E%3C/svg%3E";
 
-/** A row as a host view draws one: a framed table, a status disc, a pill, a sort head, a legend, a picture. */
 function Row() {
   return (
     <div class="flex flex-col gap-4" data-part="row">
@@ -120,7 +104,6 @@ function Row() {
       <div data-part="cta">
         <CardCtaButton onClick={() => {}}>See replies per event</CardCtaButton>
       </div>
-      {/* A switch as `@shared/ui` draws one: a hidden input, then the track. */}
       <label class="inline-flex items-center gap-2">
         <input type="checkbox" role="switch" aria-checked="true" class="sr-only" checked />
         <span data-part="track" class="bg-ui-accent inline-flex h-5 w-9 rounded-full p-0.5">
@@ -160,7 +143,6 @@ function drawn(ramp: Ramp = "dark", width?: number) {
   return { ground, part, outline: ground.querySelector<HTMLElement>("[data-skeleton-outline]")! };
 }
 
-/** The same row, loaded: no outline. */
 function loaded(ramp: Ramp = "dark", width?: number) {
   const { container } = render(() => (
     <Ground ramp={ramp} width={width}>
@@ -177,7 +159,6 @@ function token(from: Element, name: string): string {
   return style(from).getPropertyValue(name).trim();
 }
 
-/** `color` at `alpha` laid over `under`, blended in sRGB as the screen does. */
 function blend(under: string, color: string, alpha: number): [number, number, number] {
   const u = composite([under]);
   const c = composite([color]);
@@ -191,7 +172,6 @@ function blend(under: string, color: string, alpha: number): [number, number, nu
 const near = (a: readonly number[], b: readonly number[]) =>
   a.every((value, i) => Math.abs(value - b[i]!) <= 1);
 
-/** The ink at 10% over the ground, painted: what every bar, block and glyph fills with. */
 function fillsWithInk(ground: HTMLElement, el: Element): boolean {
   const under = style(ground).backgroundColor;
   return near(
@@ -209,8 +189,6 @@ describe("SkeletonOutline", () => {
       const run = runIn(part("wrapped"));
       const lines = new Set([...run.getClientRects()].map((r) => Math.round(r.top)));
       expect(lines.size).toBeGreaterThan(1);
-      // `clone` gives every line its own two rounded ends; `slice` would round
-      // the first line's start and the last line's end only.
       const decoration =
         style(run).boxDecorationBreak ||
         style(run).getPropertyValue("-webkit-box-decoration-break");
@@ -231,9 +209,7 @@ describe("SkeletonOutline", () => {
         const meter = part("meter").firstElementChild!;
         expect(["meter", fillsWithInk(ground, meter)]).toEqual(["meter", true]);
       }
-      // Tailwind writes a cleared shadow as five transparent layers.
       const shadow = style(part("pill")).boxShadow;
-      // A gradient on a control (the pill here) would paint over the block.
       expect([
         style(part("pill")).borderTopColor,
         style(part("pill")).backgroundImage,
@@ -260,8 +236,6 @@ describe("SkeletonOutline", () => {
     expect(
       [...pill.querySelectorAll("*")].every((child) => style(child).visibility === "hidden"),
     ).toBe(true);
-    // The sort head is a button, marked `text`: a bar for its word, a glyph
-    // block for its chevron, and no fill of its own.
     const sort = part("sort");
     expect(style(sort).backgroundColor).toBe("rgba(0, 0, 0, 0)");
     expect(style(runIn(sort)).visibility).toBe("visible");
@@ -269,11 +243,8 @@ describe("SkeletonOutline", () => {
     expect([...part("glyph").children].every((path) => style(path).visibility === "hidden")).toBe(
       true,
     );
-    // A switch's thumb is what its track holds.
     expect(style(part("track").firstElementChild!).visibility).toBe("hidden");
-    // A meter's fill is what it holds: hidden, so the track reads as one block.
     expect(style(part("meter").firstElementChild!.firstElementChild!).visibility).toBe("hidden");
-    // A card's call to action is words: a bar, no block.
     const cta = part("cta").querySelector("button")!;
     expect([style(cta).backgroundColor, style(runIn(cta)).visibility]).toEqual([
       "rgba(0, 0, 0, 0)",
@@ -330,7 +301,6 @@ describe("SkeletonOutline", () => {
   it("paints none of a picture's pixels, only the block's fill", async () => {
     const { part } = drawn();
     const before = loaded();
-    /** How many of the element's pixels are the picture's red. */
     const reds = async (el: HTMLImageElement) => {
       await el.decode();
       const shot: unknown = await page.screenshot({ element: el, save: false, base64: true });
@@ -355,9 +325,6 @@ describe("SkeletonOutline", () => {
 
   it("pulses its bars, blocks and glyphs as `Skeleton` does, and holds the frame still", () => {
     const { part, outline } = drawn();
-    // `Skeleton` runs `lib/pulse.ts`'s class, whose values the outline writes
-    // out again: compared here as the browser computes them, so an edit to
-    // one that the other does not follow fails.
     const { container } = render(() => <Skeleton class="h-4 w-10" />);
     const pulse = (el: Element) => {
       const s = style(el);

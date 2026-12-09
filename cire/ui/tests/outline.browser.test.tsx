@@ -1,15 +1,3 @@
-/**
- * `Button variant="outline"`, measured in Chromium against cire's two ramps.
- *
- * The portals' secondary action: a 40% gold edge and a gold word, at every
- * `outline` in the organiser and vendor portals. Under the pointer the edge
- * turns full gold and nothing else moves: a gold wash behind the gold word
- * takes the light ramp's word to 3.90:1 on the page. Each case is one way it can fail
- * the person pointing at it, on every ground an outline sits on in the
- * portals — the page, each card fill and the raised surface of a dialog: the
- * word falls under 4.5:1, a wash comes back, or the hover shows nothing.
- */
-
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -24,7 +12,6 @@ import { composite, inkRatio } from "./test-support/paint";
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];
 
-/** Every ground an outline button sits on in the portals. */
 const GROUNDS: readonly { name: string; class: string }[] = [
   { name: "the page", class: "" },
   ...(["wash", "well", "opaque"] as const satisfies readonly CardFill[]).map((fill) => ({
@@ -79,7 +66,6 @@ describe('Button variant="outline"', () => {
     });
 
     it(`turns its edge full gold under the pointer, ${ramp}`, async () => {
-      // Without a wash the edge is the hover's only sign.
       render(() => (
         <OnGround ramp={ramp} class="">
           <Button variant="outline">Add an event</Button>

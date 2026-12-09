@@ -1,17 +1,3 @@
-/**
- * `Button` with `busy`: a wait shown inside the button that started it.
- *
- * While busy the button keeps keyboard focus, says so to assistive technology
- * (`aria-busy`, `aria-disabled`), refuses activation from every route a
- * pointer, a key or a form's implicit submission can take, dims as a disabled
- * button does except where that would fade its keyboard focus ring, and draws
- * the 20px orb before its label. Not busy, it is the Button it always was.
- *
- * Each file runs in a frame of its own, so this one's orb loads once and stays
- * loaded: the first-load cases, and a failed load, are in
- * `button-busy-load`, `button-busy-preload` and `button-busy-failed`.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
@@ -23,19 +9,15 @@ import "./test-support/tailwind.css";
 
 const shot = (name: string) => `__screenshots__/button-busy.browser.test.tsx/${name}.png`;
 
-/** Wait for the orb's canvas inside `button`, which arrives once its module has. */
 async function orbIn(button: HTMLElement) {
   await expect.poll(() => button.querySelector("canvas"), { timeout: 5000 }).not.toBeNull();
   return button.querySelector("canvas")!;
 }
 
-/** Jump every running transition to its end, so no value is read part-way. */
 function settle() {
   for (const animation of document.getAnimations()) animation.finish();
 }
 
-// Never called: the type checker reads these, and each line it accepts fails
-// `bun run --cwd shared/ui typecheck`.
 function typeChecks() {
   return (
     <>
@@ -116,7 +98,6 @@ describe("a busy Button", () => {
     flush();
     expect(save.hasAttribute("aria-busy")).toBe(false);
     expect(save.hasAttribute("aria-disabled")).toBe(false);
-    // A caller's own ARIA is theirs again once the button is not busy.
     expect(locked.hasAttribute("aria-busy")).toBe(false);
     expect(locked.getAttribute("aria-disabled")).toBe("true");
     expect(syncing.getAttribute("aria-busy")).toBe("true");
@@ -141,7 +122,6 @@ describe("a busy Button", () => {
     expect(document.activeElement).toBe(button);
     expect(button.matches(":focus-visible")).toBe(true);
 
-    // Done waiting: the orb, the dimming and the pointer refusal all go.
     setBusy(false);
     flush();
     expect(button.children).toHaveLength(0);
@@ -212,7 +192,6 @@ describe("a busy Button", () => {
     ));
     const button = screen.getByRole("button", { name: "Save" });
     const box = button.getBoundingClientRect();
-    // The pointer passes through to what is behind, as on a disabled button.
     expect(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)).not.toBe(
       button,
     );
@@ -292,7 +271,6 @@ describe("a busy Button", () => {
     const node = (await accessibilityTree()).find((n) => !n.ignored && n.role?.value === "button");
     expect(node?.name?.value).toBe("Creating…");
     const property = (name: string) => node?.properties?.find((p) => p.name === name)?.value.value;
-    // Chrome types `busy` as a boolean and reports it as `1`.
     expect(property("busy")).toBe(1);
     expect(property("disabled")).toBe(true);
   });
@@ -339,7 +317,6 @@ describe("a busy Button", () => {
   });
 });
 
-/** The keyboard focus ring `element` draws: its colour and the rest of the shadow. */
 function ringOf(element: Element) {
   const shadow = getComputedStyle(element).boxShadow;
   const ring = /(rgba?\([^)]*\)) 0px 0px 0px 2px/.exec(shadow);
@@ -347,7 +324,6 @@ function ringOf(element: Element) {
   return { colour: ring[1]!, shadow };
 }
 
-/** `colour` painted at `opacity` over `ground`, read back as plain `rgb`. */
 function flatten(ground: string, colour: string, opacity: number) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -361,7 +337,6 @@ function flatten(ground: string, colour: string, opacity: number) {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** WCAG 2 contrast ratio of two opaque colours the canvas can parse. */
 function contrast(first: string, second: string) {
   const luminance = (colour: string) => {
     const [r, g, b] = flatten(colour, colour, 1)
@@ -388,7 +363,6 @@ interface Frame {
   childFrames?: Frame[];
 }
 
-/** Chrome's accessibility tree for the frame this test runs in. */
 async function accessibilityTree(): Promise<AXNode[]> {
   const session = cdp();
   const { frameTree } = (await session.send("Page.getFrameTree")) as { frameTree: Frame };

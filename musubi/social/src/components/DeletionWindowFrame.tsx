@@ -82,11 +82,6 @@ export function WindowDateLoading() {
   return <Skeleton standsFor="line" height={9} />;
 }
 
-/**
- * The window screen's buttons while its code loads: each as wide as the card,
- * 44px below `md`. Three on the shell's screen; four on `/authorize`, which
- * adds Back to the app.
- */
 function ButtonsLoading(props: { count: 3 | 4 }) {
   return (
     <div class="flex flex-col gap-2">

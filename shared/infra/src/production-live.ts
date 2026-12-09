@@ -1,44 +1,3 @@
-/**
- * What a production stack's adopted resources hold live, read with the
- * production token, and what the plan guard refuses of it.
- *
- * Alchemy adopts an API Worker, a D1 database or an R2 bucket by its name and
- * then changes it to match the declaration, and no plan line shows a cron
- * replaced, a Durable Object class deleted, a lifecycle rule rewritten, CORS
- * cleared or a secret overwritten by a var. So before approval 2, and again in
- * each stack job before its deploy, the release reads each adopted resource
- * here, and the guard refuses:
- *
- *  - on every release: an adopted resource that does not exist live; a Worker
- *    that lacks a secret the inventory requires on production or holds one it
- *    forbids; a declared var or binding, or one the provider adds to every
- *    upload, named like a live secret, which the upload would replace; a live Durable Object class no declared binding
- *    names, which the upload would delete with its storage; for a database
- *    Alchemy migrates, a read replication that differs (the migrate step
- *    reconciles the database every release) and a migration ledger the
- *    migrate step could not convert, or would replay a migration from
- *    (`judgeLedger`);
- *  - for a resource the plan adopts (`adopted`, or an API Worker's `create`,
- *    which the deploy adopts): a live cron schedule that differs from the
- *    declared one, a database whose read replication differs, and a bucket
- *    whose lifecycle rules, CORS, r2.dev access or custom domains differ;
- *  - on a release that adopts nothing: a custom domain whose previews flag
- *    differs from the declaration.
- *
- * Once a resource is in state, Alchemy's own plan shows a declared change as
- * an `update`, so the adoption checks hold only while a resource is being
- * adopted; on any other release a cron schedule that differs is listed for
- * the approver. A Durable Object class is part of the Worker's upload, not a
- * resource the plan names, so its check holds on every release.
- *
- * Every value read is a name or a setting: no secret's value is ever fetched,
- * and the file holds none. A database's migration ledger is read with
- * read-only SQL through D1's `/query` and kept as counts alone (`LedgerCounts`):
- * no row, not even a migration's name, reaches the file or the log. Each read
- * defaults exactly as the provider does when it reads the same reply
- * (`@alchemy.run/cloudflare` 2.0.0-beta.85).
- */
-
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -53,8 +12,6 @@ import {
 import { redactAccountIds } from "./secrets/compare";
 import { tierSecrets, type WorkerKey } from "./secrets/inventory";
 import type { ApiWorkerObservability } from "./worker";
-
-// ── what a product declares ─────────────────────────────────────────────────
 
 /** One lifecycle rule as the provider normalises a declared or a live one. */
 export interface LifecycleRule {
@@ -89,6 +46,14 @@ export interface AdoptedDatabase {
    * live read compares the database's migration ledger with these files.
    */
   readonly migrations: MigrationSources | null;
+  /**
+   * The adopted Workers that bind it, by logical id. While the plan adopts
+   * every one of them, no deploy of this stack has run against the database,
+   * so the guard treats it as one the release builds, as when the plan adopts
+   * the database itself: after a first migrate step that failed, Alchemy plans
+   * the database as an update while its Worker is still adopted.
+   */
+  readonly boundBy?: readonly string[];
 }
 
 export interface AdoptedBucket {
@@ -149,11 +114,6 @@ export function adoptedWorkerOf(declared: {
   };
 }
 
-/**
- * The plain-text vars `@alchemy.run/cloudflare` 2.0.0-beta.85 adds to every
- * Worker upload (`appendAlchemyAndEnvBindings`): a live secret of one of these
- * names would be replaced by it, as by a declared var.
- */
 const PROVIDER_VAR_NAMES = [
   "ALCHEMY_CLOUDFLARE_ACCOUNT_ID",
   "ALCHEMY_PHASE",
@@ -178,8 +138,6 @@ export function adoptedBucketOf(declared: {
     domains: declared.domains.map((domain) => domain.name),
   };
 }
-
-// ── what is live ────────────────────────────────────────────────────────────
 
 export interface LiveDomain {
   readonly hostname: string;
@@ -242,6 +200,13 @@ export interface LedgerCounts {
    * gone: no release runs that file again, so nothing puts the trigger back.
    */
   readonly thawed: boolean;
+  /**
+   * With no ledger row, Wrangler's ledger absent, the schema objects the
+   * database holds besides SQLite's (`sqlite_…`), Cloudflare's (`_cf_…`) and
+   * an empty `__alchemy_migrations`: 0 is a database nothing has migrated.
+   * Null when a ledger holds a row or Wrangler's exists, which leaves it unread.
+   */
+  readonly objects: number | null;
 }
 
 export interface LiveBucket {
@@ -259,8 +224,6 @@ export interface LiveState {
   readonly buckets: Readonly<Record<string, LiveBucket>>;
 }
 
-// ── reading ─────────────────────────────────────────────────────────────────
-
 export const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 
 /** How the reader reaches Cloudflare: the production account and token, and a fetch. */
@@ -273,7 +236,6 @@ export interface CloudflareApi {
 
 export class LiveReadError extends Error {}
 
-/** Waits between tries of one read after a network error, a 429 or a 5xx. */
 const RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000];
 
 interface Envelope {
@@ -284,14 +246,8 @@ interface Envelope {
   readonly resultInfo: unknown;
 }
 
-/** One GET of the v4 API, tried again after a network error, a 429 or a 5xx. */
 const get = (api: CloudflareApi, path: string): Promise<Envelope> => send(api, "GET", path);
 
-/**
- * One request of the v4 API, tried again after a network error, a 429 or a
- * 5xx. Only reads go through here: every GET, and POSTs to D1's `/query` whose
- * SQL only reads, so sending one again changes nothing.
- */
 async function send(
   api: CloudflareApi,
   method: "GET" | "POST",
@@ -372,13 +328,11 @@ const strings = (values: readonly unknown[], path: string): string[] =>
     return value;
   });
 
-/** A result that must be a list, as each listing endpoint answers. */
 function listOf(envelope: Envelope, path: string): readonly unknown[] {
   if (!envelope.success || !Array.isArray(envelope.result)) throw refusedRead(path, envelope);
   return envelope.result;
 }
 
-/** A result that must be an object. */
 function objectOf(envelope: Envelope, path: string): Answered {
   if (!envelope.success || !isRecord(envelope.result)) throw refusedRead(path, envelope);
   return envelope.result;
@@ -391,11 +345,6 @@ const NO_CORS_CONFIGURATION = 10059;
 const notFound = (envelope: Envelope, code: number): boolean =>
   envelope.status === 404 || envelope.codes.includes(code);
 
-/**
- * Whether a listing has a page after `page`: the page count Cloudflare
- * reports when it reports one, else a page as long as the page size it served
- * (which may be smaller than the one asked for).
- */
 function hasNextPage(envelope: Envelope, page: number, listed: number, asked: number): boolean {
   const info = envelope.resultInfo;
   if (isRecord(info) && typeof info.total_pages === "number") return page < info.total_pages;
@@ -403,7 +352,6 @@ function hasNextPage(envelope: Envelope, page: number, listed: number, asked: nu
   return listed > 0 && listed >= served;
 }
 
-/** Every Durable Object namespace on the account, every page. */
 async function durableObjectNamespaces(
   api: CloudflareApi,
 ): Promise<readonly { readonly script: string; readonly className: string }[]> {
@@ -463,7 +411,6 @@ async function readWorker(
   }
   const schedulesPath = `${script}/schedules`;
   const domainsPath = `/workers/domains?service=${encodeURIComponent(name)}`;
-  // Every path is the Worker's own, so the reads after the existence check run at once.
   const [secrets, scheduled, listedDomains, hosted] = await Promise.all([
     readSecrets(),
     get(api, schedulesPath),
@@ -476,8 +423,7 @@ async function readWorker(
   );
   const domains = listOf(listedDomains, domainsPath).flatMap((entry): LiveDomain[] =>
     isRecord(entry) && entry.service === name && typeof entry.hostname === "string"
-      ? // The provider reads an absent or null flag as off.
-        [{ hostname: entry.hostname, previews: entry.previews_enabled === true }]
+      ? [{ hostname: entry.hostname, previews: entry.previews_enabled === true }]
       : [],
   );
   const durableObjectClasses = hosted
@@ -493,11 +439,12 @@ async function readWorker(
   };
 }
 
-/** The ledger tables Alchemy looks for, and the trigger that freezes Wrangler's. */
 const LEDGER_OBJECTS_SQL =
   "SELECT type, name FROM sqlite_master WHERE name IN ('d1_migrations', '__alchemy_migrations', '__drizzle_migrations', '_prisma_migrations', 'd1_migrations_frozen')";
 const WRANGLER_LEDGER_SQL = 'SELECT name FROM "d1_migrations" ORDER BY id';
 const ALCHEMY_LEDGER_SQL = 'SELECT name, hash FROM "__alchemy_migrations" ORDER BY id';
+const OBJECTS_SQL =
+  "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> '__alchemy_migrations'";
 
 /** One row a ledger query answers, each column checked before use. */
 export type LedgerRow = Answered;
@@ -505,7 +452,6 @@ export type LedgerRow = Answered;
 /** Runs one read-only statement against a database and returns its rows. */
 export type LedgerQuery = (sql: string) => Promise<readonly LedgerRow[]>;
 
-/** A D1 database's `/query`, through the v4 API: the first result's rows, or a LiveReadError naming no row. */
 const d1Query =
   (api: CloudflareApi, uuid: string): LedgerQuery =>
   async (sql) => {
@@ -519,7 +465,6 @@ const d1Query =
     return first.results.filter(isRecord);
   };
 
-/** The text of a column, or a LiveReadError naming the column and never the value. */
 const textColumn = (row: LedgerRow, column: string): string => {
   const value = row[column];
   if (typeof value !== "string") {
@@ -534,8 +479,8 @@ export async function readLedger(
   files: readonly MigrationFile[],
 ): Promise<LedgerCounts> {
   const present = (await query(LEDGER_OBJECTS_SQL)).map((row) => textColumn(row, "name"));
-  // The two ledger reads depend only on which tables exist, so they run together.
-  const [wrangler, alchemy] = await Promise.all([
+  const ledgered = present.includes("d1_migrations") || present.includes("__alchemy_migrations");
+  const [wrangler, alchemy, unledgered] = await Promise.all([
     present.includes("d1_migrations")
       ? query(WRANGLER_LEDGER_SQL).then((rows) => rows.map((row) => textColumn(row, "name")))
       : null,
@@ -547,8 +492,20 @@ export async function readLedger(
           })),
         )
       : null,
+    ledgered ? null : query(OBJECTS_SQL).then(objectCount),
   ]);
-  return countLedger({ present, wrangler, alchemy, files });
+  const objects =
+    unledgered ??
+    (wrangler === null && alchemy?.length === 0 ? objectCount(await query(OBJECTS_SQL)) : null);
+  return countLedger({ present, wrangler, alchemy, objects, files });
+}
+
+function objectCount(rows: readonly LedgerRow[]): number {
+  const value = rows[0]?.objects;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new LiveReadError("the schema object count is not a whole number");
+  }
+  return value;
 }
 
 const TIMESTAMPED = /^\d{14}_/;
@@ -562,6 +519,8 @@ export function countLedger(input: {
   readonly present: readonly string[];
   readonly wrangler: readonly string[] | null;
   readonly alchemy: readonly { readonly name: string; readonly hash: string | null }[] | null;
+  /** Schema objects of a database with no ledger row and no Wrangler ledger; null otherwise. */
+  readonly objects: number | null;
   readonly files: readonly MigrationFile[];
 }): LedgerCounts {
   const files = input.files.toSorted((a, b) => compareMigrationNames(a.name, b.name));
@@ -576,8 +535,6 @@ export function countLedger(input: {
   const applied = new Set(rows);
   const byName = new Map(files.map((file) => [file.name, file]));
   const matched = [...applied].filter((name) => byName.has(name)).length;
-  // Alchemy keeps the last row of a name it reads (`appliedHistory`), and
-  // checks a row's hash only when it records one (`row?.hash && …`).
   const recorded = new Map((input.alchemy ?? []).map((row) => [row.name, row.hash]));
   const rewritten = [...recorded].filter(([name, hash]) => {
     const file = byName.get(name);
@@ -614,6 +571,7 @@ export function countLedger(input: {
     frozenMissing:
       input.alchemy === null ? 0 : [...wranglerNames].filter((name) => !applied.has(name)).length,
     thawed: !frozen && input.alchemy !== null && applied.has(FREEZE_MIGRATION.name),
+    objects: input.wrangler === null && rows.length === 0 ? input.objects : null,
   };
 }
 
@@ -629,7 +587,6 @@ async function readDatabase(
     // oxlint-disable-next-line no-await-in-loop -- each page says whether another follows
     const envelope = await get(api, path);
     const listed = listOf(envelope, path);
-    // The name filter matches by part, so `osn-db` lists `osn-db-prod` too: only an exact name counts.
     const match = listed.find((entry) => isRecord(entry) && entry.name === name);
     if (isRecord(match) && typeof match.uuid === "string") uuid = match.uuid;
     if (uuid === undefined && !hasNextPage(envelope, page, listed.length, 100)) {
@@ -637,7 +594,6 @@ async function readDatabase(
     }
   }
   const path = `/d1/database/${uuid}`;
-  // The settings and the ledgers each need only the database's id, so they are read together.
   const [envelope, ledger] = await Promise.all([
     get(api, path),
     database.migrations === null
@@ -645,7 +601,6 @@ async function readDatabase(
       : readLedger(d1Query(api, uuid), migrationFiles(database.migrations, workingDir)),
   ]);
   const replication = objectOf(envelope, path).read_replication;
-  // The provider reads an absent or null setting as disabled.
   const readReplication =
     isRecord(replication) && typeof replication.mode === "string" ? replication.mode : "disabled";
   return ledger === undefined
@@ -653,7 +608,6 @@ async function readDatabase(
     : { exists: true, readReplication, ledger };
 }
 
-/** A live lifecycle rule as the provider's `toLifecycleRule` reads it. */
 function liveRule(entry: unknown, path: string): LifecycleRule {
   if (!isRecord(entry) || typeof entry.id !== "string") {
     throw new LiveReadError(`GET ${path}: a lifecycle rule has no id`);
@@ -690,7 +644,6 @@ async function readBucket(api: CloudflareApi, name: string): Promise<LiveBucket>
   const corsPath = `${bucket}/cors`;
   const managedPath = `${bucket}/domains/managed`;
   const customPath = `${bucket}/domains/custom`;
-  // Every path is the bucket's own, so the reads after the existence check run at once.
   const [lifecycleRead, cors, managedRead, customRead] = await Promise.all([
     get(api, lifecyclePath),
     get(api, corsPath),
@@ -698,7 +651,6 @@ async function readBucket(api: CloudflareApi, name: string): Promise<LiveBucket>
     get(api, customPath),
   ]);
   const lifecycle = objectOf(lifecycleRead, lifecyclePath).rules;
-  // No CORS configuration answers an error, which the provider reads as none.
   const corsRules = cors.codes.includes(NO_CORS_CONFIGURATION)
     ? 0
     : (() => {
@@ -745,8 +697,6 @@ export async function readProductionLive(
     | Promise<readonly { readonly script: string; readonly className: string }[]>
     | undefined;
   const namespaces = () => (listed ??= durableObjectNamespaces(api));
-  // Each map is built in logical-id order, so the file it is written to reads
-  // the same on every run.
   const byId = <T, R>(
     entries: Readonly<Record<string, T>>,
     read: (entry: T) => Promise<R>,
@@ -765,8 +715,6 @@ export async function readProductionLive(
   ]);
   return { workers, databases, buckets };
 }
-
-// ── judging ─────────────────────────────────────────────────────────────────
 
 /** A declared lifecycle rule as the provider's `normalizeLifecycleRule` reads it. */
 export function declaredRule(rule: {
@@ -791,7 +739,6 @@ export function declaredRule(rule: {
   };
 }
 
-/** A rule as compared: its fields in a fixed order, absent ones left out, so key order and `undefined` never count. */
 const ruleKey = (rule: LifecycleRule): string =>
   JSON.stringify(rule, (_key, value: unknown) =>
     isRecord(value) && !Array.isArray(value)
@@ -807,7 +754,6 @@ const sameRules = (live: readonly LifecycleRule[], declared: readonly LifecycleR
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   [...new Set(a)].toSorted().join("\n") === [...new Set(b)].toSorted().join("\n");
 
-/** What the observability settings are, as compared and listed. */
 function observabilitySummary(value: unknown): string {
   if (!isRecord(value)) return "none";
   const logs = isRecord(value.logs) ? value.logs : {};
@@ -935,8 +881,6 @@ export function judgeLive(input: {
       );
       continue;
     }
-    // A database Alchemy migrates is reconciled on every release by the stack
-    // job's migrate step, which sets its read replication as declared.
     const reconciled = database.migrations !== null;
     if ((adopting.has(id) || reconciled) && state.readReplication !== database.readReplication) {
       refusals.push(
@@ -944,7 +888,10 @@ export function judgeLive(input: {
       );
     }
     if (!reconciled) continue;
-    const judged = judgeLedger(database.name, state.ledger);
+    const boundBy = database.boundBy ?? [];
+    const building =
+      adopting.has(id) || (boundBy.length > 0 && boundBy.every((worker) => adopting.has(worker)));
+    const judged = judgeLedger(database.name, state.ledger, building);
     refusals.push(...judged.refusals);
     notices.push(...judged.notices);
   }
@@ -976,7 +923,6 @@ export function judgeLive(input: {
   return { refusals, notices };
 }
 
-/** Where each refusal below is recovered from. */
 const LEDGER_RUNBOOK = "wiki/shared/production-deploy.md §4.2";
 
 const plural = (count: number, one: string, many: string): string =>
@@ -985,9 +931,20 @@ const plural = (count: number, one: string, many: string): string =>
 /**
  * What the guard makes of a migrated database's ledger counts: every reason
  * the stack job's migrate step must not run, and the counts, listed. Names
- * nothing but the database: the counts carry no migration name.
+ * nothing but the database: the counts carry no migration name. A database
+ * with no ledger row is refused, unless the release builds it (`building`:
+ * the plan adopts it, or every Worker that binds it) and it holds no schema
+ * object of its own beside an empty `__alchemy_migrations`: a new database,
+ * or one whose first build failed, which the migrate step builds from every
+ * migration. A database a deployed Worker has run against that has lost its
+ * ledger and its tables is refused like any other, so it is never rebuilt
+ * without a person seeing why.
  */
-export function judgeLedger(name: string, ledger: LedgerCounts | undefined): LiveJudgement {
+export function judgeLedger(
+  name: string,
+  ledger: LedgerCounts | undefined,
+  building = false,
+): LiveJudgement {
   if (ledger === undefined) {
     return {
       refusals: [
@@ -998,11 +955,14 @@ export function judgeLedger(name: string, ledger: LedgerCounts | undefined): Liv
   }
   const refusals: string[] = [];
   const distinct = ledger.rows - ledger.duplicates;
+  const empty = building && ledger.rows === 0 && ledger.objects === 0;
   if (ledger.table === "none") {
-    refusals.push(
-      `${name} has no migration ledger, so the migrate step would apply every migration to a database that holds them (${LEDGER_RUNBOOK})`,
-    );
-  } else if (distinct === 0) {
+    if (!empty) {
+      refusals.push(
+        `${name} has no migration ledger, so the migrate step would apply every migration to a database that holds them (${LEDGER_RUNBOOK})`,
+      );
+    }
+  } else if (distinct === 0 && !empty) {
     refusals.push(
       ledger.table === "__alchemy_migrations" && ledger.wranglerRows > 0
         ? `${name}'s __alchemy_migrations is empty beside ${ledger.wranglerRows} rows of d1_migrations: a conversion that read no Wrangler ledger, so the migrate step would apply every migration again (${LEDGER_RUNBOOK})`
@@ -1039,9 +999,6 @@ export function judgeLedger(name: string, ledger: LedgerCounts | undefined): Liv
       `${name} holds ${plural(ledger.foreign, "other migration ledger", "other migration ledgers")} (drizzle-kit or Prisma), which Alchemy would read before Wrangler's (${LEDGER_RUNBOOK})`,
     );
   }
-  // Only Alchemy's conversion release creates the trigger, and it records
-  // that in Alchemy's ledger: a frozen Wrangler ledger alone means that
-  // ledger was there and is gone.
   if (ledger.table === "d1_migrations" && ledger.frozen) {
     refusals.push(
       `${name}'s d1_migrations is frozen and its __alchemy_migrations is gone: Wrangler's ledger stopped at the move, so the migrate step would apply again every migration since (${LEDGER_RUNBOOK})`,
@@ -1055,12 +1012,16 @@ export function judgeLedger(name: string, ledger: LedgerCounts | undefined): Liv
   return {
     refusals,
     notices: [
+      ...(empty
+        ? [
+            `${name} is empty: ${ledger.table === "none" ? "no migration ledger and no schema object" : `an empty ${ledger.table} and no other schema object`} of its own, so the migrate step builds it from its ${plural(ledger.pending, "migration", "migrations")}`,
+          ]
+        : []),
       `${name} migration ledger (${ledger.table}): ${ledger.rows} rows, ${ledger.matched} match a migration file, ${ledger.unmatched} match none; ${ledger.pending} to apply, ${ledger.late} of them older than the newest applied; Wrangler's ledger ${ledger.frozen ? "frozen" : "not frozen"}`,
     ],
   };
 }
 
-/** Whether `value` holds what lostSecrets reads: each Worker's secret names. */
 function holdsSecretNames(value: unknown): value is LiveState {
   if (!isRecord(value) || !isRecord(value.workers)) return false;
   return Object.values(value.workers).every(
@@ -1079,8 +1040,6 @@ export function lostSecrets(before: LiveState, after: LiveState): readonly strin
     return lost.length === 0 ? [] : [`${id}: ${lost.join(", ")}`];
   });
 }
-
-// ── the CLI each product's `read:live` script runs ─────────────────────────
 
 /** What one product's `read:live` entry hands the CLI. */
 export interface ReadLiveCliInput {
@@ -1146,7 +1105,7 @@ export async function runReadLiveCli(input: ReadLiveCliInput): Promise<number> {
   for (const [id, { ledger }] of Object.entries(live.databases)) {
     if (ledger === undefined) continue;
     input.out(
-      `${id}: ${ledger.table}, ${ledger.rows} rows, ${ledger.matched} match a migration file, ${ledger.unmatched} match none, ${ledger.rewritten} changed since applied; ${ledger.pending} to apply, ${ledger.skipped} skipped, ${ledger.late} applied out of order; Wrangler's ledger ${ledger.frozen ? "frozen" : "not frozen"}\n`,
+      `${id}: ${ledger.table}, ${ledger.rows} rows, ${ledger.matched} match a migration file, ${ledger.unmatched} match none, ${ledger.rewritten} changed since applied; ${ledger.pending} to apply, ${ledger.skipped} skipped, ${ledger.late} applied out of order; Wrangler's ledger ${ledger.frozen ? "frozen" : "not frozen"}${ledger.objects === null ? "" : `; ${ledger.objects} schema objects of its own`}\n`,
     );
   }
   if (keptFile === undefined) return 0;

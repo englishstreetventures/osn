@@ -34,7 +34,6 @@ describe("createBilling's configuration checks", () => {
   });
 
   it("keeps the default for a policy value passed as undefined", async () => {
-    // The shape `Number(env.X) || undefined` produces for an unset variable.
     const h = await createHarness({ policy: { graceDays: undefined } });
     expect(h.billing).toBeDefined();
   });
@@ -56,10 +55,16 @@ describe("createBilling's configuration checks", () => {
   });
 
   it("refuses an event lease that one delivery could outlast", async () => {
-    // The harness's provider call times out at 1 s.
-    await expect(createHarness({ tuning: { eventLeaseMs: 3_000 + 150 + 1_000 } })).rejects.toThrow(
-      /eventLeaseMs must exceed/,
-    );
+    await expect(
+      createHarness({ tuning: { accessBudgetMs: 150, eventLeaseMs: 3_000 + 150 + 1_000 } }),
+    ).rejects.toThrow(/eventLeaseMs must exceed/);
+  });
+
+  it("accepts an event lease 1 ms longer than one delivery", async () => {
+    const h = await createHarness({
+      tuning: { accessBudgetMs: 150, eventLeaseMs: 3_000 + 150 + 1_000 + 1 },
+    });
+    expect(h.billing).toBeDefined();
   });
 
   it.each([[[]], [["https://app.example.test/billing"]], [["app.example.test"]]])(

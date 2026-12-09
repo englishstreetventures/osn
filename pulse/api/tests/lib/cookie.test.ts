@@ -10,11 +10,6 @@ import {
   parseWebSessionToken,
 } from "../../src/lib/cookie";
 
-// The codec itself lives in `@shared/osn-auth-client/cookie` and is tested
-// there. What is Pulse's own is the pair of NAMES and the host-scoping
-// promise — a stray `Domain=` here would widen the session cookie to every
-// sibling subdomain, and a renamed cookie would sign every browser out.
-
 describe("pulse_web_session", () => {
   it("is host-scoped, HttpOnly, Lax and carries the token", () => {
     const cookie = buildWebSessionCookie("tok_abc123", { secure: true, maxAgeSeconds: 604_800 });
@@ -24,7 +19,6 @@ describe("pulse_web_session", () => {
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Max-Age=604800");
     expect(cookie).toContain("Secure");
-    // Host-scoped: the API host sets it, only the API host receives it back.
     expect(cookie).not.toContain("Domain=");
   });
 

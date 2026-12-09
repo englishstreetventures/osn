@@ -1,17 +1,3 @@
-/**
- * A WebAuthn challenge is single use: of two presentations of one assertion
- * (or attestation) sent at once, exactly one reaches verification. A `get`
- * followed by a `delete` does not give that — both requests can read the
- * challenge before either delete lands, and both then verify, since a synced
- * passkey's counter does not move. The ceremonies read and remove the
- * challenge in one call (`take`).
- *
- * Run on the Durable Object bundle over a stand-in namespace. In a race case
- * every call that reads an entry runs as it arrives, and its answer is held
- * until both requests have made theirs, so the two requests' reads overlap on
- * every run, as two round trips in flight at once do.
- */
-
 import { it, expect, describe } from "@effect/vitest";
 import { accounts, passkeys } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
@@ -22,8 +8,6 @@ import { beforeAll, vi } from "vitest";
 import { signUpCaller } from "../helpers/passkey-row";
 import { completePasskeyStepUp } from "../helpers/step-up-session";
 
-// Both WebAuthn verifiers are stubbed to accept: a unit test cannot produce a
-// real assertion, and what is under test is what reaches them, not them.
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   return {
@@ -76,14 +60,8 @@ const OPS: readonly CoordinationOp[] = [
   "swap",
 ];
 
-/** The calls that read an entry, the single-use claim included. */
 const READS = new Set<CoordinationOp>(["read", "guess", "take", "claim"]);
 
-/**
- * `ns`, and `together(n)`: the next `n` calls that read an entry each run as
- * they arrive, and none answers until all `n` have arrived; then they answer
- * in the order they were sent. Every other call goes straight through.
- */
 function heldTogether(ns: CoordinationNamespace) {
   let batch: { readonly size: number; readonly waiting: (() => void)[] } | null = null;
   const wrapped: CoordinationNamespace = {
@@ -116,7 +94,6 @@ function heldTogether(ns: CoordinationNamespace) {
   };
 }
 
-/** The server secret the discoverable challenges are minted under, here. */
 const PEPPER = "p".repeat(32);
 
 function harness() {
@@ -133,14 +110,12 @@ function harness() {
     auth,
     fake,
     claims: bundle.passkeyChallengeClaims,
-    /** The next `n` calls that read an entry overlap: none answers before all have run. */
     together: gate.together,
   };
 }
 
 const base64url = (text: string) => Buffer.from(text, "utf8").toString("base64url");
 
-/** An assertion whose `clientDataJSON` carries `challenge`, from the account `userId` names. */
 const discoverableAssertion = (credentialId: string, challenge: string, userId: string) =>
   ({
     id: credentialId,
@@ -167,7 +142,6 @@ const fakeAssertion = (credentialId: string) =>
     clientExtensionResults: {},
   }) as never;
 
-/** Register an account with one passkey; answers its ids and the credential id. */
 const accountWithPasskey = (auth: ReturnType<typeof createAuthService>, handle: string) =>
   Effect.gen(function* () {
     const profile = yield* auth.registerProfile(`${handle}@example.com`, handle);
@@ -280,11 +254,6 @@ describe("one WebAuthn challenge, two presentations at once", () => {
   });
 });
 
-/**
- * The discoverable challenge carries its own proof, so `begin` stores nothing
- * and `complete` must refuse anything the server did not mint, has changed,
- * has expired, or is used a second time.
- */
 describe("discoverable passkey challenge", () => {
   const refusal = (
     auth: ReturnType<typeof createAuthService>,
@@ -325,9 +294,6 @@ describe("discoverable passkey challenge", () => {
     }).pipe(Effect.provide(createTestLayer()));
   });
 
-  // The claim must outlive every moment any isolate could still accept the
-  // challenge. An isolate whose clock runs behind the store's accepts it past
-  // `expiresAt`, so a claim that ends exactly then lets a replay through.
   it.live("holds the nonce's claim for a minute after the challenge expires", () => {
     const { auth, claims } = harness();
     return Effect.gen(function* () {

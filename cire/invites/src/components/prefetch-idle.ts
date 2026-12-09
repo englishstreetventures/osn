@@ -25,32 +25,19 @@
  * a caller that later wants the module back would have no type to recover.
  */
 export function prefetchOnIdle<TChunk>(load: () => Promise<TChunk>): () => void {
-  // SSR / non-DOM (the packs' unit tests import this module too).
   if (typeof window === "undefined") return () => {};
 
   const run = () => {
-    // A prefetch is best-effort by definition: swallow the rejection so a
-    // failed warm-up can never surface as an unhandled promise rejection. The
-    // real import at the call site keeps its own error handling.
     void load().catch(() => {});
   };
 
-  // `requestIdleCallback` is unsupported on Safari < 17 — a large share of a
-  // wedding invite's traffic — so the timeout fallback is the common path
-  // there, not a rare one. lib.dom declares both idle methods as always
-  // present, which is why these look like checks against nothing; they are
-  // load-bearing on the browsers that actually ship without the API.
   if (typeof window.requestIdleCallback === "function") {
-    // The timeout bounds how long "idle" is allowed to never arrive; on a busy
-    // page the callback then runs at the next opportunity anyway.
     const handle = window.requestIdleCallback(run, { timeout: 3000 });
     return () => {
       if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(handle);
     };
   }
 
-  // Deliberately not 0ms: a prefetch must never compete with hydration or with
-  // the hero image for the connection it is meant to be riding behind.
   const timer = window.setTimeout(run, 1500);
   return () => window.clearTimeout(timer);
 }

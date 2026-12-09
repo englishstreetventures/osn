@@ -1,6 +1,6 @@
 {
   "name": "@cire/host",
-  "version": "0.63.2",
+  "version": "0.64.5",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -14,9 +14,9 @@
     "dev:app": "dev-env astro dev",
     "build": "astro build && bun run ../../scripts/check-astro-fonts.ts dist && ../../scripts/guard-bundle-size.sh .",
     "preview": "astro preview",
-    "test": "bunx --bun vitest --project unit",
+    "test": "bunx --bun vitest --project 'unit*'",
     "test:mutation": "TZ=Australia/Sydney bun ../../tools/stryker/src/cli.ts",
-    "test:run": "bunx --bun vitest run --project unit",
+    "test:run": "bunx --bun vitest run --project 'unit*'",
     "test:browser": "bunx --bun vitest run --project browser",
     "typecheck": "bun ../../scripts/astro-typecheck.ts"
   },

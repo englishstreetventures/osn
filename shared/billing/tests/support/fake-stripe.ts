@@ -1,9 +1,3 @@
-/**
- * A scripted Stripe behind `fetch`: enough of the REST API for the package's
- * calls, with state a test can read and change, and a log of every request.
- * Objects are built in the shape of API version `2025-03-31.basil`.
- */
-
 import { hmacHex } from "./stripe";
 
 export interface StripeCall {
@@ -166,12 +160,12 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
   const products = new Map<string, Json>();
   const portalConfigurations: Json[] = [];
   const sessions = new Map<string, Json>();
+  const customers = new Set<string>();
   const subscriptions = new Map<string, Json>();
   const invoices = new Map<string, Json>();
   const idempotent = new Map<string, Json>();
   const calls: StripeCall[] = [];
   let seq = 0;
-  /** Return a Response to answer a call yourself (a failure, a delay); undefined to fall through. */
   let intercept: Intercept = () => undefined;
 
   const keyed = (call: StripeCall, make: () => Json): Json => {
@@ -210,7 +204,14 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
       return Response.json({ object: "list", data, has_more: false });
     }
     if (method === "POST" && path === "/v1/customers") {
-      return Response.json(keyed(call, () => ({ id: `cus_${++seq}`, object: "customer" })));
+      const customer = keyed(call, () => ({ id: `cus_${++seq}`, object: "customer" }));
+      customers.add(String(customer.id));
+      return Response.json(customer);
+    }
+    if ((m = path.match(/^\/v1\/customers\/([^/]+)$/)) && method === "DELETE") {
+      const id = decodeURIComponent(m[1]!);
+      if (!customers.delete(id)) return error(404, "resource_missing");
+      return Response.json({ id, object: "customer", deleted: true });
     }
     if (method === "POST" && path === "/v1/checkout/sessions") {
       return Response.json(
@@ -253,7 +254,6 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
       const invoice = invoices.get(decodeURIComponent(m[1]!));
       return invoice ? Response.json(invoice) : error(404, "resource_missing");
     }
-    // Sync: products, prices, portal configurations.
     if ((m = path.match(/^\/v1\/products\/([^/]+)$/))) {
       const id = decodeURIComponent(m[1]!);
       const product = products.get(id);
@@ -296,7 +296,6 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
       return Response.json(price);
     }
     if (method === "GET" && path === "/v1/billing_portal/configurations") {
-      // Honours `starting_after`, and pages by `portalPageSize` when given.
       const after = call.query.get("starting_after");
       const from = after === null ? 0 : portalConfigurations.findIndex((p) => p.id === after) + 1;
       const size = options.portalPageSize ?? portalConfigurations.length;
@@ -350,9 +349,9 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
     products,
     portalConfigurations,
     sessions,
+    customers,
     subscriptions,
     invoices,
-    /** Script an answer; return `undefined` to let the fake answer. */
     setIntercept(fn: Intercept) {
       intercept = fn;
     },

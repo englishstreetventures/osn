@@ -1,14 +1,3 @@
-/**
- * A mail provider that dedupes on idempotency keys as Resend does, for the
- * change-notice tests: a key it has accepted answers its stored result for the
- * same payload and delivers nothing; a different payload under it answers 409
- * `invalid_idempotent_request`; a second request while the first is in flight
- * answers 409 `concurrent_idempotent_requests`. A test scripts the answers it
- * needs, one step per new request, and reads what was delivered.
- *
- * Imports no test framework: the D1 tier runs under `bun test`.
- */
-
 import {
   EmailError,
   type EmailServiceImpl,
@@ -19,21 +8,15 @@ import { Deferred, Effect } from "effect";
 
 export type Step =
   | "accept"
-  /** Resend took the batch, and the answer never came back. */
   | "accept-then-503"
   | "503"
   | "429"
-  /** A 429 before the key is looked at, as a rate limit in front of the API answers. */
   | "429-early"
   | "422"
-  /** Never answers: the route's timeout ends the wait. */
   | "hang"
-  /** The transport dies: a defect, not a typed failure. */
   | "defect"
-  /** The template does not render: nothing is sent. */
   | "render-failed"
   | { readonly refuse: readonly number[] }
-  /** Answers once `release` completes. */
   | { readonly hold: Deferred.Deferred<void> };
 
 export function fakeResend() {

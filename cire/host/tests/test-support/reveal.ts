@@ -1,19 +1,3 @@
-/**
- * Find a row a long list has not drawn yet.
- *
- * The household list draws only the rows near the screen (`src/lib/window-list.ts`),
- * so a test that wants household 120 cannot index into the rows on the page:
- * it has to scroll until the list draws it. `revealWhere` scrolls the page
- * down from the top, half a window at a time, until a row matching `match` is
- * drawn, and returns it where it landed. It gives up, and throws, once it has
- * passed the page's end.
- *
- * Browser tier only: it waits on animation frames, which a happy-dom window
- * never runs. Bring the row to where the test wants it afterwards; this only
- * finds it.
- */
-
-/** Wait `n` animation frames. */
 function frames(n: number): Promise<void> {
   return new Promise((resolve) => {
     const step = (left: number) =>

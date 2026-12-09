@@ -1,33 +1,3 @@
-/**
- * The seating chart: an event's seating plans, the tables in each, and which
- * guest sits at which table in each plan ([[wiki/cire/cire-seating]]).
- *
- * TENANCY: the route gate proves the caller may touch `weddingId`. Every
- * statement here also scopes by it — a plan or a table through its
- * `wedding_id`, a seat through its plan's or its event's — so a plan, table or
- * event id from another wedding matches nothing and reads as not found.
- *
- * PLANS: an event holds up to {@link MAX_PLANS_PER_EVENT} plans, and at most
- * one is selected, which the database enforces with a partial unique index.
- * The first plan made at an event is selected; the selected plan cannot be
- * deleted, only replaced by selecting another. The selected plan is the one
- * the venue file reads; a chart read without a plan names it.
- *
- * ONE SEAT PER GUEST PER PLAN is the database's rule, not this file's: the
- * unique `(plan_id, guest_id)` index on `seating_assignments` refuses a second
- * seat whatever writes it, and the `(table_id, plan_id)` foreign key refuses a
- * seat outside its table's plan. The seat write below is shaped so it never
- * asks for either — a guest who already sits somewhere in the plan is moved by
- * UPDATE, never inserted again.
- *
- * WHO A CHART HOLDS: the guests invited to the event (`guest_events`), from the
- * wedding's guest households. The host-preview household never appears and
- * can never be seated. A withdrawn household (`deactivated_at` set) cannot be
- * seated or moved; its guests stay on a plan only while they still hold a seat
- * in it, so a host can see them and clear it. Nothing here moves a seat when a
- * guest's reply or invitation changes: each plan keeps the seat, and the chart
- * says what changed.
- */
 import {
   events,
   families,
@@ -75,29 +45,20 @@ import {
   MAX_TABLES_PER_PLAN,
 } from "../schemas/seating";
 
-/** The event is not one of this wedding's. 404-class. */
 class SeatingEventNotFound extends Data.TaggedError("SeatingEventNotFound") {}
 /** No such plan at this wedding, or at this event of it. 404-class. */
 export class SeatingPlanNotFound extends Data.TaggedError("SeatingPlanNotFound") {}
 /** No such table in this plan of this wedding. 404-class. */
 export class SeatingTableNotFound extends Data.TaggedError("SeatingTableNotFound") {}
-/** The guest is not one this plan's chart holds: another wedding's, not
- *  invited to the plan's event, the host preview, or unknown. 404-class. */
 class SeatingGuestNotFound extends Data.TaggedError("SeatingGuestNotFound") {}
-/** The guest's household had its invitation withdrawn. 409-class. */
 class SeatingHouseholdWithdrawn extends Data.TaggedError("SeatingHouseholdWithdrawn") {}
 /** Every seat at the table is taken. 409-class. */
 export class SeatingTableFull extends Data.TaggedError("SeatingTableFull") {}
-/** The plan already has {@link MAX_TABLES_PER_PLAN} tables. 409-class. */
 class SeatingTableLimit extends Data.TaggedError("SeatingTableLimit") {}
-/** A capacity below the guests already seated at the table. 409-class. */
 class SeatingCapacityBelowSeated extends Data.TaggedError("SeatingCapacityBelowSeated") {}
 /** The event already has {@link MAX_PLANS_PER_EVENT} plans. 409-class. */
 export class SeatingPlanLimit extends Data.TaggedError("SeatingPlanLimit") {}
-/** The plan is the event's selected plan, which cannot be deleted. 409-class. */
 class SeatingPlanSelected extends Data.TaggedError("SeatingPlanSelected") {}
-/** The copy would take the wedding past {@link MAX_COPIED_ROWS_PER_DAY} rows
- *  copied today. 409-class. */
 class SeatingCopyBudget extends Data.TaggedError("SeatingCopyBudget") {}
 
 /**
@@ -154,9 +115,6 @@ export interface SeatDto {
   tableId: string | null;
 }
 
-// ── Predicates shared by the writes ────────────────────────────────────────
-
-/** The event is this wedding's. */
 const eventOfWedding = (db: Db, weddingId: string, eventId: string) =>
   db
     .select({ id: events.id })
@@ -170,14 +128,12 @@ const eventOfWedding = (db: Db, weddingId: string, eventId: string) =>
  */
 type PlanRef = string | SQLWrapper;
 
-/** The plan, if this wedding's. */
 const planOfWedding = (db: Db, weddingId: string, planId: PlanRef) =>
   db
     .select({ id: seatingPlans.id })
     .from(seatingPlans)
     .where(and(eq(seatingPlans.id, planId), eq(seatingPlans.weddingId, weddingId)));
 
-/** The plan's event, if the plan is this wedding's. */
 const eventOfPlan = (db: Db, weddingId: string, planId: PlanRef) => {
   const p = alias(seatingPlans, "seat_plan_event");
   return db
@@ -186,7 +142,6 @@ const eventOfPlan = (db: Db, weddingId: string, planId: PlanRef) => {
     .where(and(eq(p.id, planId), eq(p.weddingId, weddingId)));
 };
 
-/** The id of the event's plan in use, if the event is this wedding's. */
 const planInUseOf = (db: Db, weddingId: string, eventId: string) =>
   db
     .select({ id: seatingPlans.id })
@@ -199,7 +154,6 @@ const planInUseOf = (db: Db, weddingId: string, eventId: string) =>
       ),
     );
 
-/** `tableId` is a table in `planId` of `weddingId`. */
 function tableInPlan(db: Db, weddingId: string, planId: PlanRef, tableId: string): SQL {
   const t = alias(seatingTables, "seat_target");
   return exists(
@@ -210,8 +164,6 @@ function tableInPlan(db: Db, weddingId: string, planId: PlanRef, tableId: string
   );
 }
 
-/** The table has a free seat. Read inside the same statement as the write, so
- *  a D1 batch — one transaction — cannot seat past it. */
 function roomAt(db: Db, tableId: string): SQL {
   const seated = alias(seatingAssignments, "seat_room");
   const table = alias(seatingTables, "seat_room_table");
@@ -221,7 +173,6 @@ function roomAt(db: Db, tableId: string): SQL {
     .where(eq(table.id, tableId))}`;
 }
 
-/** The guest belongs to an active guest household of this wedding. */
 function activeGuestOfWedding(db: Db, weddingId: string, guestId: string): SQL {
   const g = alias(guests, "seat_guest");
   const f = alias(families, "seat_family");
@@ -241,7 +192,6 @@ function activeGuestOfWedding(db: Db, weddingId: string, guestId: string): SQL {
   );
 }
 
-/** A guest's seat in the plan, if the plan is this wedding's. */
 const seatInPlan = (db: Db, weddingId: string, planId: PlanRef, guestId: string) =>
   and(
     eq(seatingAssignments.planId, planId),
@@ -263,16 +213,8 @@ const tableColumns = {
   sortOrder: seatingTables.sortOrder,
 };
 
-/** A JSON path naming `column`'s value as a key, for a map bound as one JSON
- *  object. Ids are word characters and hyphens (the schema refuses anything
- *  else, and the API mints nothing else), which keeps them safe inside it. */
 const keyPath = (column: SQL) => sql`'$."' || ${column} || '"'`;
 
-/**
- * Why a seat write left the guest where they were. Read only on the refusal
- * path, in one round trip, and checked in the order a caller can act on: the
- * plan, then the table, then the guest, then the table's room.
- */
 function diagnoseSeat(
   db: Db,
   input: { weddingId: string; planId: PlanRef; guestId: string; tableId: string },
@@ -325,12 +267,6 @@ function diagnoseSeat(
   });
 }
 
-/**
- * The INSERT of a table at the end of the plan's order. One statement: the
- * plan must be this wedding's, and must have room for another table — both
- * read where the row is written. The table takes the plan's own event and
- * wedding. Returns the table, or nothing when refused.
- */
 function insertTable(
   db: Db,
   input: { weddingId: string; planId: PlanRef; name: string; capacity: number },
@@ -341,7 +277,6 @@ function insertTable(
   return db
     .insert(seatingTables)
     .select(
-      // Every `seating_tables` column, in the table's order.
       db
         .select({
           id: bound(id, seatingTables.id),
@@ -372,8 +307,6 @@ function insertTable(
     .returning(tableColumns);
 }
 
-/** A plan row as SQLite returns it through a raw `RETURNING` or batch read,
- *  where a boolean column can arrive as 0 or 1. */
 const asPlan = (row: { id: string; name: string; selected: unknown }): SeatingPlanDto => ({
   id: row.id,
   name: row.name,
@@ -393,9 +326,6 @@ export const seatingService = {
   ): Effect.Effect<SeatingChartDto, SeatingEventNotFound | SeatingPlanNotFound, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // The plan read: the one named, or the event's selected plan. A plan of
-      // another event or wedding matches no table and no seat here, and is
-      // refused below because the event's plans do not list it.
       const viewed: SQLWrapper =
         planId !== undefined ? sql`${planId}` : planInUseOf(db, weddingId, eventId);
       const [eventRows, planRows, tableRows, guestRows] = (yield* dbQuery(() =>
@@ -431,8 +361,6 @@ export const seatingService = {
               asc(seatingTables.createdAt),
               asc(seatingTables.id),
             ),
-          // Every result column has its own name: the D1 driver's batch path
-          // keys a row by column name, so two `id`s would collapse into one.
           db
             .select({
               id: guests.id,
@@ -550,7 +478,6 @@ export const seatingService = {
       const spent = alias(seatingCopyBudget, "copy_spent");
       const costTables = alias(seatingTables, "copy_cost_table");
       const costSeats = alias(seatingAssignments, "copy_cost_seat");
-      // The rows a copy of `from` writes: its tables and its seats.
       const copyCost = (from: string) =>
         sql`${db
           .select({ n: count() })
@@ -562,7 +489,6 @@ export const seatingService = {
       const planInsert = db
         .insert(seatingPlans)
         .select(
-          // Every `seating_plans` column, in the table's order.
           db
             .select({
               id: bound(id, seatingPlans.id),
@@ -618,7 +544,6 @@ export const seatingService = {
       if (copyFrom === undefined) {
         created = yield* dbQuery(() => planInsert.all());
       } else {
-        // Old table id → new table id, for every table of the source.
         const sourceTables = yield* dbQuery(() =>
           db
             .select({ id: seatingTables.id })
@@ -629,8 +554,6 @@ export const seatingService = {
         const tableMap = JSON.stringify(
           Object.fromEntries(sourceTables.map((t) => [t.id, `stb_${crypto.randomUUID()}`])),
         );
-        // True only once the new plan exists, which it does only if every rule
-        // its INSERT carries held.
         const planWritten = exists(
           db
             .select({ one: sql`1` })
@@ -643,13 +566,11 @@ export const seatingService = {
         const seatPath = keyPath(outerColumn(fromSeat.tableId));
         const [, plans] = (yield* dbQuery(() =>
           commitBatchResults(db, [
-            // Earlier days' counts, any wedding's: only today's is read.
             db.delete(seatingCopyBudget).where(lt(seatingCopyBudget.day, day)),
             planInsert,
             db
               .insert(seatingCopyBudget)
               .select(
-                // Every `seating_copy_budget` column, in the table's order.
                 db
                   .select({
                     weddingId: source.weddingId,
@@ -664,7 +585,6 @@ export const seatingService = {
                 set: { copied: sql`${seatingCopyBudget.copied} + excluded.copied` },
               }),
             db.insert(seatingTables).select(
-              // Every `seating_tables` column, in the table's order.
               db
                 .select({
                   id: sql`json_extract(${tableMap}, ${tablePath})`.as("id"),
@@ -673,10 +593,6 @@ export const seatingService = {
                   planId: bound(id, seatingTables.planId),
                   name: fromTable.name,
                   capacity: fromTable.capacity,
-                  // Each table's place in the source's own order, which breaks
-                  // a tie on `sort_order` by creation and then id: the copies
-                  // share one creation time and have new ids, so a copied tie
-                  // would otherwise reorder.
                   sortOrder:
                     sql`row_number() over (order by ${fromTable.sortOrder}, ${fromTable.createdAt}, ${fromTable.id}) - 1`.as(
                       "sort_order",
@@ -695,7 +611,6 @@ export const seatingService = {
                 ),
             ),
             db.insert(seatingAssignments).select(
-              // Every `seating_assignments` column, in the table's order.
               db
                 .select({
                   tableId: sql`json_extract(${tableMap}, ${seatPath})`.as("table_id"),
@@ -743,7 +658,6 @@ export const seatingService = {
       if (copyFrom !== undefined && sourceRows.length === 0) {
         return yield* Effect.fail(new SeatingPlanNotFound());
       }
-      // The event had room, so the copy was refused for what it would write.
       if (copyFrom !== undefined && (planCount[0]?.n ?? 0) < MAX_PLANS_PER_EVENT) {
         metricSeatingWriteRefused("copy_budget");
         return yield* Effect.fail(new SeatingCopyBudget());
@@ -1069,7 +983,6 @@ export const seatingService = {
           db
             .insert(seatingAssignments)
             .select(
-              // Every `seating_assignments` column, in the table's order.
               db
                 .select({
                   tableId: bound(tableId, seatingAssignments.tableId),
@@ -1106,9 +1019,6 @@ export const seatingService = {
             .where(seatInPlan(db, weddingId, planId, guestId)),
         ]),
       );
-      // The writes say what they did, inside the same transaction: a moved
-      // seat comes back from the UPDATE, a new one from the INSERT, and a seat
-      // already at this table from neither.
       const moved = (results[0] as unknown[]).length > 0;
       const seated = (results[1] as unknown[]).length > 0;
       const after = (results[2] as Array<{ tableId: string }>)[0]?.tableId ?? null;
@@ -1120,8 +1030,6 @@ export const seatingService = {
       return { guestId, tableId };
     }).pipe(Effect.withSpan("cire.seating.seat"));
   },
-
-  // ── The event's plan in use, through the event's own addresses ──────────
 
   /**
    * Add a table to the event's plan in use, making that plan, "Plan 1", when
@@ -1147,7 +1055,6 @@ export const seatingService = {
           db
             .insert(seatingPlans)
             .select(
-              // Every `seating_plans` column, in the table's order.
               db
                 .select({
                   id: bound(`spl_${crypto.randomUUID()}`, seatingPlans.id),
@@ -1188,8 +1095,6 @@ export const seatingService = {
         metricSeatingTableWrite("create");
         return table;
       }
-      // The event, if it is this wedding's, has a plan in use now: the batch
-      // made one where it had none. So only a full plan refuses a table.
       const [event] = yield* dbQuery(() => eventOfWedding(db, weddingId, eventId).all());
       if (!event) return yield* Effect.fail(new SeatingEventNotFound());
       metricSeatingWriteRefused("table_limit");
@@ -1237,7 +1142,6 @@ export const seatingService = {
       return yield* seatingService
         .seat({ weddingId, planId: planInUseOf(db, weddingId, eventId), guestId, tableId })
         .pipe(
-          // No plan in use: the event is not this wedding's, or has no plan.
           Effect.catchTag("SeatingPlanNotFound", () =>
             Effect.gen(function* () {
               const [event] = yield* dbQuery(() => eventOfWedding(db, weddingId, eventId).all());
@@ -1251,7 +1155,6 @@ export const seatingService = {
   },
 };
 
-/** Rows of one plan a change removes. */
 type PlanCount = { planId: string | null; n: number };
 
 /** What a guest-list change would take off the seating plans. */
@@ -1295,7 +1198,6 @@ export function seatingLoss(
     const weddingEvents = () =>
       db.select({ id: events.id }).from(events).where(eq(events.weddingId, weddingId));
     const lostSeat = and(
-      // Through the wedding's events, whose ids lead the seats' event index.
       inArray(seatingAssignments.eventId, weddingEvents()),
       or(
         inArray(seatingAssignments.guestId, jsonEachIn(removed.guestIds)),

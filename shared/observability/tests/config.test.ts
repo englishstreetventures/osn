@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { loadConfig } from "../src/config";
 
-/** Isolate env mutations so tests don't leak into each other. */
 const savedEnv: Record<string, string | undefined> = {};
 const OSN_KEYS = [
   "OSN_ENV",
@@ -35,7 +34,7 @@ describe("loadConfig", () => {
     expect(cfg.env).toBe("local");
     expect(cfg.logLevel).toBe("debug");
     expect(cfg.otlpEndpoint).toBeUndefined();
-    expect(cfg.traceSampleRatio).toBe(1.0); // local default
+    expect(cfg.traceSampleRatio).toBe(1.0);
     expect(cfg.serviceNamespace).toBe("osn");
   });
 
@@ -57,7 +56,7 @@ describe("loadConfig", () => {
     process.env.OSN_ENV = "production";
     process.env.OSN_TRACE_SAMPLE_RATIO = "99";
     const cfg = loadConfig();
-    expect(cfg.traceSampleRatio).toBe(0.1); // fell back to prod default
+    expect(cfg.traceSampleRatio).toBe(0.1);
   });
 
   it("parses OTEL_EXPORTER_OTLP_HEADERS", () => {
@@ -70,7 +69,6 @@ describe("loadConfig", () => {
     });
   });
 
-  // Header values are parsed strictly, rejecting CRLF and control characters.
   it("rejects OTEL_EXPORTER_OTLP_HEADERS with CRLF in values", () => {
     process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "https://otlp.example.test/otlp";
     process.env.OTEL_EXPORTER_OTLP_HEADERS = "authorization=Bearer\r\nX-Evil: injected";
@@ -89,9 +87,6 @@ describe("loadConfig", () => {
     expect(() => loadConfig()).toThrow(/invalid header name/);
   });
 
-  // The Workers set no endpoint and export nothing, so a stale or malformed
-  // header value there must not stop the logger (and every request and cron
-  // sweep that runs on it) from building.
   it("ignores OTEL_EXPORTER_OTLP_HEADERS when no endpoint is set", () => {
     process.env.OTEL_EXPORTER_OTLP_HEADERS = "authorization=Bearer\r\nX-Evil: injected";
     const cfg = loadConfig();
@@ -99,7 +94,6 @@ describe("loadConfig", () => {
     expect(cfg.otlpHeaders).toEqual({});
   });
 
-  // Rejects a mismatch between OSN_ENV=production and an explicit env override.
   it("throws when OSN_ENV=production but the override disagrees", () => {
     process.env.OSN_ENV = "production";
     expect(() => loadConfig({ env: "local" })).toThrow(/production/);
@@ -135,7 +129,7 @@ describe("loadConfig", () => {
     process.env.OSN_LOG_LEVEL = "debug";
     expect(loadConfig().logLevel).toBe("debug");
     process.env.OSN_LOG_LEVEL = "junk";
-    expect(loadConfig().logLevel).toBe("debug"); // local env defaults to debug
+    expect(loadConfig().logLevel).toBe("debug");
   });
 
   it("defaults log level to info in production", () => {

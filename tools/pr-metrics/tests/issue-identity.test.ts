@@ -1,11 +1,3 @@
-// Which issue a card names, and what it divides spend by. The two answers are
-// separate on purpose: `issue.number` is the issue the branch was cut for,
-// `complexity.declared` is the sum of the ratings of every issue in this
-// repository the pull request closes, or, for a pull request that links none,
-// of the tracker issues it closes. A pull request that closes several issues
-// must never be divided by one of them, and the one it names must never depend
-// on the order GitHub happens to list them in.
-
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -78,9 +70,6 @@ describe("bodyIssueLinks reads prose only", () => {
 });
 
 describe("selectIssues — the branch's own issue", () => {
-  // An orchestrated child pull request closes its own issue and advances the
-  // epic above it. The issue it closes is the branch's, whichever line comes
-  // first; the epic is never its identity.
   test.each([
     ["Closes first", "Closes #1041\n\nPart of #1000"],
     ["Part of first", "Part of #1000\n\nCloses #1041"],

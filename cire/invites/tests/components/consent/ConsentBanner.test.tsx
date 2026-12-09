@@ -20,13 +20,8 @@ import { onSecureOriginWithJar } from "../../test-support/secure-origin";
 const bannerOf = (container: HTMLElement) =>
   container.querySelector<HTMLElement>('section[aria-label="Privacy choices"]');
 
-/**
- * `dialog`, not `[role="dialog"]`: the panel is the platform's own `<dialog>`
- * now, and its dialog role is implicit rather than an attribute.
- */
 const dialog = () => document.querySelector("dialog");
 
-/** The first-layer prompt's dialog, told apart from the preferences one by its heading. */
 const prompt = () =>
   [...document.querySelectorAll("dialog")].find(
     (candidate) => candidate.querySelector("h2")?.textContent === "Privacy choices",
@@ -38,14 +33,8 @@ const buttonLabels = (root: HTMLElement) =>
 const buttonOf = (root: HTMLElement, label: string) =>
   [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
 
-/**
- * What both forms of the prompt must say and offer. `within` is the form's
- * root: the banner's `<section>` or the prompt's `<dialog>`.
- */
 function sharedPromptContract(mount: () => HTMLElement) {
   it("tells the guest third-party content stays off until they allow it, and names who gets the data", () => {
-    // Nothing of Google's or Pinterest's loads before the guest says yes, and
-    // the prompt says so — naming both companies and what they would see.
     const text = mount().textContent ?? "";
 
     expect(text).toContain("Google");
@@ -55,8 +44,6 @@ function sharedPromptContract(mount: () => HTMLElement) {
   });
 
   it("names the answer that allows it", () => {
-    // The highlighted answer keeps it off; the copy says which one turns it on,
-    // so neither label needs working out.
     expect(mount().querySelector("p")?.textContent).toContain("“Accept all”");
   });
 
@@ -67,9 +54,6 @@ function sharedPromptContract(mount: () => HTMLElement) {
   });
 
   it("offers 'Accept all', 'Reject all' and 'Choose', in that order, all three alike", () => {
-    // Refusing must be exactly as easy and as visible as accepting. One
-    // component draws all three, so no answer can be promoted above another by
-    // a tweak to one button.
     const root = mount();
     expect(buttonLabels(root)).toEqual(["Accept all", "Reject all", "Choose"]);
     const all = buttonOf(root, "Accept all");
@@ -87,7 +71,6 @@ function sharedPromptContract(mount: () => HTMLElement) {
     expect(record).not.toBeNull();
     expect(record!.grants.pinterest).toBe(false);
     expect(record!.grants.maps).toBe(false);
-    // Necessary storage stays on — it is what remembers this very refusal.
     expect(record!.grants.necessary).toBe(true);
     expect(bannerOf(document.body)).toBeNull();
     expect(prompt()).toBeNull();
@@ -112,8 +95,6 @@ function sharedPromptContract(mount: () => HTMLElement) {
   });
 
   it("hands over to the preferences dialog on 'Choose', leaving one dialog", () => {
-    // Two competing sets of answers on screen at once would be ambiguous about
-    // which one governs.
     fireEvent.click(buttonOf(mount(), "Choose"));
 
     expect(consentPreferencesOpen()).toBe(true);
@@ -165,9 +146,6 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
   });
 
   it("comes straight back if the browser closes it anyway, and records nothing", () => {
-    // A browser that allows a `cancel` to be refused only after the guest has
-    // interacted closes the dialog regardless, which `Modal` reports as
-    // `close`. Nothing but an answer may end the prompt.
     const { container } = render(() => <ConsentBanner />);
     const first = prompt()!;
     first.dispatchEvent(new Event("close"));
@@ -195,8 +173,6 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
   });
 
   it("asks on https even when a bare cookie says the guest decided", () => {
-    // A sibling *.cireweddings.com origin can plant a bare `cire_consent`; on
-    // https only the guest's own `__Host-` cookie counts.
     const planted = encodeConsentRecord(makeConsentRecord(allGrants(), new Date()));
     onSecureOriginWithJar(`cire_consent=${planted}`, () => {
       render(() => <ConsentBanner />);
@@ -205,9 +181,6 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
   });
 
   it("goes away on a page restored from the back/forward cache if the guest answered elsewhere", () => {
-    // The guest follows the prompt's privacy link, answers on that page and
-    // comes back: the browser shows this page as it was, dialog and all, and
-    // only `pageshow` says so.
     render(() => <ConsentBanner />);
     expect(prompt()).not.toBeNull();
     writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
@@ -250,8 +223,6 @@ describe("ConsentBanner as a banner (the legal pages)", () => {
   });
 
   it("does NOT show the banner to a guest who already REFUSED", () => {
-    // The behaviour that separates a consent prompt from a nag: a refusal is a
-    // decision and is remembered, so it is never re-asked on the next page load.
     seedConsentForTest({ pinterest: false });
     expect(mount()).toBeNull();
   });
@@ -270,20 +241,12 @@ describe("ConsentPreferences dialog", () => {
   });
 
   it("is a dialog named by its own visible heading", () => {
-    // `aria-modal` is not asserted here and is not set: a `showModal()` dialog
-    // is modal to the accessibility tree by construction, and writing the
-    // attribute on top of that is the way to end up with one that says modal
-    // while the element was opened non-modally. `Modal`'s own browser suite is
-    // what checks it actually opens modally.
     const panel = dialog()!;
     expect(panel.tagName).toBe("DIALOG");
     const labelId = panel.getAttribute("aria-labelledby")!;
     expect(panel.querySelector(`#${labelId}`)?.textContent).toContain("privacy choices");
   });
 
-  // Withdrawal stops a vendor's embed and its code; it takes back nothing the
-  // vendor already received or stored. The dialog is what the guest reads when
-  // they withdraw, so it states that limit in short, and never claims more.
   it("says withdrawal stops a vendor without claiming to take back what it received", () => {
     const text = dialog()!.textContent ?? "";
     expect(text).toContain("Turning something off takes effect at once; the page may reload.");
@@ -292,10 +255,7 @@ describe("ConsentPreferences dialog", () => {
   });
 
   it("offers exactly the two switches and Save", () => {
-    // What the site stores to work at all is necessary and lives in the
-    // privacy notice; the sheet asks only about the two third parties.
     const panel = dialog()!;
-    // Each box is named by its title alone; its summary describes it.
     const names = within(panel)
       .getAllByRole("checkbox")
       .map((box) => box.getAttribute("aria-labelledby"))
@@ -312,8 +272,6 @@ describe("ConsentPreferences dialog", () => {
   });
 
   it("does not persist a switch until Save is pressed", () => {
-    // A guest who flicks a switch to see what it covers and then closes the
-    // sheet must not have changed anything — in either direction.
     fireEvent.click(switchOf(dialog()!, "Google Maps"));
 
     expect(readConsentFromDocument()).toBeNull();
@@ -348,20 +306,12 @@ describe("ConsentPreferences dialog", () => {
       panel.querySelector('a[href="https://policy.pinterest.com/privacy-policy"]'),
     ).not.toBeNull();
     expect(panel.querySelector('a[href="https://policies.google.com/privacy"]')).not.toBeNull();
-    // Each is named by its words and says it opens a new tab; the arrow is
-    // for the eye only.
     expect(
       within(panel).getAllByRole("link", { name: /^privacy policy ?\(opens in a new tab\)$/ }),
     ).toHaveLength(2);
   });
 
   it("treats a dismissal as no decision at all, whatever dismissed it", () => {
-    // Escape and a backdrop click are the platform's now — `<dialog>` does the
-    // key, and `Modal` does the hit-test — so both arrive here as one `close`
-    // event, and this asserts what the app owns: the draft is discarded, the
-    // store reopens to nothing saved, and the banner is still owed an answer.
-    // The two gestures themselves are in the browser tier, where a real
-    // `<dialog>` exists to perform them.
     const panel = dialog()!;
     fireEvent.click(switchOf(panel, "Pinterest moodboards"));
 
@@ -381,8 +331,6 @@ describe("ConsentPreferencesLink", () => {
   });
 
   it("opens the dialog for a guest who already decided", () => {
-    // The standing withdrawal route. Consent must be as easy to take back as it
-    // was to give, and by then the banner is long gone.
     seedConsentForTest({ pinterest: true });
     const { getByText } = render(() => <ConsentPreferencesLink />);
 
@@ -406,8 +354,6 @@ describe("ConsentPreferencesLink", () => {
   });
 
   it("renders only ONE dialog when a banner is also on the page", () => {
-    // Two hosts each rendering their own dialog would give the guest two
-    // independent drafts, and whichever was saved last would silently win.
     render(() => <ConsentBanner prompt="banner" />);
     const { getByText } = render(() => <ConsentPreferencesLink />);
 
@@ -416,12 +362,10 @@ describe("ConsentPreferencesLink", () => {
   });
 });
 
-/** The switch whose label reads `label`. */
 function switchOf(panel: HTMLElement, label: string): HTMLInputElement {
   return within(panel).getByRole("checkbox", { name: label }) as HTMLInputElement;
 }
 
-/** Solid's createUniqueId produces ids that need escaping in a CSS selector. */
 function cssEscape(id: string): string {
   return id.replace(/([^\w-])/g, "\\$1");
 }

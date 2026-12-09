@@ -1,7 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
-/** The figure's step: `md` for a stat among others, `lg` for the one a page leads with. */
 const FIGURE_SIZE = {
   md: "base:text-ui-xl",
   lg: "base:text-ui-2xl",

@@ -92,24 +92,16 @@ type Pending = "enroll" | "disable" | null;
 const KEY_COPY_FAILED = "Couldn't copy the setup key. Copy it by hand.";
 const NAME_HOLDS_KEY = "That's your setup key. Name the device, or leave this blank.";
 
-/** The setup key in groups of four, a space between. */
 function groupsOfFour(key: string): string {
   return key.match(/.{1,4}/g)?.join(" ") ?? key;
 }
 
-/** How many of the key's characters in a row make a name hold it. */
 const KEY_RUN = 8;
 
-/** Text in the key's alphabet alone: upper case, A to Z and 2 to 7. */
 function inKeyAlphabet(text: string): string {
   return text.toUpperCase().replace(/[^A-Z2-7]/g, "");
 }
 
-/**
- * Whether a device name holds `KEY_RUN` or more of the key's characters in a
- * row, however it was spaced, separated, cased or cut short by the field's
- * 64 characters.
- */
 function holdsKey(name: string, key: string): boolean {
   const typed = inKeyAlphabet(name);
   const whole = inKeyAlphabet(key);
@@ -119,14 +111,8 @@ function holdsKey(name: string, key: string): boolean {
   return false;
 }
 
-/**
- * A copy of a selection inside the key takes the key without its spaces, as
- * Copy does. A selection that reaches outside it is copied as the browser
- * would.
- */
 function copyKeyWithoutSpaces(event: ClipboardEvent & { currentTarget: HTMLElement }) {
   const selection = document.getSelection();
-  // One range with something in it; anything else is the browser's to copy.
   if (!event.clipboardData || !selection || selection.rangeCount !== 1) return;
   if (selection.isCollapsed) return;
   if (!event.currentTarget.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
@@ -134,7 +120,6 @@ function copyKeyWithoutSpaces(event: ClipboardEvent & { currentTarget: HTMLEleme
   event.clipboardData.setData("text/plain", selection.toString().replace(/\s+/g, ""));
 }
 
-/** The row's meta lines, in the passkey rows' words; no "Added" line without its day. */
 function metaLines(status: TotpStatus): readonly [string] | readonly [string, string] {
   const used = lastUsedLine(status.lastUsedAt);
   return status.createdAt === null ? [used] : [`Added ${dayDate(status.createdAt)}`, used];
@@ -143,38 +128,23 @@ function metaLines(status: TotpStatus): readonly [string] | readonly [string, st
 export function TotpView(props: TotpViewProps) {
   const [heading, setHeading] = createSignal<HTMLHeadingElement>();
   const status = props.read ?? ownRead(() => props.client.status());
-  /**
-   * The status once a read has landed, and nothing before, after one failed,
-   * or after a change to it, until it is read again: the view shows its own
-   * placeholder meanwhile.
-   */
   const current = status.value;
-  /** A first read, or one after a change, is out. */
   const loading = () => status.state() === "pending";
-  /** The app's name, or what the row calls an unnamed one. */
   const appName = () => current()?.label?.trim() || "Authenticator app";
 
-  // The only place the shared secret exists in this component. Cleared on
-  // every exit from the enrolment panel, including unmount.
   const [enrollment, setEnrollment] = createSignal<TotpEnrollment | null>(null);
   const [code, setCode] = createSignal("");
   const [label, setLabel] = createSignal("");
   const [pending, setPending] = createSignal<Pending>(null);
   const [busy, setBusy] = createSignal(false);
-  // A refused code sits under the code boxes, tied to them; any other
-  // failure under the heading's note. Errors are lines, never toasts: toasts
-  // are for success.
   const [error, setError] = createSignal<(FieldError & { code: boolean }) | null>(null);
   const codeError = () => (error()?.code ? error() : null);
   const codeLabelId = createUniqueId();
   const codeErrorId = createUniqueId();
   const keyLabelId = createUniqueId();
-  // A device name that holds the key: refused here, under the name field.
   const [nameError, setNameError] = createSignal(false);
   const nameErrorId = createUniqueId();
   let nameInput: HTMLInputElement | undefined;
-  // The key's Copy: "Copied" beside it, or the refused line above it. Held
-  // across panels, so a second panel's first "Copied" is still read out.
   const clip = createCopy(KEY_COPY_FAILED);
 
   function clearEnrollment() {
@@ -191,15 +161,9 @@ export function TotpView(props: TotpViewProps) {
     void clip.copy(shown.totpSecret, () => enrollment() === shown);
   }
 
-  // The action pressed while the status is read again: busy until it lands.
   const [checking, setChecking] = createSignal<Pending>(null);
   const locked = () => busy() || pending() !== null || checking() !== null;
 
-  /**
-   * Opens the step-up for `action` once no read of the status is out, and
-   * only if the status then still says `enrolled` is `wanted`. Busy from the
-   * press; when no read is out the wait ends before anything paints.
-   */
   async function onFreshStatus(action: "enroll" | "disable", wanted: boolean) {
     if (locked()) return;
     setError(null);
@@ -214,8 +178,6 @@ export function TotpView(props: TotpViewProps) {
       setPending(action);
       return;
     }
-    // The pressed button went with what the read changed: say so, and keep
-    // focus on the panel. A failed read says so in its own line.
     if (fresh) {
       setError({
         ...plainError(
@@ -231,8 +193,6 @@ export function TotpView(props: TotpViewProps) {
 
   const requestEnroll = () => void onFreshStatus("enroll", false);
 
-  // The step-up sheet asks before the removal: its title names it, its warning
-  // says what it costs, and the factor picked there commits it.
   const requestDisable = () => void onFreshStatus("disable", true);
 
   async function handleStepUp(token: StepUpToken) {
@@ -243,8 +203,6 @@ export function TotpView(props: TotpViewProps) {
     let finish: ((end: WriteEnd<TotpStatus>) => void) | undefined;
     try {
       if (action === "enroll") {
-        // Starting an enrolment changes no status; the step-up before it
-        // moved a factor's "Last used", so the tab is read again.
         finish = status.write();
         setEnrollment(
           await props.client.enrollBegin({
@@ -280,25 +238,17 @@ export function TotpView(props: TotpViewProps) {
     }
     setBusy(true);
     setError(null);
-    // The confirm runs no step-up: the one before the enrolment began did.
     const finish = status.write({ steppedUp: false });
     try {
       await props.client.enrollComplete({
         code: code(),
         label: label().trim() || undefined,
       });
-      // Before anything else can fail: once the credential exists the secret
-      // has no further use here, and the panel that displays it must not
-      // survive this line.
       clearEnrollment();
-      // Its times are the server's: read again, the placeholder meanwhile.
       finish("unknown");
       toast.success("Authenticator app added");
     } catch (e) {
       finish(writeEnd(e));
-      // The pending secret is parked server-side for ten minutes. Past that
-      // the code cannot be checked against anything and the user has to start
-      // again — so the error keeps the panel, and "Cancel" is the way out.
       setError({ ...fieldError(describeAuthError(e, "code"), e), code: true });
     } finally {
       setBusy(false);
@@ -307,10 +257,6 @@ export function TotpView(props: TotpViewProps) {
 
   return (
     <div class="flex flex-col gap-3">
-      {/* The heading, the intro, then the action: a phone's order. Below `md`
-          the intro takes the row's whole width, so the action sits under it
-          at its own width. From `md` the intro goes last, so the action sits
-          beside the heading, and still wraps under it when the two do not fit. */}
       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
         <h2
           ref={setHeading}
@@ -344,9 +290,6 @@ export function TotpView(props: TotpViewProps) {
         )}
       </Show>
 
-      {/* The status row's place: a row's placeholder while a read is out, the
-          failure, or the enrolled app. Drawn only when one of them shows, so
-          an account with none set up gets no empty slot. */}
       <Show
         when={
           enrollment() === null &&
@@ -390,10 +333,6 @@ export function TotpView(props: TotpViewProps) {
 
       <Show when={enrollment()}>
         {(secret) => (
-          // Below `md` the step drops its frame, so the code row keeps the
-          // column Settings' card gives it (§4 Layout in DESIGN.md).
-          // A step, not a row, so not a `Card`: `Card` cannot drop its edge
-          // below `md`.
           <div class="rounded-ui-md border-ui-hairline flex flex-col gap-4 border p-4 max-md:border-0 max-md:p-0">
             <div class="flex flex-col gap-1">
               <h3 class="text-ui-ink text-ui-base font-medium">
@@ -406,21 +345,13 @@ export function TotpView(props: TotpViewProps) {
 
             <QrCode
               value={secret().otpauthUri}
-              // Never the URI itself: it carries the whole shared secret, and
-              // an accessible name is read aloud and copied into tooling.
               label="QR code to set up your authenticator app. If you can't scan it, use the setup key below."
             />
 
-            {/* The key, its Copy and what the copy did: a figure, the code
-                listing it is, named by its caption, since `code` takes no
-                name of its own. */}
             <figure aria-labelledby={keyLabelId} class="flex flex-col gap-1.5">
               <figcaption class={labelVariants()} id={keyLabelId}>
                 Or enter this setup key by hand
               </figcaption>
-              {/* Selectable text, not an image: this is the QR's text
-                  alternative and the only path for anyone who cannot scan.
-                  Two lines on a phone break evenly, four groups each. */}
               <code
                 translate="no"
                 class="bg-ui-surface-sunk rounded-ui-md font-ui-mono text-ui-sm text-ui-ink px-3 py-2 text-balance select-all"
@@ -428,8 +359,6 @@ export function TotpView(props: TotpViewProps) {
               >
                 {groupsOfFour(secret().totpSecret)}
               </code>
-              {/* 12px from the key and from Copy, as `RecoveryCodesView`'s
-                  copy line sits between its well and its buttons. */}
               <Show when={clip.failure()}>
                 {(line) => (
                   <Notice tone="danger" size="inline" alert class="mt-1.5">
@@ -437,10 +366,6 @@ export function TotpView(props: TotpViewProps) {
                   </Notice>
                 )}
               </Show>
-              {/* "Copied" is said beside Copy, outside it (a button's content
-                  is not reliably read out), by a region drawn before any copy
-                  so the word arriving is announced. On the button's own row,
-                  so nothing moves as it comes and goes. */}
               <div class="mt-1.5 flex items-center gap-3">
                 <Button
                   variant="outline"
@@ -474,9 +399,6 @@ export function TotpView(props: TotpViewProps) {
                     aria-invalid={nameError() ? "true" : undefined}
                     value={label()}
                     maxlength={64}
-                    // A name, not a credential: no password manager offers to
-                    // fill it, and nothing typed here, a pasted key included,
-                    // goes to a spelling service.
                     autocomplete="off"
                     spellcheck="false"
                     autocorrect="off"
@@ -516,7 +438,6 @@ export function TotpView(props: TotpViewProps) {
               </Show>
             </div>
 
-            {/* 40px below `md`, as every action in the Security panels. */}
             <div class="flex gap-2">
               <Button
                 class="max-md:h-10"
@@ -550,8 +471,6 @@ export function TotpView(props: TotpViewProps) {
             onCancel={() => setPending(null)}
             runPasskeyCeremony={props.runPasskeyCeremony}
             passkeyOnly={props.passkeyOnly}
-            // Removing an authenticator may be authorised by that same
-            // authenticator — holding the device is the proof that matters.
             totpClient={action() === "disable" ? props.client : undefined}
             title={action() === "disable" ? `Remove ${appName()}?` : undefined}
             {...(action() === "disable"

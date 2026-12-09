@@ -1,0 +1,55 @@
+import type { BillingBinding } from "../../src/services/billing";
+
+/** One call a fake binding received, with what it was given. */
+export type BillingBindingCall =
+  | { readonly method: "check"; readonly input: { readonly ref: string; readonly feature: string } }
+  | { readonly method: "status"; readonly input: { readonly ref: string } }
+  | { readonly method: "checkout"; readonly input: Parameters<BillingBinding["checkout"]>[0] }
+  | { readonly method: "portal"; readonly input: Parameters<BillingBinding["portal"]>[0] }
+  | { readonly method: "catalogue"; readonly input: null };
+
+/** The answer every method gives when a case names none: the Worker could not say. */
+export const BILLING_UNAVAILABLE = { ok: false, error: "unavailable" } as const;
+
+/**
+ * A stand-in for the `BILLING` service binding: each method answers as `over`
+ * says, and `unavailable` where it says nothing. `calls` records every call in
+ * order, so a test can prove a refusal reached no method at all.
+ */
+export function fakeBillingBinding(over: Partial<BillingBinding> = {}): {
+  readonly binding: BillingBinding;
+  readonly calls: BillingBindingCall[];
+} {
+  const calls: BillingBindingCall[] = [];
+  const binding: BillingBinding = {
+    check: (ref, feature) => {
+      calls.push({ method: "check", input: { ref, feature } });
+      return over.check ? over.check(ref, feature) : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    status: (ref) => {
+      calls.push({ method: "status", input: { ref } });
+      return over.status ? over.status(ref) : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    checkout: (input) => {
+      calls.push({ method: "checkout", input });
+      return over.checkout ? over.checkout(input) : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    portal: (input) => {
+      calls.push({ method: "portal", input });
+      return over.portal ? over.portal(input) : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    catalogue: () => {
+      calls.push({ method: "catalogue", input: null });
+      return over.catalogue ? over.catalogue() : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+  };
+  return { binding, calls };
+}
+
+/** A binding whose `check` answers `vendor_pro` with `allowed`, as an active subscription or none. */
+export const vendorProAnswer = (allowed: boolean): Partial<BillingBinding> => ({
+  check: async () =>
+    allowed
+      ? { ok: true, allowed: true, reason: "subscription", status: "active", until: null }
+      : { ok: true, allowed: false, reason: "none", status: null, until: null },
+});

@@ -10,14 +10,6 @@ import type {
 } from "./schema";
 import { DbLive, Db } from "./service";
 
-/**
- * Seed profile references matching osn-db seed.
- *
- * usr_seed_me is a stable sentinel — the Pulse frontend compares
- * event.createdByProfileId against the real JWT sub at runtime, so
- * events owned by usr_seed_me will only show delete controls when
- * the signed-in profile's ID actually matches.
- */
 const U = {
   me: { id: "usr_seed_me", name: "You (seed)" },
   alice: { id: "usr_seed_alice", name: "Alice Chen" },
@@ -43,10 +35,6 @@ const U = {
 
 class SeedError extends Data.TaggedError("SeedError")<{ cause: unknown }> {}
 
-// ---------------------------------------------------------------------------
-// Seed venues
-// ---------------------------------------------------------------------------
-
 /**
  * Seed venues. Opaque `ven_*` ids for FK targets; `(orgHandle, handle)`
  * is what the public URL `/venues/:orgHandle/:venueHandle` resolves on.
@@ -70,7 +58,6 @@ export function buildSeedVenues(now: Date): NewVenue[] {
       longitude: -73.93,
       capacity: 250,
       hours: JSON.stringify({
-        // Mon–Wed closed, Thu–Sat 22:00 → 04:00 next day, Sun 22:00 → 03:00.
         "1": null,
         "2": null,
         "3": null,
@@ -131,7 +118,6 @@ export function buildSeedVenueEvents(now: Date): NewEvent[] {
   const ms = now.getTime();
   const dMs = (n: number) => ms + n * 86_400_000;
 
-  /** Builds a 22:00→05:00 club night a `dayOffset` away from now. */
   const clubNight = (
     id: string,
     dayOffset: number,
@@ -139,7 +125,7 @@ export function buildSeedVenueEvents(now: Date): NewEvent[] {
     extras: Partial<NewEvent> = {},
   ): NewEvent => {
     const start = new Date(dMs(dayOffset));
-    start.setUTCHours(3, 0, 0, 0); // 23:00 EDT (NYC, summer) — late-night slot
+    start.setUTCHours(3, 0, 0, 0);
     const end = new Date(start.getTime() + 7 * 3_600_000);
     return {
       id,
@@ -206,17 +192,13 @@ export function buildSeedLineup(now: Date): NewEventLineupSlot[] {
   const ms = now.getTime();
   const dMs = (n: number) => ms + n * 86_400_000;
 
-  /**
-   * Build a four-slot night anchored on `dayOffset`'s 22:00 UTC. Each
-   * slot is 90 minutes; the last set runs into the next day.
-   */
   const night = (
     eventId: string,
     dayOffset: number,
     artists: { name: string; role: NewEventLineupSlot["role"] }[],
   ): NewEventLineupSlot[] => {
     const base = new Date(dMs(dayOffset));
-    base.setUTCHours(3, 0, 0, 0); // 23:00 EDT, matches clubNight start
+    base.setUTCHours(3, 0, 0, 0);
     return artists.map((a, i) => {
       const start = new Date(base.getTime() + i * 90 * 60_000);
       const end = new Date(start.getTime() + 90 * 60_000);
@@ -262,10 +244,6 @@ export function buildSeedLineup(now: Date): NewEventLineupSlot[] {
   ];
 }
 
-// ---------------------------------------------------------------------------
-// Seed events
-// ---------------------------------------------------------------------------
-
 /**
  * Builds the seed event rows relative to the given `now`.
  * Exported so tests can assert on the data without hitting a real DB.
@@ -295,7 +273,6 @@ export function buildSeedEvents(now: Date): NewEvent[] {
   });
 
   return [
-    // ── Finished ──────────────────────────────────────────────────────────
     evt("evt_seed_finished1", U.alice, {
       title: "Jazz Night at the Cellar",
       description: "An intimate evening of live jazz across three sets.",
@@ -323,7 +300,6 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       status: "finished",
     }),
 
-    // ── Ongoing ───────────────────────────────────────────────────────────
     evt("evt_seed_ongoing1", U.bob, {
       title: "Farmers Market – Spring Edition",
       description: "Local produce, street food, and live acoustic sets.",
@@ -373,7 +349,6 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       status: "ongoing",
     }),
 
-    // ── Upcoming ──────────────────────────────────────────────────────────
     evt("evt_seed_upcoming1", U.me, {
       title: "Bun + Effect.ts Workshop",
       description: "Hands-on workshop covering Bun internals and Effect service patterns.",
@@ -494,10 +469,6 @@ export function buildSeedEvents(now: Date): NewEvent[] {
   ];
 }
 
-// ---------------------------------------------------------------------------
-// Seed series
-// ---------------------------------------------------------------------------
-
 /**
  * Two example series that exercise the recurring-events surfaces end-to-end:
  *
@@ -511,10 +482,8 @@ export function buildSeedEvents(now: Date): NewEvent[] {
  */
 export function buildSeedSeries(now: Date): NewEventSeries[] {
   const dayMs = 86_400_000;
-  // dtstart for yoga = Tuesday 6pm UTC, 3 weeks ago (so past/present/future)
   const yogaStart = new Date(now.getTime() - 21 * dayMs);
   yogaStart.setUTCHours(18, 0, 0, 0);
-  // dtstart for book club = 1 month ago (puts first occurrence in the past)
   const bookStart = new Date(now.getTime() - 30 * dayMs);
   bookStart.setUTCHours(19, 0, 0, 0);
 
@@ -670,10 +639,6 @@ export function buildSeedSeriesInstances(now: Date): NewEvent[] {
   return [...yogaInstances, ...bookInstances];
 }
 
-// ---------------------------------------------------------------------------
-// Seed RSVPs
-// ---------------------------------------------------------------------------
-
 /**
  * Builds RSVP rows. The social graph matters here:
  *
@@ -700,7 +665,6 @@ export function buildSeedRsvps(): NewEventRsvp[] {
   });
 
   return [
-    // ── Farmers Market (ongoing) — popular, lots of friends going ────────
     rsvp("evt_seed_ongoing1", U.me.id),
     rsvp("evt_seed_ongoing1", U.alice.id),
     rsvp("evt_seed_ongoing1", U.charlie.id),
@@ -708,26 +672,22 @@ export function buildSeedRsvps(): NewEventRsvp[] {
     rsvp("evt_seed_ongoing1", U.kai.id),
     rsvp("evt_seed_ongoing1", U.omar.id),
 
-    // ── Hack Day (ongoing) — tech crowd ─────────────────────────────────
     rsvp("evt_seed_ongoing2", U.me.id),
     rsvp("evt_seed_ongoing2", U.bob.id),
     rsvp("evt_seed_ongoing2", U.eli.id),
     rsvp("evt_seed_ongoing2", U.milo.id),
     rsvp("evt_seed_ongoing2", U.priya.id),
 
-    // ── Sunset Yoga (ongoing, created by me) ─────────────────────────────
     rsvp("evt_seed_ongoing3", U.me.id),
     rsvp("evt_seed_ongoing3", U.alice.id),
     rsvp("evt_seed_ongoing3", U.dana.id),
     rsvp("evt_seed_ongoing3", U.hana.id),
 
-    // ── Weekend Pottery (ongoing) ────────────────────────────────────────
     rsvp("evt_seed_ongoing4", U.dana.id),
     rsvp("evt_seed_ongoing4", U.faye.id),
     rsvp("evt_seed_ongoing4", U.luna.id),
     rsvp("evt_seed_ongoing4", U.rosa.id),
 
-    // ── Bun + Effect Workshop (upcoming, created by me) — friends RSVP'd ─
     rsvp("evt_seed_upcoming1", U.me.id),
     rsvp("evt_seed_upcoming1", U.alice.id),
     rsvp("evt_seed_upcoming1", U.bob.id),
@@ -737,7 +697,6 @@ export function buildSeedRsvps(): NewEventRsvp[] {
     rsvp("evt_seed_upcoming1", U.priya.id),
     rsvp("evt_seed_upcoming1", U.sam.id),
 
-    // ── Community 5K Run — mixed attendance ──────────────────────────────
     rsvp("evt_seed_upcoming2", U.bob.id),
     rsvp("evt_seed_upcoming2", U.george.id),
     rsvp("evt_seed_upcoming2", U.hana.id),
@@ -745,7 +704,6 @@ export function buildSeedRsvps(): NewEventRsvp[] {
     rsvp("evt_seed_upcoming2", U.quinn.id),
     rsvp("evt_seed_upcoming2", U.me.id, "maybe"),
 
-    // ── Rooftop Cocktail Mixer ───────────────────────────────────────────
     rsvp("evt_seed_upcoming3", U.alice.id),
     rsvp("evt_seed_upcoming3", U.dana.id),
     rsvp("evt_seed_upcoming3", U.faye.id),
@@ -754,20 +712,17 @@ export function buildSeedRsvps(): NewEventRsvp[] {
     rsvp("evt_seed_upcoming3", U.luna.id),
     rsvp("evt_seed_upcoming3", U.me.id),
 
-    // ── Photography Walk ─────────────────────────────────────────────────
     rsvp("evt_seed_upcoming4", U.bob.id),
     rsvp("evt_seed_upcoming4", U.hana.id),
     rsvp("evt_seed_upcoming4", U.nina.id),
     rsvp("evt_seed_upcoming4", U.me.id, "maybe"),
 
-    // ── Film Screening (created by me) — some friends maybe attending ────
     rsvp("evt_seed_upcoming5", U.me.id),
     rsvp("evt_seed_upcoming5", U.alice.id),
     rsvp("evt_seed_upcoming5", U.charlie.id),
     rsvp("evt_seed_upcoming5", U.eli.id, "maybe"),
     rsvp("evt_seed_upcoming5", U.rosa.id),
 
-    // ── Board Game Night — close friends ─────────────────────────────────
     rsvp("evt_seed_upcoming6", U.charlie.id),
     rsvp("evt_seed_upcoming6", U.me.id),
     rsvp("evt_seed_upcoming6", U.alice.id),
@@ -775,21 +730,18 @@ export function buildSeedRsvps(): NewEventRsvp[] {
     rsvp("evt_seed_upcoming6", U.eli.id),
     rsvp("evt_seed_upcoming6", U.faye.id),
 
-    // ── Afrobeats Dance Workshop ─────────────────────────────────────────
     rsvp("evt_seed_upcoming7", U.faye.id),
     rsvp("evt_seed_upcoming7", U.george.id),
     rsvp("evt_seed_upcoming7", U.hana.id),
     rsvp("evt_seed_upcoming7", U.sam.id),
     rsvp("evt_seed_upcoming7", U.me.id, "maybe"),
 
-    // ── Startup Pitch Night — strangers + friends-of-friends ─────────────
     rsvp("evt_seed_upcoming8", U.priya.id),
     rsvp("evt_seed_upcoming8", U.milo.id),
     rsvp("evt_seed_upcoming8", U.eli.id),
     rsvp("evt_seed_upcoming8", U.nina.id),
     rsvp("evt_seed_upcoming8", U.quinn.id),
 
-    // ── Korean BBQ Cookout — george's event, lots of friends going ───────
     rsvp("evt_seed_upcoming9", U.george.id),
     rsvp("evt_seed_upcoming9", U.me.id),
     rsvp("evt_seed_upcoming9", U.alice.id),
@@ -799,7 +751,6 @@ export function buildSeedRsvps(): NewEventRsvp[] {
     rsvp("evt_seed_upcoming9", U.kai.id),
     rsvp("evt_seed_upcoming9", U.omar.id),
 
-    // ── Weekly yoga series — next upcoming instance has friend attendance ─
     rsvp("evt_seed_yoga_w6", U.me.id),
     rsvp("evt_seed_yoga_w6", U.alice.id),
     rsvp("evt_seed_yoga_w6", U.dana.id),
@@ -808,7 +759,6 @@ export function buildSeedRsvps(): NewEventRsvp[] {
     rsvp("evt_seed_yoga_w7", U.faye.id),
     rsvp("evt_seed_yoga_w8", U.me.id, "maybe"),
 
-    // ── Monthly book club — spread across a few upcoming instances ───────
     rsvp("evt_seed_book_m2", U.alice.id),
     rsvp("evt_seed_book_m2", U.charlie.id),
     rsvp("evt_seed_book_m2", U.me.id),
@@ -817,16 +767,10 @@ export function buildSeedRsvps(): NewEventRsvp[] {
   ];
 }
 
-// ---------------------------------------------------------------------------
-// Run seed
-// ---------------------------------------------------------------------------
-
 const seed = Effect.gen(function* () {
   const { db } = yield* Db;
   const now = new Date();
 
-  // Order: venues + series (parent FK targets) → events (one-off + series
-  // instances + venue-attached) → lineup slots → RSVPs.
   yield* Effect.tryPromise({
     try: () => db.insert(venues).values(buildSeedVenues(now)).onConflictDoNothing(),
     catch: (cause) => new SeedError({ cause }),

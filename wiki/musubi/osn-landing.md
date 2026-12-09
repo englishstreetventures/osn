@@ -12,7 +12,7 @@ related:
   - "[[social]]"
   - "[[pulse-landing]]"
   - "[[cire-landing]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-09
 ---
 
 # Musubi Landing
@@ -108,7 +108,9 @@ under jsdom / SSR). No `console.*` anywhere (observability rule).
 | `SITE` | Canonical origin for SEO meta; production `https://www.musubi.social` | config default |
 
 `public/_headers` ships a tight CSP: no external image host (`img-src 'self'
-data:`), Google Fonts allowed in `style-src` / `font-src`, immutable cache on
+data:`), `font-src 'self'` with no Google origin in `style-src` or `font-src`,
+since `astro.config.mjs` self-hosts the faces at build time, so no visitor's IP
+reaches Google and no font subprocessor needs naming; and an immutable cache on
 `/_astro/*`.
 
 ## Tests

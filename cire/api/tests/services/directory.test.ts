@@ -70,7 +70,6 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(dto.name).toBe("Bloom Florals");
     expect(dto.listed).toBe("live");
     expect(dto.categories.toSorted()).toEqual(["decoration", "florals"]);
-    // Check the DB has exactly one row for org
     const rows = db
       .select()
       .from(directoryVendors)
@@ -121,7 +120,6 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(dto.name).toBe("Beta Venue Updated");
     expect(dto.categories).toEqual(["venue"]);
 
-    // Only one row in DB for this org
     const dvRows = db
       .select()
       .from(directoryVendors)
@@ -129,7 +127,6 @@ describe("directoryService.upsertListingForOrg", () => {
       .all();
     expect(dvRows.length).toBe(1);
 
-    // Categories replaced, not appended
     const catRows = db
       .select()
       .from(directoryVendorCategories)
@@ -165,13 +162,10 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("failed");
 
-    // The one read is the probe for an existing listing; the categories it
-    // just wrote are not read back.
     expect(statements.filter(isSelect)).toHaveLength(1);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
-    // Category order is the key order a read of the table gives.
     expect(res.value.categories).toEqual(["cake", "venue"]);
   });
 
@@ -182,7 +176,6 @@ describe("directoryService.upsertListingForOrg", () => {
       directoryService.upsertListingForOrg("org_delta", deltaBody("Delta", ["venue"])),
     );
     if (!Exit.isSuccess(first)) throw new Error("first save failed");
-    // Another org takes the listing after this save has found it by owner.
     const client = db.$client;
     const prepare = client.prepare.bind(client);
     Object.defineProperty(client, "query", {
@@ -219,10 +212,6 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(cats).toEqual(["venue"]);
   });
 
-  // Answering from the body is correct only because a duplicate category
-  // fails the replace batch on the (directory_vendor_id, category) key. That
-  // the stored set survives the failure is D1's batch atomicity, tested in
-  // tests/db/d1-integration.test.ts; bun:sqlite runs the batch unwrapped.
   it("fails a save that repeats a category, first save or update", async () => {
     const db = db0();
     const dup = await run(
@@ -270,11 +259,8 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(dto.id).toBe(first.value.id);
     expect(dto.name).toBe("Delta Renamed");
     expect(dto.description).toBe("Delta Renamed description");
-    // Stored at second precision; the first save answers from memory.
     expect(dto.createdAt).toBe(Math.floor(first.value.createdAt / 1000) * 1000);
     expect(dto.categories).toEqual(["cake", "florals", "photography"]);
-    // The UPDATE returns every column; the answer carries the listing fields
-    // only, never the lead-forwarding address or the claiming profile.
     expect(Object.keys(dto).toSorted()).toEqual(
       [
         "id",
@@ -340,7 +326,6 @@ describe("directoryService.issueClaimForListing", () => {
     if (!Exit.isSuccess(res)) throw new Error("failed");
     expect(res.value).toBeNull();
 
-    // No claim row was inserted for this listing.
     const claimRows = db
       .select()
       .from(vendorClaims)
@@ -371,7 +356,6 @@ describe("directoryService.getListingByOrg", () => {
 describe("directoryService.seedFromCrm", () => {
   it("creates a draft listing, links the CRM vendor, returns token and claimUrl", async () => {
     const db = db0();
-    // Create a vendor CRM row for the bootstrap wedding
     const vendorId = `ven_${crypto.randomUUID()}`;
     db.insert(vendors)
       .values({
@@ -413,12 +397,9 @@ describe("directoryService.seedFromCrm", () => {
     const { claimToken, claimUrl, directoryVendorId } = res.value;
 
     expect(claimToken).toBeTruthy();
-    // The claim page by the address it is served at, so the email's link
-    // reaches it without the asset server's redirect from `/claim`.
     expect(claimUrl).toBe(`${TEST_ORIGIN}/claim/?token=${claimToken}`);
     expect(directoryVendorId).toBeTruthy();
 
-    // The draft listing was created
     const dvRow = db
       .select()
       .from(directoryVendors)
@@ -428,11 +409,9 @@ describe("directoryService.seedFromCrm", () => {
     expect(dvRow!.listed).toBe("draft");
     expect(dvRow!.ownerOrgId).toBeNull();
 
-    // CRM row was linked
     const crmRow = db.select().from(vendors).where(eq(vendors.id, vendorId)).get();
     expect(crmRow!.directoryVendorId).toBe(directoryVendorId);
 
-    // The stored token_hash is NOT the plaintext token
     const claimRow = db
       .select()
       .from(vendorClaims)
@@ -440,14 +419,12 @@ describe("directoryService.seedFromCrm", () => {
       .get();
     expect(claimRow).toBeTruthy();
     expect(claimRow!.tokenHash).not.toBe(claimToken);
-    // token_hash is a 64-char hex SHA-256
     expect(claimRow!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("fails VendorNotInWedding when vendor belongs to a different wedding", async () => {
     const db = db0();
     const vendorId = `ven_${crypto.randomUUID()}`;
-    // Insert vendor under OTHER_WEDDING
     db.insert(vendors)
       .values({
         id: vendorId,
@@ -570,8 +547,6 @@ describe("directoryService.getClaimPreview", () => {
   });
 });
 
-// ── consumeClaim helpers ──────────────────────────────────────────────────────
-
 const LISTING_BODY = {
   name: "Own Listing",
   description: null,
@@ -611,7 +586,6 @@ function listingOf(db: ReturnType<typeof createDb>, id: string) {
   return db.select().from(directoryVendors).where(eq(directoryVendors.id, id)).get()!;
 }
 
-/** A second live claim token for `directoryVendorId`, inserted directly. */
 async function mintToken(db: ReturnType<typeof createDb>, directoryVendorId: string) {
   const token = `tok_${crypto.randomUUID()}`;
   const hash = await tokenHash(token);
@@ -629,7 +603,6 @@ async function mintToken(db: ReturnType<typeof createDb>, directoryVendorId: str
   return token;
 }
 
-/** Run `effect` once, just before the claim's bind statement is prepared. */
 function interceptBeforeBind(db: ReturnType<typeof createDb>, effect: () => unknown) {
   const client = db.$client;
   const prepare = client.prepare.bind(client);
@@ -707,7 +680,6 @@ describe("directoryService.consumeClaim", () => {
     expect(dv.reviewOrgId).toBe("org_consumer");
     expect(dv.reviewRequestedAt).not.toBeNull();
 
-    // consumed_at is stamped
     const claimRow = db
       .select()
       .from(vendorClaims)
@@ -731,8 +703,6 @@ describe("directoryService.consumeClaim", () => {
       .from(directoryVendors)
       .where(eq(directoryVendors.id, directoryVendorId))
       .get();
-    // The enquiry service decides "claimed" on claimedByProfileId, so it must
-    // stay null until an operator confirms: no chat reaches the claimant.
     expect(dvRow!.claimedByProfileId).toBeNull();
     expect(dvRow!.ownerOrgId).toBeNull();
     expect(dvRow!.reviewProfileId).toBe("usr_the_claimer");
@@ -765,23 +735,21 @@ describe("directoryService.consumeClaim", () => {
     expect(Exit.isSuccess(res)).toBe(true);
     if (!Exit.isSuccess(res)) throw new Error("consume failed");
 
-    // Both writes must have landed: token burned and listing bound.
     const claimRow = db
       .select()
       .from(vendorClaims)
       .where(eq(vendorClaims.directoryVendorId, directoryVendorId))
       .get();
-    expect(claimRow!.consumedAt).not.toBeNull(); // token burned
+    expect(claimRow!.consumedAt).not.toBeNull();
 
     const dvRow = db
       .select()
       .from(directoryVendors)
       .where(eq(directoryVendors.id, directoryVendorId))
       .get();
-    expect(dvRow!.reviewOrgId).toBe("org_atomic"); // claim recorded
-    expect(dvRow!.listed).toBe("draft"); // not live until confirmed
+    expect(dvRow!.reviewOrgId).toBe("org_atomic");
+    expect(dvRow!.listed).toBe("draft");
 
-    // Reuse attempt must fail — consumed_at gate fires before any write.
     const reuse = await run(
       db,
       directoryService.consumeClaim(claimToken, "org_reuse", "usr_reuse"),
@@ -794,7 +762,6 @@ describe("directoryService.consumeClaim", () => {
 
   it("fails ClaimInvalid for an expired token", async () => {
     const db = db0();
-    // Manually insert a claim that expired in the past
     const dvId = `dv_${crypto.randomUUID()}`;
     db.insert(directoryVendors)
       .values({
@@ -829,7 +796,7 @@ describe("directoryService.consumeClaim", () => {
         tokenHash: hash,
         email: "expired@vendor.com",
         createdAt: new Date(),
-        expiresAt: new Date(Date.now() - 1000), // already expired
+        expiresAt: new Date(Date.now() - 1000),
         consumedAt: null,
       })
       .run();
@@ -862,13 +829,9 @@ describe("directoryService.consumeClaim", () => {
     const burn = sqls.findIndex((s) => /^update "vendor_claims"/i.test(s));
     const bind = sqls.findIndex((s) => /^update "directory_vendors"/i.test(s));
     const burnOthers = sqls.findLastIndex((s) => /^update "vendor_claims"/i.test(s));
-    // The burn is the first statement: it carries every pre-check in its own
-    // WHERE, so nothing reads the claim before it.
     expect(burn).toBe(0);
     expect(bind).toBeGreaterThan(burn);
     expect(burnOthers).toBeGreaterThan(bind);
-    // Burn, bind, burn of the other tokens, categories — the listing id comes
-    // back from the burn and the bound row from the bind, so neither is read.
     expect(sqls).toHaveLength(4);
     expect(
       sqls.filter((s) => /^select\b/i.test(s) && s.includes('"directory_vendors"')),
@@ -887,8 +850,6 @@ describe("directoryService.consumeClaim", () => {
   it("binds nothing when another consume burns the token first", async () => {
     const db = db0();
     const { claimToken, directoryVendorId } = await seedVendorAndClaim(db);
-    // A concurrent consume wins the race: the token is spent just before this
-    // call's burn runs, and the burn's `consumed_at IS NULL` refuses it.
     const client = db.$client;
     const prepare = client.prepare.bind(client);
     Object.defineProperty(client, "query", {
@@ -923,8 +884,6 @@ describe("directoryService.consumeClaim", () => {
   it("fails ClaimInvalid, with the token burned, when the listing is gone at bind", async () => {
     const db = db0();
     const { claimToken, directoryVendorId } = await seedVendorAndClaim(db);
-    // The listing goes after the pre-check and the burn, as the bind starts.
-    // The claim's foreign key cascades, so this state needs the check off.
     db.$client.exec("PRAGMA foreign_keys = OFF;");
     interceptBeforeBind(db, () =>
       db.$client.prepare("DELETE FROM directory_vendors WHERE id = ?1").run(directoryVendorId),
@@ -972,7 +931,6 @@ describe("directoryService.consumeClaim", () => {
     const db = db0();
     const { claimToken: first, directoryVendorId } = await seedVendorAndClaim(db);
     const second = await mintToken(db, directoryVendorId);
-    // A token for another listing is left alone.
     const elsewhere = await seedVendorAndClaim(db);
 
     const res = await run(db, directoryService.consumeClaim(second, "org_vendor", "usr_vendor"));
@@ -992,7 +950,6 @@ describe("directoryService.consumeClaim", () => {
       .run();
     const stray = await mintToken(db, directoryVendorId);
 
-    // The org check would also refuse here; the listing check answers first.
     const res = await run(db, directoryService.consumeClaim(stray, "org_vendor", "usr_x"));
     expect(failedWith(res, ClaimInvalid)).toBe(true);
     expect((await claimOf(db, stray))!.consumedAt).toBeNull();
@@ -1014,7 +971,6 @@ describe("directoryService.consumeClaim", () => {
     expect(listingOf(db, directoryVendorId).claimedByProfileId).toBeNull();
   });
 
-  // A refusal is the burn matching no row, then one read to name the refusal.
   it("refuses in two statements, the first the burn, spending nothing", async () => {
     const db = db0();
     await run(db, directoryService.upsertListingForOrg("org_has", LISTING_BODY));
@@ -1032,8 +988,6 @@ describe("directoryService.consumeClaim", () => {
     expect(statements).toHaveLength(2);
   });
 
-  // `expires_at` is stored in whole seconds; a token is live while its expiry
-  // is not before the call, to the millisecond, whichever statement decides.
   it("refuses a token that expired a millisecond before the call, leaving it unspent", async () => {
     const db = db0();
     const { claimToken } = await seedVendorAndClaim(db);
@@ -1048,9 +1002,6 @@ describe("directoryService.consumeClaim", () => {
     expect((await claimOf(db, claimToken))!.consumedAt).toBeNull();
   });
 
-  // The refusal read names the refusal in the burn's order: anything wrong
-  // with the token or its listing is ClaimInvalid even when the org also has
-  // a listing, so a dead token never tells a vendor to pick another org.
   describe("a refusal for an org that already has a listing", () => {
     async function seeded() {
       const db = db0();
@@ -1091,8 +1042,6 @@ describe("directoryService.consumeClaim", () => {
       expect((await claimOf(db, claimToken))!.consumedAt).toBeNull();
     });
 
-    // The burn refused for the org's listing, which is gone by the time the
-    // refusal read runs: every check now passes, so the claim fails closed.
     it("fails closed as ClaimInvalid when the state changes between burn and read", async () => {
       const { db, claimToken } = await seeded();
       const client = db.$client;
@@ -1112,9 +1061,6 @@ describe("directoryService.consumeClaim", () => {
     });
   });
 
-  // `expires_at` holds whole seconds, so with the clock at x.400 s a token
-  // expiring at the next whole second is live and one expiring at x.000 s is
-  // not — in the burn and in the refusal read alike.
   describe("expiry at the whole-second boundary", () => {
     const NOW = new Date("2026-10-08T00:00:00.400Z");
     afterEach(() => {
@@ -1156,7 +1102,6 @@ describe("directoryService.consumeClaim", () => {
     expect((await claimOf(db, claimToken))!.consumedAt).toBeNull();
     expect(listingOf(db, directoryVendorId).ownerOrgId).toBeNull();
 
-    // The same token still claims into an org with no listing.
     const ok = await run(db, directoryService.consumeClaim(claimToken, "org_free", "usr_has"));
     expect(Exit.isSuccess(ok)).toBe(true);
   });
@@ -1176,7 +1121,6 @@ describe("directoryService.consumeClaim", () => {
     const res = await run(db, directoryService.consumeClaim(claimToken, "org_race", "usr_race"));
     expect(failedWith(res, OrgAlreadyHasListing)).toBe(true);
     expect(listingOf(db, directoryVendorId).reviewOrgId).toBeNull();
-    // The bind failed first, so the listing's other tokens stay live.
     expect((await claimOf(db, second))!.consumedAt).toBeNull();
   });
 
@@ -1319,7 +1263,6 @@ describe("a claim held for an operator", () => {
   it("is not claimable: no preview, no new claim CTA", async () => {
     const db = db0();
     const { dvId } = await held(db);
-    // The spare token was burned by the consume; mint a fresh one directly.
     const fresh = await mintToken(db, dvId);
     const preview = await run(db, directoryService.getClaimPreview(fresh));
     expect(Exit.isSuccess(preview) && preview.value).toBeNull();
@@ -1343,17 +1286,11 @@ describe("a claim held for an operator", () => {
   });
 });
 
-// ── browse + getLiveListingById ────────────────────────────────────────────────
-// Seed: live listing LA (categories venue+catering, Sydney, "garden venue" desc),
-//       live listing LB (photography, Melbourne, name "Bloom Photo"),
-//       draft listing LD (venue),
-//       wedding W1 (with a CRM vendor linked to LA), wedding W2 (no vendors).
 describe("directoryService.browse + getLiveListingById", () => {
   function makeDb() {
     const db = createDb(":memory:");
     const now = new Date();
 
-    // Weddings W1 and W2
     insertWedding(db, {
       id: "W1",
       slug: "wedding-w1",
@@ -1371,7 +1308,6 @@ describe("directoryService.browse + getLiveListingById", () => {
       owners: ["usr_w2"],
     });
 
-    // Live listing LA — venue + catering, Sydney, description contains "garden venue"
     db.insert(directoryVendors)
       .values({
         id: "LA",
@@ -1398,7 +1334,6 @@ describe("directoryService.browse + getLiveListingById", () => {
       ])
       .run();
 
-    // Live listing LB — photography, Melbourne, name "Bloom Photo"
     db.insert(directoryVendors)
       .values({
         id: "LB",
@@ -1422,7 +1357,6 @@ describe("directoryService.browse + getLiveListingById", () => {
       .values([{ directoryVendorId: "LB", category: "photography" }])
       .run();
 
-    // Draft listing LD — venue (excluded from browse)
     db.insert(directoryVendors)
       .values({
         id: "LD",
@@ -1446,7 +1380,6 @@ describe("directoryService.browse + getLiveListingById", () => {
       .values([{ directoryVendorId: "LD", category: "venue" }])
       .run();
 
-    // CRM vendor in W1 linked to LA (so inWedding=true for LA in W1)
     db.insert(vendors)
       .values({
         id: "ven_w1_la",
@@ -1481,10 +1414,10 @@ describe("directoryService.browse + getLiveListingById", () => {
       (await run(svc.browse("W1", { q: "garden", limit: 24, offset: 0 }))).listings.map(
         (l) => l.id,
       ),
-    ).toEqual(["LA"]); // description hit
+    ).toEqual(["LA"]);
     expect(
       (await run(svc.browse("W1", { q: "bloom", limit: 24, offset: 0 }))).listings.map((l) => l.id),
-    ).toEqual(["LB"]); // name hit, case-insensitive
+    ).toEqual(["LB"]);
   });
 
   it("paginates with a stable order and reports total", async () => {
@@ -1500,7 +1433,7 @@ describe("directoryService.browse + getLiveListingById", () => {
     const w2 = await run(svc.browse("W2", { limit: 24, offset: 0 }));
     expect(w1.listings.find((l) => l.id === "LA")!.inWedding).toBe(true);
     expect(w1.listings.find((l) => l.id === "LB")!.inWedding).toBe(false);
-    expect(w2.listings.find((l) => l.id === "LA")!.inWedding).toBe(false); // scoped to wedding
+    expect(w2.listings.find((l) => l.id === "LA")!.inWedding).toBe(false);
   });
 
   it("getLiveListingById returns a live listing with categories, null for draft/missing", async () => {
@@ -1508,20 +1441,17 @@ describe("directoryService.browse + getLiveListingById", () => {
       "catering",
       "venue",
     ]);
-    expect(await run(svc.getLiveListingById("LD", "W1"))).toBeNull(); // draft
+    expect(await run(svc.getLiveListingById("LD", "W1"))).toBeNull();
     expect(await run(svc.getLiveListingById("nope", "W1"))).toBeNull();
   });
 
   it("getLiveListingById says whether THIS wedding's CRM already links the listing", async () => {
-    // W1 links LA only; LB is live and linked nowhere; W2 links nothing.
     expect((await run(svc.getLiveListingById("LA", "W1")))!.inWedding).toBe(true);
     expect((await run(svc.getLiveListingById("LB", "W1")))!.inWedding).toBe(false);
     expect((await run(svc.getLiveListingById("LA", "W2")))!.inWedding).toBe(false);
   });
 
   it("getLiveListingById reads the listing, its categories and the wedding link in one statement, hit or miss", async () => {
-    // A fresh database per id so each count covers that one call and nothing
-    // the seed did. Missing and draft are the misses; LA is the hit.
     for (const id of ["LA", "nope", "LD"]) {
       const db = makeDb();
       const statements = recordStatements(db);
@@ -1559,7 +1489,6 @@ describe("directoryService.browse + getLiveListingById", () => {
       svc.getLiveListingById("LE", "W1").pipe(Effect.provideService(DbService, db)),
     );
 
-    // An inner join would drop the listing entirely and return null here.
     expect(listing).not.toBeNull();
     expect(listing!.id).toBe("LE");
     expect(listing!.name).toBe("Empty Categories Co");
@@ -1575,8 +1504,6 @@ describe("directoryService.browse + getLiveListingById", () => {
       svc.getLiveListingById("LA", "W1").pipe(Effect.provideService(DbService, db)),
     );
 
-    // One result row per category comes back from the join; the DTO must
-    // still be one listing, not one per category.
     expect(listing!.id).toBe("LA");
     expect(listing!.name).toBe("Acorn Estate");
     expect(listing!.description).toBe("Beautiful garden venue for weddings");
@@ -1586,11 +1513,6 @@ describe("directoryService.browse + getLiveListingById", () => {
   });
 
   it("keyword filter treats % literally (escapeLike fires)", async () => {
-    // Seed a fresh db with two live listings whose names distinguish literal vs wildcard matching.
-    // "100% Cotton Linens" contains a literal '%'.
-    // "10000 Roses" does NOT — but an unescaped '%' in the query "100%" would act as a wildcard
-    // and match both ("100" + anything). With escapeLike the '%' is escaped so only the listing
-    // that literally contains "100%" in its name is returned.
     const db = makeDb();
     const now = new Date();
     db.insert(directoryVendors)
@@ -1638,9 +1560,7 @@ describe("directoryService.browse + getLiveListingById", () => {
         .pipe(Effect.provideService(DbService, db)),
     );
     const ids = listings.map((l) => l.id);
-    // Must match "100% Cotton Linens" (literal %)
     expect(ids).toContain("LC");
-    // Must NOT match "10000 Roses" (a wildcard % would make "100%" match "10000...")
     expect(ids).not.toContain("LE");
   });
 });

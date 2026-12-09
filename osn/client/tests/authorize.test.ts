@@ -75,7 +75,6 @@ describe("createAuthorizeClient", () => {
 
       expect(calls[0]?.url).toBe(`https://osn.example.com/authorize/context?request=${requestId}`);
       expect(calls[0]?.init?.method).toBe("GET");
-      // The binding cookie is the security model — it only rides on credentialed calls.
       expect(calls[0]?.init?.credentials).toBe("include");
       expect(context.client.name).toBe("Cire");
       expect(context.scopes).toEqual(["openid", "profile", "email"]);
@@ -237,8 +236,6 @@ describe("createAuthorizeClient", () => {
       expect(err.code).toBe("unknown");
     });
 
-    // The approval of an account whose deletion is pending: the request
-    // survives, so the screen must neither end the flow nor ask for a sign-in.
     it("names access_denied as itself: neither terminal nor a sign-in", async () => {
       stubFetch(() =>
         jsonResponse(
@@ -257,11 +254,7 @@ describe("createAuthorizeClient", () => {
     });
   });
 
-  // Without a deadline a stalled issuer leaves the consent screen on
-  // its spinner until the browser gives up — the retry screen only helps once
-  // the promise settles, so the promise has to settle.
   describe("deadlines", () => {
-    /** A fetch that hangs until its signal aborts, as a stalled issuer would. */
     const stubStalledFetch = () =>
       stubFetch(
         (call) =>
@@ -288,7 +281,6 @@ describe("createAuthorizeClient", () => {
 
         expect(err).toBeInstanceOf(AuthorizeError);
         expect(err.code).toBe("unknown");
-        // Retryable, not terminal: the parked request outlives a slow network.
         expect(err.terminal).toBe(false);
       } finally {
         vi.useRealTimers();
@@ -304,8 +296,6 @@ describe("createAuthorizeClient", () => {
 
         expect(calls[0]!.init?.signal).toBeInstanceOf(AbortSignal);
         expect(calls[0]!.init?.signal?.aborted).toBe(false);
-        // A settled call must not leave a live timer behind — on the consent
-        // screen that would abort a later, unrelated request.
         expect(vi.getTimerCount()).toBe(0);
         await vi.advanceTimersByTimeAsync(DEFAULT_AUTHORIZE_TIMEOUT_MS);
         expect(calls[0]!.init?.signal?.aborted).toBe(false);
@@ -315,8 +305,6 @@ describe("createAuthorizeClient", () => {
     });
 
     it("re-throws a caller abort untouched rather than dressing it as a failure", async () => {
-      // The page aborts its own in-flight read on unmount; that is not an
-      // error state to render, so it must not arrive as an AuthorizeError.
       const controller = new AbortController();
       stubStalledFetch();
 
@@ -343,9 +331,6 @@ describe("createAuthorizeClient", () => {
       expect(fn).not.toHaveBeenCalled();
     });
 
-    // `fetch` settles when HEADERS arrive. A server that flushes headers
-    // then stalls mid-body would otherwise escape the deadline entirely —
-    // the exact indefinite spinner this feature exists to bound.
     it("bounds a response whose headers arrive but whose body stalls", async () => {
       vi.useFakeTimers();
       try {
@@ -353,7 +338,6 @@ describe("createAuthorizeClient", () => {
         stubFetch(
           (call) =>
             new Response(
-              // A body that never enqueues and never closes.
               new ReadableStream({
                 start(controller) {
                   call.init?.signal?.addEventListener(
@@ -374,16 +358,12 @@ describe("createAuthorizeClient", () => {
         expect(err).toBeInstanceOf(AuthorizeError);
         expect(err.code).toBe("unknown");
         expect(err.terminal).toBe(false);
-        // The abort, not the status of the headers that came before it.
         expect(err.status).toBe(0);
       } finally {
         vi.useRealTimers();
       }
     });
 
-    // `0` is a documented opt-out and a falsy guard — the classic spot
-    // for a `||`-instead-of-`??` slip, which would silently reinstate a 10s
-    // deadline while every other test still passed.
     it("honours timeoutMs: 0 as an opt-out", async () => {
       vi.useFakeTimers();
       try {
@@ -401,11 +381,6 @@ describe("createAuthorizeClient", () => {
       }
     });
 
-    // Aborting a fetch does not un-send it. `submitDecision` consumes the
-    // parked request, writes the consent row and mints the code, so a
-    // client-side deadline that fires mid-commit would surface a RETRYABLE
-    // error over a grant that actually happened. The read keeps its deadline;
-    // the write must not have one by default.
     it("puts no default deadline on the state-changing decision POST", async () => {
       vi.useFakeTimers();
       try {

@@ -31,8 +31,6 @@ export function resolveMarketingUrl(raw: string | undefined): string {
   if (typeof raw !== "string" || raw.trim() === "") return DEFAULT_MARKETING_URL;
   try {
     const { protocol, href } = new URL(raw.trim());
-    // Relative values never parse (no base), so reaching here means absolute.
-    // Only http(s) is navigable; anything else is a misconfigured env var.
     if (protocol !== "http:" && protocol !== "https:") return DEFAULT_MARKETING_URL;
     return href;
   } catch {
@@ -94,11 +92,6 @@ export async function fetchInviteForQueryRoute(slug: string): Promise<InviteFetc
     return { kind: "error" };
   }
 }
-
-// NOTE: `fetchPrimaryWedding` used to live here, resolving the bare domain to
-// the most-recently-created wedding. It was removed along with the
-// `GET /api/primary-wedding` endpoint it called — the bare domain now redirects
-// to the marketing site (see `MARKETING_URL` above and `pages/index.astro`).
 
 /**
  * A wedding's invitation page for newly generated links.

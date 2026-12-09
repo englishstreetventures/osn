@@ -61,7 +61,6 @@ describe("renderTemplate", () => {
       instanceName: "Musubi",
     });
     expect(out.subject).toBe("Confirm your new Musubi email");
-    // The "not-you" framing is load-bearing for phishing resistance.
     expect(out.text).toContain("If that wasn't you");
     expect(out.text).toContain(url);
     expect(out.html).toContain(`href="${url}"`);
@@ -103,10 +102,6 @@ describe("renderTemplate", () => {
     }
   });
 
-  // The notice goes to the address the change replaced, so the new address in
-  // it is masked: whoever reads the old inbox learns its first letter and its
-  // domain, not the address. The subject is logged by the log transport, so it
-  // names no part of the address at all.
   it("email-changed masks the new address and keeps it out of the subject", () => {
     const out = renderTemplate("email-changed", {
       newEmail: "alice@example.com",
@@ -121,8 +116,6 @@ describe("renderTemplate", () => {
     expect(out.subject).not.toContain("example.com");
   });
 
-  // `EmailSchema` refuses whitespace, a second `@` and a domain with no dot,
-  // but not markup, so the domain may carry it.
   it("email-changed escapes markup in the new address's domain", () => {
     const out = renderTemplate("email-changed", {
       newEmail: "x@<img/src=y>.com",
@@ -132,8 +125,6 @@ describe("renderTemplate", () => {
     expect(out.html).not.toContain("<img");
   });
 
-  // A bidi override or a zero-width character would reorder or hide part of
-  // the address the recipient reads.
   it("email-changed drops control and format characters from the new address", () => {
     const out = renderTemplate("email-changed", {
       newEmail: "\u202Eab@exa\u200Bmple.com",
@@ -145,8 +136,6 @@ describe("renderTemplate", () => {
     expect(out.text).toContain("a•••@example.com");
   });
 
-  // A first character outside the Basic Multilingual Plane is two UTF-16
-  // units; the mask keeps it whole rather than half a surrogate pair.
   it("email-changed keeps a first character outside the BMP whole", () => {
     const out = renderTemplate("email-changed", {
       newEmail: "\u{1F600}x@example.com",
@@ -155,13 +144,6 @@ describe("renderTemplate", () => {
     expect(out.text).toContain("\u{1F600}•••@example.com");
   });
 
-  /**
-   * One fixture per template, checked against the template-to-data map. The
-   * `satisfies` is the point: adding a template to `EmailTemplate` without
-   * adding data here is a type error, so no future template can slip past
-   * this test the way `registry-gift-summary` and the enquiry ones did while
-   * the list was written out by hand.
-   */
   const fixtures = {
     "enquiry-new": {
       vendorName: "Bloom & Co",
@@ -327,8 +309,6 @@ describe("renderTemplate", () => {
   });
 
   it("draws every button as the email page's one button", () => {
-    // `wiki/shared/email.md` §How a message looks: one button, 6px corners,
-    // at the text's own weight. A template that draws its own drifts.
     const button =
       "display:inline-block;padding:12px 24px;background:#0a0a0a;color:#fff;text-decoration:none;border-radius:6px";
     const drawn = (Object.keys(fixtures) as readonly EmailTemplate[]).flatMap((template) =>
@@ -342,12 +322,6 @@ describe("renderTemplate", () => {
   });
 });
 
-/**
- * The account emails osn-api sends name the identity instance they come from,
- * and that name is the instance's to choose: an operator running their own
- * instance must not send mail that names ours. The name carries `&`, `<` and
- * `>` so the same render also proves it is escaped in the HTML part.
- */
 describe("account emails name the instance passed in", () => {
   const instanceName = "Acme & <Co>";
   const accountEmails = {

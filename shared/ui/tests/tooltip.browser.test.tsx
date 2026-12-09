@@ -1,18 +1,3 @@
-/**
- * Two of `Tooltip`'s guarantees that a caller's own test cannot see, because
- * each one only matters where the caller's page does not already cover it:
- *
- * - The hidden copy is `normal-case`. Chrome passes a `text-transform` into the
- *   text it exposes, so a trigger inside an `uppercase` run (`Th` is one) would
- *   otherwise reach a screen reader in capitals.
- * - The panel's entry stops for a reader who asked for reduced motion. This
- *   tier's stylesheet has no `*` reduced-motion clamp of its own, unlike cire
- *   host's, so here only the shared switch in `tokens.css` stops it.
- *
- * Every other guarantee is held where the component is used, by
- * `cire/host/tests/components/RsvpView.badges.browser.test.tsx`.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, userEvent } from "vitest/browser";
@@ -40,7 +25,6 @@ interface Frame {
   childFrames?: Frame[];
 }
 
-/** Chrome's accessibility tree for the frame this test runs in. */
 async function accessibilityTree(): Promise<AXNode[]> {
   const session = cdp();
   const { frameTree } = (await session.send("Page.getFrameTree")) as { frameTree: Frame };
@@ -54,7 +38,6 @@ async function accessibilityTree(): Promise<AXNode[]> {
   return nodes;
 }
 
-/** The open panel. It is `aria-hidden`, so a role query skips it. */
 async function openPanel(): Promise<HTMLElement> {
   await userEvent.hover(screen.getByText("Host-entered"));
   return vi.waitFor(
@@ -68,8 +51,6 @@ async function openPanel(): Promise<HTMLElement> {
 }
 
 function mount() {
-  // Room above the label, so the panel opens on its own side and covers
-  // nothing a test points at next.
   return render(() => (
     <div style={{ padding: "80px 40px" }}>
       <p class="uppercase">
@@ -84,9 +65,6 @@ function mount() {
 }
 
 afterEach(async () => {
-  // Close an open panel and wait out the skip window before the tier's setup
-  // unmounts it, so the next test's hover starts cold: Kobalte keeps tooltip
-  // timing in module scope, shared by every test in this file.
   if (document.querySelector('[role="tooltip"]')) {
     await userEvent.hover(screen.getByRole("button", { name: "Away" }));
     await vi.waitFor(() => {
@@ -108,9 +86,6 @@ describe("Tooltip", () => {
 
   it("animates the panel in for a reader who has not asked for less motion", async () => {
     mount();
-    // The control for the test below: an empty list there means something only
-    // if an animation shows up here. `fill-mode: both` keeps a finished one in
-    // the list.
     expect((await openPanel()).getAnimations()).toHaveLength(1);
   });
 

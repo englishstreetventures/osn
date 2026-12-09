@@ -1,9 +1,6 @@
 import { Effect } from "effect";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// Mock @shared/crypto so key generation never hits the real Web Crypto API.
-// generateArcKeyPair is slow (> 5 s) in the test environment; mocking it
-// keeps all graphBridge tests under the default 5000 ms timeout.
 vi.mock("@shared/crypto", () => ({
   generateArcKeyPair: vi.fn().mockResolvedValue({
     privateKey: {} as CryptoKey,
@@ -21,12 +18,9 @@ import {
   getAccountIdForProfile,
   getConnectionIds,
   getProfileDisplays,
+  registerNewGraphKey,
   startKeyRotation,
 } from "../../src/services/graphBridge";
-
-// graphBridge is the single seam between Pulse and the OSN social graph.
-// It makes ARC-authenticated HTTP calls to osn/api; this test suite mocks
-// fetch so we can verify the request/response mapping without a live server.
 
 function mockFetch(response: unknown, status = 200) {
   return vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
@@ -40,8 +34,6 @@ function mockFetch(response: unknown, status = 200) {
 beforeEach(() => {
   vi.restoreAllMocks();
 });
-
-// ── getConnectionIds ─────────────────────────────────────────────────────────
 
 describe("getConnectionIds", () => {
   it("returns a Set of connection IDs from the API response", async () => {
@@ -84,8 +76,6 @@ describe("getConnectionIds", () => {
     expect(err._tag).toBe("GraphBridgeError");
   });
 });
-
-// ── getProfileDisplays ──────────────────────────────────────────────────────
 
 describe("getProfileDisplays", () => {
   it("short-circuits with empty Map when profileIds is empty (no HTTP call)", async () => {
@@ -168,10 +158,6 @@ describe("getProfileDisplays", () => {
   });
 });
 
-// ── osn-api's origin ────────────────────────────────────────────────────────
-
-// workerd fills `process.env` only inside a handler, so the origin is read at
-// each call: these set it after the module has loaded.
 describe("osn-api origin", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -209,8 +195,6 @@ describe("osn-api origin", () => {
   });
 });
 
-// ── getAccountIdForProfile ──────────────────────────────────────────────────
-
 describe("getAccountIdForProfile", () => {
   it("returns the accountId from the API response", async () => {
     mockFetch({ accountId: "acc_alice" });
@@ -226,8 +210,6 @@ describe("getAccountIdForProfile", () => {
   });
 
   it("mints its token with the dedicated graph:resolve-account scope", async () => {
-    // osn-api's /profile-account rejects plain graph:read — a silent
-    // regression to the default scope would only surface as production 401s.
     vi.mocked(getOrCreateArcToken).mockClear();
     mockFetch({ accountId: "acc_alice" });
     await Effect.runPromise(getAccountIdForProfile("usr_alice"));
@@ -254,8 +236,6 @@ describe("getAccountIdForProfile", () => {
   });
 });
 
-// ── startKeyRotation ─────────────────────────────────────────────────────────
-
 describe("startKeyRotation", () => {
   const SECRET = "test-internal-secret";
 
@@ -269,22 +249,16 @@ describe("startKeyRotation", () => {
     vi.useRealTimers();
   });
 
-  // "Unset" is simulated with an explicit empty-string stub (the code
-  // treats `!secret` as unset) rather than vi.unstubAllEnvs() alone —
-  // unstubbing only removes stubs, so a developer's pulse/api/.env
-  // (auto-loaded by `bun run`) would leak its real secret into these
-  // tests and make them fail locally while CI stays green.
   it("throws when INTERNAL_SERVICE_SECRET is unset in a non-local environment", async () => {
-    vi.unstubAllEnvs(); // undo beforeEach stub
+    vi.unstubAllEnvs();
     vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
     vi.stubEnv("OSN_ENV", "production");
     await expect(startKeyRotation()).rejects.toThrow("INTERNAL_SERVICE_SECRET must be set");
   });
 
   it("returns skipped-secret-unset (and makes no HTTP call) when the secret is unset in local dev", async () => {
-    vi.unstubAllEnvs(); // remove the SECRET stub
+    vi.unstubAllEnvs();
     vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
-    // OSN_ENV unset → treated as local
     const spy = vi.spyOn(globalThis, "fetch");
     await expect(startKeyRotation()).resolves.toBe("skipped-secret-unset");
     expect(spy).not.toHaveBeenCalled();
@@ -315,8 +289,6 @@ describe("startKeyRotation", () => {
     expect(init?.method).toBe("POST");
     const body = JSON.parse(init?.body as string) as Record<string, unknown>;
     expect(body.serviceId).toBe("pulse-api");
-    // The FULL pulse-api scope union — must match outbound-arc's registration
-    // (service-level allowedScopes, last-write-wins upsert).
     expect(body.allowedScopes).toBe(
       "graph:read,graph:resolve-account,step-up:verify,app-enrollment:write",
     );
@@ -336,7 +308,6 @@ describe("startKeyRotation", () => {
   });
 
   it("returns pending-retry and schedules a background retry when osn/api is unreachable in local dev", async () => {
-    // Simulate a Bun ConnectionRefused: fetch() throws an Error with a `code` field.
     const netErr = Object.assign(new Error("Unable to connect"), { code: "ConnectionRefused" });
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
@@ -351,14 +322,10 @@ describe("startKeyRotation", () => {
     await expect(startKeyRotation()).resolves.toBe("pending-retry");
     expect(fetchSpy).toHaveBeenCalledOnce();
 
-    // Advance past the retry delay (base 5s + up to 1s jitter).
     await vi.advanceTimersByTimeAsync(6_500);
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-    // Successful retry must not schedule another registration attempt.
-    // Advancing a further minute should not invoke fetch again — the
-    // next timer queued is the long-lived rotation timer (~22h out).
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
@@ -372,14 +339,11 @@ describe("startKeyRotation", () => {
     await expect(startKeyRotation()).rejects.toThrow("Unable to connect");
     expect(fetchSpy).toHaveBeenCalledOnce();
 
-    // No retry scheduled: advancing time must not trigger more fetches.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchSpy).toHaveBeenCalledOnce();
   });
 
   it("does NOT schedule a retry for errors with a non-network code", async () => {
-    // An Error with a `code` field that isn't in the network-error allowlist
-    // (e.g. a schema/parse error) must surface as a throw, not silently retry.
     const otherErr = Object.assign(new Error("bad parse"), { code: "ERR_INVALID_JSON" });
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(otherErr);
 
@@ -389,10 +353,6 @@ describe("startKeyRotation", () => {
   });
 
   it("uses exponential backoff across successive retry failures", async () => {
-    // Pin jitter to 0 so retry firing times are exact. With jitter ∈ [-1s, +1s]
-    // attempt 1 fires in [4s, 6s] and attempt 2 schedules 10s±1s later, so
-    // attempt 2's firing window would be [13s, 17s] — overlapping the t=15.5s
-    // probe.
     vi.spyOn(Math, "random").mockReturnValue(0.5);
 
     const netErr = Object.assign(new Error("Unable to connect"), { code: "ConnectionRefused" });
@@ -401,27 +361,19 @@ describe("startKeyRotation", () => {
     await expect(startKeyRotation()).resolves.toBe("pending-retry");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    // Attempt 1: schedules at exactly 5s (jitter pinned to 0).
     await vi.advanceTimersByTimeAsync(4_999);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(2);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-    // Attempt 2: 10s after attempt 1 fires → absolute t=15s. Stop just short.
     await vi.advanceTimersByTimeAsync(9_997);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-    // Cross the threshold.
     await vi.advanceTimersByTimeAsync(2);
     expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 });
 
-// ── redirects ───────────────────────────────────────────────────────────────
-
-// The ARC token or the service secret goes to osn-api's configured origin and
-// nowhere else: a redirect, to `http://` or anywhere, comes back as its 3xx
-// status and fails the call.
 function redirectOnce() {
   return vi
     .spyOn(globalThis, "fetch")
@@ -471,11 +423,119 @@ describe("a redirect from osn-api", () => {
         new Response(null, { status: 302, headers: { location: "http://osn.plaintext.test/x" } }),
       );
     await expect(startKeyRotation()).resolves.toBe("registered");
-    // The rotation fires two hours before the 24-hour key expires; a failed
-    // rotation tries again five minutes later, past this window.
     await vi.advanceTimersByTimeAsync(22 * 3600 * 1000 + 60_000);
     expect(spy).toHaveBeenCalledTimes(2);
     expect(spy.mock.calls[1]![0]).toBe("https://osn.deployed.test/graph/internal/register-service");
     expect(spy.mock.calls[1]![1]?.redirect).toBe("manual");
+  });
+});
+
+describe("registerNewGraphKey", () => {
+  const HOUR = 3_600_000;
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
+    vi.stubEnv("OSN_ENV", "local");
+    vi.stubEnv("OSN_API_URL", "https://osn.test");
+    vi.stubEnv("KEY_TTL_HOURS", "");
+    vi.stubEnv("KEY_ROTATION_BUFFER_HOURS", "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  const answerRegistration = (status: number) =>
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("{}", { status }));
+
+  const sentKid = (spy: ReturnType<typeof answerRegistration>, n: number): string =>
+    (JSON.parse(String(spy.mock.calls[n]![1]?.body)) as { keyId: string }).keyId;
+
+  async function signingKid(): Promise<string> {
+    vi.mocked(getOrCreateArcToken).mockClear();
+    mockFetch({ connectionIds: [] });
+    await Effect.runPromise(getConnectionIds("usr_alice"));
+    return vi.mocked(getOrCreateArcToken).mock.calls.at(-1)![1].kid!;
+  }
+
+  it("refuses, and sends nothing, in a deployed bundle with INTERNAL_SERVICE_SECRET unset", async () => {
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
+    vi.stubEnv("OSN_ENV", "");
+    vi.stubEnv("NODE_ENV", "production");
+    const spy = vi.spyOn(globalThis, "fetch");
+    await expect(registerNewGraphKey()).rejects.toThrow("INTERNAL_SERVICE_SECRET must be set");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a registration osn-api never answers after 10 seconds", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      (_url, init) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+        }),
+    );
+    let outcome: unknown = "pending";
+    const settled = registerNewGraphKey().then(
+      () => "accepted",
+      (err: unknown) => err,
+    );
+    void settled.then((value) => (outcome = value));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(outcome).toBe("pending");
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await settled).toBeInstanceOf(Error);
+  });
+
+  it("leaves the key osn-api accepted signing when the next registration is refused", async () => {
+    const spy = answerRegistration(200);
+    await registerNewGraphKey();
+    answerRegistration(503);
+    await expect(registerNewGraphKey()).rejects.toThrow("HTTP 503");
+    expect(sentKid(spy, 1)).not.toBe(sentKid(spy, 0));
+    expect(await signingKid()).toBe(sentKid(spy, 0));
+  });
+
+  it("leaves the key osn-api accepted signing while the next registration waits for an answer", async () => {
+    const spy = answerRegistration(200);
+    await registerNewGraphKey();
+    const sent = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<Response>();
+    spy.mockImplementationOnce(() => {
+      sent.resolve();
+      return answer.promise;
+    });
+    const next = registerNewGraphKey();
+    await sent.promise;
+    expect(await signingKid()).toBe(sentKid(spy, 0));
+
+    answer.resolve(new Response("{}", { status: 503 }));
+    await expect(next).rejects.toThrow("HTTP 503");
+  });
+
+  it("reads KEY_TTL_HOURS and KEY_ROTATION_BUFFER_HOURS when it makes the key, and replaces it no later than an ARC token's life before its end", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    vi.stubEnv("KEY_TTL_HOURS", "2");
+    vi.stubEnv("KEY_ROTATION_BUFFER_HOURS", "0.0001");
+    answerRegistration(200);
+    await expect(registerNewGraphKey()).resolves.toEqual({
+      expiresAt: 2 * HOUR,
+      rotateAt: 2 * HOUR - 5 * MINUTE,
+    });
+  });
+
+  it("replaces a key no earlier than half way through its life", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    vi.stubEnv("KEY_TTL_HOURS", "24");
+    vi.stubEnv("KEY_ROTATION_BUFFER_HOURS", "20");
+    answerRegistration(200);
+    await expect(registerNewGraphKey()).resolves.toEqual({
+      expiresAt: 24 * HOUR,
+      rotateAt: 12 * HOUR,
+    });
   });
 });

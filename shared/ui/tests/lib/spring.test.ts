@@ -33,7 +33,6 @@ describe("bandSlope", () => {
   });
 });
 
-/** A `linear()` easing's stops, as `[input, output]` pairs from 0 to 1. */
 function stopsOf(easing: string): [number, number][] {
   const inner = /^linear\((.*)\)$/.exec(easing)?.[1];
   if (inner === undefined) throw new Error(`not a linear() easing: ${easing}`);
@@ -44,7 +43,6 @@ function stopsOf(easing: string): [number, number][] {
   ]);
 }
 
-/** Where a `linear()` easing is at input `x`, between the two stops around it. */
 function at(stops: [number, number][], x: number): number {
   const i = stops.findIndex(([input]) => input >= x);
   if (i <= 0) return stops[0]![1];
@@ -53,11 +51,6 @@ function at(stops: [number, number][], x: number): number {
   return x1 === x0 ? y1 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
 }
 
-/**
- * The px from rest, `t` seconds after release, of a critically damped spring
- * with a 0.3s response: written out here, apart from the module, so the curve
- * is checked against the physics rather than against itself.
- */
 function spring(from: number, to: number, velocity: number, t: number): number {
   const w = (2 * Math.PI) / 0.3;
   const d0 = from - to;
@@ -73,7 +66,6 @@ describe("settleCurve", () => {
     ] as const) {
       const curve = settleCurve(from, to, velocity)!;
       const [, [x1, y1]] = stopsOf(curve.easing);
-      // Progress per unit of input, turned back into px per ms.
       const speed = ((y1! / x1!) * (to - from)) / curve.duration;
       expect(speed).toBeCloseTo(velocity, 2);
     }
@@ -85,12 +77,9 @@ describe("settleCurve", () => {
       [-60, 0, 0.4],
       [-20, 0, -1.2],
       [-200, -366, 0.8],
-      // Half a pixel from rest but still moving away at 50px/s: inside the
-      // pixel from the start, so only its speed says it has not landed.
       [-366.5, -366, -0.05],
     ] as const) {
       const place = (ms: number) => spring(from, to, velocity, ms / 1000);
-      // px per second, from the spring's own positions either side.
       const speed = (ms: number) => (place(ms + 0.001) - place(ms - 0.001)) / 0.000002;
       let ms = 1;
       while (Math.abs(place(ms) - to) > 1 || Math.abs(speed(ms)) > 30) ms++;
@@ -110,7 +99,6 @@ describe("settleCurve", () => {
       while (Math.abs(place(ms) - to) > 3) ms++;
       const curve = settleCurve(from, to, velocity, { endWithinPx: 3 })!;
       expect(curve.duration).toBeCloseTo(ms, 6);
-      // Sooner than the same spring brought to rest.
       expect(curve.duration).toBeLessThan(settleCurve(from, to, velocity)!.duration);
       expect(stopsOf(curve.easing).at(-1)).toEqual([1, 1]);
     }
@@ -123,8 +111,6 @@ describe("settleCurve", () => {
   });
 
   it("holds a flick faster than ω × the distance left at the rest, ending where it reaches it", () => {
-    // 7px/ms with 220px to go: a critically damped spring from here crosses
-    // its target and comes back.
     const curve = settleCurve(-146, -366, -7)!;
     const stops = stopsOf(curve.easing);
     for (const [, output] of stops) expect(output).toBeLessThanOrEqual(1);
@@ -143,10 +129,6 @@ describe("settleCurve", () => {
   });
 
   it("follows the spring to within 0.4px from any release up to 10px/ms, and lands within a pixel on its last stretch", () => {
-    // Both sheet widths, from either rest, between them and inside either
-    // rubber band, toward either rest, at every speed a finger reaches either
-    // way: a stretch whose midpoint happens to sit on its chord can hide a dip
-    // or a bend from a check of the midpoint alone.
     const strays: string[] = [];
     for (const width of [366, 480]) {
       for (const share of [-0.1, 0, 0.3, 0.7, 1, 1.1]) {
@@ -157,9 +139,6 @@ describe("settleCurve", () => {
             const curve = settleCurve(from, to, velocity)!;
             const stops = stopsOf(curve.easing);
             const lastStretch = stops.at(-2)![0];
-            // The spring ends within a pixel of its target, and the last
-            // stretch takes up that pixel, as a spring coming to rest snaps the
-            // last of it.
             const worst = { before: 0, last: 0 };
             for (let i = 0; i <= 200; i++) {
               const x = i / 200;
@@ -196,7 +175,6 @@ describe("settleCurve", () => {
       [-100, 0],
       [-100, 0.3],
       [-100, 4],
-      // Already within a pixel of the rest: a settle a millisecond long.
       [-366.5, 0],
     ] as const) {
       const inputs = stopsOf(settleCurve(from, -366, velocity)!.easing).map(([input]) => input);
@@ -208,12 +186,9 @@ describe("settleCurve", () => {
     for (const [from, to, velocity] of [
       [-120, -366, -1.5],
       [0, -366, 0],
-      // From rest toward the start: a slope of +0, where the one above is −0.
       [-366, 0, 0],
       [-146, -366, -7],
       [-20, 0, -1.2],
-      // Just under ω × the distance left, on a wide sheet: a start steep
-      // enough that the fitted handle would carry the curve past the rest.
       [0, -400, -8],
     ] as const) {
       const curve = settleCurve(from, to, velocity)!;
@@ -227,10 +202,6 @@ describe("settleCurve", () => {
       expect(y2).toBe(1);
       const speed = ((y1 / x1) * (to - from)) / curve.duration;
       expect(speed).toBeCloseTo(velocity, 1);
-      // Toward the rest, the handle fitted to the spring from rest, wherever
-      // the slope leaves room for it under 1; past that, the handle shortens
-      // to keep y1 at 1. Released moving away from the rest, the handle
-      // shortens, never lengthens, to hold the dip (the next test).
       const away = velocity * (to - from) < 0;
       const fits = (y1 / x1) * 0.17 <= 1;
       const handle = away ? x1 <= 0.17 : (fits ? x1 : y1) === (fits ? 0.17 : 1);
@@ -240,10 +211,8 @@ describe("settleCurve", () => {
 
   it("runs a fallback released moving away from the rest no further the wrong way than the spring", () => {
     for (const [from, to, velocity] of [
-      // Out of a rubber band, still moving outward.
       [-20, 0, -1.2],
       [-40, 0, -2],
-      // Mid-travel, the finger last moving away from where it lands.
       [-120, -366, 0.3],
       [-200, -366, 0.8],
     ] as const) {
@@ -251,8 +220,6 @@ describe("settleCurve", () => {
       const handles = /^cubic-bezier\((.*)\)$/.exec(curve.fallback)![1]!.split(",").map(Number);
       const y1 = handles[1]!;
       const distance = Math.abs(to - from);
-      // With y2 at 1, a cubic-bezier's progress at its parameter s depends on
-      // y1 alone: 3·y1·s(1 − s)² + 3s²(1 − s) + s³.
       let curveLowest = 0;
       for (let i = 0; i <= 1000; i++) {
         const s = i / 1000;
@@ -265,7 +232,6 @@ describe("settleCurve", () => {
         springLowest = Math.min(springLowest, progress * distance);
       }
       expect(springLowest).toBeLessThan(-0.3);
-      // As far as the spring goes the wrong way, to half a pixel, and no further.
       expect(Math.abs(curveLowest - springLowest)).toBeLessThan(0.5);
     }
   });
@@ -278,8 +244,6 @@ describe("settleCurve", () => {
       [390, 40],
       [3000, 0],
       [3000, 30],
-      // Far faster than a finger, as two samples a glitch puts close together
-      // can report: the tangent stop alone strays past the tolerance here.
       [366, 60],
       [366, -60],
       [366, 500],
@@ -293,7 +257,6 @@ describe("settleCurve", () => {
   });
 
   it("keeps every stop a curve needs up to the cap of 64, and samples one that needs more again", () => {
-    // Releases chosen for their first sampling: exactly 64 stops, then 68.
     expect(stopsOf(settleCurve(0, -300, 21.5)!.easing)).toHaveLength(64);
     expect(stopsOf(settleCurve(0, -300, 23.2)!.easing).length).toBeLessThanOrEqual(64);
   });

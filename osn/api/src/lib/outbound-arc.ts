@@ -1,35 +1,3 @@
-/**
- * Outbound ARC tokens for osn-api: the deletion preview and fan-out, the
- * session end at soft delete, and the account export all call apps with
- * them.
- *
- * Each isolate mints its own ES256 key pair and writes the public half to
- * `arc_outbound_keys`, which `GET /.well-known/arc-jwks.json` serves. Apps
- * verify osn-api's tokens against that set (`@shared/osn-auth-client/arc`), so
- * a key written by any isolate verifies at any app isolate, with no
- * registration call to each app. The kid carries the key's expiry and an HMAC
- * under a key derived from `OSN_ARC_KID_SECRET`, and another under one derived
- * from `INTERNAL_SERVICE_SECRET` while apps that hold only that one remain
- * (`@shared/crypto/arc-kid`), so an app holding either refuses a made-up kid
- * before it fetches the set.
- *
- * The Worker writes the isolate's key after the isolate's first request,
- * whatever the route, and its replacement after the first request once that
- * is due ({@link publishOutboundKeyInBackground}, from `src/index.ts`): which
- * route a request asks for never decides when a key is written. Every
- * outbound call still publishes the key itself before it signs
- * ({@link publishOutboundKey}): no write once the key is written, and a check,
- * at most once every thirty seconds, that the bounded key list still serves it,
- * replacing the key when it does not.
- *
- * {@link publishOutboundKey} answers the key it published, and every
- * signature is made with that key ({@link arcAuthHeader}), never with
- * whichever key the isolate holds by then: a key replaced in between is
- * still in the set. A key lives four hours and is replaced two hours before
- * its expiry; the next publish writes the new one. A caller that signs within
- * two hours of taking its key never signs with an expired one, and a token
- * lives five minutes, so apps need not re-check a key's expiry themselves.
- */
 import { arcOutboundKeys } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
@@ -38,28 +6,18 @@ import { commitBatch } from "@shared/db-utils";
 import { and, count, desc, gt, gte, lt, sql } from "drizzle-orm";
 import { Cause, Data, Effect } from "effect";
 
-/** osn-api's issuer id on every ARC token it signs; apps pin it. */
 const OSN_ARC_ISSUER = "osn-api";
 
-/**
- * A key's life, and how long before its end it is replaced. The life bounds
- * the published set to the keys written in the last four hours: one for each
- * isolate that started in that time, two for one older than two hours. The
- * buffer is how long, at least, a caller has to sign with the key it took.
- */
 const KEY_TTL_SECONDS = 4 * 3_600;
 const KEY_ROTATION_BUFFER_SECONDS = 2 * 3_600;
 
 /** A key's life: no kid osn-api mints expires further ahead than this. */
 export const OUTBOUND_KEY_LIFE_SECONDS = KEY_TTL_SECONDS;
 
-/** How long after expiry a row stays before a publish deletes it. */
 const EXPIRED_KEY_GRACE_SECONDS = 86_400;
 
-/** How long after a background publish fails before a request starts another. */
 const BACKGROUND_RETRY_MS = 60_000;
 
-/** The most characters of a failure's reason the background publish logs. */
 const FAILURE_REASON_MAX = 200;
 
 /**
@@ -71,33 +29,20 @@ const FAILURE_REASON_MAX = 200;
  */
 export const PUBLISHED_OUTBOUND_KEYS_BOUND = 1_000;
 
-/** How long a check that the key is still served stands for later calls. */
 const SERVED_CHECK_REUSE_MS = 30_000;
 
-/** How often, at most, the read warns about the bound, per isolate. */
 const BOUND_WARNING_INTERVAL_MS = 60_000;
 
 /**
- * What signing needs from the deployment: the secrets each kid's MACs are
- * keyed from, `OSN_ARC_KID_SECRET` and `INTERNAL_SERVICE_SECRET`. The service
- * secret is unset only on a local run; a value of either shorter than 32
- * characters keys no MAC (`@shared/crypto/arc-kid`).
+ * What signing needs from the deployment: `OSN_ARC_KID_SECRET`, which keys
+ * each kid's MAC. A deployed tier refuses to boot without one of at least 32
+ * characters (`deletionAppsConfig`); on a local run it may be unset, or
+ * shorter, and then keys no MAC (`@shared/crypto/arc-kid`).
  */
 export type OutboundArcConfig = ArcKidSecrets;
 
-/** The names of the secrets in `config` that are set but too short to key a MAC. */
-function tooShortToKey(
-  config: OutboundArcConfig,
-): ("OSN_ARC_KID_SECRET" | "INTERNAL_SERVICE_SECRET")[] {
-  const names: ("OSN_ARC_KID_SECRET" | "INTERNAL_SERVICE_SECRET")[] = [];
-  if (config.kidSecret !== undefined && !arcKidMacSecret(config.kidSecret)) {
-    names.push("OSN_ARC_KID_SECRET");
-  }
-  if (config.serviceSecret !== undefined && !arcKidMacSecret(config.serviceSecret)) {
-    names.push("INTERNAL_SERVICE_SECRET");
-  }
-  return names;
-}
+const kidSecretTooShort = (config: OutboundArcConfig): boolean =>
+  config.kidSecret !== undefined && arcKidMacSecret(config.kidSecret) === undefined;
 
 /** Writing the key's public half failed; nothing may be signed with it yet. */
 export class OutboundKeyPublishError extends Data.TaggedError("OutboundKeyPublishError")<{
@@ -121,46 +66,29 @@ export interface PublishedOutboundKey {
   readonly keyId: string;
 }
 
-/** The private half of each key {@link publishOutboundKey} answered; nothing else can sign. */
 const signingKeys = new WeakMap<PublishedOutboundKey, CryptoKey>();
 
 interface OutboundKey {
   readonly privateKey: CryptoKey;
   readonly publicKeyJwk: string;
   readonly keyId: string;
-  /** Unix seconds. */
   readonly expiresAt: number;
 }
 
 interface KeyState {
   readonly key: Promise<OutboundKey>;
-  /** Unix seconds. */
   readonly expiresAt: number;
-  /**
-   * The write of the key's public half: one per key, shared by every caller
-   * while it runs and kept once it has. When it fails the key is dropped, and
-   * the next caller mints and writes another. Not null means written or being
-   * written.
-   */
   publishing: Promise<PublishedOutboundKey> | null;
-  /** Unix ms of the last check that found the key served; 0 for none. */
   servedAt: number;
-  /** The check that runs now, shared by every caller that arrives meanwhile. */
   checking: Promise<boolean> | null;
 }
 
 let state: KeyState | null = null;
 
-/** Unix ms before which no background publish starts; 0 when none has failed. */
 let backgroundRetryAt = 0;
 
-/** Unix ms of the read's last bound warning; 0 when it has given none. */
 let boundWarnedAt = 0;
 
-/**
- * Bumped by {@link _resetOutboundKeyForTests}, so a background publish that
- * settles after a reset leaves the pause it would set alone.
- */
 let resetGeneration = 0;
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1_000);
@@ -173,15 +101,12 @@ function mint(config: OutboundArcConfig): KeyState {
     return { privateKey: pair.privateKey, publicKeyJwk, keyId, expiresAt };
   })();
   const minted: KeyState = { key, expiresAt, publishing: null, servedAt: 0, checking: null };
-  // A key that failed to mint is dropped, so the next call mints another
-  // rather than failing on this one until its rotation.
   key.catch(() => {
     if (state === minted) state = null;
   });
   return minted;
 }
 
-/** The isolate's key, replaced when it is within the rotation buffer of its expiry. */
 function currentState(config: OutboundArcConfig): KeyState {
   if (!state || nowSeconds() >= state.expiresAt - KEY_ROTATION_BUFFER_SECONDS) {
     state = mint(config);
@@ -189,7 +114,6 @@ function currentState(config: OutboundArcConfig): KeyState {
   return state;
 }
 
-/** Writes `current`'s public half, deleting rows that expired more than a day ago. */
 async function writePublicHalf(
   db: DbService["db"],
   current: KeyState,
@@ -215,10 +139,6 @@ async function writePublicHalf(
   return published;
 }
 
-/**
- * Writes `current`'s public half, once per key per isolate, and answers that
- * key. Callers that arrive while the write runs wait on the same write.
- */
 const publishState = (
   config: OutboundArcConfig,
   current: KeyState,
@@ -231,30 +151,16 @@ const publishState = (
       const write = writePublicHalf(db, current);
       write.catch(() => {
         if (current.publishing === write) current.publishing = null;
-        // A key whose first write failed is dropped, so whichever call writes
-        // the isolate's key next writes one whose expiry dates that write.
         if (state === current) state = null;
       });
       current.publishing = write;
       publishing = write;
     }
-    if (writesNow) {
-      for (const secret of tooShortToKey(config)) {
-        yield* Effect.logWarning(
-          "osn.arc outbound key id carries no MAC under a secret too short to key one",
-          { secret },
-        );
-      }
-      if (
-        arcKidMacSecret(config.kidSecret) !== undefined &&
-        config.kidSecret === config.serviceSecret
-      ) {
-        // The kid secret goes to cire-api, which must never hold the service
-        // secret; @shared/crypto/arc-kid ignores a kid secret equal to it.
-        yield* Effect.logWarning(
-          "osn.arc OSN_ARC_KID_SECRET equals INTERNAL_SERVICE_SECRET; key ids carry no MAC under it",
-        );
-      }
+    if (writesNow && kidSecretTooShort(config)) {
+      yield* Effect.logWarning(
+        "osn.arc outbound key id carries no MAC under a secret too short to key one",
+        { secret: "OSN_ARC_KID_SECRET" },
+      );
     }
     const pending = publishing;
     return yield* Effect.tryPromise({
@@ -263,14 +169,6 @@ const publishState = (
     });
   }).pipe(Effect.withSpan("osn.arc.publish_outbound_key"));
 
-/**
- * Whether `current`'s key is among the keys the bounded read serves: its own
- * row is there (deleting it revokes the key), and fewer than
- * {@link PUBLISHED_OUTBOUND_KEYS_BOUND} live keys expire with it or after it,
- * counting itself, ties included. Reads at most bound + 1 rows down the expiry
- * index. A passing check stands for {@link SERVED_CHECK_REUSE_MS}, and callers
- * that arrive while one runs share it.
- */
 const stillServed = (current: KeyState): Effect.Effect<boolean, OutboundKeyPublishError, Db> =>
   Effect.gen(function* () {
     if (Date.now() - current.servedAt < SERVED_CHECK_REUSE_MS) return true;
@@ -285,8 +183,6 @@ const stillServed = (current: KeyState): Effect.Effect<boolean, OutboundKeyPubli
           .where(gte(arcOutboundKeys.expiresAt, current.expiresAt))
           .limit(PUBLISHED_OUTBOUND_KEYS_BOUND + 1)
           .as("ranked");
-        // The count reads the expiry index alone; the key's own row is one
-        // primary-key lookup.
         const [row] = await db
           .select({
             keys: count(),
@@ -312,7 +208,6 @@ const stillServed = (current: KeyState): Effect.Effect<boolean, OutboundKeyPubli
     });
   });
 
-/** A replacement key the bounded read would not serve either. */
 class OutboundKeyNotServedError extends Error {
   constructor() {
     super("osn-api's outbound ARC key is not among the keys the published set serves");
@@ -340,7 +235,6 @@ export const publishOutboundKey = (
     const current = currentState(config);
     const key = yield* publishState(config, current);
     if (yield* stillServed(current)) return key;
-    // Minted before anything yields, so one caller mints and the others take its key.
     if (state === current) {
       state = mint(config);
       yield* Effect.logWarning(
@@ -356,10 +250,6 @@ export const publishOutboundKey = (
     );
   });
 
-/**
- * The innermost cause's message, cut short: the driver's own words (such as
- * "no such table"), never a query builder's message with the values it bound.
- */
 function failureReason(failure: unknown): string {
   let error: unknown = failure;
   for (let depth = 0; depth < 4; depth++) {
@@ -529,7 +419,6 @@ export interface PublishedArcKey {
   readonly use: "sig";
 }
 
-/** The public members of a stored JWK, or null when it holds no EC public key. */
 function publicMembers(stored: string): { kty: string; crv: string; x: string; y: string } | null {
   try {
     const { kty, crv, x, y } = JSON.parse(stored) as {
@@ -549,11 +438,6 @@ function publicMembers(stored: string): { kty: string; crv: string; x: string; y
   }
 }
 
-/**
- * Warns that the live keys pass the bound, or reach half of it, at most once
- * a minute per isolate: anyone may read the set, so no caller sets how often
- * this logs.
- */
 const warnAboutBound = (live: number): Effect.Effect<void> => {
   const near = live >= PUBLISHED_OUTBOUND_KEYS_BOUND / 2;
   if (!near || Date.now() - boundWarnedAt < BOUND_WARNING_INTERVAL_MS) return Effect.void;
@@ -588,12 +472,10 @@ export const publishedOutboundKeys: Effect.Effect<
         .from(arcOutboundKeys)
         .where(gt(arcOutboundKeys.expiresAt, nowSeconds()))
         .orderBy(desc(arcOutboundKeys.expiresAt))
-        // One past the bound tells a full set from one that passes it.
         .limit(PUBLISHED_OUTBOUND_KEYS_BOUND + 1),
     catch: (cause) => new OutboundKeyReadError({ cause }),
   });
   yield* warnAboutBound(rows.length);
-  // The public members only, whatever a row holds: never a private one.
   return rows.slice(0, PUBLISHED_OUTBOUND_KEYS_BOUND).flatMap((row) => {
     const members = publicMembers(row.publicKeyJwk);
     return members
@@ -622,8 +504,6 @@ export const publishedOutboundKeyById = (
             expiresAt: arcOutboundKeys.expiresAt,
           })
           .from(arcOutboundKeys)
-          // Every kid with this uuid and expiry sorts between `<id>` and
-          // `<id>/`: "." is the character just before "/".
           .where(and(gte(arcOutboundKeys.keyId, id), lt(arcOutboundKeys.keyId, `${id}/`)))
           .limit(2),
       catch: (cause) => new OutboundKeyReadError({ cause }),

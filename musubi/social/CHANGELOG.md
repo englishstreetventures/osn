@@ -1,5 +1,31 @@
 # @osn/social
 
+## 0.35.7
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+  - @osn/auth-ui@7.7.12
+
+## 0.35.6
+
+### Patch Changes
+
+- Updated dependencies [df6ab6c]
+  - @osn/auth-ui@7.7.11
+  - @osn/client@5.1.4
+
+## 0.35.5
+
+### Patch Changes
+
+- 71ab7b9: Drop `@vitest/coverage-istanbul` and the unit project's `coverage` block. Vitest reads `coverage` only from the root `test` block, so the provider never loaded and no script or CI step asked for coverage. In `@pulse/web`, also delete the unit project's `dangerouslyIgnoreUnhandledErrors`, which Vitest likewise reads only from the root config.
+
 ## 0.35.4
 
 ### Patch Changes

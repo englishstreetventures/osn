@@ -25,16 +25,6 @@ import {
 } from "../helpers/db";
 import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
 
-/**
- * Route-level coverage for the `/internal` group: the shared-secret
- * registration gate; the ARC-gated `account-export` DSAR endpoint, which emits
- * chat memberships and c2b message bodies but never c2c ciphertext; the
- * `chat:c2b` routes cire uses to provision a chat and send and list its
- * messages; and the account-deletion preview and erasure only osn-api may call.
- */
-
-// The same secret the osn-api stand-in mints its kid MAC under, and long
-// enough to key one.
 const SECRET = "test-internal-secret-of-32-chars!";
 const KID = "test-osn-kid";
 
@@ -49,7 +39,6 @@ beforeAll(async () => {
 
 let osn: Awaited<ReturnType<typeof osnArc>>;
 
-/** A token osn-api signed with its published key, without the `ARC ` prefix. */
 const osnToken = async (scope: string, claims: { iss?: string; aud?: string } = {}) =>
   (await osn.token(scope, claims)).replace(/^ARC /, "");
 
@@ -141,7 +130,6 @@ describe("zap internal routes — ARC-gated account-export", () => {
     const layer = createTestLayer();
     const app = createInternalRoutes(layer, osn.verification);
 
-    // Seed a chat + membership for the profile being exported.
     const chat = await Effect.runPromise(seedChat({ type: "group" }).pipe(Effect.provide(layer)));
     await Effect.runPromise(seedMember(chat.id, "usr_gone", "admin").pipe(Effect.provide(layer)));
 
@@ -190,7 +178,6 @@ describe("zap internal routes — ARC-gated account-export", () => {
       { account_id: "acc_x", profile_ids: ["usr_x"] },
       `ARC ${arc}`,
     );
-    // requireArc reports every failure as an opaque 401 (no scope oracle).
     expect(res.status).toBe(401);
   });
 
@@ -198,7 +185,6 @@ describe("zap internal routes — ARC-gated account-export", () => {
     const layer = createTestLayer();
     const app = createInternalRoutes(layer, osn.verification);
 
-    // Seed a c2b chat with two members and two plaintext messages.
     const c2bChat = await Effect.runPromise(
       seedC2bChat({ type: "group" }).pipe(Effect.provide(layer)),
     );
@@ -215,7 +201,6 @@ describe("zap internal routes — ARC-gated account-export", () => {
       seedC2bMessage(c2bChat.id, "usr_exported", "Hi there!").pipe(Effect.provide(layer)),
     );
 
-    // Seed a c2c chat with a ciphertext message — this must NOT appear in the export.
     const c2cChat = await Effect.runPromise(
       seedChat({ type: "group" }).pipe(Effect.provide(layer)),
     );
@@ -240,18 +225,14 @@ describe("zap internal routes — ARC-gated account-export", () => {
 
     const text = await res.text();
 
-    // Must contain c2b message bodies.
     expect(text).toContain("Hello from host!");
     expect(text).toContain("Hi there!");
 
-    // Must contain the zap.c2b_messages section.
     expect(text).toContain("zap.c2b_messages");
 
-    // The c2c ciphertext must NEVER appear.
     expect(text).not.toContain("SECRET_CIPHERTEXT_XYZ");
     expect(text).not.toContain("ciphertext");
 
-    // Parse and validate structure of c2b_messages lines.
     const lines = text.split("\n").filter(Boolean);
     const c2bLines = lines.filter((l) => {
       const parsed = JSON.parse(l) as { section: string };
@@ -281,7 +262,6 @@ describe("zap internal routes — ARC-gated account-export", () => {
       seedMember(c2bChat.id, "usr_bounded", "member").pipe(Effect.provide(layer)),
     );
 
-    // Seed 3 messages with distinct timestamps (oldest → newest).
     const t0 = new Date("2024-01-01T00:00:00Z");
     const t1 = new Date("2024-01-02T00:00:00Z");
     const t2 = new Date("2024-01-03T00:00:00Z");
@@ -310,13 +290,11 @@ describe("zap internal routes — ARC-gated account-export", () => {
       .filter(Boolean)
       .filter((l) => (JSON.parse(l) as { section: string }).section === "zap.c2b_messages");
 
-    // All 3 seeded bodies must be present (well under the 5 000 cap).
     expect(c2bLines).toHaveLength(3);
     expect(text).toContain("msg-oldest");
     expect(text).toContain("msg-middle");
     expect(text).toContain("msg-newest");
 
-    // Ordered newest-first: first c2b line's body should be the most recent.
     const firstRecord = (
       JSON.parse(c2bLines[0]!) as { record: { body: string; createdAt: string } }
     ).record;
@@ -325,8 +303,6 @@ describe("zap internal routes — ARC-gated account-export", () => {
   });
 
   it("binds the profile ids as one parameter in both export reads, at the cap", async () => {
-    // The c2b read also binds the chat class and its row limit, so the id
-    // list has to cost one parameter for the read to fit D1's 100 at the cap.
     const { layer, captured } = createCapturingTestLayer();
     const app = createInternalRoutes(layer, osn.verification);
     const profileIds = Array.from({ length: MAX_EXPORT_PROFILE_IDS }, (_, i) => `usr_cap_${i}`);
@@ -387,9 +363,6 @@ describe("zap internal routes — ARC-gated account-export", () => {
       seedMember(c2bChat.id, "usr_dup", "member").pipe(Effect.provide(layer)),
     );
 
-    // Both timestamps round to the same integer second once stored (the
-    // `createdAt` column is second-resolution) — two genuinely different
-    // messages, same body, same stored second.
     const first = new Date("2024-06-01T12:00:00.100Z");
     const second = new Date("2024-06-01T12:00:00.900Z");
     await Effect.runPromise(
@@ -413,23 +386,12 @@ describe("zap internal routes — ARC-gated account-export", () => {
       .filter(Boolean)
       .filter((l) => (JSON.parse(l) as { section: string }).section === "zap.c2b_messages");
 
-    // A `.distinct()` on the projected {chatId, body, createdAt} columns
-    // would collapse these into one row, silently dropping a message from
-    // the DSAR export. `.groupBy(messages.id)` must keep both.
     expect(c2bLines).toHaveLength(2);
   });
 });
 
-// ---------------------------------------------------------------------------
-// ARC-gated /internal/chats* (chat:c2b scope)
-// ---------------------------------------------------------------------------
-
 const C2B_KID = "test-cire-kid";
 
-/**
- * Helper: register cire-api's key with the chat:c2b scope and return a signed
- * ARC token for it.  Mirrors the pattern in the account-export suite above.
- */
 async function registerC2bAndMintToken(
   app: ReturnType<typeof createInternalRoutes>,
   privKey: CryptoKey,
@@ -472,8 +434,6 @@ function get(
 }
 
 describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
-  // ── 401 guards ──────────────────────────────────────────────────────────
-
   it("POST /internal/chats → 401 without any token", async () => {
     const res = await post(
       createInternalRoutes(createTestLayer(), osn.verification),
@@ -505,7 +465,6 @@ describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
 
   it("POST /internal/chats → 401 with an account:export-scoped token (wrong scope)", async () => {
     const app = createInternalRoutes(createTestLayer(), osn.verification);
-    // osn-api may use account:export here, never chat:c2b.
     const arc = await osnToken("account:export");
     const res = await post(
       app,
@@ -541,21 +500,14 @@ describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
     const res = await get(app, "/internal/chats/chat_fake/messages", `ARC ${arc}`, {
       limit: "abc",
     });
-    // 422 is Elysia's status for a query that fails the route's TypeBox
-    // schema, answered before the handler runs. It is not the route's own 400
-    // for a `ValidationError`, and the handler answers 404 for `chat_fake`, so
-    // only the query schema can give it.
     expect(res.status).toBe(422);
   });
-
-  // ── send + list roundtrip ────────────────────────────────────────────────
 
   it("POST messages → 201, GET messages returns the body", async () => {
     const layer = createTestLayer();
     const app = createInternalRoutes(layer, osn.verification);
     const arc = await registerC2bAndMintToken(app, privateKey, publicKeyJwk);
 
-    // Provision a c2b chat first.
     const provRes = await post(
       app,
       "/internal/chats",
@@ -566,7 +518,6 @@ describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
     const { chatId } = (await provRes.json()) as { chatId: string };
     expect(chatId).toMatch(/^chat_/);
 
-    // Send a message.
     const sendRes = await post(
       app,
       `/internal/chats/${chatId}/messages`,
@@ -579,7 +530,6 @@ describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
     expect(sent.messageId).toMatch(/^msg_/);
     expect(typeof sent.createdAt).toBe("string");
 
-    // List messages — should include the one we just sent.
     const listRes = await get(app, `/internal/chats/${chatId}/messages`, `ARC ${arc}`);
     expect(listRes.status).toBe(200);
     const listed = (await listRes.json()) as {
@@ -589,13 +539,8 @@ describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
     expect(listed.messages[0]!.id).toBe(sent.messageId);
     expect(listed.messages[0]!.body).toBe("Hello from host!");
     expect(listed.messages[0]!.senderProfileId).toBe("usr_host");
-    // The wire-level half of the `storedNow` contract: the timestamp the POST
-    // reports and the one the GET reports are the same string. Untruncated,
-    // the write would answer "…:00.123Z" and every later read "…:00.000Z".
     expect(listed.messages[0]!.createdAt).toBe(sent.createdAt);
   });
-
-  // ── unknown cursor ───────────────────────────────────────────────────────
 
   it("GET messages with an unknown before cursor → 400", async () => {
     const layer = createTestLayer();
@@ -616,8 +561,6 @@ describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
       `ARC ${arc}`,
     );
 
-    // Answering 200 with page 1 would send a caller paginating with a stale
-    // cursor round the newest page for ever instead of telling it.
     const res = await get(app, `/internal/chats/${chatId}/messages`, `ARC ${arc}`, {
       before: "msg_nonexistent",
     });
@@ -625,14 +568,11 @@ describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
     expect((await res.json()) as { error: string }).toEqual({ error: "Invalid cursor" });
   });
 
-  // ── 409 on c2c chat ──────────────────────────────────────────────────────
-
   it("POST messages to a c2c chat → 409", async () => {
     const layer = createTestLayer();
     const app = createInternalRoutes(layer, osn.verification);
     const arc = await registerC2bAndMintToken(app, privateKey, publicKeyJwk);
 
-    // Seed a c2c (default class) chat with a member.
     const c2cChat = await Effect.runPromise(
       seedChat({ type: "group" }).pipe(Effect.provide(layer)),
     );
@@ -694,9 +634,6 @@ describe("zap internal routes — the account deletion (osn-api only)", () => {
   }
 
   it("refuses a registered key's token that claims osn-api and an account scope", async () => {
-    // A key registered under another service, signing a token that claims
-    // osn-api: refused, whether by osn-api's published keys, where its kid is
-    // unknown, or by the registry, where the key holds no account scope.
     const app = createInternalRoutes(createTestLayer(), osn.verification);
     const pair = await generateArcKeyPair();
     await post(
@@ -778,9 +715,9 @@ describe("zap internal routes — the account deletion (osn-api only)", () => {
 
   it.each([
     ["holds no secret", undefined],
-    ["holds secrets too short to key the MAC", "s".repeat(31)],
+    ["holds a secret too short to key the MAC", "s".repeat(31)],
   ])("admits that kid when Zap %s: the secret is what refuses it", async (_label, secret) => {
-    appHolds({ kidSecret: secret, serviceSecret: secret });
+    appHolds({ kidSecret: secret });
     const [, expiry] = osn.kid.split(".");
     const res = await post(
       createInternalRoutes(createTestLayer(), osn.verification),
@@ -791,42 +728,36 @@ describe("zap internal routes — the account deletion (osn-api only)", () => {
     expect(res.status).toBe(200);
   });
 
-  // The rollout of OSN_ARC_KID_SECRET: whichever of osn-api and Zap is given
-  // it first, Zap admits osn-api's real keys.
   it.each([
-    [
-      "holding both secrets admits a key osn-api minted holding only the service secret",
-      "both secrets",
-      "the service secret",
-    ],
-    [
-      "holding only the service secret admits a key osn-api minted holding both",
-      "the service secret",
-      "both secrets",
-    ],
-    [
-      "holding both secrets admits a key osn-api minted holding both",
-      "both secrets",
-      "both secrets",
-    ],
-    // A kid with the kid secret's MAC alone: only the app's own read of
-    // OSN_ARC_KID_SECRET can admit it.
-    [
-      "holding both secrets admits a key osn-api minted holding only the kid secret",
-      "both secrets",
-      "the kid secret",
-    ],
-  ] as const)("Zap %s, after one fetch", async (_label, holds, osnHolds) => {
-    appHolds(HOLDS[holds]);
+    ["a kid of one MAC", false],
+    ["a 4-part kid an earlier osn-api minted", true],
+  ] as const)("Zap admits %s, after one fetch", async (_label, secondMac) => {
     const before = osn.fetches();
     const res = await post(
       createInternalRoutes(createTestLayer(), osn.verification),
       "/internal/account-deletion-preview",
       { profileIds: ["usr_x"], deletesAt: 1_900_000_000 },
-      await osn.tokenFromOsnHolding("account:deletion-preview", HOLDS[osnHolds]),
+      await osn.tokenFromOsnHolding("account:deletion-preview", HOLDS["the kid secret"], {
+        secondMac,
+      }),
     );
     expect(res.status).toBe(200);
     expect(osn.fetches()).toBe(before + 1);
+  });
+
+  it("Zap refuses a key whose kid's only MAC is keyed from the service secret's value, before any fetch", async () => {
+    const before = osn.fetches();
+    const res = await post(
+      createInternalRoutes(createTestLayer(), osn.verification),
+      "/internal/account-deletion-preview",
+      { profileIds: ["usr_x"], deletesAt: 1_900_000_000 },
+      await osn.tokenFromOsnHolding(
+        "account:deletion-preview",
+        HOLDS["the service secret's value"],
+      ),
+    );
+    expect(res.status).toBe(401);
+    expect(osn.fetches()).toBe(before);
   });
 
   it("after an erasure, the other side reads the person's consumer-to-business message as empty and unnamed, and exports only its own", async () => {
@@ -942,13 +873,6 @@ describe("zap internal routes — the account deletion (osn-api only)", () => {
   });
 });
 
-/**
- * Each erasure osn-api's fan-out asks of Zap is recorded outside Zap's
- * database before anything is erased (`lib/deletion-records.ts`), so a
- * restore of Zap's database alone cannot bring the person's data back once
- * osn-api has marked Zap done. The other member of their chat is checked
- * untouched each time.
- */
 describe("zap internal routes — the deletion record of an erasure", () => {
   const ERASED = "usr_erased";
   const STAYS = "usr_stays";

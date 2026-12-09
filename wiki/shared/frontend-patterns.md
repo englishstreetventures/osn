@@ -26,7 +26,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-09
 ---
 
 # Frontend Patterns
@@ -96,9 +96,13 @@ On a cold desktop load of `/discover` with the rail's chunk held back 400ms, the
 
 **A view that may sit under someone else's `Suspense` reads its resource's `state` first.** A component that calls `resource()` while the read is out, inside a render-phase tracking scope (a `Show`'s `when`, a memo, JSX; not a `createEffect`), raises the nearest `Suspense` above it, which may be the host page's: Musubi's Settings wraps its lazy Security section in one, so a list read in `@osn/auth-ui`'s `PasskeysView` swapped the whole tab for Settings' fallback, and the view's own placeholder never showed. `resource.latest` is no way out before the first read lands: until then it is the same read (solid-js 1.9, `dist/solid.js`, the `latest` getter). So such a view reads `resource.state` (and `.loading`, `.error`, which never suspend) and touches the value only once a read has landed, through `.latest`: `state === "ready" || state === "refreshing" ? resource.latest : undefined` keeps a landed list on screen through a refetch, `state === "ready"` hides it. That also never throws a failed read. `@osn/auth-ui`'s settings panels read this way (`osn/auth-ui/DESIGN.md` §6); Musubi's page reads hold their rows in signals, which never suspend ([[#Page data: one cache, keyed by the session]]).
 
+**A resource keeps its last value when its source goes falsy.** Turning the source off stops the next fetch but does not take back the answer already in hand. `musubi/social`'s `RecoveryCodesPrompt` checks `dismissed()` where it renders as well as in the source, or a dismissed prompt would stay drawn.
+
 **Group dialogs that load together into one dynamic import.** In `@musubi/social`, two `lazy()` dialogs imported from two modules made the bundler split the entry chunk in two and keep client code it otherwise drops. With the shell frames and the dialogs' provider added, the entry closure grew 2.0 KB gzipped that way, and 1.0 KB with both dialogs behind one module (`ShellDialogSet.tsx`).
 
 *Measured 2026-11-09 — `vite build` of `@musubi/social` with and without the split, gzip -9 of every chunk the entry imports statically.*
+
+**Import a lazy module's types with a whole `import type` statement.** Under `verbatimModuleSyntax` an inline specifier (`import { type X } from "./Panel"`) leaves a bare import of the module behind, which pulls the lazy chunk into the eager bundle. In `cire/host`, `ModuleShell.tsx` warms a panel's chunk on hover from `PANEL_LOADERS`, keyed by `module:sub`. A key naming a module or sub that no longer exists raises no error and only loses the warming, so `ModuleShell.test.tsx` checks the sub half, which types cannot reach.
 
 ## Supported browsers
 
@@ -111,7 +115,7 @@ The test resolves `musubi/social`'s Vite config; the other plain-Vite apps set n
 `build.target` and resolve to the same default (`pulse/web` checked by hand with
 Vite's `resolveConfig`, 2026-09-25).
 When it fails, edit `.browserslistrc` (and review the `lib` of `cire/invites`,
-which `cire/invites/tests/browser-floor.test.ts` carries to every package the
+which `cire/invites/tests/browser-floor.node.test.ts` carries to every package the
 guest site imports, see [[cire-development#The guest site's packages]]), or pin
 `build.target` in the app's Vite config.
 
@@ -145,7 +149,7 @@ expressions and processed `<script>` blocks included, and errors point at the
 source of every workspace package the site imports, so that source is checked at
 the site's `lib`. Without the `contentMappers` entry `tsc` still exits 0, having
 checked no `.astro` file, so the script also fails when an `.astro` file under
-`src/` is missing from the files `tsc` loaded.
+`src/` is missing from the files `tsc` loaded. It runs the plain `node_modules/.bin/tsc`, never `bunx --bun`: the mapper starts as a Node process, and CI pins the Node version.
 
 | Rule | Why |
 |---|---|
@@ -488,7 +492,7 @@ cannot fire, and the badge needs no `relative`.
 
 The fast tier sees the `title` half: a unit test can assert no `[title]` and
 find the explanation in the cell's accessible name
-(`cire/host/tests/components/RsvpView.test.tsx`). Only the browser tier sees the
+(`cire/host/tests/components/RsvpView.dom.test.tsx`). Only the browser tier sees the
 description Chrome builds and the case it exposes.
 
 The RSVP table's badges in `cire/host/src/components/RsvpView.tsx` follow all
@@ -546,6 +550,10 @@ route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
 so only the browser tier sees the ring
 (`cire/host`'s `ChecklistView.popovers.browser.test.tsx`).
+
+### A controlled Kobalte `Dialog` calls no `onOpenChange` when its `open` prop flips
+
+When the host flips a controlled `Dialog`'s `open` prop itself, Kobalte calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. Kobalte runs `onCloseAutoFocus` after the exit motion, so that is where a dialog that links to a second one opens it. The same dialogs put focus on the dialog, not its first control: the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.
 
 ### A listbox option that cannot take focus loses its click to the field's blur
 
@@ -1169,9 +1177,9 @@ app's removal link is taller.
   a write that settles under a newer session is `"unknown"`. `useSettingsRead`
   (`src/lib/security-data.ts`) builds one from a page query.
 
-`tests/lib/page-cache.test.tsx` holds each way the cache can fail, the
-scope refusals first; `tests/components/PageCacheScope.test.tsx` holds them
-through the real `AuthProvider`, and `tests/components/SecurityCache.test.tsx`
+`tests/lib/page-cache.dom.test.tsx` holds each way the cache can fail, the
+scope refusals first; `tests/components/PageCacheScope.dom.test.tsx` holds them
+through the real `AuthProvider`, and `tests/components/SecurityCache.dom.test.tsx`
 and `SecurityCacheScope.browser.test.tsx` hold them for Settings' Security;
 [[social]] §Page data lists the queries and what each mutation writes.
 

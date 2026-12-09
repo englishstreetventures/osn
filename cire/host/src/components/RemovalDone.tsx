@@ -47,9 +47,6 @@ export default function RemovalDone() {
           <a href="/login/" class={buttonClass({ variant: "outline" })}>
             Sign in again
           </a>
-          {/* The same tab, unlike the portal's other pills that leave it: the
-              person is signed out, and this page has nothing left to keep
-              open (DESIGN.md §7, Leaving Cire). */}
           <a href={OSN_ACCOUNT_URL} class={buttonClass({ variant: "outline" })}>
             Go to Musubi
           </a>

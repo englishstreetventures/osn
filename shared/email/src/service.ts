@@ -1,19 +1,4 @@
-/**
- * Email service — transactional-only sender for OSN auth flows.
- *
- * The service is an Effect `Context.Service` key; callers yield it and invoke
- * `send({ template, to, data })`. Actual dispatch is determined by the
- * concrete `Layer` provided at boot: `ResendEmailLive` in deployed tiers,
- * `CloudflareEmailLive` as their fallback, `LogEmailLive` in local dev + unit
- * tests.
- *
- * Rendering happens inside the service (template enum + typed `data`
- * object), not at call sites — this keeps subject/body strings out of the
- * business-logic code and makes auditing the complete set of emails the
- * platform sends trivial.
- */
-
-import { Context, Data, type Effect } from "effect";
+import { Context, Data, Effect } from "effect";
 
 import type { EmailTemplate, EmailTemplateData } from "./templates";
 
@@ -36,15 +21,37 @@ export class EmailError extends Data.TaggedError("EmailError")<{
 /**
  * Input to `EmailService.send`. `template` picks the renderer; `data` is
  * the typed parameter bag for that template (compile-time checked via the
- * discriminated union in `./templates`).
+ * discriminated union in `./templates`). `replyTo`, when set, is the one
+ * address a recipient's Reply goes to; a transport refuses a value
+ * {@link replyToProblem} refuses before any request.
  */
 export type SendEmailInput = {
   readonly [T in EmailTemplate]: {
     readonly template: T;
     readonly to: string;
+    readonly replyTo?: string;
     readonly data: EmailTemplateData<T>;
   };
 }[EmailTemplate];
+
+const REPLY_TO = /^[^\s\p{Cc}\p{Cf}\p{Zl}\p{Zp},;<>"@]+@[^\s\p{Cc}\p{Cf}\p{Zl}\p{Zp},;<>"@]+$/u;
+
+/** Why `replyTo` cannot be a reply-to address, or `null` when it can. Never repeats the value. */
+export function replyToProblem(replyTo: string): string | null {
+  return REPLY_TO.test(replyTo) ? null : "is not one bare address";
+}
+
+/**
+ * The send's reply-to address, or `undefined` when it names none. Fails
+ * `render_failed`, before any request, on a value {@link replyToProblem}
+ * refuses. The error holds no address.
+ */
+export const replyToOf = (input: SendEmailInput): Effect.Effect<string | undefined, EmailError> =>
+  input.replyTo === undefined
+    ? Effect.succeed(undefined)
+    : replyToProblem(input.replyTo) === null
+      ? Effect.succeed(input.replyTo)
+      : Effect.fail(new EmailError({ reason: "render_failed" }));
 
 export interface EmailServiceImpl {
   readonly send: (input: SendEmailInput) => Effect.Effect<void, EmailError>;

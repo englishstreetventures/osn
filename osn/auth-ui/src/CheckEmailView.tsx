@@ -139,9 +139,6 @@ const PURPOSE_LINE = {
   "email-change": "Open it on any device to confirm your new address.",
 } as const satisfies Record<CheckEmailPurpose, string>;
 
-// How the page the link opens asks for the number: recovery's and step-up's
-// have the person type it, sign-up's and email change's have them pick it from
-// a few. The caption's verb follows.
 const PAIRING_MODE = {
   "sign-up": "pick",
   recovery: "type",
@@ -149,7 +146,6 @@ const PAIRING_MODE = {
   "email-change": "pick",
 } as const satisfies Record<CheckEmailPurpose, "pick" | "type">;
 
-/** The flows whose waiting screen says where a missing email may be. */
 const SAYS_JUNK = {
   "sign-up": true,
   recovery: true,
@@ -172,16 +168,12 @@ export function CheckEmailView(props: CheckEmailViewProps) {
   let heading: HTMLHeadingElement | undefined;
   let resendButton: HTMLButtonElement | undefined;
 
-  // Written by the wait, the first of which starts as the view is made.
   const [remaining, setRemaining] = createSignal(0, { ownedWrite: true });
   const [pending, setPending] = createSignal(false);
   const [resent, setResent] = createSignal(false);
-  // Set once the first wait ends and never cleared: the junk-mail line stays
-  // through every Resend after it.
   const [waited, setWaited] = createSignal(false, { ownedWrite: true });
 
   let deadline = 0;
-  // The whole wait in milliseconds, as `deadline` was set from it.
   let waitLength = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -191,7 +183,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
     timer = undefined;
   }
 
-  /** Shows the seconds left, and returns them: the signal shows them once flushed. */
   function tick(): number {
     const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
     setRemaining(left);
@@ -227,30 +218,15 @@ export function CheckEmailView(props: CheckEmailViewProps) {
       await props.onResend();
       setResent(true);
     } catch {
-      // A failed send is the parent's to report, through `status`.
     } finally {
-      // Busy kept focus on Resend through the send. The wait that started with
-      // the press now disables it, which would drop focus to the page.
       const held = document.activeElement === resendButton;
       setPending(false);
       if (held && !canResend()) heading?.focus();
     }
   }
 
-  // Changes only when a wait starts or ends, so the label below is built once
-  // per wait and each tick rewrites the seconds' text in place.
   const counting = createMemo(() => remaining() > 0);
 
-  // The fill that empties behind the label over the wait: the whole button,
-  // in the ghost button's own hover fill, its leading edge a 2px line in the
-  // faintest ink, at the disabled button's opacity. It slides out towards the
-  // button's start (`translate`, so the edge stays 2px wide, where a scale
-  // would thin it), clipped to the corners (`overflow-clip`), under the label
-  // (`-z-10` in the button's own stacking context, `isolate`). Built with the
-  // label, so a new wait, or the end of a send, draws a new one, and its
-  // transition starts afresh from `@starting-style`. The delay is negative by
-  // the part of the wait already gone, so a fill drawn late starts part-empty
-  // and still empties on the deadline.
   const waitCue = (): JSX.Element => {
     const gone = waitLength - Math.max(0, deadline - Date.now());
     return (
@@ -263,10 +239,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
     );
   };
 
-  // One span, because `Button` is a flex row with a gap between its children;
-  // the seconds take tabular figures so the centred label does not shift as
-  // they tick down. The wait's fill sits inside it, out of the row's flow, so
-  // the button still holds one child.
   const resendLabel = (): JSX.Element => {
     if (pending()) return "Sending…";
     if (expired()) return "Send a new link";
@@ -280,8 +252,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
     return "Resend link";
   };
 
-  // `translate="no"`: a browser's page translation must not rewrite the
-  // address the person has to recognise.
   const address = (): JSX.Element =>
     props.email ? (
       <strong class="text-ui-ink font-medium wrap-anywhere" translate="no">
@@ -298,9 +268,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
     return isPairingCode(value) ? value : undefined;
   });
 
-  // After a resend the number may have changed, and a screen reader does not
-  // hear it change, so the announced sentence sends the person back to it. It
-  // never says the number is new: two requests can draw the same one.
   const checkNumber = () => (resent() && code() ? " Check the number again." : "");
 
   const junkLine = () =>
@@ -339,9 +306,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
             </Switch>
           </p>
         </div>
-        {/* An alert of its own, outside the status region, so it is read once
-            as it appears. Cleared while Resend sends, so a second failure
-            mounts it again and is read out again. */}
         <Show when={props.status === "error" && !pending()}>
           <Notice tone="danger" size="inline" alert>
             {props.errorMessage?.trim() || ERROR_FALLBACK}
@@ -355,10 +319,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
         </p>
       </Show>
 
-      {/* Outside the live region, so it is read once in the page's order and
-          never again when the region changes. The hidden label makes the line
-          read "Your number: 47"; the digits alone are kept from page
-          translation. */}
       <Show when={!expired() && code()}>
         {(shown) => (
           <div class="flex flex-col gap-1">
@@ -372,9 +332,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
         )}
       </Show>
 
-      {/* The request's limit, standing from the first moment, so the person
-          knows it before spending a Resend. Outside the live region, and gone
-          once the link has expired: a new link starts a new request. */}
       <Show when={!expired() && props.linkLimit}>
         {(limit) => (
           <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">
@@ -383,8 +340,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
         )}
       </Show>
 
-      {/* Outside the live region, like the countdown: it appears as Resend
-          unlocks and is found in the page's order, never read out. */}
       <Show when={SAYS_JUNK[props.purpose] && waited() && !expired()}>
         <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">{junkLine()}</p>
       </Show>
@@ -395,8 +350,6 @@ export function CheckEmailView(props: CheckEmailViewProps) {
           type="button"
           variant={expired() ? "default" : "ghost"}
           size="sm"
-          // `relative isolate overflow-clip`: the box the wait's fill is
-          // drawn in, under the label and inside the corners.
           class="relative isolate overflow-clip max-md:h-10"
           busy={pending()}
           disabled={!pending() && !canResend()}

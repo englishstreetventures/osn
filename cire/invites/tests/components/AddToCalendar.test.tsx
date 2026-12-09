@@ -32,8 +32,6 @@ beforeEach(() => {
   urlCounter = 0;
   createObjectURL = vi.fn(() => `blob:mock-${++urlCounter}`);
   revokeObjectURL = vi.fn();
-  // Patch the methods on the real URL constructor so `new URL(...)` keeps
-  // working (jsdom doesn't ship createObjectURL by default).
   originalCreate = URL.createObjectURL;
   originalRevoke = URL.revokeObjectURL;
   URL.createObjectURL = createObjectURL as unknown as typeof URL.createObjectURL;
@@ -71,21 +69,12 @@ describe("AddToCalendar", () => {
     const { getByRole } = render(() => <AddToCalendar event={baseEvent} siteUrl={SITE_URL} />);
     fireEvent.click(getByRole("button", { name: /add to calendar/i }));
     const link = screen.getByText("Apple / Outlook (.ics)") as HTMLAnchorElement;
-    // Download attribute must be sanitised to printable ASCII (no spaces, no
-    // commas, no &). "Reception, Cocktail Hour & Dinner" -> underscores.
     expect(link.getAttribute("download")).toBe("Reception__Cocktail_Hour___Dinner.ics");
     expect(link.getAttribute("href")).toMatch(/^blob:mock-/);
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
   it("renders the menu in place, so a modal sheet cannot make it inert", () => {
-    // The details sheet is a `showModal()` dialog, and a modal dialog makes
-    // every node outside it inert — not hit-testable, not reachable by
-    // assistive technology, however it is painted. A menu portalled to
-    // `document.body` is therefore visible and dead, which is the same bug
-    // report as #203 from the guest's side. Rendering in place is what keeps it
-    // live; being a `popover` is what gets it out of every ancestor stacking
-    // context, which is the whole job a portal would be doing.
     const { getByRole, container } = render(() => (
       <AddToCalendar event={baseEvent} siteUrl={SITE_URL} />
     ));
@@ -95,10 +84,6 @@ describe("AddToCalendar", () => {
   });
 
   it("keeps its z-index for the case the top layer does not cover", () => {
-    // Opened from an event card rather than from the sheet, the menu is an
-    // ordinary fixed box competing with the page: at z-90 it rendered behind
-    // the cards it was opened over. That the top layer settles the other case
-    // is asserted in `lib/z-index.browser.test.tsx`, which needs an engine.
     const { getByRole } = render(() => <AddToCalendar event={baseEvent} siteUrl={SITE_URL} />);
     fireEvent.click(getByRole("button", { name: /add to calendar/i }));
     const menu = screen.getByRole("menu");
@@ -107,10 +92,6 @@ describe("AddToCalendar", () => {
   });
 
   it("opens on the menu itself, quietly, when a pointer opens it", async () => {
-    // A tap or a click counts its presses in `detail` (Firefox and Safari send
-    // a MouseEvent). Focus lands on the menu, marked quiet, so no item is
-    // filled gold as if it were already chosen and no ring is drawn; the
-    // arrows still reach every item from there.
     const { getByRole } = render(() => <AddToCalendar event={baseEvent} siteUrl={SITE_URL} />);
     fireEvent.click(getByRole("button", { name: /add to calendar/i }), { detail: 1 });
     await Promise.resolve();
@@ -156,10 +137,6 @@ describe("AddToCalendar", () => {
   });
 
   it("draws a text action, never a filled or outlined button, at a 44px target", () => {
-    // It sits on the date row of the details, where a box would compete with
-    // the sheet's switch, the one control there drawn as one.
-    // The 44px, and the underline a phone needs at rest, are measured in
-    // `DetailsPanel.browser.test.tsx`.
     const { getByRole } = render(() => <AddToCalendar event={baseEvent} siteUrl={SITE_URL} />);
     const button = getByRole("button", { name: /add to calendar/i });
     const classes = button.className.split(/\s+/);

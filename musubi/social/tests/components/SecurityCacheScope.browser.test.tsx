@@ -6,25 +6,7 @@ import { Effect } from "effect";
 import { createSignal, Show } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 
-/**
- * No account or profile is ever shown the Security rows of the session before
- * it, through the real `AuthProvider`, in a real browser: a profile switch, a
- * sign-out then another account, the session ending then another account, and
- * a profile reset. The section stays mounted throughout, as `SettingsPage`
- * keeps it across a profile switch, so this fails if anything outside the page
- * cache's entries holds rows. And a delete that answers after its account has
- * gone never writes its outcome into the next account's list: that list is
- * forgotten and read again (F14–F16 in the branch's plan).
- *
- * Each profile's passkey and authenticator carry its id, and its recovery
- * count its number, so a row of the wrong one is plain. The runtime is a fake
- * whose service answers from memory, as `PageCacheScope.test.tsx`'s. The
- * factories are written literally: the shared-factory idiom in
- * `test-support/` does not resolve in the browser project.
- */
-
 const reads = vi.hoisted(() => ({
-  /** Reads held until the test answers them. */
   out: [] as { profile: string; name: string; resolve: () => void }[],
   sent: {} as Record<string, number>,
   deletes: [] as (() => void)[],
@@ -58,18 +40,13 @@ vi.mock("../../src/lib/authClients", () => {
     };
   }
   return {
-    // The change of email asks nothing until its form is used.
     accountClient: {},
     passkeysClient: {
       list: () =>
         held("passkeys", (profile) => ({
           passkeys: [
             passkey(`pk_${profile}`, `Key of ${profile}`),
-            // One profile's list holds a passkey under another's id, so an
-            // outcome written into the wrong list would show.
             ...(profile === "prof_7" ? [passkey("pk_prof_6", "Same id as prof_6's")] : []),
-            // A second passkey, so prof_6's first is not its last and can be
-            // removed.
             ...(profile === "prof_6" ? [passkey("pk_prof_6b", "Spare of prof_6")] : []),
           ],
         })),
@@ -201,7 +178,6 @@ function fakeRuntime() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** Answers every read out for `profile`, once the tab's four are out. */
 async function answer(profile: string) {
   await waitFor(() =>
     expect(reads.out.filter((r) => r.profile === profile).length).toBeGreaterThanOrEqual(4),
@@ -209,7 +185,6 @@ async function answer(profile: string) {
   await flush(profile);
 }
 
-/** Answers whatever reads are out for `profile`, the step-up sheet's among them. */
 async function flush(profile: string) {
   for (const read of reads.out.filter((r) => r.profile === profile)) {
     reads.out.splice(reads.out.indexOf(read), 1);
@@ -218,7 +193,6 @@ async function flush(profile: string) {
   await settle();
 }
 
-/** Every profile id the tab draws: its passkey, its authenticator, its recovery count, its device. */
 const DRAWN = /(?:Key|App|Device) of prof_(\d+)|(\d+) of 10 codes unused/g;
 
 afterEach(() => {
@@ -344,7 +318,6 @@ it("F16: a delete that answers after its account has gone writes nothing into th
   await answer("prof_6");
   (await screen.findByRole("button", { name: "Remove Key of prof_6" })).click();
   const sheet = await screen.findByRole("dialog");
-  // The sheet reads whether an authenticator is set up.
   await waitFor(() => expect(reads.out.some((r) => r.name === "totp")).toBe(true));
   await flush("prof_6");
   (await within(sheet).findByRole("button", { name: /Use passkey/i })).click();
@@ -356,8 +329,6 @@ it("F16: a delete that answers after its account has gone writes nothing into th
   await answer("prof_7");
   await screen.findByText("Same id as prof_6's");
 
-  // prof_6's delete answers. Its outcome (that id gone) is never written into
-  // prof_7's list: the list is forgotten and read again instead.
   reads.deletes[0]!();
   await settle();
   const outcomeWritten =

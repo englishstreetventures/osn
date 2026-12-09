@@ -19,22 +19,6 @@ import { AUTH_RATE_LIMITS } from "../../src/routes/auth/limiters";
 import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
 import { KEY_BY_ID_SQL } from "../helpers/arc-key-sql";
 
-/**
- * osn-api end to end on workerd: the bundle `wrangler deploy` uploads, with
- * the `COORDINATION` Durable Object, the native rate limits and D1 bound as
- * `wrangler.toml` binds them. Every other osn-api test runs the app under Bun
- * with the in-memory stores, and `tools/e2e` boots it under Bun too, so this is
- * the only place the Durable Object path runs as deployed: a step-up token
- * used once, a one-time code used once, a sign-up through an emailed link
- * whose session is delivered once, an hour-window limiter that outlives a
- * restart, a recovery-code lockout and refresh-token reuse detection.
- *
- * It ends by writing `e2e-artifacts/osn-api-workerd/results.json`: each
- * request's step, method, path, status and error code, the counts read off
- * the store, and the query plan and rows read of one key's read by kid. No token, code, timestamp or IP goes in it, so a rerun
- * writes the same bytes.
- */
-
 const HOOK_TIMEOUT_MS = 120_000;
 setDefaultTimeout(60_000);
 
@@ -61,19 +45,14 @@ const wrangler = Bun.TOML.parse(
   await Bun.file(join(PACKAGE_ROOT, "wrangler.toml")).text(),
 ) as WranglerToml;
 
-/** The local tier's first browser origin: POSTs carry it past the origin guard. */
 const ORIGIN = wrangler.vars["OSN_CORS_ORIGIN"]!.split(",")[0]!;
 const API = wrangler.vars["OSN_ISSUER_URL"]!;
-/** A loopback Resend stand-in; the Worker's outbound fetches land in `capture`. */
 const RESEND_ORIGIN = "http://127.0.0.1:9";
-/** The deployed sign-in page URL, with a path: a mailed link uses its origin alone. */
 const AUTHORIZE_UI_URL = "https://musubi.example/authorize";
 const DEV_LOGIN_SECRET = "workerd-e2e-dev-login-secret";
-// The bearer `/health/coordination` answers, as the smoke check sends it.
 const INTERNAL_SERVICE_SECRET = "workerd-e2e-internal-service-secret";
+const OSN_ARC_KID_SECRET = "workerd-e2e-osn-arc-kid-secret-0123";
 
-// Documentation addresses (RFC 5737). The Worker reads them from
-// `x-forwarded-for` under TRUSTED_PROXY_COUNT=1.
 const MAIN_IP = "198.51.100.10";
 const lockoutIp = (n: number) => `198.51.100.${20 + n}`;
 
@@ -94,15 +73,11 @@ let outdir: string;
 let state: string;
 let mf: Miniflare;
 const steps: Step[] = [];
-/** What the test read off store objects, by object (never the key's IP or id). */
 const store: Record<string, number | string | null> = {};
-/** How many outbound ARC keys D1 and the published set held, by moment (never a kid). */
 const outboundKeys: Record<string, number> = {};
-/** How the read of one key by kid ran on D1 with a thousand keys published (never a kid). */
 const keyById: Record<string, number | string> = {};
 const mail: Mail[] = [];
 const strayOutbound: string[] = [];
-/** Called once each, and cleared, when the next mail arrives. */
 const mailWaiters: Array<() => void> = [];
 
 async function capture(request: MiniflareRequest): Promise<MiniflareResponse> {
@@ -121,10 +96,6 @@ async function capture(request: MiniflareRequest): Promise<MiniflareResponse> {
 async function boot(): Promise<Miniflare> {
   const sqliteClasses = new Set(wrangler.migrations.flatMap((m) => m.new_sqlite_classes ?? []));
   const instance = new Miniflare({
-    // Listed rather than `scriptPath`: the bundle holds one `import()` of a
-    // computed specifier (`@shared/db-utils`'s Bun-only driver, never reached
-    // on workerd), which Miniflare refuses to follow when it walks the module.
-    // Wrangler uploads the same single module.
     modulesRoot: outdir,
     modules: [{ type: "ESModule", path: join(outdir, "entry.js") }],
     compatibilityDate: wrangler.compatibility_date,
@@ -134,6 +105,7 @@ async function boot(): Promise<Miniflare> {
       TRUSTED_PROXY_COUNT: "1",
       DEV_LOGIN_SECRET,
       INTERNAL_SERVICE_SECRET,
+      OSN_ARC_KID_SECRET,
       RESEND_API_KEY: "re_workerd_e2e",
       RESEND_API_URL: RESEND_ORIGIN,
       OSN_AUTHORIZE_UI_URL: AUTHORIZE_UI_URL,
@@ -164,10 +136,8 @@ interface CallOptions {
   readonly bearer?: string;
   readonly cookie?: string;
   readonly body?: Readonly<Record<string, string>>;
-  /** Sent as an `application/x-www-form-urlencoded` body instead of JSON. */
   readonly form?: Readonly<Record<string, string>>;
   readonly query?: string;
-  /** The path the artifact records, where the real one holds a generated id. */
   readonly recordedPath?: string;
 }
 
@@ -177,7 +147,6 @@ interface Answer {
   readonly setCookies: readonly string[];
 }
 
-/** One request to the Worker, recorded as a step of the artifact. */
 async function call(
   step: string,
   method: "GET" | "POST",
@@ -210,9 +179,7 @@ async function call(
   try {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed === "object" && parsed !== null) json = parsed as Record<string, unknown>;
-  } catch {
-    // Not JSON: recorded by status alone.
-  }
+  } catch {}
   const error = typeof json["error"] === "string" ? json["error"] : undefined;
   const recorded = options.recordedPath ?? path;
   steps.push(
@@ -223,7 +190,6 @@ async function call(
   return { status: res.status, json, setCookies: res.headers.getSetCookie() };
 }
 
-/** The session cookie's value out of a response's `Set-Cookie` headers. */
 function sessionCookie(answer: Answer): string {
   const header = answer.setCookies.find((cookie) => cookie.startsWith("osn_session="));
   const value = header?.slice("osn_session=".length).split(";")[0];
@@ -231,11 +197,6 @@ function sessionCookie(answer: Answer): string {
   return `osn_session=${value}`;
 }
 
-/**
- * The newest emailed link (sign-up or step-up) mailed to `to` after `after`
- * mails. The link goes out after the answer, through the request's
- * `waitUntil`, so this waits for each mail that arrives, for 2 s at most.
- */
 async function linkMailedTo(
   to: string,
   after: number,
@@ -246,7 +207,6 @@ async function linkMailedTo(
     const text = sent.at(-1)?.text ?? "";
     const match = text.match(/\/verify\/((?:signup|stepup)_[a-f0-9]{12})#([a-f0-9]{64})/);
     if (match) {
-      // The origin of the configured sign-in page, and none of its path.
       expect(text).toContain(`https://musubi.example/verify/${match[1]}#`);
       return { requestId: match[1]!, linkSecret: match[2]! };
     }
@@ -263,19 +223,11 @@ async function linkMailedTo(
   }
 }
 
-/** A store object, reached through the binding the Worker uses. */
 async function storeObject(objectName: string): Promise<Pick<CoordinationStub, "count" | "read">> {
   const ns = await mf.getDurableObjectNamespace("COORDINATION");
-  // SAFETY: the binding's class is `CoordinationStore`, whose RPC surface is
-  // `CoordinationStub`; Miniflare types the stub without its methods.
   return ns.get(ns.idFromName(objectName)) as unknown as Pick<CoordinationStub, "count" | "read">;
 }
 
-/**
- * The kids of the outbound ARC keys in D1, once there are `count` of them.
- * An isolate writes its key after its first answer, through `waitUntil`, so
- * this waits for it, for 10 s at most.
- */
 async function outboundKeyIds(count: number): Promise<string[]> {
   const db = await mf.getD1Database("DB");
   const deadline = Date.now() + 10_000;
@@ -290,7 +242,6 @@ async function outboundKeyIds(count: number): Promise<string[]> {
   }
 }
 
-/** The `jti` claim of a JWT, read without verifying it. */
 function jtiOf(token: string): string {
   const payload = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString("utf8")) as {
     jti?: unknown;
@@ -302,8 +253,6 @@ function jtiOf(token: string): string {
 beforeAll(async () => {
   outdir = await mkdtemp(join(tmpdir(), "osn-api-workerd-build-"));
   state = await mkdtemp(join(tmpdir(), "osn-api-workerd-state-"));
-  // Wrangler's own bundle, the artefact a deploy uploads, built as `bun run
-  // build` builds it but into a directory of this test's own.
   const build = Bun.spawnSync(
     ["bunx", "wrangler", "deploy", "--dry-run", "--env=", "--outdir", outdir],
     { cwd: PACKAGE_ROOT, stdout: "pipe", stderr: "pipe" },
@@ -345,7 +294,6 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
   });
 
   it("publishes the isolate's outbound ARC key after its first request, and serves it", async () => {
-    // The request above called no app; the key is there all the same.
     const kids = await outboundKeyIds(1);
     outboundKeys["in D1, after the first request"] = kids.length;
     expect(kids).toHaveLength(1);
@@ -371,22 +319,15 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
       return (res.json["keys"] as { kid: string }[]).map((key) => key.kid);
     };
     expect(await served("one key by kid", kid)).toEqual([kid]);
-    // A MAC this isolate cannot verify: read by the uuid and expiry all the same.
     const parts = kid.split(".");
     parts[2] = "Z".repeat(22);
     expect(await served("one key by kid, its MAC replaced", parts.join("."))).toEqual([kid]);
     const madeUp = `${crypto.randomUUID()}.${expiry}`;
     expect(await served("one key by a made-up kid", `${madeUp}.${"Z".repeat(22)}`)).toEqual([]);
 
-    // A key the Worker can verify with the secret it was deployed with is
-    // answered from memory: deleting its row a moment after the first ask
-    // leaves it answered, where a kid it could not verify is read every time.
     const db = await mf.getD1Database("DB");
     const pair = await generateArcKeyPair();
-    const remembered = await mintArcKid(
-      { kidSecret: undefined, serviceSecret: INTERNAL_SERVICE_SECRET },
-      Number(expiry),
-    );
+    const remembered = await mintArcKid({ kidSecret: OSN_ARC_KID_SECRET }, Number(expiry));
     await db
       .prepare(
         "INSERT INTO arc_outbound_keys (key_id, public_key_jwk, created_at, expires_at) VALUES (?, ?, 0, ?)",
@@ -399,8 +340,6 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
       remembered,
     ]);
 
-    // With a thousand more keys published, the read is one seek down the
-    // primary key's index, never a walk of the expiry index.
     const seeded = Array.from(
       { length: 1_000 },
       () => `${crypto.randomUUID()}.${expiry}.${"S".repeat(22)}`,
@@ -505,7 +444,6 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     recoveryCodes = first.json["recoveryCodes"] as string[];
     expect(recoveryCodes).toHaveLength(10);
 
-    // The token's id is claimed on its own store object.
     const claim = await storeObject(`step_up_jti:${jtiOf(stepUpToken)}`);
     store["step_up_jti, after first use"] = await claim.read();
     expect(store["step_up_jti, after first use"]).toBe("1");
@@ -537,8 +475,6 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
 
   it("refuses recovery-code generation from one IP once its hour's budget is spent", async () => {
     const budget = AUTH_RATE_LIMITS.recoveryGenerate.maxRequests;
-    // Two calls above came from this IP; the rest of the budget is refused
-    // only for want of a step-up token, which the limiter runs before.
     for (let n = 3; n <= budget; n++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       const res = await call(`recovery codes, call ${n}`, "POST", "/recovery/generate", {
@@ -573,7 +509,6 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
   });
 
   it("publishes a key of the new isolate's own after its first request", async () => {
-    // The refused request above was the restarted Worker's first.
     const kids = await outboundKeyIds(2);
     outboundKeys["in D1, after the restart's first request"] = kids.length;
     expect(kids).toHaveLength(2);
@@ -600,8 +535,6 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     expect(right.json["error"]).toBe("invalid_request");
     expect(right.setCookies.some((cookie) => cookie.startsWith("osn_session="))).toBe(false);
 
-    // The refused code was not spent: all ten are still unused. The restart
-    // changed the local tier's signing key, so this needs a fresh sign-in.
     const signIn = await call("dev sign-in after restart", "POST", "/dev/login/form", {
       ip: MAIN_IP,
       form: { secret: DEV_LOGIN_SECRET },
@@ -626,8 +559,6 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     const next = sessionCookie(rotated);
     expect(next).not.toBe(session);
 
-    // Past the grace window by moving the rotation back in D1 rather than
-    // waiting it out: the replay below lands outside it by construction.
     const db = await mf.getD1Database("DB");
     await db
       .prepare("UPDATE rotated_sessions SET rotated_at = rotated_at - ?")
@@ -695,7 +626,6 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     });
     expect(done.status).toBe(201);
     expect(sessionCookie(done)).toContain("osn_session=");
-    // This tier is local (no Secure), so the flags are these three.
     const sessionHeader = done.setCookies.find((cookie) => cookie.startsWith("osn_session="));
     expect(sessionHeader).toMatch(/;\s*HttpOnly(;|$)/i);
     expect(sessionHeader).toMatch(/;\s*SameSite=Lax(;|$)/i);

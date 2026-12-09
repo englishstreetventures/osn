@@ -5,17 +5,6 @@ import { join } from "node:path";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-// Proof for migration 20261021153838_task_run_time, which gives `tasks` its run
-// time: five nullable columns and a partial index, added in place. A rebuild of
-// `tasks` would drop and recreate it, and with foreign keys enforced that
-// cascades into every task's holders (`task_assignees`) and loses nothing
-// visible until the checklist comes back with nobody on it — so the rows
-// around it are seeded first and compared after. The D1 replay of the same
-// file is in d1-integration.test.ts.
-//
-// It is in the long-lived chain, the one dev and production ran, so the chain
-// before it is that directory: the previous baseline and everything after it,
-// in the order wrangler and Alchemy ran them.
 const MIGRATIONS_DIR = join(
   import.meta.dir,
   "..",
@@ -27,8 +16,6 @@ const MIGRATIONS_DIR = join(
 );
 const MIG_TASK_RUN_TIME = "20261021153838_task_run_time.sql";
 
-/** A file as wrangler sends it, one statement at a time, so a statement
- *  SQLite refuses throws here. */
 function statementsOf(file: string): readonly string[] {
   return migrationStatements(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
 }
@@ -47,8 +34,6 @@ function databaseBeforeTaskRunTime(): Database {
   return db;
 }
 
-/** A wedding with an event, tasks (one seeded from a template), holders, and a
- *  template item the couple removed. */
 function seeded(): Database {
   const db = databaseBeforeTaskRunTime();
   db.exec(`
@@ -70,8 +55,6 @@ function seeded(): Database {
   return db;
 }
 
-// `prepare`, not `query`: `query` caches the statement, and one compiled
-// before the ALTERs would read the table without its new columns.
 const all = (db: Database, sql: string) => db.prepare(sql).all();
 
 describe("migration 20261021153838_task_run_time — a task's run time", () => {
@@ -134,7 +117,6 @@ describe("migration 20261021153838_task_run_time — a task's run time", () => {
     expect(all(db, "SELECT id, event_id FROM tasks WHERE id = 'tsk_typed'")).toEqual([
       { id: "tsk_typed", event_id: null },
     ]);
-    // Its holders stay with it.
     expect(all(db, "SELECT host_id FROM task_assignees WHERE task_id = 'tsk_typed'")).toHaveLength(
       2,
     );

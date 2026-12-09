@@ -6,28 +6,6 @@ import "../../src/styles/global.css";
 import { EventSheet } from "../../src/components/EventSheet";
 import type { EventSummary, FamilyMember } from "../../src/components/types";
 
-/**
- * The RSVP sheet's sticky action bar, measured.
- *
- * `cire/CLAUDE.md` states the rule this file exists to enforce, and states in
- * the same breath why no other test can:
- *
- *   > A `position: sticky` box resolves its `bottom` offset against the
- *   > SCROLLPORT, not against its parent's content box — so the usual "cancel
- *   > the container's padding with a negative margin" trick inverts on a sticky
- *   > element: a negative bottom margin *hoists it up* over the content instead
- *   > of stretching it down into the padding. […] Layout bugs of this shape are
- *   > invisible to the test tier (jsdom/happy-dom compute no layout), so pin the
- *   > class contract in tests and measure the real thing in a browser.
- *
- * `RsvpPanel.test.tsx` does the first half — it pins `pb-0`, `-mx-6`, `px-6`,
- * `sticky`, and the absence of any `-mb-*`. This is the second half. The class
- * contract cannot catch a regression that arrives through `AnimatedModal`
- * (dropping `flushBottom`, or making the panel a scroll container), through a
- * Tailwind upgrade, or through any change that satisfies every asserted class
- * and still lays out wrong.
- */
-
 const event: EventSummary = {
   id: "event-1",
   name: "Mehndi",
@@ -44,7 +22,6 @@ const event: EventSummary = {
   imageUrl: null,
 };
 
-/** Enough of a party to overflow the sheet, so the scrollport is real. */
 const members: FamilyMember[] = Array.from({ length: 12 }, (_, i) => ({
   guestId: `guest-${i}`,
   firstName: `Guest${i}`,
@@ -53,22 +30,6 @@ const members: FamilyMember[] = Array.from({ length: 12 }, (_, i) => ({
   eventIds: ["event-1"],
 }));
 
-/**
- * Render the sheet and wait out its entry transition before anything is
- * measured.
- *
- * `Modal` animates in from `transform: translateY(24px) scale(0.98)`, and
- * `getBoundingClientRect()` reports the POST-transform box — so a rect read
- * while that is still running is the layout box moved 24px down and scaled by
- * 0.98, and every comparison against a `clientWidth` or `clientLeft`, which are
- * not transformed, is wrong by that much. It is not a small error either: it
- * put the panel's bottom edge 15px below the viewport and the action bar 16px
- * above the scrollport's floor, both of which read as exactly the layout bugs
- * this file exists to catch.
- *
- * A frame first, because the transition has not STARTED until the initial style
- * has been resolved, and `getAnimations()` before that comes back empty.
- */
 async function open() {
   const view = render(() => (
     <EventSheet
@@ -89,31 +50,20 @@ async function open() {
 }
 
 describe("RSVP action bar, as laid out", () => {
-  // Every sheet is a `<dialog>` in the top layer now, and `open()` finds it
-  // with `document.querySelector`. Without this each test measures the FIRST
-  // sheet in the document — the one the previous test left open.
   afterEach(cleanup);
 
   it("gives the sheet a scrollport that actually scrolls", async () => {
-    // Everything below is vacuous without this — and in jsdom it is always
-    // false, because no layout is computed at all.
     const { scroller } = await open();
     expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
   });
 
   it("seats the bar ON the scrollport's bottom edge, not hoisted above it", async () => {
-    // The exact inversion the rule is about: a negative bottom margin would lift
-    // the bar up over the last card, leaving a gap below it. Both edges must
-    // coincide.
     const { scroller, bar } = await open();
     const gap = scroller.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom;
     expect(Math.abs(gap)).toBeLessThan(1);
   });
 
   it("keeps the bar in view while the content scrolls under it", async () => {
-    // `sticky` doing its job. If the panel ever became the scroll container, or
-    // an ancestor gained `overflow: hidden`, sticky would silently degrade to
-    // static and the bar would scroll away with the content.
     const { scroller, bar } = await open();
     const before = bar.getBoundingClientRect().bottom;
 
@@ -124,30 +74,21 @@ describe("RSVP action bar, as laid out", () => {
 
     expect(Math.abs(atTop - before)).toBeLessThan(1);
     expect(Math.abs(atBottom - atTop)).toBeLessThan(1);
-    // And it is genuinely inside the visible scrollport at both extremes.
     const port = scroller.getBoundingClientRect();
     expect(atTop).toBeLessThanOrEqual(port.bottom + 1);
     expect(bar.getBoundingClientRect().top).toBeGreaterThanOrEqual(port.top - 1);
   });
 
   it("runs the bar full-bleed, edge to edge of the panel", async () => {
-    // `-mx-6` exactly cancels the scroller's `px-6`. Asserting the two class
-    // literals (as the unit test does) cannot catch one of them changing value
-    // while both remain present.
     const { panel, bar } = await open();
     const panelRect = panel.getBoundingClientRect();
     const barRect = bar.getBoundingClientRect();
-    // Against the panel's CONTENT box, not its border box: the panel carries a
-    // 1px border that the bar correctly sits inside. `clientLeft` is exactly
-    // that border width, so this stays honest if the border ever changes.
     const contentLeft = panelRect.left + panel.clientLeft;
     expect(Math.abs(barRect.left - contentLeft)).toBeLessThan(1);
     expect(Math.abs(barRect.width - panel.clientWidth)).toBeLessThan(1);
   });
 
   it("keeps both actions inside the sheet and reachable at a mobile viewport", async () => {
-    // The failure a guest would report as "I can't press Save": the bar is
-    // there, but the button's centre is not what a tap at that point hits.
     const { getByRole } = await open();
     for (const name of ["Cancel", "Save"]) {
       const btn = getByRole("button", { name });
@@ -159,10 +100,8 @@ describe("RSVP action bar, as laid out", () => {
   });
 });
 
-/** The tester iframe's own default, restored after every test that moves it. */
 const DEFAULT_VIEWPORT = [414, 896] as const;
 
-/** The first guest's fieldset and its two answers. */
 function pair() {
   const fieldset = document.querySelector("dialog fieldset") as HTMLElement;
   const box = within(fieldset);
@@ -173,7 +112,6 @@ function pair() {
   };
 }
 
-/** A colour painted on a 1px canvas over the page's surface, read back as `r,g,b`. */
 function paint(color: string): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -185,11 +123,6 @@ function paint(color: string): string {
   return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).join(",");
 }
 
-/**
- * What marks an answer chosen: its edge, and the width in px of the ring a
- * chosen answer wears (0 for none). Tailwind writes every ring layer, so the
- * ring is the one layer that is not transparent; its last length is the spread.
- */
 function mark(el: HTMLElement) {
   const style = getComputedStyle(el);
   const layers = style.boxShadow === "none" ? [] : style.boxShadow.split(/,(?![^(]*\))/);
@@ -206,8 +139,6 @@ describe("the answer pair, as painted", () => {
   });
 
   it("marks the pressed answer, and only it, whichever is pressed", async () => {
-    // jsdom pins `aria-pressed`; this pins what a sighted guest sees. Either
-    // condition replaced with `true` paints both answers chosen and fails here.
     await open();
     const { attending, declined } = pair();
     const accent = paint(
@@ -234,7 +165,6 @@ describe("the answer pair, as painted", () => {
   });
 
   it("keeps the chosen answer at full strength while the reply saves", async () => {
-    // A request that never settles holds the sheet in its saving state.
     vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
     const { getByRole } = await open();
     const { attending, declined } = pair();
@@ -255,7 +185,6 @@ describe("the answer pair, as painted", () => {
       const r = answer.getBoundingClientRect();
       expect(r.left).toBeGreaterThanOrEqual(inner.left);
       expect(r.right).toBeLessThanOrEqual(inner.right);
-      // One line: a 44px touch target holding one line of the body step.
       expect(r.height).toBeLessThan(50);
       expect(answer.scrollWidth).toBeLessThanOrEqual(answer.clientWidth);
     }
@@ -277,12 +206,6 @@ describe("the answer pair, as painted", () => {
   });
 });
 
-/*
- * Every control a guest presses in the RSVP sheet stands at one height (the
- * owner's choice): the answer pair,
- * and the bar's Cancel and Save, at 2.75rem — 44px on a phone's 16px root and
- * 46.75px on the 17px desk root.
- */
 describe("the sheet's controls, as tall as each other", () => {
   afterEach(async () => {
     cleanup();
@@ -302,7 +225,6 @@ describe("the sheet's controls, as tall as each other", () => {
       expect(answer).toBeCloseTo(2.75 * root, 1);
       const save = getByRole("button", { name: "Save" });
       expect(save.getBoundingClientRect().height).toBeCloseTo(answer, 1);
-      // Still the sheet's gold-edged pill.
       expect(Number.parseFloat(getComputedStyle(save).borderTopLeftRadius)).toBeGreaterThanOrEqual(
         answer / 2,
       );

@@ -1,16 +1,3 @@
-/**
- * `@shared/billing` metrics: the one place they are declared.
- *
- * Every attribute is a closed string-literal union. Provider strings (event
- * types, subscription statuses) go through {@link bucketEventType} and
- * {@link bucketStatus} first, so a value Stripe adds tomorrow lands in `other`
- * rather than minting a series. No customer, subscription or event id is ever
- * an attribute; those belong on spans and in logs.
- *
- * On Workers the OpenTelemetry meter has no reader, so these record nothing
- * there; every failure they count is also logged.
- */
-
 import {
   createCounter,
   createHistogram,
@@ -30,7 +17,6 @@ export const BILLING_METRICS = {
   reconcileSubscriptions: "osn.billing.reconcile.subscriptions",
 } as const;
 
-/** The Stripe event types the webhook acts on. Anything else is `other`. */
 const HANDLED_EVENT_TYPES = [
   "checkout.session.completed",
   "checkout.session.expired",
@@ -58,6 +44,7 @@ export const bucketStatus = (status: string | null): StatusAttr =>
 /** Every Stripe call the package makes, runtime and sync. */
 export type StripeOp =
   | "create_customer"
+  | "delete_customer"
   | "list_prices"
   | "create_checkout_session"
   | "retrieve_checkout_session"

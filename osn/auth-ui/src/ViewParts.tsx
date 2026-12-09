@@ -61,8 +61,6 @@ export interface ViewStepProps {
  *   action.
  */
 export function ViewStep(props: ViewStepProps) {
-  // Resolved once each, so the dialog can tell an empty body from a full one
-  // and nothing in it is built twice.
   const body = resolveChildren(() => props.children);
   const links = resolveChildren(() => props.links);
   const shown = () => body.toArray().length > 0 || links.toArray().length > 0;
@@ -169,12 +167,10 @@ export function NoPasskeyHelp(props: { lead: JSX.Element }) {
   const line = "text-ui-sm leading-ui-snug text-ui-ink-secondary";
   return (
     <div class="flex flex-col gap-2">
-      {/* A blocker that stops the flow here: an info notice, not body copy. */}
       <Notice tone="info" size="sm">
         {props.lead}
       </Notice>
       <p class={line}>You can:</p>
-      {/* Wrapped lines hang under their text, as Musubi's other lists do. */}
       <ul class={`${line} list-disc pl-5`}>
         <li>If this page opened inside another app, open it in your browser instead.</li>
         <li>Update this browser, then reload this page.</li>

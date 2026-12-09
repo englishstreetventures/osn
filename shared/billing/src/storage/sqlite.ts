@@ -1,14 +1,3 @@
-/**
- * {@link BillingStorage} over Drizzle on SQLite: bun:sqlite locally, D1 when
- * deployed. `db` is the schema-less handle `@shared/db-utils` names `Db`, which
- * both drivers' handles satisfy.
- *
- * Each write access depends on goes out as one `commitBatch` with the dirty
- * mark after it: atomic on D1 (a batch is a transaction), in that order on
- * bun:sqlite. Compare-and-set answers come from `rowsChanged`, which reads both
- * drivers' result shapes, or from `RETURNING`.
- */
-
 import { commitBatch, rowsChanged, type Db } from "@shared/db-utils";
 import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
@@ -33,10 +22,6 @@ const newCustomerId = () => `bcus_${crypto.randomUUID().replaceAll("-", "")}`;
 
 const SQLITE_CODE = /^SQLITE_[A-Z_]+$/;
 
-/**
- * The SQLite error code anywhere in the cause chain (drizzle wraps the
- * driver's error), else the outer error's class name. Never a message.
- */
 function errorCode(cause: unknown): string {
   let error: unknown = cause;
   for (let depth = 0; depth < 4 && error instanceof Error; depth += 1) {
@@ -56,7 +41,6 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
     billingGrants: g,
   } = config.schema;
 
-  /** One storage call: typed failure, a span, and no bound value in the message. */
   const q = <A>(
     operation: string,
     run: () => A | Promise<A>,
@@ -71,27 +55,16 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
         }),
     }).pipe(Effect.withSpan(`billing.storage.${operation}`));
 
-  /** `col` pulled in to `at` unless already earlier; `min()` would be NULL on a NULL column. */
   const dueBy = (at: Date): SQL =>
     sql`CASE WHEN ${c.nextAccessBoundaryAt} IS NULL OR ${c.nextAccessBoundaryAt} > ${at.getTime()} THEN ${at.getTime()} ELSE ${c.nextAccessBoundaryAt} END`;
 
-  /**
-   * The next access version: the larger of one more than the last and the
-   * clock (1,000 per millisecond). So a version only rises, and a row created
-   * again after `forgetCustomer` starts above every version the erased row
-   * handed out, provided its first lease comes at least a millisecond later
-   * by the same clock and the erased row took fewer than 1,000 versions in
-   * its last millisecond.
-   */
   const nextVersion = (now: Date): SQL => sql`MAX(${c.accessVersion} + 1, ${now.getTime() * 1000})`;
 
-  /** Due at `retry.until` while the version is still `retry.version`, else by `dueAt`. */
   const dueAfterFailure = (dueAt: Date, retry: AccessRetry | null): SQL =>
     retry === null
       ? dueBy(dueAt)
       : sql`CASE WHEN ${c.accessVersion} = ${retry.version} THEN ${retry.until.getTime()} ELSE ${dueBy(dueAt)} END`;
 
-  /** The dirty mark: a write access depends on has landed for this customer. */
   const markDirty = (customerRef: string, now: Date) =>
     db
       .update(c)
@@ -281,11 +254,8 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
                 trialEnd: sql`excluded.trial_end`,
                 cancelAtPeriodEnd: sql`excluded.cancel_at_period_end`,
                 fetchStartedAt: sql`excluded.fetch_started_at`,
-                // Grace runs from the first time it was seen past due.
                 pastDueSince: sql`CASE WHEN excluded.status = 'past_due' THEN COALESCE(${s.pastDueSince}, excluded.past_due_since) ELSE NULL END`,
               },
-              // `>=`, so two fetches started in the same millisecond both land;
-              // an older one never overwrites a newer one.
               setWhere: sql`excluded.fetch_started_at >= ${s.fetchStartedAt}`,
             }),
           markDirty(write.customerRef, now),
@@ -321,7 +291,6 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
           .where(
             and(
               or(isNull(s.reconciledAt), lt(s.reconciledAt, sel.attemptedBefore)),
-              // Each branch seeks its own index (sqlite-schema.ts).
               or(
                 and(eq(s.status, "trialing"), lt(s.trialEnd, sel.now)),
                 and(
@@ -338,7 +307,6 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
               ),
             ),
           )
-          // Never-attempted rows first (SQLite sorts NULL first), then the oldest attempt.
           .orderBy(asc(s.reconciledAt))
           .limit(sel.limit)
           .all(),
@@ -376,7 +344,6 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
     deleteGrant: (customerRef, featureId, now) => {
       const grant = and(eq(g.customerRef, customerRef), eq(g.featureId, featureId));
       return Effect.gen(function* () {
-        // Read first for the answer; the delete and its mark then commit together.
         const found = yield* q("find_grant", () =>
           db.select({ featureId: g.featureId }).from(g).where(grant).limit(1).all(),
         );
@@ -467,9 +434,6 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
       q("acquire_access", () =>
         db
           .update(c)
-          // Each grant of the lease takes a new version, so every decision the
-          // hook is handed carries a larger token than the one before, even
-          // one that only the passing of time changed.
           .set({ accessLockUntil: input.until, accessVersion: nextVersion(input.now) })
           .where(
             and(
@@ -539,10 +503,13 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
 
     forgetCustomer: (input) =>
       Effect.gen(function* () {
-        const held = and(eq(c.customerRef, input.customerRef), eq(c.accessLockUntil, input.token));
-        const row = yield* findCustomerWhere("find_customer", held);
-        if (row === null) return null;
-        // Every delete holds only while the lease does, so a lost lease deletes nothing.
+        const held = and(
+          eq(c.customerRef, input.customerRef),
+          eq(c.accessLockUntil, input.token),
+          input.providerCustomerId === null
+            ? isNull(c.providerCustomerId)
+            : eq(c.providerCustomerId, input.providerCustomerId),
+        );
         const stillHeld = sql`EXISTS (SELECT 1 FROM ${c} WHERE ${held})`;
         yield* q("forget_customer", () =>
           commitBatch(db, [
@@ -551,12 +518,11 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
             db.delete(c).where(held),
           ]),
         );
-        // Done only when no row is left for the ref: a lost lease deleted nothing.
         const left = yield* findCustomerWhere(
           "find_customer",
           eq(c.customerRef, input.customerRef),
         );
-        return left === null ? { providerCustomerId: row.providerCustomerId } : null;
+        return left === null;
       }),
   };
 }

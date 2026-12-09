@@ -16,31 +16,21 @@ import {
 } from "../../src/services/retention";
 import { createTestLayerWithSqlite } from "../helpers/db";
 
-/**
- * The retention sweeps of `security_events` (12 months from `created_at`),
- * `email_changes` (90 days from `completed_at`) and `handle_holds` (from
- * `release_at`): what each deletes and keeps, its per-pass cap, the warning a
- * capped pass logs, and the metric every pass records.
- */
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 type Sqlite = ReturnType<typeof createTestLayerWithSqlite>["sqlite"];
 
-/** The test's clock: a whole second, so the cutoffs below are exact. */
 const NOW_MS = 1_900_000_000_000;
 const NOW_SEC = NOW_MS / 1000;
 
-/** Rows numbered 1..n, `prefix || i` as key. */
 const numbered = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)`;
 
 const SWEEPS = [
   {
     table: "security_events",
     sweep: runSecurityEventSweep,
-    // A row is past the window once it is 365 days old.
     cutoff: NOW_SEC - SECURITY_EVENT_RETENTION_SECONDS,
     seed: (sqlite: Sqlite, prefix: string, count: number, at: number) =>
       sqlite.run(
@@ -71,7 +61,6 @@ const SWEEPS = [
   {
     table: "handle_holds",
     sweep: runHandleHoldSweep,
-    // A hold ends at its `release_at`.
     cutoff: NOW_SEC,
     seed: (sqlite: Sqlite, prefix: string, count: number, at: number) =>
       sqlite.run(
@@ -81,14 +70,12 @@ const SWEEPS = [
         [count, prefix, at],
       ),
     keys: (sqlite: Sqlite) =>
-      // Each digest is 64 characters (a CHECK): a key padded with spaces.
       (sqlite.query("SELECT rtrim(handle) AS k FROM handle_holds").all() as { k: string }[]).map(
         (r) => r.k,
       ),
   },
 ] as const;
 
-/** Captures the log, and the warnings a capped pass of `table` writes. */
 const capture = (table: string) => {
   const lines: { level: string; message: unknown; annotations: Record<string, unknown> }[] = [];
   const layer = Logger.layer([
@@ -105,13 +92,11 @@ const capture = (table: string) => {
   return { layer, warnings };
 };
 
-/** Up to 100 turns of the scheduler, stopping once `done` holds. */
 const until = (done: () => boolean) =>
   Effect.gen(function* () {
     for (let i = 0; i < 100 && !done(); i++) yield* Effect.yieldNow;
   });
 
-/** Enough turns for a sweep waiting on its pause to do anything it would. */
 const settle = Effect.gen(function* () {
   for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
 });
@@ -142,8 +127,6 @@ describe.each(SWEEPS)("the $table sweep", ({ table, sweep, cutoff, seed, keys })
         seed(sqlite, "old_", cap + 10, cutoff - 1);
         seed(sqlite, "new_", 1, cutoff + 1);
 
-        // The first pass on the test clock: after its first chunk it deletes
-        // nothing more until the pause has passed.
         const fiber = yield* Effect.forkChild(sweep({ nowMs: NOW_MS }));
         const afterFirstChunk = cap + 11 - RETENTION_SWEEP_CHUNK;
         yield* until(() => keys(sqlite).length === afterFirstChunk);
@@ -161,15 +144,11 @@ describe.each(SWEEPS)("the $table sweep", ({ table, sweep, cutoff, seed, keys })
           deleted: cap,
         });
 
-        // The rest is a short chunk: nothing left past the window, nothing said.
         const second = yield* sweep({ nowMs: NOW_MS });
         expect(second.deleted).toBe(10);
         expect(keys(sqlite)).toEqual(["new_1"]);
         expect(log.warnings()).toHaveLength(1);
 
-        // Every pass is counted under its table, the empty one too, with its
-        // time: one pause for the first, none for a pass that ends on its first
-        // chunk.
         const third = yield* sweep({ nowMs: NOW_MS });
         expect(third.deleted).toBe(0);
         expect(recorded.mock.calls).toEqual([
@@ -197,8 +176,6 @@ describe.each(SWEEPS)("the $table sweep", ({ table, sweep, cutoff, seed, keys })
 });
 
 describe("the handle_holds sweep", () => {
-  // A NULL `release_at` is a hold whose deletion is still pending: it ends at
-  // the hard delete, which sets the release, never before.
   it.effect("never deletes a hold whose deletion is pending", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     return Effect.gen(function* () {

@@ -81,10 +81,6 @@ export function WindowedRows<T>(
   );
 }
 
-/**
- * A spacer shorter than this is not drawn: the browser lays a box out in
- * 1/64 px steps, and one this thin rounds to half a pixel or to nothing.
- */
 const SPACER_MIN_PX = 0.5;
 
 /**

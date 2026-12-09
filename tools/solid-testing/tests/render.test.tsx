@@ -108,7 +108,6 @@ describe("renderAt", () => {
     expect(history.get()).toBe("/a/1");
     history.set({ value: "/a/2" });
     expect(history.get()).toBe("/a/2");
-    // The router moves inside a transition, so the new route draws after it.
     await waitFor(() => expect(screen.getByTestId("item").textContent).toBe("item 2 no wrapper"));
   });
 });

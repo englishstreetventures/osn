@@ -33,8 +33,6 @@ describe("vendor-store", () => {
     const orgs = await listMyOrgs(authFetch);
     expect(orgs).toHaveLength(1);
     expect(orgs[0]!.id).toBe("o1");
-    // Goes through cire-api, not straight to osn-api: the portal holds a cire
-    // session cookie, so the org list is proxied over ARC.
     expect(String(authFetch.mock.calls[0]![0])).toContain("/api/vendor/orgs");
   });
 
@@ -70,13 +68,10 @@ describe("vendor-store", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonRes({ listing: { directoryVendorId: "d1", name: "Preview Co" } }));
     expect(await fetchClaimPreview("tok")).toEqual({ directoryVendorId: "d1", name: "Preview Co" });
-    // 404 → null (token not found / already consumed)
     g.mockResolvedValueOnce(jsonRes({ error: "claim_not_found" }, 404));
     expect(await fetchClaimPreview("tok")).toBeNull();
-    // 500 → null (server error — show same generic "no longer valid" UI)
     g.mockResolvedValueOnce(jsonRes({ error: "internal_error" }, 500));
     expect(await fetchClaimPreview("tok")).toBeNull();
-    // 429 → null (rate limited — same treatment)
     g.mockResolvedValueOnce(jsonRes({ error: "rate_limited" }, 429));
     expect(await fetchClaimPreview("tok")).toBeNull();
     g.mockRestore();

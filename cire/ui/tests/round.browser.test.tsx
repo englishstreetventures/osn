@@ -1,13 +1,3 @@
-/**
- * `Button variant="round"`, measured in Chromium against cire's two ramps.
- *
- * A round button is a glyph on an opaque disc: the event sheet's close ×
- * (44px), which must hide what scrolls under it. Each case is one way it can
- * stop being that: it loses the disc, gains an edge, comes out the wrong size
- * or shape, washes its fill under the pointer, draws the wrong ring, or lets
- * its glyph fall under 4.5:1.
- */
-
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,7 +25,6 @@ function token(from: Element, name: string): string {
   return getComputedStyle(from).getPropertyValue(name).trim();
 }
 
-/** A colour as painted over `under`, so translucent and opaque values compare. */
 function over(under: string, color: string): string {
   return composite([under, color]).join(",");
 }
@@ -64,7 +53,6 @@ describe('Button variant="round"', () => {
       const style = getComputedStyle(button);
       const ground = getComputedStyle(button.parentElement!).backgroundColor;
       expect(over(ground, style.backgroundColor)).toBe(over(ground, token(button, "--ui-surface")));
-      // Opaque: content scrolling under the sheet's close × must not show.
       expect(composite([style.backgroundColor])).toEqual(
         composite(["#000", style.backgroundColor]),
       );
@@ -110,8 +98,6 @@ describe('Button variant="round"', () => {
     render(() => <Round />);
     const button = screen.getByRole("button");
     const rest = getComputedStyle(button).backgroundColor;
-    // Painted over the disc: the dark secondary ink is the body ink at 58%,
-    // and on a bare canvas the two read back one unit apart.
     const ink = over(rest, token(button, "--ui-ink"));
     expect(over(rest, getComputedStyle(button).color)).not.toBe(ink);
     await userEvent.hover(button);

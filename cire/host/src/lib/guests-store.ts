@@ -1,19 +1,3 @@
-// A `weddingId`-keyed cache for the organiser's guest list — the sibling of
-// `events-store.ts`, which keeps the events the same way.
-//
-// Why this exists: the module shell renders each
-// panel behind a `<Show>`, so navigating Guests ↔ Schedule unmounts and remounts
-// `GuestTable` — a naive `onSettled` fetch re-fires
-// `GET /api/organiser/weddings/:weddingId/guests` on every return to Guests.
-// `GuestTable` also over-fetched the full `/events` payload only to build an
-// id→name chip map; with events already cached in `events-store`, that second
-// fetch is gone. This module fetches a wedding's guest rows at most once and
-// reuses the result across remounts, refetching only when the wedding changes or
-// after a relevant mutation (an import apply) invalidates it.
-//
-// Effect is deliberately NOT imported here — this is frontend code (cire CLAUDE.md:
-// "Effect is backend + DB only — never import it in cire/invites or cire/host").
-// Plain Solid primitives only, matching `events-store.ts`.
 import { type Accessor, type Setter } from "solid-js";
 
 import { createSharedSignal } from "./shared-signal";
@@ -104,39 +88,16 @@ export function peekCachedGuests(weddingId: string): OrganiserGuestRow[] | null 
 /** Drop a wedding's cached guest list so the next read refetches. Call after a
  *  mutation that can change the roster — e.g. an import apply. */
 export function invalidateGuests(weddingId: string): void {
-  // A mounted GuestTable is still rendering the last-known rows, and pulling
-  // them out from under it for one round trip is the flicker this cache exists
-  // to avoid — so the signal is left alone and the wedding is marked `stale`
-  // instead. `hasCachedGuests` treats a stale id as a miss, which is what makes
-  // the next `ensureGuestsLoaded` actually refetch rather than short-circuiting
-  // on the (still-present) cached value.
   stale.add(weddingId);
-  // A load already in flight was issued against PRE-mutation state, so its rows
-  // describe state that has since been mutated: the wedding's GENERATION is
-  // bumped too, and a resolving fetch from an older generation discards its
-  // result instead of caching it. Without this, the editor's invalidate-then-
-  // reload after a successful save can re-cache exactly the rows the organiser
-  // just deleted. Dropping the in-flight slot here (not just bumping the
-  // generation) means the next `ensureGuestsLoaded` does not join that doomed
-  // fetch — it starts a new one, at the cost of one extra request. That is
-  // the right trade: joining would await a promise whose result the
-  // generation guard is about to discard, leaving the caller with `false`
-  // and the view unrefreshed until whatever call comes next.
   inflight.delete(weddingId);
   generation.set(weddingId, generationOf(weddingId) + 1);
 }
 
-/** Monotonic per-wedding load generation, bumped by every invalidation. */
 const generation = new Map<string, number>();
 const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 
-/** Wedding ids whose cached rows are known out of date but still worth showing
- *  while the refetch is in flight. */
 const stale = new Set<string>();
 
-/** In-flight loads, keyed by weddingId, so two panels mounting in the same tick
- *  (e.g. GuestTable + Overview snapshot) share ONE fetch instead of racing two
- *  identical requests at the empty cache. */
 const inflight = new Map<string, Promise<boolean>>();
 
 /**
@@ -149,8 +110,6 @@ export function ensureGuestsLoaded(
   weddingId: string,
   fetcher: () => Promise<OrganiserGuestRow[]>,
 ): Promise<boolean> {
-  // A closed wedding loads nothing: the caller is a view that has already
-  // been torn down.
   if (isWeddingClosed(weddingId)) return Promise.resolve(false);
   if (hasCachedGuests(weddingId)) return Promise.resolve(true);
   let pending = inflight.get(weddingId);
@@ -159,20 +118,12 @@ export function ensureGuestsLoaded(
     const load = fetcher()
       .then(
         (rows) => {
-          // A newer invalidation landed while this was in flight — its rows describe
-          // state that has since been mutated, so drop them rather than cache them.
           if (generationOf(weddingId) !== startedAt) return false;
           setCachedGuests(weddingId, rows);
           stale.delete(weddingId);
           return true;
         },
         (err: unknown) => {
-          // The refetch was refused or failed. The rows still on screen were
-          // fetched under an authorisation this request could not confirm, so
-          // they stop being shown: a demoted organiser must not keep reading
-          // guest detail behind an error banner. Same generation guard — if a
-          // newer invalidation has landed, a newer load owns the entry and this
-          // one touches nothing.
           if (generationOf(weddingId) === startedAt) {
             entryFor(weddingId).setGuests(null);
             stale.delete(weddingId);
@@ -181,8 +132,6 @@ export function ensureGuestsLoaded(
         },
       )
       .finally(() => {
-        // Only clear the slot if it is still OURS: an invalidation may already
-        // have replaced it with a newer load.
         if (inflight.get(weddingId) === load) inflight.delete(weddingId);
       });
     pending = load;

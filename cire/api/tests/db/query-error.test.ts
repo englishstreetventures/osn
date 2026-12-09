@@ -9,17 +9,8 @@ import { createD1Db, dbQuery, driverErrorText, type Db } from "../../src/db/inde
 import { runCire } from "../../src/observability";
 import { captureLogs } from "../test-helpers/capture-logs";
 
-// A failed D1 query must not carry its bound values anywhere an error travels:
-// its message, `String(e)` (which forty-odd `reason: String(e)` log sites use),
-// its JSON form, its own enumerable fields (which the log redactor walks), or
-// the pretty cause a span's exception event is built from. The repository
-// patches `drizzle-orm` (patches/drizzle-orm@1.0.0-rc.5.patch) to keep the values
-// out of the message and off the enumerable fields; this suite fails the day
-// that patch stops applying.
-
 const NAME = "Annabelle Quigley-Smythe";
 
-/** Every rendering of an error these tests expect to be free of `NAME`. */
 function renderings(error: unknown): string[] {
   const err = error as Error;
   const pretty = Cause.prettyErrors(Cause.die(error), { includeCauseInStack: true });
@@ -40,7 +31,6 @@ describe("DrizzleQueryError, as patched", () => {
 
     for (const text of renderings(error)) expect(text).not.toContain(NAME);
     expect(error.message).toBe("Failed query: insert into guests (name) values (?)");
-    // Still readable by code that asks for it on purpose.
     expect(error.params).toEqual([NAME]);
     expect(Object.keys(error)).not.toContain("params");
   });
@@ -100,21 +90,17 @@ describe("a real D1 failure", () => {
     const defect = Cause.squash(exit.cause);
     expect(defect).toBeInstanceOf(DrizzleQueryError);
     for (const text of renderings(defect)) expect(text).not.toContain(NAME);
-    // The operator still gets the statement and the database's reason.
     expect(String(defect)).toContain("insert into people");
     expect(Cause.pretty(exit.cause)).toContain("UNIQUE constraint failed");
   });
 
   it("keeps the database's reason in the cause, where driverErrorText reads it", async () => {
-    // The first write may already have run in the test above; either way the
-    // second one meets the unique index.
     await Effect.runPromiseExit(insert());
     const exit = await Effect.runPromiseExit(insert());
 
     expect(Exit.isFailure(exit)).toBe(true);
     if (!Exit.isFailure(exit)) return;
     const defect = Cause.squash(exit.cause);
-    // drizzle's own message names only the statement.
     expect(String(defect)).not.toContain("UNIQUE constraint failed");
     expect(driverErrorText(defect)).toContain("UNIQUE constraint failed: people.name");
     expect(driverErrorText(defect)).not.toContain(NAME);

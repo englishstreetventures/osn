@@ -12,12 +12,8 @@ import { runCire } from "../observability";
 import { PlusOneNameBody } from "../schemas/plus-one";
 import { plusOneService } from "../services/plus-one";
 
-// A name body is two short strings. Refuse anything far larger before paying
-// to parse it; the schema is the real bound.
 const MAX_PLUS_ONE_BYTES = 4 * 1024;
 
-/** The refusals both guest routes share, as `{ status, error }`. The error
- *  strings are machine-readable codes the invite maps to its own copy. */
 const GUEST_REFUSALS = {
   PlusOneHouseholdGone: { status: 403, error: "Unauthorized" },
   PlusOnePreview: { status: 403, error: "Preview sessions cannot change plus-ones" },
@@ -28,14 +24,6 @@ const GUEST_REFUSALS = {
   CapacityExceeded: { status: 409, error: "guest_capacity" },
 } as const;
 
-/**
- * Whom the change log records as the actor of this request's change: the
- * session's member, except in a wedding listed in
- * `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS` while linking is off for the
- * household (`memberStepOn`), where it records none — a member chosen before
- * the wedding was listed stays on the session but stamps nothing. The flag is
- * read only when the answer can depend on it; `waitUntil` holds the read.
- */
 async function actorFor(
   linking: AccountLinking | undefined,
   familyId: string,
@@ -79,7 +67,6 @@ export const createPlusOneRoutes = (
   },
 ) =>
   new Elysia({ prefix: "/api/plus-one" })
-    // Limiter first: a refused request answers 429 before the session lookup.
     .use(rateLimitMiddleware(deps.limiter))
     .use(sessionAuth(db))
     .put(
@@ -118,8 +105,6 @@ export const createPlusOneRoutes = (
           ),
         );
       },
-      // Sentinel parse hook: the handler parses the body itself, so a malformed
-      // payload degrades to the schema's 400 instead of Elysia's parser error.
       { parse: () => ({}) },
     )
     .delete("/:guestId", async ({ request, params, familyId, memberGuestId, set }) => {

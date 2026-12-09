@@ -1,14 +1,3 @@
-/**
- * Step-up and email change through the emailed link, over the routes: the
- * refusals each flow must make. A `GET` never approves; a wrong number and a
- * decline end the request; a link-minted step-up token passes only the gates
- * whose allow-list admits an emailed factor, and only for the purpose the
- * request was begun for; a taken new address answers as a free one; the
- * result reaches only the tab holding the claim secret, signed in as the
- * account that began; and one flow's request is no other flow's. The happy
- * paths end to end are the E2E flow `musubi-step-up-email`.
- */
-
 import { Database } from "bun:sqlite";
 
 import { accounts, securityEvents } from "@osn/db/schema";
@@ -45,7 +34,6 @@ beforeAll(async () => {
 
 const WRONG_SECRET = "0".repeat(64);
 
-/** A route app, a service and the raw database over one layer. */
 function harness() {
   const sqlite = new Database(":memory:");
   applySchema(sqlite);
@@ -57,7 +45,6 @@ function harness() {
   const auth = createAuthService(merged);
   const svc = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.runPromise(effect.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
-  /** An account and an access token for it. */
   const signedIn = async (email: string, handle: string) => {
     const profile = await svc(auth.registerProfile(email, handle));
     const tokens = await svc(
@@ -76,13 +63,11 @@ function harness() {
 
 type Harness = ReturnType<typeof harness>;
 
-/** A typed or picked number that is not `right`. */
 const wrongNumber = (right: string): string => (right === "10" ? "11" : "10");
 
 const payloadOf = (jwt: string): Record<string, unknown> =>
   JSON.parse(Buffer.from(jwt.split(".")[1]!, "base64url").toString()) as Record<string, unknown>;
 
-/** A begun step-up for `purpose` and the link mailed for it. */
 async function begunStepUp(h: Harness, accessToken: string, purpose = "account_export" as const) {
   const { res, body } = await beginStepUpThroughRoutes(h.app, accessToken, purpose);
   expect(res.status).toBe(200);
@@ -159,7 +144,6 @@ describe("a decline ends the request", () => {
       "none",
     );
     expect(await statusBody(declined)).toEqual({ status: "declined" });
-    // The same decline sent again is answered the same, and recorded once.
     const again = await confirmLinkThroughRoutes(
       h.app,
       begun.requestId,
@@ -222,7 +206,6 @@ describe("wrong numbers lock the account's step-up links", () => {
   });
 });
 
-/** `POST /account/email/:requestId/resend`, waiting for the send it forks. */
 const emailChangeResend = (
   h: Harness,
   accessToken: string,
@@ -351,7 +334,6 @@ describe("a link for one purpose mints no token for another", () => {
       const refused = await h.svc(verify.pipe(Effect.flip));
       expect(refused._tag).toBe("AuthError");
     }
-    // The purpose it was begun for still takes it: the refusals above spent nothing.
     await h.svc(h.auth.verifyStepUpForAccountExport(profile.accountId, token));
   });
 });
@@ -493,7 +475,6 @@ describe("one flow's request is no other flow's", () => {
       begun.pairingCode,
     );
 
-    // At the routes, another flow's prefix fails the parameter pattern.
     for (const path of [
       `/register/${begun.requestId}/status`,
       `/login/recovery/email/${begun.requestId}/status`,
@@ -507,13 +488,11 @@ describe("one flow's request is no other flow's", () => {
           body: JSON.stringify({ claimSecret: begun.claimSecret }),
         }),
       );
-      // A refusal of the request, never a server error.
       expect({ path, refused: res.status >= 400 && res.status < 500 }).toEqual({
         path,
         refused: true,
       });
     }
-    // In the service, where no pattern stands in front, another flow's status reads it as unknown.
     expect(await h.svc(h.auth.registrationStatus(begun.requestId, begun.claimSecret))).toEqual({
       status: "expired",
     });
@@ -535,7 +514,6 @@ describe("one flow's request is no other flow's", () => {
     );
     expect(atStepUp.status).toBeGreaterThanOrEqual(400);
     expect(atStepUp.status).toBeLessThan(500);
-    // The step-up request is untouched by the refusals: it still mints once.
     const done = await statusBody(
       await stepUpStatusThroughRoutes(h.app, accessToken, begun.requestId, begun.claimSecret),
     );

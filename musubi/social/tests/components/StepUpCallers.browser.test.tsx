@@ -6,30 +6,10 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * The step-up sheet as each of Settings' callers opens it, in a real browser:
- * Security's passkey add, rename and removal, the authenticator's add and
- * removal, recovery codes, Account's data download, and the security-events
- * banner's Acknowledge. Each opens the real sheet (`osn/auth-ui/DESIGN.md`
- * §8), described by the caller's own line, with its title and line inside the
- * sheet and nothing scrolling sideways at 320px and 768px, and no browser
- * dialog asked first. A passkey's removal goes through to the end: the
- * warning, the passkey, and the row gone. Shots in
- * `e2e-artifacts/musubi-step-up/`.
- *
- * The deletion window's Keep, the account's deletion and an app's request
- * open the same sheet from their own browser tests (`DeletionWindow.browser`,
- * `DeleteAccountPage.browser`, `ConfirmRequestPage.browser`), whose harnesses
- * they need.
- */
-
 const fixture = vi.hoisted(() => ({
   passkeys: [] as { id: string; label: string }[],
-  // Whether the account has an authenticator app; the Security tab offers
-  // Remove, or Add, by it.
   enrolled: true,
   codes: 10,
-  // Lets the passkey factor answer, so a step-up hands over its token.
   stepUp: false,
   deleted: [] as string[],
 }));
@@ -57,14 +37,11 @@ vi.mock("../../src/lib/authClients", () => ({
       return Promise.resolve({ success: true });
     },
   },
-  // The passkey's begin never answers unless `stepUp` lets it, so each sheet
-  // stays as it opened.
   stepUpClient: {
     passkeyBegin: () =>
       fixture.stepUp ? Promise.resolve({ options: { challenge: "abc" } }) : new Promise(() => {}),
     passkeyComplete: () => Promise.resolve({ token: "stpup_x", expiresIn: 300 }),
   },
-  // Every field of `TotpStatus`: the row formats `createdAt` and `lastUsedAt`.
   totpClient: {
     status: () =>
       Promise.resolve(
@@ -138,7 +115,6 @@ function authValue() {
   };
 }
 
-/** Settings at `tab`, drawn. */
 function renderSettings(tab: "security" | "account") {
   renderAt(`/settings#${tab}`, [{ path: "/settings", component: SettingsPage }], {
     wrapper: (props) => (
@@ -148,7 +124,6 @@ function renderSettings(tab: "security" | "account") {
   });
 }
 
-/** Presses the button named `name` once it is drawn and free. */
 async function press(name: string) {
   const button = await waitFor(() => {
     const found = screen.getByRole("button", { name });
@@ -160,7 +135,6 @@ async function press(name: string) {
 
 interface Caller {
   name: string;
-  /** Draws the caller and presses what opens its sheet. */
   open: () => Promise<void>;
   title: string;
   line: string;
@@ -248,7 +222,6 @@ const CALLERS: Caller[] = [
 ];
 
 beforeAll(async () => {
-  // The Security tab is a lazy chunk; load it before the first test waits on it.
   await import("../../src/components/SecuritySection");
 });
 
@@ -279,7 +252,6 @@ describe("the step-up sheet from each of Settings' callers", () => {
         const dialogs = watchBrowserDialogs();
         await caller.open();
         const sheet = await waitFor(() => screen.getByRole("dialog", { name: caller.title }));
-        // The caller's line, through the sheet's `aria-describedby`; the rest in the helper.
         expect(description(sheet)).toBe(caller.line);
         await expectCallerSheet(sheet, caller.line, caller.name, dialogs);
       });
@@ -287,8 +259,6 @@ describe("the step-up sheet from each of Settings' callers", () => {
   }
 });
 
-// A name a person typed, with no space to break at: the title and the
-// rename's line carry it, and must hold it inside a 320px sheet.
 describe("a passkey named with no space to break at, at 320px", () => {
   const LONG = "WorkLaptopOfTheGreaterMetropolitanArea42";
 

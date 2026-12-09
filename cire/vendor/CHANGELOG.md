@@ -1,5 +1,33 @@
 # @cire/vendor
 
+## 0.2.44
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/design-tokens@0.12.3
+  - @shared/rp-auth@0.2.19
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+  - @cire/theme@0.3.13
+  - @cire/ui@0.6.21
+
+## 0.2.43
+
+### Patch Changes
+
+- 5d337e7: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [5d337e7]
+  - @cire/ui@0.6.20
+  - @cire/theme@0.3.12
+
+## 0.2.42
+
+### Patch Changes
+
+- Updated dependencies [be28952]
+  - @cire/ui@0.6.19
+
 ## 0.2.41
 
 ### Patch Changes

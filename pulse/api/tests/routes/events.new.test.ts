@@ -131,14 +131,12 @@ describe("events routes — new config fields", () => {
 
   it("GET /events filters out private events from discovery for other users", async () => {
     const bobToken = await makeToken("usr_bob");
-    // Alice creates a private event
     await post(
       app,
       "/events",
       { title: "Private Party", startTime: FUTURE, visibility: "private" },
       aliceToken,
     );
-    // Bob's feed should not include it
     const res = await get(app, "/events", bobToken);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { events: { title: string }[] };
@@ -205,7 +203,6 @@ describe("RSVP routes", () => {
     const res = await post(
       app,
       `/events/${eventId}/rsvps`,
-      // "interested" is not an RSVP status the route accepts.
       { status: "interested" as unknown as "going" },
       bobToken,
     );
@@ -312,10 +309,6 @@ describe("Share-attribution routes", () => {
       Effect.succeed(new Map<string, ProfileDisplay>()),
     );
     layer = createTestLayer();
-    // The share / exposure pings are rate-limited per IP. Under
-    // `app.handle(...)` there is no socket peer, so we declare a single
-    // trusted proxy and feed a stable `x-forwarded-for` so the limiter can
-    // resolve a keying IP (matches the osn/api auth-route test convention).
     app = createEventsRoutes(
       layer,
       TEST_VERIFICATION,
@@ -335,7 +328,6 @@ describe("Share-attribution routes", () => {
     eventId = event.id;
   });
 
-  // Per-IP-keyed POST that injects a resolvable client IP for the limiter.
   const postIp = (path: string, body: unknown, token?: string, ip = "203.0.113.9") =>
     app.handle(
       new Request(`http://localhost${path}`, {
@@ -365,7 +357,6 @@ describe("Share-attribution routes", () => {
   });
 
   it("POST /events/:id/share gates private events behind the visibility check", async () => {
-    // Alice creates a private event; Bob can't share it because he can't see it.
     const createRes = await post(
       app,
       "/events",
@@ -383,8 +374,6 @@ describe("Share-attribution routes", () => {
   });
 
   it("POST /events/:id/exposure returns 204 silently for the organiser's own view", async () => {
-    // Organiser self-views shouldn't pollute exposure analytics, but the
-    // endpoint still 204s so the client doesn't need to special-case it.
     const res = await postIp(`/events/${eventId}/exposure`, { source: "x" }, aliceToken);
     expect(res.status).toBe(204);
   });
@@ -426,7 +415,6 @@ describe("ICS route", () => {
     expect(res.status).toBe(404);
   });
 
-  // Private cache headers + weak ETag derived from updatedAt.
   it("GET /events/:id/ics sets Cache-Control and a weak ETag", async () => {
     const createRes = await post(
       app,
@@ -461,7 +449,6 @@ describe("ICS route", () => {
     );
     expect(res.status).toBe(304);
     expect(await res.text()).toBe("");
-    // Revalidation headers still present on the 304.
     expect(res.headers.get("etag")).toBe(etag);
     expect(res.headers.get("cache-control")).toBe("private, no-cache");
   });
@@ -488,7 +475,6 @@ describe("ICS route", () => {
     expect(res.headers.get("etag")).toBe(etag);
   });
 
-  // RFC 9110 §13.1.2 — `If-None-Match: *` matches any current representation.
   it("GET /events/:id/ics returns 304 for If-None-Match: * when the event exists", async () => {
     const createRes = await post(
       app,
@@ -506,7 +492,6 @@ describe("ICS route", () => {
     );
     expect(res.status).toBe(304);
     expect(await res.text()).toBe("");
-    // Revalidation headers still present on the 304.
     expect(res.headers.get("etag")).toMatch(/^W\/".+"$/);
     expect(res.headers.get("cache-control")).toBe("private, no-cache");
   });
@@ -606,12 +591,6 @@ describe("Comms routes", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Visibility gate — every direct-fetch route hides
-// private events from non-authorised callers. The discovery filter and
-// the direct-fetch filter must agree at all times.
-// ---------------------------------------------------------------------------
-
 describe("Private event visibility gate", () => {
   let layer: ReturnType<typeof createTestLayer>;
   let app: ReturnType<typeof createEventsRoutes>;
@@ -671,7 +650,6 @@ describe("Private event visibility gate", () => {
   });
 
   it("GET /events/:id returns 200 for private events to viewers with an RSVP row", async () => {
-    // Alice invites Bob to the private event.
     await post(app, `/events/${privateEventId}/invite`, { profileIds: ["usr_bob"] }, aliceToken);
     const res = await get(app, `/events/${privateEventId}`, bobToken);
     expect(res.status).toBe(200);
@@ -730,13 +708,11 @@ describe("Private event visibility gate", () => {
     expect(res.status).toBe(200);
   });
 
-  // RSVPs route gating
   it("GET /events/:id/rsvps returns 404 for private events to non-authorised callers", async () => {
     const res = await get(app, `/events/${privateEventId}/rsvps`);
     expect(res.status).toBe(404);
   });
 
-  // Invited list is organiser-only even on visible events
   it("GET /events/:id/rsvps?status=invited returns empty for non-organisers", async () => {
     await post(app, `/events/${publicEventId}/invite`, { profileIds: ["usr_bob"] }, aliceToken);
     const res = await get(app, `/events/${publicEventId}/rsvps?status=invited`, bobToken);
@@ -754,10 +730,8 @@ describe("Private event visibility gate", () => {
     expect(body.rsvps[0]!.profileId).toBe("usr_bob");
   });
 
-  // invitedByProfileId is gated to organiser viewers
   it("GET /events/:id/rsvps hides invitedByProfileId from non-organiser viewers", async () => {
     await post(app, `/events/${publicEventId}/invite`, { profileIds: ["usr_bob"] }, aliceToken);
-    // Bob accepts the invite — now appears as "going" for everyone.
     const upsertRes = await post(
       app,
       `/events/${publicEventId}/rsvps`,
@@ -765,7 +739,6 @@ describe("Private event visibility gate", () => {
       bobToken,
     );
     expect(upsertRes.status).toBe(200);
-    // Random viewer (no token) sees the row but invitedByProfileId is null.
     const res = await get(app, `/events/${publicEventId}/rsvps?status=going`);
     const body = (await res.json()) as { rsvps: { invitedByProfileId: string | null }[] };
     expect(body.rsvps[0]!.invitedByProfileId).toBeNull();
@@ -781,7 +754,6 @@ describe("Private event visibility gate", () => {
 
   it("GET /events/:id/rsvps stamps isCloseFriend only on rows whose attendee marked the viewer", async () => {
     const carolToken = await makeToken("usr_carol");
-    // Bob marked Alice as a close friend; Carol marked no one.
     await Effect.runPromise(seedCloseFriend("usr_bob", "usr_alice").pipe(Effect.provide(layer)));
     await post(app, `/events/${publicEventId}/rsvps`, { status: "going" }, bobToken);
     await post(app, `/events/${publicEventId}/rsvps`, { status: "going" }, carolToken);
@@ -791,10 +763,6 @@ describe("Private event visibility gate", () => {
     expect(flags).toEqual({ usr_bob: true, usr_carol: false });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Text field length caps
-// ---------------------------------------------------------------------------
 
 describe("Event text field length caps", () => {
   let layer: ReturnType<typeof createTestLayer>;

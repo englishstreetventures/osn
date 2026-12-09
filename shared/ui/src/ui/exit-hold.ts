@@ -28,17 +28,10 @@ export interface ExitHold {
 /** The overlay's hold, for its parts to register with. `null` outside one. */
 export const ExitHoldContext = createContext<ExitHold | null>(null);
 
-/** The longest an exit is waited for; past it, the parts go anyway. */
 const EXIT_LIMIT_MS = 10_000;
 
-/** Whether this browser runs CSS animations: happy-dom, for one, does not. */
 const animates = () => typeof CSSAnimation === "function";
 
-/**
- * What is still running on the parts, theirs and their children's: every
- * finite animation and transition on the document's clock. One driven by a
- * scroll position (a header's scroll-edge fade) never ends by itself.
- */
 function running(parts: Iterable<HTMLElement>): Animation[] {
   const found: Animation[] = [];
   for (const part of parts) {
@@ -55,7 +48,6 @@ function running(parts: Iterable<HTMLElement>): Animation[] {
 
 export function createExitHold(open: Accessor<boolean>): ExitHold {
   const parts = new Set<HTMLElement>();
-  // On from an open until the exit that follows its close has run.
   const [held, setHeld] = createSignal(false);
 
   createEffect(open, (isOpen) => {
@@ -70,12 +62,7 @@ export function createExitHold(open: Accessor<boolean>): ExitHold {
     let cancelled = false;
     const limit = setTimeout(() => setHeld(false), EXIT_LIMIT_MS);
     const wait = async () => {
-      // First read once the rest of this flush has run: an effect there may
-      // still set a part's timing for its exit (a sheet let go mid-drag), and
-      // the read starts the exit on whatever timing the part has then.
       await Promise.resolve();
-      // An animation that starts as another ends (a transition after a
-      // keyframe run) is waited for too, a few rounds deep.
       // oxlint-disable-next-line no-unmodified-loop-condition -- the effect's cleanup sets it while a round waits
       for (let round = 0; round < 10 && !cancelled; round++) {
         const now = running(parts);
@@ -116,7 +103,6 @@ export function useExitPart<T extends HTMLElement>(forward?: unknown): (el: T) =
   };
 }
 
-/** Calls a `ref` as Solid does: a callback, or each of an array of them. */
 function callRef(ref: unknown, el: HTMLElement) {
   if (typeof ref === "function") ref(el);
   else if (Array.isArray(ref)) for (const each of ref) callRef(each, el);

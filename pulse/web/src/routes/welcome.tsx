@@ -17,15 +17,9 @@ import { displayNameOf } from "../lib/utils";
 export function WelcomePage() {
   const { session } = useAuth();
   const navigate = useNavigate();
-  // The name comes from the session the Pulse API hands back, not from a
-  // token this page decodes — the browser never sees an OSN token.
   const displayName = createMemo(() => displayNameOf(session() ?? null));
 
   const handleCompleted = () => {
-    // Suppress the gate's cached pre-complete status for the rest of this
-    // session — the createResource in OnboardingGate is keyed on the signed-in
-    // profile and won't refetch without a reload. Server-side state is
-    // authoritative; next session boot will fetch and see completedAt set.
     markOnboardingResolvedThisSession();
     navigate("/", { replace: true });
   };

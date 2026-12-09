@@ -67,33 +67,6 @@ export type RunPasskeyRegistration = (
   options: PublicKeyCredentialCreationOptionsJSON,
 ) => Promise<RegistrationResponseJSON>;
 
-/**
- * Which factors the server will accept for each ceremony.
- *
- * A step-up token records the factor that minted it as an AMR value, and the
- * gated endpoint checks that value against an allow-list. Offering a factor
- * the allow-list refuses is not a smaller menu — it is a dead end: the
- * ceremony succeeds, a token is minted, and the call it was minted for fails.
- * So the dialog offers a factor only where the purpose admits it.
- *
- * A passkey (`webauthn`) is admitted everywhere and is therefore not listed.
- *
- * This mirrors the **defaults** in `osn/api/src/services/auth/context.ts`
- * (`recoveryGenerateAllowedAmr`, `passkeyRegisterAllowedAmr`,
- * `passkeyDeleteAllowedAmr`, `emailChangeAllowedAmr`, `appDeleteAllowedAmr`).
- * Three of those five are `AuthConfig` fields, so a deployment that narrows one
- * reintroduces the dead end here; no deployment sets them today.
- *
- * The `false` entries each have a reason worth keeping:
- * `passkey_delete` (which gates rename as well) stays WebAuthn-only because
- * the caller necessarily holds a passkey already, so requiring one costs
- * nothing; removing an app's data (`pulse_app_delete`, `zap_app_delete`,
- * `cire_app_delete`) takes a passkey, and one added by emailed link,
- * authenticator code or recovery only once it is 72 hours old, which the gate
- * checks and the host explains; `email_change` admits the emailed link because
- * it proves control of the current mailbox, which an authenticator seed does
- * not.
- */
 const PURPOSE_FACTORS = {
   recovery_generate: { email: true, totp: true },
   security_event_ack: { email: true, totp: true },
@@ -108,16 +81,8 @@ const PURPOSE_FACTORS = {
   totp_disable: { email: true, totp: true },
   passkey_delete: { email: false, totp: false },
   email_change: { email: true, totp: false },
-  // `satisfies` rather than an annotation: it still fails to compile when a
-  // new `StepUpPurpose` is added without a row here, which is the whole point
-  // of the table, but keeps the literal's own types.
 } satisfies Record<StepUpPurpose, { email: boolean; totp: boolean }>;
 
-/**
- * Seconds before Resend unlocks. A mailbox gets three resent step-up links a
- * day (`osn/api/src/services/auth/constants.ts`); at the 30-second default a
- * person would spend them in under two minutes.
- */
 const RESEND_WAIT_SECONDS = 120;
 
 const LIMIT_LINE =
@@ -238,10 +203,6 @@ export type StepUpDialogProps = StepUpDialogOptions & StepUpCause;
 type Mode = "choose" | "passkey" | "email" | "totp";
 
 export function StepUpDialog(props: StepUpDialogProps) {
-  // Read before the host's update lands: the host disables its opener in the
-  // same update that mounts this sheet, and a disabled control can drop focus
-  // to the page before the sheet's own focus hooks run. The page's body is no
-  // control, and focus is never sent back to it.
   const opener =
     typeof document !== "undefined" &&
     document.activeElement instanceof HTMLElement &&
@@ -249,74 +210,46 @@ export function StepUpDialog(props: StepUpDialogProps) {
       ? document.activeElement
       : null;
 
-  // With a warning the sheet waits for a press, even with `passkeyOnly`: the
-  // warning is the one confirmation before a destructive action, and the
-  // browser's prompt would cover it.
   const autoStart = () => props.passkeyOnly && !props.warning;
   const start = (): Mode => (autoStart() ? "passkey" : "choose");
   const [mode, setMode] = createSignal<Mode>(start());
   const [code, setCode] = createSignal("");
-  // The call under way, so only the button that started it shows the wait.
   const [waiting, setWaiting] = createSignal<"passkey" | "emailBegin" | "totp" | null>(null);
   const busy = () => waiting() !== null;
-  // On the code step the line sits under the code boxes and is tied to them;
-  // on the others, above the factor buttons.
   const [error, setError] = createSignal<FieldError | null>(null);
   const errorId = createUniqueId();
   const codeLabelId = createUniqueId();
   const onCodeStep = () => mode() === "totp";
 
-  // The link for the email factor, in memory only: whoever holds the claim
-  // secret gets the token.
   const [link, setLink] = createSignal<StepUpEmailRequest | null>(null);
   const [pairingCode, setPairingCode] = createSignal<string | undefined>(undefined);
   const [linkStatus, setLinkStatus] = createSignal<CheckEmailStatus>("waiting");
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
   const linkPoll = createLinkPoll(pollLink);
-  // Which emailed-link wait is current. Starting one, going back and closing
-  // each move it on, and every answer checks it after its `await`, so an
-  // answer for a wait the person has left writes nothing and starts nothing.
   let emailRun = 0;
 
-  // The sheet is open until it closes itself, once, with one outcome. The
-  // outcome goes to the host when the content unmounts (its exit over),
-  // or after `exitWaitMs` if that never comes, and never to a host that
-  // has already removed the sheet. A host that removes the sheet on its
-  // outcome so never cuts the exit short, and its own request starts only
-  // then: a step-up below `md` reaches its host the slide's length after the
-  // confirm.
   const [open, setOpen] = createSignal(true);
   const closing = () => !open();
   let outcome: (() => void) | undefined;
   let fallback: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
-  // The sheet's panel, whose exit run the fallback outwaits.
   let panel: HTMLDivElement | undefined;
   onCleanup(() => {
     disposed = true;
     clearTimeout(fallback);
   });
 
-  // Factor buttons, so going back can put focus on the one just left, and
-  // the sheet can open on the passkey.
   let passkeyFactor: HTMLButtonElement | undefined;
   let emailFactor: HTMLButtonElement | undefined;
   let totpFactor: HTMLButtonElement | undefined;
 
-  // An unbound ceremony names no purpose, so there is no allow-list to look
-  // up: the emailed link, which is fixed to one purpose, is not offered.
   const factors = () =>
     props.purpose === undefined ? { email: false, totp: true } : PURPOSE_FACTORS[props.purpose];
 
-  // `undefined` until the status lands, never a pending read: one would join
-  // its host's `Loading` boundary, and Settings would swap the whole tab, this
-  // sheet included, for its fallback until the status lands.
   const totp = createMemo<Awaited<ReturnType<TotpClient["status"]>> | null | undefined>(
     () => {
       const client = props.totpClient;
       if (!client) return undefined;
-      // Whether an authenticator exists is not worth failing a ceremony
-      // over — the user still has a passkey, and may still have email.
       return client.status().catch(() => null);
     },
     { loadingValue: undefined },
@@ -324,14 +257,10 @@ export function StepUpDialog(props: StepUpDialogProps) {
   const totpOffered = () => factors().totp && totp()?.enrolled === true;
   const emailOffered = () => factors().email && !props.passkeyOnly;
 
-  // Passkey-only contexts skip the factor picker — kick the ceremony off as
-  // soon as the sheet mounts so the user lands straight on the platform
-  // authenticator prompt.
   onSettled(() => {
     if (autoStart()) void startPasskey();
   });
 
-  /** Ends any emailed-link wait on this side: the poll, the secret, the number. */
   function endEmailWait() {
     emailRun += 1;
     linkPoll.stop();
@@ -341,7 +270,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
     setLinkStatus("waiting");
   }
 
-  /** Closes the sheet with `deliver` as its one outcome; later calls do nothing. */
   function close(deliver: () => void) {
     if (outcome) return;
     outcome = deliver;
@@ -363,7 +291,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
     close(props.onCancel);
   }
 
-  /** Back to the factors, ending the step on screen; focus on the factor just left. */
   function goBack() {
     if (busy() || closing()) return;
     const left = mode();
@@ -371,8 +298,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
     setCode("");
     setError(null);
     setMode(start());
-    // The factors are drawn once the write is flushed; a ref read before
-    // then names the button the step left.
     flush();
     (left === "email" ? emailFactor : left === "totp" ? totpFactor : passkeyFactor)?.focus();
   }
@@ -380,7 +305,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
   async function startPasskey() {
     if (busy() || closing()) return;
     if (!props.runPasskeyCeremony) {
-      // Retrying cannot help here, so the line offers no retry.
       setError(plainError("A passkey can't be used here."));
       return;
     }
@@ -401,11 +325,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
     }
   }
 
-  /**
-   * Sends a new link (a new request, with its own number) and waits on it,
-   * unless the wait `run` names is no longer current when the answer comes.
-   * Says whether it started the wait.
-   */
   async function sendLink(purpose: StepUpPurpose, run: number): Promise<boolean> {
     const begun = await props.client.emailBegin({ purpose });
     if (disposed || run !== emailRun) return false;
@@ -432,12 +351,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
     }
   }
 
-  /**
-   * One poll of the link this sheet waits on. Any answer about a request this
-   * sheet no longer waits on — cancelled, gone, or replaced by a new one — is
-   * dropped, a token included: the person said stop, and a token nobody
-   * presents expires unused.
-   */
   async function pollLink(): Promise<LinkPollStep> {
     const request = link();
     if (!request) return "stop";
@@ -458,12 +371,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
     return "stop";
   }
 
-  /**
-   * Resend in the waiting view. A live request gets another link of its own;
-   * an expired one is replaced by a new request, with a new number. A
-   * rejection is how the view learns that no new link went. An answer that
-   * comes after the person left this wait changes nothing.
-   */
   async function resendLink() {
     const request = link();
     const purpose = props.purpose;
@@ -511,9 +418,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
 
   function startTotp() {
     if (busy() || closing()) return;
-    // No `begin` half: TOTP is challenge-free, so there is nothing for the
-    // server to mint, park or send. `GET /totp/status` already answered the
-    // only question — whether the factor exists at all.
     setError(null);
     setCode("");
     setMode("totp");
@@ -534,9 +438,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
       });
       close(() => props.onToken(token));
     } catch (e) {
-      // With no answer the server may still have taken the code, and it
-      // counts the same code again toward the lockout, so none is kept to
-      // send again; the line asks for a new one.
       if (statusOf(e) === 0) setCode("");
       setError(fieldError(describeAuthError(e, "code"), e));
     } finally {
@@ -544,34 +445,18 @@ export function StepUpDialog(props: StepUpDialogProps) {
     }
   }
 
-  /**
-   * Focus back to the control that opened the sheet, if it is still in the
-   * page. Kobalte marks the event `defaultPrevented` when focus is already on
-   * something focusable outside the sheet — the host's next step, mounted
-   * once it had the token — and that focus stays.
-   */
   function onCloseAutoFocus(event: Event) {
     if (event.defaultPrevented || !opener?.isConnected) return;
     event.preventDefault();
     opener.focus();
   }
-  /**
-   * Focus on "Use passkey" as the sheet opens: the one primary, which sits in
-   * the footer after the other factors, so Kobalte's first tabbable would be
-   * "Email me a link" (Enter would send an email) or Cancel.
-   */
   function onOpenAutoFocus(event: Event) {
-    // Kobalte asks again whenever focus falls to the page while the sheet is
-    // open; a step with no passkey button leaves it to Kobalte.
     if (!passkeyFactor?.isConnected) return;
     event.preventDefault();
     passkeyFactor.focus();
   }
-  // `DialogContent` passes every prop on to Kobalte's `Dialog.Content`, whose
-  // focus hooks these are; its own type names only a `div`'s props.
   const focusHooks = { onOpenAutoFocus, onCloseAutoFocus };
 
-  /** The error line, wherever the step on screen draws it. */
   const errorLine = () => (
     <Show when={error()}>
       {(line) => (
@@ -581,11 +466,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
       )}
     </Show>
   );
-  /**
-   * The code step's row of boxes under the span `label` names, described by
-   * the line and marked invalid (`error`) only on a refused code. Focus lands
-   * in box 1 as the step opens.
-   */
   const codeRow = (label: string) => (
     <div class="flex flex-col gap-1.5">
       <span class={labelVariants()} id={codeLabelId}>
@@ -603,21 +483,14 @@ export function StepUpDialog(props: StepUpDialogProps) {
     </div>
   );
 
-  /** Back to the factors: a standalone link at the body's foot, above the footer. */
   const anotherMethod = () => (
     <StepLink host="dialog" onClick={goBack} disabled={busy()}>
       Use another method
     </StepLink>
   );
 
-  /** The one line under the title: the warning when there is one, else the reason. */
   const line = () => props.warning || props.reason;
 
-  /**
-   * The step's one action, the footer's: "Use passkey" on the factor list
-   * (and the `passkeyOnly` wait), Confirm on the code step, none on the
-   * emailed link's wait.
-   */
   const action = () => (
     <Switch>
       <Match when={mode() === "choose" || mode() === "passkey"}>
@@ -646,10 +519,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
   return (
     <Dialog
       open={open()}
-      // Escape, a press outside and a drag down close it, as Cancel does —
-      // but never while a call the sheet started runs, since Cancel is
-      // disabled then too: `dismissible` refuses them at the panel, and
-      // `cancel()` refuses again here.
       onOpenChange={(next) => {
         if (!next) cancel();
       }}
@@ -662,10 +531,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
         {...focusHooks}
       >
         <OnUnmount onGone={() => queueMicrotask(handOver)} />
-        {/* A title can carry a passkey's name, one word of up to 64
-            characters; `AuthHeader` breaks it anywhere. */}
         <AuthHeader host="dialog" title={props.title ?? "Confirm it's you"} />
-        {/* Body and footer go `inert` together while the sheet closes. */}
         <div class="flex flex-col" inert={closing() || undefined}>
           <ViewStep
             host="dialog"
@@ -674,8 +540,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
             action={action()}
             links={<Show when={mode() === "email" || mode() === "totp"}>{anotherMethod()}</Show>}
           >
-            {/* The one line under the title, and the sheet's description. It
-                can name a passkey too, so it breaks anywhere as the title does. */}
             <Show when={line()}>
               {(text) => (
                 <DialogDescription>
@@ -683,11 +547,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
                 </DialogDescription>
               )}
             </Show>
-            {/* A step-up failure is the reason the user cannot proceed, so it is
-                announced rather than left for them to notice. */}
             <Show when={!onCodeStep()}>{errorLine()}</Show>
-            {/* The other factors; "Use passkey", the one primary, is the
-                footer's. */}
             <Show
               when={
                 (mode() === "choose" || mode() === "passkey") && (emailOffered() || totpOffered())
@@ -706,8 +566,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
                     {waiting() === "emailBegin" ? "Sending…" : "Email me a link"}
                   </Button>
                 </Show>
-                {/* An authenticator code needs no delivery, so it survives the
-                    no-mail mode `passkeyOnly` puts the sheet in. */}
                 <Show when={totpOffered()}>
                   <Button
                     ref={totpFactor}
@@ -721,10 +579,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
                 </Show>
               </div>
             </Show>
-            {/* Mounted inside the sheet that is already open, so the view's
-                heading takes focus as it appears. Every way out stays open while
-                a Resend runs: leaving ends the request on this side, and the
-                answer is dropped. */}
             <Show when={mode() === "email"}>
               <CheckEmailView
                 purpose="step-up"

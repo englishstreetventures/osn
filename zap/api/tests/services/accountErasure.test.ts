@@ -18,13 +18,6 @@ import {
 } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
 
-/**
- * What an OSN account deletion does to the person's Zap data: their
- * memberships go; a chat left with no one goes with its messages; what they
- * sent that stays with others no longer names them, and a plain-text body
- * they wrote is wiped, while an end-to-end message keeps its ciphertext.
- */
-
 const ME = "usr_me";
 const ALSO_ME = "usr_me_too";
 const THEM = "usr_them";
@@ -115,7 +108,6 @@ describe("zap account erasure", () => {
           senderProfileId: THEM,
           body: "thanks",
         });
-        // No end-to-end message of theirs stays: nothing to report.
         expect(result.kept).toEqual([]);
       }).pipe(Effect.provide(createTestLayer())),
   );
@@ -164,7 +156,6 @@ describe("zap account erasure", () => {
       batch.release();
       const result = yield* Fiber.join(purge);
 
-      // The message stays with the member who joined, and the answer says so.
       expect(result.kept).toHaveLength(1);
       const after = yield* rows;
       expect(after.chats.map((c) => c.id)).toEqual([chat.id]);
@@ -210,7 +201,6 @@ describe("zap account erasure", () => {
       yield* seedMember(chat.id, THEM, "admin");
       yield* seedMessage(chat.id, ME, "Y2lwaGVy", new Date());
 
-      // The first call has read; the second runs whole before it writes.
       const batch = hold(/^delete from "messages"/);
       const first = yield* Effect.forkChild(purgeAccount("acc_me", [ME]));
       yield* Effect.promise(() => batch.reached);
@@ -242,10 +232,6 @@ describe("zap account erasure", () => {
     );
   });
 
-  // D1 refuses a statement over 100 bound parameters and bun:sqlite does not,
-  // so the case reads what each statement bound: the profile list and the chat
-  // list each go in as one parameter, never one per id, so no single id is
-  // ever bound on its own.
   it.effect("binds each list once per statement, whatever its length", () => {
     const { layer, captured } = createCapturingTestLayer();
     return Effect.gen(function* () {

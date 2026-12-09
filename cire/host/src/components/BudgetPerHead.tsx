@@ -33,7 +33,6 @@ export function PerHeadSummary(props: {
   const unit = () => props.item.unitPriceMinor ?? 0;
   const heads = () => props.item.headcount ?? { expected: 0, confirmed: 0 };
   const money = (minor: number) => formatMinor(minor, props.currency);
-  /** Where the line counts guests; `null` once every picked event is deleted. */
   const scope = (): string | null => {
     const ids = props.item.eventIds;
     if (ids == null) return "every event";
@@ -96,8 +95,6 @@ export function PerHeadPanel(props: {
   const [everyEvent, setEveryEvent] = createSignal(props.item.eventIds == null);
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set(props.item.eventIds ?? []));
   const [eventsChanged, setEventsChanged] = createSignal(false);
-  // What the line under the form says, and whether it is about the price: the
-  // price box is named by the line and marked wrong only then.
   const [error, setError] = createSignal<{ text: string; price: boolean } | null>(null);
   const errorId = createUniqueId();
   const priceRefused = () => error()?.price === true;
@@ -132,7 +129,6 @@ export function PerHeadPanel(props: {
     if (eventsChanged()) {
       if (everyEvent()) change.eventIds = null;
       else {
-        // In the wedding's own order, and only events that still exist.
         const ids = props.events.filter((ev) => picked().has(ev.id)).map((ev) => ev.id);
         if (ids.length === 0) {
           setError({ text: "Tick at least one event, or count every event.", price: false });
@@ -155,9 +151,6 @@ export function PerHeadPanel(props: {
         {(field) => (
           <Input
             {...field}
-            // Named by the line under the form while it is the price's. An
-            // `undefined` after the spread keeps the field's own value, so
-            // otherwise the field's wiring stands.
             aria-describedby={priceRefused() ? errorId : undefined}
             aria-invalid={priceRefused() ? "true" : undefined}
             size="form-compact"
@@ -169,9 +162,6 @@ export function PerHeadPanel(props: {
           />
         )}
       </Field>
-      {/* The radio group is the group, named by the label over it; the event
-          boxes that follow "Only these events" are its answer, not more
-          choices in it. */}
       <div class="flex flex-col gap-2">
         <Eyebrow id={legendId} tone="muted" class="mb-1">
           Count guests at
@@ -193,8 +183,6 @@ export function PerHeadPanel(props: {
           />
         </RadioGroup>
         <Show when={!everyEvent()}>
-          {/* The boxes answer "Only these events", so they are a group of
-              their own, named for it, as the indent shows on screen. */}
           <fieldset class="m-0 ml-6 flex flex-col gap-2 border-0 p-0">
             <legend class="sr-only">Events to count</legend>
             <For each={props.events}>
@@ -204,8 +192,6 @@ export function PerHeadPanel(props: {
                   size="sm"
                   checked={picked().has(ev.id)}
                   onChange={(next) => toggle(ev.id, next)}
-                  // A long name with no space wraps, box against its first
-                  // line: the panel this sits in clips what runs past its edge.
                   label={<span class="wrap-anywhere">{ev.name}</span>}
                 />
               )}

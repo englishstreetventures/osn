@@ -126,6 +126,59 @@ describe("checkout", () => {
     expect((await run(h.billing.checkout(input({ planId: "annual" })))).reused).toBe(false);
   });
 
+  it("sells no second subscription while the completion webhook commits between its two reads", async () => {
+    let armed = false;
+    let commit: Promise<void> | null = null;
+    let committed: () => void = () => {};
+    const webhook = new Promise<void>((resolve) => {
+      committed = resolve;
+    });
+    const h = await createHarness({
+      wrap: (storage) => ({
+        ...storage,
+        ensureCustomer: (customerRef, now) =>
+          Effect.suspend(() =>
+            commit === null
+              ? storage.ensureCustomer(customerRef, now)
+              : Effect.promise(() => webhook).pipe(
+                  Effect.andThen(storage.ensureCustomer(customerRef, now)),
+                ),
+          ),
+        listSubscriptions: (customerRef) => {
+          if (!armed) return storage.listSubscriptions(customerRef);
+          armed = false;
+          commit = webhook;
+          return storage.listSubscriptions(customerRef).pipe(
+            Effect.tap(() =>
+              Effect.gen(function* () {
+                const customer = (yield* storage.findCustomer(customerRef))!;
+                yield* storage.upsertSubscription(
+                  subscriptionWrite({ planId: "monthly", fetchStartedAt: h.now() }),
+                  h.now(),
+                );
+                yield* storage.clearCheckout({
+                  customerId: customer.id,
+                  sessionId: customer.pendingCheckout!.sessionId!,
+                });
+                committed();
+              }),
+            ),
+          );
+        },
+      }),
+    });
+    await run(h.billing.checkout(input()));
+    [...h.stripe.sessions.values()][0]!.status = "complete";
+
+    armed = true;
+    const outcome = await run(Effect.result(h.billing.checkout(input())));
+    expect(outcome._tag === "Failure" ? outcome.failure._tag : "a second session").toBeOneOf([
+      "AlreadySubscribed",
+      "CheckoutInFlight",
+    ]);
+    expect(h.stripe.callsTo("POST", "/v1/checkout/sessions")).toHaveLength(1);
+  });
+
   it("reuses an open session for the same plan and currency", async () => {
     const h = await createHarness();
     const first = await run(h.billing.checkout(input()));
@@ -160,7 +213,6 @@ describe("checkout", () => {
 
     const g = await createHarness();
     await run(g.billing.checkout(input()));
-    // The buyer pays between our read and our expire.
     g.stripe.setIntercept((call) => {
       if (call.path.endsWith("/expire")) {
         [...g.stripe.sessions.values()][0]!.status = "complete";
@@ -222,7 +274,6 @@ describe("checkout", () => {
     const h = await createHarness();
     h.stripe.setIntercept((call) => {
       if (call.method === "POST" && call.path === "/v1/checkout/sessions") {
-        // Another request moves the nonce while this create is in flight.
         void run(
           Effect.gen(function* () {
             const customer = (yield* h.storage.findCustomer("org_1"))!;

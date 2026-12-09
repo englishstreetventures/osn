@@ -1,17 +1,3 @@
-/**
- * `Button`'s press: while a pointer or a held Space presses it, it scales to
- * 0.97 on the press tokens (`--ui-dur-fast` on `--ui-ease-out`), and eases
- * back when let go. Never while it is disabled, busy or says it is unavailable
- * (`aria-disabled`), never under `prefers-reduced-motion: reduce`, and never at
- * `size="inline"`, a link inside a sentence.
- *
- * Real input throughout: `:active` holds only while the browser holds a real
- * mouse button or key down, so a dispatched event would test nothing. Every
- * computed value is read under the package's test stylesheet, a real Tailwind
- * build of `Button`'s own classes. Each case leaves a screenshot of the pressed
- * button in the gitignored `__screenshots__/` beside the file.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -40,7 +26,6 @@ const VARIANTS = Object.keys({
   link: 1,
 } satisfies Record<Variant, 1>) as Variant[];
 
-/** The sizes that draw a box; `default` is covered by every variant. */
 const BOX_SIZES = ["sm", "lg", "icon"] as const;
 
 const PRESSED = "0.97";
@@ -52,7 +37,6 @@ afterEach(async () => {
   await press.releaseKey("Space");
 });
 
-/** The running transition on `scale`, if the press started one. */
 function scaleTransition(element: Element): CSSTransition | undefined {
   return element
     .getAnimations()
@@ -62,7 +46,6 @@ function scaleTransition(element: Element): CSSTransition | undefined {
     );
 }
 
-/** Wait out the press: the `scale` transition's end, or a frame when none runs. */
 async function settled(element: Element) {
   const running = scaleTransition(element);
   if (running) await running.finished;
@@ -71,7 +54,6 @@ async function settled(element: Element) {
 
 const scaleOf = (element: Element) => getComputedStyle(element).scale;
 
-/** Render inside a frame with a test id, so the pointer and the shot can find it. */
 function renderInFrame(children: () => import("@solidjs/web").JSX.Element) {
   render(() => (
     <div data-testid="frame" style={{ padding: "16px", display: "inline-block" }}>
@@ -169,10 +151,6 @@ describe("Button pressed by a pointer", () => {
 
 describe("Button that does not press", () => {
   it("does not scale while disabled, even where the pointer reaches it", async () => {
-    // `pointer-events-auto` beats the disabled button's `pointer-events-none`,
-    // as a caller that wants a tooltip over a disabled button would write it,
-    // so the press reaches the button and only the press rule's own guard
-    // keeps it still.
     const frame = renderInFrame(() => (
       <Button data-testid="target" disabled style={{ "pointer-events": "auto" }}>
         Create
@@ -231,7 +209,6 @@ describe("Button that does not press", () => {
 });
 
 describe("Button pressed with Space held", () => {
-  /** Tab onto the button from the one before it, then hold Space. */
   async function holdSpaceOn(target: HTMLElement) {
     screen.getByRole("button", { name: "Before" }).focus();
     await userEvent.keyboard("{Tab}");

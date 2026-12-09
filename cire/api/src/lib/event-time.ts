@@ -1,36 +1,5 @@
-/**
- * An event's time is a WALL CLOCK plus an IANA zone — never a UTC offset.
- *
- * That is the model the organiser portal's drawer has used since the offset
- * picker was removed: an offset is a fact ABOUT a zone on a particular date, not
- * a property of the event, so "+10:00" typed for a Sydney wedding in November is
- * simply wrong and nothing catches it. This module is the SHEET path's half of
- * the same rule — the uploaded `Start` / `End` cells state local time, the
- * `Timezone` column says which zone that clock is on, and the offset the stored
- * timestamp carries is DERIVED here (DST-correctly, for that event's own date).
- *
- * Why the stored value keeps an offset at all: `events.start_at` / `end_at` are
- * read as INSTANTS by the guest site (`new Date(startAt)` for the day/time
- * render and the ICS + Google Calendar links) and sorted as instants by
- * `lib/event-order.ts`. An offsetless string parses against the VIEWER's zone in
- * every one of those places, so the offset stays as an internal, always-derived
- * detail of the storage format. It is not something an organiser types or sees:
- * the CSV template, the CSV parser, the exports and the editor all speak wall
- * clock + zone.
- *
- * The client twin of {@link zoneOffsetAt} is `cire/host/src/lib/timezones.ts`
- * (the drawer stamps the same offset onto an edited event). Same two-pass DST
- * resolution, same answers — duplicated only because this module is server-side
- * and the organiser bundle cannot import from `@cire/api`.
- */
-
 import { canonicalTimeZone } from "./rsvp-deadline";
 
-/**
- * A Start/End cell: `YYYY-MM-DDTHH:MM`, optionally with seconds and a fraction,
- * optionally with a trailing offset or `Z`. The offset group is matched only so
- * it can be DISCARDED — see {@link parseWallTime}.
- */
 const WALL_TIME_RE =
   /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/;
 
@@ -65,16 +34,10 @@ export function parseWallTime(value: string): WallTime | null {
   const m = WALL_TIME_RE.exec(value.trim());
   if (!m) return null;
   const [, date, time, seconds = "00"] = m;
-  // The pattern alone admits impossible clock readings (`2026-13-40T99:99`), so
-  // round-trip the wall fields through the strict ISO parser. Read as UTC purely
-  // to get a zone-independent verdict — this decides whether the reading EXISTS,
-  // not which instant it names.
   if (Number.isNaN(Date.parse(`${date}T${time}:${seconds}Z`))) return null;
   return { date: date!, time: time!, seconds };
 }
 
-/** A UTC offset a stored instant can end in: `Z`, or `±HH:MM` (colon optional)
- *  with hours 00–23 and minutes 00–59 — the spellings `Date` reads. */
 const INSTANT_OFFSET_RE = /(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/;
 
 /**
@@ -96,14 +59,6 @@ export function isEventInstant(value: string): boolean {
   return value === value.trim() && parseWallTime(value) !== null && INSTANT_OFFSET_RE.test(value);
 }
 
-/**
- * `longOffset` formatters, cached by CANONICAL zone. Construction is the
- * expensive half of ICU date handling (~75µs) and an events import stamps two
- * timestamps per row, so building one per call would burn most of a Workers CPU
- * budget on a large schedule. Only canonical zones are ever used as keys, which
- * is what bounds the map — `Intl` resolves unboundedly many spellings of one
- * zone, so caching by raw input would let a hostile sheet grow it.
- */
 const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function offsetFormatter(canonical: string): Intl.DateTimeFormat | null {
@@ -121,10 +76,6 @@ function offsetFormatter(canonical: string): Intl.DateTimeFormat | null {
   }
 }
 
-/** Minutes east of UTC that `canonical` is on at the given INSTANT, or null when
- *  the runtime won't name an offset. `longOffset` renders "GMT+11:00", "GMT-05:00"
- *  or a bare "GMT" at zero; an older ICU that only manages "GMT+11" parses too
- *  (the minutes group is optional). */
 function offsetMinutesAt(canonical: string, at: Date): number | null {
   const name = offsetFormatter(canonical)
     ?.formatToParts(at)
@@ -137,9 +88,6 @@ function offsetMinutesAt(canonical: string, at: Date): number | null {
   return m[1] === "-" ? -minutes : minutes;
 }
 
-/** `±HH:MM` for a count of minutes east of UTC. Zero renders `+00:00`, not `Z` —
- *  the canonical stored shape spells the offset out, and every reader accepts
- *  both. */
 function formatOffsetMinutes(minutes: number): string {
   const sign = minutes < 0 ? "-" : "+";
   const abs = Math.abs(minutes);
@@ -148,34 +96,8 @@ function formatOffsetMinutes(minutes: number): string {
   return `${sign}${hh}:${mm}`;
 }
 
-/**
- * `canonicalTimeZone`, memoized per input string, ASCII letters lower-cased —
- * the events-import loop (`services/spreadsheet.ts`) resolves the SAME zone up
- * to three times per row
- * (once to validate the `Timezone` cell, twice more inside the Start/End
- * `stampEventOffset` calls), and `canonicalTimeZone` itself is deliberately
- * uncached: its other call site is the RSVP-deadline settings write, a rare
- * one-shot lookup where a cache would only grow a map for nothing. An events
- * sheet has no such luxury — `MAX_ROWS` rows at three fresh
- * `Intl.DateTimeFormat` constructions apiece (~75µs each) is real CPU against a
- * Workers request budget, for a value that is usually the SAME zone on every
- * row of one wedding's schedule.
- *
- * ONLY SUCCESSFUL resolutions are cached, matching `offsetFormatters` below: a
- * miss costs one throwaway construction and stores nothing, so a hostile sheet
- * or editor save of near-misses can't grow the map. `Intl` matches zone names
- * ASCII-case-insensitively, so keying on the ASCII-lower-cased input gives every
- * casing of a zone one entry, and the keys that land are bounded by the real
- * IANA names. ASCII only, never `toLowerCase()`: that maps the Kelvin sign
- * (U+212A) to `k`, so a spelling `Intl` refuses would read a real zone's entry.
- *
- * A name longer than {@link MAX_ZONE_NAME_LENGTH} is refused before the fold:
- * a stored `events.timezone` reaches here uncapped, and a miss is never cached,
- * so it would pay the fold on every call.
- */
 const canonicalZoneCache = new Map<string, string>();
 
-/** No IANA zone name or link comes near this many characters. */
 const MAX_ZONE_NAME_LENGTH = 64;
 
 function resolveTimeZone(zone: string): string | null {
@@ -242,7 +164,6 @@ export function formatInstantInZone(ms: number, zone: string): string | null {
   if (canonical === null || !Number.isFinite(ms)) return null;
   const offset = offsetMinutesAt(canonical, new Date(ms));
   if (offset === null) return null;
-  // The wall clock is the instant moved by the offset, read as UTC fields.
   const wall = new Date(ms + offset * 60_000).toISOString();
   return `${wall.slice(0, 19)}${formatOffsetMinutes(offset)}`;
 }

@@ -46,12 +46,6 @@ export interface RsvpDigestStopRouteOptions {
 
 const PATH = "/api/rsvp-digest/stop";
 
-/**
- * Fixed pages, so nothing from the request is ever written into the HTML. The
- * button is a pill, as cire's buttons are, with side padding a step wider than
- * a rectangle's for the round ends. The CSP's `style-src 'unsafe-inline'` is
- * what lets this `<style>` block apply.
- */
 const page = (title: string, body: string): string =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:48px 24px;line-height:1.5}button{font:inherit;padding:10px 22px;border-radius:999px;border:1px solid #0a0a0a;background:#0a0a0a;color:#fff;cursor:pointer}p.muted{color:#666;font-size:14px}</style></head><body>${body}<p class="muted">Cire Weddings</p></body></html>`;
 
@@ -80,10 +74,6 @@ const FAILED = page(
   `<h1>Something went wrong</h1><p>Your daily RSVP summary was not stopped. Please try again in a moment.</p>`,
 );
 
-/**
- * The token is in the URL, so the page must not leak it onward: no referrer,
- * no caching, no framing, no script, and a form that may only post here.
- */
 const html = (body: string, status: number): Response =>
   new Response(body, {
     status,
@@ -100,7 +90,6 @@ const html = (body: string, status: number): Response =>
 type StopOutcome = "stopped" | "no_seat" | "invalid";
 
 const logOutcome = (outcome: StopOutcome) =>
-  // The outcome only — never the token or the ids it carries.
   runCire(Effect.logInfo("rsvp digest stop", { outcome }));
 
 export const createRsvpDigestStopRoutes = (db: Db, { key, limiter }: RsvpDigestStopRouteOptions) =>
@@ -140,8 +129,5 @@ export const createRsvpDigestStopRoutes = (db: Db, { key, limiter }: RsvpDigestS
         await logOutcome(outcome);
         return html(STOPPED, 200);
       },
-      // Read nothing from the body. A one-click POST is form-encoded
-      // (`List-Unsubscribe=One-Click`) and says nothing the token does not, and
-      // a body the framework could not parse must not fail the request first.
       { parse: () => ({}) },
     );

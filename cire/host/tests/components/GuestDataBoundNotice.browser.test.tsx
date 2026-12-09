@@ -10,13 +10,6 @@ import GuestDataBoundNotice, {
   GuestDataBoundBanner,
 } from "../../src/components/GuestDataBoundNotice";
 
-/**
- * The guest-data warning names events as a host typed them, and an event's name
- * can be one word as long as the editor allows. At a phone's width and a
- * desk's, the banner's words break inside it: nothing runs past the banner and
- * the page never scrolls sideways.
- */
-
 const LONG_NAME = "A".repeat(200);
 
 const BOUND: GuestDataBound = {
@@ -50,20 +43,12 @@ describe("GuestDataBoundNotice, laid out", () => {
       expect(right).toBeLessThanOrEqual(width);
       for (const el of banner.querySelectorAll<HTMLElement>("p, button")) {
         expect(el.getBoundingClientRect().right).toBeLessThanOrEqual(right + 0.5);
-        // Its words stay inside its own box, which a box's edge alone
-        // cannot show: text that does not break spills past it.
         expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
       }
     });
   }
 });
 
-/**
- * The owner's choice for this banner: cleared by a save, it shrinks and fades
- * on `--dur-base` before it goes, and the space under it closes with it, so the
- * page below moves up with no jump at the end; under reduced motion it goes at
- * once.
- */
 describe("GuestDataBoundBanner, leaving", () => {
   const showInPage = () => {
     const [bound, setBound] = createSignal<GuestDataBound | undefined>(BOUND);
@@ -86,11 +71,9 @@ describe("GuestDataBoundBanner, leaving", () => {
     setBound(undefined);
     await nextFrame();
 
-    // Held drawn while it runs, on a duration of its own.
     expect(getComputedStyle(wrapper).display).not.toBe("none");
     expect(Number.parseFloat(getComputedStyle(wrapper).transitionDuration)).toBeGreaterThan(0);
     await expect.poll(() => getComputedStyle(wrapper).display, { timeout: 2000 }).toBe("none");
-    // No gap left behind to close in a jump.
     expect(below.getBoundingClientRect().top).toBeCloseTo(pageTop, 0);
   });
 
@@ -101,7 +84,6 @@ describe("GuestDataBoundBanner, leaving", () => {
     setBound(undefined);
     await nextFrame();
 
-    // Gone on the next frame: no shrink is declared under reduced motion.
     expect(getComputedStyle(wrapper).display).toBe("none");
   });
 });

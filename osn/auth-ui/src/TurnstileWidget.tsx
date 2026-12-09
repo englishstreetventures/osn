@@ -2,29 +2,6 @@ import { createEffect, createSignal, createUniqueId, onCleanup, onSettled, Show 
 
 import { LoadFailed } from "./LoadFailed";
 
-/**
- * Cloudflare Turnstile widget — KEY-OPTIONAL Solid island for the OSN auth
- * surface (`Register`, `SignIn` and `RecoveryLoginForm`'s emailed-link step).
- *
- * `@osn/auth-ui` belongs to OSN, not to one app, so — unlike the guest-site
- * widget — the sitekey is passed in as a PROP rather than read from
- * `import.meta.env`. The host, today Musubi alone, reads its own build-time
- * site key and threads it down.
- *
- * Contract: when `siteKey` is undefined/blank, this renders NOTHING and the
- * parent form behaves exactly as before (Turnstile not configured). When set, it
- * lazily injects Cloudflare's `api.js`, renders the widget, and reports the
- * token via `onToken`. The sitekey is public; the secret lives only on osn-api.
- *
- * A challenge that cannot load — the script refused by a content blocker, an
- * extension or a network filter, a load that never finishes, or the widget's
- * own error — shows `LoadFailed`'s line: the causes a person can act on, the
- * host's `alternative` if it gives one, and Try again, which loads the script
- * afresh where it failed and renders the challenge again. Focus moves to the
- * challenge as the line goes, so it never falls to the page. The form's submit
- * stays the host's: with no token, it stays disabled.
- */
-
 const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 const SCRIPT_ID = "cf-turnstile-script";
 
@@ -49,27 +26,14 @@ function getTurnstile(): TurnstileApi | undefined {
   return (globalThis as { turnstile?: TurnstileApi }).turnstile;
 }
 
-/** The host the script loads from, named in the failed-load line. */
 const SCRIPT_HOST = new URL(SCRIPT_SRC).host;
 
-/**
- * How long a load may take, from the moment it starts, before it counts as
- * failed. A network that drops the request rather than refusing it would
- * otherwise leave the form waiting with no word.
- */
 const LOAD_DEADLINE_MS = 15_000;
 
-/** How often a loaded script is looked at for `window.turnstile`. */
 const LOAD_POLL_MS = 50;
 
 let scriptPromise: Promise<void> | null = null;
 
-/**
- * Loads `api.js` and resolves when `window.turnstile` exists; calls while a
- * load is in flight share it. Rejects when the script errors or the deadline
- * passes. A failed load's element is removed, so the next call — Try again —
- * appends a new script rather than waiting on one that will never run.
- */
 function loadTurnstileScript(): Promise<void> {
   if (getTurnstile()) return Promise.resolve();
   if (scriptPromise) return scriptPromise;
@@ -91,10 +55,6 @@ function loadTurnstileScript(): Promise<void> {
       if (error) reject(error);
       else resolve();
     }
-    // Looks for `window.turnstile` once the script has run, and again every
-    // 50 ms until it appears or the deadline passes. One loop at a time: an
-    // element already in the page starts it at once, and its `load` event, if
-    // it comes, restarts it rather than starting a second.
     function look() {
       if (done) return;
       clearTimeout(timer);
@@ -112,12 +72,9 @@ function loadTurnstileScript(): Promise<void> {
     }
     script.addEventListener("error", onError, { once: true });
     script.addEventListener("load", look, { once: true });
-    // An element already in the page may have run before this call.
     if (!loading) look();
   });
   scriptPromise = attempt;
-  // Only a load in flight is shared: once it settles, `window.turnstile`
-  // answers the next call, or a new script is loaded.
   const settled = () => {
     if (scriptPromise === attempt) scriptPromise = null;
   };
@@ -175,10 +132,7 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   let container: HTMLDivElement | undefined;
   let widgetId: string | undefined;
   let disposed = false;
-  // True from a token's arrival to its expiry or the next draw.
   let solved = false;
-  // Each load is numbered, so the answer to one that Try again replaced is
-  // dropped.
   let attempts = 0;
 
   function removeWidget() {
@@ -187,9 +141,7 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
     if (ts && widgetId !== undefined) {
       try {
         ts.remove(widgetId);
-      } catch {
-        // Already torn down.
-      }
+      } catch {}
     }
     widgetId = undefined;
   }
@@ -231,21 +183,15 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
           },
           "error-callback": fail,
         });
-        // Hand the parent a reset() bound to THIS widget instance so it can
-        // force a fresh token after the current one is redeemed (single-use).
         props.onReady?.({
           reset: () => {
             const api = getTurnstile();
             if (!api || widgetId === undefined) return;
-            // Drop the stale token immediately so the form can't replay it in
-            // the gap before Cloudflare delivers a new one via `callback`.
             solved = false;
             props.onToken(null);
             try {
               api.reset(widgetId);
-            } catch {
-              // Widget already torn down — nothing to reset.
-            }
+            } catch {}
           },
         });
         return;
@@ -255,7 +201,6 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
       });
   }
 
-  /** Try again: drops the line, puts focus on the challenge, and loads and renders it afresh. */
   function retry() {
     setFailed(false);
     removeWidget();
@@ -267,14 +212,10 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
     show();
   });
 
-  // Turnstile has no call to change a drawn widget's theme: draw it again.
-  // A challenge the person has passed stays as it is, so a theme change
-  // never throws away a solved check; the next draw takes the new theme.
   createEffect(
     () => props.theme,
     () => {
       if (disposed || !container || solved) return;
-      // Focus inside the frame would fall to the page when it goes.
       if (container.contains(document.activeElement)) container.focus();
       setFailed(false);
       props.onToken(null);
@@ -300,9 +241,6 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   return (
     <Show when={siteKey()}>
       <div class={props.class}>
-        {/* A group named by the label below, and where Try again puts focus:
-            `tabindex="-1"` takes it from code, never from Tab, and it draws no
-            mark, since it is where focus is put, not a control. */}
         <div
           ref={container}
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: Cloudflare renders its widget into this element, and a fieldset brings its own border, padding and minimum width.

@@ -71,7 +71,7 @@ export type ArcVerifyResult =
   | "expired"
   | "bad_signature"
   | "unknown_issuer"
-  | "revoked_key" // kid known but revoked (or its registration expired) — distinguishable from unknown_issuer on dashboards
+  | "revoked_key"
   | "scope_denied"
   | "audience_mismatch"
   | "malformed";
@@ -107,11 +107,7 @@ export type SecurityInvalidationTrigger =
   | "email_change"
   | "recovery_code_generate"
   | "recovery_code_consume"
-  // Email-link or TOTP recovery completed: every session on the account is
-  // wiped and a restricted recovery session replaces them.
   | "account_recovered"
-  // A `POST /recovery/disown` was accepted: the recovery-enrolled credentials
-  // and every session on the account go, and the recovery window is cleared.
   | "recovery_disowned"
   | "session_revoke"
   | "session_revoke_all";
@@ -142,18 +138,6 @@ export type TotpVerifyResult =
   | "replayed"
   | "not_enrolled"
   | "locked_out"
-  /**
-   * The stored credential could not be decrypted by any configured key, so the
-   * code was never checked. Named for what is observed rather than for a cause,
-   * because there are two and this cannot tell them apart: a key rotation with
-   * the previous key missing or wrong, and a credential row that has been
-   * tampered with or copied onto another account — the account is bound in as
-   * additional authenticated data, so a copied row opens under nothing.
-   *
-   * Which means the rate is read against a rotation window: expected while one
-   * is draining, and an INTEGRITY alarm outside one. On the wire it is the same
-   * generic failure as every value above.
-   */
   | "unreadable";
 
 /**
@@ -199,14 +183,7 @@ export type StepUpVerifyResult =
   | "wrong_purpose"
   | "jti_replay"
   | "amr_not_allowed"
-  // The factor was permitted but the credential behind it was not: a passkey
-  // registered under a weaker AMR, inside its 72-hour window, asked to delete
-  // an older credential, change the account email or remove an app's data. Distinct from
-  // `amr_not_allowed` so a dashboard separates "wrong factor" from "right
-  // factor, wrong provenance" — those need different answers from the user.
   | "provenance_blocked"
-  // The session family that minted the token has no live session left: the
-  // device signed out, or was revoked or swept, before the token was spent.
   | "session_ended";
 
 /**
@@ -231,7 +208,6 @@ export type RecoveryCodeStep =
   | "email_resend"
   | "email_complete"
   | "totp_complete"
-  // `POST /recovery/disown` — the "this wasn't me" lever in the recovery notice.
   | "disown";
 
 /**
@@ -261,18 +237,9 @@ export type RecoveryCooldownOutcome =
  */
 export type RecoveryDisownResult =
   | "accepted"
-  // Bad, spent, or expired token — one bucket, because the route cannot tell
-  // them apart without leaking which. A token whose single-use claim another
-  // caller won lands here too: to this caller it was already spent.
   | "invalid"
-  // The credentials the disown would revoke are the account's only ones. The
-  // sessions still go; the last-passkey invariant wins over the revocation.
   | "kept_last_passkey"
-  // The token store could not be read or claimed. Revokes nothing, answers 202.
   | "store_error"
-  // The token matched and was spent, but the database refused the revocation.
-  // The ONLY outcome that answers 5xx: the caller is told the lever did not
-  // fire, because they are the one who can pull it again.
   | "revoke_failed";
 
 /**
@@ -295,20 +262,7 @@ export type RecoveryCodeConsumeResult = "success" | "invalid" | "used";
  * None of the three is a refusal. A recovery enrolment is never refused for want
  * of a slot; the three values say what it cost.
  */
-export type RecoveryPasskeyReclaimResult =
-  // At or below the ceiling: the credential was simply added and nothing was
-  // reclaimed. The ordinary shape of a first recovery at the cap.
-  | "headroom_used"
-  // Above the ceiling, and every credential of surplus was paid for by
-  // reclaiming one this same recovery episode lent.
-  | "reclaimed"
-  // Above the ceiling with nothing of this episode's own left to reclaim, so
-  // the ceiling gave way and the account ends above it. Nothing that predates
-  // the recovery is ever taken, because it may be the only credential the owner
-  // can still use. The value to alert on — not for a lockout, which no longer
-  // happens here, but because an account reaching it repeatedly is accumulating
-  // credentials nobody prunes.
-  | "ceiling_yielded";
+export type RecoveryPasskeyReclaimResult = "headroom_used" | "reclaimed" | "ceiling_yielded";
 
 /**
  * Out-of-band security event kinds (M-PK1b). Mirrors the `kind` column on
@@ -320,35 +274,15 @@ export type RecoveryPasskeyReclaimResult =
 export const SECURITY_EVENT_KIND_VALUES = [
   "recovery_code_generate",
   "recovery_code_consume",
-  // Emitted when an account crosses the recovery-code failed-attempt
-  // lockout threshold (per-account, keyed on the resolved accountId).
   "recovery_code_lockout",
-  // A recovery factor (an emailed link or TOTP) was accepted and a restricted
-  // recovery session issued. Written in the same batch as the session wipe, so
-  // the banner shows it even when the notice email is never read.
   "account_recovered",
-  // Emitted when an account crosses the failed-attempt threshold on email
-  // recovery: wrong numbers typed on its recovery links. Keyed on the resolved
-  // accountId, like its recovery-code sibling.
   "recovery_otp_lockout",
-  // The holder of a recovery link said they did not ask for it ("I didn't ask
-  // for this"): the request ended, and the owner's other devices show it.
   "recovery_link_declined",
-  // Emitted when an account crosses the failed-attempt threshold on step-up
-  // links: wrong numbers typed on its step-up links. Keyed on the account.
   "step_up_link_lockout",
-  // The holder of a step-up link said they did not ask for it: someone signed
-  // in to the account asked to act, and the owner said no.
   "step_up_link_declined",
   "passkey_register",
   "passkey_delete",
-  // A credential was deleted to pay for one a recovery session enrolled at the
-  // passkey ceiling. Distinct from `passkey_delete` because the account holder
-  // did not ask for it: the row is the only record that a credential vanished
-  // through a path nobody drove.
   "passkey_reclaimed",
-  // A recovery was disowned from the notice email: the credentials it enrolled
-  // and every session on the account were revoked.
   "recovery_disowned",
   "totp_enrolled",
   "totp_disabled",
@@ -359,9 +293,6 @@ export const SECURITY_EVENT_KIND_VALUES = [
   "app_deletion_scheduled",
   "app_deletion_cancelled",
   "app_deletion_completed",
-  // The account's email address was changed. Written in the same batch as the
-  // change and only when that change is on record; the notice goes to the
-  // address the change replaced.
   "email_changed",
 ] as const;
 
@@ -380,9 +311,7 @@ export type DeletionRequestResult =
   | "already_pending"
   | "step_up_failed"
   | "rate_limited"
-  // An app could not be asked what it holds; the delete waits for it.
   | "could_not_check"
-  // An answer named an app action the fresh preview no longer lists.
   | "stale_choices"
   | "error";
 

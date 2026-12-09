@@ -68,22 +68,9 @@ export interface RevealProps {
 }
 
 export default function Reveal(props: RevealProps): JSX.Element {
-  /**
-   * `when` is read once per change, not three times.
-   *
-   * A Solid JSX prop compiles to a getter, so each read re-runs whatever
-   * expression the caller wrote. The RSVP sheet's is
-   * `presets.includes("other") || dietary.trim().length > 0` against a signal
-   * holding the whole household — replaced on every keystroke in any member's
-   * field. Three reads there is three `includes` over sixteen presets and three
-   * `trim()` copies of up to 500 characters per member per character typed.
-   */
   const open = createMemo(() => props.when);
 
   return (
-    // `overflow-clip` rather than `hidden` so the hidden half of the content
-    // cannot be scrolled to: both axes clip, so this is not a scroll
-    // container. `-m-1 p-1`: the ring's room, which takes no taps.
     <div
       class={[
         "pointer-events-none -m-1 grid overflow-clip p-1 transition-[grid-template-rows,opacity] ease-out",
@@ -97,11 +84,6 @@ export default function Reveal(props: RevealProps): JSX.Element {
         },
       ]}
     >
-      {/* `min-h-0` so the row may resolve smaller than the content — a grid
-          item's automatic minimum size is its content, which would pin the
-          track open at `0fr`; `min-w-0` for the same reason across, or a
-          scrolling track inside widens the column to every item in it instead
-          of scrolling. `pointer-events-auto` hands the content its taps back. */}
       <div class="pointer-events-auto min-h-0 min-w-0">
         <Show when={open()}>{props.children}</Show>
       </div>

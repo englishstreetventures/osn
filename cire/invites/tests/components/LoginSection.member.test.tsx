@@ -1,17 +1,8 @@
-// @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { ClaimResult, FamilyMember } from "../../src/components/types";
-
-/**
- * "Who are you?" — the household member step in the claim and welcome panel.
- * A claim code proves a household, not a person, so a household of two or
- * more says which member is at the keyboard; replies and the musubi link hang
- * off that choice. "Not you?" clears it and ends this browser's musubi
- * sign-in.
- */
 
 const signOutMock = vi.fn(() => Promise.resolve(true));
 vi.mock("@shared/rp-auth", async (importOriginal) => ({
@@ -74,7 +65,6 @@ it("asks a household of several who is answering, listing no plus-one", () => {
   expect(view.getByRole("button", { name: "Chidi" })).toBeTruthy();
   expect(view.getByRole("button", { name: "Ada" })).toBeTruthy();
   expect(view.queryByRole("button", { name: "Sam" })).toBeNull();
-  // No account link until someone is chosen.
   expect(view.queryByTestId("pulse-account-link-stub")).toBeNull();
 });
 
@@ -112,8 +102,6 @@ it("records the choice and takes the API's link state for that member", async ()
   expect((await view.findByTestId("pulse-account-link-stub")).dataset.member).toBe("g-Ada");
 });
 
-// The API's answer carries the chosen member's own address; the page keeps
-// it, so the email box opens on what is stored rather than an empty field.
 it("keeps the chosen member's own address from the API's answer", async () => {
   const email = { address: "ada@example.test", source: "organiser_attested" };
   vi.stubGlobal(
@@ -137,7 +125,6 @@ it("says so when the choice is not saved, and asks again", async () => {
   const { view, result } = renderPanel(household([member("Chidi"), member("Ada")], null));
 
   fireEvent.click(view.getByRole("button", { name: "Ada" }));
-  // An alert, read the moment it appears, with its tone's word first.
   expect((await view.findByRole("alert")).textContent).toBe(
     "Error: Couldn't save that. Please try again.",
   );
@@ -169,7 +156,6 @@ it("'Not you?' keeps the member and asks again when the server did not clear it"
   const { view, result } = renderPanel(household([member("Chidi"), member("Ada")], "g-Chidi"));
 
   fireEvent.click(view.getByRole("button", { name: "Not you?" }));
-  // The alert reads its tone's word before the message ("Error: …").
   expect((await view.findByRole("alert")).textContent).toBe(
     "Error: Couldn't sign you out. Please try again.",
   );
@@ -218,9 +204,6 @@ it("'Not you?' sends one request while one is in flight, and a retry clears the 
   expect(view.queryByRole("alert")).toBeNull();
 });
 
-// Once RSVPs have closed, the "Wedding emails" box takes no new address. A
-// member with none on file has nothing to add or remove, so gets no box; one
-// with an address keeps the box to remove it.
 function renderClosed(initial: ClaimResult) {
   const [result, setResult] = createSignal<ClaimResult>(initial);
   const view = render(() => (
@@ -249,12 +232,6 @@ it("keeps the email box, with removal only, for a member whose address is on fil
   expect(view.queryByRole("button", { name: "Change email" })).toBeNull();
 });
 
-// Removing the address empties the member's record, which is the condition
-// that kept the box away from a member who never had one. The box stays: its
-// status line carries the removal and its heading holds focus.
-// The deadline passes while the box is on screen for a member with no address:
-// the box stays, now without its form, rather than vanishing from under a guest
-// who may be typing.
 it("keeps the email box when the deadline passes while it is open", async () => {
   const [state, setState] = createSignal<"open" | "closed">("open");
   const [result, setResult] = createSignal<ClaimResult>(

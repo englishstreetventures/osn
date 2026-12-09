@@ -1,16 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Fails unless CLOUDFLARE_API_TOKEN reaches exactly one Cloudflare account,
- * the one CLOUDFLARE_ACCOUNT_ID names: `bun run token:check -- --tier
- * <dev|production>`. On dev it also reads every zone the token can act on and
- * refuses a zone of another account, a production zone, and a token that
- * cannot act on the zone DEV_DOMAIN names. Every Alchemy run in CI calls it first,
- * because dev and production are kept apart only by what each tier's token
- * reaches. Exits 0 when it holds, 1 when the token reaches another account or
- * zone, or none, 2 when an argument or variable is missing or a listing fails.
- * Prints no account id and never the token. The rules are `checkTokenReach()`
- * and `checkZoneReach()` in `src/token-reach.ts`.
- */
 import { accountIdFrom } from "../src/secrets/compare";
 import {
   checkTokenReach,
@@ -32,7 +20,6 @@ try {
   process.exit(2);
 }
 
-/** One GET with the token; exits 2 when the request does not complete. */
 async function read(path: string): Promise<AccountListing> {
   try {
     const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
@@ -52,8 +39,6 @@ process.stdout.write(accounts.stdout);
 process.stderr.write(accounts.stderr);
 if (accounts.exitCode !== 0 || scope.devDomain === null) process.exit(accounts.exitCode);
 
-// Cloudflare caps a zones page at 50; read pages until the first one's
-// total_pages, at most 20 (1,000 zones), which no tier's token comes near.
 const pages: AccountListing[] = [await read("/zones?per_page=50&page=1")];
 const totalPages = (() => {
   try {

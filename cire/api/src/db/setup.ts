@@ -20,31 +20,9 @@ import { DEFAULT_RSVP_DEADLINE_TIMEZONE, resolveRsvpDeadline } from "../lib/rsvp
 import type { AssetsBucket } from "../services/invite-assets";
 import type { Db } from "./index";
 
-// Re-exported for the seed path + tests. The single source of truth lives in
-// cire/db/seed/data/wedding.ts (DEV_OWNER_PROFILE_ID, DEV_OWNER_SEAT_ID) — see
-// seedBootstrapWedding below. No real OSN profile exists in local dev or the
-// test suite, so the seeded wedding's owner seat is held by this fixed dev id;
-// sign in as it (or repoint the seat via CIRE_DEV_OWNER_PROFILE_ID) to see the
-// sample wedding in the portal. Deployed tiers never run this seed — a real
-// signed-in OSN user creates their own weddings via POST /api/organiser/weddings.
 export { DEV_OWNER_PROFILE_ID, DEV_OWNER_SEAT_ID };
 
-// LOCKSTEP CONTRACT: this DDL is a hand-maintained mirror of
-// @cire/db's schema.ts and of the schema cire/db/migrations/ builds.
-// Tests run against THIS string, not the migration files — any schema
-// change must update all three together or tests will pass on a shape
-// production rejects. Enforced mechanically by tests/db/ddl-lockstep.test.ts,
-// which diffs this DDL and the Drizzle schema against the full migration chain.
-//
-// No `--` comments inside the string: d1-integration.test.ts splits it on `;`
-// and prepares each chunk, and miniflare rejects a chunk whose leading lines
-// are a comment ("SQL code did not contain a statement"). Explain a table here
-// in JS, or in its migration file.
-//
-// `tasks.assigned_host_id` and its index are here and in the migrations but
-// not in the Drizzle schema, so no statement the app sends names them; only the
-// Worker before migration 0091 reads and writes the column, if it serves again.
-// Dropped by englishstreetventures/osn#1636.
+// DEFER: DDL keeps tasks.assigned_host_id and its index until englishstreetventures/osn#1636 lands.
 export const DDL = `
 CREATE TABLE IF NOT EXISTS weddings (
   id TEXT PRIMARY KEY,
@@ -513,13 +491,24 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   last_message_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  handoff_chat_id TEXT
+  handoff_chat_id TEXT,
+  routing TEXT NOT NULL DEFAULT 'thread',
+  email_due_at INTEGER,
+  email_carries_address INTEGER NOT NULL DEFAULT 0,
+  emailed_at INTEGER,
+  email_attempts INTEGER NOT NULL DEFAULT 0,
+  email_failed_at INTEGER,
+  handoff_until INTEGER,
+  CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
+  CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
+  CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS vendor_enquiries_wedding_directory_uniq ON vendor_enquiries(wedding_id, directory_vendor_id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_wedding_last_msg_idx ON vendor_enquiries(wedding_id, last_message_at, id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_directory_last_msg_idx ON vendor_enquiries(directory_vendor_id, last_message_at, id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_vendor_idx ON vendor_enquiries(vendor_id);
-CREATE INDEX IF NOT EXISTS vendor_enquiries_buffered_idx ON vendor_enquiries(updated_at, id) WHERE status = 'open' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
+CREATE INDEX IF NOT EXISTS vendor_enquiries_buffered_idx ON vendor_enquiries(updated_at, id) WHERE status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
+CREATE INDEX IF NOT EXISTS vendor_enquiries_email_due_idx ON vendor_enquiries(updated_at, id) WHERE email_due_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS wedding_entitlements (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   entitlement TEXT NOT NULL,
@@ -877,33 +866,14 @@ END;
 
 export function createDb(path: string = ":memory:") {
   const sqlite = new Database(path);
-  // On a file, another process reading it (an E2E fixture, a seed) holds a
-  // shared lock, and a commit that meets it fails at once unless a busy
-  // timeout is set. In memory nothing else can hold a lock.
   sqlite.exec(`PRAGMA busy_timeout = ${LOCAL_SQLITE_BUSY_TIMEOUT_MS};`);
-  // bun:sqlite does not enforce foreign keys by default — without this the
-  // REFERENCES clauses above are inert and tests would pass on FK-violating
-  // data that D1 (FKs always on) would reject.
   sqlite.exec("PRAGMA foreign_keys = ON;");
-  // One transaction: on a file every autocommitted statement writes and syncs
-  // its own journal, about a hundred of them; in memory it costs nothing.
   sqlite.transaction(() => sqlite.exec(DDL))();
   return drizzle({ client: sqlite });
 }
 
-// The precise sync-only shape createDb() returns — narrower than the
-// production Db union (which must also cover D1's async driver). Code that only
-// ever sees a createDb() handle (test helpers, the local dev server) should take
-// this, not Db, so .all()/.get()/.run() keep their sync return types inside it.
 export type TestDb = ReturnType<typeof createDb>;
 
-// Sample wedding for local dev + the test suite — every seeded family/event is
-// scoped to it. Owned by the fixed dev id (DEV_OWNER_PROFILE_ID), through an
-// `owner` seat with the fixed id DEV_OWNER_SEAT_ID; exported so tests that build
-// their own fixtures on a bare createDb() can satisfy the wedding_id FK. This is
-// the local/test path only — deployed D1 has no seeded wedding (migration 0015
-// removed the orphaned bootstrap row); real OSN users create their own weddings
-// via POST /api/organiser/weddings.
 export function seedBootstrapWedding(db: Db): void {
   const now = new Date();
   db.insert(schema.weddings)
@@ -1055,33 +1025,8 @@ export function applyE2eRsvpDeadline(
   if (date) setSampleRsvpDeadline(db, date);
 }
 
-/**
- * The gift-list wedding's one owner, who connected its Stripe account. Never
- * signs in: no flow acts as them.
- */
 const E2E_GIFT_OWNER = "usr_e2e_gift_owner";
 
-/**
- * A second wedding for the E2E suite's gift-list flows: on Gold, with a
- * published list of three gifts and one cash fund, one household of one
- * invited to one event, and the wedding's host preview household. The values
- * the flows check are written out again in
- * `tools/e2e/src/config.ts` (`CIRE_GIFT_LIST`); a change here goes there too,
- * and the claimed flow fails until it does.
- *
- * The couple are taking money as far as their own settings go: money gifts
- * on, a connected account that can charge and settles in the wedding's
- * currency, held by the wedding's one owner ({@link E2E_GIFT_OWNER}), so no
- * absent holder closes money gifts here. The E2E stack also runs a second
- * cire-api with this seed, a placeholder Stripe key and no Connect webhook
- * secret, which could open a payment page but never record the gift, so its
- * guest list must offer neither the money form nor the fund. That is the
- * deployment check the claimed flow holds there.
- *
- * Its own wedding rather than the sample one, so the gift band that a
- * published list puts on the invite never appears in the other cire flows.
- * No `image_key` on any gift: the local asset store starts empty.
- */
 function seedE2eGiftList(db: TestDb): void {
   const now = new Date();
   const weddingId = "wed_e2e_gift_list";
@@ -1101,7 +1046,6 @@ function seedE2eGiftList(db: TestDb): void {
       updatedAt: now,
     })
     .run();
-  // The couple's one owner, who connected the account below.
   db.insert(schema.weddingHosts)
     .values({
       id: "whost_e2e_gift_owner",
@@ -1145,9 +1089,6 @@ function seedE2eGiftList(db: TestDb): void {
     .run();
   db.insert(schema.guestEvents).values({ guestId, eventId }).run();
 
-  // The wedding's host preview household, as `hostCodeService.ensureForWedding`
-  // makes it for "Preview invite", with a fixed code so a flow can open the
-  // preview link without the organiser portal.
   db.insert(schema.families)
     .values({
       id: "fam_e2e_gift_host",
@@ -1248,7 +1189,6 @@ export function applyE2eGiftList(
   if (env.CIRE_E2E_REGISTRY === "1") seedE2eGiftList(db);
 }
 
-/** An owner seat for the dev profile on one of the E2E organiser weddings. */
 function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date): void {
   db.insert(schema.weddingHosts)
     .values({
@@ -1262,104 +1202,6 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
     .run();
 }
 
-/**
- * The weddings for the E2E suite's organiser flows, each on Gold but
- * `wed_e2e_enquiries`, on Crimson, and the two upgrade weddings, the two
- * bound weddings and `wed_e2e_seating_locked`, on Ivory, plus three with no
- * seat whose guests open an envelope (`seedE2eEnvelope`). The dev profile,
- * which osn-api's `/dev/login` signs in as, owns every seated one but
- * `wed_e2e_rs_helper`, where it is a helper, and `wed_e2e_leaver`:
- *
- * - `wed_e2e_leaver`: owned by `usr_e2e_leaver` alone, the profile of the
- *   account the account-deletion flow deletes (`DELETION_PERSON` in
- *   `tools/e2e/src/config.ts`), so its deletion preview lists the wedding and
- *   its erasure deletes it.
- * - `wed_e2e_leaver_payout`: owned by `usr_e2e_leaver`, who connected its
- *   Stripe account, and by `usr_e2e_heir`, so the deletion preview shows the
- *   payout line, which asks for no answer, and the erasure mails the heir.
- * - `wed_e2e_checklist`: a wedding date (2099-06-20) and an empty checklist,
- *   for the starter checklist.
- * - `wed_e2e_holders`: one open task nobody holds, an editor and a viewer, for
- *   putting people on a task and removing one from the wedding. It also holds
- *   a comped `premium_templates` row, and no customisation, so the same flow
- *   can choose its premium envelope in the invite builder over an empty hero.
- *   Its tier stays Gold: the row opens premium designs and envelopes only.
- * - `wed_e2e_scope`: a helper seeing their own tasks, for widening, narrowing
- *   and resetting what a helper sees on the run sheet.
- * - `wed_e2e_runsheet`: the day of 2026-10-01 in Sydney — the suite's clock
- *   starts at 10:00 there — with three events, two of them carrying a run of
- *   show, and tasks linked to each, one twenty minutes away; for reading the
- *   run sheet as an owner and moving and removing its events.
- * - `wed_e2e_rs_helper`: the same day, where the dev profile is a helper who
- *   sees their own tasks, and a co-host holds a task of another event; for
- *   reading what such a helper is given.
- * - `wed_e2e_money`: money gifts on, a connected Stripe account that can charge
- *   and settles in the wedding's currency, one cash fund, two group gifts and
- *   nothing to reserve, unpublished. One group gift, an espresso machine with
- *   a $1,200 target, has had $1,400 given by two households — past its
- *   target — beside a gift refunded in full and one not yet paid, which count
- *   for nothing; the other, a stand mixer, has had one gift of exactly its
- *   $500 target. Its second owner, Kit (`usr_e2e_kit`), connected the
- *   account, so the dev profile is an owner who sees the account's status and
- *   cannot open its onboarding links.
- * - `wed_e2e_shared_from` and `wed_e2e_shared_to`: two weddings the dev
- *   profile owns alone. On the first it connected a Stripe account that can
- *   charge and settles in AUD; the second has no settings row. For giving the
- *   second the first's account from the Money gifts panel.
- * - `wed_e2e_oauth`: Garden Wedding, which the dev profile owns alone, with an
- *   open registry and no Stripe account, for connecting a Stripe account the
- *   owner already has through the E2E suite's Stripe stand-in.
- * - `wed_e2e_fund`: Fund Wedding, on Gold, with a published gift list and
- *   nothing on it, money gifts on and an Express account that can charge and
- *   pays out in AUD, which its second owner, Kit, connected — so no other
- *   wedding of the dev profile is offered it — and one household of one guest
- *   invited to one event with no address. The owner adds a cash fund through
- *   the portal and the guest gives to it through the E2E suite's Stripe
- *   stand-in (`seedE2eFund`).
- * - `wed_e2e_handover` and `wed_e2e_absent`: Handover Wedding, whose Stripe
- *   account the dev profile connected and owns with Kit, and Absent Holder
- *   Wedding, whose account Kit connected and where Kit is an editor now; for
- *   handing money gifts over and replacing an account
- *   (`seedE2ePayoutAccounts`).
- * - `wed_e2e_upgrade` and `wed_e2e_upgrade_refund`: two Ivory weddings the
- *   dev profile owns alone, for buying Gold through the Stripe stand-in. The
- *   first is granted Gold; the second is deleted while its checkout is open,
- *   so its payment is refunded.
- * - `wed_e2e_emails`: one household, Tanaka, of Gus with no address and Hana
- *   with an address she gave herself on the invite, for adding an address in
- *   the guest editor under the organiser's attestation.
- * - `wed_e2e_seating`: a reception whose one seating plan, "Plan 1", is in
- *   use — Ada and Bo Alpha at Table 1, Cy Charlie at Table 2, all three having
- *   said yes — and an after party, inviting Ada, with no plan yet; for setting
- *   out and seating an event's chart.
- * - `wed_e2e_settings`: two households and two live unlock codes, for
- *   redeeming a code, re-minting the family codes and deleting and restoring
- *   the wedding (`seedE2eSettings`).
- * - `wed_e2e_enquiries`: on Crimson, with two live directory listings, one
- *   made in the vendor portal with no vendor profile on it and one whose
- *   enquiry has a quote, for enquiring with a vendor and adding a quote to the
- *   budget (`seedE2eEnquiries`).
- * - `wed_e2e_legacy_event`: an event saved before the editor checked one
- *   (`seedE2eLegacyEvent`).
- * - `wed_e2e_bound` and `wed_e2e_bound_empty`: on Ivory, created close to
- *   three years before the suite's clock, one with an event whose date the
- *   guest-data sweep cannot read and one with no events, so the portal warns
- *   of the bound (`seedE2eCreationBound`).
- * - `wed_e2e_seating_locked`, on Ivory: a reception with two seating plans,
- *   "Plan 1" in use with Ada Alpha at Table 1, and "Garden" with Ada and Bo
- *   Alpha at Lawn; for taking every plan back from a wedding below Gold.
- *
- * The envelope weddings have no seat (`seedE2eEnvelope`).
- *
- * It also gives Bo, of the sample wedding's Sampleton household, an address
- * his hosts added, so the member-step flow can check the invitation shows it
- * to him as theirs.
- *
- * The co-hosts are bare profile ids with no OSN account behind them; the local
- * server resolves no names, so the portal shows the ids. Every id and value a
- * flow checks is written out again as `CIRE_ORGANISER` in
- * `tools/e2e/src/config.ts`; a change here goes there too.
- */
 function seedE2eOrganiser(db: TestDb): void {
   const now = new Date();
   const wedding = (
@@ -1376,7 +1218,6 @@ function seedE2eOrganiser(db: TestDb): void {
         slug,
         displayName,
         tier,
-        // A paid tier records how it was granted, as an operator's comp does.
         tierSource: tier === "ivory" ? null : "comp",
         tierGrantedBy: tier === "ivory" ? null : "script:e2e-seed",
         weddingDate: weddingDate ?? null,
@@ -1400,8 +1241,6 @@ function seedE2eOrganiser(db: TestDb): void {
     })
     .run();
 
-  // The leaver holds this wedding's payout account (an Express account cire
-  // made: no type recorded) beside the heir, a second owner with an address.
   wedding("wed_e2e_leaver_payout", "leaver-payout-wedding", "Leaver Payout Wedding");
   for (const [id, profile] of [
     ["whost_e2e_leaver_payout_owner", "usr_e2e_leaver"],
@@ -1432,9 +1271,6 @@ function seedE2eOrganiser(db: TestDb): void {
     })
     .run();
 
-  // `cire-remove-my-data` (`CIRE_REMOVAL_PERSON` in tools/e2e/src/config.ts):
-  // one wedding the remover owns alone, one they share with the keeper, and
-  // one the keeper owns alone, which the removal must not touch.
   for (const [id, slug, name, owners] of [
     ["wed_e2e_rm_alone", "remover-alone-wedding", "Remover Alone Wedding", ["usr_e2e_remover"]],
     [
@@ -1605,8 +1441,6 @@ function seedE2eOrganiser(db: TestDb): void {
         ["11:00", "Processional"],
         ["11:40", "Signing the register"],
       ]),
-      // Stored in the organiser's order, not the clock's: the run sheet reads
-      // it from the start, an item earlier than the start after midnight.
       ...runOfShow("evt_e2e_rs_reception", "wed_e2e_runsheet", [
         ["18:30", "Entrée"],
         ["00:15", "Last dance"],
@@ -1730,7 +1564,6 @@ function seedE2eOrganiser(db: TestDb): void {
 
   wedding("wed_e2e_money", "money-wedding", "Money Wedding");
   seatDevOwner(db, "wed_e2e_money", "whost_e2e_money_owner", now);
-  // The wedding's other owner, who connected its Stripe account.
   db.insert(schema.weddingHosts)
     .values({
       id: "whost_e2e_kit",
@@ -1861,13 +1694,10 @@ function seedE2eOrganiser(db: TestDb): void {
   wedding("wed_e2e_oauth", "garden-wedding", "Garden Wedding");
   seatDevOwner(db, "wed_e2e_oauth", "whost_e2e_oauth_owner", now);
 
-  // Two Ivory weddings to buy Gold for: one is granted it, and one is deleted
-  // while its checkout is open, so its payment is refunded.
   wedding("wed_e2e_upgrade", "upgrade-wedding", "Upgrade Wedding", undefined, "ivory");
   seatDevOwner(db, "wed_e2e_upgrade", "whost_e2e_upgrade_owner", now);
   wedding("wed_e2e_upgrade_refund", "refund-wedding", "Refund Wedding", undefined, "ivory");
   seatDevOwner(db, "wed_e2e_upgrade_refund", "whost_e2e_upgrade_refund_owner", now);
-  // An open registry with no account: the OAuth connect fills an existing row.
   db.insert(schema.registrySettings)
     .values({ weddingId: "wed_e2e_oauth", createdAt: now, updatedAt: now })
     .run();
@@ -1904,8 +1734,6 @@ function seedE2eOrganiser(db: TestDb): void {
         createdAt: now,
         updatedAt: now,
         email: "hana.own@e2e.test",
-        // The value `hashGuestEmail` (services/email-suppression.ts) gives,
-        // computed with node:crypto because the seed runs synchronously.
         emailHash: createHash("sha256").update("wed_e2e_emails:hana.own@e2e.test").digest("hex"),
         emailSource: "guest",
         emailConsentAt: now,
@@ -1914,8 +1742,6 @@ function seedE2eOrganiser(db: TestDb): void {
     ])
     .run();
 
-  // Gus withdrew the address the flow's second sheet gives him
-  // (`CIRE_ORGANISER.emails.sheetAddresses.second`), so re-adding it warns.
   db.insert(schema.emailSuppressions)
     .values({
       id: "sup_e2e_gus",
@@ -1954,33 +1780,13 @@ function seedE2eOrganiser(db: TestDb): void {
   seedE2eFund(db, now);
   seedE2ePayoutAccounts(db, now);
   seedE2eEnquiries(db, now);
+  seedE2eVendorBilling(db, now);
   seedE2eEnvelope(db, now);
   seedE2eLegacyEvent(db, now);
   seedE2eCreationBound(db, now);
   seedE2eCache(db, now);
 }
 
-/**
- * `wed_e2e_handover` and `wed_e2e_absent`, for {@link seedE2eOrganiser}: two
- * Gold weddings whose Stripe account (Express, no `stripe_account_type`) can
- * charge and pays out in AUD, for handing money gifts over and replacing an
- * account in the Money gifts panel (`tests/support/cire-payout-account.ts` in
- * `tools/e2e`).
- *
- * - Handover Wedding: the dev profile connected its account and owns it with
- *   Kit (`usr_e2e_kit`), so the hosts panel refuses the dev profile's own
- *   step-down and leave until it hands money gifts to Kit. Money gifts on.
- * - Absent Holder Wedding: Kit connected its account and is an editor there
- *   now, as a holder who left before the hosts writes refused it would be, so
- *   money gifts are closed and the dev profile, its one owner, may replace the
- *   account. Money gifts off, so the flow can ask to turn them on.
- *
- * The flow retires the first account before any other wedding of the dev
- * profile asks which accounts it may reuse, and the second is Kit's, so
- * neither is offered elsewhere. The values a flow checks are written out
- * again as `CIRE_ORGANISER.handover` and `CIRE_ORGANISER.absent` in
- * `tools/e2e/src/config.ts`.
- */
 function seedE2ePayoutAccounts(db: TestDb, now: Date): void {
   const seeded = [
     {
@@ -2042,20 +1848,6 @@ function seedE2ePayoutAccounts(db: TestDb, now: Date): void {
   }
 }
 
-/**
- * `wed_e2e_settings`, for {@link seedE2eOrganiser}: a Gold wedding the dev
- * profile owns alone, for `cire-checklist-holders`' settings steps, which
- * redeem codes on it, re-mint its family codes and delete and restore it, so
- * no other flow's wedding is changed by any of them. Its Gold is a comp, as
- * an operator grant (`scripts/grant-tier.ts`) records one.
- *
- * - Two households of one guest each. Nguyen's code has been sent, so the
- *   re-mint warns that a family already holds a code that will stop working.
- * - Two live unlock codes, one use each, stored as `hashRecoveryCode` of the
- *   code as `scripts/mint-unlock-code.ts` stores them: a Gold one, which the
- *   wedding already holds, so redeeming it is refused and spends nothing, and
- *   a Crimson one, which raises the wedding to Crimson.
- */
 function seedE2eSettings(db: TestDb, now: Date): void {
   const weddingId = "wed_e2e_settings";
   db.insert(schema.weddings)
@@ -2121,22 +1913,6 @@ function seedE2eSettings(db: TestDb, now: Date): void {
     .run();
 }
 
-/**
- * `wed_e2e_fund`, for {@link seedE2eOrganiser}: Fund Wedding, where
- * `cire-registry-money` adds a cash fund through the portal's form and a guest
- * gives to it through the Stripe stand-in.
- *
- * - On Gold, the tier a gift list needs, with the list published and nothing
- *   on it: the flow adds the fund.
- * - Money gifts on, and an Express account (no `stripe_account_type`) that can
- *   charge and pays out in AUD, the wedding's currency. Kit, its second owner,
- *   connected it, so the dev profile is never offered it for another wedding.
- * - One household, Parkes, of one guest, Pia, invited to one event with no
- *   address or venue, so the invitation embeds no map.
- *
- * The values a flow checks are written out again as `CIRE_ORGANISER.fund` in
- * `tools/e2e/src/config.ts`.
- */
 function seedE2eFund(db: TestDb, now: Date): void {
   const weddingId = "wed_e2e_fund";
   const eventId = "evt_e2e_fund_reception";
@@ -2211,25 +1987,6 @@ function seedE2eFund(db: TestDb, now: Date): void {
     .run();
 }
 
-/**
- * `wed_e2e_enquiries`, for {@link seedE2eOrganiser}: a Crimson wedding, the
- * tier the vendor directory and enquiries need, comped as an operator grant
- * records one, that the dev profile owns alone, for `cire-registry-money`'s
- * enquiry steps. Two listings are live in the directory:
- *
- * - Willow & Fern Florals, not yet in the wedding, listed as the vendor portal
- *   lists one: its organisation owns it and no vendor profile is on it
- *   (`claimed_by_profile_id` NULL). An enquiry to it waits on the listing
- *   (`pending_body`), so sending one needs no vendor chat, which this stack
- *   does not run; and since the listing is owned, it mints no claim link.
- * - Harbour Strings, claimed, whose enquiry from this wedding the vendor has
- *   already answered with a $4,800 quote. A quote reaches a couple only
- *   through the vendor chat, so it is seeded; Add to budget reads the quote
- *   from the enquiry row and needs no chat either.
- *
- * Directory listings are not a wedding's own rows, but only the E2E stack seeds
- * these two, and no other flow opens the directory.
- */
 function seedE2eEnquiries(db: TestDb, now: Date): void {
   const weddingId = "wed_e2e_enquiries";
   db.insert(schema.weddings)
@@ -2307,15 +2064,54 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
     .run();
 }
 
-/**
- * A wedding whose first event was saved before the editor door checked an
- * event's name, times and zone, for `cire-event-details.flow.ts`: no name,
- * a Start and End with no UTC offset, and a zone no runtime resolves. The
- * editor saves around such a row, says what to fix, and takes the fix. Its
- * own wedding, seated to the dev owner, so no guest-facing flow reads it.
- * Every value the flow checks is written out again as `CIRE_LEGACY_EVENT` in
- * `tools/e2e/src/config.ts`; a change here goes there too.
- */
+function seedE2eVendorBilling(db: TestDb, now: Date): void {
+  const weddings = [
+    { id: "wed_e2e_vendor_billing", slug: "email-enquiry-wedding", name: "Email Enquiry Wedding" },
+    {
+      id: "wed_e2e_vendor_billing_told",
+      slug: "told-enquiry-wedding",
+      name: "Told Enquiry Wedding",
+    },
+    {
+      id: "wed_e2e_vendor_billing_after",
+      slug: "thread-enquiry-wedding",
+      name: "Thread Enquiry Wedding",
+    },
+  ];
+  for (const wedding of weddings) {
+    db.insert(schema.weddings)
+      .values({
+        id: wedding.id,
+        slug: wedding.slug,
+        displayName: wedding.name,
+        tier: "crimson",
+        tierSource: "comp",
+        tierGrantedBy: "script:e2e-seed",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now);
+  }
+  db.insert(schema.directoryVendors)
+    .values({
+      id: "dir_e2e_billing_lumen",
+      ownerOrgId: "org_e2e_lumen_photo",
+      claimedByProfileId: "usr_e2e_lumen",
+      name: "Lumen Photography",
+      description: "Documentary photography, from the getting ready to the last dance.",
+      email: "lumen@e2e.test",
+      locationText: "Sydney",
+      listed: "live",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(schema.directoryVendorCategories)
+    .values({ directoryVendorId: "dir_e2e_billing_lumen", category: "photography" })
+    .run();
+}
+
 function seedE2eLegacyEvent(db: TestDb, now: Date): void {
   const weddingId = "wed_e2e_legacy_event";
   db.insert(schema.weddings)
@@ -2357,19 +2153,6 @@ function seedE2eLegacyEvent(db: TestDb, now: Date): void {
     .run();
 }
 
-/**
- * Two weddings close to the guest-data sweep's three years from creation, for
- * `cire-event-details.flow.ts`, each seated to the dev owner, on the free tier
- * and with no household: the warning needs neither a plan nor guest data.
- * `wed_e2e_bound`, created 2023-11-30 at noon UTC, two months short of three
- * years on the suite's clock (`CLOCK_T0`, 2026-10-01): its Ceremony's Start
- * holds a date and no time, which the sweep cannot read and the editor asks
- * the hosts to finish; its Reception reads. `wed_e2e_bound_empty`, created
- * 2023-12-10 at noon UTC, has no events. Noon UTC keeps each bound on the same
- * date from UTC−11 to UTC+11; the E2E browser runs at UTC. Every value the
- * flow checks is written out again as `CIRE_BOUND` in
- * `tools/e2e/src/config.ts`; a change here goes there too.
- */
 function seedE2eCreationBound(db: TestDb, now: Date): void {
   const wedding = (id: string, slug: string, displayName: string, createdAt: Date) => {
     db.insert(schema.weddings)
@@ -2415,34 +2198,10 @@ function seedE2eCreationBound(db: TestDb, now: Date): void {
     .run();
 }
 
-/**
- * The R2 key of `wed_e2e_envelope`'s hero image. The seed stores only the key;
- * the local server puts the bytes behind it (`applyE2eOrganiserAssets`).
- */
 const E2E_ENVELOPE_HERO_KEY = "assets/wed_e2e_envelope/hero-e0000000-0000-4000-8000-0000000000e1";
 
-/**
- * The R2 key of `wed_e2e_seating`'s invite hero: the envelope hero's bytes
- * again, under that wedding's own key (`applyE2eOrganiserAssets`).
- */
 const E2E_SEATING_HERO_KEY = "assets/wed_e2e_seating/hero-e0000000-0000-4000-8000-0000000000e2";
 
-/**
- * Three weddings for the envelope E2E flow (`cire-invite-envelope.flow.ts`),
- * for {@link seedE2eOrganiser}. None has a seat: guests open them, and no
- * organiser flow changes them. Their own weddings, so no other flow's invite
- * gains an envelope.
- *
- * - `wed_e2e_envelope`: on Crimson, so its guests are served its premium
- *   envelope, the Wax seal, over a hero with a title, a subtitle and an image
- *   cropped for both breakpoints, so the opening draws the hero's text and its
- *   crop layers.
- * - `wed_e2e_envelope_plain`: the same envelope over a hero with a title and
- *   no image, the path where the opening fetches no picture, in the gala
- *   design pack, so the flow plays the opening in both packs.
- * - `wed_e2e_no_envelope`: a shown hero and no envelope, so the flow can see
- *   the browser able to play one and the page asking for none.
- */
 function seedE2eEnvelope(db: TestDb, now: Date): void {
   const plain = (
     weddingId: string,
@@ -2504,16 +2263,6 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
     .run();
 }
 
-/**
- * `wed_e2e_cache`, for {@link seedE2eOrganiser}: a Gold wedding the dev profile
- * owns alone, for `cire-checklist-starter`'s steps that count what the portal
- * reads as it moves between views, and write in one view to read in another.
- * Two events, the Ceremony and the Reception; one household, Alpha, whose Ada
- * and Bo are invited to both; Ada has replied to the Ceremony, and that reply
- * is a change this organiser has not seen, so the RSVP table badges it and
- * marks it seen. No tasks, so the checklist offers the starter. No other flow
- * reads it.
- */
 function seedE2eCache(db: TestDb, now: Date): void {
   const weddingId = "wed_e2e_cache";
   const ceremony = "evt_e2e_cache_ceremony";
@@ -2607,8 +2356,6 @@ function seedE2eCache(db: TestDb, now: Date): void {
     .run();
 }
 
-/** `wed_e2e_seating_locked`, for {@link seedE2eOrganiser}: a wedding on Ivory
- *  that kept two seating plans from its time on Gold. */
 function seedE2eSeatingLocked(db: TestDb, now: Date): void {
   const weddingId = "wed_e2e_seating_locked";
   const eventId = "evt_e2e_locked_rec";
@@ -2688,8 +2435,6 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
       seated: ["gst_e2e_locked_ada", "gst_e2e_locked_bo"],
     },
   ];
-  // The plan in use is the newer by a minute, so only the in-use term of the
-  // every-plan file's order prints it first.
   const later = new Date(now.getTime() + 60_000);
   for (const plan of plans) {
     db.insert(schema.seatingPlans)
@@ -2724,8 +2469,6 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
   }
 }
 
-/** `wed_e2e_seating`, for {@link seedE2eOrganiser}. Every seating row names
- *  its plan. */
 function seedE2eSeating(db: TestDb, now: Date): void {
   const weddingId = "wed_e2e_seating";
   const reception = "evt_e2e_seating_rec";
@@ -2812,7 +2555,6 @@ function seedE2eSeating(db: TestDb, now: Date): void {
       })
       .run();
   });
-  // The after party invites Ada alone, and has no seating plan yet.
   db.insert(schema.guestEvents).values({ guestId: "gst_e2e_seating_ada", eventId: party }).run();
   db.insert(schema.seatingPlans)
     .values({
@@ -2853,9 +2595,6 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         .run();
     }
   });
-  // An invite hero picture, so the whole-wedding archive the flow downloads
-  // holds a file from R2 (`cire-seating.flow.ts`). The flow never opens the
-  // invite.
   db.insert(schema.weddingInviteCustomisations)
     .values({
       weddingId,

@@ -1,0 +1,109 @@
+import { AuthContext } from "@osn/client/solid";
+import { cleanup } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { MobileTopBar } from "../../src/components/MobileTopBar";
+import { ShellDialogsProvider } from "../../src/components/ShellDialogs";
+
+function resource<T>(value: T) {
+  return Object.assign(() => value, {
+    state: "ready",
+    loading: false,
+    error: undefined,
+    latest: null,
+    refetch: () => {},
+    mutate: () => {},
+  });
+}
+
+const profile = {
+  id: "usr_1",
+  handle: "alice",
+  displayName: "Alice",
+  email: "a@b.com",
+  avatarUrl: null,
+};
+
+function signedInAuth() {
+  const authValue = {
+    session: resource({
+      accessToken: "tkn",
+      idToken: null,
+      expiresAt: Date.now() + 60_000,
+      scopes: [],
+    }),
+    profiles: resource([profile]),
+    activeProfileId: () => "usr_1",
+    logout: () => Promise.resolve(),
+    adoptSession: () => Promise.resolve(),
+    switchProfile: () => Promise.resolve({ session: null, profile }),
+    createProfile: () => Promise.resolve(profile),
+    deleteProfile: () => Promise.resolve(),
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required
+  return authValue as any;
+}
+
+function signedOutAuth() {
+  const authValue = {
+    session: resource(null),
+    profiles: resource(null),
+    activeProfileId: () => null,
+    login: () => undefined,
+    logout: () => Promise.resolve(),
+    handleCallback: () => Promise.resolve(),
+    adoptSession: () => Promise.resolve(),
+    switchProfile: () => Promise.reject(new Error("no session")),
+    createProfile: () => Promise.reject(new Error("no session")),
+    deleteProfile: () => Promise.resolve(),
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+  return authValue as any;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext value
+function renderTopBar(value: any) {
+  return renderAt(
+    "/",
+    [
+      {
+        path: "*",
+        component: () => (
+          <ShellDialogsProvider>
+            <MobileTopBar />
+          </ShellDialogsProvider>
+        ),
+      },
+    ],
+    {
+      wrapper: (props) => (
+        <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
+      ),
+    },
+  );
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("<MobileTopBar /> — authenticated", () => {
+  it("renders the avatar account-menu trigger with the profile initials", () => {
+    const result = renderTopBar(signedInAuth());
+    const trigger = result
+      .getAllByRole("button", { expanded: false })
+      .find((b) => b.textContent?.includes("AL"));
+    expect(trigger).toBeDefined();
+    expect(result.queryByText("Sign in")).toBeNull();
+    expect(result.queryByText("Create account")).toBeNull();
+  });
+});
+
+describe("<MobileTopBar /> — unauthenticated", () => {
+  it("shows the Sign in and Create account CTAs", () => {
+    const result = renderTopBar(signedOutAuth());
+    expect(result.getByText("Sign in")).toBeDefined();
+    expect(result.getByText("Create account")).toBeDefined();
+  });
+});

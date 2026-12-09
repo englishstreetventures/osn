@@ -1,13 +1,3 @@
-/**
- * Pulse API domain metrics.
- *
- * Single source of truth — every counter/histogram for Pulse lives here.
- * Handlers and services import the recording helpers (`metric*`) and call
- * them at the relevant points. Raw OTel instruments are never used.
- *
- * See `CLAUDE.md` "Observability" section for the full rules.
- */
-
 import {
   BYTE_BUCKETS,
   createCounter,
@@ -35,81 +25,55 @@ export const PULSE_METRICS = {
   eventsCreateDuration: "pulse.events.create.duration",
   eventStatusTransitions: "pulse.events.status_transitions",
   eventValidationFailures: "pulse.events.validation.failures",
-  // RSVP surface (added with the full-event-view feature)
   rsvpUpserted: "pulse.rsvps.upserted",
   rsvpInvitesBatch: "pulse.rsvps.invites.batch",
   rsvpInvitesPerBatch: "pulse.rsvps.invites.per_batch",
   rsvpListed: "pulse.rsvps.listed",
-  // Comms blast surface (SMS/email broadcast from organiser)
   commsBlastSent: "pulse.comms.blast.sent",
   commsBlastBodySize: "pulse.comms.blast.body.size",
-  // Calendar / ICS
   calendarIcsGenerated: "pulse.calendar.ics.generated",
   calendarEventsFetched: "pulse.calendar.events.fetched",
-  // Visibility + access
   eventAccessDenied: "pulse.events.access.denied",
-  // Pulse user settings
   settingsUpdated: "pulse.settings.updated",
-  // Recurring event series
   seriesCreated: "pulse.series.created",
   seriesUpdated: "pulse.series.updated",
   seriesCancelled: "pulse.series.cancelled",
   seriesInstancesMaterialized: "pulse.series.instances_materialized",
   seriesRruleRejected: "pulse.series.rrule.rejected",
-  // Event discovery
   discoverySearched: "pulse.discovery.searched",
   discoverySearchDuration: "pulse.discovery.search.duration",
   discoveryFiltersApplied: "pulse.discovery.filters.applied",
-  // Close friends (Pulse-scoped — see services/closeFriends.ts)
   closeFriendsAdded: "pulse.close_friends.added",
   closeFriendsRemoved: "pulse.close_friends.removed",
   closeFriendsListed: "pulse.close_friends.listed",
   closeFriendsListSize: "pulse.close_friends.list.size",
   closeFriendsBatchSize: "pulse.close_friends.batch.size",
-  // Share-attribution surface — outbound share intents, inbound exposures
-  // (event-page loads via a sourced URL), and the per-source RSVP
-  // attribution counters that organisers use to compare platforms.
   shareInvoked: "pulse.events.share.invoked",
   shareExposure: "pulse.events.share.exposure",
   rsvpAttributionFirst: "pulse.rsvps.attribution.first",
   rsvpAttributionLast: "pulse.rsvps.attribution.last",
-  // Venue surfaces (programme + lineup)
   venueDetailRequests: "pulse.venue.detail.requests",
   venueDetailDuration: "pulse.venue.detail.duration",
   venueEventsListed: "pulse.venue.events.listed",
   venueLineupListed: "pulse.venue.lineup.listed",
-  // First-run onboarding (account-keyed; see services/onboarding.ts)
   onboardingStatusFetched: "pulse.onboarding.status.fetched",
   onboardingCompleted: "pulse.onboarding.completed",
   onboardingInterestsSelected: "pulse.onboarding.interests.selected",
   onboardingProfileAccountResolved: "pulse.onboarding.profile_account.resolved",
-  // Pulse → osn-api app-enrollment JOIN callback, fired once on first
-  // onboarding completion (mirrors the leave-side deletion callback).
-  onboardingEnrollmentNotify: "pulse.onboarding.enrollment_notify",
-  // Flow B — leave-Pulse account erasure
   accountDeletionRequested: "pulse.account.deletion.requested",
   accountDeletionCompleted: "pulse.account.deletion.completed",
   accountDeletionDuration: "pulse.account.deletion.duration",
-  accountDeletionEnrollmentNotify: "pulse.account.deletion.enrollment_notify",
   hostCancelledEvents: "pulse.events.host_cancelled",
   hostCancelledHardDeleted: "pulse.events.host_cancelled.hard_delete",
-  // Per-user write rate limiting (W4 — events/RSVP/invite/blast/series/close-friends)
+  enrollmentNoticeOutcome: "pulse.enrollment.notice.outcome",
   writeRateLimited: "pulse.write.rate_limited",
-  // Browser sign-in: the OSN OIDC redirect flow and the session cookie it mints
   webSessionCreated: "pulse.web_session.created",
   webSessionSwept: "pulse.web_session.swept",
   webSessionProfileRefreshed: "pulse.web_session.profile_refreshed",
   oidcLogin: "pulse.oidc.login",
-  // Which credential authenticated a request — bearer (native app) or cookie (web)
   callerAuth: "pulse.caller.auth",
-  // CSRF origin guard over the cookie-authenticated surface
   originGuardRejections: "pulse.origin_guard.rejections",
 } as const;
-
-// ---------------------------------------------------------------------------
-// Attribute shapes — bounded string-literal unions ONLY.
-// TypeScript rejects unknown keys, so cardinality is enforced at compile time.
-// ---------------------------------------------------------------------------
 
 /**
  * Closed set of authenticated write surfaces guarded by a per-user
@@ -132,13 +96,6 @@ type WriteRateLimitedAttrs = {
   endpoint: PulseWriteEndpoint;
 };
 
-/**
- * Closed set of event categories allowed as a metric attribute value.
- * Free-text categories supplied by users (see `InsertEventSchema`) are
- * bucketed into `"other"` by `bucketCategory()` below so metric
- * cardinality cannot be inflated by crafted `category` strings.
- * Extend this list as new first-class categories are added.
- */
 const ALLOWED_CATEGORIES = [
   "none",
   "music",
@@ -159,12 +116,6 @@ type AllowedCategory = (typeof ALLOWED_CATEGORIES)[number];
 
 const CATEGORY_SET: ReadonlySet<string> = new Set(ALLOWED_CATEGORIES);
 
-/**
- * Map a raw user-supplied category string to the closed `AllowedCategory`
- * union. Values outside the allow-list collapse to `"other"`; `null`
- * collapses to `"none"`. This is the ONLY way to record a Pulse metric
- * that includes a category attribute.
- */
 const bucketCategory = (raw: string | null): AllowedCategory => {
   if (raw === null) return "none";
   const normalised = raw.toLowerCase();
@@ -172,9 +123,7 @@ const bucketCategory = (raw: string | null): AllowedCategory => {
 };
 
 type EventsCreatedAttrs = {
-  /** Bounded category bucket — see `bucketCategory`. */
   category: AllowedCategory;
-  /** Whether the event had an explicit end time. */
   has_end_time: "true" | "false";
 };
 
@@ -209,17 +158,12 @@ type EventsValidationFailureAttrs = {
   reason: EventsValidationFailureReason;
 };
 
-// --- RSVP ---
-
 /** Bounded RSVP status union — matches `RsvpStatus` + the organiser-side `"invited"` row. */
 type RsvpStatus = "going" | "maybe" | "not_going" | "invited";
 
 type RsvpUpsertedAttrs = {
-  /** Terminal status after the upsert. */
   status: RsvpStatus;
-  /** `true` for the first-ever RSVP on this (event,user) pair; `false` for updates. */
   is_first_rsvp: "true" | "false";
-  /** Result class — covers gating errors like NotInvited, validation, etc. */
   result: Result;
 };
 
@@ -228,16 +172,9 @@ type RsvpInviteBatchAttrs = {
 };
 
 type RsvpListedAttrs = {
-  /**
-   * Which status bucket was queried. `"invited"` is the organiser-only
-   * lookup; all others are public-ish (subject to the attendance-visibility
-   * filter).
-   */
   status_filter: RsvpStatus | "all";
   result_empty: "true" | "false";
 };
-
-// --- Comms (organiser blast) ---
 
 type CommsChannel = "sms" | "email";
 
@@ -250,18 +187,13 @@ type CommsBlastBodySizeAttrs = {
   channel: CommsChannel;
 };
 
-// --- Calendar / ICS ---
-
 type CalendarIcsAttrs = {
   result: Result;
 };
 
 type CalendarEventsFetchedAttrs = {
-  /** Whether the viewer's agenda came back empty. */
   result_empty: "true" | "false";
 };
-
-// --- Access gate (visibility enforcement) ---
 
 /**
  * Bucketed reason an event access was denied. Low-cardinality by design —
@@ -271,19 +203,14 @@ type CalendarEventsFetchedAttrs = {
 type EventAccessDeniedReason = "not_found" | "private_anonymous" | "private_no_rsvp" | "other";
 
 type EventAccessDeniedAttrs = {
-  /** Which direct-fetch surface the denial happened on. */
   surface: "get" | "ics" | "comms" | "rsvps" | "rsvps_counts" | "lineup";
   reason: EventAccessDeniedReason;
 };
-
-// --- Pulse user settings ---
 
 type SettingsUpdatedAttrs = {
   field: "attendance_visibility";
   result: Result;
 };
-
-// --- Recurring event series ---
 
 /** Scope of a series-level update operation. */
 type SeriesUpdateScope = "this_only" | "this_and_following" | "all_future";
@@ -299,9 +226,7 @@ type SeriesRruleRejectReason =
   | "parse_error";
 
 type SeriesCreatedAttrs = {
-  /** Bounded category bucket — see `bucketCategory`. */
   category: AllowedCategory;
-  /** Whether an `UNTIL` bound was provided. */
   has_until: "true" | "false";
 };
 
@@ -323,8 +248,6 @@ type SeriesRruleRejectedAttrs = {
   reason: SeriesRruleRejectReason;
 };
 
-// --- Discovery ---
-
 /** Which filter dimensions the caller engaged in a single discovery query. */
 type DiscoveryDimension = "category" | "datetime" | "location" | "friends" | "price";
 
@@ -344,8 +267,6 @@ type DiscoveryFilterAppliedAttrs = {
   dimension: DiscoveryDimension;
 };
 
-// --- Close friends (Pulse-scoped) ---
-
 /** Bounded outcome for an add operation. Cardinality is fixed by design. */
 type CloseFriendAddResult = "ok" | "duplicate" | "self" | "not_eligible" | "error";
 
@@ -355,13 +276,6 @@ type CloseFriendRemoveResult = "ok" | "not_found" | "error";
 type CloseFriendsAddedAttrs = { result: CloseFriendAddResult };
 type CloseFriendsRemovedAttrs = { result: CloseFriendRemoveResult };
 type CloseFriendsListedAttrs = { result_empty: "true" | "false" };
-
-// --- Share attribution ---
-
-// Bounded share-source union — imported type-only so the metric attribute
-// type stays the single source of truth in `lib/shareSource.ts` without
-// pulling that module's runtime (Effect Schema / TypeBox) into metrics.
-// `import type` is erased at compile time, so there is no runtime coupling.
 
 /**
  * Surface that emitted the share / exposure event. Single value today
@@ -388,22 +302,10 @@ type RsvpAttributionLastAttrs = {
   source: ShareSource;
 };
 
-// --- Venues ---
-
-/**
- * Venue kinds bucketed for cardinality control. Free-text `venues.kind`
- * values outside this list collapse to `"other"` — same pattern as
- * `bucketCategory()` above.
- */
 const ALLOWED_VENUE_KINDS = ["club", "bar", "warehouse", "outdoor", "theatre", "other"] as const;
 type AllowedVenueKind = (typeof ALLOWED_VENUE_KINDS)[number];
 const VENUE_KIND_SET: ReadonlySet<string> = new Set(ALLOWED_VENUE_KINDS);
 
-/**
- * Map a raw venues.kind value to the closed `AllowedVenueKind` union so
- * an attacker (or a careless seed) can't inflate metric cardinality with
- * crafted kind values.
- */
 const bucketVenueKind = (raw: string | null): AllowedVenueKind => {
   if (raw === null) return "other";
   const normalised = raw.toLowerCase();
@@ -411,7 +313,6 @@ const bucketVenueKind = (raw: string | null): AllowedVenueKind => {
 };
 
 type VenueDetailAttrs = {
-  /** Bounded venue-kind bucket — see `bucketVenueKind`. Use "unknown" for not-found. */
   kind: AllowedVenueKind | "unknown";
   result: Result;
 };
@@ -425,16 +326,12 @@ type VenueLineupListedAttrs = {
   result_empty: "true" | "false";
 };
 
-// --- Onboarding ---
-
 /** Bucketed permission outcome. Mirrors `notifications_perm` / `location_perm`. */
 type PermOutcome = "granted" | "denied" | "prompt" | "unsupported";
 
-/** Bucketed selection size for the interest-picker step. */
 type InterestsBucket = "0" | "1-3" | "4-6" | "7-8";
 
 type OnboardingStatusFetchedAttrs = {
-  /** Whether this account had ever finished onboarding before this fetch. */
   completed: "true" | "false";
 };
 
@@ -448,14 +345,9 @@ type OnboardingCompletedAttrs = {
 };
 
 type OnboardingProfileAccountResolvedAttrs = {
-  /** `cache` = mapping table hit; `bridge` = S2S call to osn/api. */
   source: "cache" | "bridge";
   result: Result;
 };
-
-// ---------------------------------------------------------------------------
-// Counters / histograms
-// ---------------------------------------------------------------------------
 
 const eventsCreated = createCounter<EventsCreatedAttrs>({
   name: PULSE_METRICS.eventsCreated,
@@ -500,8 +392,6 @@ const eventValidationFailures = createCounter<EventsValidationFailureAttrs>({
   unit: "{failure}",
 });
 
-// --- RSVP instruments ---
-
 const rsvpUpserted = createCounter<RsvpUpsertedAttrs>({
   name: PULSE_METRICS.rsvpUpserted,
   description: "RSVP upserts (first-create or status-change) by terminal status",
@@ -518,9 +408,6 @@ const rsvpInvitesPerBatch = createHistogram<RsvpInviteBatchAttrs>({
   name: PULSE_METRICS.rsvpInvitesPerBatch,
   description: "Distribution of invite batch sizes (users invited per call)",
   unit: "{invite}",
-  // Tuned for invite batches: 1…MAX_EVENT_GUESTS (=1000). Buckets
-  // emphasise the small-batch end because most invite flows are per-
-  // group-chat (~5-50) rather than mass mail-merge.
   boundaries: [1, 5, 10, 25, 50, 100, 250, 500, 1000],
 });
 
@@ -529,8 +416,6 @@ const rsvpListed = createCounter<RsvpListedAttrs>({
   description: "RSVP list queries, by status filter and whether any rows were returned",
   unit: "{query}",
 });
-
-// --- Comms blast instruments ---
 
 const commsBlastSent = createCounter<CommsBlastSentAttrs>({
   name: PULSE_METRICS.commsBlastSent,
@@ -545,8 +430,6 @@ const commsBlastBodySize = createHistogram<CommsBlastBodySizeAttrs>({
   boundaries: BYTE_BUCKETS,
 });
 
-// --- Calendar / ICS ---
-
 const calendarIcsGenerated = createCounter<CalendarIcsAttrs>({
   name: PULSE_METRICS.calendarIcsGenerated,
   description: "ICS calendar files generated via `buildIcs`",
@@ -559,25 +442,17 @@ const calendarEventsFetched = createCounter<CalendarEventsFetchedAttrs>({
   unit: "{query}",
 });
 
-// --- Access gate ---
-
 const eventAccessDenied = createCounter<EventAccessDeniedAttrs>({
   name: PULSE_METRICS.eventAccessDenied,
   description: "Direct-fetch event access denials (visibility gate) — a spike is a probing signal",
   unit: "{denial}",
 });
 
-// --- Pulse user settings ---
-
 const settingsUpdated = createCounter<SettingsUpdatedAttrs>({
   name: PULSE_METRICS.settingsUpdated,
   description: "Pulse user settings updates by field and outcome",
   unit: "{update}",
 });
-
-// ---------------------------------------------------------------------------
-// Public recording helpers — the ONLY way Pulse code should emit metrics.
-// ---------------------------------------------------------------------------
 
 export const metricEventCreated = (category: string | null, hasEndTime: boolean): void =>
   eventsCreated.inc({
@@ -615,8 +490,6 @@ export const metricEventValidationFailure = (
   reason: EventsValidationFailureReason,
 ): void => eventValidationFailures.inc({ operation, reason });
 
-// --- RSVP recording helpers ---
-
 export const metricRsvpUpserted = (
   status: RsvpStatus,
   isFirstRsvp: boolean,
@@ -630,8 +503,6 @@ export const metricRsvpUpserted = (
 
 export const metricRsvpInviteBatch = (batchSize: number, result: Result): void => {
   rsvpInvitesBatch.inc({ result });
-  // Only record the histogram on success — failed batches are not
-  // meaningful for the size distribution.
   if (result === "ok") rsvpInvitesPerBatch.record(batchSize, { result });
 };
 
@@ -641,20 +512,14 @@ export const metricRsvpListed = (statusFilter: RsvpStatus | "all", resultCount: 
     result_empty: resultCount === 0 ? "true" : "false",
   });
 
-// --- Comms blast recording helpers ---
-
 export const metricCommsBlastSent = (
   channel: CommsChannel,
   bodyBytes: number,
   result: Result,
 ): void => {
   commsBlastSent.inc({ channel, result });
-  // Only record size for successful blasts to keep the histogram
-  // meaningful — error-path payloads can be malformed.
   if (result === "ok") commsBlastBodySize.record(bodyBytes, { channel });
 };
-
-// --- Calendar recording helper ---
 
 export const metricCalendarIcsGenerated = (result: Result): void =>
   calendarIcsGenerated.inc({ result });
@@ -662,19 +527,13 @@ export const metricCalendarIcsGenerated = (result: Result): void =>
 export const metricCalendarListed = (resultCount: number): void =>
   calendarEventsFetched.inc({ result_empty: resultCount === 0 ? "true" : "false" });
 
-// --- Access gate recording helper ---
-
 export const metricEventAccessDenied = (
   surface: "get" | "ics" | "comms" | "rsvps" | "rsvps_counts" | "lineup",
   reason: EventAccessDeniedReason,
 ): void => eventAccessDenied.inc({ surface, reason });
 
-// --- Settings recording helper ---
-
 export const metricSettingsUpdated = (field: "attendance_visibility", result: Result): void =>
   settingsUpdated.inc({ field, result });
-
-// --- Series instruments ---
 
 const seriesCreated = createCounter<SeriesCreatedAttrs>({
   name: PULSE_METRICS.seriesCreated,
@@ -698,8 +557,6 @@ const seriesInstancesMaterialized = createHistogram<SeriesMaterializedAttrs>({
   name: PULSE_METRICS.seriesInstancesMaterialized,
   description: "Instances produced per materialization batch",
   unit: "{instance}",
-  // Weekly series tends to produce 12–52; monthly 6–12. Buckets emphasise
-  // the small-to-medium end; long tail caught by the last bucket.
   boundaries: [1, 4, 12, 26, 52, 104, 260],
 });
 
@@ -729,8 +586,6 @@ export const metricSeriesInstancesMaterialized = (
 export const metricSeriesRruleRejected = (reason: SeriesRruleRejectReason): void =>
   seriesRruleRejected.inc({ reason });
 
-// --- Discovery instruments ---
-
 const discoverySearched = createCounter<DiscoverySearchedAttrs>({
   name: PULSE_METRICS.discoverySearched,
   description: "Event discovery queries, by scope + which filter classes were engaged",
@@ -759,8 +614,6 @@ export const metricDiscoverySearchDuration = (durationSeconds: number, result: R
 export const metricDiscoveryFilterApplied = (dimension: DiscoveryDimension): void =>
   discoveryFiltersApplied.inc({ dimension });
 
-// --- Close friends instruments ---
-
 const closeFriendsAdded = createCounter<CloseFriendsAddedAttrs>({
   name: PULSE_METRICS.closeFriendsAdded,
   description: "Close-friend add operations on the Pulse-scoped list, by outcome",
@@ -784,7 +637,6 @@ const closeFriendsListSize = createHistogram<Record<never, never>>({
   name: PULSE_METRICS.closeFriendsListSize,
   description: "Distribution of close-friend list sizes returned by listCloseFriends",
   unit: "{friend}",
-  // Most lists are tiny (Instagram averages 10–50). Long tail caught by 500/1000.
   boundaries: [0, 1, 5, 10, 25, 50, 100, 250, 500, 1000],
 });
 
@@ -808,8 +660,6 @@ export const metricCloseFriendsListed = (size: number): void => {
 
 export const metricCloseFriendsBatchSize = (size: number): void =>
   closeFriendsBatchSize.record(size, {});
-
-// --- Share / attribution instruments ---
 
 const shareInvoked = createCounter<ShareInvokedAttrs>({
   name: PULSE_METRICS.shareInvoked,
@@ -848,8 +698,6 @@ export const metricRsvpAttributionFirst = (source: ShareSource): void =>
 
 export const metricRsvpAttributionLast = (source: ShareSource): void =>
   rsvpAttributionLast.inc({ source });
-
-// --- Venue instruments ---
 
 const venueDetailRequests = createCounter<VenueDetailAttrs>({
   name: PULSE_METRICS.venueDetailRequests,
@@ -901,8 +749,6 @@ export const metricVenueLineupListed = (resultCount: number): void =>
     result_empty: resultCount === 0 ? "true" : "false",
   });
 
-// --- Onboarding instruments ---
-
 const onboardingStatusFetched = createCounter<OnboardingStatusFetchedAttrs>({
   name: PULSE_METRICS.onboardingStatusFetched,
   description: "Onboarding status reads (GET /me/onboarding) by completion state",
@@ -928,13 +774,6 @@ const onboardingProfileAccountResolved = createCounter<OnboardingProfileAccountR
   unit: "{resolution}",
 });
 
-const onboardingEnrollmentNotify = createCounter<EnrollmentNotifyAttrs>({
-  name: PULSE_METRICS.onboardingEnrollmentNotify,
-  description: "Pulse → osn-api enrollment-join callback outcomes (first onboarding completion)",
-  unit: "{call}",
-});
-
-/** Bucket a raw count into the closed `InterestsBucket` union. */
 const bucketInterests = (count: number): InterestsBucket => {
   if (count <= 0) return "0";
   if (count <= 3) return "1-3";
@@ -971,13 +810,6 @@ export const metricOnboardingProfileAccountResolved = (
   result: Result,
 ): void => onboardingProfileAccountResolved.inc({ source, result });
 
-export const metricOnboardingEnrollmentNotify = (result: Result): void =>
-  onboardingEnrollmentNotify.inc({ result });
-
-// ---------------------------------------------------------------------------
-// Account deletion (Flow B — leave Pulse)
-// ---------------------------------------------------------------------------
-
 type AccountDeletionRequestedAttrs = {
   result: "ok" | "already_pending" | "step_up_failed" | "rate_limited" | "error";
 };
@@ -986,9 +818,6 @@ type AccountDeletionCompletedAttrs = {
   source: DeletionCompletedSource;
 };
 type AccountDeletionDurationAttrs = { phase: DeletionPhase; result: "ok" | "error" };
-type EnrollmentNotifyAttrs = { result: Result };
-/** `abandoned`: a leave job hard-deleted before osn-api confirmed the leave. */
-type LeaveNotifyAttrs = { result: Result | "abandoned" };
 type HostCancelledAttrs = { result: Result };
 
 const accountDeletionRequested = createCounter<AccountDeletionRequestedAttrs>({
@@ -1008,13 +837,6 @@ const accountDeletionDuration = createHistogram<AccountDeletionDurationAttrs>({
   description: "Pulse leave-account phase duration",
   unit: "s",
   boundaries: LATENCY_BUCKETS_SECONDS,
-});
-
-const accountDeletionEnrollmentNotify = createCounter<LeaveNotifyAttrs>({
-  name: PULSE_METRICS.accountDeletionEnrollmentNotify,
-  description:
-    "Pulse → osn-api enrollment-leave notices: each call ok or error, and each leave job hard-deleted before osn-api confirmed it (abandoned)",
-  unit: "{event}",
 });
 
 const hostCancelledEvents = createCounter<HostCancelledAttrs>({
@@ -1038,16 +860,32 @@ export const metricPulseAccountDeletionCompleted = (
   source: DeletionCompletedSource,
 ): void => accountDeletionCompleted.inc({ result, source });
 
-export const metricPulseEnrollmentNotify = (result: LeaveNotifyAttrs["result"]): void =>
-  accountDeletionEnrollmentNotify.inc({ result });
-
 export const metricPulseHostCancelled = (result: Result): void =>
   hostCancelledEvents.inc({ result });
 
 export const metricPulseHostCancelledHardDelete = (result: Result): void =>
   hostCancelledHardDeleted.inc({ result });
 
-// --- Per-user write rate limiting (W4) ---
+type EnrollmentNoticeAttrs = {
+  state: "joined" | "left";
+  /**
+   * `ok`, `error` and `timeout`: one call to osn-api. `abandoned`: a `left`
+   * ask deleted with the account's last leave job before it settled.
+   */
+  result: "ok" | "error" | "timeout" | "abandoned";
+};
+
+const enrollmentNoticeOutcome = createCounter<EnrollmentNoticeAttrs>({
+  name: PULSE_METRICS.enrollmentNoticeOutcome,
+  description:
+    "Pulse → osn-api enrolment notices: each call's outcome by state, and each leave deleted before it settled (abandoned)",
+  unit: "{notice}",
+});
+
+export const metricPulseEnrollmentNotice = (
+  state: EnrollmentNoticeAttrs["state"],
+  result: EnrollmentNoticeAttrs["result"],
+): void => enrollmentNoticeOutcome.inc({ state, result });
 
 const writeRateLimited = createCounter<WriteRateLimitedAttrs>({
   name: PULSE_METRICS.writeRateLimited,
@@ -1059,16 +897,8 @@ const writeRateLimited = createCounter<WriteRateLimitedAttrs>({
 export const metricWriteRateLimited = (endpoint: PulseWriteEndpoint): void =>
   writeRateLimited.inc({ endpoint });
 
-// --- Browser sign-in (OSN OIDC redirect flow + the Pulse web session) ---
-
 type WebSessionCreatedAttrs = { result: "ok" | "error" };
 type WebSessionSweptAttrs = { result: "ok" | "error" };
-/**
- * A web session's profile columns asked of OSN again. `ok` — OSN answered;
- * `unavailable` — it did not (an error, the wait running out, an unknown
- * profile) and the stored columns stand. A write that fails afterwards is its
- * own error log line, not an outcome here.
- */
 type WebSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 
 /**

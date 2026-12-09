@@ -22,20 +22,24 @@ export const READS_REPO = [
 export default defineConfig({
   plugins: [solid()],
   test: {
-    // Not "node": `@solidjs/vite-plugin` compiles a "node" project for
-    // the server, where Solid's effects never re-run. A file with no Solid in
-    // it can name node on its first line, as the cold-start token tests do:
-    // they fail under happy-dom.
+    // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
     environment: "happy-dom",
     setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
-    // `include` lives in each project: vitest joins a root `include` onto every
-    // project's, which would put the whole suite in `repo` as well.
     projects: [
       {
         extends: true,
         test: {
           name: "package",
           include: ["tests/**/*.test.{ts,tsx}"],
+          exclude: [...READS_REPO, "tests/**/*.node.test.{ts,tsx}"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "unit-node",
+          environment: "node",
+          include: ["tests/**/*.node.test.{ts,tsx}"],
           exclude: READS_REPO,
         },
       },

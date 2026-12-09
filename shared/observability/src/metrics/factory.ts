@@ -1,37 +1,7 @@
 import { metrics, type Attributes } from "@opentelemetry/api";
 
-/**
- * Typed metric factory.
- *
- * Every metric in OSN MUST be created via these helpers. A raw
- * `metrics.getMeter().createCounter()` call bypasses the attribute-type
- * enforcement that keeps cardinality bounded. No lint rule or CI step
- * rejects one; code review has to.
- *
- * Usage:
- *
- *   type LoginAttrs = { method: AuthMethod; result: Result };
- *
- *   export const authLoginAttempts = createCounter<LoginAttrs>({
- *     name: "osn.auth.login.attempts",
- *     description: "Login attempts by auth method and outcome",
- *     unit: "{attempt}",
- *   });
- *
- *   // Call site:
- *   authLoginAttempts.inc({ method: "passkey", result: "ok" });
- *
- * The `<LoginAttrs>` generic pins the allowed attribute keys at
- * declaration — TypeScript rejects `authLoginAttempts.inc({ profileId: "u_123" })`
- * at compile time.
- */
-
 const METER_NAME = "@shared/observability";
 
-/**
- * We lazily resolve the meter so tests can install a NoOp meter provider
- * before the first call and module-load ordering doesn't matter.
- */
 const getMeter = () => metrics.getMeter(METER_NAME);
 
 export interface Counter<A extends Attributes> {
@@ -82,7 +52,6 @@ export const BYTE_BUCKETS: readonly number[] = [
 ] as const;
 
 export const createCounter = <A extends Attributes>(opts: CounterOpts): Counter<A> => {
-  // Lazy: capture opts, build instrument on first use.
   let instrument: ReturnType<ReturnType<typeof metrics.getMeter>["createCounter"]> | null = null;
   const get = () => {
     if (!instrument) {

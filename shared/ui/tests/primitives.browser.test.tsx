@@ -1,18 +1,3 @@
-/**
- * The lifted primitives, checked where their claims actually live.
- *
- * Every one of these is mostly a class list, and a class list is the thing a
- * DOM shim cannot evaluate: it can confirm `base:bg-ui-danger/5` is present as
- * text and tell you nothing about whether Tailwind generated a rule for it. A
- * contract utility that the scanner cannot resolve emits **nothing** — no
- * error, no warning — so a component can render completely unstyled with every
- * string assertion green.
- *
- * For `Notice` and `Chip` that gap is the whole point of the component: they
- * exist to stop tone being carried by hue alone, and "the tint is actually
- * painted" is not a claim available anywhere else.
- */
-
 import type { JSX } from "@solidjs/web";
 import { render } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
@@ -25,7 +10,6 @@ import { Stat } from "../src/ui/stat";
 import "./test-support/tailwind.css";
 import { Table, Td } from "../src/ui/table";
 
-/** A colour the browser actually resolved, rather than the token behind it. */
 function painted(el: Element, prop: "color" | "backgroundColor" | "borderTopColor"): string {
   return getComputedStyle(el)[prop];
 }
@@ -34,11 +18,6 @@ const TRANSPARENT = "rgba(0, 0, 0, 0)";
 
 describe("Notice", () => {
   it("carries tone as a mark's shape as well as a hue", () => {
-    // The accessibility claim in the docblock, made falsifiable. `danger` and
-    // `warn` are the closest pair in most palettes and the pair red-green
-    // colour blindness collapses; if the icons ever became the same shape in
-    // two colours, this is what notices. The shared circle is the frame; the
-    // mark inside it is what differs.
     const shapes = (["danger", "warn", "success"] as const).map((tone) => {
       const { container, unmount } = render(() => <Notice tone={tone}>body</Notice>);
       const shape = container.querySelector("[aria-hidden='true'] svg")?.innerHTML ?? "";
@@ -63,8 +42,6 @@ describe("Notice", () => {
   );
 
   it("is a live region only when asked", () => {
-    // A standing note that was on screen before the reader arrived must not
-    // interrupt them; a save that just failed must.
     const quiet = render(() => <Notice>standing</Notice>);
     expect(quiet.container.firstElementChild?.getAttribute("role")).toBeNull();
     quiet.unmount();
@@ -74,7 +51,6 @@ describe("Notice", () => {
   });
 });
 
-/** Every computed property a box's look is made of. */
 const LOOK = [
   "paddingTop",
   "paddingLeft",
@@ -95,7 +71,6 @@ function look(el: Element): Look {
   return Object.fromEntries(LOOK.map((p) => [p, style[p]])) as Look;
 }
 
-/** What `var(--<token>)` resolves to as a colour here, measured on a probe. */
 function tokenColour(token: string): string {
   const probe = document.createElement("span");
   probe.style.color = `var(${token})`;
@@ -109,11 +84,6 @@ const EVERY_TONE = ["danger", "warn", "success", "info", "accent"] as const;
 
 describe("Notice sizes and the accent tone", () => {
   it("draws the same box with no size and tone as it always has", () => {
-    // `@shared/ui` must not move under musubi or pulse: the default is today's
-    // box, property for property. The numbers are the contract's fallbacks,
-    // since the test stylesheet maps no type or radius step: 16px padding, a
-    // 1px border, `--ui-text-base` at 0.9rem, `--ui-radius-sm` at 4px, a 10px
-    // gap between the mark and the words.
     const plain = render(() => <Notice>standing note</Notice>);
     const before = look(plain.container.firstElementChild!);
     plain.unmount();
@@ -273,14 +243,10 @@ describe("Notice sizes and the accent tone", () => {
     const words = box.lastElementChild!.getBoundingClientRect();
     const line = parseFloat(getComputedStyle(box).lineHeight);
     expect(words.height).toBeGreaterThan(line * 1.5);
-    // Centred on the first line, not hung from its top.
     expect(Math.abs((icon.top + icon.bottom) / 2 - (words.top + line / 2))).toBeLessThan(1);
   });
 
   it("centres its words in a centred column, as the text it stands in for did", () => {
-    // A one-line message in a `text-center` column: the words' box fills the
-    // row, so the inherited alignment centres them instead of leaving them
-    // hugging the start.
     const { container } = render(() => (
       <div style={{ width: "400px", "text-align": "center" }}>
         <Notice size="sm" tone="accent">
@@ -341,8 +307,6 @@ describe("Notice sizes and the accent tone", () => {
   });
 
   it("draws info at md for a tone or size outside the named sets, rather than failing", () => {
-    // A value cast from data can be any string, `__proto__` included, which a
-    // plain lookup would answer with a function to call.
     for (const bad of ["__proto__", "constructor", "loud"]) {
       const odd = render(() => (
         <Notice tone={bad as NoticeTone} size={bad as NoticeSize}>
@@ -359,9 +323,6 @@ describe("Notice sizes and the accent tone", () => {
   });
 
   it("lets nothing past its allow-list reach the element, however it is spread", () => {
-    // A spread skips the type check, so the allow-list is held at run time:
-    // markup, a handler, and anything that would hide, rename or repeat the
-    // words, or turn an alert into a status, stay off the element.
     const spread: Record<string, unknown> = {
       role: "status",
       "aria-hidden": "true",
@@ -443,7 +404,6 @@ describe("Chip", () => {
   });
 });
 
-/** Every computed property a chip's look is made of. */
 const CHIP_LOOK = [
   "paddingTop",
   "paddingLeft",
@@ -468,13 +428,11 @@ function chipLook(el: Element): Record<(typeof CHIP_LOOK)[number], string> {
   >;
 }
 
-/** Renders inside a flex row, as every chip and tag in the apps sits. */
 function inRow(node: () => JSX.Element): { el: Element; unmount: () => void } {
   const { container, unmount } = render(() => <div class="flex items-start">{node()}</div>);
   return { el: container.firstElementChild!.firstElementChild!, unmount };
 }
 
-/** The apps' hand-written sentence-case tags, in the contract's names. */
 const TAG_TODAY = {
   neutral:
     "base:bg-ui-surface/60 base:text-ui-ink-secondary base:text-ui-xs base:rounded-ui-pill base:px-2 base:py-0.5",
@@ -521,10 +479,7 @@ describe("Chip variants, treatments and the danger tone", () => {
 
       expect(o.borderTopWidth).toBe("1px");
       expect(o.backgroundColor).toBe(TRANSPARENT);
-      // A border with no colour of its own falls back to the ink, which is
-      // exactly what an unemitted utility looks like.
       expect(o.borderTopColor).not.toBe(o.color);
-      // The border takes a pixel of padding, and nothing else differs.
       expect(parseFloat(o.paddingTop)).toBe(parseFloat(f.paddingTop) - 1);
       const same = (l: Record<string, string>) => {
         const {
@@ -614,9 +569,6 @@ describe("Chip variants, treatments and the danger tone", () => {
   });
 
   it("lets nothing past its allow-list reach the element, however it is spread", () => {
-    // A spread skips the type check, so the allow-list is held at run time:
-    // markup, an inline handler, a title, and anything that would hide or
-    // replace the word for assistive technology stay off the span.
     const spread: Record<string, unknown> = {
       innerHTML: "<img src=x>",
       "attr:onclick": "alert(1)",
@@ -676,9 +628,6 @@ describe("Chip variants, treatments and the danger tone", () => {
 
 describe("EmptyState", () => {
   it("draws a dashed border, so an empty list does not read as a failed one", () => {
-    // The defect in the copy this replaces: a version with no border at all,
-    // which looks like a list that failed to load rather than one with nothing
-    // in it yet.
     const { container } = render(() => <EmptyState title="No guests yet" />);
     const box = container.firstElementChild as HTMLElement;
     expect(getComputedStyle(box).borderTopStyle).toBe("dashed");
@@ -686,9 +635,6 @@ describe("EmptyState", () => {
   });
 
   it("centres its content, rather than fighting itself", () => {
-    // The other defect: seven hand-written copies set `items-start` AND
-    // `text-center`, so a one-line title read centred in its own box and
-    // left-aligned against the box's edges.
     const { container } = render(() => <EmptyState title="No guests yet" />);
     const style = getComputedStyle(container.firstElementChild!);
     expect(style.textAlign).toBe("center");
@@ -719,7 +665,6 @@ describe("Stat", () => {
     const { container } = render(() => <Stat value="0" label="Guests" />);
     const [figure, label] = [...container.querySelectorAll("p")];
     expect(getComputedStyle(figure!).fontFamily).toBe(getComputedStyle(label!).fontFamily);
-    // The probe is the display face in this tier's stylesheet; the figure must not match it.
     const display = document.createElement("p");
     display.className = "font-ui-display";
     container.append(display);
@@ -750,11 +695,6 @@ describe("Stat", () => {
       Number.parseFloat(getComputedStyle(label).fontSize),
     );
 
-    // Against `--ui-accent-ink` rather than against the label's colour. Under
-    // the contract's neutral fallbacks — which is what a library test renders
-    // with, having no app to supply a brand — accent-ink and ink resolve to the
-    // same value, so "they differ" is only true once an app maps a real accent.
-    // What holds in both cases is that the figure reads the accent token.
     const probe = document.createElement("div");
     probe.style.color = getComputedStyle(document.documentElement)
       .getPropertyValue("--ui-accent-ink")
@@ -769,10 +709,6 @@ describe("Stat", () => {
 
 describe("Table cells", () => {
   it("aligns by prop, because a passed class would not reliably win", () => {
-    // Two Tailwind utilities on one property resolve by stylesheet order, not
-    // by the order they appear in `class` — so `<Td class="text-right">`
-    // against the component's own `text-left` is a coin flip. Only a real
-    // engine can say which won.
     const { getAllByRole } = render(() => (
       <Table label="Budget">
         <tbody>

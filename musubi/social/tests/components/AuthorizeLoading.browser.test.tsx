@@ -6,17 +6,6 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * `/authorize`'s sign-in panel holds its place while its code loads, in a real
- * browser: the frame around it is as tall with the placeholder in it as with
- * the panel that replaces it, for the half that leads, so the client card
- * above it does not move when the panel lands (`DESIGN.md` §Empty states and
- * failed loads). The panel's code is held by a wrapper that suspends on its own
- * read until the test lets it go; the panel itself is the real one. Each case
- * shoots the page before and after the panel lands, into
- * `e2e-artifacts/musubi-loading/`.
- */
-
 const chunk = vi.hoisted(() => {
   let release: ((value: boolean) => void) | undefined;
   return {
@@ -55,14 +44,11 @@ vi.mock("../../src/lib/auth", () => ({
   PRODUCT_NAME: "Musubi",
   TURNSTILE_SITEKEY: undefined,
 }));
-// The panel's provider bootstraps a session over the network; the page's own
-// context below stands in for it.
 vi.mock("@osn/client/solid", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@osn/client/solid")>()),
   AuthProvider: (props: { children: unknown }) => props.children,
 }));
 vi.mock("../../src/lib/authClients", () => ({
-  // Sign-in starts the autofill ceremony on mount; it waits here for ever.
   loginClient: { passkeyBegin: () => new Promise(() => {}) },
   recoveryClient: {},
   registrationClient: { checkHandle: () => Promise.resolve({ available: true }) },
@@ -87,7 +73,6 @@ vi.mock("../../src/components/AuthorizeSignIn", async (importOriginal) => {
 
 import { AuthorizePage } from "../../src/pages/AuthorizePage";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-loading";
 
 function authValue() {
@@ -146,7 +131,6 @@ describe.each([320, 390, 1440])("the sign-in panel's placeholder at %ipx", (widt
     await page.screenshot({ path: `${shot}-loading.png` });
     await waitFor(() => expect(chunk.held()).toBe(true));
     chunk.release();
-    // The placeholder draws the heading's words too, so wait for it to go.
     await waitFor(() => expect(placeholder.isConnected).toBe(false));
     expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
     expect(document.querySelector("[aria-busy]")).toBeNull();

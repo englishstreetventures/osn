@@ -8,14 +8,23 @@ import {
   pulseAccountOnboarding,
   pulseCloseFriends,
   pulseDeletionJobs,
+  pulseEnrollmentNotices,
   pulseProfileAccounts,
   pulseUsers,
   pulseWebSessions,
+  type EnrollmentState,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
+import { beforeEach, vi } from "vitest";
 
+vi.mock("../../src/metrics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/metrics")>()),
+  metricPulseEnrollmentNotice: vi.fn(),
+}));
+
+import { metricPulseEnrollmentNotice } from "../../src/metrics";
 import * as accountErasure from "../../src/services/accountErasure";
 import { updateEvent } from "../../src/services/events";
 import {
@@ -29,6 +38,34 @@ import { holdQueries } from "../helpers/held-query";
 
 const ACCOUNT_ID = "acc_pulse_test_account";
 const PROFILE_ID = "usr_pulse_test_profile";
+
+beforeEach(() => {
+  vi.mocked(metricPulseEnrollmentNotice).mockClear();
+});
+
+const noticeOf = (accountId: string) =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const rows = yield* Effect.promise(() =>
+      db
+        .select({
+          state: pulseEnrollmentNotices.state,
+          requestedAt: pulseEnrollmentNotices.requestedAt,
+          sentAt: pulseEnrollmentNotices.sentAt,
+        })
+        .from(pulseEnrollmentNotices)
+        .where(eq(pulseEnrollmentNotices.accountId, accountId)),
+    );
+    return rows[0];
+  });
+
+const seedNotice = (accountId: string, state: EnrollmentState, sentAt: number | null = null) =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    yield* Effect.promise(() =>
+      db.insert(pulseEnrollmentNotices).values({ accountId, state, requestedAt: 1_000, sentAt }),
+    );
+  });
 
 const seedPulseData = (): Effect.Effect<{ eventId: string }, never, Db> =>
   Effect.gen(function* () {
@@ -82,10 +119,6 @@ describe("pulse account-erasure: requestErasure", () => {
         expect(result.newlyScheduled).toBe(true);
 
         const { db } = yield* Db;
-        // RSVPs, close-friends, comms, and pulse_users are NOT
-        // deleted at soft-delete time — they survive the grace window so
-        // cancellation is fully reversible. Hard-delete sweeper purges
-        // them after 7 days.
         const rsvps = yield* Effect.promise(() =>
           db.select().from(eventRsvps).where(eq(eventRsvps.profileId, PROFILE_ID)),
         );
@@ -103,7 +136,6 @@ describe("pulse account-erasure: requestErasure", () => {
         );
         expect(pu).toHaveLength(1);
 
-        // Hosted events flipped to cancelled with a 14-day public window.
         const ev = yield* Effect.promise(() =>
           db.select().from(events).where(eq(events.createdByProfileId, PROFILE_ID)),
         );
@@ -118,7 +150,7 @@ describe("pulse account-erasure: requestErasure", () => {
         );
         expect(jobs).toHaveLength(1);
         expect(jobs[0].accountId).toBe(ACCOUNT_ID);
-        expect(jobs[0].enrollmentNotifyDoneAt).toBeNull();
+        expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "left", sentAt: null });
       }).pipe(Effect.provide(createTestLayer())),
   );
 
@@ -126,7 +158,6 @@ describe("pulse account-erasure: requestErasure", () => {
     Effect.gen(function* () {
       const { eventId } = yield* seedPulseData();
       const { db } = yield* Db;
-      // Onboarding state for the leaving account.
       yield* Effect.promise(() =>
         db.insert(pulseAccountOnboarding).values({
           accountId: ACCOUNT_ID,
@@ -139,20 +170,17 @@ describe("pulse account-erasure: requestErasure", () => {
           accountId: ACCOUNT_ID,
         }),
       );
-      // Manually insert a deletion-jobs row with hard_delete_at in the past.
       yield* Effect.promise(() =>
         db.insert(pulseDeletionJobs).values({
           profileId: PROFILE_ID,
           accountId: ACCOUNT_ID,
           softDeletedAt: 1_000,
           hardDeleteAt: 2_000,
-          enrollmentNotifyDoneAt: 1_500,
           reason: "user_request",
         }),
       );
       const r = yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
       expect(r.purged).toBe(1);
-      // Personal data is now gone.
       const rsvps = yield* Effect.promise(() =>
         db.select().from(eventRsvps).where(eq(eventRsvps.profileId, PROFILE_ID)),
       );
@@ -165,7 +193,6 @@ describe("pulse account-erasure: requestErasure", () => {
         db.select().from(pulseUsers).where(eq(pulseUsers.profileId, PROFILE_ID)),
       );
       expect(pu).toHaveLength(0);
-      // Onboarding + profileId→accountId cache rows purged.
       const ob = yield* Effect.promise(() =>
         db
           .select()
@@ -180,12 +207,10 @@ describe("pulse account-erasure: requestErasure", () => {
           .where(eq(pulseProfileAccounts.profileId, PROFILE_ID)),
       );
       expect(pa).toHaveLength(0);
-      // The sweep deletes the job it has finished.
       const jobs = yield* Effect.promise(() =>
         db.select().from(pulseDeletionJobs).where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
       );
       expect(jobs).toHaveLength(0);
-      // Hosted event is still there (governed by its own 14-day window).
       const ev = yield* Effect.promise(() =>
         db.select().from(events).where(eq(events.id, eventId)),
       );
@@ -218,7 +243,6 @@ describe("pulse account-erasure: two leaves at once", () => {
       Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
     await run(seedPulseData());
 
-    // This leave has read no job and is about to write; the other commits first.
     const write = h.hold(/^update "events"/);
     const second = run(
       accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
@@ -229,7 +253,6 @@ describe("pulse account-erasure: two leaves at once", () => {
       accountId: ACCOUNT_ID,
       softDeletedAt: 1_000,
       hardDeleteAt: 9_000,
-      enrollmentNotifyDoneAt: null,
       reason: "user_request",
     });
     write.release();
@@ -239,6 +262,132 @@ describe("pulse account-erasure: two leaves at once", () => {
       scheduledFor: 9_000,
       newlyScheduled: false,
     });
+  });
+});
+
+describe("pulse account-erasure: the leave notice at the hard delete", () => {
+  const NOW_SEC = 5_000;
+  const job = (profileId: string, accountId: string, hardDeleteAt = NOW_SEC - 10) => ({
+    profileId,
+    accountId,
+    softDeletedAt: hardDeleteAt - 7 * 86_400,
+    hardDeleteAt,
+    reason: "user_request",
+  });
+
+  it.effect("deletes a left ask with the account's last leave job and keeps every other", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseDeletionJobs)
+          .values([
+            job("usr_unsettled", "acc_unsettled"),
+            job("usr_settled", "acc_settled"),
+            job("usr_two_due", "acc_two"),
+            job("usr_two_waiting", "acc_two", NOW_SEC + 86_400),
+            job("usr_both_a", "acc_both"),
+            job("usr_both_b", "acc_both"),
+            job("usr_joined", "acc_joined"),
+          ]),
+      );
+      yield* seedNotice("acc_unsettled", "left");
+      yield* seedNotice("acc_settled", "left", 1_500);
+      yield* seedNotice("acc_two", "left");
+      yield* seedNotice("acc_both", "left");
+      yield* seedNotice("acc_joined", "joined");
+
+      expect(yield* accountErasure.runHardDeleteSweep({ nowMs: NOW_SEC * 1_000 })).toEqual({
+        purged: 6,
+      });
+
+      expect(yield* noticeOf("acc_unsettled")).toBeUndefined();
+      expect(yield* noticeOf("acc_settled")).toBeUndefined();
+      expect(yield* noticeOf("acc_both")).toBeUndefined();
+      expect(yield* noticeOf("acc_two")).toMatchObject({ state: "left", sentAt: null });
+      expect(yield* noticeOf("acc_joined")).toMatchObject({ state: "joined" });
+      expect(vi.mocked(metricPulseEnrollmentNotice).mock.calls).toEqual([
+        ["left", "abandoned"],
+        ["left", "abandoned"],
+      ]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+});
+
+describe("pulse account-erasure: the leave notice when another write lands mid-sweep", () => {
+  const harness = () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    return { db, h, run };
+  };
+  const now = () => Math.floor(Date.now() / 1_000);
+
+  it("counts the leave it deleted as abandoned, though a new ask lands after the delete", async () => {
+    const { db, h, run } = harness();
+    await run(seedPulseData());
+    const { scheduledFor } = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+
+    const last = h.hold(/^delete from "pulse_deletion_jobs"/);
+    const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }));
+    await last.reached;
+    await db
+      .insert(pulseEnrollmentNotices)
+      .values({ accountId: ACCOUNT_ID, state: "joined", requestedAt: now(), sentAt: null });
+    last.release();
+    await sweep;
+
+    expect(vi.mocked(metricPulseEnrollmentNotice).mock.calls).toEqual([["left", "abandoned"]]);
+  });
+
+  it("counts nothing when an account erasure deleted the leave first", async () => {
+    const { h, run } = harness();
+    await run(seedPulseData());
+    const { scheduledFor } = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+
+    const purge = h.hold(/^delete from "event_rsvps"/);
+    const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }));
+    await purge.reached;
+    await run(accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]));
+    purge.release();
+    await sweep;
+
+    expect(await run(noticeOf(ACCOUNT_ID))).toBeUndefined();
+    expect(metricPulseEnrollmentNotice).not.toHaveBeenCalled();
+  });
+
+  it("keeps the ask of a new leave that lands, after a restore, between the sweep's read and its purge", async () => {
+    const { db, h, run } = harness();
+    await run(seedPulseData());
+    const first = now() + 100;
+    await db.insert(pulseDeletionJobs).values({
+      profileId: PROFILE_ID,
+      accountId: ACCOUNT_ID,
+      softDeletedAt: first - 7 * 86_400,
+      hardDeleteAt: first,
+      reason: "user_request",
+    });
+    await run(seedNotice(ACCOUNT_ID, "left"));
+
+    const purge = h.hold(/^delete from "event_rsvps"/);
+    const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: (first + 1) * 1_000 }));
+    await purge.reached;
+    expect(await run(accountErasure.cancelErasure(PROFILE_ID))).toMatchObject({ cancelled: true });
+    const again = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+    purge.release();
+    expect(await sweep).toEqual({ purged: 1 });
+
+    const jobs = await db.select().from(pulseDeletionJobs);
+    expect(jobs).toEqual([expect.objectContaining({ hardDeleteAt: again.scheduledFor })]);
+    expect(await run(noticeOf(ACCOUNT_ID))).toMatchObject({ state: "left", sentAt: null });
+    expect(metricPulseEnrollmentNotice).not.toHaveBeenCalled();
   });
 });
 
@@ -285,9 +434,11 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
         yield* Effect.promise(() =>
           db.insert(pulseProfileAccounts).values({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
         );
+        yield* seedNotice(ACCOUNT_ID, "joined");
         const before = Math.floor(Date.now() / 1_000);
 
         const result = yield* accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]);
+        expect(yield* noticeOf(ACCOUNT_ID)).toBeUndefined();
 
         const kept = yield* eventRow(eventId);
         expect(kept).toMatchObject({ status: "cancelled", cancellationReason: "host_left" });
@@ -299,8 +450,6 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
             requestUrl: null,
           },
         ]);
-        // The person's own data is gone, the kept event's included: their RSVP
-        // and the message they sent on it.
         for (const table of [eventRsvps, eventComms, pulseUsers, pulseCloseFriends]) {
           expect(yield* Effect.promise(() => db.select().from(table))).toEqual([]);
         }
@@ -353,9 +502,7 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
         answers: {
           [`pulse:event:${own.id}`]: { choice: "delete" },
           "pulse:series:srs_1": { choice: "delete" },
-          // Its own answer wins over its series'.
           [`pulse:event:${overridden.id}`]: { choice: "cancel" },
-          // The rest: only "By all" has no answer of its own or its series'.
           "pulse:events:all": { choice: "delete" },
         },
       });
@@ -365,7 +512,6 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
       expect(yield* eventRow(byAll.id)).toBeUndefined();
       expect(yield* eventRow(overridden.id)).toMatchObject({ status: "cancelled", seriesId: null });
       expect(result.kept).toHaveLength(1);
-      // The series goes; its kept instance is out of it.
       const { db } = yield* Db;
       expect(yield* Effect.promise(() => db.select().from(eventSeries))).toEqual([]);
     }).pipe(Effect.provide(createTestLayer())),
@@ -398,7 +544,6 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  /** A test database whose statements can be held, with a layer over the held handle. */
   const held = () => {
     const { db } = createTestLayerWithDb();
     const queries = holdQueries(db);
@@ -413,7 +558,6 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
       seedEvent({ title: "Ends", startTime: soon(), createdByProfileId: PROFILE_ID }),
     );
 
-    // The batch's first statement: the read is done, nothing written yet.
     const batch = h.hold(/^delete from "event_rsvps"/);
     const purge = run(accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]));
     await batch.reached;
@@ -483,8 +627,6 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
       seedEvent({ title: "Kept", startTime: soon(), createdByProfileId: PROFILE_ID }),
     );
 
-    // The first call has read the ledger and the events; the second runs
-    // whole before the first writes anything.
     const batch = h.hold(/^delete from "event_rsvps"/);
     const first = run(accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]));
     await batch.reached;
@@ -495,7 +637,6 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
     const answered = await first;
     expect(second.kept).toHaveLength(1);
     expect(answered.kept).toEqual(second.kept);
-    // The first call's late writes leave the second's cancellation as it was.
     expect(await run(eventRow(event.id))).toMatchObject({ status: "cancelled", cancelledAt });
   });
 
@@ -612,9 +753,11 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
 
   it.effect("idempotent on empty profileIds", () =>
     Effect.gen(function* () {
+      yield* seedNotice(ACCOUNT_ID, "joined", 1_500);
       const r = yield* accountErasure.purgeAccount(ACCOUNT_ID, []);
       expect(r.purged).toBe(0);
       expect(r.kept).toEqual([]);
+      expect(yield* noticeOf(ACCOUNT_ID)).toBeUndefined();
     }).pipe(Effect.provide(createTestLayer())),
   );
 });
@@ -791,8 +934,12 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
     Effect.gen(function* () {
       yield* seedPulseData();
       yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
+      const asked = yield* noticeOf(ACCOUNT_ID);
       const cancelled = yield* accountErasure.cancelErasure(PROFILE_ID);
-      expect(cancelled.cancelled).toBe(true);
+      expect(cancelled).toEqual({ cancelled: true, accountId: ACCOUNT_ID });
+      const restored = yield* noticeOf(ACCOUNT_ID);
+      expect(restored).toMatchObject({ state: "joined", sentAt: null });
+      expect(restored!.requestedAt).toBeGreaterThan(asked!.requestedAt);
       const { db } = yield* Db;
       const ev = yield* Effect.promise(() =>
         db.select().from(events).where(eq(events.createdByProfileId, PROFILE_ID)),
@@ -801,7 +948,6 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
       expect(ev[0].status).toBe("upcoming");
       expect(ev[0].cancellationReason).toBeNull();
       expect(ev[0].hardDeleteAt).toBeNull();
-      // The host who came back can edit the event again.
       const edited = yield* updateEvent(ev[0].id, { title: "Back" }, PROFILE_ID);
       expect(edited.title).toBe("Back");
     }).pipe(Effect.provide(createTestLayer())),
@@ -826,11 +972,9 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
       accountId: ACCOUNT_ID,
       softDeletedAt: now,
       hardDeleteAt: now + 7 * 86_400,
-      enrollmentNotifyDoneAt: null,
       reason: "user_request",
     });
 
-    // The cancel has read its job and is about to write.
     const write = h.hold(/^update "events"/);
     const cancel = run(accountErasure.cancelErasure(PROFILE_ID));
     await write.reached;
@@ -844,9 +988,6 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
     expect(row!.hardDeleteAt).toBe(purged.kept[0]!.erasedOn);
   });
 
-  // From its hard-delete date on, the sweep may already have read the job, so
-  // a cancel changes nothing, whether the date has passed when it reads the
-  // job or only by the time it writes.
   it.effect("cancelErasure refuses once the job's hard-delete date has passed", () =>
     Effect.gen(function* () {
       yield* seedPulseData();
@@ -861,6 +1002,9 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
       );
 
       expect(yield* accountErasure.cancelErasure(PROFILE_ID)).toEqual({ cancelled: false });
+      expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "left" });
+      expect(yield* accountErasure.cancelErasure("usr_never_left")).toEqual({ cancelled: false });
+      expect(yield* Effect.promise(() => db.select().from(pulseEnrollmentNotices))).toHaveLength(1);
 
       const jobs = yield* Effect.promise(() =>
         db.select().from(pulseDeletionJobs).where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
@@ -882,7 +1026,6 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
     await run(seedPulseData());
     await run(accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }));
 
-    // The cancel has read its job, still inside the window, and is about to write.
     const write = h.hold(/^update "events"/);
     const cancel = run(accountErasure.cancelErasure(PROFILE_ID));
     await write.reached;
@@ -891,13 +1034,14 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
       .set({ hardDeleteAt: Math.floor(Date.now() / 1_000) - 1 })
       .where(eq(pulseDeletionJobs.profileId, PROFILE_ID));
     write.release();
-    await cancel;
+    expect(await cancel).toEqual({ cancelled: false });
 
     expect(
       await db.select().from(pulseDeletionJobs).where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
     ).toHaveLength(1);
     const [ev] = await db.select().from(events).where(eq(events.createdByProfileId, PROFILE_ID));
     expect(ev).toMatchObject({ status: "cancelled", cancellationReason: "host_left" });
+    expect(await run(noticeOf(ACCOUNT_ID))).toMatchObject({ state: "left" });
   });
 
   it("a cancel that lands between the hard-delete sweep's read and its purge keeps the person's data", async () => {
@@ -910,11 +1054,13 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
       accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
     );
 
-    // The sweep has read the job as due and is about to purge it.
     const purge = h.hold(/^delete from "event_rsvps"/);
     const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }));
     await purge.reached;
-    expect(await run(accountErasure.cancelErasure(PROFILE_ID))).toEqual({ cancelled: true });
+    expect(await run(accountErasure.cancelErasure(PROFILE_ID))).toEqual({
+      cancelled: true,
+      accountId: ACCOUNT_ID,
+    });
     purge.release();
     await sweep;
 
@@ -927,13 +1073,34 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
     expect(
       await db.select().from(pulseCloseFriends).where(eq(pulseCloseFriends.profileId, PROFILE_ID)),
     ).toHaveLength(1);
+    expect(await run(noticeOf(ACCOUNT_ID))).toMatchObject({ state: "joined", sentAt: null });
+    expect(metricPulseEnrollmentNotice).not.toHaveBeenCalled();
+  });
+
+  it("a cancel the hard-delete sweep beats to the job answers that nothing was cancelled", async () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    await run(seedPulseData());
+    const { scheduledFor } = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+
+    const write = h.hold(/^update "events"/);
+    const cancel = run(accountErasure.cancelErasure(PROFILE_ID));
+    await write.reached;
+    await run(accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }));
+    write.release();
+
+    expect(await cancel).toEqual({ cancelled: false });
+    expect(await run(noticeOf(ACCOUNT_ID))).toBeUndefined();
   });
 
   it.effect("event-cancellation sweeper hard-deletes events past hardDeleteAt", () =>
     Effect.gen(function* () {
       yield* seedPulseData();
       const { db } = yield* Db;
-      // Manually flip the event into cancelled state with a hard-delete in the past.
       yield* Effect.promise(() =>
         db
           .update(events)
@@ -986,7 +1153,6 @@ describe("pulse account-erasure: events the host had already cancelled", () => {
         const after = Math.floor(Date.now() / 1_000);
         const scheduled = yield* row(id);
         const hostLeft = yield* row(liveId);
-        // The same window the leave gives the events it cancels itself.
         expect(hostLeft.cancellationReason).toBe("host_left");
         expect(scheduled.hardDeleteAt).toBe(hostLeft.hardDeleteAt);
         expect(scheduled.hardDeleteAt).toBeGreaterThanOrEqual(
@@ -1013,7 +1179,6 @@ describe("pulse account-erasure: events the host had already cancelled", () => {
         const id = yield* hostedCancelled();
         yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
         const scheduled = yield* row(id);
-        // Inside the window the row stays, so cancelErasure can still restore it.
         yield* accountErasure.runEventCancellationSweep({ nowMs: Date.now() });
         expect((yield* row(id))?.id).toBe(id);
         yield* accountErasure.runEventCancellationSweep({
@@ -1074,7 +1239,6 @@ describe("pulse account-erasure: events the host had already cancelled", () => {
       const { db } = yield* Db;
       const { eventId } = yield* seedPulseData();
       yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
-      // The organiser's series cancel takes the host-left row over (cancelSeries).
       yield* Effect.promise(() =>
         db.update(events).set({ cancellationReason: "organiser" }).where(eq(events.id, eventId)),
       );
@@ -1114,7 +1278,7 @@ describe("pulse account-erasure: one pass over the host's events", () => {
       yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
       const eventWrites = captured.filter((c) => /^update "events"/i.test(c.sql.trimStart()));
       expect(eventWrites).toHaveLength(1);
-      expect(statementKinds(captured)).toEqual(["select", "update", "insert"]);
+      expect(statementKinds(captured)).toEqual(["select", "update", "insert", "insert"]);
 
       const read = (id: string) =>
         Effect.promise(() => db.select().from(events).where(eq(events.id, id))).pipe(
@@ -1140,7 +1304,6 @@ describe("pulse account-erasure: one pass over the host's events", () => {
       const { db } = yield* Db;
       const { eventId } = yield* seedPulseData();
       yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
-      // A status write that left the leave's columns in place.
       yield* Effect.promise(() =>
         db.update(events).set({ status: "ongoing" }).where(eq(events.id, eventId)),
       );

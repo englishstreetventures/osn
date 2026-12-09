@@ -1,25 +1,3 @@
-/**
- * A stand-in mail provider for the browser Email Verification API, so the
- * stack's second osn-api (`osnApiEvt`) runs its real verifier against an
- * issuer it can reach.
- *
- * That osn-api sends every verifier request here
- * (`OSN_EMAIL_VERIFICATION_EMULATOR_URL`, read by `osn/api/src/build-deps.ts`)
- * as `/<host><path><query>`: the DNS-over-HTTPS resolver's queries, then the
- * issuer's metadata and keys. This server answers them for `EVT_ISSUER`: one
- * `_email-verification` TXT record naming the issuer host, an address for the
- * host, the metadata document and a JSON Web Key Set of one Ed25519 key.
- *
- * `POST /__e2e/evt` with `{ email, nonce, aud }` plays both parts the person's
- * mail provider and browser would: it signs an EVT for `email` with the
- * issuer's key, binding a fresh browser key, and a key-binding JWT for `aud`
- * and `nonce` with that browser key, and answers `{ token }`, the value a
- * browser with the API puts in the sign-up form's hidden field.
- *
- * Tokens are stamped on the suite's clock, which osn-api reads, not this
- * process's.
- */
-
 import { EVT_ISSUER } from "./config";
 
 const b64url = (bytes: Uint8Array | string): string =>
@@ -30,7 +8,6 @@ const b64url = (bytes: Uint8Array | string): string =>
 const sha256 = async (text: string): Promise<string> =>
   b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
 
-/** A JWT header or claim set: what this stand-in writes, and nothing else. */
 interface JwtPart {
   readonly [name: string]: string | number | boolean | JwtPart;
 }
@@ -41,7 +18,6 @@ async function sign(header: JwtPart, payload: JwtPart, key: CryptoKey): Promise<
   return `${input}.${b64url(new Uint8Array(signature))}`;
 }
 
-/** An Ed25519 public key's JWK members, as the JWKS and `cnf` carry them. */
 async function publicJwk(key: CryptoKey): Promise<{ kty: string; crv: string; x: string }> {
   const { kty = "", crv = "", x = "" } = await crypto.subtle.exportKey("jwk", key);
   return { kty, crv, x };
@@ -50,7 +26,6 @@ async function publicJwk(key: CryptoKey): Promise<{ kty: string; crv: string; x:
 const newKeyPair = () =>
   crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as Promise<CryptoKeyPair>;
 
-/** A DNS-over-HTTPS JSON answer, as Cloudflare's resolver writes one. */
 function dohAnswer(name: string, type: number, data: string[]): Response {
   return Response.json(
     { Status: 0, Answer: data.map((d) => ({ name, type, TTL: 300, data: d })) },

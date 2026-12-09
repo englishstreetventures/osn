@@ -75,17 +75,6 @@ describe("tasks-store", () => {
     expect(taskCounts("wed_1")).toEqual({ open: 2, done: 1, total: 3 });
   });
 
-  /**
-   * The regression test for the actual bug (#620): `openTaskCount` used to
-   * read `cache.get(weddingId)?.tasks()`, so from a COLD cache the optional
-   * chain short-circuited before the accessor was ever called — a tracking
-   * computation that only reads `openTaskCount` registered zero dependencies
-   * and never re-ran once the load resolved. `expect(openTaskCount(...)).toBe(2)`
-   * after an await (the test above) can't see that: it re-reads the map
-   * directly on every call, so it passes against the broken code too. Only a
-   * live tracking computation, asserted on the values it actually observed,
-   * proves the subscription fired.
-   */
   it("a tracking computation reading only openTaskCount re-runs once the cold load resolves", async () => {
     const seen: (number | null)[] = [];
     const dispose = createRoot((d) => {
@@ -103,17 +92,12 @@ describe("tasks-store", () => {
       row({ id: "b", status: "done" }),
       row({ id: "c", status: "open" }),
     ]);
-    // Let any effect queued by the cache write flush before asserting.
     await Promise.resolve();
     await Promise.resolve();
     dispose();
     expect(seen).toEqual([null, 2]);
   });
 
-  /**
-   * Same regression, for `taskCounts`. It returns a fresh object on every
-   * run, so the observed values are asserted structurally, never by identity.
-   */
   it("a tracking computation reading only taskCounts re-runs once the cold load resolves", async () => {
     const seen: ({ open: number; done: number; total: number } | null)[] = [];
     const dispose = createRoot((d) => {
@@ -131,24 +115,15 @@ describe("tasks-store", () => {
       row({ id: "b", status: "done" }),
       row({ id: "c", status: "open" }),
     ]);
-    // Let any effect queued by the cache write flush before asserting.
     await Promise.resolve();
     await Promise.resolve();
     dispose();
     expect(seen).toEqual([null, { open: 2, done: 1, total: 3 }]);
   });
 
-  /**
-   * The regression test for the actual bug: `entryFor` mints the signal once
-   * and a mounted Checklist view captures that accessor at mount. Deleting
-   * the map entry on invalidate would leave that accessor pointed at a
-   * signal nothing writes to again — a dead view showing stale tasks
-   * forever. The fix writes THROUGH the signal, so an accessor captured
-   * before invalidate still observes the transition.
-   */
   it("a mounted consumer's captured accessor keeps the previous tasks after invalidate", async () => {
     await ensureTasksLoaded("wed_1", async () => [row({})]);
-    const mounted = tasksAccessor("wed_1"); // captured once, as a real mount would
+    const mounted = tasksAccessor("wed_1");
     expect(mounted()).not.toBeNull();
     invalidateTasks("wed_1");
     expect(mounted()).not.toBeNull();
@@ -179,11 +154,6 @@ describe("tasks-store", () => {
     expect(calls).toBe(1);
   });
 
-  /**
-   * A fetch already in flight when the invalidate runs was issued against
-   * PRE-mutation state. Clearing the signal alone would not stop its `.then`
-   * writing those stale rows in afterwards — the generation bump does.
-   */
   it("does not adopt a fetch that was in flight when the cache was invalidated", async () => {
     let resolveStale!: (rows: TaskRow[]) => void;
     const stale = new Promise<TaskRow[]>((r) => {
@@ -202,8 +172,6 @@ describe("tasks-store", () => {
     expect(hasCachedTasks("wed_1")).toBe(true);
   });
 
-  // An apply answers with the whole list. A list read sent before it must not
-  // land on top, and the answer must not cost a second read.
   it("setFreshTasks keeps a write's whole list over a read already in flight, and asks for no other", async () => {
     let resolveStale!: (rows: TaskRow[]) => void;
     const stale = new Promise<TaskRow[]>((r) => {
@@ -240,13 +208,6 @@ describe("tasks-store", () => {
     expect(peekCachedTasks("wed_1")?.map((t) => t.id)).toEqual(["b"]);
   });
 
-  /**
-   * The `.finally` that clears the in-flight slot is reached on a rejection
-   * too — a rejected fetcher never runs the `.then`, so this is the only path
-   * that exercises the guarded clear on a failed load. If the slot were left
-   * populated, every later `ensureTasksLoaded` would await a dead promise
-   * forever instead of refetching.
-   */
   it("rejects every waiter on failure, caches nothing, and retries next call", async () => {
     let calls = 0;
     const failing = async () => {
@@ -259,10 +220,9 @@ describe("tasks-store", () => {
     ]);
     expect(a.status).toBe("rejected");
     expect(b.status).toBe("rejected");
-    expect(calls).toBe(1); // deduped even in failure
-    expect(hasCachedTasks("wed_1")).toBe(false); // nothing poisoned the cache
+    expect(calls).toBe(1);
+    expect(hasCachedTasks("wed_1")).toBe(false);
 
-    // The in-flight slot was cleared — a later call re-invokes the fetcher.
     let recoveringCalls = 0;
     await ensureTasksLoaded("wed_1", async () => {
       recoveringCalls += 1;
@@ -279,14 +239,6 @@ describe("tasks-store", () => {
     expect(hasCachedTasks("wed_1")).toBe(true);
   });
 
-  /**
-   * Security property, not an optimisation: the refetch after invalidate is
-   * also the re-authorization check. A demoted organiser must not keep
-   * reading the last-known checklist behind an error banner just because the
-   * stale-while-revalidate contract kept the old tasks on screen — a
-   * refused/failed refetch has to blank the signal and rethrow so the caller
-   * sees the failure too.
-   */
   it("ensureTasksLoaded blanks the signal and rethrows when the refetch is refused", async () => {
     await ensureTasksLoaded("wed_1", async () => [row({})]);
     invalidateTasks("wed_1");
@@ -301,21 +253,11 @@ describe("tasks-store", () => {
 
   it("__resetTasksCache clears the stale flag along with the cache", async () => {
     await ensureTasksLoaded("wed_1", async () => [row({ id: "a" })]);
-    invalidateTasks("wed_1"); // marks wed_1 stale
+    invalidateTasks("wed_1");
     __resetTasksCache();
-    // A stale flag surviving the reset would make every future write via
-    // `setCachedTasks` (not `ensureTasksLoaded`) look like a stale hit
-    // forever, since only `ensureTasksLoaded`'s success path clears it.
     setCachedTasks("wed_1", [row({ id: "b" })]);
     expect(hasCachedTasks("wed_1")).toBe(true);
   });
-  /**
-   * A load that resolves after a NEWER invalidate has landed must do nothing at
-   * all: it neither writes its checklist rows nor clears the stale mark. Both halves
-   * matter — writing would restore state the organiser has already mutated
-   * past, and clearing would let the next `ensureTasksLoaded` short-circuit on
-   * rows no in-generation load ever confirmed.
-   */
   it("a generation-stale success writes no rows and leaves the wedding stale", async () => {
     await ensureTasksLoaded("wed_1", async () => [row({ id: "seed" })]);
     invalidateTasks("wed_1");
@@ -329,7 +271,7 @@ describe("tasks-store", () => {
       return [row({ id: "abandoned" })];
     });
 
-    invalidateTasks("wed_1"); // a second invalidate, while that load is still in flight
+    invalidateTasks("wed_1");
     release();
     await expect(pending).resolves.toBe(false);
 
@@ -338,7 +280,6 @@ describe("tasks-store", () => {
   });
 
   describe("the portal's own writes", () => {
-    /** A read held open until `release`, answering `rows`. */
     function heldRead(rows: TaskRow[]) {
       let release!: () => void;
       const gate = new Promise<void>((r) => {
@@ -353,9 +294,6 @@ describe("tasks-store", () => {
       };
     }
 
-    // A signal can ask for a re-read while the organiser's own tick is out. The
-    // server answers it from before the tick commits, and taking that answer
-    // would flip the tick back under them.
     it("drops a read that lands while a write is out, and leaves the wedding stale", async () => {
       setCachedTasks("wed_1", [row({ id: "a", status: "open" })]);
       const end = beginTaskWrite("wed_1");
@@ -373,7 +311,6 @@ describe("tasks-store", () => {
       expect(peekCachedTasks("wed_1")?.[0]?.status).toBe("done");
       expect(hasCachedTasks("wed_1")).toBe(false);
 
-      // Once the write is over, the dropped read goes again and sees it.
       committed = true;
       end();
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -390,7 +327,6 @@ describe("tasks-store", () => {
       const read = heldRead([row({ id: "a", status: "open" })]);
       const pending = ensureTasksLoaded("wed_1", async () => {
         reads += 1;
-        // The first answer was read before the write committed.
         return committed ? [row({ id: "a", status: "done" }), row({ id: "b" })] : read.fetcher();
       });
 
@@ -400,7 +336,6 @@ describe("tasks-store", () => {
 
       await expect(pending).resolves.toBe(false);
       expect(peekCachedTasks("wed_1")?.[0]?.status).toBe("done");
-      // The read it dropped goes again, after the write.
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(reads).toBe(2);
       expect(peekCachedTasks("wed_1")?.map((t) => t.id)).toEqual(["a", "b"]);
@@ -412,7 +347,6 @@ describe("tasks-store", () => {
       dropTasks("wed_1");
       await expect(ensureTasksLoaded("wed_1", async () => [row({ id: "b" })])).resolves.toBe(true);
       expect(peekCachedTasks("wed_1")?.map((t) => t.id)).toEqual(["b"]);
-      // The write that was out ending later changes nothing.
       end();
       expect(hasCachedTasks("wed_1")).toBe(true);
     });
@@ -422,7 +356,6 @@ describe("tasks-store", () => {
       const first = beginTaskWrite("wed_1");
       const second = beginTaskWrite("wed_1");
       first();
-      // Ending twice ends one write once: the other is still out.
       first();
       invalidateTasks("wed_1");
       await expect(ensureTasksLoaded("wed_1", async () => [row({ id: "x" })])).resolves.toBe(false);
@@ -436,8 +369,6 @@ describe("tasks-store", () => {
   });
 
   describe("a signal's re-read", () => {
-    /** A stand-in server: each read answers what `rows` holds when it is
-     *  answered, and a held read waits for `release()`. */
     function server(initial: TaskRow[]) {
       let rows = initial;
       const gates: (() => void)[] = [];
@@ -450,7 +381,6 @@ describe("tasks-store", () => {
         hold: () => {
           holding = true;
         },
-        /** Answer the oldest held read; later ones answer at once. */
         release: () => {
           holding = false;
           for (const open of gates.splice(0)) open();
@@ -474,7 +404,6 @@ describe("tasks-store", () => {
       await settle();
       expect(api.reads()).toBe(1);
 
-      // Four more signals while that read is out.
       api.set([row({ id: "a" }), row({ id: "b" }), row({ id: "c" })]);
       const later = [1, 2, 3, 4].map(() => rereadTasks("wed_1", api.fetcher));
       await settle();
@@ -484,7 +413,6 @@ describe("tasks-store", () => {
       await first;
       await Promise.all(later);
       expect(api.reads()).toBe(2);
-      // The read sent after the burst is the one that shows.
       expect(ids()).toEqual(["a", "b", "c"]);
       expect(hasCachedTasks("wed_1")).toBe(true);
     });
@@ -493,14 +421,12 @@ describe("tasks-store", () => {
       setCachedTasks("wed_1", [row({ id: "a", status: "open" })]);
       const end = beginTaskWrite("wed_1");
       setCachedTasks("wed_1", [row({ id: "a", status: "done" })]);
-      // The write's own signal beats its answer.
       const api = server([row({ id: "a", status: "open" })]);
       const pending = rereadTasks("wed_1", api.fetcher);
       await settle();
       expect(api.reads()).toBe(0);
       expect(peekCachedTasks("wed_1")?.[0]?.status).toBe("done");
 
-      // The write commits, a co-host adds a task, and the write answers.
       api.set([row({ id: "a", status: "done" }), row({ id: "b" })]);
       end();
       await expect(pending).resolves.toBe(true);
@@ -518,7 +444,6 @@ describe("tasks-store", () => {
       const end = beginTaskWrite("wed_1");
       setCachedTasks("wed_1", [row({ id: "a", status: "done" })]);
 
-      // Answered from before the tick committed: dropped, not shown.
       api.release();
       await settle();
       expect(peekCachedTasks("wed_1")?.map((t) => t.status)).toEqual(["done"]);
@@ -539,7 +464,6 @@ describe("tasks-store", () => {
       api.hold();
       const pending = rereadTasks("wed_1", api.fetcher);
       await settle();
-      // The whole write starts and ends while that read is out.
       const end = beginTaskWrite("wed_1");
       setCachedTasks("wed_1", [row({ id: "a", status: "done" })]);
       end();
@@ -603,13 +527,10 @@ describe("tasks-store", () => {
       api.hold();
       const pending = ensureTasksLoaded("wed_1", api.fetcher);
 
-      // A tab that shows no tasks: the signal only marks the cache.
       markTasksStale("wed_1");
       api.release();
       await expect(pending).resolves.toBe(true);
       expect(api.reads()).toBe(1);
-      // The rows that read brought are shown, but they may predate the
-      // signal, so the next view to open reads again.
       expect(ids()).toEqual(["b"]);
       expect(hasCachedTasks("wed_1")).toBe(false);
       await ensureTasksLoaded("wed_1", api.fetcher);

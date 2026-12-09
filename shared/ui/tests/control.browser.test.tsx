@@ -1,13 +1,3 @@
-/**
- * The control box's sizes, fills and faces, measured where they are painted.
- *
- * Heights are fixed classes so no field's height depends on the platform's
- * font: each is measured here under a parent with a 20px font and a 2em line,
- * which would stretch a padding-made box. The ink fill's edge has to read as a
- * control's edge (3:1) on whatever the field sits on, so it is composited over
- * a light, a dark and a coloured ground and measured.
- */
-
 import { render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -23,17 +13,13 @@ afterEach(async () => {
   await page.viewport(1280, 800);
 });
 
-/** `--ui-focus` in the test palette (`test-support/tailwind.css`). */
 const FOCUS = "rgb(47, 75, 216)";
-/** An accent apart from the focus colour, set on a wrapper where a test needs both. */
 const ACCENT = "rgb(176, 112, 24)";
 
-/** A parent that would stretch any box whose height comes from its padding. */
 const TALL = { "font-size": "20px", "line-height": "2" } as const;
 
 const height = (el: Element) => el.getBoundingClientRect().height;
 
-/** The sRGB pixel a translucent colour paints over a ground, read back from a canvas. */
 function composite(color: string, ground: string): [number, number, number] {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
@@ -47,7 +33,6 @@ function composite(color: string, ground: string): [number, number, number] {
   return [r!, g!, b!];
 }
 
-/** The sRGB pixel a stack of colours paints, the first at the bottom. */
 function paint(layers: readonly string[]): [number, number, number] {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
@@ -169,9 +154,6 @@ describe("the ink fill", () => {
   });
 
   it("draws an edge that reads at 3:1 on a light, a dark and a coloured ground", () => {
-    // Three of the guest site's palettes (`cire/theme/src/palette.ts`): chapel's
-    // cream, jewel's aubergine night and garden's blush, each with its own ink,
-    // which is what the fill draws from.
     const grounds = [
       { ground: "oklch(94.5% 0.014 85)", ink: "oklch(28% 0.018 70)" },
       { ground: "oklch(19.5% 0.045 305)", ink: "oklch(95.5% 0.014 85)" },
@@ -197,9 +179,6 @@ describe("the ink fill", () => {
   });
 
   it("sets the placeholder at 4.5:1 inside the well, on a light, a dark and a coloured ground", () => {
-    // The same three palettes, plus the guest site's own evergreen, each with
-    // its muted ink as `cire/theme`'s `derivePalette` resolves it: the
-    // placeholder is that ink, over the ink-at-4.5% well, over the ground.
     const grounds = [
       {
         ground: "oklch(94.5% 0.014 85)",
@@ -260,7 +239,6 @@ describe("the ink fill", () => {
   });
 
   it("focuses with the 2px outline 2px off and an accent edge, and fades no outline", async () => {
-    // An accent apart from the focus colour, so each assertion reads its own token.
     render(() => (
       <div style={{ "--ui-accent": ACCENT }}>
         <Input fill="ink" aria-label="Your name" />
@@ -277,7 +255,6 @@ describe("the ink fill", () => {
       FOCUS,
     ]);
     expect(s.boxShadow).toBe("none");
-    // The edge fades to the accent over `--ui-dur-fast`; read it once settled.
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(getComputedStyle(field).borderTopColor).toBe(ACCENT);
   });
@@ -314,7 +291,6 @@ describe("Select's chevron", () => {
         Number.parseFloat(s.paddingRight),
         box.right - chevron.right,
         chevron.width,
-        // The value stops before the chevron starts.
         box.right - pad <= chevron.left,
       ]).toEqual([name, "none", "0px", "0px", pad, inset, 10, true]);
     }
@@ -410,7 +386,6 @@ describe("faces", () => {
       <Input fill="ink" size="touch" face="claim" aria-label="Invitation code" value="patel-joy" />
     ));
     const s = getComputedStyle(screen.getByRole("textbox"));
-    // `text-base`, one rem at every width, as the claim field draws today.
     expect([s.textAlign, s.textTransform, s.fontSize]).toEqual(["center", "uppercase", "16px"]);
     expect(Number.parseFloat(s.letterSpacing)).toBeGreaterThan(0);
     expect(s.paddingLeft).toBe("16px");
@@ -431,8 +406,6 @@ describe("faces", () => {
       "off",
       "characters",
     ]);
-    // `code` sets type only: a call site that wants no spelling help says so,
-    // and a field that never asked (musubi's profile ID) keeps its markup.
     expect(code.hasAttribute("spellcheck")).toBe(false);
     expect(
       (screen.getByRole("textbox", { name: "Overridden" }) as HTMLInputElement).spellcheck,
@@ -448,8 +421,6 @@ describe("faces", () => {
 
 describe("the select's chevron", () => {
   it("reads at 3:1 on the ground fill in both of cire's ramps", () => {
-    // cire's ground and secondary ink, dark and light, as the portals map them
-    // (`cire/host/src/styles/global.css`, through its `--ui-*` block).
     const ramps = [
       {
         theme: "dark",

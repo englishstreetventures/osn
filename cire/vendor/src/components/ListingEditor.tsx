@@ -16,7 +16,6 @@ import { friendlyError } from "../lib/api";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { fetchListing, putListing, takeSeededListing } from "../lib/vendor-store";
-// ── Price-band options ─────────────────────────────────────────────────────
 const PRICE_BANDS = [
   { value: "", label: "None" },
   { value: "$", label: "$" },
@@ -25,7 +24,6 @@ const PRICE_BANDS = [
   { value: "$$$$", label: "$$$$" },
 ] as const;
 
-/** The required-field mark: seen as a glyph, read as a word. */
 function Required() {
   return (
     <>
@@ -45,14 +43,6 @@ interface ListingEditorProps {
 export default function ListingEditor(props: ListingEditorProps) {
   const { authFetch } = useAuth();
 
-  // Load the listing (may be null for a brand-new org). A claim that just
-  // redirected here leaves the listing held in memory (VendorApp drains it
-  // off sessionStorage as the page loads) — use it once instead of
-  // re-fetching what consumeClaim already returned.
-  //
-  // Read outside any `<Loading>`: `undefined` until it answers, then the
-  // listing or the failure, kept as a value. Loaded once, for the org the
-  // editor opened on.
   const loaded = createMemo(
     async (): Promise<{ value: Awaited<ReturnType<typeof fetchListing>> } | { error: unknown }> => {
       const orgId = untrack(() => props.orgId);
@@ -76,7 +66,6 @@ export default function ListingEditor(props: ListingEditorProps) {
     return now !== undefined && "error" in now;
   };
 
-  // ── Form signals ─────────────────────────────────────────────────────────
   const [name, setName] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [email, setEmail] = createSignal("");
@@ -85,26 +74,15 @@ export default function ListingEditor(props: ListingEditorProps) {
   const [instagram, setInstagram] = createSignal("");
   const [locationText, setLocationText] = createSignal("");
   const [priceBand, setPriceBand] = createSignal("");
-  // Money: displayed in major units (dollars); "" means null (no value set).
   const [priceMin, setPriceMin] = createSignal("");
   const [priceMax, setPriceMax] = createSignal("");
-  // Per-key checked state: Record<categoryKey, boolean>, held as one signal.
-  // `toggleCategory` below spreads a fresh object on every toggle, so every
-  // row's `checked()[key]` read re-runs on every toggle, not just the one
-  // that changed — this is a single signal, not one per key, and SolidJS has
-  // no way to see that only one property moved. That recomputes 14 boolean
-  // lookups per toggle (`SERVICE_CATEGORIES` has 14 entries), which costs
-  // nothing worth a per-key signal split.
   const [checked, setChecked] = createSignal<Record<string, boolean>>({});
 
   const [seeded, setSeeded] = createSignal(false);
   const awaitingConfirmation = () => listing()?.awaitingConfirmation === true;
   const [saving, setSaving] = createSignal(false);
-  // Set when a save comes back rejected, so the message lands on the field
-  // rather than only in a toast that has since faded.
   const [saveError, setSaveError] = createSignal<string | null>(null);
 
-  // Seed form once when the resource settles (idiomatic SolidJS — no reactive side-effects).
   createEffect(
     () => (seeded() ? undefined : loaded()),
     (now) => {
@@ -125,31 +103,24 @@ export default function ListingEditor(props: ListingEditorProps) {
         for (const key of data.categories ?? []) rec[key] = true;
         setChecked(rec);
       }
-      // data === null means no listing yet → form stays empty; mark seeded either way.
       setSeeded(true);
     },
   );
 
-  // ── Category toggle ───────────────────────────────────────────────────────
   const toggleCategory = (key: string, isChecked: boolean) => {
     setChecked((prev) => ({ ...prev, [key]: isChecked }));
   };
 
-  // Derive the categories array for the save payload (keys where checked[key] === true).
   const checkedCategories = createMemo(() =>
     Object.entries(checked())
       .filter(([, v]) => v)
       .map(([k]) => k),
   );
 
-  // ── Save-button disable condition ────────────────────────────────────────
-  // createMemo dedupes to signal-change boundaries rather than re-running on every
-  // render pass of the button effect.
   const saveDisabled = createMemo(
     () => saving() || name().trim() === "" || checkedCategories().length === 0,
   );
 
-  // ── Save handler ─────────────────────────────────────────────────────────
   const handleSave = async (e: Event) => {
     e.preventDefault();
     if (saveDisabled()) return;
@@ -175,8 +146,6 @@ export default function ListingEditor(props: ListingEditorProps) {
     setSaveError(null);
     try {
       await putListing(authFetch, props.orgId, input);
-      // The change took. Fired here rather than in `Button`, which cannot know
-      // whether a press turned into anything.
       haptic("commit");
       toast.success("Listing saved");
     } catch (err) {
@@ -189,10 +158,8 @@ export default function ListingEditor(props: ListingEditorProps) {
     }
   };
 
-  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <Card>
-      {/* Header row: title + listed badge */}
       <div class="flex items-start justify-between gap-4">
         <h2 class="font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light">
           {props.orgName}
@@ -218,8 +185,6 @@ export default function ListingEditor(props: ListingEditorProps) {
         </Notice>
       </Show>
 
-      {/* A claim waiting for an operator: nothing to edit until it is confirmed,
-          and the server refuses a save, so the form stays away. */}
       <Show when={awaitingConfirmation()}>
         <Notice tone="info">
           Awaiting confirmation. We check every claim by hand before {props.orgName} takes over this
@@ -227,7 +192,6 @@ export default function ListingEditor(props: ListingEditorProps) {
         </Notice>
       </Show>
 
-      {/* Form — rendered once seeded (includes empty-form case for new orgs) */}
       <Show when={!listingLoading() && !listingError() && seeded() && !awaitingConfirmation()}>
         <form class="flex flex-col gap-5" novalidate onSubmit={handleSave}>
           <Field
@@ -261,9 +225,6 @@ export default function ListingEditor(props: ListingEditorProps) {
               </>
             }
           >
-            {/* Intrinsic rather than `grid-cols-2 sm:grid-cols-3`: the label
-                lengths are what decide how many fit, not the viewport, and this
-                panel is narrower than the window on every screen. */}
             <div class="auto-grid [--auto-grid-gap:0.5rem] [--auto-grid-min:11rem]">
               <For each={SERVICE_CATEGORIES}>
                 {(cat) => (
@@ -286,11 +247,6 @@ export default function ListingEditor(props: ListingEditorProps) {
                 onInput={(e) => setDescription(e.currentTarget.value)}
                 rows={3}
                 maxlength={2000}
-                // This field sits inside `createAutoSize()`'s frame, whose
-                // reflow guard keys on width only. A `resize-y` textarea has
-                // its height-only drag misread as a content swap and forced
-                // into continuous relayout — any textarea inside an auto-sized
-                // panel must stay `resize="none"`.
                 resize="none"
               />
             )}
@@ -410,9 +366,6 @@ export default function ListingEditor(props: ListingEditorProps) {
             </Field>
           </div>
 
-          {/* The rejection, kept on screen. A toast is the notification; this is
-              the record of it, and it is what is still there when the vendor
-              looks back up from the field they were fixing. */}
           <Show when={saveError()}>
             {(message) => (
               <Notice tone="danger" alert>

@@ -12,8 +12,6 @@ import { For, Show } from "solid-js";
 
 import type { WeddingSummary } from "./CreateWeddingForm";
 
-/** The wedding's name the menu opens from: a control with its own look, which
- *  the menu's trigger renders as (`as`), as it would a `Button`. */
 function NameButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
@@ -44,17 +42,11 @@ export default function WeddingSwitcher(props: {
   onSelect: (wedding: WeddingSummary) => void;
   onAll: () => void;
 }) {
-  // Only the *other* weddings need listing — the current one is already named
-  // on the trigger, and offering it as a destination is a no-op row.
   const others = () => props.weddings.filter((w) => w.id !== props.current.id);
 
   return (
     <DropdownMenu placement="bottom-start" gutter={8}>
       <DropdownMenuTrigger as={NameButton} aria-label="Switch wedding">
-        {/* `truncate` clips at this box, and at this size Cormorant's g, j, p
-            and y reach about 4.7px below the baseline, past the 3.7px a 1.1
-            line leaves. The name keeps 2px of padding inside the clip, taken
-            from the trigger's own. */}
         <span class="font-display text-text text-ui-md leading-ui-none min-w-0 truncate py-0.5 font-light">
           {props.current.displayName}
         </span>

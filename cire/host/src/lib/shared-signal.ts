@@ -1,5 +1,3 @@
-// A signal for state the whole dashboard shares: the per-wedding caches and
-// stores in this folder. Frontend code: no Effect.
 import { type Accessor, createSignal, type Setter } from "solid-js";
 
 /**
