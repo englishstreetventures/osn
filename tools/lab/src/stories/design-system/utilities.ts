@@ -1,19 +1,3 @@
-/**
- * The contract's tokens, each paired with the utility that spells it.
- *
- * Tailwind emits only the class names it can see written out in a source
- * file, so a gallery that iterates `CONTRACT_COLOR_TOKENS` and builds
- * `` `bg-ui-${name}` `` at runtime renders nothing — the utility is never
- * generated, the box is transparent, and no gate notices. These tables are the
- * literal spellings Tailwind needs, and each is `satisfies Record<Token, …>`
- * against the contract's own export, so adding a token to
- * `@shared/design-tokens` without adding it here is a type error rather than
- * a swatch that quietly went missing.
- *
- * Nothing here is a second list of tokens. The keys are the contract's; only
- * the values are ours.
- */
-
 import {
   CONTRACT_COLOR_TOKENS,
   CONTRACT_SCALAR_TOKENS,

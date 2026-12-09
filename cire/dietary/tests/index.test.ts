@@ -15,9 +15,6 @@ import {
 
 describe("the vocabulary itself", () => {
   it("labels and bands every key, and nothing else", () => {
-    // The two maps are hand-written beside a hand-written list, and a key added
-    // to one but not the others type-checks only because `Record` is total —
-    // which it is, so this asserts the reverse direction: no orphan entries.
     expect(Object.keys(DIETARY_PRESET_LABEL).toSorted()).toEqual([...DIETARY_PRESETS].toSorted());
     expect(Object.keys(DIETARY_PRESET_BAND).toSorted()).toEqual([...DIETARY_PRESETS].toSorted());
   });
@@ -27,8 +24,6 @@ describe("the vocabulary itself", () => {
   });
 
   it("uses only key characters that never need escaping in the stored column", () => {
-    // serialisePresets joins on "," and parsePresets splits on it with no
-    // quoting anywhere. That is only safe while every key is [a-z_]+.
     for (const key of DIETARY_PRESETS) expect(key).toMatch(/^[a-z_]+$/);
   });
 
@@ -48,9 +43,6 @@ describe("isDietaryPreset", () => {
   });
 
   it("rejects inherited Object.prototype members", () => {
-    // The whole reason the guard is `Object.hasOwn` and not `in`. With `in`,
-    // every one of these passes and the caller then treats a prototype member
-    // as a stored dietary requirement.
     for (const key of ["constructor", "toString", "valueOf", "__proto__", "hasOwnProperty"]) {
       expect(isDietaryPreset(key)).toBe(false);
     }
@@ -64,8 +56,6 @@ describe("serialisePresets", () => {
   });
 
   it("deduplicates", () => {
-    // The Effect schema bounds the array's LENGTH but cannot bound its contents,
-    // so `["nuts","nuts"]` reaches the server. It is normalised, not rejected.
     expect(serialisePresets(["nuts", "nuts", "nuts"])).toBe("nuts");
   });
 
@@ -85,8 +75,6 @@ describe("parsePresets", () => {
   });
 
   it("drops unknown keys instead of throwing", () => {
-    // A row written before a key was renamed, or edited by hand in the D1
-    // console. A guest opening their invite sees what still exists.
     expect(parsePresets("vegetarian,unicorn,nuts")).toEqual(["vegetarian", "nuts"]);
     expect(parsePresets("unicorn")).toEqual([]);
   });
@@ -112,9 +100,6 @@ describe("presetLabel", () => {
   });
 
   it("humanises a key this build does not know", () => {
-    // The vocabulary grows on the server first, and an open page keeps the build
-    // it loaded. The key is still the guest's answer, so it has to read as words
-    // rather than vanish.
     expect(presetLabel("lupin")).toBe("Lupin");
     expect(presetLabel("a_future_key")).toBe("A future key");
     expect(presetLabel("tree__nuts_")).toBe("Tree nuts");
@@ -163,14 +148,11 @@ describe("formatDietaryCell", () => {
   });
 
   it("emits no trailing separator when there is no free text", () => {
-    // A trailing "; " would show up in every caterer's sheet.
     expect(formatDietaryCell(["vegetarian"], "")).toBe("Vegetarian");
     expect(formatDietaryCell(["vegetarian"], "   ")).toBe("Vegetarian");
   });
 
   it("emits no leading separator for a legacy prose-only row", () => {
-    // The case that keeps the existing rsvp-export assertions green: a row
-    // written before this column existed must render exactly as it always did.
     expect(formatDietaryCell([], "Coeliac — strictly gluten free.")).toBe(
       "Coeliac — strictly gluten free.",
     );
@@ -181,8 +163,6 @@ describe("formatDietaryCell", () => {
   });
 
   it("shows a key this build does not know rather than an empty cell", () => {
-    // An empty cell reads as "no requirement" on the organiser's table, which is
-    // where a couple checks allergies before the caterer's sheet goes out.
     expect(formatDietaryCell(["lupin"], "")).toBe("Lupin");
     expect(formatDietaryCell(["lupin", "vegan"], "no garlic")).toBe("Vegan; Lupin; no garlic");
   });

@@ -6,23 +6,13 @@ import type {
   SignedInAccount,
 } from "./types";
 
-// These guards read an untrusted payload one field at a time. Each field is
-// proven with `key in value` before it is read, which is what lets the checks
-// narrow the value on the spot — no bag-of-unknown stand-in type, and nothing
-// is assumed about a field until the check beside it has passed.
-
 function isDressSwatch(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
   if (!("name" in value) || typeof value.name !== "string") return false;
   return "color" in value && typeof value.color === "string";
 }
 
-/**
- * One RSVP row, as both the claim response and the save response carry it.
- *
- * Both read the same way downstream — the rows replace the page's copy and seed
- * the next sheet — so one check covers both.
- */
+// WARNING: requiring a new field here rejects every claim and save whenever this site deploys before cire-api.
 function isRsvpSummary(r: unknown): r is RsvpSummary {
   if (typeof r !== "object" || r === null) return false;
   if (!("guestId" in r) || typeof r.guestId !== "string") return false;
@@ -30,33 +20,11 @@ function isRsvpSummary(r: unknown): r is RsvpSummary {
   if (!("status" in r)) return false;
   if (r.status !== "attending" && r.status !== "declined" && r.status !== "maybe") return false;
   if (!("dietary" in r) || typeof r.dietary !== "string") return false;
-  // The sheet re-lights its picker from `dietaryPresets` and decides whether
-  // the consent box may open ticked from `dietaryConsentCurrent`. Each is
-  // proven here when present and may be absent.
-  //
-  // Absent, not rejected, because both callers of `isValidClaimResponse`
-  // read `false` as "no session" and nothing orders this site's production
-  // deploy after the API's: a field required here sends every signed-in
-  // household back to the code form whenever the site ships first. Absence fails closed at the reader —
-  // no presets lit, and a consent box that opens unticked (`=== true`). An
-  // API that omits `dietaryPresets` also predates the column, so it stores
-  // no presets for the empty picker to overwrite; nor does it store any the
-  // guest ticks, which is the price of letting the household in.
-  //
-  // The keys are checked as strings rather than against the vocabulary on
-  // purpose. A key added server-side is a normal, additive change; measured
-  // against a closed list here it would make the whole claim response invalid
-  // on a site that had not redeployed yet. The picker renders such a key as a
-  // checked pill labelled from the key, so the guest can see and untick it,
-  // and hands it back with every other change, so an edit never shortens the
-  // stored answer.
   if ("dietaryPresets" in r) {
     if (!Array.isArray(r.dietaryPresets)) return false;
     if (!r.dietaryPresets.every((preset: unknown) => typeof preset === "string")) return false;
   }
   if ("dietaryConsentCurrent" in r && typeof r.dietaryConsentCurrent !== "boolean") return false;
-  // "Answered by" — proven when present, absent from an API without the
-  // member step. Null is the common case: an organiser's or an older reply.
   if ("submittedBy" in r && r.submittedBy !== null) {
     const by = r.submittedBy;
     if (typeof by !== "object" || by === null) return false;
@@ -66,7 +34,6 @@ function isRsvpSummary(r: unknown): r is RsvpSummary {
   return true;
 }
 
-/** The account half of an account-link state, or undefined when absent or malformed. */
 function readSignedInAccount(value: unknown): SignedInAccount | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const nullableString = (v: unknown): v is string | null => v === null || typeof v === "string";
@@ -139,7 +106,6 @@ export function readAccountLink(value: unknown): AccountLinkState | null {
   const ids: unknown[] = value.linkedGuestIds;
   const linkedGuestIds = ids.filter((id): id is string => typeof id === "string");
   if (linkedGuestIds.length !== ids.length) return null;
-  // The account is optional: a malformed one hides the account, not the box.
   const account = "account" in value ? readSignedInAccount(value.account) : undefined;
   return account
     ? { signedIn: value.signedIn, linkedGuestIds, account }
@@ -152,6 +118,7 @@ export function isValidRsvpSaveResponse(data: unknown): data is { rsvps: RsvpSum
   return "rsvps" in data && Array.isArray(data.rsvps) && data.rsvps.every(isRsvpSummary);
 }
 
+// WARNING: requiring a new field here signs every household out whenever this site deploys before cire-api.
 export function isValidClaimResponse(data: unknown): data is ClaimResult {
   if (typeof data !== "object" || data === null) return false;
   if (!("publicId" in data) || typeof data.publicId !== "string") return false;
@@ -164,11 +131,6 @@ export function isValidClaimResponse(data: unknown): data is ClaimResult {
     if (!("guestId" in m) || typeof m.guestId !== "string") return false;
     if (!("firstName" in m) || typeof m.firstName !== "string") return false;
     if (!("lastName" in m) || typeof m.lastName !== "string") return false;
-    // The plus-one fields are proven when present and may be absent, for the
-    // reason the dietary fields may: a field required here sends every
-    // household back to the code form while the site runs ahead of the API.
-    // `plusOneOf` is `null` on everyone but a plus-one, so null is the common
-    // case, not a malformed one.
     if ("plusOneAllowed" in m && typeof m.plusOneAllowed !== "boolean") return false;
     if ("plusOneOf" in m && m.plusOneOf !== null && typeof m.plusOneOf !== "string") return false;
     return "eventIds" in m && Array.isArray(m.eventIds);
@@ -183,12 +145,7 @@ export function isValidClaimResponse(data: unknown): data is ClaimResult {
     if (!("endAt" in e) || typeof e.endAt !== "string") return false;
     if (!("timezone" in e) || typeof e.timezone !== "string") return false;
     if (!("address" in e) || (e.address !== null && typeof e.address !== "string")) return false;
-    // Optional, as the plus-one fields are: required here, it would send every
-    // household back to the code form while the site runs ahead of the API.
     if ("venueName" in e && e.venueName !== null && typeof e.venueName !== "string") return false;
-    // The same for the notes and the presets' keys. The run of show is not
-    // checked here: `runOfShowLines` keeps what it can read, as `faqEntries`
-    // does, and an unknown preset key reads as not stated.
     if ("gettingThere" in e && e.gettingThere !== null && typeof e.gettingThere !== "string") {
       return false;
     }

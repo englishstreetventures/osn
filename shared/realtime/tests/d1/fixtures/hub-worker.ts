@@ -74,8 +74,6 @@ interface Env {
   STALE_SUBJECT_HUB: DurableObjectNamespace<StaleSubjectHub>;
 }
 
-// Not exported: workerd treats every export of a Worker's main module as an
-// entrypoint and refuses to start on one that is not a handler or a class.
 const ORIGIN = "https://host.example.test";
 
 function pick(env: Env, name: string | null): DurableObjectNamespace<ObservedHub> {
@@ -93,7 +91,6 @@ export default {
     const url = new URL(request.url);
     const [, action = "", rawTopic = ""] = url.pathname.split("/");
     const namespace = pick(env, url.searchParams.get("hub"));
-    // The type-level proof that a real binding satisfies the helpers' shape.
     const hub: HubNamespace = namespace;
     const topic = decodeURIComponent(rawTopic);
     const evict = url.searchParams.getAll("evict");
@@ -115,7 +112,6 @@ export default {
       );
     }
     if (action === "publish") {
-      // Straight to the hub's RPC method, so a test sees how many it reached.
       const reached = await namespace.getByName(topic).publish(signal, { evict, revoke });
       return Response.json({ reached });
     }
@@ -131,8 +127,6 @@ export default {
       return Response.json({ reached });
     }
     if (action === "raw") {
-      // A request no product would send: the hub headers only when the test
-      // names a subject, and the upgrade header unless `upgrade=0`.
       const headers = new Headers();
       if (url.searchParams.get("upgrade") !== "0") headers.set("upgrade", "websocket");
       const subject = url.searchParams.get("subject");

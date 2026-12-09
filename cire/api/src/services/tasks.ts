@@ -1,14 +1,3 @@
-/**
- * Checklist tasks (platform Phase 1, [[platform-plan]] §4.1) — per-row CRUD over
- * a wedding's freeform task list. Deliberately its OWN service, NOT routed
- * through `changes/*`: tasks sit outside the guest/schedule reconcile pipeline.
- *
- * TENANCY: the route gate (`weddingEditor()`/`weddingMember()`) proves the caller
- * may touch `weddingId`. Every write here ADDITIONALLY scopes by `wedding_id` in
- * the WHERE clause, so an editor of wedding A can never mutate wedding B's task
- * even with a leaked task id — a mismatched (weddingId, taskId) fails
- * `TaskNotInWedding` rather than touching a row.
- */
 import {
   events,
   taskAssignees,
@@ -45,12 +34,8 @@ export class TaskNotInWedding extends Data.TaggedError("TaskNotInWedding") {}
  *  wedding's seat, a guest's id, or no seat at all. 422-class. */
 export class HostNotInWedding extends Data.TaggedError("HostNotInWedding") {}
 
-/** The event a run time links to is not one of the task's wedding: another
- *  wedding's event, any other id, or nothing. 422-class. */
 class EventNotInWedding extends Data.TaggedError("EventNotInWedding") {}
 
-/** A clock time typed against an event is more than a day from its start, or
- *  the event's start cannot be read. 422-class. */
 class RunTimeOutOfRange extends Data.TaggedError("RunTimeOutOfRange") {}
 
 export type TaskStatus = "open" | "done";
@@ -126,12 +111,8 @@ export interface TaskRow {
 /** A wedding's events by id, as a linked task's time is counted from them. */
 type EventTimes = ReadonlyMap<string, EventTime>;
 
-/** No events: for a task known to be linked to none. */
 const NO_EVENTS: EventTimes = new Map();
 
-/** A task row, the seats holding it in the order they were added, and its
- *  time, derived from `eventTimes` — which must hold only the task's own
- *  wedding's events — when it is linked to one. */
 const toDto = (r: TaskRow, assigneeHostIds: string[], eventTimes: EventTimes): TaskDto => ({
   id: r.id,
   weddingId: r.weddingId,
@@ -150,7 +131,6 @@ const toDto = (r: TaskRow, assigneeHostIds: string[], eventTimes: EventTimes): T
   assigneeHostIds,
 });
 
-/** One event's time, as {@link taskEventTime} reads it. */
 interface EventTimeRow {
   id: string;
   startAt: string;
@@ -170,7 +150,6 @@ export const tasksWithEventTimes = (db: Db) =>
     .from(tasks)
     .leftJoin(events, and(eq(events.id, tasks.eventId), eq(events.weddingId, tasks.weddingId)));
 
-/** A {@link tasksWithEventTimes} row. */
 interface TaskWithEventTimeRow {
   task: TaskRow;
   eventStartAt: string | null;
@@ -196,9 +175,6 @@ export function tasksAndEventTimes(result: unknown): TasksAndEventTimes {
   return { rows: read.map((row) => row.task), eventTimes };
 }
 
-/** The event one task of `weddingId` is linked to, if it is that wedding's.
- *  Returned unrun, to ride after the batch's write: the link it reads is the
- *  one the write left — an `UPDATE … RETURNING` row cannot join. */
 const taskEventTime = (db: Db, weddingId: string, taskId: string) =>
   db
     .select({ id: events.id, startAt: events.startAt, timezone: events.timezone })
@@ -228,12 +204,8 @@ export interface AssigneeRow {
   hostId: string;
 }
 
-/** Holders in the order they were added. `assigned_at` is in seconds, so
- *  rowid orders two seats added in the same second. */
 const ASSIGNMENT_ORDER = [asc(taskAssignees.assignedAt), asc(sql`rowid`)];
 
-/** The ids of the tasks of `weddingId` that the seat `hostId` holds, as a
- *  subquery (`task_assignees_host_wedding_idx`). */
 const tasksHeldBy = (db: Db, weddingId: string, hostId: string) =>
   db
     .select({ taskId: taskAssignees.taskId })
@@ -287,11 +259,6 @@ export function withAssignees(
   return rows.map((row) => toDto(row, byTask.get(row.id) ?? [], eventTimes));
 }
 
-/**
- * One batch for a holder write: `write`, then the task, its holders and its
- * event as they stand after it. `task` is undefined when `taskId` is not
- * `weddingId`'s; `changed` says whether `write` touched a row.
- */
 function writeAssignee(
   db: Db,
   weddingId: string,
@@ -323,15 +290,9 @@ function writeAssignee(
   );
 }
 
-/** Count one run-time write's outcome. */
 const countRunTime = (kind: TaskRunTimeKind, result: TaskRunTimeResult) =>
   Effect.sync(() => metricTaskRunTimeChanged(kind, result));
 
-/** The run-time columns a write sets, all five every time, so no write leaves
- *  a state the readers do not know. `eventId` and `offsetMinutes` for a link;
- *  a stamped instant and its zone for a fixed time; nothing for untimed. Any
- *  write clears the event-removed mark: the organiser has given the task a
- *  time, or none, on purpose. */
 function runTimeColumns(
   value:
     | { kind: "untimed" }
@@ -359,12 +320,9 @@ function runTimeColumns(
   }
 }
 
-/** Count one holder write's outcome. */
 const countAssignment = (action: TaskAssignmentAction, result: TaskAssignmentResult) =>
   Effect.sync(() => metricTaskAssignmentChanged(action, result));
 
-/** A holder write the database failed: counted and logged, then left to the
- *  route's 500. */
 const onAssignmentDefect = (action: TaskAssignmentAction, weddingId: string) =>
   Effect.tapDefect(() =>
     countAssignment(action, "error").pipe(
@@ -420,8 +378,6 @@ export const tasksService = {
   list(weddingId: string): Effect.Effect<TaskDto[], never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // One batch: the tasks with their events' times, and every holder of
-      // them, so a checklist of any length costs two statements.
       const [read, assigned] = yield* dbQuery(() =>
         commitBatchResults(db, [
           tasksWithEventTimes(db)
@@ -438,7 +394,6 @@ export const tasksService = {
   create(input: CreateTaskInput): Effect.Effect<TaskDto, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Append to the end of the bucket: next sort_order = current max + 1.
       const [agg] = yield* dbQuery(() =>
         db
           .select({ max: sql<number | null>`max(${tasks.sortOrder})` })
@@ -476,7 +431,6 @@ export const tasksService = {
         eventRemovedAt: null,
       };
       yield* dbQuery(() => db.insert(tasks).values(row).run());
-      // A task with a fresh id has no holders to read, and no time.
       return toDto(row, [], NO_EVENTS);
     }).pipe(Effect.withSpan("cire.tasks.create"));
   },
@@ -509,28 +463,20 @@ export const tasksService = {
       if (patch.notes !== undefined) set.notes = patch.notes;
       if (patch.dueAt !== undefined) {
         set.dueAt = patch.dueAt;
-        // A date the couple sends is theirs from now on, and the wedding date
-        // stops moving it — unless it is the date already there, which an edit
-        // form sends back with every other change.
         set.dueSource = sql`CASE WHEN ${tasks.dueAt} IS ${patch.dueAt} THEN ${tasks.dueSource} ELSE 'manual' END`;
       }
       if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
       if (patch.status !== undefined) {
         set.status = patch.status;
-        // done stamps completed_at, keeping the time a task already done was
-        // first completed; reopening clears it. The column stores seconds.
         set.completedAt =
           patch.status === "done"
             ? sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL THEN ${tasks.completedAt} ELSE ${Math.floor(Date.now() / 1_000)} END`
             : null;
-        // A done task kept its date while the wedding date moved. Reopened, a
-        // date that follows the wedding date catches up with it.
         if (patch.status === "open" && patch.dueAt === undefined) {
           set.dueAt = sql`CASE WHEN ${tasks.dueSource} = 'template' AND ${tasks.status} = 'done' THEN ${anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`)} ELSE ${tasks.dueAt} END`;
         }
       }
 
-      // The event a link names, which must be this wedding's.
       let linkTo: string | null = null;
       if (runTime === null) Object.assign(set, runTimeColumns({ kind: "untimed" }));
       else if (runTime?.kind === "fixed") {
@@ -543,8 +489,6 @@ export const tasksService = {
         let offsetMinutes: number;
         if (runTime.kind === "offset") offsetMinutes = runTime.offsetMinutes;
         else {
-          // A clock time is counted from the event's start, so the event is
-          // read first — with the task, so a missing task is still a 404.
           const [found, probe] = yield* dbQuery(() =>
             commitBatchResults(db, [
               db
@@ -568,8 +512,6 @@ export const tasksService = {
         Object.assign(set, runTimeColumns({ kind: "linked", eventId: linkTo, offsetMinutes }));
       }
 
-      // A link is written only to an event of this same wedding: bound, not
-      // correlated to the task row, since the statement is scoped already.
       const where =
         linkTo === null
           ? ours
@@ -583,12 +525,6 @@ export const tasksService = {
               ),
             );
 
-      // One batch: the UPDATE, whose RETURNING reports whether it wrote the
-      // row — zero rows maps to TaskNotInWedding with no separate existence
-      // SELECT, unless the patch links an event, when the probe at the end
-      // tells the two refusals apart — then the task's holders and its event
-      // as they stand after it. An empty patch degrades to a plain read
-      // (drizzle rejects an empty SET).
       const statements: BatchItem<"sqlite">[] = [
         Object.keys(set).length === 0
           ? db.select().from(tasks).where(ours)
@@ -607,7 +543,6 @@ export const tasksService = {
     });
 
     if (runTime === undefined) return write.pipe(Effect.withSpan("cire.tasks.update"));
-    // A patch naming the run time is counted, whatever else it names.
     const kind: TaskRunTimeKind = runTime === null ? "clear" : runTime.kind;
     return write.pipe(
       Effect.tap(() => countRunTime(kind, "ok")),
@@ -654,9 +589,6 @@ export const tasksService = {
       const insert = db
         .insert(taskAssignees)
         .select(
-          // Every `task_assignees` column, in the table's order. The task row
-          // supplies its own id and wedding, so the row can only ever name the
-          // task's own wedding.
           db
             .select({
               taskId: tasks.id,
@@ -669,9 +601,6 @@ export const tasksService = {
               and(
                 eq(tasks.id, taskId),
                 eq(tasks.weddingId, weddingId),
-                // Bound, not correlated to the task row: the statement is
-                // already scoped to the wedding, so the seat must be that
-                // same wedding's.
                 exists(
                   db
                     .select({ one: sql`1` })
@@ -744,10 +673,6 @@ export const tasksService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const ours = and(eq(tasks.id, taskId), eq(tasks.weddingId, weddingId));
-      // One batch, so a seeded task is never gone without the record that the
-      // couple removed it: applying its template again then leaves it out
-      // unless they pick it. A typed task has no template and records nothing.
-      // DELETE .. RETURNING reports whether a row existed.
       const results = yield* dbQuery(() =>
         commitBatchResults(db, [
           db
@@ -785,12 +710,6 @@ export const tasksService = {
   ): Effect.Effect<number, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Each UPDATE is scoped to (wedding, bucket) and to a task not already at
-      // its index. commitGroupedBatchResults, not db.transaction(): D1 has no
-      // BEGIN/COMMIT — batch() is its only atomic primitive — and the body
-      // allows up to 500 ids, so the write set must chunk under the
-      // 50-statement batch cap. Singleton groups: each row's UPDATE is
-      // independent (a re-sent reorder converges), so chunking loses nothing.
       const results = yield* dbQuery(() =>
         commitGroupedBatchResults(
           db,

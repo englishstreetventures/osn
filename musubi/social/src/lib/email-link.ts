@@ -1,18 +1,3 @@
-/**
- * The secret an emailed link carries in its fragment
- * (`/verify/<request id>#<secret>`), taken off the address bar before the app
- * renders or makes any request.
- *
- * `captureEmailLinkSecret` runs once, as the first call in `index.tsx`. It
- * removes the fragment with `history.replaceState`, so the secret is not left
- * in the address bar, in history, or for anything on the route that reads
- * `location` later.
- *
- * The secret is a one-use credential, held in this module's memory only —
- * never in `sessionStorage`, `localStorage` or a cookie. A reload therefore
- * loses it; the link in the email still works.
- */
-
 const PREFIX = "/verify/";
 
 let captured: { readonly requestId: string; readonly secret: string } | null = null;

@@ -1,10 +1,3 @@
-// A Worker that makes the calls the guest site makes: a GET and a JSON POST
-// with a query to cire-api (`env.API_ORIGIN`), and a GET to another origin
-// (`env.OTHER_ORIGIN`). The GET sets no user agent and the POST sets one, so
-// the test can check what the reference reports of each. guest-route-parity-
-// wrangler.e2e.ts sets both origins in a copy of wrangler.json and reads what
-// each call answered from `/subrequests`.
-
 export default {
   async fetch(request, env) {
     if (new URL(request.url).pathname !== "/subrequests") {

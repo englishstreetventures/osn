@@ -2,27 +2,20 @@ import { DurableObject } from "cloudflare:workers";
 
 import { MAX_TTL_MS, type RemoveCondition } from "./client";
 
-/** The one stored record: a value, a count, or both, and when it stops being live. */
 interface Entry {
   readonly v?: string;
   readonly n?: number;
-  /** Epoch milliseconds. The entry is live while `exp > Date.now()`. */
   readonly exp: number;
 }
 
 const ENTRY = "entry";
 
-/** Refuses a duration that is not a whole number of milliseconds from 1 to 31 days. */
 function assertDuration(ms: unknown, what: "windowMs" | "ttlMs"): asserts ms is number {
   if (typeof ms !== "number" || !Number.isSafeInteger(ms) || ms <= 0 || ms > MAX_TTL_MS) {
     throw new RangeError(`${what} must be a whole number of milliseconds from 1 to ${MAX_TTL_MS}`);
   }
 }
 
-/**
- * Refuses anything but an object with exactly one of `value` (a string) or
- * `hits` (a whole number from 1); `undefined` is no condition.
- */
 function assertCondition(expected: unknown): asserts expected is RemoveCondition | undefined {
   if (expected === undefined) return;
   if (typeof expected !== "object" || expected === null) {
@@ -68,12 +61,6 @@ export class CoordinationStore extends DurableObject<unknown> {
     await this.ctx.storage.setAlarm(entry.exp);
   }
 
-  /**
-   * Deletes the entry synchronously, then clears the alarm and storage
-   * together. The entry goes in the same synchronous step as the caller's
-   * read, before the first await, so no other call on this object can see it
-   * in between. An object with no entry has no alarm, so it is left alone.
-   */
   private async clear(): Promise<void> {
     if (!this.ctx.storage.kv.delete(ENTRY)) return;
     await Promise.all([this.ctx.storage.deleteAlarm(), this.ctx.storage.deleteAll()]);

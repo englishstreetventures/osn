@@ -1,9 +1,3 @@
-/**
- * The sign-up wait a tab keeps in `sessionStorage`, and the one entry every
- * tab of the browser shares in `localStorage`, with no component imports, so
- * a page can ask whether a sign-up is pending without loading `Register`.
- */
-
 import type { BegunRegistration, PreviousRegistration } from "@osn/client";
 
 /**
@@ -105,9 +99,7 @@ export function writeStored(key: string, value: unknown): void {
   try {
     if (value === null) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage disabled or full: the wait lives in memory for this page.
-  }
+  } catch {}
 }
 
 /** The stored wait, when it is whole and has not expired; clears one that has. */
@@ -139,7 +131,6 @@ export function storedWaiting(): Waiting | null {
   return { ...waiting, retireSecret: stored.retireSecret };
 }
 
-/** `{ requestId, retireSecret }` when both have the shape begin takes, else null. */
 function asPrevious(value: Partial<PreviousRegistration> | null): PreviousRegistration | null {
   if (typeof value !== "object" || value === null) return null;
   const { requestId, retireSecret } = value;
@@ -183,9 +174,7 @@ export function forgetPrevious(requestId: string): void {
 function removeLive(): void {
   try {
     localStorage.removeItem(LIVE_KEY);
-  } catch {
-    // Storage disabled: there is no entry to remove.
-  }
+  } catch {}
 }
 
 /**
@@ -240,7 +229,6 @@ export function writeLive(entry: LiveSignUp, over: "any" | "own" = "any"): boole
     );
     return true;
   } catch {
-    // Storage disabled or full: other tabs cannot retire this request.
     return false;
   }
 }
@@ -252,9 +240,7 @@ export function clearLive(requestId: string): void {
     if (raw === null) return;
     const named = (JSON.parse(raw) as Partial<LiveSignUp> | null)?.requestId;
     if (named === requestId) localStorage.removeItem(LIVE_KEY);
-  } catch {
-    // Unreadable: `readLive` removes a malformed entry on its next read.
-  }
+  } catch {}
 }
 
 /** The stored draft, field by field; a field of another shape reads as empty. */
@@ -295,9 +281,7 @@ export function keepEnrolling(enrolling: Enrolling): void {
         expiresAt: enrolling.expiresAt,
       }),
     );
-  } catch {
-    // Storage disabled or full: a reload starts over at the details.
-  }
+  } catch {}
 }
 
 /**
@@ -315,10 +299,7 @@ export function forgetEnrolling(profileId?: string): void {
       if (named !== profileId) return;
     }
     localStorage.removeItem(ENROLLING_KEY);
-  } catch {
-    // Storage disabled, or an entry that does not parse: `storedEnrolling`
-    // removes a malformed one on its next read.
-  }
+  } catch {}
 }
 
 /** The stored enrolment, when it is whole and its session has not ended; removes one that is not. */

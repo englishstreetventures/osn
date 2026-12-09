@@ -14,21 +14,6 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-/**
- * Buying a plan tier.
- *
- * What is load-bearing here:
- *   - the session route is OWNER-only. It names a card, so an editor must not
- *     reach it — the same line the Connect route draws;
- *   - a value this surface does not sell is a 404, never a checkout;
- *   - the catalogue offers only tiers above the wedding's own, priced for the
- *     move from where it is;
- *   - with no Stripe configured, or no platform webhook secret, the routes do
- *     not exist at all, so a deployment that could not grant a tier has no
- *     purchase surface rather than one that takes money and grants nothing;
- *   - nothing here grants anything. A 200 means a payment page exists.
- */
-
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_editor";
 const STRANGER = "usr_stranger";
@@ -86,8 +71,6 @@ function buildApp({
   tier?: Tier;
   platformSecret?: string | null;
   connectSecret?: string | null;
-  /** A deployed tier, where the two webhook secrets must differ. Unset, as
-   *  the local server builds the app, it is the app's own default. */
   deployed?: boolean;
 } = {}) {
   const db = createDb(":memory:");
@@ -112,9 +95,6 @@ function buildApp({
     stripeWebhookSecret: connectSecret,
     requireDistinctStripeSecrets: deployed,
     upgradePrices: prices,
-    // A fresh limiter per app: the module-level default is shared
-    // process-wide, so the eleventh call in this file would otherwise 429
-    // whichever test ran last.
     upgradeLimiter: createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
   });
   return { app, db };
@@ -163,7 +143,6 @@ describe("who may start a purchase", () => {
   });
 
   it("lets an editor READ the catalogue", async () => {
-    // Seeing what a tier costs is not buying it.
     const { app } = buildApp();
     const res = await get(app, `${base}/catalogue`, EDITOR);
     expect(res.status).toBe(200);
@@ -172,8 +151,6 @@ describe("who may start a purchase", () => {
 
 describe("what may be bought", () => {
   it("404s anything that is not a paid tier", async () => {
-    // The free tier, and the legacy per-module keys, are not for sale. From
-    // here that is indistinguishable from a value that does not exist.
     const { app } = buildApp();
     for (const tier of ["ivory", "vendors", "registry", "capacity_500", "platinum"]) {
       const res = await startSession(app, OWNER, { tier });
@@ -205,11 +182,6 @@ describe("what may be bought", () => {
     expect((await startSession(app, OWNER, { tier: null })).status).toBe(404);
   });
 
-  /**
-   * The body is checked whole, at the boundary, before anything reaches the
-   * service: a `module` that is not a short string is refused there, not
-   * quietly replaced, so a field added later gets the same treatment.
-   */
   it("404s a body whose module is not a short string, and opens no checkout", async () => {
     const stripe = stripeStub();
     const { app } = buildApp({ stripe: stripe.client });
@@ -255,9 +227,6 @@ describe("what may be bought", () => {
     expect(stripe.created.map((c) => c.priceId)).toEqual(["price_cg"]);
   });
 
-  // Another press's purchase lands after this one read the wedding and before
-  // it inserts its own, so the one-pending index refuses the insert. On D1
-  // that refusal arrives wrapped, the database's reason on its cause.
   it("409s processing when another press's purchase lands first, as D1 reports it", async () => {
     const stripe = stripeStub();
     const { app, db } = buildApp({ stripe: stripe.client });
@@ -331,7 +300,6 @@ describe("where Stripe sends the organiser back", () => {
     const { app } = buildApp({ stripe: stripe.client });
     await startSession(app, OWNER, { tier: "gold" });
     await startSession(app, OWNER, { tier: "crimson", module: "https://evil.example/" });
-    // The second press replaced the first's expired session.
     expect(stripe.created.map((c) => new URL(c.successUrl).searchParams.get("m"))).toEqual([
       "overview",
       "overview",
@@ -413,12 +381,6 @@ describe("polling a purchase", () => {
 });
 
 describe("when Stripe is not configured", () => {
-  /**
-   * The key-optional half, and the reason it is a route-level test rather than
-   * a service one: a deployment with no Stripe key must have NO purchase
-   * surface at all. A 500 here would mean the surface exists and is broken,
-   * which is what an unmounted route exists to avoid.
-   */
   it("has no upgrade routes at all", async () => {
     const { app } = buildApp({ stripe: null });
     expect((await get(app, `${base}/catalogue`, OWNER)).status).toBe(404);
@@ -427,13 +389,6 @@ describe("when Stripe is not configured", () => {
 });
 
 describe("when nothing could grant a purchase", () => {
-  /**
-   * Only the platform webhook moves a purchase off `pending`, and it exists
-   * only with its signing secret. With a key and Prices but no secret, an
-   * owner could pay and never get the tier, so the routes must not exist: the
-   * framework's own 404, not the session route's `not_purchasable` or the
-   * poll's `not_found`.
-   */
   it("has no upgrade routes without a platform webhook secret, or with a blank one", async () => {
     for (const platformSecret of [null, "   "]) {
       const stripe = stripeStub();
@@ -457,17 +412,13 @@ describe("when nothing could grant a purchase", () => {
     (await captureLogs(() => buildApp(opts))).split(WARNING).length - 1;
 
   it("says why once when it is built with a Price to sell and no secret", async () => {
-    // One Price is enough: that deployment means to sell a tier.
     expect(await warningsBuilding({ platformSecret: null, prices: { gold: "price_g" } })).toBe(1);
     expect(await warningsBuilding({ platformSecret: "   " })).toBe(1);
-    // As the Worker hands them over: an unset var is `undefined`, not absent.
     const fromEnv = { gold: undefined, crimson: "price_c", crimsonFromGold: undefined };
     expect(await warningsBuilding({ platformSecret: null, prices: fromEnv })).toBe(1);
   });
 
   it("says nothing where there is no tier to sell, or nothing missing", async () => {
-    // No key: no payment surface to explain. No Price, or only a blank one: a
-    // deployment that sells no tier anyway, so the secret would change nothing.
     expect(await warningsBuilding({ stripe: null, platformSecret: null })).toBe(0);
     expect(await warningsBuilding({ platformSecret: null, prices: {} })).toBe(0);
     expect(await warningsBuilding({ platformSecret: null, prices: { gold: "  " } })).toBe(0);
@@ -476,12 +427,6 @@ describe("when nothing could grant a purchase", () => {
 });
 
 describe("where one value signs for both webhooks", () => {
-  /**
-   * A deployed tier has two Stripe dashboard endpoints, each with its own
-   * signing secret, so one value in both variables means one endpoint
-   * verifies nothing: an owner could pay and never get the tier. Locally one
-   * `stripe listen` signs for both, and the same value is right there.
-   */
   const SAME = "whsec_one_value_for_both";
   const ERROR =
     "upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET";
@@ -514,7 +459,6 @@ describe("where one value signs for both webhooks", () => {
   it("sells as usual with two values on a deployed tier, and with one value locally", async () => {
     for (const opts of [
       { connectSecret: "whsec_connect_endpoint", deployed: true },
-      // As `src/local.ts` builds it: no tier flag at all.
       { connectSecret: PLATFORM_SECRET },
     ]) {
       let app!: App;
@@ -527,7 +471,6 @@ describe("where one value signs for both webhooks", () => {
   });
 
   it("reads two missing secrets as missing, not as one value", async () => {
-    // Neither set, on a deployed tier: the missing-secret warning, not this one.
     const logs = await captureLogs(() =>
       buildApp({ platformSecret: null, connectSecret: "  ", deployed: true }),
     );
@@ -540,8 +483,6 @@ describe("where one value signs for both webhooks", () => {
 
 describe("when Stripe refuses", () => {
   it("502s rather than reporting a broken account", async () => {
-    // Not this API's fault and not the organiser's, so the portal can offer
-    // the button again.
     const { app } = buildApp({ stripe: stripeStub({ failCreate: true }).client });
     const res = await startSession(app, OWNER, { tier: "gold" });
     expect(res.status).toBe(502);

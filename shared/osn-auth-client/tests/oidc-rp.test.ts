@@ -31,16 +31,9 @@ beforeAll(async () => {
   issuer = await makeOidcTestIssuer();
 });
 
-/**
- * Forge a tx cookie with an arbitrary (possibly invalid) payload shape but a
- * VALID HMAC, so a test exercises the payload-shape / expiry checks rather than
- * tripping the MAC check first. Reuses the production `encodeTx` (which signs)
- * with a cast so a v:9-style shape can be built.
- */
 const forgeTx = (shape: Record<string, unknown>, secret: string): Promise<string> =>
   encodeTx(shape as unknown as Parameters<typeof encodeTx>[0], secret, TEST_TX_HMAC_INFO);
 
-/** A started login: the decoded tx plus the `state` the issuer would echo back. */
 async function startLogin(config: OidcConfig, returnTo = TEST_RETURN_TO) {
   const started = await beginLogin(config, returnTo);
   if (!started) throw new Error("beginLogin refused an allowed return_to");
@@ -60,9 +53,7 @@ describe("isAllowedReturnTo", () => {
 
   it("rejects an origin that is not on the list", () => {
     expect(isAllowedReturnTo("https://evil.test/", allowed)).toBe(false);
-    // Suffix confusion — `evil-host.example.test` is a different origin.
     expect(isAllowedReturnTo("https://evil-host.example.test/", allowed)).toBe(false);
-    // Same host, different scheme and port are different origins too.
     expect(isAllowedReturnTo("http://host.example.test/", allowed)).toBe(false);
     expect(isAllowedReturnTo("https://host.example.test:8443/", allowed)).toBe(false);
   });
@@ -101,7 +92,6 @@ describe("beginLogin", () => {
     const url = new URL(started.authorizeUrl);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("code_challenge")).toBe(await sha256Base64Url(tx.cv));
-    // Plain would be the verifier itself — make sure it is not.
     expect(url.searchParams.get("code_challenge")).not.toBe(tx.cv);
   });
 
@@ -110,7 +100,6 @@ describe("beginLogin", () => {
     const url = new URL(started.authorizeUrl);
     expect(url.searchParams.get("state")).toBe(tx.s);
     expect(url.searchParams.get("nonce")).toBe(tx.n);
-    // The nonce never rides in the URL as the state, and vice versa.
     expect(tx.s).not.toBe(tx.n);
   });
 
@@ -163,7 +152,6 @@ describe("readReturnTo", () => {
     const config = issuer.config();
     expect(await readReturnTo(config, null)).toBeNull();
     expect(await readReturnTo(config, "not-base64url-json")).toBeNull();
-    // Wrong schema version, even with a valid MAC.
     expect(
       await readReturnTo(
         config,
@@ -174,7 +162,6 @@ describe("readReturnTo", () => {
 
   it("returns null when the remembered origin is no longer allowed", async () => {
     const { cookie } = await startLogin(issuer.config());
-    // Same cookie, a config whose allowlist has since dropped that origin.
     const narrowed = issuer.config({ allowedReturnOrigins: ["https://other.test"] });
     expect(await readReturnTo(narrowed, cookie)).toBeNull();
   });
@@ -200,7 +187,6 @@ describe("tx cookie integrity (HMAC)", () => {
     const secret = TEST_CLIENT_SECRET;
     const cookie = await encodeTx(state, secret, info);
     const [payload, mac] = cookie.split(".");
-    // Re-point the return destination while keeping the original MAC.
     const forgedPayload = btoa(
       String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ ...state, s: "attacker" }))),
     )
@@ -208,7 +194,6 @@ describe("tx cookie integrity (HMAC)", () => {
       .replace(/\//g, "_")
       .replace(/=+$/, "");
     expect(await decodeTx(`${forgedPayload}.${mac}`, secret, info)).toBeNull();
-    // A flipped MAC is rejected too.
     const flipped = mac!.slice(0, -1) + (mac!.endsWith("A") ? "B" : "A");
     expect(await decodeTx(`${payload}.${flipped}`, secret, info)).toBeNull();
   });
@@ -218,18 +203,12 @@ describe("tx cookie integrity (HMAC)", () => {
     expect(await decodeTx(cookie, "secret-two", info)).toBeNull();
   });
 
-  /**
-   * The whole point of the per-product `info`: two relying parties that end up
-   * sharing a client secret must NOT be able to verify each other's transaction
-   * cookies, or one product's planted transaction fixates a sign-in at the other.
-   */
   it("rejects a cookie minted by another product under the same secret", async () => {
     const cookie = await encodeTx(state, TEST_CLIENT_SECRET, "cire-oidc-tx-hmac-v1");
     expect(await decodeTx(cookie, TEST_CLIENT_SECRET, "pulse-oidc-tx-hmac-v1")).toBeNull();
   });
 
   it("rejects an unsigned legacy cookie (no MAC segment)", async () => {
-    // The old format was bare base64url JSON with no `.mac` — a hard cutover.
     const bare = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(state))))
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
@@ -251,7 +230,6 @@ describe("completeLogin — transaction checks", () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error("unreachable");
     expect(result.reason).toBe("state_mismatch");
-    // The destination still comes back so the browser can be sent somewhere.
     expect(result.returnTo).toBe(TEST_RETURN_TO);
   });
 
@@ -293,8 +271,6 @@ describe("completeLogin — transaction checks", () => {
 
   it("refuses without exchanging when the cookie names a disallowed origin", async () => {
     const { cookie, tx } = await startLogin(issuer.config());
-    // Allowlist has since dropped that origin — the state still matches, so the
-    // only thing stopping this is the re-validation on the way out.
     const stub = stubTokenEndpoint(() => new Response(null, { status: 200 }));
     const narrowed = issuer.config({
       allowedReturnOrigins: ["https://other.test"],
@@ -302,7 +278,6 @@ describe("completeLogin — transaction checks", () => {
     });
     const result = await completeLogin(narrowed, { code: "c", state: tx.s, tx: cookie });
     expect(result).toEqual({ ok: false, reason: "bad_request", returnTo: null });
-    // The single-use code is never spent on a login that could not land.
     expect(stub.calls).toHaveLength(0);
   });
 });
@@ -328,8 +303,6 @@ describe("completeLogin — token exchange", () => {
     expect(call!.params.get("client_id")).toBe(TEST_CLIENT_ID);
     expect(call!.params.get("client_secret")).toBe(TEST_CLIENT_SECRET);
     expect(call!.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
-    // client_secret_post ONLY — the issuer rejects a request carrying both
-    // forms of client authentication (RFC 6749 §2.3).
     expect(call!.headers.get("authorization")).toBeNull();
   });
 
@@ -384,7 +357,6 @@ describe("completeLogin — token exchange", () => {
 });
 
 describe("completeLogin — ID token verification", () => {
-  /** Runs a full leg-2 with an ID token built from the live transaction. */
   async function completeWith(
     overrides: Parameters<OidcTestIssuer["signIdToken"]>[0] = {},
     configOverrides: Partial<OidcConfig> = {},
@@ -461,7 +433,6 @@ describe("completeLogin — ID token verification", () => {
     const config = issuer.config();
     const first = await startLogin(config);
     const second = await startLogin(config);
-    // Token minted for the FIRST transaction, presented against the second.
     const idToken = await issuer.signIdToken({ nonce: first.tx.n });
     const exchange = stubTokenEndpoint(() => tokenResponse(idToken));
     const result = await completeLogin(

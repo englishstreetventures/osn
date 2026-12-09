@@ -1,9 +1,3 @@
-/**
- * The sweeps the Bun server runs on its interval (`local.ts`), one after
- * another. The Worker runs the same sweeps from its cron `scheduled` handler,
- * each in its own `waitUntil` (`index.ts`).
- */
-
 import type { Db } from "@osn/db/service";
 import { Cause, Effect } from "effect";
 
@@ -14,7 +8,6 @@ import { runRotatedSessionSweep } from "./auth/tokens";
 import type { DeletionAppsConfig } from "./deletion-apps";
 import { runEmailChangeSweep, runHandleHoldSweep, runSecurityEventSweep } from "./retention";
 
-/** Runs `sweep`; its failure, a defect included, is logged as `failed` and never fails the chain. */
 const isolated = <A, E>(failed: string, sweep: Effect.Effect<A, E, Db>) =>
   sweep.pipe(
     Effect.asVoid,

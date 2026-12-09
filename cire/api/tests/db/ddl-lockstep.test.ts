@@ -11,47 +11,7 @@ import { getTableConfig, SQLiteDialect, SQLiteTable } from "drizzle-orm/sqlite-c
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 import { DDL } from "../../src/db/setup";
 
-// Mechanical enforcement of the three-way DDL lockstep contract.
-//
-// The schema has three hand-maintained surfaces that must describe the same
-// database shape:
-//   1. cire/db/migrations/*.sql — the schema every D1 database has: a new one
-//      builds it from these files, and dev and production built the same
-//      schema from the archived chains the baseline stands for,
-//   2. the DDL string in src/db/setup.ts — what every bun:sqlite test runs on,
-//   3. cire/db/src/schema.ts — what Drizzle believes at query-build time.
-// A migration that skips a mirror would let the whole cire/api suite pass
-// against a shape D1 rejects, so this test fails it. Here we apply the full
-// migration chain to one in-memory DB, the
-// test DDL to another, and diff a NORMALISED structural snapshot of each
-// (tables, columns, foreign keys, indexes, checks); the Drizzle schema is
-// introspected via getTableConfig and diffed against the migrated DB too.
-//
-// Normalisation notes — differences we deliberately treat as equal:
-// - Column ORDER is ignored (columns are keyed by name). D1's ALTER TABLE ADD
-//   COLUMN can only append, so migrated order diverges cosmetically from the
-//   mirrors; nothing in app code is positional. Rebuild migrations that copy
-//   with `INSERT INTO t SELECT * FROM __keep_t` must still match the REAL
-//   migrated order — which is exactly what the migrated DB here exhibits.
-// - Index NAMES are ignored; an index is (unique, columns, partial-WHERE).
-//   CHECK names are not: a CHECK is its constraint name and its expression.
-//   drizzle-kit spells column-level UNIQUE as a named `*_unique` index while
-//   the mirror DDL uses inline UNIQUE (an autoindex) — same constraint.
-// - Text primary keys count as NOT NULL on every surface. drizzle-kit emits
-//   `PRIMARY KEY NOT NULL`; the mirror relies on `PRIMARY KEY` alone. (SQLite
-//   legacy quirk: a non-INTEGER PK without NOT NULL technically admits NULLs,
-//   but every insert path supplies an id.)
-
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
-// `migrations/0001_initial.sql` is a baseline. It builds what the long-lived
-// chain builds (`migrations-archive/long-lived/`: the previous baseline, then
-// every migration after it, the chain dev and production hold), and what the
-// original chain (`migrations-archive/*.sql`, 0001 to 0081, which production
-// ran first) builds followed by the long-lived chain's migrations. Wrangler
-// never reads either archive. This file does, to prove the baseline faithful,
-// and the two DATA migration replays at the bottom read the original chain
-// because their subject is what those migrations did to rows that already
-// existed.
 const ARCHIVE_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 const LONG_LIVED_DIR = join(ARCHIVE_DIR, "long-lived");
 
@@ -59,7 +19,6 @@ type ColumnShape = {
   type: string;
   notNull: boolean;
   default: string | null;
-  /** 1-based position within the primary key; 0 = not part of it. */
   pk: number;
 };
 type ForeignKeyShape = {
@@ -78,25 +37,18 @@ type TableShape = {
 };
 type SchemaSnapshot = {
   tables: Record<string, TableShape>;
-  /** Triggers + views, so a migration that adds one cannot skip the mirror
-   * (indexes are diffed per-table). */
   nonTableObjects: Array<{ type: string; name: string; sql: string }>;
 };
 
-/** Case/whitespace/identifier-quoting–insensitive form of a SQL fragment. */
 const normalizeExpr = (raw: string): string =>
   raw.replaceAll(/[`"]/g, "").replaceAll(/\s+/g, " ").trim().replace(/;$/, "").toLowerCase();
 
 const sortByJson = <T>(items: T[]): T[] =>
   items.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
-/** One CHECK as `<name>: <normalised expression>`, so a constraint renamed on
- *  one surface differs as much as one whose expression changed. */
 const checkEntry = (name: string | undefined, expr: string): string =>
   `${name ?? "<unnamed>"}: ${normalizeExpr(expr)}`;
 
-/** Extracts every CHECK, named as {@link checkEntry} writes it, from a CREATE
- *  TABLE statement. */
 function extractChecks(tableSql: string): string[] {
   const checks: string[] = [];
   const re = /(?:\bCONSTRAINT\s+[`"]?(\w+)[`"]?\s+)?\bCHECK\s*\(/gi;
@@ -160,8 +112,6 @@ function snapshotSchema(db: Database): SchemaSnapshot {
         onDelete: row.on_delete.toLowerCase(),
       };
       fk.columns.push(row.from);
-      // `to` is null only for an implicit reference to the parent's PK — no
-      // migration or mirror uses that form today.
       fk.refColumns.push(row.to ?? "<implicit-pk>");
       fksById.set(row.id, fk);
     }
@@ -174,7 +124,6 @@ function snapshotSchema(db: Database): SchemaSnapshot {
     }>;
     const indexes: IndexShape[] = [];
     for (const idx of indexRows) {
-      // The PK's autoindex is already pinned by the `pk` ordinals above.
       if (idx.origin === "pk") continue;
       const cols = (
         db.query(`PRAGMA index_info("${idx.name}")`).all() as Array<{
@@ -219,13 +168,8 @@ const archiveFiles = (): string[] => listMigrations(ARCHIVE_DIR);
 const longLivedFiles = (): string[] => listMigrations(LONG_LIVED_DIR);
 const numberOf = (file: string): number => Number.parseInt(file.split("_")[0]!, 10);
 
-// `wrangler d1 migrations apply` runs the files in the order `listMigrations`
-// gives: by leading number, then name. That is the order a deployed database
-// experiences.
 function applyChain(dir: string, files: readonly string[]): Database {
   const db = new Database(":memory:");
-  // D1 enforces foreign keys unconditionally; every migration statement must
-  // hold under that (see 0006's __keep_* idiom), so replay under the same rule.
   db.exec("PRAGMA foreign_keys = ON;");
   for (const file of files) {
     try {
@@ -241,7 +185,6 @@ function applyChain(dir: string, files: readonly string[]): Database {
 
 const applyMigrations = (): Database => applyChain(MIGRATIONS_DIR, migrationFiles());
 
-/** Every table and index, as the SQL SQLite stored for it, sorted. */
 function storedSchema(db: Database): string[] {
   try {
     return (
@@ -265,15 +208,12 @@ function applyMirrorDdl(): Database {
   return db;
 }
 
-// ── Drizzle schema (cire/db/src/schema.ts) → TableShape ─────────────────────
-
 const dialect = new SQLiteDialect();
 
 const sqlLiteral = (value: unknown): string => {
   if (typeof value === "string") return `'${value.replaceAll("'", "''")}'`;
   if (typeof value === "number" || typeof value === "bigint") return String(value);
   if (typeof value === "boolean") return value ? "1" : "0";
-  // SQL-wrapped defaults (sql`...`) — render through the dialect.
   return dialect.sqlToQuery(value as SQL).sql;
 };
 
@@ -299,8 +239,6 @@ function snapshotDrizzleTable(table: SQLiteTable): { name: string; shape: TableS
         col.hasDefault && col.default !== undefined ? normalizeExpr(sqlLiteral(col.default)) : null,
       pk: pkOrdinal.get(col.name) ?? 0,
     };
-    // Column-level .unique() — drizzle-kit materialises it as a named unique
-    // index; structurally it is a single-column unique constraint.
     if (col.isUnique) indexes.push({ unique: true, columns: [col.name], where: null });
   }
 
@@ -338,10 +276,6 @@ function snapshotDrizzleTable(table: SQLiteTable): { name: string; shape: TableS
   };
 }
 
-// `cireSchema` also exports plain constants (e.g. `BOOTSTRAP_WEDDING_ID`)
-// alongside the Drizzle table objects, so the exported-value union includes
-// string literals no `SQLiteTable`-typed predicate can be assignable to
-// directly (TS2677). Narrow through an intermediate `undefined` instead.
 function asDrizzleTable(v: unknown): SQLiteTable | undefined {
   return is(v, SQLiteTable) ? v : undefined;
 }
@@ -349,8 +283,6 @@ const drizzleTables = Object.values(cireSchema)
   .map(asDrizzleTable)
   .filter((v): v is SQLiteTable => v !== undefined);
 
-// Snapshot then release the native handle — the diffs below only need the
-// plain snapshot objects.
 function snapshotAndClose(db: Database): SchemaSnapshot {
   try {
     return snapshotSchema(db);
@@ -359,14 +291,9 @@ function snapshotAndClose(db: Database): SchemaSnapshot {
   }
 }
 
-// ── The lockstep assertions ──────────────────────────────────────────────────
-
 const migrated = snapshotAndClose(applyMigrations());
 
 describe("lockstep: migrations chain", () => {
-  // Wrangler applies every `*.sql` directly in the directory and nothing
-  // else, so anything beside them is a migration that would never run: a
-  // drizzle-kit folder, a `meta/` journal, a stray file.
   it("holds flat .sql migrations and nothing wrangler would skip", () => {
     const others = readdirSync(MIGRATIONS_DIR, { withFileTypes: true }).filter(
       (entry) => !(entry.isFile() && entry.name.endsWith(".sql")),
@@ -385,24 +312,14 @@ describe("lockstep: migrations chain", () => {
     expect(Object.keys(migrated.tables).filter((t) => t.startsWith("__keep_"))).toEqual([]);
   });
 
-  // The baseline's FILENAME is load-bearing. `wrangler d1 migrations apply`
-  // skips a file already named in the target's `d1_migrations` ledger, and
-  // every deployed cire ledger holds `0001_initial.sql`. Rename the baseline
-  // and wrangler runs the whole schema against the live wedding database, where
-  // every CREATE TABLE fails.
   it("keeps the squash baseline named 0001_initial.sql", () => {
     expect(migrationFiles()[0]).toBe("0001_initial.sql");
   });
 
-  // The original chain, 0001 to 0081 with none missing: production's ledger
-  // names each, and scripts/cire-db-migrate.ts reads a local ledger against them.
   it("archives the original chain, numbered 0001 to 0081", () => {
     expect(archiveFiles().map(numberOf)).toEqual(Array.from({ length: 81 }, (_, i) => i + 1));
   });
 
-  // The long-lived chain: the previous baseline, under the name dev's and
-  // production's ledgers recorded it by, then 0082 to 0091 with none missing,
-  // then timestamped files. Each squash adds what it moves out of migrations/.
   it("archives the long-lived chain: the previous baseline, 0082 to 0091, then timestamped files", () => {
     const files = longLivedFiles();
     expect(files[0]).toBe("0001_initial.sql");
@@ -411,10 +328,6 @@ describe("lockstep: migrations chain", () => {
     expect(files.slice(1 + numbered.length).every((f) => /^\d{14}_/.test(f))).toBe(true);
   });
 
-  // Every number and name either archive spent is in some ledger already, so
-  // wrangler would skip a live file reusing one locally, and the cire stack
-  // refuses a name both migrations/ and the long-lived chain hold. New work is
-  // timestamped after both.
   it("reuses no migration number or name either archive already spent", () => {
     const spent = new Set([...archiveFiles(), ...longLivedFiles()].map(numberOf));
     const held = new Set(longLivedFiles());
@@ -426,17 +339,12 @@ describe("lockstep: migrations chain", () => {
 });
 
 describe("lockstep: the baseline ↔ the archived chains", () => {
-  // The baseline is generated from a replay of the long-lived chain, so every
-  // table, index and trigger must come out with the very SQL that chain leaves
-  // behind: the column order and index names dev and production really have.
   it("builds exactly what the long-lived chain builds, as dev built it", () => {
     expect(storedSchema(applyChain(MIGRATIONS_DIR, ["0001_initial.sql"]))).toEqual(
       storedSchema(applyChain(LONG_LIVED_DIR, longLivedFiles())),
     );
   });
 
-  // Production ran the original chain, then the long-lived chain after its
-  // baseline (which Wrangler skipped by name).
   it("builds exactly what the original chain and then the long-lived migrations build, as production built it", () => {
     const db = applyChain(ARCHIVE_DIR, archiveFiles());
     for (const file of longLivedFiles().slice(1)) {
@@ -451,8 +359,6 @@ describe("lockstep: the baseline ↔ the archived chains", () => {
     );
   });
 
-  // The previous baseline stands for the original chain in production's
-  // ledger, under the same name.
   it("keeps a previous baseline that builds exactly what the original chain builds", () => {
     expect(storedSchema(applyChain(LONG_LIVED_DIR, ["0001_initial.sql"]))).toEqual(
       storedSchema(applyChain(ARCHIVE_DIR, archiveFiles())),
@@ -481,17 +387,10 @@ describe("lockstep: setup.ts test DDL ↔ migrated D1 shape", () => {
   }
 });
 
-// Columns the database still holds that schema.ts deliberately does not
-// declare, so that no statement the app sends names them and a later migration
-// can drop them under a serving Worker. Each entry is excused from the Drizzle
-// comparison only — with the foreign keys and indexes that use it — and must
-// still exist after the chain, so the entry goes when its column does.
 const UNDECLARED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  // Goes when englishstreetventures/osn#1636 lands.
   tasks: ["assigned_host_id"],
 };
 
-/** `shape` without the columns named in {@link UNDECLARED_COLUMNS} for `table`. */
 function withoutUndeclared(table: string, shape: TableShape): TableShape {
   const gone = new Set(UNDECLARED_COLUMNS[table] ?? []);
   const kept = (columns: readonly string[]) => !columns.some((c) => gone.has(c));
@@ -521,9 +420,6 @@ describe("lockstep: Drizzle schema.ts ↔ migrated D1 shape", () => {
     });
   }
 
-  // An insert from the app leaves an undeclared column out, so SQLite fills it
-  // with NULL or its default; a NOT NULL column with neither refuses every
-  // insert, and cannot be retired by leaving it out of schema.ts.
   it("excuses only columns the migrated database still holds, each nullable or with a default", () => {
     for (const [table, columns] of Object.entries(UNDECLARED_COLUMNS)) {
       for (const column of columns) {
@@ -539,17 +435,12 @@ describe("lockstep: Drizzle schema.ts ↔ migrated D1 shape", () => {
   });
 });
 
-// ── Data migrations ──────────────────────────────────────────────────────────
-// Structural diffing above can't see a data-only migration's effect; replay the
-// chain around it with seeded rows so the UPDATE itself is exercised.
-
 describe("migration 0037: rsvps gains consent_source", () => {
   it("adds consent_source (NOT NULL DEFAULT 'guest') to rsvps after the full chain", () => {
     const col = migrated.tables.rsvps?.columns.consent_source;
     expect(col).toBeDefined();
     expect(col?.type).toBe("text");
     expect(col?.notNull).toBe(true);
-    // Normalised default (see normalizeExpr): quotes/case stripped.
     expect(col?.default).toBe("'guest'");
   });
 
@@ -560,12 +451,9 @@ describe("migration 0037: rsvps gains consent_source", () => {
 
     const db = new Database(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");
-    // Apply everything up to (but not including) 0037.
     for (const file of files.slice(0, cut)) {
       db.exec(readFileSync(join(ARCHIVE_DIR, file), "utf8"));
     }
-    // Seed a pre-0037 RSVP (the column doesn't exist yet), tied to a real
-    // guest+event so the FKs hold under `foreign_keys = ON`.
     db.exec(
       "INSERT INTO weddings (id, slug, display_name, owner_osn_profile_id, created_at, updated_at)" +
         " VALUES ('wed_r', 'r', 'R', 'usr_o', 0, 0);",
@@ -587,7 +475,6 @@ describe("migration 0037: rsvps gains consent_source", () => {
         " VALUES ('r_legacy', 'g_r', 'e_r', 'attending', 0);",
     );
 
-    // Now apply 0037 (the ADD COLUMN with the back-filling default).
     db.exec(readFileSync(join(ARCHIVE_DIR, "0037_rsvp_consent_source.sql"), "utf8"));
 
     const row = db.query("SELECT consent_source FROM rsvps WHERE id = 'r_legacy'").get() as {
@@ -609,8 +496,6 @@ describe("data migration 0031: wedding_hosts role 'host' → 'editor'", () => {
     for (const file of files.slice(0, cut)) {
       db.exec(readFileSync(join(ARCHIVE_DIR, file), "utf8"));
     }
-    // A pre-0031 world: one legacy seat on the column's DDL DEFAULT 'host',
-    // plus explicit rows proving the WHERE clause doesn't over-rewrite.
     db.exec(
       "INSERT INTO weddings (id, slug, display_name, owner_osn_profile_id, created_at, updated_at)" +
         " VALUES ('wed_m', 'm', 'M', 'usr_o', 0, 0);",
@@ -627,8 +512,6 @@ describe("data migration 0031: wedding_hosts role 'host' → 'editor'", () => {
     for (const file of files.slice(cut)) {
       db.exec(readFileSync(join(ARCHIVE_DIR, file), "utf8"));
     }
-    // Only the two seats seeded above: 0076, later in the chain, gives the
-    // wedding's owner a seat of its own.
     const roles = db
       .query(
         "SELECT id, role FROM wedding_hosts WHERE id IN ('whost_legacy', 'whost_v') ORDER BY id",

@@ -1,5 +1,13 @@
 # @osn/landing
 
+## 0.2.27
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/legal@0.2.3
+
 ## 0.2.26
 
 ### Patch Changes

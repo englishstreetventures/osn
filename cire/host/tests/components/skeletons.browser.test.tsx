@@ -7,50 +7,6 @@ import { commands, page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * Each view's loading placeholders against the content that replaces them, in
- * the real `ModuleShell` under the real `TopBar` (`test-support/organiser-page.tsx`),
- * at the size a wedding reaches (`guests-300`).
- *
- * Two kinds of placeholder (cire/host/DESIGN.md §4). The RSVP replies, the
- * households and the overview draw their own rows hollow from typed samples
- * (`SkeletonOutline`, the owner's answer on #1955); the event cards, the two
- * editors and the co-hosts hold each row's height with a `Skeleton` block (the
- * owner's answer on #1837). Each view's read is held back by a gate; the
- * placeholders are measured, the gate opens, and the content is measured. What
- * is checked:
- *
- * - a hollow view's outline stands where its content lands, and its first bar
- *   where the content's first line of text does, to 2px, at 1280px and 390px;
- *   its frames, hairlines and grounds — a card, a table's frame and head, a
- *   household's bar, a ruled row — keep the loaded colours;
- * - a block view's first placeholder stands where the first item lands, at
- *   1280px and 390px, so nothing under it moves: a section intro's actions are
- *   held as empty room; at 1280px each placeholder is the height of the item
- *   it stands for (the first, in a list whose items differ), and a list of them
- *   is spaced as the list it stands for, to 2px;
- * - the view bar is the same height while the RSVP replies load as after, at
- *   1280px and at 390px, and its divider stands where the loaded one does;
- * - `aria-busy` marks the region that holds the placeholders while it loads,
- *   and is gone once the content lands. Nothing in it that a reader could
- *   reach — a control, a heading, a form, a live region — is reachable: each
- *   sits under an `inert`, `aria-hidden` outline and refuses focus. Left empty
- *   by a failed read, the region takes no room and adds no gap;
- * - under reduced motion the loaders' pulse stops after one 0.01ms run, on a
- *   `Skeleton` block, a `Loading` line and an outline's bar alike.
- *
- * The page's clock is pinned to a week before the fixture's first event. The
- * overview's agenda drops every event dated before today, so on the real clock
- * the fixture's fixed dates would leave its band with no rows to measure.
- *
- * Artifacts: `cire/host/.vitest/skeletons/results.json`, one pass or fail per
- * named check, with no pixel values so a rerun writes the same file;
- * `measurements.json` beside it, the boxes, heights and gaps read on this
- * machine; and a picture of the window per view, width and theme, loading and
- * loaded, in `__screenshots__/` beside this file, taken under reduced motion so
- * every placeholder is at rest. All are gitignored.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({
   useAuth: () => ({ authFetch, activeProfileId: () => "usr_amy" }),
@@ -92,10 +48,6 @@ import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-suppo
 import { renderOrganiserPage } from "../test-support/organiser-page";
 import { resetViewCaches } from "../test-support/view-caches";
 
-/**
- * The page's clock: a week before the fixture's first event, so every event is
- * still ahead in any time zone and inside the overview's 90-day agenda.
- */
 const NOW = Date.parse(EVENTS_300[0]!.startAt) - 7 * 24 * 60 * 60 * 1000;
 
 const HOSTS = [
@@ -112,10 +64,6 @@ const json = (body: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
-/**
- * Answer every read by its path, holding `held` back until the gate opens —
- * or, with `fail`, answering it with a server error once it does.
- */
 function serve(held: Read, fail = false): () => void {
   let open!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -152,7 +100,6 @@ function serve(held: Read, fail = false): () => void {
   return open;
 }
 
-// ── The record ───────────────────────────────────────────────────────────────
 const results: Record<string, "pass" | "fail"> = {};
 const measured: Record<string, number> = {};
 
@@ -162,15 +109,12 @@ function expectPass(name: string, ok: boolean, detail = "") {
 }
 
 beforeAll(async () => {
-  // Every picture is taken at rest: under reduced motion the pulse ends at
-  // full opacity after one 0.01ms run.
   await commands.emulateMedia({ reducedMotion: "reduce" });
   const style = document.createElement("style");
   style.textContent = "*, *::before, *::after { transition: none !important; }";
   document.head.append(style);
 });
 
-// Only `Date` is faked, so frames and timers still run on the real clock.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -212,25 +156,16 @@ const panel = (module: Module) => document.getElementById(`subpanel-${module}`)!
 const viewBar = () => document.querySelector<HTMLElement>("[data-view-bar]")!;
 const round = (n: number) => Math.round(n * 10) / 10;
 
-/** The blocks `Skeleton` draws, in document order. An outline is not one. */
 const blocks = (scope: Element) =>
   [...scope.querySelectorAll('[class*="animate-[pulse"]')].filter(
     (el) => !el.hasAttribute("data-skeleton-outline"),
   );
 
-/** The outline a hollow view draws while it loads. */
 const outlineIn = (scope: Element) => scope.querySelector<HTMLElement>("[data-skeleton-outline]");
 
-/** An outline the view bar holds, if any; a view with no bar holds none. */
 const barOutline = () =>
   document.querySelector<HTMLElement>("[data-view-bar] [data-skeleton-outline]");
 
-/**
- * The first line of text a reader would see in `root`: the first text with a
- * letter or digit whose box is drawn and more than a sliver (a visually hidden
- * label is clipped to 1px). Inside an outline that is its first bar, since a
- * run's bar is its text's own inline box.
- */
 function firstLine(root: Element): DOMRect | null {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
@@ -247,7 +182,6 @@ function firstLine(root: Element): DOMRect | null {
   return null;
 }
 
-/** A picture of the window, in each theme, named for the view and the moment. */
 async function screenshots(name: string) {
   const frame = document.createElement("div");
   frame.style.cssText = "position:fixed;inset:0;pointer-events:none";
@@ -264,7 +198,6 @@ async function screenshots(name: string) {
   frame.remove();
 }
 
-/** The space between two boxes stacked one over the other. */
 const gapBetween = (a: Element, b: Element) => rect(b).top - rect(a).bottom;
 
 async function settle() {
@@ -272,11 +205,6 @@ async function settle() {
   await frames();
 }
 
-/**
- * The refusal every busy region keeps: nothing in it that a reader could
- * reach. A control, a heading, a form or a live region may sit in it only under
- * an outline that is both `inert` and `aria-hidden`, and no control takes focus.
- */
 function checkUnreachable(name: string, busy: Element | undefined) {
   const hidden = (el: Element) => {
     const outline = el.closest("[data-skeleton-outline]");
@@ -310,8 +238,6 @@ function checkUnreachable(name: string, busy: Element | undefined) {
   );
 }
 
-/** An intro's actions arrive with the list. While it loads they keep their
- *  room, but nothing can see, press or reach them. */
 const introActions = (scope: Element) => [
   ...scope.querySelectorAll<HTMLElement>("[data-intro-actions] button"),
 ];
@@ -347,31 +273,19 @@ function checkLanded(name: string, scope: Element, actions: number) {
   );
 }
 
-// ── Hollow views ─────────────────────────────────────────────────────────────
-
 interface Hollow {
   width: 1280 | 390;
   module: Module;
   sub: string;
   held: Read;
-  /** How many actions the view's intro holds, unseen, while it loads. */
   actions?: number;
-  /** Once loaded: whether the content has arrived. */
   arrived: (scope: Element) => boolean;
-  /** A count line the wide layout lends the view bar: drawn hollow there too. */
   barCount?: boolean;
-  /**
-   * The parts the outline leaves as they are (DESIGN.md §4, Hollow rows): the
-   * first match of each, inside the outline and then inside what replaced it,
-   * must have the same edges and ground.
-   */
   grounds: readonly string[];
 }
 
-/** The colours a frame, a hairline or a ground is drawn in. */
 const EDGES = ["border-top-color", "border-bottom-color", "background-color"] as const;
 
-/** `EDGES` of the first `selector` in `root`, or null when there is none. */
 function edgesOf(root: Element, selector: string): string[] | null {
   const el = root.querySelector(selector);
   if (!el) return null;
@@ -386,7 +300,6 @@ const HOLLOW: Record<string, Hollow> = {
     sub: "",
     held: "rsvps",
     arrived: (scope) => scope.querySelector(".overview-body") !== null,
-    // A side card's frame and ground; an agenda row's rule.
     grounds: [".overview-side > *", "ul.grid > li"],
   },
   households: {
@@ -397,7 +310,6 @@ const HOLLOW: Record<string, Hollow> = {
     actions: 1,
     arrived: (scope) => scope.querySelector("[role=group][aria-labelledby]") !== null,
     barCount: true,
-    // The list's frame, the head strip, a household's bar and its rule.
     grounds: [
       "div:has(> [data-head-strip])",
       "[data-head-strip]",
@@ -411,7 +323,6 @@ const HOLLOW: Record<string, Hollow> = {
     sub: "rsvps",
     held: "rsvps",
     arrived: (scope) => scope.querySelector("tbody > tr") !== null,
-    // The table's frame, a head cell's ground and rule, a row's cell.
     grounds: ["div:has(> table)", "thead th", "tbody td"],
   },
 };
@@ -420,8 +331,6 @@ HOLLOW["households, phone"] = {
   ...HOLLOW.households!,
   width: 390,
   barCount: false,
-  // No head strip on a phone. The list's frame is the same box loaded or
-  // drawn hollow, though the loaded households sit in a box of their own.
   grounds: ["[data-household-list]", "[data-household-bar]", "[role=group]"],
 };
 HOLLOW["rsvp list, phone"] = {
@@ -431,30 +340,14 @@ HOLLOW["rsvp list, phone"] = {
   grounds: ['ul[aria-label^="Replies"]', 'ul[aria-label^="Replies"] > li'],
 };
 
-// ── Block views ──────────────────────────────────────────────────────────────
-
-/**
- * Each block view: the read it waits on, and, once loaded, the boxes its
- * placeholders stand for, in the order the placeholders are drawn.
- */
 interface View {
-  /** The window's width; 1280 when left out. */
   width?: 390;
   module: Module;
   sub: string;
   held: Read;
-  /** The loaded boxes, matched one to one with `blocks()`. */
   content: (scope: Element) => Element[];
-  /** Pairs of indexes, into both lists, whose gap must match. */
   gaps: [number, number][];
-  /**
-   * Whether each placeholder must take its item's height and its list's gap.
-   * Off on a phone, where these views keep their 1280px placeholders
-   * (cire/host/DESIGN.md §4, Skeletons): only the first placeholder's place is
-   * checked.
-   */
   sized?: boolean;
-  /** How many actions the view's intro holds, unseen, while it loads. */
   actions?: number;
 }
 
@@ -491,9 +384,6 @@ const VIEWS: Record<string, View> = {
   },
 };
 
-// The block views keep their 1280px placeholders on a phone: there only the
-// first placeholder's place is checked, which is where a section intro's
-// actions, arriving with the list, would push it down.
 for (const name of ["event cards", "events editor", "guests editor"]) {
   VIEWS[`${name}, phone`] = { ...VIEWS[name]!, width: 390, sized: false };
 }
@@ -521,8 +411,6 @@ describe("loading placeholders", () => {
       const outline = outlineIn(region!)!;
       const box = rect(outline);
       const bar = firstLine(outline);
-      // The columns the outline draws, where the view has a head strip: the
-      // loaded list's, Plus-one included, so no column arrives with the rows.
       const heads = [...outline.querySelectorAll("[data-head-strip] th")].length;
       const groundsLoading = view.grounds.map((selector) => edgesOf(outline, selector));
       const barCount = view.barCount ? barOutline() : null;
@@ -532,8 +420,6 @@ describe("loading placeholders", () => {
         view.barCount ? barCountLine !== null : barOutline() === null,
       );
 
-      // While loading, one region says so; it holds the outline and nothing a
-      // reader can reach.
       expectPass(`${name}: one busy region while loading`, busy.length === 1);
       expectPass(`${name}: the busy region holds the outline`, region?.contains(outline) === true);
       expectPass(
@@ -579,7 +465,6 @@ describe("loading placeholders", () => {
         heads === [...scope().querySelectorAll("[data-head-strip] th")].length,
         `${heads} heads`,
       );
-      // What replaced the outline: the region's first child that is laid out.
       const content = [...(region?.children ?? [])].find((el) => rect(el).height > 0);
       const landed = content ? rect(content) : null;
       const line = content ? firstLine(content) : null;
@@ -628,8 +513,6 @@ describe("loading placeholders", () => {
       const top = rect(held[0]!).top;
       const gaps = view.gaps.map(([a, b]) => gapBetween(held[a]!, held[b]!));
 
-      // While loading, one region says so, and it holds every placeholder and
-      // nothing a reader can reach.
       const busy = [...scope().querySelectorAll('[aria-busy="true"]')];
       expectPass(`${name}: one busy region while loading`, busy.length === 1);
       expectPass(
@@ -657,7 +540,6 @@ describe("loading placeholders", () => {
         Math.abs(top - lands) <= 2,
         `${top} against ${lands}`,
       );
-      // Each item's own height is recorded at every width, sized or not.
       content.forEach((item, i) => {
         measured[`${name} ${i} content`] = round(rect(item).height);
         measured[`${name} ${i} placeholder`] = heights[i]!;
@@ -734,7 +616,6 @@ describe("loading placeholders", () => {
       timeout: 10_000,
     });
     await settle();
-    // Solid leaves empty text nodes behind; `:empty` passes over them.
     expectPass(
       "failed read: the busy region holds nothing",
       region.children.length === 0 && region.textContent === "",
@@ -749,15 +630,9 @@ describe("loading placeholders", () => {
 describe("the loaders' pulse", () => {
   afterEach(() => commands.emulateMedia({ reducedMotion: "no-preference" }));
 
-  /** A computed duration in milliseconds; Chromium writes 0.01ms as `1e-05s`. */
   const ms = (duration: string) =>
     duration.endsWith("ms") ? Number.parseFloat(duration) : Number.parseFloat(duration) * 1000;
 
-  /**
-   * The pulse as the portal's own stylesheet times it, for a `Skeleton` block,
-   * a `Loading` line and an outline's bar: its name, its duration in
-   * milliseconds and its runs.
-   */
   function pulses(): string {
     render(() => (
       <div>

@@ -1,9 +1,3 @@
-// scripts/docs-only.sh decides whether CI may skip its build, test and E2E
-// jobs for a change. A wrong `true` lets code reach main with those jobs never
-// run and the `CI` check green; a wrong `false` only costs time. So every case
-// that must run the jobs is here, one per way a path could slip through, and
-// the cases that may skip are the few the classifier allows.
-
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
@@ -61,9 +55,6 @@ describe("docs-only.sh", () => {
     expect(await verdict(paths)).toBe("false");
   });
 
-  // Markdown that code reads: agent instructions the script tests check, the
-  // E2E suite's and the scripts' own trees, workflow templates, and any
-  // markdown a package keeps beside its source or tests.
   test.each([
     ["AGENTS.md", ["AGENTS.md"]],
     ["CLAUDE.md", ["CLAUDE.md"]],
@@ -79,7 +70,6 @@ describe("docs-only.sh", () => {
     expect(await verdict(paths)).toBe("false");
   });
 
-  // No paths is no evidence that the change is prose.
   test.each([
     ["no paths", []],
     ["blank lines only", ["", "  "]],
@@ -87,8 +77,6 @@ describe("docs-only.sh", () => {
     expect(await verdict(paths)).toBe("false");
   });
 
-  // `git diff --name-only` never prints these, but a path that leaves the
-  // directory it names says nothing about where the file is.
   test.each([
     ["a .. escape", ["wiki/../bun.lock"]],
     ["an absolute path", ["/wiki/index.md"]],
@@ -98,7 +86,6 @@ describe("docs-only.sh", () => {
     expect(await verdict(paths)).toBe("false");
   });
 
-  // Nothing piped would otherwise read as no paths, and print an answer.
   test("nothing piped in: exit 1 and no answer", async () => {
     const { exitCode, stdout } = await classify("devnull");
     expect(exitCode).toBe(1);

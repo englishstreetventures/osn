@@ -13,8 +13,6 @@ import { driverErrorText, rowsChanged } from "../../src/index";
 
 class TestD1Db extends Context.Service<TestD1Db, EffectD1Db>()("TestD1Db") {}
 
-// A D1 binding over bun:sqlite, answering the calls @effect/sql-d1 makes:
-// prepare, then bind, then all or raw. These tests make no batch.
 function fakeD1(db: Database) {
   let prepares = 0;
   const binding = {
@@ -47,7 +45,6 @@ function runtimeOver(binding: ReturnType<typeof fakeD1>) {
 }
 
 describe("effect D1 layer", () => {
-  // the production config turns the prepare cache off. A cached read would reuse a statement prepared under an earlier session.
   it("prepares a statement again for every read", async () => {
     const binding = fakeD1(new Database(":memory:"));
     const rt = runtimeOver(binding);
@@ -69,7 +66,6 @@ describe("effect D1 layer", () => {
     await rt.dispose();
   });
 
-  // on D1 the write result carries meta.changes, and rowsChanged must read it.
   it("rowsChanged reads the true count from a D1 write result", async () => {
     const t = sqliteTable("t", { id: text("id").primaryKey(), v: text("v") });
     const binding = fakeD1(new Database(":memory:"));
@@ -87,7 +83,6 @@ describe("effect D1 layer", () => {
     await rt.dispose();
   });
 
-  // @effect/sql-d1 has no transactions and dies on the first one.
   it("a transaction on the D1 layer dies rather than succeeding", async () => {
     const binding = fakeD1(new Database(":memory:"));
     const rt = runtimeOver(binding);
@@ -101,7 +96,6 @@ describe("effect D1 layer", () => {
     await rt.dispose();
   });
 
-  // Drizzle's EffectLogger layer writes bound params as annotations, so nothing here may use it.
   it("does not use drizzle's EffectLogger layer", () => {
     const dir = join(dirname(fileURLToPath(import.meta.url)), "../../src/effect");
     const files = readdirSync(dir).filter((file) => file.endsWith(".ts"));
@@ -112,7 +106,6 @@ describe("effect D1 layer", () => {
     expect(using).toEqual([]);
   });
 
-  // The layer is built once per runtime, so every effect sees one handle.
   it("builds the handle once per runtime", async () => {
     const rt = runtimeOver(fakeD1(new Database(":memory:")));
     const grab = Effect.gen(function* () {
@@ -123,7 +116,6 @@ describe("effect D1 layer", () => {
     await rt.dispose();
   });
 
-  // A failed write must not render its bound value in any form a log or response can read.
   it("keeps a bound value out of the failed-query renderings", async () => {
     const NAME = "Annabelle Quigley-Smythe";
     const rt = runtimeOver(fakeD1(new Database(":memory:")));
@@ -142,7 +134,6 @@ describe("effect D1 layer", () => {
     await rt.dispose();
   });
 
-  // A UNIQUE violation reaches the caller as an Effect Cause; driverErrorText must still find the reason.
   it("lets driverErrorText find the database reason inside an Effect Cause", async () => {
     const rt = runtimeOver(fakeD1(new Database(":memory:")));
     const exit = await rt.runPromiseExit(

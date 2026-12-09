@@ -47,13 +47,6 @@ export interface IdTokenOverrides {
   expiresIn?: string;
 }
 
-/**
- * The claim set this fake issuer mints. The registered claims (`sub`, `iss`,
- * `aud`, `iat`, `exp`) are set on the `SignJWT` builder instead, so only the
- * profile claims live here. The three optional ones are omitted rather than
- * nulled when a test doesn't ask for them — that is what a real token looks
- * like.
- */
 type IdTokenClaims = {
   email: string | null;
   preferred_username: string | null;
@@ -101,9 +94,6 @@ export async function makeOidcTestIssuer(
             ? "https://cdn.test.invalid/a.png"
             : overrides.avatarUrl,
       };
-      // `null` means "issuer did not treat us as first-party" — omit the claim
-      // rather than sending a null, which is what a real non-first-party token
-      // looks like.
       const profileId =
         overrides.osnProfileId === undefined ? TEST_PROFILE_ID : overrides.osnProfileId;
       if (profileId !== null) claims.osn_profile_id = profileId;

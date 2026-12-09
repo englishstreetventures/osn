@@ -20,7 +20,6 @@ const PriceBand = Schema.optional(
   Schema.Union([Schema.Literals(["$", "$$", "$$$", "$$$$"]), Schema.Null]),
 );
 
-// --- Organiser CRM ---
 export const CreateVendorBody = Schema.Struct({
   name: NonEmpty,
   category: CategoryKey,
@@ -45,8 +44,6 @@ export const UpdateVendorBody = Schema.Struct({
 
 export const ReorderVendorsBody = Schema.Struct({
   status: Status,
-  // Capped like tasks/budget: the reorder builds one UPDATE per id, so an
-  // unbounded array is an unbounded write set.
   orderedIds: Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(
     Schema.isMaxLength(500),
   ),

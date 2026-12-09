@@ -185,7 +185,7 @@ mobile shell; at and above it, today's rail is unchanged.
 - `Sidebar.tsx` gets `hidden md:flex`; `Layout` renders both shells and gives
   the content column bottom padding of nav height + safe area on mobile.
 - Bare `/authorize` route keeps rendering with no shell at any width.
-- Tests: extend `tests/components/Sidebar.test.tsx`; new `MobileNav` test
+- Tests: extend `tests/components/Sidebar.dom.test.tsx`; new `MobileNav` test
   (items render, active state, hidden on the bare route).
 
 ### Phase 2 — Bottom-sheet dialogs (fixes F5)

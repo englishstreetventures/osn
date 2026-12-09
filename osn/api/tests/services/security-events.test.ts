@@ -16,30 +16,12 @@ import { holdQueries } from "../helpers/held-query";
 import { stepUpThroughService } from "../helpers/step-up-link";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * The security_events audit trail and its out-of-band notification.
- *
- * Invariants we care about:
- *   • generateRecoveryCodesForAccount writes one unacked security_events row
- *     per call, in the same transaction as the code swap.
- *   • consumeRecoveryCode writes one unacked security_events row per
- *     successful consumption — the takeover half of the threat model.
- *   • listUnacknowledgedSecurityEvents surfaces only unacked rows, newest
- *     first, with the coarse UA label we threaded in from the route.
- *   • acknowledgeSecurityEvent is step-up gated, idempotent on missing
- *     / already-acked IDs, and scoped to the owning account.
- *   • If the email transport rejects, the recovery codes still commit — the
- *     notification is forked + timed-out defence in depth, not the primary
- *     signal.
- */
-
 let baseConfig: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
   baseConfig = await makeTestAuthConfig();
 });
 
-/** Fresh email recorder and the test layer merged with it. */
 function makeEmailCapture() {
   const email = makeLogEmailLive();
   return {
@@ -48,7 +30,6 @@ function makeEmailCapture() {
   };
 }
 
-/** Every email send fails with dispatch_failed: the mailer is broken and the audit row must still commit. */
 const failingEmailLayer = Layer.succeed(EmailService, {
   send: () =>
     Effect.fail(new EmailError({ reason: "dispatch_failed", cause: "simulated SMTP failure" })),
@@ -60,16 +41,10 @@ const registered = (auth: ReturnType<typeof createAuthService>, email: string, h
     return profile;
   });
 
-/**
- * Drives the step-up through the emailed link and returns a single-use token. Each call
- * mints a fresh token — step-up jti is consumed on first verify, so tests
- * that ack multiple events need one token per ack OR a bulk-ack call.
- */
 const mintStepUp = (
   auth: ReturnType<typeof createAuthService>,
   accountId: string,
   capture: ReturnType<typeof makeEmailCapture>,
-  // The ack gates are purpose-bound; default to the ceremony these tests drive.
   purpose: StepUpPurpose = "security_event_ack",
 ) => stepUpThroughService(auth, accountId, purpose, capture.recorded);
 
@@ -107,9 +82,6 @@ describe("generateRecoveryCodesForAccount → security_events", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The email notification is forked + timed out. A failing email dispatch
-  // must not roll back the generate — that would let an attacker DoS the
-  // recovery surface by making the inbox reject mail.
   it.effect("generate still succeeds when the email transport rejects", () =>
     Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
@@ -120,7 +92,6 @@ describe("generateRecoveryCodesForAccount → security_events", () => {
       );
       expect(codes).toHaveLength(10);
 
-      // Audit row still committed.
       const { events } = yield* auth.listUnacknowledgedSecurityEvents(profile.accountId);
       expect(events).toHaveLength(1);
     }).pipe(Effect.provide(Layer.merge(createTestLayer(), failingEmailLayer))),
@@ -136,12 +107,10 @@ describe("consumeRecoveryCode → security_events", () => {
       const { recoveryCodes: codes } = yield* auth.generateRecoveryCodesForAccount(
         profile.accountId,
       );
-      // One event from the generate.
       const afterGen = yield* auth.listUnacknowledgedSecurityEvents(profile.accountId);
       expect(afterGen.events).toHaveLength(1);
       expect(afterGen.events[0]!.kind).toBe("recovery_code_generate");
 
-      // Consume — should add a second row, kind recovery_code_consume.
       yield* auth.consumeRecoveryCode("sev-consume@example.com", codes[0]!);
       const afterConsume = yield* auth.listUnacknowledgedSecurityEvents(profile.accountId);
       expect(afterConsume.events).toHaveLength(2);
@@ -171,15 +140,11 @@ describe("consumeRecoveryCode → security_events", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Failed consume attempts (invalid code, unknown identifier) must NOT
-  // record an audit row — we only record on true takeover events.
   it.effect("failed consume attempts do not record an audit row", () =>
     Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
       const profile = yield* registered(auth, "sev-badcode@example.com", "sevbadcode");
       yield* auth.generateRecoveryCodesForAccount(profile.accountId);
-      // The generate recorded one row; no new rows should appear after a
-      // failed consume.
       yield* Effect.flip(
         auth.consumeRecoveryCode("sev-badcode@example.com", "dead-beef-cafe-0000"),
       );
@@ -206,8 +171,6 @@ describe("listUnacknowledgedSecurityEvents", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The list returns at most 50 rows, so the Settings banner reads a bounded
-  // set whatever the account holds.
   it.effect("caps results at 50 even when more unacked rows exist", () =>
     Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
@@ -220,7 +183,6 @@ describe("listUnacknowledgedSecurityEvents", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Ack + list mixed state — only unacked rows survive the filter.
   it.effect("excludes acknowledged rows when mixed with unacked rows", () => {
     const cap = makeEmailCapture();
     return Effect.gen(function* () {
@@ -234,7 +196,6 @@ describe("listUnacknowledgedSecurityEvents", () => {
       const beforeAck = yield* auth.listUnacknowledgedSecurityEvents(profile.accountId);
       expect(beforeAck.events).toHaveLength(3);
 
-      // Ack the newest row; the other two must still surface.
       const stepUpToken = yield* mintStepUp(auth, profile.accountId, cap);
       yield* auth.acknowledgeSecurityEvent(profile.accountId, beforeAck.events[0]!.id, stepUpToken);
       const afterAck = yield* auth.listUnacknowledgedSecurityEvents(profile.accountId);
@@ -245,10 +206,6 @@ describe("listUnacknowledgedSecurityEvents", () => {
   });
 });
 
-// The defensive branches in notifyRecovery are unreachable in production
-// (FK + step-up guarantee an account exists, and the mailer is configured in
-// deploy envs). Silent drift that removes the null-check could leak a "sent"
-// metric for a notification that never actually dispatched. Pin it.
 describe("notifyRecovery (defensive branches)", () => {
   it.effect(
     "notifyRecoveryByAccountId resolves without error when the account row is missing",
@@ -258,8 +215,6 @@ describe("notifyRecovery (defensive branches)", () => {
       return Effect.gen(function* () {
         const auth = createAuthService(baseConfig);
         yield* auth.notifyRecoveryByAccountId("acc_doesnotexist00", "recovery_code_generate");
-        // The whole point of the branch: no account row ⇒ nothing dispatched,
-        // so the "sent" metric can never fire for a mail that never went out.
         expect(email.recorded()).toHaveLength(0);
       }).pipe(Effect.provide(layer));
     },
@@ -271,8 +226,6 @@ describe("notifyRecovery (defensive branches)", () => {
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
       yield* auth.notifyRecovery("somebody@example.com", "recovery_code_consume");
-      // Recipient is non-null, so this branch *does* dispatch — the consumed
-      // template, to the address handed in, and nothing else.
       expect(email.recorded()).toHaveLength(1);
       expect(email.recorded()[0]!.template).toBe("recovery-consumed");
       expect(email.recorded()[0]!.to).toBe("somebody@example.com");
@@ -290,10 +243,6 @@ describe("notifyRecovery (defensive branches)", () => {
   });
 });
 
-// The same contract for the shared passkey / cross-device notification
-// helper — its missing-recipient branch is unreachable in production (the
-// account row is read in the same flow that fires the daemon), so pin it
-// directly the way the notifyRecovery branches are pinned above.
 describe("notifySecurityEventByAccountId (defensive branches)", () => {
   it.effect("resolves without error when the account row is missing", () => {
     const email = makeLogEmailLive();
@@ -377,7 +326,6 @@ describe("acknowledgeSecurityEvent (step-up gated)", () => {
       yield* auth.generateRecoveryCodesForAccount(owner.accountId);
       const { events } = yield* auth.listUnacknowledgedSecurityEvents(owner.accountId);
 
-      // Mint a step-up for `other`, then try to use it against `owner`'s event.
       const stepUpToken = yield* mintStepUp(auth, other.accountId, cap);
       const err = yield* Effect.flip(
         auth.acknowledgeSecurityEvent(owner.accountId, events[0]!.id, stepUpToken),
@@ -412,27 +360,19 @@ describe("acknowledgeSecurityEvent (step-up gated)", () => {
       yield* auth.generateRecoveryCodesForAccount(owner.accountId);
       const { events } = yield* auth.listUnacknowledgedSecurityEvents(owner.accountId);
 
-      // `other` mints their own step-up and tries to ack owner's event. Step-
-      // up is for `other`'s account, so the subject check fails before the
-      // row lookup — test asserts the cross-account attempt fails at the
-      // step-up gate (AuthError), not silently.
       const stepUpToken = yield* mintStepUp(auth, other.accountId, cap);
       const err = yield* Effect.flip(
         auth.acknowledgeSecurityEvent(owner.accountId, events[0]!.id, stepUpToken),
       );
       expect(err._tag).toBe("AuthError");
 
-      // `other` acks owner's event id as itself: the step-up passes, and the
-      // row, scoped to another account, is not touched.
       const ownToken = yield* mintStepUp(auth, other.accountId, cap);
       const result = yield* auth.acknowledgeSecurityEvent(other.accountId, events[0]!.id, ownToken);
       expect(result.acknowledged).toBe(false);
 
-      // Owner's list is untouched.
       const stillThere = yield* auth.listUnacknowledgedSecurityEvents(owner.accountId);
       expect(stillThere.events).toHaveLength(1);
 
-      // The step-up was spent all the same.
       const replayed = yield* Effect.flip(
         auth.acknowledgeSecurityEvent(other.accountId, events[0]!.id, ownToken),
       );
@@ -451,8 +391,6 @@ describe("acknowledgeSecurityEvent (step-up gated)", () => {
       const auth = createAuthService(baseConfig);
       const profile = yield* registered(auth, "sev-malformed@example.com", "sevmalformed");
 
-      // The step-up is checked first: a malformed id with a bad token is
-      // refused, not answered.
       const unverified = yield* Effect.flip(
         auth.acknowledgeSecurityEvent(profile.accountId, "not-a-valid-id", "not.a.jwt"),
       );
@@ -535,10 +473,6 @@ describe("acknowledgeAllSecurityEvents (bulk path)", () => {
   });
 });
 
-/**
- * An acknowledgement reports and counts the rows its own write changed. Each
- * case holds the acknowledging UPDATE while another write lands.
- */
 describe("acknowledgement while another write lands", () => {
   function makeHeld() {
     const { db, sqlite, email } = createTestLayerWithSqlite();
@@ -592,7 +526,6 @@ describe("acknowledgement while another write lands", () => {
         auth.acknowledgeAllSecurityEvents(profile.accountId, token),
       );
       yield* Effect.promise(() => write.reached);
-      // A second event lands before the acknowledging write runs.
       sqlite
         .query(
           `INSERT INTO security_events (id, account_id, kind, created_at, acknowledged_at)
@@ -612,11 +545,6 @@ describe("acknowledgement while another write lands", () => {
   });
 });
 
-/**
- * An `email_changed` row is held for 7 days after the change: no factor
- * acknowledges it until then, and any factor the gate admits does after.
- * Ack-all acknowledges every other row and leaves a held one.
- */
 describe("the hold on an email_changed row", () => {
   const HOLD = 7 * 24 * 60 * 60;
   const nowSec = () => Math.floor(Date.now() / 1000);
@@ -663,7 +591,6 @@ describe("the hold on an email_changed row", () => {
           yield* ackToken(auth, profile.accountId),
         ),
       );
-      // A passkey the account has held for a year is refused too.
       const oldPasskey = yield* mintStepUpToken(
         auth,
         profile.accountId,
@@ -689,7 +616,6 @@ describe("the hold on an email_changed row", () => {
 
   it.effect("the hold ends exactly 7 days after the change", () => {
     const { layer, seed, acknowledged } = makeSeeded();
-    // One frozen second for the test and the service, so the edge is exact.
     const frozen = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(frozen);
     return Effect.gen(function* () {
@@ -743,7 +669,6 @@ describe("the hold on an email_changed row", () => {
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
       const profile = yield* registered(auth, "sev-hold-noop@example.com", "sevholdnoop");
-      // Inside its hold, but already acknowledged: a no-op, not a refusal.
       const id = seed(profile.accountId, "email_changed", nowSec() - 60);
       markAcknowledged(id);
       const again = yield* auth.acknowledgeSecurityEvent(
@@ -768,7 +693,6 @@ describe("the hold on an email_changed row", () => {
       const profile = yield* registered(auth, "sev-hold-list@example.com", "sevholdlist");
       const now = nowSec();
       const held = seed(profile.accountId, "email_changed", now - 3600);
-      // Past its hold, so it pages out like any other row.
       const past = seed(profile.accountId, "email_changed", now - HOLD - 3600);
       for (let i = 0; i < 50; i++) seed(profile.accountId, "recovery_code_generate", now - i);
 
@@ -776,7 +700,6 @@ describe("the hold on an email_changed row", () => {
       const ids = events.map((e) => e.id);
       expect(ids).toContain(held);
       expect(ids).not.toContain(past);
-      // Still newest first.
       const times = events.map((e) => e.createdAt);
       expect(times).toEqual(times.toSorted((a, b) => b - a));
     }).pipe(Effect.provide(layer));

@@ -22,10 +22,6 @@ import { DbLive, Db } from "./service";
 
 class SeedError extends Data.TaggedError("SeedError")<{ cause: unknown }> {}
 
-// ---------------------------------------------------------------------------
-// Seed accounts (21 total — 20 single-profile + 1 multi-profile)
-// ---------------------------------------------------------------------------
-
 export function buildSeedAccounts(now: Date): NewAccount[] {
   const acc = (name: string): NewAccount => ({
     id: `acc_seed_${name}`,
@@ -57,14 +53,9 @@ export function buildSeedAccounts(now: Date): NewAccount[] {
     acc("quinn"),
     acc("rosa"),
     acc("sam"),
-    // Multi-account user — exercises the many-profiles-per-account model
     acc("multi"),
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Seed users / profiles (23 total — 20 original 1:1 + 3 multi)
-// ---------------------------------------------------------------------------
 
 /**
  * Seed profiles for development and testing.
@@ -76,7 +67,6 @@ export function buildSeedAccounts(now: Date): NewAccount[] {
  *   usr_seed_multi_main (default), usr_seed_multi_alt, usr_seed_multi_work
  */
 export function buildSeedUsers(now: Date): NewProfile[] {
-  /** Shorthand: single-profile account (1:1 mapping) */
   const solo = (name: string, displayName: string): NewProfile => ({
     id: `usr_seed_${name}`,
     accountId: `acc_seed_${name}`,
@@ -89,37 +79,31 @@ export function buildSeedUsers(now: Date): NewProfile[] {
   });
 
   return [
-    // ── Core trio ─────────────────────────────────────────────────────────
     solo("me", "You (seed)"),
     solo("alice", "Alice Chen"),
     solo("bob", "Bob Martinez"),
 
-    // ── Close friends of "me" ─────────────────────────────────────────────
     solo("charlie", "Charlie Park"),
     solo("dana", "Dana Rivera"),
     solo("eli", "Eli Nakamura"),
 
-    // ── Extended friend circle ────────────────────────────────────────────
     solo("faye", "Faye Okonkwo"),
     solo("george", "George Kim"),
     solo("hana", "Hana Petrov"),
     solo("ivan", "Ivan Torres"),
     solo("jess", "Jess Albright"),
 
-    // ── Friends of friends (not directly connected to "me") ───────────────
     solo("kai", "Kai Sørensen"),
     solo("luna", "Luna Vasquez"),
     solo("milo", "Milo Zhang"),
     solo("nina", "Nina Johansson"),
 
-    // ── Strangers (no connection to "me") ─────────────────────────────────
     solo("omar", "Omar Farouk"),
     solo("priya", "Priya Sharma"),
     solo("quinn", "Quinn O'Brien"),
     solo("rosa", "Rosa Delgado"),
     solo("sam", "Sam Oduya"),
 
-    // ── Multi-account profiles (acc_seed_multi owns all three) ────────────
     {
       id: "usr_seed_multi_main",
       accountId: "acc_seed_multi",
@@ -155,10 +139,6 @@ export function buildSeedUsers(now: Date): NewProfile[] {
     },
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Seed connections
-// ---------------------------------------------------------------------------
 
 /** A seeded profile row, whose `isDefault` can be decided by the insert. */
 type SeedProfileRow = Omit<NewProfile, "isDefault"> & { isDefault?: boolean | SQL<boolean> };
@@ -224,21 +204,18 @@ export function buildSeedConnections(now: Date): NewConnection[] {
   const MULTI_ALT = "usr_seed_multi_alt";
 
   return [
-    // ── "me" ↔ direct friends (accepted) ──────────────────────────────────
     conn(ME, ALICE),
     conn(ME, BOB),
     conn(ME, CHARLIE),
     conn(ME, DANA),
     conn(ME, ELI),
-    conn(FAYE, ME), // Faye requested, me accepted
+    conn(FAYE, ME),
     conn(GEORGE, ME),
     conn(HANA, ME),
 
-    // ── "me" — pending requests ───────────────────────────────────────────
-    conn(IVAN, ME, "pending"), // Ivan wants to connect, me hasn't accepted
-    conn(ME, JESS, "pending"), // me requested, Jess hasn't accepted
+    conn(IVAN, ME, "pending"),
+    conn(ME, JESS, "pending"),
 
-    // ── Cross-links between me's friends ──────────────────────────────────
     conn(ALICE, BOB),
     conn(CHARLIE, DANA),
     conn(ELI, FAYE),
@@ -247,7 +224,6 @@ export function buildSeedConnections(now: Date): NewConnection[] {
     conn(BOB, ELI),
     conn(DANA, GEORGE),
 
-    // ── Friends-of-friends (connected to alice/bob, NOT to me) ────────────
     conn(ALICE, KAI),
     conn(ALICE, LUNA),
     conn(BOB, MILO),
@@ -255,41 +231,25 @@ export function buildSeedConnections(now: Date): NewConnection[] {
     conn(KAI, LUNA),
     conn(MILO, NINA),
 
-    // ── Stranger connections (isolated from "me") ─────────────────────────
     conn(OMAR, PRIYA),
-    conn(OMAR, NINA), // omar knows nina through bob's circle, but not me
+    conn(OMAR, NINA),
 
-    // ── Multi-account cross-profile connections ───────────────────────────
-    conn(ALICE, MULTI_MAIN), // alice knows multi's main profile
-    conn(BOB, MULTI_ALT), // bob knows multi's alt profile
-    conn(MULTI_MAIN, MULTI_ALT), // two profiles of same account can interact
+    conn(ALICE, MULTI_MAIN),
+    conn(BOB, MULTI_ALT),
+    conn(MULTI_MAIN, MULTI_ALT),
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Seed service accounts + keys
-// ---------------------------------------------------------------------------
 
 export function buildSeedServiceAccounts(now: Date): NewServiceAccount[] {
   return [
     {
       serviceId: "pulse-api",
-      // The full pulse-api scope union — MUST equal what both boot
-      // registrations send (`graphBridge.ts` REGISTERED_SCOPES and
-      // `outbound-arc.ts` ALLOWED_SCOPES). allowedScopes is stored per
-      // service and each /register-service upsert replaces it wholesale, so
-      // divergent values ping-pong on boot/rotation.
-      // graph:resolve-account gates /graph/internal/profile-account.
       allowedScopes: "graph:read,graph:resolve-account,step-up:verify,app-enrollment:write",
       createdAt: now,
       updatedAt: now,
     },
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Seed organisations
-// ---------------------------------------------------------------------------
 
 export function buildSeedOrganisations(now: Date): NewOrganisation[] {
   return [
@@ -316,13 +276,8 @@ export function buildSeedOrganisations(now: Date): NewOrganisation[] {
   ];
 }
 
-// ---------------------------------------------------------------------------
-// Seed organisation members
-// ---------------------------------------------------------------------------
-
 export function buildSeedOrgMembers(now: Date): NewOrganisationMember[] {
   return [
-    // ── Seed Club — owned by alice, bob + multi_main as members ───────────
     {
       id: "orgm_seed_1",
       organisationId: "org_seed_club",
@@ -345,8 +300,6 @@ export function buildSeedOrgMembers(now: Date): NewOrganisationMember[] {
       createdAt: now,
     },
 
-    // ── Seed Workplace — owned by multi_work, charlie + multi_alt as members
-    // Tests: multiple profiles from same account in same org
     {
       id: "orgm_seed_4",
       organisationId: "org_seed_work",
@@ -370,10 +323,6 @@ export function buildSeedOrgMembers(now: Date): NewOrganisationMember[] {
     },
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Run seed
-// ---------------------------------------------------------------------------
 
 const seed = Effect.gen(function* () {
   const { db } = yield* Db;

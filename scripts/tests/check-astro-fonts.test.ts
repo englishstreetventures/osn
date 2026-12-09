@@ -5,9 +5,6 @@ import { join } from "node:path";
 
 import { checkAstroFonts, familyNamesFromAstroConfig } from "../check-astro-fonts";
 
-// Every test builds its own throwaway `dist/` under a fresh temp directory,
-// tracked here so `afterEach` can remove it even when a test fails partway
-// through building its fixture.
 let currentDir: string | undefined;
 
 afterEach(async () => {
@@ -81,8 +78,6 @@ test("failure mode 1 — fonts dir exists but is empty — fails", async () => {
 test("failure mode 2 — fonts dir has files but nothing emits @font-face — fails", async () => {
   const distDir = await makeDist();
   await mkdir(join(distDir, "_astro", "fonts"), { recursive: true });
-  // A stale file left behind by an unrelated step is not evidence of a real
-  // font build — the guard still requires the CSS half.
   await writeFile(join(distDir, "_astro", "fonts", "leftover.woff2"), "stale-bytes");
   await writeFile(join(distDir, "index.html"), `<html><body>no fonts here</body></html>`);
 
@@ -120,7 +115,6 @@ test("an @font-face rule nested under a subdirectory's .css file still counts", 
   expect(await checkAstroFonts(distDir)).toEqual([]);
 });
 
-// The config shape all three packages use, trimmed to what the parser reads.
 const TWO_FAMILY_CONFIG = `
 export default defineConfig({
   experimental: {
@@ -153,11 +147,6 @@ test("familyNamesFromAstroConfig finds nothing when there is no fonts array", ()
   expect(familyNamesFromAstroConfig("export default defineConfig({});")).toEqual([]);
 });
 
-// Astro drops a family whose metadata fetch failed and CONTINUES — it emits
-// neither a real @font-face nor even the optimizedFallbacks rule for it.
-// Every package here declares two families, so a partial outage leaves the
-// surviving family satisfying both whole-build checks while the other
-// silently vanishes.
 test("a build missing ONE of two declared families is caught", async () => {
   const distDir = await makeDist();
   await mkdir(join(distDir, "_astro", "fonts"), { recursive: true });
@@ -187,8 +176,6 @@ test("a build carrying both declared families passes", async () => {
   expect(await checkAstroFonts(distDir, TWO_FAMILY_CONFIG)).toEqual([]);
 });
 
-// A guard that quietly stops guarding when its input changes shape is worse
-// than no guard, so an unparseable config fails rather than passes.
 test("a config the parser cannot read fails rather than passing", async () => {
   const distDir = await makeDist();
   await mkdir(join(distDir, "_astro", "fonts"), { recursive: true });
@@ -203,8 +190,6 @@ test("a config the parser cannot read fails rather than passing", async () => {
   expect(findings[0]!.problem).toContain("could not read any font family name");
 });
 
-// A bare recursive readdir returns subdirectories too, so an empty nested
-// directory must not read as "fonts present".
 test("an empty subdirectory under _astro/fonts does not count as a font file", async () => {
   const distDir = await makeDist();
   await mkdir(join(distDir, "_astro", "fonts", "schibsted"), { recursive: true });

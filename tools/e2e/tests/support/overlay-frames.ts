@@ -1,22 +1,3 @@
-/**
- * One frame of a Kobalte overlay's open or close, held and read in the page.
- *
- * `@shared/ui`'s overlays open on the `ui-enter` keyframes and close on
- * `ui-exit` (`shared/design-tokens/src/tokens.css`), each a 120ms or 80ms run,
- * too short to catch by reading after an action. A `Dialog` sheet below `md`
- * slides by `transform` and `opacity` transitions instead, over 320ms in and
- * 200ms out, and runs `ui-sheet-enter` and `ui-sheet-exit`, keyframes that
- * move nothing, beside them. `holdOverlay` listens for the named run's
- * `animationstart` in the page, pauses every animation and transition on the
- * panel and on the scrim before it at the same fraction of each one's run,
- * reads the panel, and lets them all finish, as
- * `shared/ui/tests/overlay-motion.browser.test.tsx` does. It waits on the read
- * itself, never on a clock (`tests/flows.test.ts` forbids timeouts).
- *
- * The listener goes in before the action that opens or closes the overlay,
- * and catches the first matching run after it.
- */
-
 import type { Page } from "@playwright/test";
 
 /** The keyframes a Kobalte overlay opens or closes on: the card's two, or a sheet's two. */
@@ -64,8 +45,6 @@ export async function holdOverlay(
         const panel = event.target;
         if (!(panel instanceof HTMLElement) || !panel.matches(sel)) return;
         document.removeEventListener("animationstart", listen, true);
-        // A dialog's scrim is the fixed element Kobalte draws just before it;
-        // a menu or popover has none.
         const before = panel.previousElementSibling;
         const scrim =
           before instanceof HTMLElement && getComputedStyle(before).position === "fixed"

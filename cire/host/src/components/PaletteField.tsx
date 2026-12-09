@@ -25,13 +25,6 @@ export interface PaletteState {
   seeds: Partial<Record<keyof PaletteSeeds, string | null>>;
 }
 
-/**
- * The five seed roles, in the order they read on the page — page, then paper,
- * then what's written on it, then the two accents. Each is shown under its seed
- * name, so the builder, the wiki and the code all say "gilt" for the same
- * colour. The names carry no meaning on their own, so each keeps the plain
- * description of where it lands.
- */
 const ROLES: { key: keyof PaletteSeeds; label: string; hint: string }[] = [
   { key: "ground", label: "Ground", hint: "The background behind everything." },
   { key: "card", label: "Card", hint: "Event cards, panels and pop-ups." },
@@ -40,7 +33,6 @@ const ROLES: { key: keyof PaletteSeeds; label: string; hint: string }[] = [
   { key: "bloom", label: "Bloom", hint: "Small flourishes and markers." },
 ];
 
-/** Human names for the curated schemes. */
 const PRESET_LABELS = {
   evergreen: "Evergreen",
   jewel: "Jewel",
@@ -80,34 +72,18 @@ export default function PaletteField(props: {
   adjustments?: PaletteAdjustment[];
 }) {
   const base = () => PALETTE_PRESETS[props.value.preset ?? DEFAULT_PRESET];
-  // Memoised for the same reason as the builder's previewTokens: the trigger is
-  // a pointer-rate drag, and `tokens` + `adjusted` would each re-parse the same
-  // five seeds independently on every frame. The internal memos short-circuit
-  // when the parent supplies the shared result.
   const seeds = createMemo(() => resolvedSeeds(props.value));
   const internalTokens = createMemo(() => (props.tokens ? undefined : derivePalette(seeds())));
   const tokens = () => props.tokens ?? internalTokens()!;
-  // Which of the organiser's colours had to move to stay legible. Empty is the
-  // normal case, and its emptiness is the signal that nothing needs explaining.
   const internalAdjusted = createMemo(() =>
     props.adjustments ? undefined : paletteAdjustments(seeds()),
   );
   const adjusted = () => props.adjustments ?? internalAdjusted()!;
-  // The legibility problems the derivation could NOT fix for them. Read off the
-  // shared token map, so this costs four contrast ratios per change rather than
-  // a second derivation, and can only ever report what the invite really paints.
-  //
-  // `equals` matters here because `tokens()` is a NEW object on every
-  // pointermove frame of a colour drag and `paletteContrastWarnings` allocates
-  // fresh results from it, so without a comparator every frame would notify
-  // even when the numbers are byte-identical — which is the common case, since
-  // dragging one seed leaves the other pairs' ratios untouched.
   const warnings = createMemo(() => paletteContrastWarnings(tokens()), undefined, {
     equals: (a, b) =>
       a.length === b.length && a.every((w, i) => w.id === b[i]!.id && w.ratio === b[i]!.ratio),
   });
 
-  /** Pick a preset: adopt its five colours wholesale, dropping earlier nudges. */
   const choosePreset = (key: PalettePresetKey) => props.onChange({ preset: key, seeds: {} });
 
   const setSeed = (key: keyof PaletteSeeds, value: string | null) =>
@@ -131,8 +107,6 @@ export default function PaletteField(props: {
                   onClick={() => choosePreset(key)}
                   class="flex items-center"
                 >
-                  {/* The five colours themselves are the label — a scheme is
-                      easier to recognise than to read. */}
                   <span class="flex" aria-hidden="true">
                     <For each={[preset.ground, preset.card, preset.ink, preset.gilt, preset.bloom]}>
                       {(colour) => (
@@ -143,8 +117,6 @@ export default function PaletteField(props: {
                       )}
                     </For>
                   </span>
-                  {/* The word in the glass's inks and weight, its width held
-                      at medium, as a glass pill's word is. */}
                   <span class={GLASS_WORD} data-label={PRESET_LABELS[key]}>
                     {PRESET_LABELS[key]}
                   </span>
@@ -178,9 +150,6 @@ export default function PaletteField(props: {
         </div>
       </div>
 
-      {/* What the five seeds actually produce. Shows the derived surfaces and
-          text side by side, which is the part an organiser cannot picture from
-          five swatches alone. */}
       <div class="flex flex-col gap-2">
         <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
           Live preview
@@ -190,11 +159,6 @@ export default function PaletteField(props: {
           class="border-border overflow-hidden rounded-sm border"
           style={{ ...tokens(), "background-color": "var(--color-bg)" }}
         >
-          {/* The body face, weight and style ride the wrapper and cascade to
-              every line below it — the same way `global.css` applies them to
-              the guest invite's <body>. The heading pins its own pair, so an
-              italic body never drags the heading along. Arbitrary properties,
-              matching `SectionSample` and the guest packs. */}
           <div
             class="flex flex-col gap-3 p-4 [font-weight:var(--invite-body-weight,400)] [font-style:var(--invite-body-style,normal)]"
             style={{ "font-family": "var(--font-body)" }}
@@ -205,12 +169,6 @@ export default function PaletteField(props: {
             >
               Celebrate with us
             </span>
-            {/* Follows the typography variables, with the packs' base look as
-                each fallback (from `@cire/theme`, not retyped), so a size /
-                weight / italics pick shows HERE — this preview sits directly
-                under the Look card's typography controls, and a hardcoded
-                `font-light italic` sample would flatly contradict an explicit
-                "Bold" or "Normal". */}
             <span
               class="leading-none"
               style={{
@@ -260,9 +218,6 @@ export default function PaletteField(props: {
         </figure>
       </div>
 
-      {/* Contrast is enforced in the derivation, not merely warned about — so
-          this reports what was changed rather than asking the organiser to fix
-          it themselves. */}
       <Show when={adjusted().length > 0}>
         <div role="status">
           <Notice size="sm" tone="accent">
@@ -276,44 +231,16 @@ export default function PaletteField(props: {
         </div>
       </Show>
 
-      {/* …and the pairs derivation deliberately leaves alone, which are the only
-          ones that can still reach a guest illegible. A warning rather than a
-          block: the organiser's colours are theirs, and the fix (usually moving
-          the card colour back toward the page) is a design decision, not one the
-          builder can make for them. */}
-      {/* The live region is ALWAYS mounted, with the `Show` inside it rather
-          than around it. A `role="status"` inserted together with its
-          content is announced unreliably, and this one's trigger is a pointer
-          drag — so wrapping it would have mounted and unmounted the region (and
-          reflowed the sidebar under it) at frame rate whenever a colour hovered
-          on a contrast boundary. Mounted once, it announces on change and the
-          flip costs only its children. The notice inside is a warning, not an
-          error: nothing is blocked. */}
       <div role="status">
         <Show when={warnings().length > 0}>
           <Notice size="sm" tone="warn">
             <div class="flex flex-col gap-1">
               <span>Some colours are hard to read</span>
-              {/* `Index`, not `For`. `For` reconciles by item REFERENCE, and
-              `paletteContrastWarnings` allocates fresh objects from a token map
-              whose identity changes every pointermove frame of a colour drag —
-              so no row would ever match and all of them would be torn down and
-              rebuilt per frame, for text that is usually byte-identical. The
-              list is a fixed set of positions drawn from a four-entry table
-              while the CONTENTS move continuously, which is exactly what
-              `Index` is for: rows survive and only the ratio text is patched. */}
               <ul class="flex flex-col gap-0.5">
                 <Index each={warnings()}>
                   {(warning) => (
                     <li>
                       {warning().message}{" "}
-                      {/* The numbers are the one part that moves per frame, and
-                      `role="status"` is implicitly atomic — so leaving them in
-                      the announced text re-reads the whole block on every
-                      pointermove. Hidden from the accessibility tree, they stay
-                      live for the eye while the announcement changes only when
-                      the set of failing pairs does. The ratio is a diagnostic
-                      for tuning a colour, not information the message lacks. */}
                       <span class="tabular-nums" aria-hidden="true">
                         ({warning().ratio}:1, needs {warning().required}:1)
                       </span>

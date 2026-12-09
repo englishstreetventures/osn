@@ -1,15 +1,3 @@
-// Who holds which checklist task on the sample wedding. Consumed only by
-// cire/db/seed/generate.ts.
-//
-// Enough for the checklist's holder stack to show each of its states on the
-// dev tier: a task two co-hosts share, a task one co-host holds, a done task
-// someone held, and a task every seat holds, so the stack has more people than
-// it shows faces for. Every other task is held by nobody.
-//
-// Each row names a task from ./tasks.ts and a seat from ./hosts.ts. Rows are
-// written in this order in one second, and a task's holders read back in the
-// order they were added, so this order is the order the checklist shows them.
-
 import { hosts } from "./hosts";
 import { tasks } from "./tasks";
 

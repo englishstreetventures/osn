@@ -5,23 +5,6 @@ import { join } from "node:path";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-// Proof for migration 20261207130156_enquiry_routing.
-//
-// `vendor_enquiries` gains `routing`: `thread` for an enquiry that is, or waits
-// to be, a conversation in Cire, `email` for one sent to a vendor without a
-// subscription as an email. Every enquiry from before the column is a thread,
-// and so is every row a Worker from before it inserts, which names no
-// `routing`. The buffered hand-off's partial index is rebuilt to cover threads
-// only, so the daily sweep never reads an email enquiry's stored message as
-// one waiting for a chat. `email_due_at` marks an email enquiry whose email
-// the transport has not accepted yet; a CHECK keeps it off threads, and a
-// partial index holds the owed ones for the sweep, least recently tried
-// first. `email_carries_address`, `emailed_at`, `email_attempts`,
-// `email_failed_at` and `handoff_until` say which form an email takes, that
-// it went out, how often it was tried, that it was given up, and that a
-// hand-off to Zap is in flight; a CHECK keeps a given-up email neither owed
-// nor sent.
-
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
 const MIG = "20261207130156_enquiry_routing.sql";
 
@@ -41,7 +24,6 @@ function databaseBefore(): Database {
   return db;
 }
 
-/** One wedding, its CRM row for `dv_1`, and an enquiry to that listing, as a Worker before the column writes one. */
 function enquiryBefore(db: Database, id: string, weddingId: string, pendingBody: string | null) {
   db.query(
     "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES (?, ?, ?, 1, 1)",

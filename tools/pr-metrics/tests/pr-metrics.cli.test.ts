@@ -1,16 +1,3 @@
-// The pure-function tests feed `aggregateSpend` and friends synthetic records
-// and never touch the `import.meta.main` block, so they prove nothing about
-// whether the real script finds a transcript on disk, reads a real `git diff`,
-// or writes a file anyone can read. These tests run the actual script as a
-// subprocess against a throwaway git repository and a throwaway sessions
-// directory shaped like `~/.claude/projects`.
-//
-// The subagent case is the one worth spelling out: subagent transcripts live
-// in `<project>/<session-id>/subagents/*.jsonl`, a sibling of the main
-// `.jsonl` rather than part of it. A collector that globs only the top level
-// silently under-reports every delegated task, and no unit test over
-// pre-parsed records can catch that.
-
 import { expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -56,25 +43,15 @@ interface CliRun {
   stdout: string;
   stderr: string;
   card: Card;
-  /** The written file after each invocation, in order. */
   writes: { mtimeMs: number; text: string }[];
-  /** Every file in the output directory after the last invocation, by name. */
   files: Record<string, string>;
-  /** And each one's modification time then. */
   mtimes: Record<string, number>;
 }
 
 interface RunOptions {
-  /** What a stubbed `gh pr view <n> --json state,mergedAt` prints, by pull
-   * request number. Given, the runs see a stub `gh` and no credentials. */
   ghPrView?: Record<number, string>;
 }
 
-/**
- * `laterArgs` replaces `extraArgs` from the second invocation on, so a test can
- * prove what a *changed* re-run does. Without it every invocation is identical
- * and `sameApartFromGeneratedAt` alone would explain an untouched file.
- */
 async function run(
   extraArgs: string[] = [],
   invocations = 1,
@@ -85,8 +62,6 @@ async function run(
   const dir = await mkdtemp(join(tmpdir(), "pr-metrics-cli-"));
 
   try {
-    // A real repository, because the script shells out to `git diff --numstat`
-    // and `git rev-list` rather than being handed a diff.
     const git = async (...args: string[]) => {
       const proc = Bun.spawn(["git", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
       await proc.exited;
@@ -109,8 +84,6 @@ async function run(
     await git("add", ".");
     await git("commit", "-qm", "work");
 
-    // `~/.claude/projects/<encoded-cwd>/` layout, including the subagents
-    // subdirectory that holds delegated spend.
     const project = join(dir, "sessions", "-some-encoded-worktree");
     const subagents = join(project, "sess-1", "subagents");
     await mkdir(subagents, { recursive: true });
@@ -132,7 +105,6 @@ async function run(
             { type: "tool_use", name: "Edit", input: { file_path: "osn/api/src/auth.ts" } },
           ],
         }),
-        // Typed while the agent was working: the harness queues it.
         record({
           type: "attachment",
           timestamp: "2026-09-07T10:01:15.000Z",
@@ -143,7 +115,6 @@ async function run(
             origin: { kind: "human" },
           },
         }),
-        // Queued by a sender the collector does not know: no turn, and a warning.
         record({
           type: "attachment",
           timestamp: "2026-09-07T10:01:20.000Z",
@@ -153,19 +124,16 @@ async function run(
             origin: { kind: "remote-human" },
           },
         }),
-        // Typed once the agent had stopped: a new instruction, not an interruption.
         record({
           type: "user",
           timestamp: "2026-09-07T10:02:00.000Z",
           message: { content: "now the docs" },
         }),
-        // Machinery that also arrives as role user; must not count as a turn.
         record({
           type: "user",
           timestamp: "2026-09-07T10:02:01.000Z",
           message: { content: "<system-reminder>noise</system-reminder>" },
         }),
-        // Another branch's line in the same file — must be ignored.
         JSON.stringify({
           type: "assistant",
           gitBranch: "feat/some-other-branch",
@@ -185,10 +153,6 @@ async function run(
       }),
     );
 
-    // The stub answers `pr view` from `options.ghPrView` and fails every other
-    // call. Executable with a shebang, or Bun skips it and resolves the real
-    // `gh`; the blanked tokens are the second line of defence, as in
-    // `runResolving` below.
     let env: Record<string, string | undefined> | undefined;
     if (options.ghPrView !== undefined) {
       const binDir = join(dir, "bin");
@@ -225,8 +189,6 @@ async function run(
           "bun",
           "run",
           SCRIPT,
-          // First, so a test can override a default below: `flag()` reads the
-          // first occurrence of a flag.
           ...(attempt === 0 ? extraArgs : (laterArgs ?? extraArgs)),
           "--branch",
           BRANCH,
@@ -312,8 +274,6 @@ test("the CLI counts only the prompt sent mid-turn as corrective", async () => {
   expect(card.interaction.corrective_turns).toBe(1);
 });
 
-// A sender the allow-list does not know counts as no turn, which on its own
-// would read as "no interruptions". The warning is what makes it visible.
 test("the CLI names a queued record's unknown sender", async () => {
   const { stderr } = await run();
 
@@ -323,14 +283,9 @@ test("the CLI names a queued record's unknown sender", async () => {
 test("the CLI charges pre-edit exploration to tokens_before_first_edit", async () => {
   const { card } = await run();
 
-  // The Grep message (100 out + 1M cache read) plus the message that made the
-  // first edit (50 out). The subagent's 400 is excluded — a delegated task is
-  // not the main thread hunting for the file.
   expect(card.interaction.tokens_before_first_edit).toBe(1_000_150);
 });
 
-// `retro` passes whatever the issue carries, so the rating rides along with
-// the labels and nobody retypes a number the issue already holds.
 test("the CLI reads the declared rating out of the issue labels", async () => {
   const { card } = await run(["--issue-labels", "product:osn-core,complexity:3"]);
 
@@ -356,14 +311,6 @@ test("the CLI refuses to card main", async () => {
   expect(stderr).toContain("refusing to card `main`");
 });
 
-// --- default paths resolve against the repository ---------------------------
-
-// The documented invocation is `bun run --cwd tools/pr-metrics <cmd>`, and
-// `--cwd` sets the process working directory. A default of `.claude/metrics`
-// resolved against the cwd therefore pointed at `tools/pr-metrics/.claude/
-// metrics`: `report` exited 1 on the command printed in its own README, and
-// `card` silently created that directory inside the package. The SessionEnd
-// hook ends in `|| true`, so every card it wrote went there unnoticed.
 test("card writes to the repository root even when run with --cwd", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pr-metrics-cwd-"));
 
@@ -382,7 +329,6 @@ test("card writes to the repository root even when run with --cwd", async () => 
     await git("commit", "-qm", "seed");
     await git("checkout", "-qb", "feat/cwd-fixture");
 
-    // A package subdirectory, standing in for `tools/pr-metrics`.
     await mkdir(join(dir, "tools", "pr-metrics"), { recursive: true });
 
     const proc = Bun.spawn(
@@ -397,14 +343,12 @@ test("card writes to the repository root even when run with --cwd", async () => 
         "--sessions-dir",
         join(dir, "no-sessions"),
       ],
-      // The point of the test: run from inside the package, as `--cwd` does.
       { cwd: join(dir, "tools", "pr-metrics"), stdout: "pipe", stderr: "pipe" },
     );
 
     const exitCode = await proc.exited;
     expect(exitCode).toBe(0);
 
-    // At the repository root, not under the package.
     expect(await Bun.file(join(dir, ".claude/metrics/feat-cwd-fixture.json")).exists()).toBe(true);
     expect(
       await Bun.file(join(dir, "tools/pr-metrics/.claude/metrics/feat-cwd-fixture.json")).exists(),
@@ -414,11 +358,6 @@ test("card writes to the repository root even when run with --cwd", async () => 
   }
 });
 
-/** Claude Code names a project directory after the session's cwd, with `/` and
- * `.` flattened to `-`. The collector only trusts a `TASK-BRANCH:` marker from a
- * project directory this repository owns, so a fixture has to be named the way
- * a real one would be. `git` resolves symlinks (`/var` → `/private/var` on
- * macOS), so the name comes from git rather than from `mkdtemp`. */
 async function projectDirFor(repo: string): Promise<string> {
   const proc = Bun.spawn(["git", "rev-parse", "--show-toplevel"], { cwd: repo, stdout: "pipe" });
   const top = (await new Response(proc.stdout).text()).trim();
@@ -427,11 +366,6 @@ async function projectDirFor(repo: string): Promise<string> {
   return top.replaceAll(/[/.]/g, "-");
 }
 
-// The marker is a line a skill asks an agent to write, so nothing enforces it.
-// This warning is the whole enforcement story, and it fires on exactly the run
-// where the operator has no other signal — the card that came back empty. A
-// sessions directory with no transcripts gives a count of 0, so this test
-// plants an unmarked one.
 test("the CLI names unmarked subagent transcripts when a card comes back empty", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pr-metrics-warn-"));
   const branch = "feat/nothing-matched";
@@ -450,7 +384,6 @@ test("the CLI names unmarked subagent transcripts when a card comes back empty",
     await git("commit", "-qm", "seed");
     await git("checkout", "-qb", branch);
 
-    // One unmarked subagent under a `main` session: its spend belongs to no card.
     const project = join(dir, "sessions", await projectDirFor(dir));
     const subagents = join(project, "sess-1", "subagents");
     await mkdir(subagents, { recursive: true });
@@ -483,8 +416,6 @@ test("the CLI names unmarked subagent transcripts when a card comes back empty",
 
     expect(stderr).toContain("no session records matched");
     expect(stderr).toContain("1 subagent transcript(s) carry no TASK-BRANCH marker");
-    // The pointer the operator is sent to must exist; a rename would otherwise
-    // break it silently.
     expect(stderr).toContain("wiki/conventions/session-metrics.md");
     expect(
       await Bun.file(
@@ -496,10 +427,6 @@ test("the CLI names unmarked subagent transcripts when a card comes back empty",
   }
 });
 
-// `retro` writes the card, the review adds a commit, and the card is written
-// again — so a second run over unchanged inputs is the common case, not the odd
-// one. Stamping `generated_at` every time turned each of those into a one-line
-// diff with no data behind it.
 test("a second run over unchanged inputs leaves the card file alone", async () => {
   const { writes } = await run([], 2);
 
@@ -508,14 +435,6 @@ test("a second run over unchanged inputs leaves the card file alone", async () =
   expect(writes[1]!.mtimeMs).toBe(writes[0]!.mtimeMs);
 });
 
-// The `SessionEnd` hook in `.claude/settings.json` runs the collector with no
-// `--pr`, `--issue` or `--issue-labels` — it has no way to know them. Left
-// unguarded it therefore overwrites the identity-bearing card `retro` wrote and
-// committed with one whose pull request, issue and declared complexity are all
-// null, into a working tree nobody looks at while the session is closing.
-// `--complexity 8` stands in for that difference here: it genuinely changes the
-// card, so an untouched file cannot be explained by the unchanged-inputs rule
-// the test above covers.
 test("--if-absent leaves an existing card alone even when the new one would differ", async () => {
   const { exitCode, stdout, writes } = await run([], 2, ["--if-absent", "--complexity", "8"]);
 
@@ -533,11 +452,6 @@ test("without --if-absent the same re-run does rewrite the card", async () => {
   expect(JSON.parse(writes[1]!.text).complexity.method).toBe("manual");
 });
 
-// `--format markdown` writes nothing, so it must never be what `--if-absent`
-// skips: `retro` renders the pull-request block with both reachable, on a
-// branch whose card it has just written. Drop the `flag("format") !==
-// "markdown"` conjunct from the guard and every other test here still passes
-// while that block comes out empty on every branch that already has a card.
 test("--if-absent never suppresses the markdown render", async () => {
   const { stdout, writes } = await run([], 2, ["--if-absent", "--format", "markdown"]);
 
@@ -546,11 +460,6 @@ test("--if-absent never suppresses the markdown render", async () => {
   expect(writes[1]!.text).toBe(writes[0]!.text);
 });
 
-// The guard asks whether a card is there, and an unreadable file is not one.
-// A `SessionEnd` hook killed at its 60s timeout mid-write leaves a truncated
-// file; keyed on existence alone the fallback would protect that forever, and
-// nothing short of a person running `retro` would repair it. The un-flagged
-// path already replaces an unparseable card, and this agrees with it.
 test("--if-absent replaces a card that does not parse", async () => {
   const { card, writes } = await run([], 2, ["--if-absent"], ({ outPath }) => {
     require("node:fs").writeFileSync(outPath, '{"schema_version":1,"pr":{"bran');
@@ -561,8 +470,6 @@ test("--if-absent replaces a card that does not parse", async () => {
   expect(card.spend).toBeDefined();
 });
 
-// A file whose JSON parses but which is not a card is the same case — the
-// fallback has no reason to defend it.
 test("--if-absent replaces a file that parses but is not a card", async () => {
   const { card } = await run([], 2, ["--if-absent"], ({ outPath }) => {
     require("node:fs").writeFileSync(outPath, '{"schema_version":1}');
@@ -572,13 +479,6 @@ test("--if-absent replaces a file that parses but is not a card", async () => {
   expect(card.interaction).toBeDefined();
 });
 
-// `branchSlug` maps `feat/x` and `feat-x` to one filename, and
-// `.claude/metrics/` is tracked, so every worktree already holds every merged
-// branch's card. Without a branch check `--if-absent` would read a colliding
-// neighbour as this branch's card and leave that other branch's spend and tool
-// calls standing as this branch's public record — and the hook discards its own
-// output, so nothing would say so. The neighbour here names this run's pull
-// request, so the write is allowed; the next test covers one that does not.
 test("--if-absent replaces a card whose pr.branch is another branch", async () => {
   const { card } = await run([], 2, ["--if-absent"], async ({ outPath }) => {
     const other = JSON.parse(await Bun.file(outPath).text()) as Card;
@@ -591,9 +491,6 @@ test("--if-absent replaces a card whose pr.branch is another branch", async () =
   expect(card.spend.usd_equivalent).not.toBe(999);
 });
 
-// The `SessionEnd` fallback runs with `--if-absent`, and a neighbour's card is
-// not this branch's, so the early exit does not fire. The card still belongs to
-// another pull request, and the fallback must not write over it.
 test("--if-absent leaves a slug neighbour's card alone when it names another pull request", async () => {
   let planted = "";
   const { exitCode, stderr, writes } = await run([], 2, ["--if-absent"], async ({ outPath }) => {
@@ -609,10 +506,6 @@ test("--if-absent leaves a slug neighbour's card alone when it names another pul
   expect(writes[1]!.text).toBe(planted);
 });
 
-// One branch name, two pull requests: the first one's card is committed, and the
-// collector then runs for the second. Transcripts are joined by branch name
-// alone, so the first merge is the only thing that separates the two: the
-// fixture's records run 10:00:00–10:02:01, and #1 merged at 10:00:45.
 const SLUG_FILE = "feat-metrics-cli-fixture.json";
 const SECOND_FILE = "feat-metrics-cli-fixture-2.json";
 const FIRST_MERGE = "2026-09-07T10:00:45Z";
@@ -624,7 +517,6 @@ test("a second pull request on a reused branch name gets its own card, from its 
   ]);
 
   expect(exitCode).toBe(0);
-  // The first card keeps its path and its bytes.
   expect(writes[1]!.text).toBe(writes[0]!.text);
   const first = JSON.parse(files[SLUG_FILE]!) as Card;
   expect(first.pr.number).toBe(1);
@@ -632,7 +524,6 @@ test("a second pull request on a reused branch name gets its own card, from its 
 
   const second = JSON.parse(files[SECOND_FILE]!) as Card;
   expect(second.pr.number).toBe(2);
-  // 50 + 400: the edit and the subagent after the merge; the 100 before it is #1's.
   expect(second.spend.tokens.output).toBe(450);
   expect(second.window.first_ts).toBe("2026-09-07T10:01:00.000Z");
 });
@@ -650,8 +541,6 @@ test("with --resolve-issue the earlier merge time comes from gh", async () => {
   expect((JSON.parse(files[SECOND_FILE]!) as Card).spend.tokens.output).toBe(450);
 });
 
-// `retro` appends this block to the second pull request's body, so it has to
-// name the file the card is in.
 test("the markdown block on a reused branch name names the second card's file", async () => {
   const { exitCode, stdout, files } = await run(["--pr", "1", "--merged-at", FIRST_MERGE], 2, [
     "--pr",
@@ -665,9 +554,6 @@ test("the markdown block on a reused branch name names the second card's file", 
   expect(Object.keys(files)).toEqual([SLUG_FILE]);
 });
 
-// Refreshing the first card while the second pull request is still open: an
-// open pull request comes after every merge, so it bounds the first one's
-// records at its merge rather than leaving their order unknown.
 test("an earlier card is bounded at its own merge when a later pull request is open", async () => {
   const { exitCode, card } = await run(
     ["--pr", "1"],
@@ -690,8 +576,6 @@ test("an earlier card is bounded at its own merge when a later pull request is o
   expect(card.window.last_ts).toBe("2026-09-07T10:00:30.000Z");
 });
 
-/** Plants a card for pull request #2 at `<slug>-2.json`, merged at
- * 10:01:30, built from the card the first run wrote. */
 function plantSecond(fields: { branch?: string; number?: number; mergedAt?: string | null } = {}) {
   return async ({ outPath }: { outPath: string }) => {
     const second = JSON.parse(await Bun.file(outPath).text()) as Card;
@@ -705,9 +589,6 @@ function plantSecond(fields: { branch?: string; number?: number; mergedAt?: stri
   };
 }
 
-// The first card refreshed with no `--merged-at`, after the second exists. Its
-// own card holds the merge time; dropping it would bound nothing and leave the
-// second card's next run with no merge to split at.
 test("refreshing the earlier card keeps its merge time and its window", async () => {
   const { exitCode, card } = await run(
     ["--pr", "1", "--merged-at", FIRST_MERGE],
@@ -736,8 +617,6 @@ test("an earlier card with no merge time of its own takes it from gh", async () 
   expect(card.spend.tokens.output).toBe(100);
 });
 
-// `feat/metrics-cli-fixture-2` flattens to the file a second pull request on
-// `feat/metrics-cli-fixture` takes. That file is another branch's record.
 test("the CLI refuses when another branch's card holds the second card's file", async () => {
   let planted = "";
   const { exitCode, stderr, files } = await run(
@@ -769,7 +648,6 @@ test("the CLI refuses a merge time that is not a date on a reused branch name", 
   expect(Object.keys(files)).toEqual([SLUG_FILE]);
 });
 
-// `retro` writes the card, then a review adds a commit and it runs again.
 test("a re-run over unchanged inputs leaves the second card's file alone", async () => {
   let afterSecondRun = 0;
   const { exitCode, mtimes } = await run(
@@ -787,9 +665,6 @@ test("a re-run over unchanged inputs leaves the second card's file alone", async
   expect(mtimes[SECOND_FILE]).toBe(afterSecondRun);
 });
 
-// With no merge time for the earlier pull request, nothing separates the two
-// pull requests' sessions. Nothing is written, and the advice is the flag that
-// can supply it.
 test("the CLI refuses a reused branch name when the earlier merge time is unknown", async () => {
   const { exitCode, stderr, writes, files } = await run(["--pr", "1"], 2, ["--pr", "2"]);
 
@@ -800,8 +675,6 @@ test("the CLI refuses a reused branch name when the earlier merge time is unknow
   expect(Object.keys(files)).toEqual([SLUG_FILE]);
 });
 
-// `retro` renders the pull-request block from the same run. A refused run must
-// not reach the second pull request's body either.
 test("the CLI refuses to render the markdown block when the earlier merge time is unknown", async () => {
   const { exitCode, stdout, stderr } = await run(["--pr", "1"], 2, [
     "--pr",
@@ -812,8 +685,6 @@ test("the CLI refuses to render the markdown block when the earlier merge time i
 
   expect(exitCode).toBe(1);
   expect(stdout).not.toContain("<details>");
-  // A crash also exits 1 with nothing on stdout; the message is what tells
-  // `retro` it was refused, and why.
   expect(stderr).toContain("merge time is unknown");
 });
 
@@ -831,8 +702,6 @@ test("the CLI refuses when gh cannot answer for the earlier pull request", async
   expect(Object.keys(files)).toEqual([SLUG_FILE]);
 });
 
-// A pull request closed without merging leaves no merge to split at, so no flag
-// can help; the remedy is to treat the two as one piece of work.
 test("the CLI refuses when the earlier pull request closed without merging", async () => {
   const { exitCode, stderr, files } = await run(
     ["--pr", "1"],
@@ -848,10 +717,6 @@ test("the CLI refuses when the earlier pull request closed without merging", asy
   expect(Object.keys(files)).toEqual([SLUG_FILE]);
 });
 
-// A failed `gh` lookup, or the `SessionEnd` fallback before a pull request
-// exists, gives a run with no pull request of its own. It cannot show the card
-// on disk is its own, and the fallback's `|| true` would hide the overwrite.
-// An empty `--pr` reads as absent, the same as no flag.
 test("the CLI refuses a run that names no pull request over a card that names one", async () => {
   const { exitCode, stderr, writes } = await run([], 2, ["--pr", ""]);
 
@@ -860,8 +725,6 @@ test("the CLI refuses a run that names no pull request over a card that names on
   expect(writes[1]!.text).toBe(writes[0]!.text);
 });
 
-// JSON that parses with a `pr` that is not an object is no card a reader could
-// use, the same as a truncated file, and is replaced rather than crashed on.
 test("the CLI replaces a file whose pr is not an object", async () => {
   const { exitCode, card } = await run([], 2, [], ({ outPath }) => {
     require("node:fs").writeFileSync(
@@ -874,8 +737,6 @@ test("the CLI replaces a file whose pr is not an object", async () => {
   expect(card.pr.number).toBe(908);
 });
 
-// The fallback's identity-less card names no pull request, and is there to be
-// replaced by the one `retro` writes.
 test("the CLI replaces a card that names no pull request", async () => {
   const { exitCode, card } = await run([], 2, [], async ({ outPath }) => {
     const fallback = JSON.parse(await Bun.file(outPath).text()) as Card;
@@ -887,10 +748,6 @@ test("the CLI replaces a card that names no pull request", async () => {
   expect(card.pr.number).toBe(908);
 });
 
-// The whole point of this branch is a string in `.claude/settings.json`. Drop a
-// flag from it in a merge and every test above still passes while the unattended
-// fallback resumes clobbering the identity-bearing card — and `>/dev/null 2>&1
-// || true` swallows every sign of it.
 test("the SessionEnd hook still passes the flags this CLI relies on", async () => {
   const settings = (await Bun.file(
     new URL("../../../.claude/settings.json", import.meta.url).pathname,
@@ -904,48 +761,20 @@ test("the SessionEnd hook still passes the flags this CLI relies on", async () =
     .filter((command) => command.includes("tools/pr-metrics") && command.includes("card"));
 
   expect(commands).toHaveLength(1);
-  // Never overwrite the card `retro` committed with this run's identity-less one.
   expect(commands[0]).toContain("--if-absent");
-  // And recover the identity this run was never given, so the card it does
-  // write for a fresh branch is not null for ever.
   expect(commands[0]).toContain("--resolve-issue");
 });
 
-/**
- * `--resolve-issue` against a stubbed `gh`.
- *
- * Its own fixture, because `run()` always passes `--pr` and `--issue`. Executable
- * with a shebang, or Bun skips the stub and resolves the REAL `gh` further down
- * `PATH` — which would send the test to the network with the developer's
- * credentials. The blanked tokens are the second line of defence for the same
- * reason `backfill.test.ts` blanks them: shadowing fails on a `noexec` TMPDIR,
- * and the fall-through then exits non-zero and fails loudly instead of quietly
- * going online.
- *
- * `labels` maps an issue number in this repository to what `gh issue view <n>
- * --repo <this repository> --json labels` prints; a number missing from it makes
- * that call fail. `trackerLabels` is the same for the private tracker, answered
- * the way the one `gh api graphql` call against it is: every listed issue under
- * its `i<n>` alias, `trackerUnreadable` ones as `null` with a non-zero exit, and
- * `trackerRepository: null` as a repository the token cannot see. The stub
- * writes every call it receives to a log, returned as `calls`.
- */
 interface ResolvingOptions {
-  /** The pull request `gh pr list` returns; `null` lists none. */
   pull?: { body?: string; refs: { number: number; repo: string }[] } | null;
-  /** A pull request from a fork on the same branch name, listed first (newest). */
   fork?: { body: string };
   labels?: Record<number, string[]>;
-  /** Written to `NEW-FEAT.md` at the fixture's root. */
   newFeat?: string;
   extraArgs?: string[];
-  /** What `gh repo view` prints; `null` makes the call fail. */
   repoView?: string | null;
-  /** A branch the fixture checkout is switched to before the run. */
   checkout?: string;
   trackerLabels?: Record<number, string[]>;
   trackerUnreadable?: number[];
-  /** `null`: the tracker answers as a repository this token cannot see. */
   trackerRepository?: null;
 }
 
@@ -1094,10 +923,6 @@ esac
   }
 }
 
-// The `SessionEnd` fallback fires as a session closes and is given no `--pr`,
-// `--issue` or `--issue-labels` — it has no way to know them. Unresolved, the
-// card it writes carries a null `complexity.declared` for ever, because nothing
-// re-runs the collector once the transcripts go with the container.
 test("--resolve-issue recovers the pull request, issue and rating", async () => {
   const { card } = await runResolving({
     labels: { 1041: ["product:shared", "area:ops", "complexity:3"] },
@@ -1108,11 +933,6 @@ test("--resolve-issue recovers the pull request, issue and rating", async () => 
   expect(card.complexity).toEqual({ declared: 3, method: "confirmed", issues: 1 });
 });
 
-// The one that must not regress. Many of this repository's pull requests close
-// a finding in the private `englishstreetventures/osn-tracker`, whose `severity:`/`area:`
-// labels must never reach a card committed to a public repository. A pull request
-// that links no issue here takes its rating from the tracker issues it closes —
-// the `complexity:` pair and nothing else — and names no issue.
 const TRACKER = "englishstreetventures/osn-tracker";
 const FINDING_LABELS = ["severity:high", "area:security", "product:osn", "needs:decision"];
 const leaks = /severity:|area:|needs:|product:osn"/;
@@ -1178,8 +998,6 @@ test.each([
   },
 );
 
-// A warning is pasted into test plans and reports that become public, so it
-// counts another repository's issues and never names one beside what was read.
 test("--resolve-issue counts, and does not name, a tracker issue with no rating", async () => {
   const { card, stderr } = await runResolving({
     pull: {
@@ -1197,9 +1015,6 @@ test("--resolve-issue counts, and does not name, a tracker issue with no rating"
   expect(stderr).not.toContain("osn-tracker#");
 });
 
-// `gh pr list --head` matches a branch name in any fork. Only a pull request
-// whose branch lives in this repository is the one a card describes, and only
-// its body decides which tracker issues are asked about.
 test("--resolve-issue ignores a pull request from a fork on the same branch name", async () => {
   const { card, calls } = await runResolving({
     pull: null,
@@ -1210,9 +1025,6 @@ test("--resolve-issue ignores a pull request from a fork on the same branch name
   expect(calls.filter((call) => call.includes("api graphql"))).toEqual([]);
 });
 
-// A stacked pull request has no closing references until it is retargeted to
-// `main`, so its body's tracker line is all there is to read: this one lists
-// none (`refs: []`) and is rated from its body alone.
 test("--resolve-issue takes this repository's pull request when a fork's is newer", async () => {
   const { card, calls } = await runResolving({
     pull: { body: `Closes ${TRACKER}#901041`, refs: [] },
@@ -1225,8 +1037,6 @@ test("--resolve-issue takes this repository's pull request when a fork's is newe
   expect(calls.filter((call) => call.includes("901099"))).toEqual([]);
 });
 
-// Beside an issue here the tracker issues are the branch's own review findings,
-// filed and fixed on it. They add nothing, so nothing is asked about them.
 test("--resolve-issue never asks the tracker about a pull request that closes an issue here", async () => {
   const { card, cardText, calls } = await runResolving({
     pull: {
@@ -1256,9 +1066,6 @@ test("--resolve-issue never asks a third repository, and records not-fetched", a
   expect(calls.filter((call) => call.includes("someone") || call.includes("graphql"))).toEqual([]);
 });
 
-// A body anyone with write access can edit decides how many tracker issues are
-// asked about, and the `SessionEnd` hook that runs this has 60 seconds. A number
-// GraphQL cannot take as an `Int` would fail the whole call.
 test.each([
   ["more than 50 tracker issues", Array.from({ length: 51 }, (_, i) => 902000 + i)],
   ["a number GraphQL cannot take", [900005, 99_999_999_999]],
@@ -1272,8 +1079,6 @@ test.each([
   expect(calls.filter((call) => call.includes("api graphql"))).toEqual([]);
 });
 
-// The cap and the `Int` bound are limits, not refusals: 50 tracker issues,
-// one of them numbered at GraphQL's largest `Int`, are still asked about.
 test("--resolve-issue asks about 50 tracker issues, the largest GraphQL Int among them", async () => {
   const numbers = [...Array.from({ length: 49 }, (_, i) => 902000 + i), 2 ** 31 - 1];
   const { card, calls } = await runResolving({
@@ -1285,9 +1090,6 @@ test("--resolve-issue asks about 50 tracker issues, the largest GraphQL Int amon
   expect(card.complexity).toEqual({ declared: 50, method: "confirmed", issues: 50 });
 });
 
-// GitHub lists the issues a pull request closes by number, not by what the
-// branch was cut for. Taking the first of that list put a $49.77 session
-// against a complexity-1 follow-up it also closed.
 test("--resolve-issue names the first Closes line and divides by every closed issue", async () => {
   const { card } = await runResolving({
     pull: {
@@ -1349,9 +1151,6 @@ test("--resolve-issue reads a Part of line as the issue and declares no rating",
   expect(card.complexity).toEqual({ declared: null, method: "part-of", issues: 0 });
 });
 
-// The shape every orchestrated child pull request has: it closes its own issue
-// and advances the epic. The card names and rates the child, and never reads
-// the epic's labels — its rating describes the whole series.
 test("--resolve-issue names and rates the issue a child closes, not the epic it is Part of", async () => {
   const { card, calls } = await runResolving({
     pull: {
@@ -1367,9 +1166,6 @@ test("--resolve-issue names and rates the issue a child closes, not the epic it 
   expect(calls.filter((call) => call.includes("issue view 1000"))).toEqual([]);
 });
 
-// `issue view --json labels` answers an issue with no labels with an empty
-// list and a failed call with nothing. The two must stay apart: the first is
-// a checked issue with no rating, the second a rating nobody could read.
 test("--resolve-issue records none for a closed issue with no labels, and names it", async () => {
   const { card, stderr } = await runResolving({
     pull: { body: "Closes #1041", refs: [{ number: 1041, repo: "englishstreetventures/osn" }] },
@@ -1395,8 +1191,6 @@ test("--resolve-issue records lookup-failed when one closed issue's labels canno
   expect(card.complexity).toEqual({ declared: null, method: "lookup-failed", issues: 0 });
 });
 
-// Without a known repository nothing tells a public issue from a tracker one,
-// so no label is read for any of them.
 test.each([
   ["fails", null],
   ["answers something that is not owner/name", "3"],
@@ -1412,8 +1206,6 @@ test.each([
   expect(calls.filter((call) => call.includes("issue view"))).toEqual([]);
 });
 
-// `--issue` names the issue; labels come only from what the pull request
-// closes here. A number named by mistake has nothing read for it.
 test("--issue naming an issue the pull request does not close reads none of its labels", async () => {
   const { card, calls } = await runResolving({
     pull: { refs: [{ number: 900754, repo: TRACKER }] },
@@ -1428,8 +1220,6 @@ test("--issue naming an issue the pull request does not close reads none of its 
   expect(calls.filter((call) => call.includes("issue view 1999"))).toEqual([]);
 });
 
-// A card is public. `--issue` with the number of another repository's issue
-// the pull request links is refused: the card names no issue.
 test("--issue naming the tracker issue the pull request closes records no issue", async () => {
   const { card, cardText, calls, stderr } = await runResolving({
     pull: {
@@ -1449,8 +1239,6 @@ test("--issue naming the tracker issue the pull request closes records no issue"
   expect(stderr).toContain("--issue");
 });
 
-// NEW-FEAT.md is untracked and survives a branch switch, so it speaks for the
-// carded branch only while that branch is checked out.
 test("--resolve-issue ignores NEW-FEAT.md when another branch is checked out", async () => {
   const { card } = await runResolving({
     pull: {

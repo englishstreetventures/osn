@@ -129,7 +129,6 @@ export function createTopicSubscription(
   let pingTimer: ReturnType<typeof setInterval> | undefined;
   let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Failures to start from: one short of the limit while this origin's fallback is remembered. */
   function startingFailures(): number {
     const until = memory.get(origin);
     if (until === undefined) return 0;
@@ -148,7 +147,6 @@ export function createTopicSubscription(
     hiddenTimer = undefined;
   }
 
-  /** Close the current socket, if any, without it counting as a loss. */
   function dropSocket(): void {
     if (retryTimer !== undefined) clearTimeout(retryTimer);
     retryTimer = undefined;
@@ -158,9 +156,7 @@ export function createTopicSubscription(
     if (current) {
       try {
         current.close(1000, "done");
-      } catch {
-        // Defensive: a browser socket does not throw here; an injected stand-in might.
-      }
+      } catch {}
     }
   }
 
@@ -171,13 +167,10 @@ export function createTopicSubscription(
     dropSocket();
   }
 
-  /** Hand `event` to the subscriber. A subscriber that throws cannot stop the reconnect loop. */
   function emit(event: SignalEvent): void {
     try {
       onSignal(event);
-    } catch {
-      // The subscriber's own failure; the subscription carries on.
-    }
+    } catch {}
   }
 
   function fallBack(outcome: FallbackOutcome): void {
@@ -186,9 +179,7 @@ export function createTopicSubscription(
     else memory.set(origin, Date.now() + SUBSCRIPTION_DEFAULTS.fallbackMemoryMs);
     try {
       options.onFallback?.(outcome);
-    } catch {
-      // As for onSignal: nothing is left running to protect.
-    }
+    } catch {}
   }
 
   function retry(): void {
@@ -201,7 +192,6 @@ export function createTopicSubscription(
     retryTimer = setTimeout(connect, Math.floor(random() * ceiling));
   }
 
-  /** `ws` is gone — closed, or abandoned as silent. A no-op for any other socket. */
   function lost(ws: WebSocket, opened: boolean, answered: boolean, code: number | undefined): void {
     if (socket !== ws) return;
     socket = null;
@@ -233,8 +223,6 @@ export function createTopicSubscription(
     if (!paused) return;
     paused = false;
     resumed = true;
-    // A subscription that has connected on this page has shown the origin is
-    // reachable, so another one's remembered fallback does not shorten it.
     failures = everOpened ? 0 : startingFailures();
     connect();
   }
@@ -246,7 +234,6 @@ export function createTopicSubscription(
     try {
       ws = new Socket(url);
     } catch {
-      // A URL the browser refuses outright, or a policy that blocks it.
       failures += 1;
       retry();
       return;
@@ -266,19 +253,14 @@ export function createTopicSubscription(
         if (pingOutstanding) {
           lost(ws, true, answered, undefined);
           try {
-            // With a code: a code-less close reaches the hub as 1005, which it cannot echo.
             ws.close(1000, "silent");
-          } catch {
-            // Defensive: a browser socket does not throw here; an injected stand-in might.
-          }
+          } catch {}
           return;
         }
         pingOutstanding = true;
         try {
           ws.send(PING);
-        } catch {
-          // Defensive: a browser socket does not throw here; an injected stand-in might.
-        }
+        } catch {}
       }, pingIntervalMs);
       if (reconnected) emit({ reason: "reconnected" });
     });

@@ -1,22 +1,3 @@
-/**
- * The day-of run sheet: a wedding's events and the tasks of the day, in one
- * ordered list, narrowed to what the reader's scope entitles them to.
- *
- * NARROWING HAPPENS HERE, on the server, and nowhere else: a helper scoped to
- * their own tasks who received the whole day and was shown a filtered view of
- * it would have been given the whole day. For `own`:
- *  - tasks: only those the reader's seat holds (`runSheetVisibleTo`);
- *  - events: only those one of those tasks is linked to;
- *  - people: only the seats holding one of those tasks.
- * An event carries its run of show, so an `own` reader gets the items of the
- * events they are given and of no other.
- * For `full`, every listed task, every event and every holder. No count, total
- * or other collection rides alongside, so nothing about the rest of the day
- * can be read off the answer's shape.
- *
- * A task is listed when it has a time — a fixed one, or a link to an event —
- * or sits in the `day_of` bucket.
- */
 import { events, taskAssignees, tasks, weddingHosts } from "@cire/db";
 import { and, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Effect } from "effect";
@@ -65,8 +46,6 @@ export const runSheetService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const own = scope === "own";
-      // `own` only: the tasks the reader's seat holds, as a subquery each read
-      // narrows by (`task_assignees_host_wedding_idx`).
       const held = () =>
         db
           .select({ taskId: taskAssignees.taskId })
@@ -144,8 +123,6 @@ export const runSheetService = {
         ]),
       );
 
-      // Each event's run of show arrives as one JSON column; parsed here, in
-      // the organiser's order.
       const weddingEvents = (
         eventRows as Array<Omit<RunSheetEventRow, "runOfShow"> & { runOfShow: string | null }>
       ).map((row): RunSheetEventRow => ({
@@ -166,7 +143,6 @@ export const runSheetService = {
       );
       const visible = runSheetVisibleTo(scope, viewerHostId, listed);
 
-      // `eventId` is already null on a link to an event not of this wedding.
       const linked = new Set(visible.flatMap((task) => (task.eventId ? [task.eventId] : [])));
       const shownEvents =
         scope === "full" ? weddingEvents : weddingEvents.filter((event) => linked.has(event.id));

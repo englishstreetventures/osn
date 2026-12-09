@@ -28,30 +28,11 @@ import { portalMount } from "./portal-mount";
 import type { SafeProps } from "./props";
 import { SWITCH_THUMB_CLASS, SWITCH_TRACK_CLASS } from "./switch-classes";
 
-/**
- * The panel's variant, read by every row, label and separator inside it, so a
- * menu has one look and a call site sets it once, on the panel.
- */
 const MenuVariantContext = createContext<MenuVariant>("default");
 const useVariant = () => useContext(MenuVariantContext);
 
 const DropdownMenu = KobalteDropdownMenu;
 
-/**
- * What opens the menu.
- *
- * `treatment` exists for the trigger that *is* the control rather than a wrapper
- * around one. `<DropdownMenuTrigger as={Button}>` needs nothing here — the
- * button brings its own radius and focus ring — but an avatar-as-trigger has
- * neither, and a keyboard user landing on it sees nothing at all. `bare` is
- * therefore the default, so the `as={Button}` spelling is untouched.
- *
- * The ring and the radius are one choice rather than two because they cannot
- * disagree: a rectangular focus ring drawn around a circular avatar is the
- * defect, not a variation on it. The ring is a shadow, which a contrast theme
- * drops, so the outline is hidden only while the ring shows and the theme
- * paints it in the ring's place.
- */
 const DROPDOWN_MENU_TRIGGER_TREATMENT = {
   bare: "",
   pill:
@@ -110,10 +91,6 @@ const DropdownMenuContent: ParentComponent<
   const [local, others] = splitProps(props, ["class", "variant", "children"]);
   const variant = () => local.variant ?? "default";
   const menu = useMenuContext();
-  // The mount is found as the menu opens, not as it first renders, since a
-  // modal may have opened since: the `Show` builds its child afresh on each
-  // open, as Kobalte's own portal does inside it. Found once, so the portal and
-  // the panel's mark agree without a second look through the document.
   return (
     <Show when={menu.contentPresent()}>
       {(() => {
@@ -201,10 +178,8 @@ function DropdownMenuItem(props: DropdownMenuItemProps) {
   );
 }
 
-/** The schemes a menu link may follow. A relative address resolves to the page's own. */
 const FOLLOWABLE = new Set(["http:", "https:", "mailto:", "tel:"]);
 
-/** `href` when a menu link may follow it, else nothing. */
 function followable(href: string | undefined): string | undefined {
   if (href === undefined) return undefined;
   try {
@@ -215,13 +190,8 @@ function followable(href: string | undefined): string | undefined {
   }
 }
 
-/** The targets that keep the link in this browsing context. */
 const SAME_CONTEXT = new Set(["", "_self", "_parent", "_top"]);
 
-/**
- * The caller's `rel`, with `noopener` and `noreferrer` added and `opener`
- * dropped when the link opens another browsing context.
- */
 function relFor(target: string | undefined, rel: string | undefined): string | undefined {
   const tokens = (rel ?? "").split(/\s+/).filter(Boolean);
   if (target === undefined || SAME_CONTEXT.has(target.toLowerCase())) {
@@ -260,7 +230,6 @@ function LinkItem(props: LinkItemProps) {
   );
 }
 
-/** The trailing check on a chosen row, in the accent's readable ink. */
 function CheckMark() {
   return (
     <svg

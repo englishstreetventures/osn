@@ -1,10 +1,3 @@
-/**
- * Platform-wide limits for Zap messaging.
- *
- * Single source of truth for cap constants. Changing a limit here is an
- * auditable edit — never inline these into a schema.
- */
-
 /** Maximum members in a group or event chat. */
 export const MAX_CHAT_MEMBERS = 500;
 

@@ -55,16 +55,10 @@ export const PREFIXED_CONSENT_COOKIE_NAME = `__Host-${CONSENT_COOKIE_NAME}`;
  */
 export const CONSENT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 182;
 
-/**
- * The name the consent cookie has on an origin: the `__Host-` form on https,
- * the bare form on http, where `__Host-` cookies are rejected outright (local
- * dev). One name per origin, for writing and reading alike.
- */
 function consentCookieName(secure: boolean): string {
   return secure ? PREFIXED_CONSENT_COOKIE_NAME : CONSENT_COOKIE_NAME;
 }
 
-/** The value of the cookie called exactly `name`, or `null`. */
 function readNamedCookie(cookieString: string | null | undefined, name: string): string | null {
   if (!cookieString) return null;
   for (const part of cookieString.split(";")) {
@@ -131,7 +125,6 @@ export function serialiseConsentCookie(record: ConsentRecord, secure: boolean): 
   return attributes.join("; ");
 }
 
-/** Is the current document on a secure origin? Drives the `Secure` attribute. */
 function isSecureContext(): boolean {
   return typeof location !== "undefined" && location.protocol === "https:";
 }
@@ -153,9 +146,7 @@ export function writeConsentToDocument(record: ConsentRecord): void {
   if (typeof document === "undefined") return;
   try {
     document.cookie = serialiseConsentCookie(record, isSecureContext());
-  } catch {
-    // Storage disabled — consent applies for this visit only.
-  }
+  } catch {}
 }
 
 /**

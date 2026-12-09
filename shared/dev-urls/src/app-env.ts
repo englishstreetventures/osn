@@ -1,13 +1,3 @@
-/**
- * What each app needs to know about the others in the local devloop.
- *
- * Split out of `cli.ts` so it can be tested without spawning anything: the CLI
- * is a thin process wrapper, and everything worth asserting is here.
- *
- * Every variable below is one an app already reads, with the same name the
- * deployed tiers set from `wrangler.toml`. This is only the local answer, and
- * only when the devloop runs behind portless.
- */
 import { DEV_APPS, devOriginList, devRpId, devUrls, type DevAppId, type DevEnv } from "./index";
 
 type Urls = Record<DevAppId, string>;
@@ -21,8 +11,6 @@ type Urls = Record<DevAppId, string>;
  */
 export const DEV_ENV = {
   "@osn/api": (urls: Urls, self: DevAppId, env: DevEnv) => {
-    // Browsers that fetch this Worker with credentials. The same list feeds the
-    // CSRF origin guard, so it stays as tight as the deployed one.
     const browsers = devOriginList(
       ["@musubi/social", "@pulse/web", "@cire/invites", "@cire/host", "@cire/vendor"],
       self,
@@ -30,24 +18,16 @@ export const DEV_ENV = {
     );
     return {
       OSN_ISSUER_URL: urls["@osn/api"],
-      // Passkeys are created on `musubi.*` and verified here on `id.musubi.*`,
-      // so the RP ID has to be the parent both share. See `devRpId`.
       OSN_RP_ID: devRpId(self, env),
       OSN_ORIGIN: browsers,
       OSN_CORS_ORIGIN: browsers,
-      // Redirect targets for `GET /dev/login?return_to=…`. Its own list, kept
-      // separate from the CORS one exactly as in `wrangler.toml`.
       DEV_LOGIN_RETURN_ORIGINS: devOriginList(
         ["@musubi/social", "@cire/host", "@cire/vendor", "@cire/invites"],
         self,
         env,
       ),
-      // Server-to-server, for account export and erasure fan-out.
       PULSE_API_URL: urls["@pulse/api"],
       ZAP_API_URL: urls["@zap/api"],
-      // Server-to-server, for the deletion fan-out and for ending cire
-      // organiser sessions. The revoke sends nothing until
-      // CIRE_INTERNAL_REVOKE_SECRET is set, to one value, in both apps.
       CIRE_API_URL: urls["@cire/api"],
     };
   },
@@ -55,35 +35,21 @@ export const DEV_ENV = {
     WEB_ORIGIN: devOriginList(["@cire/invites", "@cire/host", "@cire/vendor"], self, env),
     OSN_ISSUER_URL: urls["@osn/api"],
     OSN_JWKS_URL: `${urls["@osn/api"]}/.well-known/jwks.json`,
-    // Builds the organiser sign-in redirect URI, which has to match the one
-    // registered with the OSN client.
     CIRE_API_ORIGIN: urls["@cire/api"],
     ZAP_API_URL: urls["@zap/api"],
   }),
   "@pulse/api": (urls: Urls, _self: DevAppId, _env: DevEnv) => ({
     OSN_ISSUER_URL: urls["@osn/api"],
     OSN_JWKS_URL: `${urls["@osn/api"]}/.well-known/jwks.json`,
-    // Not the same var as the issuer: `lib/osn-bridge.ts` and
-    // `lib/outbound-arc.ts` call osn-api server-to-server through `OSN_API_URL`
-    // (step-up verify, app-enrollment join/leave, ARC key registration).
     OSN_API_URL: urls["@osn/api"],
     PULSE_API_ORIGIN: urls["@pulse/api"],
     PULSE_CORS_ORIGIN: urls["@pulse/web"],
-    // Where an unauthenticated request is sent back to sign in.
     PULSE_LOGIN_URL: `${urls["@pulse/web"]}/`,
   }),
   "@zap/api": (urls: Urls, self: DevAppId, env: DevEnv) => ({
-    // Zap's graph bridge calls osn-api server-to-server.
     OSN_API_URL: urls["@osn/api"],
-    // Where the access-token keys are and who must have minted the token.
-    // Both were missing, so zap fell back to its `http://localhost:4000`
-    // defaults while osn-api under portless mints
-    // `https://<prefix>id.musubi.localhost` — every bearer-authenticated zap
-    // route 401'd in the devloop. The JWKS half was already wrong before the
-    // issuer was pinned; the pin is what made it visible.
     OSN_ISSUER_URL: urls["@osn/api"],
     OSN_JWKS_URL: `${urls["@osn/api"]}/.well-known/jwks.json`,
-    // Browsers that reach zap directly: pulse event chats, and the account app.
     ZAP_CORS_ORIGIN: devOriginList(["@pulse/web", "@musubi/social"], self, env),
   }),
   "@musubi/social": (urls: Urls, _self: DevAppId, _env: DevEnv) => ({
@@ -120,13 +86,7 @@ export const DEV_ENV = {
     PUBLIC_ORGANISER_URL: urls["@cire/host"],
     PUBLIC_DEMO_INVITE_URL: urls["@cire/invites"],
   }),
-  // The component lab renders components, not screens: no API client, no
-  // router, no session, so nothing to point at a sibling. It is here because
-  // `DEV_ENV` has to cover every `DEV_APPS` key — an entry it can forget is one
-  // an app can forget too. A story that does need an origin adds it here.
   "@tools/lab": () => ({}),
-  // The metrics dashboard reads committed JSON off disk through Vite; no
-  // sibling to address either.
   "@tools/metrics": () => ({}),
 } satisfies Record<DevAppId, (urls: Urls, self: DevAppId, env: DevEnv) => Record<string, string>>;
 

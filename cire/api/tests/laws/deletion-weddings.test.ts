@@ -13,22 +13,6 @@ import { insertWedding } from "../test-helpers/wedding";
 import { array, seeded } from "./bend";
 import { type Role, type W, type WEv, model } from "./model";
 
-/**
- * One wedding's seats (laws/account-deletion/weddings.bend) against cire-api's
- * services. Each trace starts from a wedding its creator owns and runs events
- * through the model and through hostsService (add, remove, a role change
- * made by the seat's own holder), accountErasureService.erase, and the
- * wedding's delete and restore on bun:sqlite; after every event the wedding's
- * liveness, its seats, and each account's deletion preview must agree, and a
- * host change must reach the service exactly when the wedding is live.
- *
- * Profile `p` is `usr_<p>` and belongs to account `p % 3`. One wedding a
- * trace, so an erasure never meets the three-weddings-a-call cap. The wedding
- * is on the top tier, so the people limit never refuses an add. A role
- * change is always the holder's own, so the people limit never refuses a
- * demotion either; a restore is always inside its seven-day window.
- */
-
 const WEDDING = "w_laws";
 const WID = 1;
 const PROFILES = [0, 1, 2, 3, 4, 5];
@@ -57,18 +41,11 @@ function created(creator: number): { db: TestDb; w: W } {
 const ownerOf = (w: W): number | undefined =>
   array(w.seats).find((seat) => seat.role.$ === "Owner")?.profile;
 
-/**
- * The organiser routes put every host change behind `hostsService.authorize`,
- * which answers null for a deleted wedding; `hostsService` itself does not
- * look. So a host change on a deleted wedding is the gate's answer, and a
- * change goes to the service only when the gate lets the caller in.
- */
 const gateOpen = async (db: TestDb, actor: string): Promise<boolean> => {
   const seat = await run(db, hostsService.authorize(WEDDING, actor));
   return seat._tag === "Success" && seat.success !== null;
 };
 
-/** Applies one event to the code; for a host change, answers whether the route's gate let it in. */
 async function applyToCode(db: TestDb, w: W, e: WEv): Promise<boolean | null> {
   const owner = `usr_${ownerOf(w) ?? "none"}`;
   switch (e.$) {
@@ -145,7 +122,6 @@ const seatsInModel = (w: W) =>
     .map((s) => `usr_${s.profile}:${roleName(s.role)}`)
     .toSorted();
 
-/** Each account's preview, as the code answers it and as the model does. */
 async function previews(db: TestDb, w: W): Promise<{ code: unknown[]; model: unknown[] }> {
   const code: unknown[] = [];
   const fromModel: unknown[] = [];
@@ -183,7 +159,6 @@ async function expectModelAgrees(creator: number, trace: ReadonlyArray<WEv>): Pr
   let { w } = start;
   for (const [i, e] of trace.entries()) {
     const gate = await applyToCode(db, w, e);
-    // A host change reaches the service on a live wedding only.
     const expectedGate = e.$ === "Add" || e.$ === "Remove" || e.$ === "SetRole" ? w.live : null;
     w = model["weddings:step"](w, e);
     const at = `event ${i} of ${JSON.stringify(trace)}`;

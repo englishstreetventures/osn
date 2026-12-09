@@ -15,7 +15,6 @@ const binding = (db: Database, onPrepare: (q: string) => void = () => {}) =>
   loggingBinding(localD1Binding(db), onPrepare);
 
 describe("effectDbFor", () => {
-  // one handle per (binding, entry), including two calls in the same tick.
   it("returns the same handle for the same binding and entry, even when called twice in one tick", () => {
     const b = binding(memory());
     const first = effectDbFor(b, "fetch");
@@ -23,14 +22,12 @@ describe("effectDbFor", () => {
     expect(first).toBe(second);
   });
 
-  // a different binding gets its own handle.
   it("a different binding gets a different handle", () => {
     const one = binding(memory());
     const two = binding(memory());
     expect(effectDbFor(one, "fetch")).not.toBe(effectDbFor(two, "fetch"));
   });
 
-  // the entry label is kept apart, and each entry's fallback query counts under its own label.
   it("fetch and scheduled keep separate handles and separate session-missing labels", async () => {
     const b = binding(memory());
     const fetchHandle = effectDbFor(b, "fetch");
@@ -40,7 +37,6 @@ describe("effectDbFor", () => {
     const fetchBefore = await counterValue("cire.d1.session_missing", { entry: "fetch" });
     const scheduledBefore = await counterValue("cire.d1.session_missing", { entry: "scheduled" });
 
-    // No session in scope: the query falls back to the binding and counts under the entry's label.
     await Effect.runPromise(fetchHandle.values(sql`select 1 as one`));
 
     expect((await counterValue("cire.d1.session_missing", { entry: "fetch" })) - fetchBefore).toBe(
@@ -50,7 +46,6 @@ describe("effectDbFor", () => {
       (await counterValue("cire.d1.session_missing", { entry: "scheduled" })) - scheduledBefore,
     ).toBe(0);
 
-    // The scheduled handle counts under its own label, and the fetch label is unchanged by it.
     const fetchAfterFetch = await counterValue("cire.d1.session_missing", { entry: "fetch" });
     await Effect.runPromise(scheduledHandle.values(sql`select 2 as two`));
     expect(
@@ -59,7 +54,6 @@ describe("effectDbFor", () => {
     expect(await counterValue("cire.d1.session_missing", { entry: "fetch" })).toBe(fetchAfterFetch);
   });
 
-  // queries from two concurrent request sessions each ride their own session.
   it("two concurrent sessions each prepare their own queries", async () => {
     const b = binding(memory());
     const handle = effectDbFor(b, "fetch");

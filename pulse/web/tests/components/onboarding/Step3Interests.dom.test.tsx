@@ -1,0 +1,89 @@
+import { cleanup, render } from "@solidjs/testing-library";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { Step3Interests } from "../../../src/components/onboarding/Step3Interests";
+import type { InterestCategory } from "../../../src/lib/onboarding";
+
+function setup(initial: ReadonlySet<InterestCategory> = new Set()) {
+  const selected = new Set<InterestCategory>(initial);
+  const onToggle = vi.fn((c: InterestCategory) => {
+    if (selected.has(c)) selected.delete(c);
+    else selected.add(c);
+    rerender();
+  });
+  const onPrimary = vi.fn();
+  const onBack = vi.fn();
+  const onSkip = vi.fn();
+
+  const view = render(() => (
+    <Step3Interests
+      totalSteps={6}
+      selected={selected}
+      onToggle={onToggle}
+      onPrimary={onPrimary}
+      onBack={onBack}
+      onSkip={onSkip}
+    />
+  ));
+
+  function rerender() {
+    view.unmount();
+    const fresh = render(() => (
+      <Step3Interests
+        totalSteps={6}
+        selected={selected}
+        onToggle={onToggle}
+        onPrimary={onPrimary}
+        onBack={onBack}
+        onSkip={onSkip}
+      />
+    ));
+    Object.assign(view, fresh);
+  }
+
+  return { view, onToggle, onPrimary, onBack, onSkip, selected: () => selected };
+}
+
+describe("Step3Interests", () => {
+  afterEach(() => cleanup());
+
+  it("an unselected chip reports aria-pressed=false", () => {
+    const { view } = setup(new Set<InterestCategory>(["music"]));
+    const foodChip = view.getByText("Food").closest("button");
+    expect(foodChip?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("when 8 are selected, unselected chips are disabled (max-8 cap)", () => {
+    const { view } = setup(
+      new Set<InterestCategory>([
+        "music",
+        "food",
+        "sports",
+        "arts",
+        "tech",
+        "community",
+        "education",
+        "social",
+      ]),
+    );
+    const family = view.getByText("Family").closest("button") as HTMLButtonElement;
+    expect(family.disabled).toBe(true);
+  });
+
+  it("when 8 are selected, the selected chips remain interactive (can deselect)", () => {
+    const { view } = setup(
+      new Set<InterestCategory>([
+        "music",
+        "food",
+        "sports",
+        "arts",
+        "tech",
+        "community",
+        "education",
+        "social",
+      ]),
+    );
+    const music = view.getByText("Music").closest("button") as HTMLButtonElement;
+    expect(music.disabled).toBe(false);
+  });
+});

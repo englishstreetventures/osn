@@ -16,17 +16,12 @@ import {
 
 export function CloseFriendsPage() {
   const { session } = useAuth();
-  // Both lists are the viewer's own, and both requests are authorised by the
-  // session cookie — so the resources key on who's signed in, not on a token.
   const viewer = () => session()?.osnProfileId;
 
   const [closeFriends, { refetch: refetchCloseFriends }] = createResource<
     CloseFriendEntry[],
     string
   >(viewer, () => listCloseFriends(), { initialValue: [] });
-  // `null` distinguishes an unreachable graph from a viewer with no
-  // connections; the two read very differently to someone looking at an
-  // empty card.
   const [candidates, { refetch: refetchCandidates }] = createResource<
     CandidateEntry[] | null,
     string

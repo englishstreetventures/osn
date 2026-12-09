@@ -1,5 +1,13 @@
 # @pulse/infra
 
+## 0.1.46
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/infra@0.15.3
+
 ## 0.1.45
 
 ### Patch Changes

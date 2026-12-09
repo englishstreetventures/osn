@@ -45,7 +45,6 @@ describe("prefetchOnIdle", () => {
     const load = vi.fn(() => Promise.resolve());
 
     prefetchOnIdle(load);
-    // Not immediate — a prefetch must not compete with hydration.
     expect(load).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(1500);
@@ -81,7 +80,6 @@ describe("prefetchOnIdle", () => {
     process.on("unhandledRejection", onUnhandled);
 
     expect(() => prefetchOnIdle(() => Promise.reject(new Error("chunk 404")))).not.toThrow();
-    // Let the rejection settle before asserting nothing escaped.
     await new Promise((r) => setTimeout(r, 0));
 
     process.off("unhandledRejection", onUnhandled);

@@ -18,7 +18,6 @@
  * `./service`, does not bundle it.
  */
 export const TRIGGERS: readonly string[] = Object.freeze([
-  // An organisation member's role is 'admin' or 'member'.
   `CREATE TRIGGER IF NOT EXISTS \`organisation_members_role_known\` BEFORE INSERT ON \`organisation_members\`
 WHEN NEW.\`role\` NOT IN ('admin', 'member')
 BEGIN
@@ -29,7 +28,6 @@ WHEN NEW.\`role\` NOT IN ('admin', 'member')
 BEGIN
 	SELECT RAISE(ABORT, 'organisation member role is not admin or member');
 END;`,
-  // An account's email holds no capital letter A to Z.
   `CREATE TRIGGER IF NOT EXISTS \`accounts_email_lower_case\` BEFORE INSERT ON \`accounts\`
 WHEN NEW.\`email\` <> lower(NEW.\`email\`)
 BEGIN
@@ -40,7 +38,6 @@ WHEN NEW.\`email\` <> lower(NEW.\`email\`)
 BEGIN
 	SELECT RAISE(ABORT, 'account email is not lower case');
 END;`,
-  // A deletion job that deletes everything holds no stored answers.
   `CREATE TRIGGER IF NOT EXISTS \`deletion_jobs_delete_everything_no_choices\` BEFORE INSERT ON \`deletion_jobs\`
 WHEN NEW.\`delete_everything\` = 1 AND NEW.\`choices\` IS NOT NULL
 BEGIN
@@ -51,7 +48,6 @@ WHEN NEW.\`delete_everything\` = 1 AND NEW.\`choices\` IS NOT NULL
 BEGIN
 	SELECT RAISE(ABORT, 'a deletion job that deletes everything holds no choices');
 END;`,
-  // A session's restriction record is a known one, and only beside a deadline.
   `CREATE TRIGGER IF NOT EXISTS \`sessions_restriction_known\` BEFORE INSERT ON \`sessions\`
 WHEN NEW.\`restricted_amr\` IS NOT NULL
   AND (NEW.\`restricted_until\` IS NULL OR NEW.\`restricted_amr\` NOT IN ('webauthn', 'otp', 'totp', 'signup'))
@@ -64,7 +60,6 @@ WHEN NEW.\`restricted_amr\` IS NOT NULL
 BEGIN
 	SELECT RAISE(ABORT, 'session restriction record is not known or has no deadline');
 END;`,
-  // A held deletion job has a 32-hex hold key, its restore point, and no purge begun.
   `CREATE TRIGGER IF NOT EXISTS \`deletion_jobs_replay_hold_shape\` BEFORE INSERT ON \`deletion_jobs\`
 WHEN NEW.\`replay_hold\` IS NOT NULL AND (length(NEW.\`replay_hold\`) <> 32 OR NEW.\`replay_hold\` GLOB '*[^0-9a-f]*' OR NEW.\`replay_since\` IS NULL OR NEW.\`purge_started_at\` IS NOT NULL)
 BEGIN

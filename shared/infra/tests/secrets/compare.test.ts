@@ -142,7 +142,6 @@ describe("GitHub Environments", () => {
       "OSN_PAIRWISE_SALT",
     ]);
     expect(holding).toMatchObject({ missing: [], unexpected: [], forbidden: [] });
-    // Dev uploads from its Environment, so every required dev secret is expected there.
     expect(githubExpectations("dev")).toEqual(expect.arrayContaining(["DEV_LOGIN_SECRET"]));
   });
 });

@@ -2,16 +2,6 @@ import { clearAuthError, readAuthError } from "@shared/rp-auth";
 import { toast } from "@shared/toast";
 import { onMount } from "solid-js";
 
-/**
- * Surfaces a failed sign-in.
- *
- * Pulse has no dedicated login page — `PULSE_LOGIN_URL` is the site root —
- * so the callback's `?auth_error=` marker lands on whatever page the user
- * was heading for. This sits in the root layout and reads it wherever it
- * lands, then strips it from the URL so a reload doesn't repeat the toast.
- */
-// Keyed by a value that is open at runtime (see the `??` fallback at the
-// read site), so the contract is an index signature, not a closed union.
 interface ErrorCopyTable {
   readonly [code: string]: string;
 }

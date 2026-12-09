@@ -124,7 +124,7 @@ export const meta = { title: "shared/ui/Button", layout: "centered" as const };
 `fullscreen` (no padding, for canvases). Without `title`, the sidebar name comes
 from the file path.
 
-`meta.headless` is the one flag with a gate behind it. `tests/stories.test.tsx`
+`meta.headless` is the one flag with a gate behind it. `tests/stories.dom.test.tsx`
 imports every story file and renders every story, so a bench that has quietly
 stopped mounting fails the build instead of showing up as a sidebar error row
 nobody sees. Set `headless: false` when the file cannot render outside a real

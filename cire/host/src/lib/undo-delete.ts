@@ -1,8 +1,3 @@
-// A one-click delete the organiser can take back: the row leaves the list at
-// once, a toast offers Undo for its life, and the delete is sent only once that
-// toast has gone without Undo. Every ✕ that deletes a row with no confirmation
-// goes through here, so the checklist, the budget and the gift list behave the
-// same. Frontend code: no Effect.
 import { toast, toasts } from "@shared/toast";
 import { batch, createEffect, createRoot, createSignal } from "solid-js";
 
@@ -15,7 +10,6 @@ import { haptic } from "./touch-feedback";
  */
 export const UNDO_MS = 5000;
 
-/** The class every undo toast carries; the portal's stylesheet makes one leave at once. */
 const UNDO_TOAST_CLASS = "undo-toast";
 
 export interface UndoableDelete {
@@ -49,7 +43,6 @@ export interface UndoableDelete {
 interface Pending {
   row: UndoableDelete;
   toastId: string;
-  /** Stops watching the toast. */
   stop: () => void;
 }
 
@@ -85,7 +78,6 @@ export function returned(key: string): void {
   });
 }
 
-/** Take a delete off the pending list. False when it had already settled. */
 function take(entry: Pending): boolean {
   if (pending.get(entry.row.key) !== entry) return false;
   pending.delete(entry.row.key);
@@ -94,25 +86,19 @@ function take(entry: Pending): boolean {
   return true;
 }
 
-/** The toast went without Undo: the delete is final. */
 function settle(entry: Pending, keepalive: boolean): void {
   if (!take(entry)) return;
   void entry.row.commit({ keepalive });
 }
 
-/** The toast `id` names, as the package draws it, or nothing once it has gone. */
 const toastElement = (id: string) =>
   document.querySelector<HTMLElement>(`.ui-toast[data-toast-id="${CSS.escape(id)}"]`);
 
-/** The ✕ of the row `key` names, once the list has drawn it. */
 const crossOf = (key: string) =>
   document.querySelector<HTMLElement>(`[data-undo-key="${CSS.escape(key)}"]`);
 
 function undo(entry: Pending): void {
   if (!take(entry)) return;
-  // Focus is on the Undo about to go, or on nothing: hand it to the row's ✕
-  // so a keyboard user carries on where the row is. Focus elsewhere — a field
-  // the pointer left to press Undo — stays where it is.
   const active = document.activeElement;
   const lost = !active || active === document.body;
   const handBack = lost || !!toastElement(entry.toastId)?.contains(active);
@@ -120,21 +106,12 @@ function undo(entry: Pending): void {
     setReturning((keys) => new Set(keys).add(entry.row.key));
     entry.row.restore();
   });
-  // Before the toast's own dismiss runs: focus that leaves a toast resumes its
-  // clock, and the dismiss that follows stops it again.
   if (handBack) crossOf(entry.row.key)?.focus();
   haptic("commit");
-  // The restore is announced the way the delete was: a toast, in its own live region.
   toast.success(entry.row.restored);
 }
 
-/**
- * The page is going away with toasts still up: send every pending delete now,
- * kept alive, and drop its toast. A page the browser later restores from its
- * cache reloads (`bfcache.ts`), so nothing is offered back.
- */
 function flush(): void {
-  // Deleting the entry a Map iterator is on is safe: the walk goes on to the next.
   for (const entry of pending.values()) {
     settle(entry, true);
     toast.remove(entry.toastId);
@@ -165,16 +142,12 @@ export function deleteWithUndo(row: UndoableDelete, click?: MouseEvent): void {
     action: { label: "Undo", ariaLabel: row.undoName, onClick: () => undo(entry) },
   });
   if (click?.detail === 0) {
-    // Once the toast is drawn and its container has entered the top layer.
     queueMicrotask(() =>
       toastElement(entry.toastId)?.querySelector<HTMLElement>(".ui-toast__action")?.focus(),
     );
   }
   if (pending.size === 0) window.addEventListener("pagehide", flush);
   pending.set(row.key, entry);
-  // The toast's life is its time in the queue: it leaves once its clock runs
-  // out (or anything dismisses it) and its exit has run. Watched from a root
-  // of its own, so the view that raised it can unmount meanwhile.
   createRoot((dispose) => {
     entry.stop = dispose;
     createEffect(() => {

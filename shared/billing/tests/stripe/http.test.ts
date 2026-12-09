@@ -13,7 +13,6 @@ interface Call {
   init: RequestInit;
 }
 
-/** A `fetch` that records each call and answers with `respond`. */
 function recorder(respond: (call: Call) => Response | Promise<Response> = () => Response.json({})) {
   const calls: Call[] = [];
   const fetchImpl = (input: RequestInfo | URL, init?: RequestInit) => {
@@ -81,7 +80,6 @@ describe("createStripeRequest", () => {
     let signal: AbortSignal | undefined;
     const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
       signal = init?.signal ?? undefined;
-      // Headers arrive; the body stream never closes.
       return Promise.resolve(new Response(new ReadableStream({ start() {} }), { status: 200 }));
     };
     const request = createStripeRequest({ secretKey: "sk", fetchImpl, timeoutMs: 20 });

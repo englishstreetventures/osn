@@ -1,8 +1,3 @@
-/**
- * Dates as the account emails write them. The sender cannot know the reader's
- * time zone, so every date is UTC's, and a day on its own names its zone.
- */
-
 const MONTHS = [
   "January",
   "February",

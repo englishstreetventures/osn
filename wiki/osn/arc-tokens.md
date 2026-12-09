@@ -20,7 +20,7 @@ packages:
   - "@shared/crypto"
   - "@osn/api"
   - "@pulse/api"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 # ARC Tokens (S2S Auth)
 
@@ -161,7 +161,7 @@ Two DB tables cooperate:
 | `service_accounts` | `service_id PK`, `allowed_scopes`, timestamps | Maps issuer ID → allowed scope list |
 | `service_account_keys` | `key_id PK`, `service_id FK`, `public_key_jwk`, `registered_at`, `expires_at`, `revoked_at` | Per-key material; multiple rows per service during rotation |
 
-`resolvePublicKey(kid, issuer, scopes?)` joins both tables, rejects expired (`expires_at < now`) and revoked (`revoked_at IS NOT NULL`) keys. Key cache keyed by `kid`.
+`resolvePublicKey(kid, issuer, scopes?)` joins both tables, rejects expired (`expires_at < now`) and revoked (`revoked_at IS NOT NULL`) keys. The key cache is keyed by `(issuer, kid)`, never `kid` alone: a hit keyed by `kid` alone would hand back a key for whatever issuer the caller passed and skip the `serviceId == issuer` binding. A miss is recorded in the cache metric only after the database confirms the key belongs to the issuer, because `kid` and `issuer` are unverified token fields.
 
 ## Service Registration
 
@@ -498,6 +498,8 @@ Zap's in-memory registry (`zap/api/src/lib/arc-middleware.ts`) also passes the r
 
 `expectedIssuer` is **optional** for backward compatibility — omitting it leaves `iss` unenforced (existing crypto-level behaviour).
 
+`verifyArcToken` requires the `exp`, `iat`, `iss` and `aud` claims and keeps jose's clock tolerance at 0. An ARC token lives at most five minutes between first-party services on synced clocks, so a tolerance would only lengthen the life of a stolen token. The signer sets `iat` and `exp` from one clock read ([jwk.ts](../../shared/crypto/src/jwk.ts)): setting them in two calls can give `exp - iat = ttl + 1` when a second ticks between them.
+
 ## Token cache key
 
 The in-process token cache key is `kid:iss:aud:canonical(scope):ttl`:
@@ -542,7 +544,8 @@ the runs where the timing happens to tie.
 ARC token metrics live in `shared/crypto/src/arc-metrics.ts`:
 - `arc.token.issued` — counter by issuer/audience
 - `arc.token.verification` — counter by result (ok, expired, bad_signature, unknown_issuer, revoked_key, scope_denied, audience_mismatch, malformed)
-- All issuer/audience values pass through `safeIssuer()` to prevent cardinality explosion
+- All issuer/audience values pass through `safeIssuer()`: a value that does not match `/^[a-z][a-z0-9-]{1,30}$/` becomes `"unknown"`, so the attribute stays bounded even when a caller passes an unverified claim
+- `classifyArcVerifyError` tests for a missing scope claim (`malformed`) before the generic scope check; in the other order a token with no scope is counted as `scope_denied`
 - `verifyArcToken` self-reports its outcomes; receiver middlewares whose early-exit branches reject **before** `verifyArcToken` runs must record the counter themselves. Zap's registry path does: a missing or malformed token counts as `malformed`, a kid not in the registry as `unknown_issuer`, a revoked kid or an expired registration as `revoked_key`, and a registry scope denial as `scope_denied`. `verifyOsnArcToken` records every outcome of an osn-api token itself (a kid that fails its MAC, or that osn-api does not publish, is `unknown_issuer`). No double-count — paths that reach `verifyArcToken` are only counted there.
 
 ## Source Files

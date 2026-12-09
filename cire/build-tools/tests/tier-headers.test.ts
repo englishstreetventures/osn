@@ -52,17 +52,12 @@ describe("retargetHeaders", () => {
   });
 
   it("refuses a file that does not name the production origin", () => {
-    // Otherwise a policy rewritten by hand to some other origin would ship to
-    // every tier unchanged, and the dev tier would block its own API.
     expect(() => retargetHeaders("/*\n  X-Frame-Options: DENY\n", "https://api.dev.x")).toThrow(
       /does not name/,
     );
   });
 
   it("refuses a host that would be more than one plain source in the policy", () => {
-    // WHATWG URL parsing lets `*`, `;`, `,` and quotes through in a host. Written
-    // into `connect-src`, `https://*` would allow every https host, and `;` would
-    // start a directive of its own.
     for (const bad of ["https://*", "https://a;b", "https://a,b", "https://a'b", 'https://a"b']) {
       expect(() => retargetHeaders(HEADERS, bad)).toThrow(/cire-api URL/);
     }
@@ -84,8 +79,6 @@ describe("retargetHeaders", () => {
   });
 
   it("refuses plain http for any host that is not loopback", () => {
-    // A deployed tier's policy would let the API and its report collector be
-    // reached in cleartext, and violation reports carry the page URL.
     for (const bad of [
       "http://api.dev.cireweddings.com",
       "http://api.cireweddings.com",
@@ -107,12 +100,10 @@ describe("retargetHeaders", () => {
   });
 });
 
-/** The one part of a Vite plugin the integration adds: its resolved-config hook. */
 interface EnvProbe {
   configResolved?: ((config: { env: Record<string, unknown> }) => unknown) | undefined;
 }
 
-/** One env name, else the local API: the shape of every app's `resolveApiUrl`. */
 const fromEnv = (env: BuildEnv) => env.PUBLIC_API_URL ?? "http://localhost:8787";
 const CLIENT: TierHeadersOptions = { apiUrl: fromEnv, bundle: "client" };
 const SERVER: TierHeadersOptions = { apiUrl: fromEnv, bundle: "server" };
@@ -142,14 +133,9 @@ describe("retargetHeaders — the socket source", () => {
 });
 
 describe("tierHeaders", () => {
-  // A server build's layout: `_headers` and the client chunks in `client/`,
-  // the server chunks in `server/`. A static build has only the first half,
-  // which the integration finds the same way, as the `dir` Astro reports.
   let dist: string;
 
   beforeEach(async () => {
-    // A local or CI test build: no deploy tier, whatever the shell running the
-    // suite carries. The deploy cases set their own.
     vi.stubEnv("OSN_DEPLOY_TIER", undefined);
     dist = await mkdtemp(join(tmpdir(), "cire-tier-headers-"));
     await mkdir(join(dist, "client", "_astro"), { recursive: true });
@@ -164,11 +150,6 @@ describe("tierHeaders", () => {
 
   const builtHeaders = () => readFile(join(dist, "client", "_headers"), "utf8");
 
-  /**
-   * Runs the integration the way `astro build` does: `env` is Vite's resolved
-   * env, or `null` when Vite never resolves its config; `astroConfig: false`
-   * skips the hook that hands over Astro's final config.
-   */
   async function build(
     options: TierHeadersOptions,
     env: Record<string, unknown> | null,
@@ -215,7 +196,6 @@ describe("tierHeaders", () => {
   });
 
   it("hands the app's chain Vite's string values only", async () => {
-    // Vite's env also carries the booleans `DEV`, `PROD` and `SSR`.
     await writeFile(join(dist, "client", "_astro", "osn.js"), `"${DEV_API}"`);
     const apiUrl = vi.fn(fromEnv);
     await build({ apiUrl, bundle: "client" }, { PUBLIC_API_URL: DEV_API, MODE: "dev", DEV: true });
@@ -234,7 +214,6 @@ describe("tierHeaders", () => {
   });
 
   it("fails the build when the output holds no _headers to rewrite", async () => {
-    // A tier must never deploy with no policy at all.
     await rm(join(dist, "client", "_headers"));
     await writeFile(join(dist, "client", "_astro", "osn.js"), `"${DEV_API}"`);
     await expect(build(CLIENT, { PUBLIC_API_URL: DEV_API })).rejects.toThrow(/ENOENT/);
@@ -254,7 +233,6 @@ describe("tierHeaders", () => {
 
   it("fails the build when Vite never handed over its env", async () => {
     await expect(build(CLIENT, null)).rejects.toThrow(/never received Vite's env/);
-    // Nothing half-written: the copied production file is still there as-is.
     expect(await builtHeaders()).toBe(HEADERS);
   });
 
@@ -267,8 +245,6 @@ describe("tierHeaders", () => {
   });
 
   it("fails the build when only the server bundle names the API a client build calls", async () => {
-    // The header would name the dev API, but the client bundle was built
-    // against production: the one mismatch this whole step exists to prevent.
     await writeFile(join(dist, "client", "_astro", "osn.js"), `"${PRODUCTION_API_ORIGIN}"`);
     await writeFile(join(dist, "server", "chunks", "x.mjs"), `"${DEV_API}"`);
     await expect(build(CLIENT, { PUBLIC_API_URL: DEV_API })).rejects.toThrow(/no client script/);
@@ -276,8 +252,6 @@ describe("tierHeaders", () => {
   });
 
   it("fails the build when only the client bundle names the API a server build calls", async () => {
-    // A server-rendered site reads the API URL on the server and hands it to
-    // islands as a prop, so a client chunk is no evidence of what it calls.
     await writeFile(join(dist, "client", "_astro", "a.js"), `"${DEV_API}"`);
     await writeFile(join(dist, "server", "chunks", "invite.mjs"), `"${PRODUCTION_API_ORIGIN}"`);
     await expect(build(SERVER, { PUBLIC_API_URL: DEV_API })).rejects.toThrow(/no server script/);
@@ -285,8 +259,6 @@ describe("tierHeaders", () => {
   });
 
   describe("on a deploy build, which OSN_DEPLOY_TIER marks", () => {
-    // Every deploy job's cire build step sets the tier, and a deploy build
-    // never names an API on the machine it was built on.
     it("fails the build when the app's chain falls back to the local API, and leaves the file alone", async () => {
       vi.stubEnv("OSN_DEPLOY_TIER", "dev");
       await writeFile(join(dist, "server", "chunks", "invite.mjs"), '"http://localhost:8787"');
@@ -320,8 +292,6 @@ describe("tierHeaders", () => {
     });
 
     it("counts an empty tier as a deploy, so it still refuses the local API", async () => {
-      // A step that expands a missing variable gets "", which must not switch
-      // the refusal off. Only an unset tier marks a build that deploys nowhere.
       vi.stubEnv("OSN_DEPLOY_TIER", "");
       await writeFile(join(dist, "client", "_astro", "osn.js"), '"http://localhost:8787"');
       await expect(build(CLIENT, {})).rejects.toThrow(

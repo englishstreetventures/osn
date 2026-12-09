@@ -12,10 +12,6 @@ const WEEKDAY_LABEL = (d: Date) =>
   d.toLocaleDateString(undefined, { weekday: "short" }).toUpperCase();
 const MONTH_LABEL = (d: Date) => d.toLocaleDateString(undefined, { month: "long" });
 
-/**
- * Inline date stamp — same visual as the asset SVG but rendered as JSX
- * so today's date drives day/month directly without DOM-string surgery.
- */
 function FinishDateStamp() {
   const today = new Date();
   return (

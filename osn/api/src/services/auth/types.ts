@@ -1,8 +1,3 @@
-/**
- * Public DTO shapes returned across the auth service surface. Pure types —
- * no runtime dependencies beyond the profile row shape.
- */
-
 import type { Profile } from "@osn/db/schema";
 import type { SecurityEventKind } from "@shared/observability/metrics";
 

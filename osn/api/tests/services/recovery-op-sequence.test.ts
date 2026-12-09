@@ -16,24 +16,12 @@ import { createFakeNamespace } from "../helpers/coordination-namespace";
 import { createCapturingTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { latestLinkTo } from "../helpers/registration";
 
-/**
- * The recovery routes answer the same whether or not the identifier names an
- * account, and they must cost the same too: each store call is a
- * Durable Object round trip, so a branch that makes different calls — or
- * calls on objects named differently — can be told apart with a stopwatch.
- * A recording namespace logs every call as `<store>.<op>` and the name of the
- * object it reached; every refusal must make the same calls, in the same
- * order, on objects whose names have the same length. Where the routes also
- * touch D1, every refusal sends the same statements too.
- */
-
 let base: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
   base = await makeTestAuthConfig();
 });
 
-/** The stores a recovery link's send reads, after the answer. */
 const SEND_LIMIT_STORES = [
   "auth.recovery_link_address_cap",
   "auth.recovery_resend_cap",
@@ -41,12 +29,6 @@ const SEND_LIMIT_STORES = [
   "recovery_otp_lockout",
 ];
 
-/**
- * `ns` with every call to a send-limit store waiting until `release()`, so
- * the calls a begin or a Resend makes before it answers can be told apart from
- * the ones its forked send makes after. A request that waited on one of them
- * would never answer.
- */
 function holdingSendLimits(ns: CoordinationNamespace) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -89,9 +71,6 @@ function harness(options: { holdSendLimits?: boolean } = {}) {
     totpLockoutStore: bundle.totpLockoutStore,
   });
   const database = createCapturingTestLayer();
-  // The work each call forks after its answer, collected so a count waits for
-  // it rather than for the clock. Never closed: a send held at the send-limit
-  // stores cannot finish before `release()`.
   const pending: Promise<unknown>[] = [];
   const sink = Layer.succeed(CurrentBackgroundSink, {
     add: (work: Promise<unknown>) => {
@@ -99,10 +78,6 @@ function harness(options: { holdSendLimits?: boolean } = {}) {
     },
   });
   const layer = Layer.mergeAll(Layer.succeed(Db, { db: database.db }), email.layer, sink);
-  /**
-   * The calls `run` makes, the lengths of the object names they reach, and
-   * the SQL of every D1 statement it sends (the bound values left out).
-   */
   const record = <A, E, R>(run: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const from = fake.calls.length;
@@ -114,10 +89,6 @@ function harness(options: { holdSendLimits?: boolean } = {}) {
         statements: database.captured.slice(fromStatement).map((statement) => statement.sql),
       };
     });
-  /**
-   * Lets the held send-limit calls go, waits for every forked send to finish,
-   * and answers how many send-limit calls were made.
-   */
   const sendLimitCalls = () =>
     Effect.gen(function* () {
       limits.release();
@@ -140,17 +111,12 @@ describe("POST /login/recovery/email/begin", () => {
       return Effect.gen(function* () {
         yield* h.auth.registerProfile("seq-sent@example.com", "seqsent");
 
-        // The send's limits are held: a begin that waited on any of them would
-        // never answer.
         const sent = yield* h.record(h.auth.beginEmailRecovery("seq-sent@example.com", meta));
         const nobody = yield* h.record(h.auth.beginEmailRecovery("seq-nobody@example.com", meta));
 
         expect(sent.ops).toEqual(["email_link.write"]);
         expect(nobody).toEqual(sent);
 
-        // After the answer, only the account's send reads its limits: the
-        // lockout, the address cap and the ceiling. A first link spends no
-        // Resend.
         expect(yield* h.sendLimitCalls()).toBe(3);
       }).pipe(Effect.provide(h.layer));
     },
@@ -271,7 +237,6 @@ describe("POST /email-link/:requestId/confirm on a recovery request", () => {
 
       const real = yield* h.record(h.auth.confirmEmailLink(known.requestId, wrong));
       const none = yield* h.record(h.auth.confirmEmailLink(nobody.requestId, wrong));
-      // The guess on the request, and nothing on the account.
       expect(real.ops).toEqual(["email_link.guess"]);
       expect(none).toEqual(real);
     }).pipe(Effect.provide(h.layer));
@@ -284,10 +249,7 @@ describe("POST /login/recovery/totp/complete", () => {
     return Effect.gen(function* () {
       yield* h.auth.registerProfile("seq-totp@example.com", "seqtotp");
       const real = yield* h.record(h.auth.completeTotpRecovery("seqtotp", "000000"));
-      // A handle, like the real one: a handle and an address resolve through
-      // different lookups, whoever they name.
       const nobody = yield* h.record(h.auth.completeTotpRecovery("seqtnobody", "000000"));
-      // One call each: the attempt is counted before its code is compared.
       expect(real.ops).toEqual(["totp_lockout.increment"]);
       expect(nobody).toEqual(real);
     }).pipe(Effect.provide(h.layer));
@@ -296,7 +258,6 @@ describe("POST /login/recovery/totp/complete", () => {
 
 const RECOVERY_CODE_REFUSED = ["recovery_lockout.count", "recovery_lockout.increment"];
 
-/** The D1 statements of a refusal that touch `recovery_codes`, in order. */
 const codeStatements = (statements: readonly string[]) =>
   statements.filter((sql) => sql.includes("recovery_codes"));
 
@@ -306,20 +267,15 @@ describe("POST /login/recovery/complete", () => {
     () => {
       const h = harness();
       return Effect.gen(function* () {
-        // A real account, a wrong code.
         yield* h.auth.registerProfile("seq-rc-wrong@example.com", "seqrcwrong");
         const wrong = yield* h.record(h.auth.consumeRecoveryCode("seqrcwrong", "wrong-code"));
 
-        // A locked account: the threshold's worth of wrong codes first.
         yield* h.auth.registerProfile("seq-rc-lock@example.com", "seqrclock");
-        // Each refusal's background work, the threshold's audit row among it,
-        // has finished before the next request is recorded.
         for (let i = 0; i < RECOVERY_LOCKOUT_THRESHOLD; i++) {
           yield* Effect.result(settle(h.auth.consumeRecoveryCode("seqrclock", "wrong-code")));
         }
         const locked = yield* h.record(h.auth.consumeRecoveryCode("seqrclock", "wrong-code"));
 
-        // An identifier that names no account.
         const nobody = yield* h.record(h.auth.consumeRecoveryCode("seqrcnobody", "wrong-code"));
 
         expect(wrong.ops).toEqual(RECOVERY_CODE_REFUSED);
@@ -348,25 +304,16 @@ describe("POST /login/recovery/complete", () => {
   );
 });
 
-/**
- * An address with capitals is looked up as typed and lower-cased, in one
- * statement with two values where a lower-case address has one. Each refusal
- * must still make the same calls, on objects of the same name length, and
- * send the same statements, whether or not the address names an account.
- */
 describe("an address typed in capitals", () => {
   it.live("costs the same at every recovery route, whoever it names", () => {
     const h = harness({ holdSendLimits: true });
     return Effect.gen(function* () {
       yield* h.auth.registerProfile("seq-caps@example.com", "seqcaps");
 
-      // The send's limits are held, so no send lands between two records.
       const sent = yield* h.record(h.auth.beginEmailRecovery("SEQ-Caps@Example.com", meta));
       const unsent = yield* h.record(h.auth.beginEmailRecovery("SEQ-CapsNobody@Example.com", meta));
       expect(sent.ops).toEqual(["email_link.write"]);
       expect(unsent).toEqual(sent);
-      // The account's send reads its three limits after the answer; let it
-      // land before the next routes are recorded.
       expect(yield* h.sendLimitCalls()).toBe(3);
 
       const totp = yield* h.record(h.auth.completeTotpRecovery("SEQ-Caps@Example.com", "000000"));
@@ -389,10 +336,6 @@ describe("an address typed in capitals", () => {
   });
 
   it.live("longer than any account's identifier, is refused at every route with no lookup", () => {
-    // No stored email or handle is longer than 255 characters, so a longer
-    // identifier names nobody; it gets an unknown identifier's refusal without
-    // the account lookup. Goes red on dropping the length check from
-    // `resolveIdentifier`.
     const h = harness();
     const long = `${"A".repeat(300)}@Example.com`;
     const lookups = (statements: readonly string[]) =>
@@ -412,15 +355,7 @@ describe("an address typed in capitals", () => {
   });
 });
 
-/**
- * A refused recovery code reads `recovery_codes` to classify the refusal and
- * records the failure on the store; neither waits on the other, so they run
- * side by side, on the real branch and on the padded one alike. Here every
- * read of `recovery_codes` waits until released: the failure record must
- * reach the store while it waits.
- */
 describe("POST /login/recovery/complete, a refusal's last two calls", () => {
-  /** `node`, a query builder, not run while `gate` holds once it reads `recovery_codes`. */
   function holdChain(
     node: object,
     gate: { readonly held: Promise<void> },
@@ -449,7 +384,6 @@ describe("POST /login/recovery/complete, a refusal's last two calls", () => {
 
   function heldReadHarness() {
     const fake = createFakeNamespace();
-    // Resolves when the failure record reaches the store.
     let incremented!: () => void;
     const failureRecorded = new Promise<void>((resolve) => {
       incremented = resolve;
@@ -489,11 +423,6 @@ describe("POST /login/recovery/complete, a refusal's last two calls", () => {
       },
     }) as typeof db;
     const layer = Layer.merge(Layer.succeed(Db, { db: holding }), makeLogEmailLive().layer);
-    /**
-     * Answers whether the failure record reaches the store within a second. A
-     * refusal that records only after the read never gets there while the read
-     * is held, so it answers `false`; a passing run never reaches the bound.
-     */
     const recorded = Effect.promise(() => failureRecorded).pipe(
       Effect.timeoutOption("1 second"),
       Effect.map((arrived) => arrived._tag === "Some"),
@@ -501,7 +430,6 @@ describe("POST /login/recovery/complete, a refusal's last two calls", () => {
     return { auth, layer, recorded, release };
   }
 
-  /** Refuses a wrong code for `handle`, answering whether the failure was recorded while the read waited. */
   const refuse = (handle: string, real: boolean) => {
     const h = heldReadHarness();
     return Effect.gen(function* () {

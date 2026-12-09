@@ -18,11 +18,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * osn-api's account-export call on cire-api: who may make it, what it refuses,
- * and what it answers about the person's seats.
- */
-
 const EXPORT = "/internal/account-export";
 const PORTAL = "https://host.example.test";
 const P = "usr_person";
@@ -89,7 +84,6 @@ const exportBody = (profileIds: readonly string[] = [P]) => ({
   profile_ids: profileIds,
 });
 
-/** The NDJSON answer as parsed lines. */
 async function lines(res: Response): Promise<Record<string, unknown>[]> {
   const text = await res.text();
   return text
@@ -269,8 +263,6 @@ describe("what the export answers about the person's seats", () => {
         download: null,
       },
     ]);
-    // The editor on the shared wedding, and the wedding the person has no
-    // seat on, appear nowhere; a co-owner only as who added the seat.
     const text = JSON.stringify(all);
     expect(text).not.toContain("usr_editor");
     expect(text).not.toContain("w_elsewhere");
@@ -298,7 +290,6 @@ describe("what the export answers about the person's seats", () => {
       deletedByOsnProfileId: STRANGER,
     });
     seat(db, "w_gone_cohost", P, "editor", STRANGER);
-    // Past its window and not yet purged: the seat is still held.
     insertWedding(db, {
       id: "w_gone_long",
       slug: "gone-long",

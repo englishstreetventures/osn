@@ -19,33 +19,12 @@ import type { InviteImageSlot } from "../schemas/invite";
  */
 export type AssetSlotLabel = InviteImageSlot | "event" | "registry";
 
-// Binary R2 surface for invite images. The CSV-import `R2Bucket` in
-// `r2-imports.ts` is text-only (`get().text()`), so images get their own narrow
-// Tag rather than widening that interface in place: uploads need `arrayBuffer()`
-// on read and a content-type round-trip via `httpMetadata`. The Cloudflare
-// Workers `R2Bucket` type satisfies this structurally; the in-memory test stub
-// implements just these methods.
 export interface AssetObjectBody {
   arrayBuffer(): Promise<ArrayBuffer>;
-  // R2's `R2ObjectBody` exposes the unread object as a `ReadableStream` — the
-  // serve path that returns the ORIGINAL bytes (no Images transform) streams this
-  // straight into the `Response` rather than buffering the whole image in Worker
-  // memory. Optional so a minimal stub (or a non-R2 backend) that only
-  // implements `arrayBuffer()` still satisfies the interface — the streaming
-  // fetch falls back to buffering when it's absent.
   readonly body?: ReadableStream<Uint8Array> | null;
   readonly httpMetadata?: { contentType?: string };
 }
 
-// `put` / `delete` are declared against the REAL backend's resolved type, for
-// the same reason as the CSV bucket's (`r2-imports.ts`): R2 hands a `put`
-// back the created `R2Object` and a `delete` back `void` (the ambient
-// `R2Bucket` from `@cloudflare/workers-types`); no call site here reads
-// either value — awaiting is the whole contract. A bare `void` would say that
-// too, but it would also make a real backend's promise legal to drop silently
-// — TypeScript's "return value is ignored" rule applies to a bare `void`
-// return, not to `void`/a concrete type inside a `Promise`. This union keeps
-// the promise visible to `await` while still accepting a synchronous stub.
 export interface AssetsBucket {
   put(
     key: string,
@@ -66,21 +45,10 @@ export class AssetR2Error extends Data.TaggedError("AssetR2Error")<{
   readonly cause?: unknown;
 }> {}
 
-/** R2 key namespace for invite images: `assets/<weddingId>/<slot>-<uuid>`. */
 function assetKey(weddingId: string, slot: AssetSlotLabel): string {
   return `assets/${weddingId}/${slot}-${crypto.randomUUID()}`;
 }
 
-/**
- * The `registry` slot's share of {@link assetKey}, written once.
- *
- * A registry item's `image_key` is the one key a CLIENT names, so three places
- * must agree on its shape: the schema that admits it, the service that checks
- * ownership, and the route that rebuilds a key from a URL segment. All three
- * match the patterns below, which pin the `registry-` prefix beside the minting
- * site, so a key can only ever name an object this module minted for
- * `registry`.
- */
 const REGISTRY_IMAGE_NAME_PATTERN = "registry-[A-Za-z0-9-]{1,64}";
 
 /** Last segment of a registry image key — what travels in the serve URL. */
@@ -170,8 +138,6 @@ export function fetchAssetStream(
         const obj = await Promise.resolve(bucket.get(key));
         if (!obj) return null;
         const contentType = obj.httpMetadata?.contentType ?? "application/octet-stream";
-        // Prefer R2's streaming body; fall back to a buffered one-shot stream when
-        // the backend/stub doesn't expose one.
         const body = obj.body ?? new Response(await obj.arrayBuffer()).body;
         if (!body) throw new Error("asset object exposed no readable body");
         return { body, contentType };
@@ -202,8 +168,6 @@ export function deleteAsset(key: string): Effect.Effect<void, AssetR2Error, Asse
   }).pipe(Effect.withSpan("cire.invite.deleteAsset"));
 }
 
-// ── Image type detection ──────────────────────────────────────────────────────
-
 /** Allowlisted image content types — also the only types the builder serves. */
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export type AllowedImageType = (typeof ALLOWED_IMAGE_TYPES)[number];
@@ -219,11 +183,9 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
  */
 export function detectImageType(bytes: ArrayBuffer): AllowedImageType | null {
   const b = new Uint8Array(bytes);
-  // JPEG: FF D8 FF
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
     return "image/jpeg";
   }
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
   if (
     b.length >= 8 &&
     b[0] === 0x89 &&
@@ -237,7 +199,6 @@ export function detectImageType(bytes: ArrayBuffer): AllowedImageType | null {
   ) {
     return "image/png";
   }
-  // WEBP: "RIFF" .... "WEBP"
   if (
     b.length >= 12 &&
     b[0] === 0x52 &&
@@ -253,8 +214,6 @@ export function detectImageType(bytes: ArrayBuffer): AllowedImageType | null {
   }
   return null;
 }
-
-// ── Test stub ─────────────────────────────────────────────────────────────────
 
 /** In-memory AssetsBucket for unit tests — mirrors the methods used above. */
 export function createAssetsStub(): AssetsBucket & {
@@ -283,20 +242,12 @@ export function createAssetsStub(): AssetsBucket & {
       if (!v) return null;
       return {
         arrayBuffer: () => Promise.resolve(v.bytes),
-        // Mirror R2's streaming `body` so the original-serve path is
-        // exercised against the stub exactly as it is against R2 — each `get`
-        // mints a fresh one-shot stream over the stored bytes.
         get body() {
           return new Response(v.bytes).body;
         },
         httpMetadata: { contentType: v.contentType },
       };
     },
-    // R2's `delete` takes a key OR an array of keys, and the reaper
-    // (`reapR2Objects`) tries the array form FIRST. A stub that accepted only a
-    // string would not throw on an array — `Map.delete([...])` just returns
-    // false — so the reaper's per-key fallback would never run and a stub-backed
-    // test would report a clean sweep while nothing was deleted. Mirror R2.
     delete(key: string | string[]) {
       for (const k of Array.isArray(key) ? key : [key]) store.delete(k);
       return Promise.resolve();

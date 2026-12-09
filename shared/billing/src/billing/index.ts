@@ -79,7 +79,6 @@ export function createBilling<const Plans extends readonly AnyPlan[]>(
       Effect.gen(function* () {
         yield* knownFeature(input.featureId);
         const now = ctx.now();
-        // A grant needs a customer row, so it has a boundary the sweep can see.
         yield* ctx.storage.ensureCustomer(input.customerRef, now);
         yield* ctx.storage.upsertGrant(
           {

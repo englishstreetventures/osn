@@ -133,10 +133,6 @@ test("toRow divides by zero safely on an empty card", () => {
   expect(row.subagentShare).toBe(0);
 });
 
-// The whole reason this filter is merge status and not `phase === "at-merge"`:
-// a remote session's container dies with its transcripts, so its cards stay
-// `at-open` forever. Filtering on phase would drop every remote PR and bias
-// every number toward work done locally.
 test("merged keeps at-open cards that did merge", () => {
   const rows = [toRow(card({ phase: "at-open" })), toRow(card({ phase: "at-merge" }))];
 
@@ -159,8 +155,6 @@ test("waste ranks small, low-rated, expensive PRs by cost", () => {
   expect(table.rows).toHaveLength(2);
 });
 
-// An agent's unreviewed guess about how hard something was is exactly the
-// input that would make "was this worth it?" circular.
 test("waste excludes unconfirmed ratings", () => {
   const row = { ...toRow(card()), ratingMethod: "unconfirmed" };
 
@@ -180,9 +174,6 @@ test("exploration needs a minimum sample before ranking a package", () => {
   expect(exploration(rows, 2).rows[0]).toEqual(["osn/api", "2", "20%"]);
 });
 
-// `corrective_turns` changed meaning at schema version 4. An older card counted
-// every turn after the first tool call, many times the new figure on the same
-// work, so a reader that mixed the two would draw a cliff, not a trend.
 function v4(mergedAt: string, corrections: number): CardRow {
   const fresh = { ...card({ merged_at: mergedAt }), schema_version: 4 };
   fresh.interaction = { ...fresh.interaction, corrective_turns: corrections };
@@ -193,14 +184,11 @@ function v4(mergedAt: string, corrections: number): CardRow {
 test("toRow reads corrections only from a card of schema version 4 or later", () => {
   expect(toRow({ ...card(), schema_version: 3 }).corrections).toBeNull();
   expect(toRow({ ...card(), schema_version: 4 }).corrections).toBe(2);
-  // A card loaded by a cast can lack the field; it is not a version-4 card.
   const unversioned: Record<string, unknown> = { ...card() };
   delete unversioned.schema_version;
   expect(toRow(unversioned as unknown as Card).corrections).toBeNull();
 });
 
-// No human turn on the branch — orchestrated from another session, or no
-// records at all — says nothing about interruptions either way.
 test("toRow reads corrections as unknown on a card with no human turn", () => {
   const silent = { ...card(), schema_version: 4 };
   silent.interaction = { ...silent.interaction, user_turns: 0, corrective_turns: 0 };
@@ -234,7 +222,6 @@ test("waste prints a correction count it cannot read as a dash", () => {
 test("costByComplexity divides cost by the declared rating", () => {
   const table = costByComplexity([toRow(card())]);
 
-  // $50 at a declared 2.
   expect(table.rows[0]).toEqual(["2", "1", "$50.00", "$25.00", "10m"]);
 });
 
@@ -267,12 +254,6 @@ test("formatTable pads columns to the widest cell", () => {
   expect(rendered).toContain("osn/api  3");
 });
 
-// --- median, not mean -------------------------------------------------------
-
-// The distributions here are severely right-skewed — across the first 34 cards
-// the median was 3.6M tokens, the mean 15.4M, the maximum 92.7M. A mean over
-// that describes the three largest pull requests and invents month-over-month
-// growth that is not in the data.
 test("median resists the outlier a mean would follow", () => {
   expect(median([1, 2, 3, 4, 100])).toBe(3);
   expect(median([1, 2, 3, 4])).toBe(2.5);
@@ -287,8 +268,6 @@ test("toRow reports an unknown explore share as null, not as 100%", () => {
   expect(toRow(c).exploreShare).toBeNull();
 });
 
-// Ranking packages by a share that silently means "no edit was seen" sorted
-// the table by which branches avoided the Edit tool.
 test("exploration excludes cards whose boundary was never observed", () => {
   const unknown = { ...toRow(card()), exploreShare: null };
   const known = toRow(card());
@@ -300,12 +279,6 @@ test("exploration excludes cards whose boundary was never observed", () => {
   expect(exploration([known, known], 2).rows).toHaveLength(1);
 });
 
-// --- JSON output ------------------------------------------------------------
-
-// An agent reading the report should not have to parse ASCII columns back into
-// numbers. The `note` travels with each table on purpose: it carries the
-// exclusions, and a consumer that reads only rows will state a ranking's
-// conclusion without its "18 cards excluded" qualifier.
 test("every report table carries its note alongside its rows", () => {
   const rows = [toRow(card()), { ...toRow(card()), exploreShare: null }];
 

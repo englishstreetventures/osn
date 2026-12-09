@@ -20,10 +20,6 @@ import { storedNow } from "../lib/storedNow";
 import { metricChatCreated, metricMemberAdded, metricMemberRemoved } from "../metrics";
 import { checkConsent, ConsentDenied } from "./consent";
 
-// ---------------------------------------------------------------------------
-// Tagged errors
-// ---------------------------------------------------------------------------
-
 class ChatNotFound extends Data.TaggedError("ChatNotFound")<{
   readonly id: string;
 }> {}
@@ -44,10 +40,6 @@ class ValidationError extends Data.TaggedError("ValidationError")<{
   readonly cause: unknown;
 }> {}
 
-/**
- * Refused: a write that would leave a chat with more than `MAX_CHAT_MEMBERS`
- * members. `chatId` is null for a create, which has no chat yet.
- */
 class MemberLimitReached extends Data.TaggedError("MemberLimitReached")<{
   readonly chatId: string | null;
 }> {}
@@ -57,15 +49,10 @@ class AlreadyMember extends Data.TaggedError("AlreadyMember")<{
   readonly profileId: string;
 }> {}
 
-/**
- * Refused: a DM created with anyone but exactly one other member, or an add to
- * or a removal from a DM.
- */
 class InvalidDmMembership extends Data.TaggedError("InvalidDmMembership")<{
   readonly memberCount: number;
 }> {}
 
-/** Refused: removing the last admin of a chat, the admin leaving included. */
 class LastAdmin extends Data.TaggedError("LastAdmin")<{
   readonly chatId: string;
 }> {}
@@ -88,10 +75,6 @@ export class NotC2bChat extends Data.TaggedError("NotC2bChat")<{
 export class NotC2cChat extends Data.TaggedError("NotC2cChat")<{
   readonly chatId: string;
 }> {}
-
-// ---------------------------------------------------------------------------
-// Effect schemas (service-layer validation)
-// ---------------------------------------------------------------------------
 
 const ChatTypeEnum = Schema.Literals(["dm", "group", "event"]);
 const TitleString = Schema.String.check(Schema.isMaxLength(MAX_CHAT_TITLE_LENGTH));
@@ -118,17 +101,6 @@ const UpdateChatSchema = Schema.Struct({
   title: Schema.optional(TitleString),
 });
 
-// ---------------------------------------------------------------------------
-// Write helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Splits an array of already-built row objects into chunks of at most
- * `size`. Used to keep a single batched INSERT's bound-parameter count under
- * D1's per-query ceiling — chunking rows, not pre-built statement groups, so
- * this is a fresh, differently-shaped helper from `cire/api`'s
- * `chunkGroups`, not a port of it.
- */
 const chunkRows = <T>(rows: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
   for (let i = 0; i < rows.length; i += size) {
@@ -164,10 +136,6 @@ export const isUniqueConstraintFailure = (error: unknown): boolean => {
   return false;
 };
 
-// ---------------------------------------------------------------------------
-// Service functions
-// ---------------------------------------------------------------------------
-
 export const getChat = (id: string): Effect.Effect<Chat, ChatNotFound | DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -194,18 +162,11 @@ export const listChats = (
   Effect.gen(function* () {
     const { db } = yield* Db;
 
-    // Bounded page size — default 50, cap 100, floor 1.
     const requested = Number.isFinite(opts.limit) ? (opts.limit as number) : DEFAULT_CHAT_LIMIT;
     const limit = Math.min(Math.max(1, requested), MAX_CHAT_LIMIT);
 
-    // Cursor-based pagination: fetch chats older than the cursor (newest first).
     const conditions = [eq(chatMembers.profileId, profileId), eq(chats.class, "c2c")];
     if (opts.cursor) {
-      // Mirrors the hardened listMessages cursor contract: the cursor is a
-      // chat ID. Scope the lookup to the CALLER'S chats (membership join) so a
-      // cursor naming someone else's chat can't be used to probe chat timing,
-      // and reject an unknown/foreign cursor with a validation error instead
-      // of silently falling back to page 1.
       const cursorRows = yield* Effect.tryPromise({
         try: (): Promise<{ createdAt: Date; id: string }[]> =>
           db
@@ -225,11 +186,6 @@ export const listChats = (
       if (cursorRows.length === 0) {
         return yield* Effect.fail(new ValidationError({ cause: "Unknown cursor for this user" }));
       }
-      // Composite keyset (createdAt, id): created_at has SECOND resolution and
-      // is not unique, so a strict `createdAt <` alone would silently skip any
-      // chat sharing the cursor's second (the expected case for creation
-      // bursts). The id tiebreak makes pages disjoint and exhaustive — same
-      // pattern as getChatMembers' (joinedAt, id) ordering.
       const cur = cursorRows[0]!;
       conditions.push(
         or(
@@ -239,10 +195,6 @@ export const listChats = (
       );
     }
 
-    // Single membership-joined query, newest first, bounded by limit —
-    // replaces the old fetch-all-memberships + inArray fetch-all-chats pair.
-    // Fetch limit + 1 so the presence of a next page costs one extra row
-    // instead of one extra request.
     const rows = yield* Effect.tryPromise({
       try: (): Promise<{ chat: Chat }[]> =>
         db
@@ -278,33 +230,20 @@ export const createChat = (
       Effect.mapError((cause) => new ValidationError({ cause })),
     );
 
-    // De-dupe initial members and drop the creator (added as admin below).
     const initialMembers = Array.from(
       new Set((validated.memberProfileIds ?? []).filter((uid) => uid !== creatorProfileId)),
     );
 
-    // A DM is exactly two people — the creator plus one other. Anything
-    // else is a group/event chat and must be created as one.
     if (validated.type === "dm" && initialMembers.length !== 1) {
       return yield* Effect.fail(
         new InvalidDmMembership({ memberCount: initialMembers.length + 1 }),
       );
     }
 
-    // The cap `addMember` holds, counted with the creator: a chat starts with
-    // at most `MAX_CHAT_MEMBERS` people. Before the consent checks, so a
-    // refused list costs no call to the graph and writes nothing.
     if (initialMembers.length + 1 > MAX_CHAT_MEMBERS) {
       return yield* Effect.fail(new MemberLimitReached({ chatId: null }));
     }
 
-    // Every profile pulled into the chat must consent (graph-gated).
-    // Fail-closed on graph-unreachable. Checked BEFORE any insert so a denied
-    // member never leaves a half-built chat behind. Run the per-member
-    // S2S consent checks with bounded concurrency (up to MAX_CHAT_MEMBERS) so
-    // they overlap instead of serialising one round-trip at a time; any
-    // rejection still short-circuits (Effect.forEach fails fast), preserving
-    // the fail-closed contract.
     yield* Effect.forEach(initialMembers, (targetId) => checkConsent(creatorProfileId, targetId), {
       concurrency: 10,
       discard: true,
@@ -313,10 +252,6 @@ export const createChat = (
     const id = "chat_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const now = storedNow();
 
-    // `class` is written explicitly rather than left to the column default.
-    // The row below is what the caller gets back, so a value the database
-    // fills in is a value this object would have to guess — and guessing it
-    // wrong is the failure mode the removed read-back used to hide.
     const row: Chat = {
       id,
       type: validated.type,
@@ -328,9 +263,6 @@ export const createChat = (
       updatedAt: now,
     };
 
-    // Creator as admin, plus the already consent-checked + de-duped initial
-    // members — one row array, one batch, rather than three sequential
-    // round trips.
     const creatorMemberRow = {
       id: "cmem_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
       chatId: id,
@@ -347,17 +279,6 @@ export const createChat = (
     }));
     const allMemberRows = [creatorMemberRow, ...otherMemberRows];
 
-    // FK-first ordering: the chat row is inserted before any member row,
-    // which references it. Chunked at MAX_MEMBER_ROWS_PER_INSERT rows per
-    // INSERT to stay under D1's ~100-bound-parameter ceiling — up to
-    // MAX_CHAT_MEMBERS (500) member rows here (the creator included, refused
-    // above past that) chunks into ceil(500/20) = 25 INSERTs, plus the chat
-    // INSERT itself = 26 statements — under D1's 50-queries-per-invocation
-    // Free-tier bound.
-    // Atomic on D1 (`db.batch`); on bun:sqlite `commitBatch` chains the
-    // statements sequentially with no rollback, which is not a regression
-    // versus the three separate awaits this replaces — no test may assert
-    // joint rollback there.
     yield* Effect.tryPromise({
       try: () =>
         commitBatch(db, [
@@ -370,22 +291,9 @@ export const createChat = (
     });
 
     metricChatCreated(validated.type, "ok");
-    // Returned from the values just written — see `provisionC2bChat`.
     return row;
   }).pipe(Effect.withSpan("zap.chats.create"));
 
-/**
- * Rejects a `c2b` chat on the public, member-facing API.
- *
- * `class` is not a per-verb rule. A c2b chat's membership is cire's to grant
- * and revoke through the ARC-gated internal routes, and its messages are
- * server-visible by definition — so every c2c-shaped operation has to refuse
- * one, whether it reads, writes or changes who is in it. Without that, the
- * guards depend on accidents: a c2b chat has no admin (`provisionC2bChat`
- * writes `role: "member"` for everyone), so `assertAdmin` happens to close
- * the admin-only paths, and the first flow that promotes a c2b member opens
- * them all again.
- */
 const assertC2c = (chat: Chat): Effect.Effect<void, NotC2cChat> =>
   chat.class === "c2c" ? Effect.void : Effect.fail(new NotC2cChat({ chatId: chat.id }));
 
@@ -400,16 +308,6 @@ export const updateChat = (
 > =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    // The row this returns, built from what was already read plus what is
-    // about to be written — so the second `getChat` that used to follow the
-    // update is gone. `storedNow()` is what makes that safe: Drizzle stores a
-    // timestamp as whole seconds, and an untruncated `Date` here would make
-    // the response disagree with every later read of the same row.
-    //
-    // One LEFT JOIN replaces the separate `getChat` + `assertAdmin` lookups —
-    // the nested `chat` projection carries the whole row (this function
-    // spreads `{ ...chat, ... }` below) and `role` says whether the
-    // requester is a member at all.
     const rows = yield* Effect.tryPromise({
       try: (): Promise<{ chat: Chat; role: ChatMember["role"] | null }[]> =>
         db
@@ -428,19 +326,10 @@ export const updateChat = (
     }
     const { chat, role } = rows[0]!;
 
-    // `role` null (no membership row) or a non-"admin" role both mean "not an
-    // admin" and must fail `NotChatAdmin`, never `NotChatMember` — the
-    // deleted `assertAdmin` filtered `role = 'admin'` in its WHERE clause, so
-    // a non-admin AND a non-member both fell through to `NotChatAdmin`. A
-    // "natural" fold that maps the null case to `NotChatMember` would
-    // silently change this route's status from 403 to 404.
     if (role !== "admin") {
       return yield* Effect.fail(new NotChatAdmin({ chatId: id }));
     }
 
-    // After the authorisation gate, not before — see `addMember`. A 409 "not
-    // a c2c chat" reaching a caller with no standing in the chat would tell
-    // them the id names a commercial conversation.
     yield* assertC2c(chat);
 
     const validated = yield* Schema.decodeUnknownEffect(UpdateChatSchema)(data).pipe(
@@ -448,8 +337,6 @@ export const updateChat = (
     );
 
     const now = storedNow();
-    // Writes only while the requester is still an admin of the chat, so one
-    // removed or demoted since the read above renames nothing.
     const updated = yield* Effect.tryPromise({
       try: () =>
         db
@@ -459,21 +346,10 @@ export const updateChat = (
       catch: (cause) => new DatabaseError({ cause }),
     });
     if (rowsChanged(updated) === 0) {
-      // Refused as the checks refuse, in their order: the chat, then the role.
       yield* getChat(id);
       return yield* Effect.fail(new NotChatAdmin({ chatId: id }));
     }
 
-    // `?? chat.title`, not `validated.title`. Drizzle omits an `undefined`
-    // field from the SET clause, so a request that sends no title leaves the
-    // stored one alone — and the row handed back has to say the same. The
-    // read-back this replaced got that right by accident; the compiler caught
-    // it here, which is the argument for annotating these rows at all.
-    // `=== undefined`, not `??`. Drizzle filters exactly `undefined` out of
-    // the SET clause; a `null` would be written. The schema rejects `null`
-    // today, so the two behave alike — but the moment "send null to clear the
-    // title" is added, `??` would write NULL and hand the caller back the old
-    // title, breaking the one property this conversion rests on.
     return {
       ...chat,
       title: validated.title === undefined ? chat.title : validated.title,
@@ -499,8 +375,6 @@ export const addMember = (
 > =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    // One LEFT JOIN replaces the separate `getChat` + `assertAdmin` lookups —
-    // see `updateChat` for the same fold and the same null-vs-non-admin note.
     const chatRows = yield* Effect.tryPromise({
       try: (): Promise<{ chat: Chat; role: ChatMember["role"] | null }[]> =>
         db
@@ -518,34 +392,18 @@ export const addMember = (
       return yield* Effect.fail(new ChatNotFound({ id: chatId }));
     }
     const { chat, role } = chatRows[0]!;
-    // `role` null (no membership row) or a non-"admin" role both fail
-    // `NotChatAdmin`, never `NotChatMember` — see `updateChat`'s fold for why.
     if (role !== "admin") {
       return yield* Effect.fail(new NotChatAdmin({ chatId }));
     }
 
-    // After the authorisation gate, not before. `assertC2c` answers 409 "not a
-    // c2c chat", which to a caller with no standing in the chat would say the
-    // id names a commercial conversation — the same disclosure the two public
-    // message routes order around. Members and admins already know.
     yield* assertC2c(chat);
 
-    // A DM is sealed at two members — no widening into a group via add.
     if (chat.type === "dm") {
       return yield* Effect.fail(new InvalidDmMembership({ memberCount: 3 }));
     }
 
-    // The actor must share a permitted graph relationship with the
-    // profile being added. Fail-closed on graph-unreachable.
     yield* checkConsent(requestingProfileId, profileId);
 
-    // Cap+duplicate fold: one query over chat_members instead of a
-    // COUNT(*) followed by a separate indexed duplicate lookup. drizzle-orm's
-    // `sum()` is typed `SQL<string | null>`
-    // (`sql\`sum(...)\`.mapWith(String)`), which does not typecheck against a
-    // numeric comparison — the raw `sql<number>` template is used instead.
-    // `sum` over zero matching rows is SQL NULL, hence the `dup ?? 0` guard;
-    // `count()` already maps with `Number`, so `total` needs no guard.
     const capRows = yield* Effect.tryPromise({
       try: (): Promise<{ total: number; dup: number | null }[]> =>
         db
@@ -569,9 +427,6 @@ export const addMember = (
 
     const id = "cmem_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const now = storedNow();
-    // Annotated `: ChatMember` so every column is required here — a column
-    // added to the schema later breaks the build rather than quietly going
-    // missing from what callers get back.
     const row: ChatMember = {
       id,
       chatId,
@@ -579,19 +434,6 @@ export const addMember = (
       role: "member",
       joinedAt: now,
     };
-    // The cap/duplicate check above is a read, so it cannot hold against a
-    // write that lands after it; the insert holds them itself. The unique
-    // constraint on (chat_id, profile_id) holds the duplicate: of two adds of
-    // the *same* profile, the second fails it and resolves to `AlreadyMember`
-    // (409) rather than `DatabaseError` (500).
-    //
-    // The insert holds the requester's role and the member cap: it inserts
-    // from the requester's own admin row, and only while the chat has fewer
-    // than `MAX_CHAT_MEMBERS` members. SQLite runs the statement whole, so a
-    // requester removed or demoted since the read above adds no one, and of
-    // two adds that both read the last free place, the second inserts nothing
-    // and is refused `MemberLimitReached` — for two adds of one profile too,
-    // since the cap is checked before the duplicate.
     const inserted = yield* Effect.tryPromise({
       try: () =>
         db.insert(chatMembers).select(
@@ -612,26 +454,15 @@ export const addMember = (
           : new DatabaseError({ cause }),
     });
     if (rowsChanged(inserted) === 0) {
-      // Refused as the checks refuse, in their order: the chat, the role, then
-      // the cap. The insert holds only the role and the cap, so with the role
-      // standing it was the cap.
       yield* getChat(chatId);
       yield* assertAdmin(chatId, requestingProfileId);
       return yield* Effect.fail(new MemberLimitReached({ chatId }));
     }
     metricMemberAdded("ok");
 
-    // Returned from the values just written — see `provisionC2bChat`.
     return row;
   }).pipe(Effect.withSpan("zap.chats.add_member"));
 
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
-
-// Used by `removeMember`, for the admin check on removing someone else and its
-// re-read when the guarded delete removes no one, and by `addMember`, for its
-// re-read when the guarded insert adds no one.
 const assertAdmin = (
   chatId: string,
   profileId: string,
@@ -657,19 +488,13 @@ const assertAdmin = (
     }
   });
 
-/** Second names for `chat_members`, for a write that reads other rows of the table it writes. */
 const requesterMembership = alias(chatMembers, "requester_membership");
 const adminMemberships = alias(chatMembers, "admin_memberships");
 const counted = alias(chatMembers, "counted_memberships");
 
-/**
- * True while the chat has fewer than `MAX_CHAT_MEMBERS` members, for a write
- * that must hold the cap as it runs rather than as an earlier read found it.
- */
 const chatHasRoom = (db: DbService["db"], chatId: string) =>
   lt(db.select({ n: count() }).from(counted).where(eq(counted.chatId, chatId)), MAX_CHAT_MEMBERS);
 
-/** The requester's admin row in the chat, on `requesterMembership`. */
 const requesterAdminRow = (chatId: string, requestingProfileId: string) =>
   and(
     eq(requesterMembership.chatId, chatId),
@@ -677,10 +502,6 @@ const requesterAdminRow = (chatId: string, requestingProfileId: string) =>
     eq(requesterMembership.role, "admin"),
   );
 
-/**
- * True while the requester is an admin of the chat, for a write that must hold
- * the role as it runs rather than as an earlier read found it.
- */
 const requesterIsAdmin = (db: DbService["db"], chatId: string, requestingProfileId: string) =>
   exists(
     db
@@ -708,12 +529,10 @@ export const removeMember = (
     const { db } = yield* Db;
     const chat = yield* getChat(chatId);
 
-    // Allow self-removal (leaving) or admin removal of others.
     if (profileId !== requestingProfileId) {
       yield* assertAdmin(chatId, requestingProfileId);
     }
 
-    // Verify the target is a member.
     const memberRows = yield* Effect.tryPromise({
       try: (): Promise<ChatMember[]> =>
         db
@@ -728,25 +547,8 @@ export const removeMember = (
       return yield* Effect.fail(new NotChatMember({ chatId }));
     }
 
-    // Below every gate, not above them. `assertC2c` answers 409 "not a c2c
-    // chat", which to a caller with no standing in the chat would say the id
-    // names a commercial conversation — the same disclosure the two public
-    // message routes order around. Self-removal has no admin check, so the
-    // membership lookup above is the gate on that path, and this has to sit
-    // under it to be behind one.
     yield* assertC2c(chat);
 
-    // The delete holds the checks above as it runs, so a removal or a leave
-    // that lands after they read cannot get past them. It removes the member
-    // only while the requester (when removing someone else) is still an
-    // admin, never from a DM, and never the chat's last admin: an admin is
-    // removed only while another admin stands, so of two admins leaving at
-    // once one is refused, and an admin must hand off the role first. SQLite
-    // runs each statement whole, so the count and the delete see the same
-    // rows.
-    //
-    // A DM is sealed at two members, as `addMember` holds: no one leaves it
-    // and no one is removed from it.
     const chatIsNotADm = exists(
       db
         .select({ one: sql`1` })
@@ -781,7 +583,6 @@ export const removeMember = (
       catch: (cause) => new DatabaseError({ cause }),
     });
     if (rowsChanged(removed) === 0) {
-      // Refused as the checks would refuse now, in their order.
       if (profileId !== requestingProfileId) yield* assertAdmin(chatId, requestingProfileId);
       const stillMember = yield* Effect.tryPromise({
         try: () =>
@@ -793,8 +594,6 @@ export const removeMember = (
         catch: (cause) => new DatabaseError({ cause }),
       });
       if (stillMember.length === 0) return yield* Effect.fail(new NotChatMember({ chatId }));
-      // A chat's type is written once, at creation, so the read above still
-      // says whether the guard refused a DM.
       if (chat.type === "dm")
         return yield* Effect.fail(new InvalidDmMembership({ memberCount: 1 }));
       return yield* Effect.fail(new LastAdmin({ chatId }));
@@ -808,28 +607,20 @@ export const getChatMembers = (
 ): Effect.Effect<{ members: ChatMember[]; hasMore: boolean }, ChatNotFound | DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    // Callers that already gated on assertC2cMember have proven the chat
-    // exists (a membership row FK-references it) — skip the redundant load.
-    // Un-gated callers keep the 404 contract.
     if (!opts.assertedExists) {
       yield* getChat(chatId);
     }
 
-    // Limit/offset pagination — members are bounded at MAX_CHAT_MEMBERS
-    // (500), so offset paging is stable enough. Default 100, cap 500, floor 1.
     const requested = Number.isFinite(opts.limit) ? (opts.limit as number) : DEFAULT_MEMBER_LIMIT;
     const limit = Math.min(Math.max(1, requested), MAX_MEMBER_LIMIT);
     const offset = Number.isFinite(opts.offset) ? Math.max(0, opts.offset as number) : 0;
 
-    // limit + 1: next-page presence for one extra row, not one extra request.
     const rows = yield* Effect.tryPromise({
       try: (): Promise<ChatMember[]> =>
         db
           .select()
           .from(chatMembers)
           .where(eq(chatMembers.chatId, chatId))
-          // Deterministic page order: joinedAt, then id as tiebreak (batch
-          // inserts share a joinedAt timestamp).
           .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.id))
           .limit(limit + 1)
           .offset(offset) as Promise<ChatMember[]>,
@@ -851,7 +642,6 @@ export const provisionC2bChat = (input: {
       Effect.mapError((cause) => new ValidationError({ cause })),
     );
 
-    // De-dupe members; enforce 2..MAX_CHAT_MEMBERS inclusive.
     const memberSet = Array.from(new Set(validated.memberProfileIds));
     if (memberSet.length < 2 || memberSet.length > MAX_CHAT_MEMBERS) {
       return yield* Effect.fail(
@@ -873,7 +663,6 @@ export const provisionC2bChat = (input: {
       updatedAt: now,
     };
 
-    // Insert all members (no role distinction — cire is the trusted authorizer).
     const memberRows = memberSet.map((profileId) => ({
       id: "cmem_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
       chatId: id,
@@ -882,15 +671,6 @@ export const provisionC2bChat = (input: {
       joinedAt: now,
     }));
 
-    // FK-first ordering: the chat row is inserted before any member row,
-    // which references it. Chunked at MAX_MEMBER_ROWS_PER_INSERT rows per
-    // INSERT to stay under D1's ~100-bound-parameter ceiling — up to
-    // MAX_CHAT_MEMBERS (500) rows here chunks into ceil(500/20) = 25
-    // INSERTs, plus the chat INSERT itself = 26 statements — under D1's
-    // 50-queries-per-invocation Free-tier bound. Atomic on D1 (`db.batch`);
-    // on bun:sqlite `commitBatch` chains the statements sequentially with
-    // no rollback, which is not a regression versus the two separate awaits
-    // this replaces — no test may assert joint rollback there.
     yield* Effect.tryPromise({
       try: () =>
         commitBatch(db, [
@@ -902,16 +682,8 @@ export const provisionC2bChat = (input: {
       catch: (cause) => new DatabaseError({ cause }),
     });
 
-    // Returned from the values just written rather than read back. Every
-    // column is known here — nothing is defaulted or computed by the database
-    // — so `getChat` was a further round-trip that could only return what we
-    // already had, plus a `ChatNotFound` branch that could not happen.
     return row;
   }).pipe(Effect.withSpan("zap.chats.provision_c2b"));
-
-// ---------------------------------------------------------------------------
-// Helpers (public — used by routes for membership gating)
-// ---------------------------------------------------------------------------
 
 /**
  * The public API's gate on a chat: the caller is a member of it, and it is a

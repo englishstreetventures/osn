@@ -1,14 +1,3 @@
-/**
- * A wedding's people count against its plan's limit, as the API reports it.
- *
- * The API is the authority: it counts every seat below owner plus every owner
- * beyond the first two, reads the limit from the wedding's tier, and refuses a
- * write past it inside the statement that writes. The portal holds no copy of
- * the limits; every number here comes from `peopleLimit` on the co-host routes
- * (`GET`, `POST`, `PUT` and `DELETE` under `/hosts`) or from a 409
- * `people_limit_reached` body, which carries the same three fields.
- */
-
 import { isPaidTier, isTier, type PaidTier, type Tier, TIER_LABEL } from "./tiers";
 
 export interface PeopleLimit {

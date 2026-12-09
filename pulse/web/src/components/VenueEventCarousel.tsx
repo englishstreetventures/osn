@@ -11,11 +11,6 @@ interface Props {
   heading?: string;
 }
 
-/**
- * Format a date as "Fri 7 Jun · 22:00" in the user's local time. The
- * carousel is more about scanning than timezone fidelity — the
- * detailed page handles the canonical venue time.
- */
 function formatCardDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
     weekday: "short",
@@ -136,13 +131,6 @@ function Chevron(props: { direction: "left" | "right" }) {
   );
 }
 
-/**
- * One of the carousel's two page controls.
- *
- * The pair were the same nine classes written out twice, differing only in an
- * arrow and a word — and a chevron is the whole label a mouse user gets, so the
- * `aria-label` is the only thing telling anyone else which way it goes.
- */
 function PageButton(props: { direction: "left" | "right"; onPage: () => void }) {
   return (
     <button

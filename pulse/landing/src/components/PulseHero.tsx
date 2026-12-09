@@ -7,7 +7,6 @@ interface PulseHeroProps {
   howHref: string;
 }
 
-/** Coarse, IP-derived location from `/api/geo` (`src/lib/geo.ts`). */
 interface Geo {
   city: string | null;
   region: string | null;
@@ -15,8 +14,6 @@ interface Geo {
   count: number | null;
 }
 
-// A few playful "live" event-card chips that float around the headline. Pure
-// decoration — bounded, fun, on-brand. Each maps to a category colour token.
 const CHIPS = [
   { tag: "MUSIC", title: "Rooftop DJ set", meta: "Tonight · 9pm", color: "var(--cat-1)" },
   { tag: "FOOD", title: "Night market", meta: "0.4 mi away", color: "var(--cat-5)" },
@@ -48,16 +45,10 @@ export function PulseHero(props: PulseHeroProps) {
           if (d && (d.city || d.region)) setGeo(d);
           return null;
         })
-        .catch(() => {
-          /* keep the generic fallback */
-        });
-    } catch {
-      /* keep the generic fallback */
-    }
+        .catch(() => {});
+    } catch {}
   });
 
-  // The place we headline the count with (region preferred), and the city we
-  // point the CTA at. Both degrade gracefully.
   const place = () => geo()?.region ?? geo()?.city ?? null;
   const city = () => geo()?.city ?? geo()?.region ?? null;
   const count = () => geo()?.count ?? null;
@@ -81,7 +72,6 @@ export function PulseHero(props: PulseHeroProps) {
       class="relative flex min-h-svh flex-col items-center justify-center overflow-hidden px-6 py-24 text-center"
       aria-label="Pulse — find your scene"
     >
-      {/* Soft coral bloom behind the headline. */}
       <div
         aria-hidden="true"
         class="pointer-events-none absolute top-1/2 left-1/2 -z-10 h-160 w-160 -translate-x-1/2 -translate-y-1/2"
@@ -91,7 +81,6 @@ export function PulseHero(props: PulseHeroProps) {
         }}
       />
 
-      {/* Floating event chips — hidden on small screens, decorative on large. */}
       <div aria-hidden="true" class="pointer-events-none absolute inset-0 hidden lg:block">
         <For each={CHIPS}>
           {(chip, i) => (
@@ -131,7 +120,6 @@ export function PulseHero(props: PulseHeroProps) {
           in the loop, and let your calendar do the remembering.
         </p>
 
-        {/* Location-aware "what's on near you" line (IP geo, not account data). */}
         <p
           class="tracking-mono-wide mx-auto mt-8 inline-flex items-center gap-2 font-mono text-xs text-[var(--color-text-muted)] uppercase"
           aria-live="polite"

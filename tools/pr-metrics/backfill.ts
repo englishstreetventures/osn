@@ -1,28 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Write cards for pull requests that merged before cards existed.
- *
- * Two things make a backfill different from a live run, and both shape this
- * file:
- *
- * **The branch is usually gone.** A merged branch is deleted, so
- * `git diff base...head` has nothing to resolve locally. The file list comes
- * from the GitHub API instead (`repos/:owner/:repo/pulls/:n/files`), which
- * returns per-file additions and deletions and does not care that the ref no
- * longer exists.
- *
- * **The rating is not trustworthy the same way.** A card backfilled today is
- * describing work whose cost is already known, so any rating attached to it now
- * has seen the answer. `rate-complexity` handles that by marking a backfilled
- * rating `complexity:unconfirmed`; this script simply transcribes whatever the
- * issue carries and never invents one. Cards it writes are `phase: "at-merge"`.
- *
- * The spend still comes from local transcripts, so a backfill only reaches as
- * far back as `~/.claude/projects` on this machine, and only for branches this
- * machine did the work on. Pull requests it cannot cost are reported and
- * skipped rather than written as zero — a card claiming a PR cost nothing is
- * worse than no card, because a query cannot tell it from a cheap one.
- */
 
 import { existsSync, readFileSync } from "node:fs";
 
@@ -51,11 +27,6 @@ import {
   TRACKER_REPO,
 } from "./index.ts";
 
-/** A merged pull request as `gh pr list --json` returns it. Each linked issue
- * arrives with its GraphQL node id — unconditionally, not a field this tool
- * asked for by name (`--json` takes no nested selection; see
- * `issueLabelsById`'s doc comment). The issue is usually not in this
- * repository: see below. */
 interface PullRequest {
   number: number;
   headRefName: string;
@@ -66,21 +37,10 @@ interface PullRequest {
   closingIssuesReferences: IssueReference[];
 }
 
-/** The repository `backfill` reads when `--repo` is not given. */
 const DEFAULT_REPO = "englishstreetventures/osn";
 
-/** A record window with no bounds: the only pull request on its branch name. */
 const OPEN_WINDOW = { after: null, until: null };
 
-/**
- * Whether the card on disk is the one for pull request `number` on `branch`:
- * it names that pull request, or it names none, is this branch's, and was
- * written inside this pull request's record window. `retro` commits a branch's
- * card before its first push, when the pull request has no number yet, so a
- * card that names none is that pull request's record. On a branch name several
- * pull requests used, the window says which one: a card written after an
- * earlier pull request merged belongs to a later one.
- */
 function isOwnCard(
   disk: { pr?: Partial<Pick<Card["pr"], "number" | "branch" | "generated_at">> } | null,
   number: number | null,
@@ -210,10 +170,6 @@ function flag(name: string): string | null {
 export function numstatFromApi(files: ChangedFile[]): string {
   return files
     .filter((f) => {
-      // Git permits tabs and newlines in a path and the files API returns it
-      // verbatim, so such a name would inject an extra record into the numstat
-      // that `parseNumstat` counts as a real file. Dropping it loses one row of
-      // a diff summary; keeping it corrupts the whole card.
       if (typeof f.filename !== "string" || /[\t\n\r]/.test(f.filename)) {
         console.warn(`  ⚠️  skipping a changed file whose name carries a tab or newline.`);
 
@@ -226,7 +182,6 @@ export function numstatFromApi(files: ChangedFile[]): string {
     .join("\n");
 }
 
-/** The card on disk, or `null` if the file is absent or not readable as JSON. */
 function readCardFile(path: string): Card | null {
   try {
     return JSON.parse(readFileSync(path, "utf8") as string) as Card;
@@ -235,8 +190,6 @@ function readCardFile(path: string): Card | null {
   }
 }
 
-/** `gh`, asynchronously, so several calls can be in flight at once. `sh` stays
- * for the one call that has to finish before anything else can start. */
 async function ghAsync(command: string[]): Promise<CommandResult> {
   const proc = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
   const [out] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -244,28 +197,10 @@ async function ghAsync(command: string[]): Promise<CommandResult> {
   return { ok: proc.exitCode === 0, out };
 }
 
-/** How many `gh api` calls are allowed in flight. Enough to hide the round-trip
- * latency that dominates here, low enough not to look like a burst to the API. */
 const FILE_FETCH_CONCURRENCY = 8;
 
-/** How many pull requests one GraphQL document asks about.
- *
- * Not `--limit`: GitHub costs a query by the nodes it could return, and
- * `gh pr list --json commits` — which fetches every listing field per node —
- * fails that limit outright at 50. One aliased `commits{totalCount}` per pull
- * request is far cheaper than that, but the ceiling is real and undocumented,
- * so the document is chunked rather than assumed to fit.
- */
 const COMMIT_QUERY_CHUNK = 50;
 
-/**
- * The commit count of every given pull request, in one GraphQL document per
- * chunk rather than one REST call each.
- *
- * `gh api repos/…/pulls/:n --jq .commits` costs a round trip per pull request —
- * measured 7.41 s for ten — and the numbers are independent of everything else
- * the loop does, so there is no reason to fetch them one at a time.
- */
 async function commitCounts(repo: string, numbers: number[]): Promise<Map<number, number>> {
   const [owner, name] = repo.split("/");
   const counts = new Map<number, number>();
@@ -302,43 +237,8 @@ async function commitCounts(repo: string, numbers: number[]): Promise<Map<number
   return counts;
 }
 
-/** How many GraphQL nodes one `nodes(ids:)` document asks about. Verified
- * against the real ceiling — `nodes(ids:)` rejects a request over 100 ids
- * outright ("ARGUMENT_LIMIT") — and against cost: a 50-id document with a
- * `labels(first: 20)` sub-selection each measured `cost: 1`, `nodeCount:
- * 1050` against GitHub's 500,000-node per-query budget. 50 leaves headroom
- * under the hard limit rather than assuming a cost this small never grows. */
 const NODE_QUERY_CHUNK = 50;
 
-/**
- * The labels of every given issue, addressed by its GraphQL node id — never
- * by `(repository, number)`.
- *
- * `closingIssuesReferences[].number` is not safe to look up with a
- * repository-scoped `issue(number:)` alias (the shape `commitCounts` uses
- * above for pull-request numbers): the linked issue is usually not in this
- * repository at all — most of this repository's pull requests close a
- * finding in the private `englishstreetventures/osn-tracker` repo instead — so the same
- * bare number can resolve to an unrelated issue in the wrong repository, or
- * to nothing (`NOT_FOUND`) when it happens to be a pull-request number
- * instead. Either way one bad alias makes the whole batched `gh api graphql`
- * call exit non-zero, and `commitCounts`'s `if (!result.ok) continue` would
- * then drop every OTHER issue in that chunk too.
- *
- * `nodes(ids:)` needs no repository scoping — `gh pr list --json
- * closingIssuesReferences` already returns each linked issue's node id
- * alongside its number — and resolves every id independently: a id GraphQL
- * cannot resolve becomes `null` at that position without touching its
- * siblings. The document's exit code still goes non-zero when any id in it
- * is unresolved (verified live), so `result.out` is parsed regardless of
- * `result.ok`; only output that isn't JSON at all — a total transport
- * failure — gives up on the chunk.
- *
- * Returns a map keyed by id. `has(id)` distinguishes "resolved, whatever
- * labels came back" from "never resolved" — callers need that distinction to
- * avoid recording a failed lookup as if it were a successfully-checked,
- * genuinely unrated issue (see the `"lookup-failed"` branch below).
- */
 async function issueLabelsById(ids: string[]): Promise<Map<string, string[]>> {
   const labels = new Map<string, string[]>();
 
@@ -375,10 +275,6 @@ async function issueLabelsById(ids: string[]): Promise<Map<string, string[]>> {
   return labels;
 }
 
-/** The changed-file list of every given pull request, a bounded number of
- * requests at a time. The list has to stay on the paginated REST endpoint:
- * `gh pr list --json files` silently truncates at 100 files, and this
- * repository already has a pull request with 289. */
 async function fileLists(repo: string, numbers: number[]): Promise<Map<number, ChangedFile[]>> {
   const lists = new Map<number, ChangedFile[]>();
   const queue = [...numbers];
@@ -416,9 +312,6 @@ async function fileLists(repo: string, numbers: number[]): Promise<Map<number, C
 }
 
 if (import.meta.main) {
-  // The canonical name, so a renamed owner or another case still compares
-  // equal to the owner GitHub reports on each linked issue. Every call below
-  // uses it too.
   const typedRepo = flag("repo") ?? DEFAULT_REPO;
   const repo = resolveRepo(typedRepo) ?? typedRepo;
   const limit = flag("limit") ?? "100";
@@ -453,40 +346,19 @@ if (import.meta.main) {
   );
 
   const skipped: number[] = [];
-  // Pull requests with transcripts that still get no card: their records
-  // cannot be separated from another pull request's, or another pull request's
-  // card holds their file. Each is named on stderr as it happens.
   const heldBack: number[] = [];
-  // Pull requests whose card on disk keeps a rating this run could not carry
-  // into a rebuilt card, so the card was not rebuilt.
   const leftAsIs: number[] = [];
   let written = 0;
   let unchanged = 0;
   const claimed = new Set<string>();
 
-  // No transcript means the work happened on another machine, or before this
-  // machine's logs begin. Writing a zero-cost card would put a row in the
-  // datalake that reads exactly like a genuinely cheap pull request — so those
-  // are dropped here, before anything is fetched for them.
   const carded = pulls.filter((pull) => (byBranch.get(pull.headRefName)?.length ?? 0) > 0);
   for (const pull of pulls) {
     if (!carded.includes(pull)) skipped.push(pull.number);
   }
 
-  // Both fetches happen up front rather than twice per iteration. Neither
-  // depends on the other's result, and the loop's own work is local.
   const numbers = carded.map((pull) => pull.number);
 
-  // A merged pull request is credited with what its merge closed, GitHub's
-  // references, and its body only names which one the branch was cut for.
-  // Labels are fetched by node id (see `issueLabelsById`'s doc comment for why
-  // not by number). A card's `issue.labels` come only from this repository's
-  // issues. A pull request that links no issue here is rated from the tracker
-  // issues it closes (`issuesToRate`), and those ids go in a call of their own
-  // whose answer keeps only the `complexity:` pair (`ratingLabels`): a tracker
-  // issue's `severity:`/`area:` labels must never reach a card committed in
-  // this public repository, and a tracker this token cannot read must not cost
-  // a public lookup. Keyed by pull-request number for the per-pull loop below.
   const selections = new Map(
     carded.map((pull) => [
       pull.number,
@@ -509,7 +381,6 @@ if (import.meta.main) {
   const uniqueIssueIds = new Set<string>();
   for (const ids of localIssueIds.values()) for (const id of ids.values()) uniqueIssueIds.add(id);
 
-  // Each tracker issue a pull request's rating sums, by `issueKey`, to its node id.
   const trackerIssueIds = new Map<number, Map<string, string>>();
   for (const pull of carded) {
     const wanted = new Set(
@@ -540,17 +411,11 @@ if (import.meta.main) {
     ),
   ]);
 
-  // Oldest merge first, so on a reused branch name the first pull request
-  // meets `<slug>.json` before any later one does. The listing is newest first.
   carded.sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt));
 
   for (const pull of carded) {
     const branch = pull.headRefName;
 
-    // Every other pull request known on this branch name: this listing's, and
-    // the cards already on disk, since `--limit` reaches back only so far.
-    // Transcripts are joined by branch name alone, so on a reused name the
-    // merges are what separate one pull request's records from another's.
     const onDiskCards = branchCards(outDir, branch);
     const others = new Map<number, BranchPull>();
     for (const other of pulls) {
@@ -578,9 +443,6 @@ if (import.meta.main) {
       continue;
     }
 
-    // A pull request whose window holds nothing has no spend this machine can
-    // show — its transcripts are gone, or were never here — and a zero card
-    // reads like a cheap pull request.
     const records = recordsInWindow(byBranch.get(branch) ?? [], window);
     if (records.length === 0) {
       process.stderr.write(
@@ -590,9 +452,6 @@ if (import.meta.main) {
       continue;
     }
 
-    // `<slug>.json` belongs to the pull request whose card is already there,
-    // or else to the earliest merged one on the name; every later pull request
-    // takes `<slug>-<pr>.json`.
     const slugOwner = onDiskCards.find(
       ({ file }) => file === cardFileName(branch, pull.number, true),
     )?.card.pr.number;
@@ -606,9 +465,6 @@ if (import.meta.main) {
 
     const changed = files.get(pull.number) ?? [];
 
-    // Only this repository's issues are recorded. A private tracker number on
-    // a public card would reveal that the finding exists, and of its labels
-    // only the `complexity:` pair is ever kept, for the rating.
     const selection: IssueSelection = selections.get(pull.number) ?? {
       issue: null,
       closed: [],
@@ -619,9 +475,6 @@ if (import.meta.main) {
       candidates: [],
     };
     const ids = localIssueIds.get(pull.number) ?? new Map<number, string>();
-    // `null` marks an issue queried and unresolved — a transport error, or an
-    // issue that vanished between merge and backfill — which reads as
-    // `lookup-failed`, never as a checked issue with no rating.
     const issueLabels = new Map<number, string[] | null>(
       selection.closed.map((issue) => {
         const id = ids.get(issue);
@@ -629,8 +482,6 @@ if (import.meta.main) {
         return [issue, id === undefined ? null : (labelsById.get(id) ?? null)];
       }),
     );
-    // Tracker issues by `issueKey`, rating labels only; one with no id, or
-    // whose node did not resolve, is absent and reads as `not-fetched`.
     const trackerIds = trackerIssueIds.get(pull.number) ?? new Map<string, string>();
     const labelsElsewhere = new Map<string, string[] | null>();
     for (const [key, id] of trackerIds) {
@@ -661,16 +512,10 @@ if (import.meta.main) {
     const issueNumber = selection.issue;
     const labels = issueNumber === null ? [] : (issueLabels.get(issueNumber) ?? []);
 
-    // `cardFileName` goes through `branchSlug`, never a copy of its first step:
-    // the inline version omitted the trailing `^-+|-+$` strip, so a branch name
-    // ending in a character outside the class made `backfill` and `card` write
-    // two different files for the same branch.
     const file = cardFileName(branch, pull.number, first);
     const path = `${outDir}/${file}`;
     const onDisk = existsSync(path) ? readCardFile(path) : null;
 
-    // The review counts come from report files that are gone by merge time, so
-    // the only source a backfill has is the card `retro` already wrote.
     const built = buildCard(
       records,
       parseNumstat(numstatFromApi(changed), counts.get(pull.number) ?? 0),
@@ -702,13 +547,6 @@ if (import.meta.main) {
       );
     }
 
-    // `branchSlug` is not injective — `feat/x-`, `feat-x` and `feat/x` all slug
-    // to `feat-x` — and this loop writes many cards in one pass. `card` writes
-    // one per run and cannot see a clash; here it is visible, and a silently
-    // overwritten card is indistinguishable from a pull request that was never
-    // backfilled at all. The guard keys on the files this run has claimed, so a
-    // card left untouched still holds its filename against a second branch, and
-    // a card left by an earlier run is not mistaken for a clash.
     const existing = claimed.has(file) ? (onDisk?.pr?.branch ?? null) : null;
     if (existing !== null && existing !== pull.headRefName) {
       console.warn(
@@ -718,8 +556,6 @@ if (import.meta.main) {
       continue;
     }
 
-    // A card left by an earlier run for another pull request is that pull
-    // request's record. Never write over it, as `card` never does.
     const owner = onDisk?.pr ? otherPullRequest(onDisk, pull.number) : null;
     if (owner !== null) {
       process.stderr.write(
@@ -729,8 +565,6 @@ if (import.meta.main) {
       continue;
     }
 
-    // A card that names no pull request, on this branch, written outside this
-    // pull request's window, is a later pull request's, written before its push.
     const laterCard =
       onDisk?.pr?.number === null &&
       onDisk.pr.branch === branch &&

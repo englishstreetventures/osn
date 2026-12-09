@@ -32,7 +32,6 @@ describe("sessionService.create", () => {
         expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
         expect(token).toHaveLength(43);
         expect(token.includes("=")).toBe(false);
-        // The default lifetime is 30 days.
         const thirtyDays = 30 * 24 * 60 * 60 * 1000;
         expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + thirtyDays - 60_000);
         expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + thirtyDays);
@@ -48,7 +47,6 @@ describe("sessionService.create", () => {
         const familyId = yield* pickFamilyId();
         const before = Date.now();
         const { token, expiresAt } = yield* sessionService.create(familyId, 60);
-        // Row is keyed by the SHA-256 hash, not the raw token.
         const [row] = yield* Effect.promise(() =>
           Promise.resolve(db.select().from(sessions).where(eq(sessions.familyId, familyId)).all()),
         );
@@ -56,7 +54,6 @@ describe("sessionService.create", () => {
         expect(row!.familyId).toBe(familyId);
         expect(row!.token).not.toBe(token);
         expect(row!.token).toMatch(/^[0-9a-f]{64}$/);
-        // ttl is 60s — expiresAt should land in [before+60s, before+61s].
         expect(expiresAt.getTime()).toBeGreaterThanOrEqual(before + 60_000);
         expect(expiresAt.getTime()).toBeLessThanOrEqual(before + 61_000);
       }),
@@ -70,12 +67,10 @@ describe("sessionService.create", () => {
         const db = yield* DbService;
         const familyId = yield* pickFamilyId();
         const { token } = yield* sessionService.create(familyId);
-        // Raw token must NOT appear in the table.
         const [rawHit] = yield* Effect.promise(() =>
           Promise.resolve(db.select().from(sessions).where(eq(sessions.token, token)).all()),
         );
         expect(rawHit).toBeUndefined();
-        // Hashed lookup must hit and the column shape is 64 lowercase hex chars.
         const expectedHash = Array.from(
           new Uint8Array(
             yield* Effect.promise(() =>
@@ -136,7 +131,6 @@ describe("sessionService.validate", () => {
         const db = yield* DbService;
         const familyId = yield* pickFamilyId();
         const expiredToken = "expired-token-fixture";
-        // Mirror the production write path: store the hash, look up by raw token.
         const expiredHash = Array.from(
           new Uint8Array(
             yield* Effect.promise(() =>
@@ -220,9 +214,6 @@ describe("sessionService.revokeAllForFamily", () => {
 });
 
 describe("sessionService.sweepExpired", () => {
-  // Insert a raw session row with an explicit expiry. Mirrors the production
-  // write shape (token stored as a 64-hex hash) but lets the test choose the
-  // expiry directly — `create()` only ever writes future-dated rows.
   function insertSession(familyId: string, expiresAt: Date): Effect.Effect<void, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -266,7 +257,6 @@ describe("sessionService.sweepExpired", () => {
         const familyId = familyRows[0]!.id;
         const now = new Date("2026-06-17T04:00:00.000Z");
 
-        // Two already-expired (one long dead, one just-now), one live.
         yield* insertSession(familyId, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
         yield* insertSession(familyId, new Date(now.getTime() - 1));
         yield* insertSession(familyId, new Date(now.getTime() + 60_000));
@@ -302,7 +292,6 @@ describe("sessionService.sweepExpired", () => {
 });
 
 describe("sessionService member", () => {
-  /** A guest of `familyId`, to name as the session's member. */
   function guestOf(familyId: string): Effect.Effect<string, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;

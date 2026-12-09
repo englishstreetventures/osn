@@ -12,11 +12,6 @@ const THEME_OPTIONS = ["both", "dark", "light"] as const;
 const themesFor = (choice: ThemeChoice): CireTheme[] =>
   choice === "both" ? ["dark", "light"] : [choice];
 
-/**
- * The motion tokens the pulse reads beyond the contract, as every cire app
- * declares them (`cire/host/src/styles/global.css`): the scale and the house
- * in-out curve. The lab declares neither.
- */
 const MOTION = {
   "--motion-scale": "1",
   "--ease-in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
@@ -57,7 +52,6 @@ interface ThemeArgs extends StoryArgs {
 }
 const themeControl = { cireTheme: { kind: "select" as const, options: THEME_OPTIONS } };
 
-/** Each piece drawn hollow, then the same markup as it lands. */
 function Pair(props: { children: () => JSX.Element }) {
   return (
     <div class="flex flex-col gap-3">
@@ -68,8 +62,6 @@ function Pair(props: { children: () => JSX.Element }) {
     </div>
   );
 }
-
-// ── Fixtures: markup shaped like the host's rows, with the lab's own words ──
 
 function Legend() {
   return (

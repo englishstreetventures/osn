@@ -1,36 +1,3 @@
-/**
- * Cire: a household of several opens its invite, says which member is
- * answering ("Who are you?"), and replies for two members. Each reply records
- * who sent it, and the household sees "Answered by" under both. Then a second
- * tab says "Not you?" and chooses someone else: the first tab's next save is
- * refused rather than recorded under a member it never showed, and the page
- * asks "Who are you?" again before the save goes through.
- *
- * Then the other member, in another tab, sees the address the hosts added for
- * them; this tab's address save, still as the first member, is refused and the
- * page asks "Who are you?" again. Answering again, the member gives an address
- * for wedding emails, ticking the consent box, corrects it, and removes it: the
- * row records the guest's own consent, and the removal clears it and records
- * a withdrawal for that seat alone, since anyone with the household code could
- * have typed it; giving the address back clears that withdrawal. Until the
- * address is one and the box is ticked, the save button stays focusable and
- * says which is missing; the removal's note is announced from a status region
- * already on the page. Last, the other member removes the address the hosts
- * added, which records that seat's opt-out for the wedding, a hash of the
- * wedding and the address, on the suppression list.
- *
- * Last, the browser's clock moves past the RSVP deadline: the box for the
- * member whose address is on file shows it with Remove alone, no field and no
- * Change button, and a removal still works, announced from the same status
- * region with the heading focused. The one address it then takes is the one
- * just removed, which the guest puts back.
- *
- * The stack runs with `cire.account-linking` off (no GrowthBook key) and no
- * musubi bridge, so this is the guest experience with the flag off: the member
- * step and its attribution, and no musubi link box. That the flag, and not the
- * missing bridge, hides the box is pinned in cire-api's own tests.
- */
-
 import { createHash } from "node:crypto";
 
 import type { Request, Route } from "@playwright/test";
@@ -38,10 +5,8 @@ import type { Request, Route } from "@playwright/test";
 import { CIRE_HOUSEHOLD, CIRE_RSVP_CLOSED_ISO, DB_FILES, ORIGINS } from "../../src/config";
 import { expect, onSuiteClock, queryOne, test } from "../support/fixtures";
 
-/** The seeded Reception (`cire/db/seed/data/events.ts`); Bo and Cleo are invited. */
 const RECEPTION_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000004";
 
-/** The `accountLink.enabled` and `member` a cire-api answer carries, as JSON. */
 interface MemberStepBody {
   member?: unknown;
   accountLink?: { enabled?: unknown };
@@ -54,7 +19,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
   });
 
   await flow.step("decline optional storage", async () => {
-    // The consent prompt is an idle-hydrated island: wait for it rather than race it.
     const prompt = page.getByRole("dialog", { name: "Privacy choices" });
     await expect(prompt).toBeVisible({ timeout: 60_000 });
     await prompt.getByRole("button", { name: "Reject all" }).click();
@@ -64,7 +28,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
   const claimed = await flow.step("enter the family code", async () => {
     await page.getByLabel("Invitation code").fill(CIRE_HOUSEHOLD.code);
     await expect(page.getByRole("button", { name: "Open invitation" })).toBeEnabled();
-    // Exactly the claim: `/api/claim/member` and `/api/claim/session` share the prefix.
     const response = page.waitForResponse(
       (r) => r.url() === `${ORIGINS.cireApi}/api/claim` && r.request().method() === "POST",
     );
@@ -93,8 +56,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
   });
   flow.check("member choice offers no musubi link", false, chosen.accountLink?.enabled === true);
 
-  // "Respond" until every invited member has answered, "RSVP given" after;
-  // either opens the sheet while RSVPs are open.
   const reception = page
     .getByRole("article")
     .filter({ has: page.getByRole("heading", { name: "Reception", exact: true }) })
@@ -109,7 +70,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await attending.nth(1).click();
     await sheet.getByRole("button", { name: "Save" }).click();
     await expect(sheet.getByRole("button", { name: "Saved" })).toBeVisible();
-    // The sheet closes itself once the reply is in.
     await expect(sheet).toBeHidden();
   });
 
@@ -121,7 +81,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
 
   await flow.step("see who answered", async () => {
     await reception.click();
-    // Under Bo's reply and Cleo's own: Cleo sent both.
     await expect(sheet.getByText(`Answered by ${CIRE_HOUSEHOLD.member}`)).toHaveCount(2);
     await sheet.getByRole("button", { name: "Cancel" }).click();
     await expect(sheet).toBeHidden();
@@ -142,7 +101,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
   });
 
   const refused = await flow.step("this tab's next save is refused", async () => {
-    // Still showing the member it read before the other tab chose.
     await expect(page.getByText(`Answering as ${CIRE_HOUSEHOLD.member}`)).toBeVisible();
     await reception.click();
     await sheet.getByRole("button", { name: "Not attending", exact: true }).first().click();
@@ -189,7 +147,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     `${changed?.status ?? "missing"} by ${changed?.sender ?? "nobody"}`,
   );
 
-  // Names, never ids: the local seed mints fresh guest ids on every boot.
   const replies = queryOne<{
     replies: number;
     byMember: number;
@@ -265,12 +222,9 @@ test("cire-member-step", async ({ page, context, flow }) => {
         await expect(
           emailBox.getByText("Optional. Add your email", { exact: false }),
         ).toBeVisible();
-        // The button names what blocks it: the address, the consent box, or both.
         await expect(addEmail).toHaveAccessibleDescription(
           "To save, enter your email address and tick the box above.",
         );
-        // While the guest is still typing, only the button names the problem.
-        // Once focus leaves the field, the field names it too.
         const invalidSentence = emailBox.getByText("look like one email address", {
           exact: false,
         });
@@ -288,8 +242,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
         await field.fill(CIRE_HOUSEHOLD.email);
         await expect(field).not.toHaveAttribute("aria-invalid", "true");
         await expect(invalidSentence).toHaveCount(0);
-        // Nothing is stored until the guest ticks the consent box. The button
-        // stays in the tab order, says why, and a press does nothing.
         await expect(addEmail).toHaveAttribute("aria-disabled", "true");
         await expect(addEmail).not.toHaveAttribute("disabled");
         await expect(addEmail).toHaveAccessibleDescription("To save, tick the box above.");
@@ -358,8 +310,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
   );
   flow.check("consent recorded on the suite clock", true, onSuiteClock(stored?.consentAt));
 
-  // A refused or failed request must show a message and leave the stored
-  // address alone. Each step routes one request, then unroutes.
   const storedAddress = () =>
     queryOne<{ email: string | null }>(
       DB_FILES.cire,
@@ -415,7 +365,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await page.route(emailUrl, handler);
     try {
       await emailBox.getByRole("button", { name: "Remove email" }).click();
-      // An alert, so a screen reader hears the refusal the moment it appears.
       await expect(
         emailBox.getByRole("alert").filter({ hasText: "Couldn’t remove your email" }),
       ).toBeVisible();
@@ -430,8 +379,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     storedAddress(),
   );
 
-  // "Change email" opens the field on the stored address, and "Keep it as it
-  // is" closes it again; each view takes focus from the button it replaced.
   const yourEmail = emailBox.getByLabel(`Your email, ${CIRE_HOUSEHOLD.member}`);
   const boxHeading = emailBox.getByRole("heading", { name: "Wedding emails" });
   await flow.step(`${CIRE_HOUSEHOLD.member} opens the address and keeps it`, async () => {
@@ -447,7 +394,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await emailBox.getByRole("button", { name: "Change email" }).click();
     await yourEmail.fill(CIRE_HOUSEHOLD.correctedEmail);
     const useIt = emailBox.getByRole("button", { name: "Use this email" });
-    // A correction is a new address, so it asks for consent again.
     await expect(useIt).toBeDisabled();
     await emailBox.getByRole("checkbox", { name: /emails about this wedding/ }).check();
     const response = emailCall("PUT");
@@ -473,18 +419,14 @@ test("cire-member-step", async ({ page, context, flow }) => {
   );
 
   const removed = await flow.step(`${CIRE_HOUSEHOLD.member} removes the address`, async () => {
-    // The status region is on the page, empty, before the removal, so a
-    // screen reader announces the note when it arrives.
     const note = emailBox.getByRole("status");
     await expect(note).toBeAttached();
     await expect(note).toBeEmpty();
     const response = emailCall("DELETE");
     await emailBox.getByRole("button", { name: "Remove email" }).click();
     const status = (await response).status();
-    // The guest typed this address, so no opt-out backs a promise about it.
     await expect(note).toHaveText("Removed. We’ve deleted that address from your invitation.");
     await expect(emailBox.getByText("Removed.", { exact: false })).toBeVisible();
-    // The note stands where the form's opening line was.
     await expect(emailBox.getByText("Optional. Add your email", { exact: false })).toBeHidden();
     await expect(boxHeading).toBeFocused();
     return status;
@@ -504,7 +446,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     "none none none",
     `${after?.email ?? "none"} ${after?.source ?? "none"} ${after?.version ?? "none"}`,
   );
-  /** The suppression rows `firstName`'s seat made, in the household's wedding. */
   const optOutsOf = (firstName: string) =>
     queryOne<{
       n: number;
@@ -529,7 +470,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     `${ownOptOut?.n ?? 0} ${ownOptOut?.reason ?? "none"}`,
   );
 
-  // Giving the address back clears the note, and the seat's own withdrawal.
   const givenBack = await flow.step(`${CIRE_HOUSEHOLD.member} gives the address back`, async () => {
     await emailBox
       .getByLabel(`Your email, ${CIRE_HOUSEHOLD.member}`)
@@ -549,8 +489,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     optOutsOf(CIRE_HOUSEHOLD.member)?.n ?? -1,
   );
 
-  // The hosts attested to this address, so the guest's removal is their
-  // opt-out for the wedding, and the note says so.
   const hostsRemoved = await flow.step(
     `another tab says it is ${CIRE_HOUSEHOLD.otherMember}, and removes the address the hosts added`,
     async () => {
@@ -587,8 +525,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     "1 guest_removed",
     `${hostsOptOut?.n ?? 0} ${hostsOptOut?.reason ?? "none"}`,
   );
-  // Stored opt-outs outlive deploys, so the stored hash is checked against an
-  // independent computation of SHA-256(wedding id ":" address).
   flow.check(
     "the opt-out holds the hash of the wedding and the address, not the address",
     createHash("sha256")
@@ -597,12 +533,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     hostsOptOut?.hash ?? "none",
   );
 
-  // After the deadline the box takes no address: it shows what is on file and
-  // the way to remove it. The browser's clock moves past the deadline; cire-api
-  // stays on the suite clock, so what changes is only what the invite offers
-  // (that the API refuses a save is proven in cire-api's own tests).
-  // The session now answers as the other member, who has no address, so the
-  // page asks again who is answering: Cleo, whose address is on file.
   await flow.step("move the browser past the deadline and reopen the invite", async () => {
     await page.clock.setSystemTime(Date.parse(CIRE_RSVP_CLOSED_ISO));
     await page.reload();
@@ -636,8 +566,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
       "Removed. We’ve deleted that address from your invitation. RSVPs have closed, so we can’t take a new email address.",
     );
     await expect(closedBox.getByRole("heading", { name: "Wedding emails" })).toBeFocused();
-    // The one address the closed box takes is the one just removed: the field
-    // holds it and cannot be edited.
     const field = closedBox.getByLabel(`Your email, ${CIRE_HOUSEHOLD.member}`);
     await expect(field).toHaveValue(CIRE_HOUSEHOLD.correctedEmail);
     await expect(field).toHaveJSProperty("readOnly", true);

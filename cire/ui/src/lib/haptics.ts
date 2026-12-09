@@ -28,19 +28,8 @@ import { WebHaptics } from "web-haptics";
  * invite preview pane cannot buzz the phone from a guest-side interaction.
  */
 
-export type Haptic =
-  /** A change took: a checklist tick, a saved form, a committed drag, a sent reply, a copy. */
-  | "commit"
-  /** A change did not take: a rejected save, a failed send, a failed validation. */
-  | "reject"
-  /** A drag lifted off. */
-  | "pickup"
-  /** A drag crossed into the next slot. */
-  | "step"
-  /** A sheet, a modal or a menu went away. */
-  | "dismiss";
+export type Haptic = "commit" | "reject" | "pickup" | "step" | "dismiss";
 
-/** Semantic name → the library's preset. The only place a waveform is chosen. */
 const PRESET = {
   commit: "success",
   reject: "error",
@@ -93,13 +82,6 @@ export function createHaptics<const N extends Haptic>(options: {
   );
   let engine: WebHaptics | undefined;
 
-  /**
-   * The one instance, built on first use. Lazy because the iOS fallback
-   * appends a hidden `<label>` to `document.body`, which a constructor run at
-   * module scope would do during hydration whether or not anything is ever
-   * triggered — and, under SSR or a bare test environment, would do to a
-   * document that is not there.
-   */
   function instance(): WebHaptics | undefined {
     if (typeof document === "undefined") return undefined;
     engine ??= new WebHaptics({ showSwitch: false });
@@ -113,9 +95,7 @@ export function createHaptics<const N extends Haptic>(options: {
       if (preset === undefined) return;
       const device = instance();
       if (!device) return;
-      void device.trigger(preset).catch(() => {
-        // A haptic that cannot play is not an error anyone needs to hear about.
-      });
+      void device.trigger(preset).catch(() => {});
     },
     hapticsAvailable() {
       return typeof document !== "undefined";

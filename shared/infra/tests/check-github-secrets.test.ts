@@ -9,7 +9,6 @@ import { githubExpectations } from "../src/secrets/compare";
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 
-/** The only `gh` call the dev check may make: the dev Environment's secret names. */
 const DEV_LISTING = [
   "api",
   "--paginate",
@@ -22,18 +21,9 @@ interface Run {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-  /** Whether the fake `gh` answered, rather than a real one found earlier on PATH. */
   readonly fakeRan: boolean;
 }
 
-/**
- * Runs `bun run secrets:check-github -- --tier dev` with a fake `gh` first on
- * the PATH it passes, which prints `names` for the dev listing and refuses any
- * other call. `bun run` puts `node_modules/.bin` directories ahead of that
- * PATH, so the fake leaves a marker each test checks. Should a real `gh` run
- * instead, it gets an invalid token, an empty config directory and a repository
- * that does not exist, so it cannot read the live Environment.
- */
 function checkDev(names: readonly string[]): Run {
   const dir = mkdtempSync(join(tmpdir(), "check-github-secrets-"));
   try {
@@ -82,9 +72,6 @@ describe("secrets:check-github -- --tier dev", () => {
     expect(run.exitCode).toBe(0);
   });
 
-  // Both names reach the production account, and the dev Environment has no
-  // reviewer: a copy put back there would let any workflow on main write
-  // production.
   test.each(["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN_DEV"])(
     "R1: exits 1 when the dev Environment holds %s again, naming it",
     (name) => {

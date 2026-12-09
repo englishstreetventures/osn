@@ -20,30 +20,6 @@ import type { GiftRegistryHousehold } from "../../src/lib/gift-registry";
 import type { GiftRegistry } from "../../src/lib/gift-registry-read";
 import { composite, wordsRatio } from "../test-support/paint";
 
-/**
- * Notes and gold words on the guest site, held to 4.5:1 in every colour scheme
- * a couple can pick.
- *
- * The RSVP sheet's closed note (`info`) lays the surface at 30% under its
- * muted ink, a backdrop the palette's own pairs never measure, so it is held on
- * every ground a note sits on — the page, the surface and the raised surface.
- *
- * The palette derives its readable gold against each ground alone, so no gold
- * word a guest sees sits on a tint of its own site: the notes and the
- * household's boxes keep their gold rule and draw no fill, a chosen answer or
- * amount keeps its gold border and label and draws no fill, and a legal page's
- * placeholder draws none. Each is measured where it is drawn, on every ground
- * it can get — the welcome's preview note and the household's boxes on each
- * tone an organiser can give the welcome, in both layouts; the RSVP sheet's
- * preview note on the sheet; its chosen answers on each tone the sheet can
- * take; the gift page's notes and chosen amount on each tone the page can
- * take; an unchosen answer under the pointer, its ink halfway to the gold, on
- * each tone the sheet can take; the closed gift page's link standing alone,
- * its outline pill, under the pointer on each tone the page can take. Inside a site, every element that draws words of its own in the
- * readable gold is measured, and every element between those words and the
- * site's own box must lay no ground, so a gold word added later is held too.
- */
-
 const TONES = ["info"] as const satisfies readonly NoticeTone[];
 const GROUNDS = {
   page: "bg-bg",
@@ -52,10 +28,8 @@ const GROUNDS = {
 } as const;
 const LAYOUTS = ["band", "panel"] as const satisfies readonly LoginSectionLayout[];
 
-/** Long enough for a lazy chunk's first download in the browser tier. */
 const LAZY = { timeout: 5_000 };
 
-/** The `Notice` inside the status region that holds `words`. */
 function noticeHolding(words: RegExp): Element {
   const region = screen.getByText(words).closest("[role='status']");
   const box = region?.firstElementChild;
@@ -63,7 +37,6 @@ function noticeHolding(words: RegExp): Element {
   return box;
 }
 
-/** The readable gold, as the document computes it now. */
 function goldInk(): string {
   const probe = document.createElement("span");
   probe.className = "text-gold-ink";
@@ -73,7 +46,6 @@ function goldInk(): string {
   return ink;
 }
 
-/** Every element in `root`, `root` included, that draws words of its own in the readable gold. */
 function goldWords(root: Element): Element[] {
   const ink = goldInk();
   return [root, ...root.querySelectorAll("*")].filter(
@@ -85,7 +57,6 @@ function goldWords(root: Element): Element[] {
   );
 }
 
-/** Whether `colour` paints nothing, whatever it is laid over. */
 function clear(colour: string): boolean {
   return (
     composite(["#000", colour]) === "rgb(0, 0, 0)" &&
@@ -93,24 +64,16 @@ function clear(colour: string): boolean {
   );
 }
 
-/** Whether `el` lays a ground of its own: a colour that shows, or an image. */
 function fills(el: Element): boolean {
   const style = getComputedStyle(el);
   return !clear(style.backgroundColor) || style.backgroundImage !== "none";
 }
 
-/** Add to `short` a line when `root` is missing or lays a ground of its own. */
 function holdPlain(site: string, root: Element | null | undefined, short: string[]): void {
   if (!root) short.push(`${site}: not drawn`);
   else if (fills(root)) short.push(`${site}: tinted`);
 }
 
-/**
- * Add to `short` every gold word in `root` under 4.5:1 or laid on a ground the
- * site draws itself — any element from the word up to `root` that fills — and
- * a line when `root` is missing or holds no gold word, so a site cannot pass by
- * not being drawn. With `rule`, `root` must also keep its 1px border.
- */
 function holdGold(
   site: string,
   root: Element | null | undefined,
@@ -163,11 +126,6 @@ const ada: FamilyMember = {
 };
 const ben: FamilyMember = { ...ada, guestId: "g-ben", firstName: "Ben", plusOneAllowed: false };
 
-/**
- * A guest household with every box the welcome draws: Ada may bring a guest,
- * has chosen herself, has no email on file and is linked to the musubi account
- * this browser is signed in to, which has no picture, so its initial shows.
- */
 const household: ClaimResult = {
   publicId: "OKAFOR-LILY-AB12CD",
   familyName: "Okafor",
@@ -199,7 +157,6 @@ const event: EventSummary = {
   imageUrl: null,
 };
 
-/** Ada said yes and Ben no, so each of the pair is chosen once. */
 const replies: RsvpSummary[] = [
   { guestId: "g-ada", eventId: "e-1", status: "attending", dietary: "" },
   { guestId: "g-ben", eventId: "e-1", status: "declined", dietary: "" },
@@ -238,13 +195,8 @@ const LIST: GiftRegistry = {
   ],
 };
 
-/**
- * The longest name a household can reserve under (`MAX_DISPLAY_NAME_CHARS` in
- * cire-api), as one unbroken word.
- */
 const LONG_NAME = "W".repeat(120);
 
-/** The gift page's three households: one that reserved the pan, none, and the organiser's preview. */
 const GIFT_STATES = {
   "signed in": {
     claims: [
@@ -269,10 +221,6 @@ afterEach(() => {
   }
 });
 
-/**
- * Render the gift page for `state`'s household, back from Stripe, and wait
- * until the parts that state draws are on screen.
- */
 async function renderGiftPage(state: keyof typeof GIFT_STATES, themeVars: Record<string, string>) {
   const mine = GIFT_STATES[state];
   if (mine) document.cookie = "cire_claimed=1; Path=/";
@@ -426,7 +374,6 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
           short.push(`${tone}: not one chosen and one other "${name}"`);
         }
         holdGold(`${tone}, chosen "${name}"`, chosen, short);
-        // Gold marks the chosen answer only.
         if (other && goldWords(other).length > 0) short.push(`${tone}, other "${name}": gold`);
       }
       unmount();
@@ -435,9 +382,6 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
   });
 
   it("holds an unchosen answer's words to 4.5:1 under the pointer on every tone", async () => {
-    // Under the pointer an unchosen answer's ink goes halfway between the
-    // secondary ink and the readable gold, a mix the palette derives against
-    // no ground, so it is read once its colours have finished moving.
     apply();
     const short: string[] = [];
     for (const tone of SECTION_TONES) {
@@ -486,8 +430,6 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
       holdGold(`${tone}, payment note`, page.querySelector("[data-gift-payment]"), short, rule);
       const mine = page.querySelector("[data-gift-mine]");
       holdGold(`${tone}, "You reserved"`, mine, short, rule);
-      // The card skips laying out what is off screen, so bring the note in
-      // before reading its width.
       mine?.scrollIntoView();
       if (!mine || mine.clientWidth === 0 || mine.scrollWidth > mine.clientWidth) {
         short.push(`${tone}, "You reserved": runs out of its box`);
@@ -540,13 +482,9 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
   });
 
   it("holds the closed gift page's link pill to 4.5:1 under the pointer, with no fill, on every tone", async () => {
-    // "Back to the invitation", a link standing alone: `outline` answers the
-    // pointer with its edge alone, so its gold word stays on the ground the
-    // palette derived it against, and it keeps the 44px touch floor.
     apply();
     const short: string[] = [];
     for (const tone of SECTION_TONES) {
-      // A 404 is the API's one answer for a list the guest cannot see.
       vi.stubGlobal(
         "fetch",
         vi.fn(() => Promise.resolve(new Response("{}", { status: 404 }))),
@@ -575,14 +513,10 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
 
   it("holds a legal page's placeholder to 4.5:1 on the page", () => {
     apply();
-    // The legal pages style themselves in `@cire/ui`'s `legal-layout.astro`
-    // global block, which no component renders, so the block is laid on the
-    // document as is, under this site's `--ui-*` map.
     const css = /<style is:global>([\s\S]*?)<\/style>/.exec(legalLayout)?.[1];
     expect(css).toBeTruthy();
     const style = document.createElement("style");
     style.textContent = css!;
-    // Built by hand: the page's own class names are not Tailwind's.
     const legal = document.createElement("main");
     legal.className = "legal";
     const line = legal.appendChild(document.createElement("p"));

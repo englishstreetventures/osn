@@ -1,11 +1,3 @@
-// Holds scripts/vendored-trees.txt to the vendored trees in the repository,
-// and CI's script-tests job to the list.
-//
-// The list is what CI verifies. A tree with a SHA256SUMS that the list leaves
-// out is never checked, and a listed tree whose manifest is gone fails the
-// guard; each test below fails on one of those before CI would run the guard
-// on the wrong set.
-
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

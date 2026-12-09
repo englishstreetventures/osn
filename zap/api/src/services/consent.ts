@@ -33,7 +33,6 @@ export class ConsentDenied extends Data.TaggedError("ConsentDenied")<{
  */
 type ConsentGate = (viewerProfileId: string, targetProfileId: string) => Promise<boolean>;
 
-/** Default gate — the real ARC-authenticated OSN graph lookup. */
 const defaultGate: ConsentGate = (viewerProfileId, targetProfileId) =>
   Effect.runPromise(areConnected(viewerProfileId, targetProfileId));
 
@@ -71,7 +70,6 @@ export const checkConsent = (
       catch: (cause) => cause,
     }).pipe(
       Effect.catch(() =>
-        // Gate threw → graph unreachable → fail closed.
         Effect.gen(function* () {
           metricAccessDenied("members", "blocked");
           return yield* Effect.fail(

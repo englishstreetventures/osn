@@ -4,20 +4,6 @@ import type { OrganiserHouseholdRow } from "../../src/lib/households-store";
 import type { RsvpFilterInvitedGuest } from "../../src/lib/rsvp-filter";
 import { eventPayload } from "./rsvp-guests";
 
-/**
- * A wedding at the size the Guests module has to hold: 300 households, five
- * events, 900 guests, served the way the API serves it — the guest rows for
- * Households and the editor, the households, the events, and the RSVP read.
- * Plain exports, imported at the top of a browser test: a `vi.mock` factory
- * cannot import from `test-support/` in the browser project.
- *
- * The mix is a real list's: households of one to five, short names and the
- * longest the RSVP fixture carries, a household name that is two surnames, a
- * plus-one in every fourth household, an address on every third guest, some
- * households sent, opened or deactivated, and event names long enough that
- * the editor's narrow columns cut one short.
- */
-
 const SURNAMES = [
   "Sharma",
   "Okonkwo",
@@ -80,7 +66,6 @@ export const EVENTS_300: EventRow[] = EVENT_IDS.map((id, i) => ({
   imageCrop: null,
 }));
 
-/** The household at index `h`: its code, its name, its size. */
 function household(h: number) {
   const last = SURNAMES[h % SURNAMES.length]!;
   const familyName = h % 9 === 0 ? `${last} & ${SURNAMES[(h + 5) % SURNAMES.length]}` : last;
@@ -141,7 +126,6 @@ const BUILT = build();
 export const GUESTS_300: OrganiserGuestRow[] = BUILT.guests;
 export const HOUSEHOLDS_300: OrganiserHouseholdRow[] = BUILT.households;
 
-/** The same guests, as the RSVP read names them. */
 const invited: RsvpFilterInvitedGuest[] = GUESTS_300.map((g) => {
   const inviter = g.plusOneOf ? GUESTS_300.find((x) => x.guestId === g.plusOneOf) : undefined;
   return {

@@ -23,8 +23,6 @@ export type EffectD1Db = Effect.Success<ReturnType<typeof makeWithDefaults>>;
  */
 export function makeEffectD1Layer<I>(tag: Context.Service<I, EffectD1Db>, shim: D1QueryClient) {
   const client = D1Client.layer({
-    // Safety: the driver calls only `prepare` and `batch`, the two members the
-    // shim provides; `D1Database` is the wider type the driver's config names.
     db: shim as D1Database,
     prepareCacheSize: 0,
   });

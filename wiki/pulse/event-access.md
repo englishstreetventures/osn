@@ -18,7 +18,7 @@ related:
   - "[[event-visibility-bug]]"
 packages:
   - "@pulse/api"
-last-reviewed: 2026-11-05
+last-reviewed: 2026-12-09
 ---
 # Event Access Control
 
@@ -122,7 +122,11 @@ All three layers must agree on the wire shape. To add a destination (e.g. Zap, f
 - `share_source_first` is **sticky**: set once on the first sourced RSVP and never overwritten. Mirrors first-touch UTM attribution — the discovery channel.
 - `share_source_last` is **overwriting**: updated every time the user re-enters via a sourced link. Most-recent-touch view for the organiser.
 
+Whether first-touch is still empty is decided by the row at write time, not by the copy `upsertRsvp` read earlier, and both columns key on the same test, so they move as a pair.
+
 The organiser's own self-RSVP drops `shareSource` server-side so a preview of a self-shared link doesn't pollute the organiser's analytics. The exposure endpoint applies the same exclusion when `claims.profileId === event.createdByProfileId`.
+
+The web app's share ping (`pulse/web/src/components/ShareEventButton.tsx`) sends the session cookie, so the visibility gate still knows an organiser sharing their own private event. It URI-encodes the event id, so a stray character cannot send the ping to another path.
 
 ### Metrics
 

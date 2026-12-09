@@ -51,11 +51,8 @@ import type { RegistryItemKind, RegistrySettingsDto, SettingsReader } from "../s
 import { registryImageService } from "../services/registry-image";
 import type { RegistryImageError } from "../services/registry-image";
 
-// Sentinel parse hook — the handler parses by hand so a malformed payload
-// degrades to the schema's 400 (same idiom as the other organiser write routes).
 const manualParse = { parse: () => ({}) };
 
-/** The item-write metric's `kind`: a group gift is counted apart from a plain fund. */
 const itemKindAttr = (item: {
   kind: RegistryItemKind;
   allowPartial: boolean;
@@ -85,9 +82,6 @@ const conflict = (set: { status?: number | string }, error: string) =>
     return { error };
   });
 
-/** A 409 with the settings row as it now stands, as `reader` may see it: for
- *  `settings_changed`, what the other organiser saved; for a money refusal, why
- *  guests cannot give. */
 const conflictWithSettings = (
   set: { status?: number | string },
   error: string,
@@ -116,33 +110,14 @@ function internalSync(set: { status?: number | string }) {
   return { error: "Internal error" };
 }
 
-/** What a caller's seat lets them read in a settings body: see `settingsForReader`. */
 const readerOf = (role: WeddingRole): SettingsReader => ({
   canEdit: decideCapability(role, "editor").allowed,
   canManage: decideCapability(role, "manage").allowed,
 });
 
-/**
- * Log a defect before it becomes an anonymous 500. Annotated with the
- * wedding id and NOTHING else — a registry payload carries guest names, gift
- * notes and thank-you text, none of which belongs in a log line.
- */
 const logDefect = (weddingId: string) => (cause: unknown) =>
   Effect.logError("registry handler defect", cause).pipe(Effect.annotateLogs({ weddingId }));
 
-/**
- * Reap an orphaned R2 object AFTER the response goes out.
- *
- * The organiser deleted a row; the object behind it is bookkeeping they never
- * see. Awaiting the R2 round trip inline puts a network call on the critical
- * path of a request whose work is already done, so hand it to `waitUntil` and
- * answer now. The reaper is already best-effort and logs its own failures, so
- * nothing is lost by not observing the result, and its counts are dropped.
- *
- * `getWaitUntil` returns nothing outside a Worker (unit tests, the local Bun
- * entry), and there the reap runs inline — which is also what keeps
- * the existing delete tests able to observe it.
- */
 function reapAfterResponse(
   request: Request,
   assets: AssetsBucket | undefined,
@@ -155,28 +130,14 @@ function reapAfterResponse(
   return Effect.sync(() => waitUntil(Effect.runPromise(reap)));
 }
 
-/**
- * The one query knob the gift-log page route takes. Elysia hands the handler an
- * untyped query bag on this factory (no query schema), so the shape is named
- * here — `offset` stays `unknown` because a repeated `?offset=` gives an array,
- * and {@link parseOffset} is what turns any of it into a number.
- */
 interface GiftPageQuery {
   offset?: unknown;
 }
 
-/** Says only "an object" — the parse below does the checking. */
 function isGiftPageQuery(value: unknown): value is GiftPageQuery {
   return typeof value === "object" && value !== null;
 }
 
-/**
- * `?offset=` → a non-negative number. Plain digits only: anything else reads as
- * 0, page one. `parseInt` would read `1e9` as 1 and `0x10` as 0 by accident of
- * where the digits stop, and a page that silently skips the newest gift is worse
- * than page one. The service bounds how far the offset may reach — past its cap,
- * `Infinity` included, the answer is an empty last page.
- */
 function parseOffset(raw: unknown): number {
   return typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : 0;
 }
@@ -232,9 +193,6 @@ export const createRegistryReadRoutes = (
         .get("/registry", async ({ weddingId, weddingRole, set }) => {
           if (!weddingId || !weddingRole) return internalSync(set);
           set.headers["cache-control"] = "no-store";
-          // A member who cannot edit gets no reason that speaks of the payout
-          // currency, and only an owner is told who connected the account:
-          // see `settingsForReader`.
           const reader = readerOf(weddingRole);
           return runCire(
             registryService.get(weddingId, deps).pipe(
@@ -256,8 +214,6 @@ export const createRegistryReadRoutes = (
           const offset = parseOffset(isGiftPageQuery(query) ? query.offset : undefined);
           return runCire(
             registryService.giftLog(weddingId, { offset }).pipe(
-              // The snapshot's own field names, so the portal appends a page
-              // without renaming anything.
               Effect.map(({ entries, hasMore }) => ({ gifts: entries, giftsHasMore: hasMore })),
               Effect.provideService(DbService, db),
               Effect.tapDefect(logDefect(weddingId)),
@@ -322,17 +278,11 @@ export const createRegistryWriteRoutes = (
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(UpdateRegistrySettingsBody)(raw);
-                // The cash-gifts and currency invariants live in the service,
-                // not here: reading them through the whole snapshot — items,
-                // gift log, currency — would load all of it to check one row.
                 const settings = yield* registryService.updateSettings(weddingId, body, deps);
                 return { settings: settingsForReader(settings, reader) };
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.catchTag("SchemaError", () => badRequest(set)),
-                // Whether the account's holder is an owner is an owner's to
-                // know: anyone else is refused as for an account Stripe has not
-                // finished with, and reads the settings so (`settingsForReader`).
                 Effect.catchTag("PayoutHolderAbsent", (e) =>
                   conflictWithSettings(
                     set,
@@ -451,16 +401,6 @@ export const createRegistryWriteRoutes = (
               Effect.tap((removed) =>
                 Effect.sync(() => metricRegistryItemWrite("remove", itemKindAttr(removed))),
               ),
-              // Nothing else references the object now, so it is an orphan.
-              // Reap it rather than leaving it to the 7-day reconcile sweep:
-              // the picture came off a shop page or the couple's camera roll,
-              // and a bucket with no lifecycle rule keeps it forever.
-              // Best-effort by contract — a failed delete logs and never turns
-              // a successful delete into an error the organiser has to see.
-              //
-              // `imageKeyOrphaned` is the service's verdict, taken with the
-              // delete: two items may name the same key, and reaping on the
-              // first delete would blank the survivor's picture.
               Effect.tap(({ imageKey, imageKeyOrphaned }) =>
                 reapAfterResponse(request, deps.assets, imageKeyOrphaned ? imageKey : null),
               ),
@@ -480,9 +420,6 @@ export const createRegistryWriteRoutes = (
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(SetThankedBody)(raw);
-                // The kind comes off the PATH, so it is validated as strictly
-                // as a body field would be — an unknown value must 400, never
-                // fall through to a table by coincidence.
                 const kind = yield* Schema.decodeUnknownEffect(GiftKindSchema)(params.kind);
                 yield* registryService.setThanked({
                   weddingId,
@@ -506,9 +443,6 @@ export const createRegistryWriteRoutes = (
           },
           manualParse,
         )
-        // Hides a guest's note from the gift log and its CSV, or shows it again.
-        // The answer carries the note as the log now shows it: after an unhide
-        // that is the text, which the portal does not hold for a hidden row.
         .post(
           "/registry/gifts/:kind/:giftId/note-hidden",
           async ({ weddingId, params, request, osnProfileId, set }) => {
@@ -708,7 +642,6 @@ export const createRegistryLinkThumbRoutes = (
   osnAuthOptions: OsnAuthOptions,
   deps: RegistryLinkThumbDeps,
 ) => {
-  // One set per app, and the app is built once per isolate.
   const breakers = deps.transformBreakers ?? createTransformBreakers();
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -825,10 +758,6 @@ export const createRegistryImageRoutes = (
           "/registry/image",
           async ({ weddingId, request, set }) => {
             if (!weddingId) return internalSync(set);
-            // Refuse an over-cap upload before reading the body. A CDN may strip
-            // Content-Length and a client may simply lie, so this is a courtesy
-            // to honest clients — the real cap is the byte-length check the
-            // service runs on what actually arrived.
             const declared = request.headers.get("content-length");
             if (declared) {
               const n = Number.parseInt(declared, 10);
@@ -877,15 +806,6 @@ export const createRegistryImageRoutes = (
         ),
     );
 
-/**
- * Shared tail for both save legs: the four refusals, the storage failure, and
- * the defect net. Written once so the two routes cannot drift into answering
- * different statuses for the same verdict.
- *
- * The upload leg cannot produce `RegistryImageBlocked` or
- * `RegistryImageFetchFailed` (it never leaves the Worker), but both are in the
- * service's error union, so both are handled — a total mapping beats a cast.
- */
 function registryImageErrors(set: { status?: number | string }, weddingId: string) {
   return <A>(effect: Effect.Effect<A, RegistryImageError | AssetR2Error, never>) =>
     effect.pipe(
@@ -908,8 +828,6 @@ function registryImageErrors(set: { status?: number | string }, weddingId: strin
           return { error: "image_too_large" };
         }),
       ),
-      // The service already logged the R2 failure with a bounded annotation; this
-      // only turns it into the one status that IS our fault.
       Effect.catchTag("AssetR2Error", () => internal(set)),
       Effect.tapDefect(logDefect(weddingId)),
       Effect.catchDefect(() => internal(set)),
@@ -982,10 +900,6 @@ export const createRegistryImageServeRoutes = (
               request,
               key,
               version: versionFromKey(key),
-              // The image name belongs in the slot, as it does on the invite
-              // routes: without it every registry image in a wedding shares one
-              // cache path and is told apart only by `versionFromKey`, a 32-bit
-              // hash that is not a security primitive and need not be unique.
               cacheSlot: `registry:${weddingId}:${params.name}`,
               logSlot: "registry",
               variant,
@@ -995,8 +909,6 @@ export const createRegistryImageServeRoutes = (
               images: deps.images,
             }).pipe(
               Effect.provideService(AssetsR2Service, deps.assets as AssetsBucket),
-              // A key that is absent from R2 is a stale reference, not a fault:
-              // the item's row outlived its object (or never had one).
               Effect.catchTag("AssetR2Error", () =>
                 Effect.sync(() => {
                   set.status = 404;

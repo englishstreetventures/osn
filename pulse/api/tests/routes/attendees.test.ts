@@ -61,7 +61,6 @@ describe("GET /events/:id/rsvps — canViewAttendees flag", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { rsvps: unknown[]; canViewAttendees: boolean };
     expect(body.canViewAttendees).toBe(false);
-    // The flag sits beside the `rsvps` array; it does not replace it.
     expect(Array.isArray(body.rsvps)).toBe(true);
   });
 

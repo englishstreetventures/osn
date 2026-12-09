@@ -1,65 +1,3 @@
-/**
- * Cire organiser portal: an owner arrives signed out at the address the
- * marketing site's "Your names" field sends a couple to, `/?name=Amara & Sam`,
- * signs in through osn-api from the login page that address leads to, and
- * finds the create form open with the names in it and the names gone from the
- * address. Nothing is sent until the owner presses "Create wedding"; the owner
- * cancels instead, so no wedding is made.
- *
- * Then the owner opens a Gold wedding's empty checklist, previews the starter
- * checklist and adds every task it ticks. Each lands in cire-api's `tasks` table, seeded from the template and
- * due a set time before the wedding date.
- *
- * The wedding (`CIRE_ORGANISER.checklist`) is dated 2099-06-20, far past the
- * suite clock, so no item's due date has passed and the dialog ticks them all.
- * How many the starter holds is read off the dialog rather than written here,
- * so a starter edit changes the count without breaking the flow.
- *
- * It then hides the tab until its push socket closes and shows it again: the
- * return reads the wedding list once, though the socket also reopens.
- *
- * Then, on the same page, the owner collapses the module rail to its icons,
- * reads a module's label from the keyboard, reloads to find the rail still
- * collapsed, opens and closes the locked Vendors card from the narrow rail,
- * presses its Upgrade to find Crimson not for sale on this stack, which prices
- * Gold alone, expands the rail again and scrolls to check it sticks below the
- * top bar. At a phone's width the rail gives way to the bottom bar: the owner
- * opens Guests from it, opens More, opens the locked Vendors tile's offer,
- * goes back to the checklist from its tile, and returns to the desk's width.
- *
- * Last, the owner deletes three of the starter's tasks with their ✕, each of
- * which offers Undo on a toast and sends nothing until that toast has gone.
- * The first is taken back with Undo, and its row never leaves cire-api. The
- * second's toast runs out, and its `DELETE` removes the row. The third is
- * deleted as the owner leaves the page, and its `DELETE`, sent across origins
- * on `pagehide`, still removes the row. That the request carries `keepalive`
- * is held by the three lists' browser tests: on this local stack a request
- * already sent as the page goes lands with or without it.
- *
- * Then, on the same signed-in page, the owner moves between the views of a
- * second Gold wedding (`CIRE_ORGANISER.cache`) and the flow logs, per view,
- * what the portal asked cire-api before the view first drew
- * (`tests/support/request-log.ts`): the checklist, the starter checklist and
- * the budget; the Overview; the guest list, its editor and the RSVPs, each
- * twice; Settings › Profile and Co-hosts and the invite builder, twice; the
- * events editor. The page's time holds still meanwhile, so no cached value
- * ages. A second visit inside a minute asks for nothing before it draws,
- * except Settings › Profile and the invite builder, which read on every visit;
- * an editor checks its change head only after drawing. The
- * RSVP table reads its replies again with their badges after the Overview read
- * them without, marks Ada's reply New and seen, and the Overview's changes
- * card reads again. A rename in the events editor shows on the Overview's next
- * visit, which reads the replies again; a reply recorded on the RSVP table
- * shows there with no read. Each visit's log is a check in `results.json`, and
- * the whole log, after-draw reads too, is `request-logs/cire-checklist-starter.json`.
- *
- * Last of all, on the same signed-in page, the owner opens a Gold checkout for an
- * Ivory wedding that is then deleted while the checkout is open, so its
- * payment is refunded and its owner mailed, and buys Gold for another Ivory
- * wedding through the Stripe stand-in and is granted it
- * (`tests/support/cire-upgrade.ts`).
- */
-
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -94,28 +32,18 @@ import {
 
 const { weddingId, firstItem } = CIRE_ORGANISER.checklist;
 
-/** How long a deleted row's toast offers Undo: `UNDO_MS` in cire/host's `lib/undo-delete.ts`. */
 const UNDO_WINDOW_MS = 5_000;
 
-/** The starter items the flow deletes at its end, by their template keys. */
 const DELETED = {
   takenBack: "draft-guest-list",
   runOut: "book-venues",
   leftWith: "book-key-suppliers",
 } as const;
 
-/** Where the marketing site's claim link sends a couple who typed "Amara & Sam". */
 const CLAIM_ARRIVAL = "/?name=Amara%20%26%20Sam";
 
-/** The request that would create a wedding. */
 const CREATE_WEDDING = `${ORIGINS.cireApi}/api/organiser/weddings`;
 
-/**
- * Counts, in each document `page` loads, the frames its push sockets (path
- * `/realtime/…`) receive that are the keepalive's answer, and exposes the
- * count as `__e2ePushPongs`. The hub stand-in counts the pings it receives;
- * this shows its answer reached the page.
- */
 async function countPushPongs(page: Page): Promise<void> {
   await page.addInitScript(
     ({ pong, path }) => {
@@ -138,16 +66,9 @@ async function countPushPongs(page: Page): Promise<void> {
   );
 }
 
-/** The current document's count from `countPushPongs`. */
 const pushPongs = (page: Page): Promise<number> =>
   page.evaluate(() => Number(Reflect.get(globalThis, "__e2ePushPongs") ?? 0));
 
-/**
- * Counts, in each document `page` loads from now on, the width transitions
- * the module rail starts, as `__e2eRailSlides`. A rail that reads its stored
- * state late would paint expanded and then slide shut, and a read of its width
- * after the page settles could not tell that from a rail painted collapsed.
- */
 async function countRailSlides(page: Page): Promise<void> {
   await page.addInitScript(() => {
     let runs = 0;
@@ -171,8 +92,6 @@ async function countRailSlides(page: Page): Promise<void> {
 const railSlides = (page: Page): Promise<number> =>
   page.evaluate(() => Number(Reflect.get(globalThis, "__e2eRailSlides") ?? -1));
 
-/** Every module's row on the rail, by its accessible name, for a Gold wedding:
- *  Vendors is the one locked row, and its name says so. */
 const RAIL_ROWS = [
   "Overview",
   "Events",
@@ -187,30 +106,15 @@ const RAIL_ROWS = [
   "Settings",
 ] as const;
 
-/** The rail's widths at this viewport: 14rem, and the row's own padding around
- *  its 1.125rem icon. */
 const RAIL_EXPANDED = 224;
 const RAIL_COLLAPSED = 42;
 
-/** What `countReturnTraffic` has counted in the current document. */
 interface ReturnTraffic {
-  /** Push sockets (path `/realtime/…`) that have opened. */
   readonly opens: number;
-  /** `GET` requests sent to `listUrl`. */
   readonly listReads: number;
-  /** Those of them the page has finished with: a failure or an error status
-   *  once it arrives, a success once its body has been read. */
   readonly listSettled: number;
 }
 
-/**
- * Counts, in each document `page` loads, the push sockets that open and the
- * `GET` requests sent to `listUrl`, and how many of those the page has
- * finished with, and exposes them as `__e2eReturnTraffic`. All are counted as
- * the page acts, so an `evaluate` that reads them runs after a socket's `open`
- * handlers, and after whatever the page did once a read settled, any further
- * request included.
- */
 async function countReturnTraffic(page: Page, listUrl: string): Promise<void> {
   await page.addInitScript(
     ({ path, url }) => {
@@ -267,21 +171,17 @@ async function countReturnTraffic(page: Page, listUrl: string): Promise<void> {
   );
 }
 
-/** The current document's counts from `countReturnTraffic`. */
 const returnTraffic = (page: Page): Promise<ReturnTraffic> =>
   page.evaluate(() => Reflect.get(globalThis, "__e2eReturnTraffic") as ReturnTraffic);
 
 test("cire-checklist-starter", async ({ page, flow }) => {
-  // First, so every document the page loads logs its reads.
   await logApiCalls(page, ORIGINS.cireApi);
   await countPushPongs(page);
   await countReturnTraffic(page, `${ORIGINS.cireApi}/api/organiser/weddings`);
-  // Every request for the phone menu's lazy sheet chunk, from the first load.
   const menuChunkRequests: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes("MenuSheet")) menuChunkRequests.push(request.url());
   });
-  // From before the sign-in, so a form that sent itself on arrival is seen.
   const creates: string[] = [];
   const watchCreates = (request: Request): void => {
     if (request.method() === "POST" && request.url() === CREATE_WEDDING)
@@ -296,7 +196,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const arrived = await flow.step("find the names in the create form", async () => {
     const field = form.getByRole("textbox", { name: "Wedding name" });
     await expect(field).toBeVisible();
-    // The form alone, with `astro dev`'s toolbar out of the way of the field.
     mkdirSync(resolve(SCREENSHOT_DIR, "cire-checklist-starter"), { recursive: true });
     const toolbar = await page.addStyleTag({
       content: "astro-dev-toolbar { display: none !important; }",
@@ -387,14 +286,8 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("first task is open", "open", first?.status ?? "missing");
   flow.check("tasks row written on the suite clock", true, onSuiteClock(first?.created_at));
 
-  // After the checklist, so the page clock's jumps move nothing a step above
-  // reads, and before the rail, whose reload starts a new document with
-  // counts of its own. Over one ping interval the checklist page runs only
-  // toast and layout timers, the command palette's warm-up import and the
-  // socket's ping; none calls the API.
   const keepalive = await flow.step("let one push keepalive interval pass", async () => {
     await page.clock.runFor(REALTIME_KEEPALIVE.intervalMs);
-    // The ping and its answer cross the test runner a moment after the tick.
     await expect
       .poll(() => pushPongs(page))
       .toBeGreaterThanOrEqual(1)
@@ -404,9 +297,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("portal: the hub stand-in received the socket's ping", true, keepalive.pings >= 1);
   flow.check("portal: the socket received the stand-in's pong", true, keepalive.pongs >= 1);
 
-  // Hidden for two ping intervals, the tab closes its push socket. Shown
-  // again, it reads the wedding list, the last read being over a minute old,
-  // and reopens the socket, whose `reconnected` relies on that read.
   const hidden = await flow.step("hide the tab until its push socket closes", async () => {
     const before = await returnTraffic(page);
     await page.evaluate(() => {
@@ -416,9 +306,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    // A jump fires each due timer once: the socket's ping, then the close the
-    // hidden tab scheduled. Running the clock instead could tick the ping
-    // twice with the first unanswered, which counts as a lost socket.
     await page.clock.fastForward(2 * REALTIME_KEEPALIVE.intervalMs);
     return { before, after: await returnTraffic(page) };
   });
@@ -434,9 +321,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       Reflect.deleteProperty(document, "visibilityState");
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    // The socket has reopened and every list read has settled, so the
-    // reconnect's choice, to rely on the return's read or to send its own, is
-    // already counted.
     await expect
       .poll(async () => {
         const now = await returnTraffic(page);
@@ -452,7 +336,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     shown.after.listReads - hidden.after.listReads,
   );
 
-  // The module rail. None of its steps is timed by the page clock.
   const nav = page.getByRole("navigation", { name: "Wedding modules" });
   const railWidth = async (): Promise<number> => Math.round((await nav.boundingBox())?.width ?? -1);
   const panelHeading = page.getByRole("heading", { level: 2, name: "Checklist", exact: true });
@@ -460,8 +343,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const vendors = nav.getByRole("button", { name: RAIL_ROWS[5], exact: true });
 
   const railLabels = page.locator("[data-rail-tip]");
-  /** Keyboard focus on a row opens its label at once wherever labels show, so
-   *  a count straight after it says whether this rail shows them. */
   const labelsOnFocus = async (name: string): Promise<number> => {
     await nav.getByRole("button", { name, exact: true }).focus();
     return railLabels.count();
@@ -471,7 +352,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     const toggle = page.getByRole("button", { name: "Collapse sidebar" });
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(await railWidth()).toBe(RAIL_EXPANDED);
-    // Expanded, a row's name is on screen: focus shows no label beside it.
     const expandedLabels = await labelsOnFocus("Overview");
     const before = await panelLeft();
     await toggle.click();
@@ -500,7 +380,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   );
 
   const named = await flow.step("name a module from the collapsed rail", async () => {
-    // From the toggle at the top of the rail, Tab goes to the first module.
     await page.keyboard.press("Tab");
     await expect(nav.getByRole("button", { name: "Overview", exact: true })).toBeFocused();
     const label = page.locator("[data-rail-tip]", { hasText: "Overview" });
@@ -531,14 +410,12 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     async () => {
       const offer = page.getByRole("dialog", { name: "Vendors & directory" });
       const upgrade = offer.getByRole("button", { name: "Upgrade to Crimson" });
-      // A click opens the card; a second click on the same icon closes it.
       await vendors.click();
       await expect(upgrade).toBeFocused();
       const eyebrow = (await offer.getByText(/^Included with /).textContent()) ?? "";
       await vendors.click();
       await expect(offer).toBeHidden();
       const closedByClick = !(await offer.isVisible());
-      // From the keyboard, Enter opens it and Escape hands focus back to the row.
       await vendors.press("Enter");
       await expect(upgrade).toBeFocused();
       await page.keyboard.press("Escape");
@@ -559,8 +436,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("rail: a second click on the locked icon closes its card", true, card.closedByClick);
   flow.check("rail: Escape hands focus back to the locked row", true, card.returned);
 
-  // This stack's cire-api sells Gold alone: a Gold wedding is offered no
-  // Crimson, and the portal reads the empty catalogue as nothing for sale.
   const upgrade = await flow.step("press Upgrade where no tier is priced", async () => {
     const catalogue = page.waitForResponse(
       (res) =>
@@ -585,8 +460,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("upgrade: cire-api answers the catalogue", 200, upgrade.status);
   flow.check("upgrade: the catalogue prices nothing above Gold", 0, upgrade.entries);
   flow.check("upgrade: the dialog offers no payment", true, upgrade.payDisabled);
-  // The stack is the one these labels name: cire-api logs this only when it
-  // has a key and a Price but no platform secret, and so sells nothing.
   flow.check(
     "upgrade: cire-api built its upgrade routes, with no warning of a missing platform secret",
     0,
@@ -604,21 +477,15 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect.poll(railWidth).toBe(RAIL_EXPANDED);
     await expect(nav.getByText("Run sheet", { exact: true })).toBeVisible();
     const labels = await labelsOnFocus("Overview");
-    // Off the rail, so the rail screenshot shows the rail with no label and
-    // no focus ring.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await panelHeading.hover();
     await expect(railLabels).toHaveCount(0);
     return { width: await railWidth(), slides: await railSlides(page), labels };
   });
   flow.check("rail: expanded again, in px", RAIL_EXPANDED, expanded.width);
-  // The same document's count as the reload's check read: the press is the
-  // one slide in it, which shows the counter sees a slide when there is one.
   flow.check("rail: the press slides it open, the one slide since the reload", 1, expanded.slides);
   flow.check("rail: expanded again, a focused row shows no label", 0, expanded.labels);
 
-  // Against the real top bar: the rail sticks below it once the page scrolls
-  // far enough to take the rail's own place under the bar.
   const stuck = await flow.step("scroll the checklist under the top bar", async () => {
     const railTop = (await nav.boundingBox())?.y ?? 0;
     const want = Math.round(railTop) - 10;
@@ -635,20 +502,14 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("rail: the page scrolled past the rail's own place", true, stuck.far);
   flow.check("rail: sticks below the top bar", true, stuck.below);
 
-  // On a phone the rail gives way to a bar at the foot of the screen: four
-  // modules and More, which opens every module as a tile.
   const desk = page.viewportSize();
   const phoneBar = page.getByRole("navigation", { name: "Main modules" });
   const menu = page.getByRole("dialog", { name: "Wedding modules" });
   const phone = await flow.step(
     "on a phone, move between modules from the bottom bar",
     async () => {
-      // The menu's sheet is a lazy chunk the bar renders: at the desk's width,
-      // where there is no bar, the page has never fetched it.
       const deskFetched = menuChunkRequests.length > 0;
       await page.setViewportSize({ width: 390, height: 844 });
-      // `astro dev`'s own toolbar sits over the middle of the bar; production
-      // has none.
       await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
       await expect(phoneBar).toBeVisible();
       const box = await phoneBar.boundingBox();
@@ -673,11 +534,8 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await menu.getByRole("button", { name: "Checklist", exact: true }).click();
       await expect(menu).toBeHidden();
       await page.waitForURL(/\/checklist/);
-      // The menu is the shared bottom sheet: its title row drags it down to
-      // close, past a quarter of its height.
       await more.click();
       await expect(menu).toBeVisible();
-      // Read once it has finished rising.
       await expect
         .poll(async () => {
           const b = await menu.boundingBox();
@@ -692,7 +550,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await page.mouse.move(grab.x, grab.y + sheetBox.height * 0.5, { steps: 12 });
       await page.mouse.up();
       await expect(menu).toBeHidden();
-      // Focus comes back to More, which opened it.
       const focusBack = await more.evaluate((el) => el === document.activeElement);
       return {
         deskFetched,
@@ -722,9 +579,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect(nav).toBeVisible();
   });
 
-  // Deletes that wait on their undo toast. Each task is found by its template
-  // key, and its row on the page by the checkbox its title names, so a toast
-  // that quotes the title is not taken for the row.
   const task = (key: string): { id: string; title: string } => {
     const found = queryOne<{ id: string; title: string }>(
       DB_FILES.cire,
@@ -759,7 +613,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await page.getByRole("button", { name: `Undo deleting “${takenBack.title}”` }).click();
     await expect(page.getByText(`Restored “${takenBack.title}”`)).toBeVisible();
     await expect(rowOf(takenBack.title)).toHaveCount(1);
-    // Off the toasts, so no toast below waits on a pointer resting over it.
     await page.mouse.move(0, 0);
     return { onPage: await rowOf(takenBack.title).count() };
   });
@@ -768,7 +621,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const ranOut = await flow.step("delete a task and let its toast run out", async () => {
     await rowOf(runOut.title).getByRole("button", { name: "Delete task", exact: true }).click();
     await expect(page.getByText(`Deleted “${runOut.title}”`)).toBeVisible();
-    // The row is still on cire-api while the toast offers Undo.
     const during = taskRows(runOut.id);
     const answered = page.waitForResponse(
       (res) => res.request().method() === "DELETE" && res.url() === taskUrl(runOut.id),
@@ -787,7 +639,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect(page.getByText(`Deleted “${leftWith.title}”`)).toBeVisible();
     const during = taskRows(leftWith.id);
     await page.goto("about:blank");
-    // The page is gone; the request it sent as it went outlives it.
     await expect.poll(() => taskRows(leftWith.id)).toBe(0);
     return { during };
   });
@@ -805,8 +656,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   page.off("request", watchDeletes);
   flow.check("back: the task whose toast ran out stays gone", 0, back.runOut);
   flow.check("back: the task deleted on the way out stays gone", 0, back.leftWith);
-  // Past a whole window and a page exit, either of which sends a delete still
-  // pending: Undo settled it for good.
   flow.check(
     "undo: no DELETE ever sent for the task taken back",
     0,
@@ -814,20 +663,12 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   );
   flow.check("undo: the task's row never left cire-api", 1, taskRows(takenBack.id));
 
-  // The rail as the steps above leave it, before the upgrade steps take the
-  // page elsewhere and end on the grant, the flow's final screenshot.
   await page.screenshot({
     path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "rail-expanded.png"),
     animations: "disabled",
   });
-  // The portal's view caches, on a wedding of their own. The page is the one
-  // the step above loaded, so it logs its reads; each goto below only changes
-  // the hash. Every visit is checked for the reads it sent before it drew.
   const cached = CIRE_ORGANISER.cache;
   const weddingApi = `/api/organiser/weddings/${cached.weddingId}/`;
-  // The page's time holds still for the section, timers still running: a
-  // value the caches read stays inside its minute however slow the run, so
-  // each check depends on what the portal did, not on how long it took.
   await page.clock.setFixedTime(await page.evaluate(() => Date.now()));
   const visits: VisitLog[] = [];
   const logged = async (
@@ -876,7 +717,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await expect(starterDialog).toBeHidden();
     });
 
-  // The checklist, the starter checklist, another module, and back.
   await logged("checklist, first visit", "tasks", STARTER_BUTTON, () =>
     page.goto(`${ORIGINS.cireHost}/#/w/${cached.weddingId}/checklist`),
   );
@@ -896,7 +736,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   );
   await cancelStarter();
 
-  // The Overview, then the guest list, its editor and the RSVPs, twice over.
   await logged(
     "overview, first visit",
     "events · guests · rsvp-changes · rsvps · settings",
@@ -927,8 +766,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     read: "changes/head",
     answered: responseTo("GET", "changes/head"),
   });
-  // Only the badge rows behind the cached draw: nothing new since, so the
-  // replies themselves are not read again.
   await logged("RSVPs, second visit", "", RSVPS, toTab("RSVPs"), {
     read: "rsvp-changes/rows",
     answered: responseTo("GET", "rsvp-changes/rows"),
@@ -946,9 +783,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await page.getByText("Nothing new since your last visit.", { exact: true }).isVisible(),
   );
 
-  // Settings › Profile and Co-hosts, and the invite builder, each twice. The
-  // profile and the builder save whole objects with no version, so each reads
-  // on every visit; their answers still keep the Overview's caches fresh.
   const PROFILE: ViewContent = { selector: "label", text: "Wedding name" };
   const COHOSTS: ViewContent = { selector: "div", text: CIRE_ORGANISER.profileId };
   const INVITE: ViewContent = { selector: '[aria-label="Invite design"]' };
@@ -960,8 +794,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   await logged("overview, between invite builder visits", "", OVERVIEW, toModule("Overview"));
   await logged("invite builder, second visit", "invite", INVITE, toModule("Invite"));
 
-  // The events editor, drawn from the rows the guest editor read after its
-  // head, then a rename the Overview shows on its next visit.
   await flow.step("open the events list", async () => {
     await toModule("Events")();
     await expect(page.getByRole("tab", { name: "List", exact: true })).toHaveAttribute(
@@ -1008,8 +840,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     OVERVIEW,
     toModule("Overview"),
   );
-  // The by-event list alone, matched on the whole name: the agenda's rows
-  // name events too, once one falls inside its horizon.
   flow.check(
     "overview: the replies name the renamed event",
     1,
@@ -1020,7 +850,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       .count(),
   );
 
-  // A reply recorded on the RSVP table, which the Overview shows unread.
   await logged("households, after the rename", "", HOUSEHOLDS, toModule("Guests"));
   await logged(
     "RSVPs, after the Overview read them",
@@ -1040,7 +869,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   );
   flow.check("RSVPs: the reply is recorded", 200, recorded);
   await logged("overview, after a reply was recorded", "", OVERVIEW, toModule("Overview"));
-  // The figure is recorded, so a red run says what the row counted.
   flow.check(
     "overview: the Ceremony counts the recorded reply",
     "2",
@@ -1053,7 +881,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         .allInnerTexts()
     ).join(" "),
   );
-  // Time moves again, from the suite's clock, for the steps that follow.
   await page.clock.setSystemTime(suiteNow());
   mkdirSync(resolve(ARTIFACT_DIR, "request-logs"), { recursive: true });
   writeFileSync(

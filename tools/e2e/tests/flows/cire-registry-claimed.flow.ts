@@ -1,35 +1,3 @@
-/**
- * Cire: a guest opens the couple's gift-list link before entering their code,
- * is sent to the invitation, enters it, and then sees the list: from the band
- * the invitation now shows, through to every gift, the couple's headline and
- * their message. The list read answers 401 before the claim and 200 after it,
- * and the household's own read answers 200. Signing out on the invitation
- * locks the list again and removes the household's session.
- *
- * The couple also have a cash fund, and their own settings take money. The
- * flow's browser talks to the stack's second cire-api (`throughKeyOnlyCireApi`),
- * which has a Stripe key and no Connect webhook secret: it could open a
- * payment page but never record the gift, so the list offers neither the money
- * form nor the fund. The flow reads the fund's row and the couple's
- * Stripe-ready settings from that server's database first — an account held by
- * an owner of the wedding among them, since cire-api offers no money while the
- * account's holder holds no owner seat — so the fund's absence is the
- * deployment's doing, not a seed that lacks one. The guest
- * site's server render reads the first cire-api, which seeds the same wedding;
- * nothing it renders depends on whether a server takes money.
- *
- * The wedding is on Gold, so the invitation downloads the band's own module
- * and its display helpers once the list read answers, and never the client
- * that claims and gives, which only the gift page needs; a guest of an Ivory
- * wedding downloads none of them (`cire-rsvp-after-deadline`).
- *
- * The wedding is the gift-list one cire-api seeds for the suite
- * (`CIRE_GIFT_LIST`); every string the locked flow checks is absent is checked
- * here to be present — on the page, or for the fund, in the database — so a
- * seed that drifts from the config fails this flow rather than letting the
- * locked one pass on nothing.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -47,15 +15,12 @@ import {
   throughKeyOnlyCireApi,
 } from "../support/fixtures";
 
-// Where the browser's cire-api requests land, and where Playwright reports them.
 const API = ORIGINS.cireApiKeyOnly;
 const LIST_URL = `${API}/api/invite/${CIRE_GIFT_LIST.slug}/registry`;
 const MINE_URL = `${LIST_URL}/mine`;
 const CLAIM_URL = `${API}/api/claim`;
-/** The money panel's module, which the gift page imports only to draw the panel. */
 const MONEY_PANEL_MODULE = "/src/components/gift-registry/GiftMoneyPanel.tsx";
 
-/** Resolves with the first `method` request to exactly `url`; `…/registry` is a prefix of `…/registry/mine`. */
 function responseTo(page: Page, method: string, url: string) {
   return page.waitForResponse((r) => r.url() === url && r.request().method() === method);
 }
@@ -63,8 +28,6 @@ function responseTo(page: Page, method: string, url: string) {
 test("cire-registry-claimed", async ({ page, context, flow }) => {
   await throughKeyOnlyCireApi(context);
   const paths = guestSitePaths(page);
-  // Where the invitation's requests start: the gift page before it imports
-  // the gift-list client itself.
   let atInvitation = 0;
 
   const before = await flow.step("open the gift list without a code", async () => {
@@ -77,7 +40,6 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
   flow.check("list read before the claim", 401, before);
 
   await flow.step("decline optional storage", async () => {
-    // The consent prompt is an idle-hydrated island: wait for it rather than race it.
     const prompt = page.getByRole("dialog", { name: "Privacy choices" });
     await expect(prompt).toBeVisible({ timeout: 60_000 });
     await prompt.getByRole("button", { name: "Reject all" }).click();
@@ -92,10 +54,6 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
   });
 
   const claim = await flow.step("enter the household code", async () => {
-    // The field is in the server-rendered HTML before its island hydrates, and
-    // text typed into it then never reaches the form. Consent was settled on
-    // the gift page, so no prompt marks hydration here: type until the form
-    // takes it.
     await expect(async () => {
       await page.getByLabel("Invitation code").fill(CIRE_GIFT_LIST.code);
       await expect(page.getByRole("button", { name: "Open invitation" })).toBeEnabled({
@@ -112,13 +70,8 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
 
   const band = page.locator("[data-gift-teaser]");
   await flow.step("the invitation shows the gift band", async () => {
-    // The band is a `client:visible` island. If it hydrated before the claim,
-    // the claim event has already made it read the list; if not, coming into
-    // range does. Either way, wait for what it renders, not for the request.
     await page.keyboard.press("End");
     await expect(band.getByRole("link", { name: "See the gift list" })).toBeVisible();
-    // No invite-builder heading on this wedding, so the band takes the
-    // couple's own headline, which arrives only with the list.
     await expect(band.getByRole("heading", { name: CIRE_GIFT_LIST.headline })).toBeVisible();
   });
   flow.check(
@@ -126,10 +79,6 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     true,
     flow.saw(`GET cire-api-key-only /api/invite/${CIRE_GIFT_LIST.slug}/registry 200`),
   );
-  // A Gold wedding with a published list: its guests download the band. These
-  // also hold the two paths, so a renamed module fails here rather than letting
-  // `cire-rsvp-after-deadline`, where an Ivory guest must request neither, pass
-  // on a path nothing serves.
   const tier = queryOne<{ tier: string }>(
     DB_FILES.cireKeyOnly,
     `SELECT tier FROM weddings WHERE slug = ?`,
@@ -170,7 +119,6 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     return {
       list: listResponse.status(),
       mine: mineResponse.status(),
-      // Absent reads as "offered", so a missing field fails the checks below.
       moneyOffered: body.cashGiftsEnabled ?? true,
       fundsOffered: body.funds?.length ?? -1,
       moneyForm: await page.locator("[data-gift-money]").count(),
@@ -183,8 +131,6 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
   flow.check("list read after the claim", 200, after.list);
   flow.check("household read after the claim", 200, after.mine);
 
-  // The couple's side is ready to take money, and the fund is theirs. Read
-  // first, so what follows cannot pass on a seed with no fund in it.
   const fund = queryOne<{ title: string; description: string; kind: string }>(
     DB_FILES.cireKeyOnly,
     `SELECT title, description, kind FROM registry_items WHERE id = ?`,
@@ -207,15 +153,10 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     CIRE_GIFT_LIST.slug,
   );
   flow.check("the couple's settings take money", 1, money?.ready ?? 0);
-  // …and still nothing is offered, because this deployment cannot record a
-  // payment: a Stripe key but no webhook secret, so no contribute route.
   flow.check("money offered on a stack with no Stripe webhook secret", false, after.moneyOffered);
   flow.check("funds offered on a stack with no Stripe webhook secret", 0, after.fundsOffered);
   flow.check("money form on the page", 0, after.moneyForm);
   flow.check("fund on the page", "none", after.fundOnPage);
-  // The stack is the one these labels name: cire-api logs this warning only
-  // when it holds a Stripe key and no webhook secret, once, when it builds the
-  // app. With no key at all the checks above would pass too, and say nothing.
   const cireApiLog = readFileSync(resolve(LOG_DIR, "cireApiKeyOnly.log"), "utf8");
   flow.check(
     "cire-api warned once of a Stripe key with no webhook secret",
@@ -234,8 +175,6 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
   flow.check("one session for the household", 1, sessions?.n ?? 0);
   flow.check("session written on the suite clock", true, onSuiteClock(sessions?.created_at));
 
-  // A shared or borrowed browser stops showing the list by signing out. Done
-  // in a second tab, so the screenshot keeps the open list above.
   const signedOut = await flow.step("sign out and reopen the gift list", async () => {
     const other = await flow.newPage(context);
     await other.goto(`${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_GIFT_LIST.slug}`);
@@ -265,9 +204,6 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
   );
   flow.check("no session left for the household", 0, left?.n ?? -1);
 
-  // The panel loads apart from the page, so its count above can read 0 while
-  // its module is still on the way. By now the page has had the whole flow to
-  // ask for it. The file is checked too, so a rename cannot pass this.
   flow.check(
     "the money panel's module is where this check looks",
     true,

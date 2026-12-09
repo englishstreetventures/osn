@@ -56,7 +56,6 @@ export interface MessageInfoMenuProps {
 }
 
 export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Element {
-  /** Set when a press outside the menu closes it, so focus is left where that press put it. */
   let leftByOutside = false;
 
   function copy() {
@@ -83,8 +82,6 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
         if (open) leftByOutside = false;
         else props.onClose();
       }}
-      // Not modal: a modal menu sets `pointer-events: none` on the page, and a
-      // right-click on another message would then land outside the thread.
       modal={false}
       placement="right-start"
       gutter={2}
@@ -93,22 +90,18 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
     >
       <MenuPortal>
         <MenuContent
-          // Named here: Kobalte names a menu by its trigger, and this one has none.
           aria-label="Message info"
           class={menuPanelClass("accent")}
           onInteractOutside={() => {
             leftByOutside = true;
           }}
           onCloseAutoFocus={(event: Event) => {
-            // Kobalte would focus its trigger, and there is none.
             event.preventDefault();
             if (!leftByOutside) props.onReturnFocus();
             leftByOutside = false;
           }}
         >
           <MenuGroup>
-            {/* A block, not Kobalte's default inline span: the date is a line of its
-                own, and an inline label pads only its first line. */}
             <MenuGroupLabel as="div" class={menuLabelClass("accent", "identity")}>
               {who()}
               <span class="base:block base:text-ui-ink">
@@ -117,8 +110,6 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
             </MenuGroupLabel>
             <Separator class={menuSeparatorClass("accent")} />
             <MenuItem class={menuRowClass("accent")} onSelect={copy}>
-              {/* The glyph and its words in one span, 8px apart, as the
-                  invite builder's menu leads a hidden section's row. */}
               <span class="base:flex base:items-center base:gap-2">
                 <CopyGlyph />
                 Copy text

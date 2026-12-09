@@ -1,5 +1,31 @@
 # @osn/api
 
+## 0.30.27
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [358527e]
+- Updated dependencies [b7848e3]
+  - @pulse/db@0.20.36
+  - @zap/db@0.7.15
+  - @shared/crypto@0.18.3
+  - @shared/db-utils@0.15.1
+  - @shared/observability@0.28.4
+  - @shared/openapi-tools@0.1.12
+  - @shared/osn-auth-client@0.8.21
+  - @shared/rate-limit@0.4.4
+  - @osn/db@0.33.5
+
+## 0.30.26
+
+### Patch Changes
+
+- Updated dependencies [df6ab6c]
+  - @osn/db@0.33.4
+  - @shared/crypto@0.18.2
+  - @shared/osn-auth-client@0.8.20
+
 ## 0.30.25
 
 ### Patch Changes

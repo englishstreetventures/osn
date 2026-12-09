@@ -114,7 +114,6 @@ describe("vendorsService", () => {
       Exit.isFailure(res) &&
         Option.getOrUndefined(Cause.findErrorOption(res.cause)) instanceof VendorNotInWedding,
     ).toBe(true);
-    // unchanged
     const row = db.select().from(vendors).where(eq(vendors.id, mine.value.id)).get();
     expect(row?.status).toBe("researching");
   });
@@ -144,7 +143,6 @@ describe("vendorsService", () => {
       db,
       vendorsService.reorder(BOOTSTRAP_WEDDING_ID, "contacted", [ids[2]!, ids[0]!, ids[1]!]),
     );
-    // foreign wedding reorder is a no-op
     await run(db, vendorsService.reorder(OTHER, "contacted", [ids[0]!, ids[1]!, ids[2]!]));
     const list = await run(db, vendorsService.list(BOOTSTRAP_WEDDING_ID));
     if (!Exit.isSuccess(list)) throw new Error("list failed");
@@ -192,9 +190,7 @@ describe("vendorsService.create sort order", () => {
 
   it("appends after the highest sort_order in its (wedding, status) group", async () => {
     const db = db0();
-    // Gaps and out-of-order inserts, as a reorder then a delete leave them.
     for (const n of [0, 7, 3]) seedVendor(db, BOOTSTRAP_WEDDING_ID, "contacted", n);
-    // Higher values outside the group must not count.
     seedVendor(db, BOOTSTRAP_WEDDING_ID, "booked", 40);
     seedVendor(db, OTHER, "contacted", 50);
 
@@ -235,7 +231,6 @@ describe("vendorsService.create sort order", () => {
       .map((r) => r.detail)
       .join("\n");
     expect(plan).toMatch(/vendors USING (COVERING )?INDEX vendors_wedding_status_idx/);
-    // An ORDER BY the index cannot serve would sort the whole group first.
     expect(plan).not.toMatch(/USE TEMP B-TREE/);
   });
 });

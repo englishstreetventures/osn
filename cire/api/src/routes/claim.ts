@@ -51,23 +51,6 @@ import { sessionService } from "../services/session";
 
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-/**
- * The account-link half of a claim payload, taken from this request: whether
- * linking is offered to the household, and the OSN sign-in cookie whose
- * liveness the payload reports. Both cookies ride the one credentialed
- * request the page already makes, so the guest site learns everything its
- * account-link box needs without a request of its own.
- *
- * The request's `waitUntil` goes to the flag provider, which then answers
- * from a stale cached payload at once and refreshes it in the background, so
- * only a cold isolate waits on GrowthBook. The check itself is handed to the
- * same `waitUntil`: the payload stops waiting for it after
- * `ACCOUNT_LINK_FLAG_WAIT`, but a cold-isolate refresh it started is shared
- * with every later request in the isolate, and Workers cancels a finished
- * request's outstanding I/O unless `waitUntil` holds it. Held, the refresh
- * settles (the provider bounds it at 5 s) and serves the requests after it.
- * The check never rejects, so holding it cannot fail.
- */
 function accountLinkGate(
   linking: AccountLinking,
   request: Request,
@@ -110,17 +93,11 @@ export const createClaimRoutes = (
   new Elysia({ prefix: "/api/claim" }).use(rateLimitMiddleware(limiter)).post(
     "/",
     async ({ request, set }) => {
-      // The same payload the restore serves, under the same cache rules: it is
-      // the household's invite, and its `accountLink.signedIn` depends on a
-      // second cookie. Set first, so every outcome carries it.
       set.headers["cache-control"] = "no-store";
       set.headers.vary = "Origin, Cookie";
 
       const raw: unknown = await request.json().catch(() => null);
 
-      // Turnstile bot gate (key-optional; no-op when unconfigured). Runs after
-      // the per-IP limiter, before the credential lookup — a bot that can't pass
-      // the challenge never reaches the claim-code oracle.
       const tsErr = await turnstileGate(turnstileVerifier, "claim", raw, request.headers);
       if (tsErr) {
         set.status = tsErr.status;
@@ -134,13 +111,7 @@ export const createClaimRoutes = (
             publicId.trim().toUpperCase(),
             accountLinkGate(accountLinking, request, null),
           );
-          // A fresh claim chooses no member, so a member in the payload is the
-          // one the server chose for a one-member household. The new session
-          // starts with it.
           const member = result.member?.guestId ?? null;
-          // Session write may fail (DB transient error) — we still hand the user
-          // their invite payload and skip Set-Cookie. Error is logged inside the
-          // service. They can re-login to mint a fresh session.
           const session: { token: string; expiresAt: Date } | undefined = yield* sessionService
             .create(result.familyId, SESSION_TTL_SECONDS, member)
             .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
@@ -171,9 +142,6 @@ export const createClaimRoutes = (
         ),
       );
     },
-    // Sentinel parse hook: stops Elysia from consuming the body so the handler
-    // can parse it by hand — a malformed payload degrades to the schema's 400
-    // instead of Elysia's parser error.
     { parse: () => ({}) },
   );
 
@@ -219,8 +187,6 @@ export const createClaimSignoutRoutes = (
     .post("/signout", async ({ request, set }) => {
       const token = parseSessionToken(request.headers.get("cookie"));
 
-      // Clear unconditionally, and BEFORE the revoke can fail. This is the half
-      // that always works and the half the guest can see.
       set.headers["set-cookie"] = clearSessionCookie({
         secure: webOrigin.startsWith("https://"),
       });
@@ -230,10 +196,6 @@ export const createClaimSignoutRoutes = (
         await runCire(
           sessionService.revoke(token).pipe(
             Effect.provideService(DbService, db),
-            // Already logged inside the service. Swallowed on purpose: the
-            // cookie is gone either way, and reporting a failure here would
-            // tell the guest they are still signed in when this browser can no
-            // longer present the token.
             Effect.catchTag("SessionWriteError", () => Effect.void),
           ),
         );
@@ -243,7 +205,6 @@ export const createClaimSignoutRoutes = (
       return null;
     });
 
-/** The session is valid, but belongs to a different wedding than the one asked for. */
 class SessionNotForWedding extends Data.TaggedError("SessionNotForWedding") {}
 
 export interface ClaimSessionRouteOptions {
@@ -288,35 +249,17 @@ export const createClaimSessionRoutes = (
 ) =>
   new Elysia({ prefix: "/api/claim" })
     .use(rateLimitMiddleware(limiter))
-    // Cache directives, set BEFORE `sessionAuth` so they land on every outcome —
-    // including the 401 that plugin short-circuits with, which never reaches the
-    // handler below. The 200 body is selected ENTIRELY by the cookie and carries
-    // guest names, per-event dietary free text (Art. 9) and the closing
-    // note: `no-store` keeps it out of every cache — browser,
-    // intermediary and CDN — whatever a future Cloudflare page rule says, and
-    // `Vary: Cookie` is the backstop for a cache that ignores `no-store`, making
-    // the cookie part of the key so one household's invite can never be replayed
-    // to another.
     .onBeforeHandle({ as: "scoped" }, ({ set }) => {
       set.headers["cache-control"] = "no-store";
       set.headers.vary = "Origin, Cookie";
     })
     .use(sessionAuth(db))
     .get("/session", async ({ familyId, memberGuestId, set, query, request }) => {
-      // sessionAuth's onBeforeHandle guarantees this; the guard is a runtime
-      // safety net (and narrows the type).
       if (!familyId) {
         set.status = 401;
         return { error: "Unauthorized" };
       }
 
-      // The restore MUST name the wedding it is restoring into. The guest site
-      // serves every wedding from one origin (`/<slug>`), while `cire_session`
-      // names exactly one family — hence one wedding. Without this, a guest
-      // holding wedding A's session who opens wedding B's link would have A's
-      // events and members painted silently into B's shell, and an RSVP sent
-      // from that state writes to A's events while they believe they answered
-      // B's. Required, not optional: an unscoped restore has no correct answer.
       const slug = typeof query.slug === "string" ? query.slug : "";
       if (!slug) {
         set.status = 400;
@@ -325,18 +268,12 @@ export const createClaimSessionRoutes = (
 
       return runCire(
         Effect.gen(function* () {
-          // Same generic failure as every other refusal here, so the endpoint
-          // still discloses nothing beyond "not your invite".
           const ownsWedding = yield* inviteService.sessionOwnsWedding(familyId, slug);
           if (!ownsWedding) return yield* Effect.fail(new SessionNotForWedding());
           const result = yield* claimService.restore(
             familyId,
             accountLinkGate(accountLinking, request, memberGuestId),
           );
-          // The session had no member and the payload names one: the server
-          // chose for a one-member household, so the session keeps it. Best
-          // effort — the next restore chooses again if this write fails — so
-          // in a Worker it runs after the response, held by `waitUntil`.
           const chosen = result.member?.guestId ?? null;
           const token = parseSessionToken(request.headers.get("cookie"));
           if (memberGuestId === null && chosen !== null && token) {
@@ -354,8 +291,6 @@ export const createClaimSessionRoutes = (
           Effect.catchTag("InvalidCredentials", () =>
             Effect.sync(() => {
               set.status = 401;
-              // The session is genuinely dead (family withdrawn or gone), so
-              // drop the cookie rather than leave the household retrying it.
               set.headers["set-cookie"] = clearSessionCookie({
                 secure: webOrigin.startsWith("https://"),
               });
@@ -365,10 +300,6 @@ export const createClaimSessionRoutes = (
           Effect.catchTag("SessionNotForWedding", () =>
             Effect.sync(() => {
               set.status = 401;
-              // Deliberately NO cookie clear: the session is perfectly valid,
-              // just for a different wedding. Clearing it here would sign a
-              // guest out of their own invite because they opened someone
-              // else's link.
               return { error: "Invalid credentials" };
             }),
           ),
@@ -390,13 +321,6 @@ export interface ClaimMemberRouteOptions {
 
 const LINKING_OFF: AccountLinkState = { enabled: false };
 
-/**
- * The weddings kept out of the member step for this household right now: the
- * excluded list while account linking is off for it, else none. Reads the
- * flag only when the list is not empty, as `POST /member` does. The routes
- * start it before reading the body and the seat read awaits it, so the waits
- * overlap.
- */
 async function memberStepOffFor(
   linking: AccountLinking,
   familyId: string,
@@ -410,7 +334,6 @@ async function memberStepOffFor(
   return (await on) ? new Set<string>() : excluded;
 }
 
-/** The status and body a refused seat answers with. */
 function seatRefusal(
   reason: SeatRefusal,
   set: { status?: number | string },
@@ -424,7 +347,6 @@ function seatRefusal(
             set.status = 403;
             return { error: "not_a_guest" };
           case "member_step_off":
-            // As `POST /member` answers in such a wedding: the step does not exist.
             set.status = 404;
             return { error: "Not found" };
           case "member_required":
@@ -437,7 +359,6 @@ function seatRefusal(
   );
 }
 
-/** A refused address: the bounded reason is logged and counted, never the address. */
 function addressRefusal(
   reason: "invalid" | "consent_outdated" | "rsvp_closed",
   set: { status?: number | string },
@@ -445,7 +366,6 @@ function addressRefusal(
   return Effect.logWarning("guest email refused", { reason }).pipe(
     Effect.andThen(
       Effect.sync(() => {
-        // Counted as the reply and plus-one routes count a closed deadline.
         metricGuestEmailBlocked(reason === "rsvp_closed" ? "deadline" : reason);
         if (reason === "rsvp_closed") {
           set.status = 403;
@@ -462,7 +382,6 @@ function addressRefusal(
   );
 }
 
-/** A write that did not commit. */
 function writeFailed(
   message: string,
   set: { status?: number | string },
@@ -477,13 +396,9 @@ function writeFailed(
   );
 }
 
-/** The guest named is not a member of the session's household. */
 class NotHouseholdMember extends Data.TaggedError("NotHouseholdMember") {}
-/** The guest named is a plus-one, whose row another guest typed in. */
 class PlusOneSeat extends Data.TaggedError("PlusOneSeat") {}
-/** The household's wedding is excluded from the member step and linking is off. */
 class MemberStepOff extends Data.TaggedError("MemberStepOff") {}
-/** The session ended between its check and the write. */
 class SessionGone extends Data.TaggedError("SessionGone") {}
 
 /**
@@ -537,10 +452,6 @@ export const createClaimMemberRoutes = (
           set.status = 401;
           return { error: "Unauthorized" };
         }
-        // Started here so it overlaps the body read and the write. A refusal
-        // can answer before it settles, so `waitUntil` holds it: a flag
-        // refresh it started is shared with the isolate's later requests. It
-        // never rejects.
         const waitUntil = getWaitUntil(request);
         const linkingRead = isAccountLinkingOn(accountLinking, familyId, waitUntil);
         waitUntil?.(linkingRead);
@@ -549,9 +460,6 @@ export const createClaimMemberRoutes = (
           Effect.gen(function* () {
             const { guestId } = yield* Schema.decodeUnknownEffect(ChooseMemberBody)(raw);
             const excluded = accountLinking.memberStepExcludedWeddings ?? new Set<string>();
-            // Excluded weddings are refused inside the write while linking is
-            // off, so then the flag is needed first; otherwise its read
-            // overlaps the write.
             const keptOut =
               excluded.size > 0 && !(yield* Effect.promise(() => linkingRead)) ? [...excluded] : [];
             const linkState: Effect.Effect<AccountLinkState, never, DbService> = Effect.promise(
@@ -574,10 +482,6 @@ export const createClaimMemberRoutes = (
                   : Effect.succeed(LINKING_OFF),
               ),
             );
-            // The checked write, the link state for the new member and their
-            // own address need nothing from each other, so they run together.
-            // The address is read for the household's own guest only and
-            // returned only once the write has accepted the choice.
             const [written, accountLink, email] = yield* Effect.all(
               [
                 sessionService.chooseMember(token, familyId, guestId, keptOut),
@@ -587,8 +491,6 @@ export const createClaimMemberRoutes = (
               { concurrency: "unbounded" },
             );
             if (!written) {
-              // Refused: one read says which check it was. The member step
-              // can only be off here for an excluded wedding with linking off.
               const database = yield* DbService;
               const [row] = yield* dbQuery(() =>
                 database
@@ -605,8 +507,6 @@ export const createClaimMemberRoutes = (
               if (!row || row.kind !== "guest") return yield* Effect.fail(new NotHouseholdMember());
               if (row.plusOneOf !== null) return yield* Effect.fail(new PlusOneSeat());
               if (keptOut.includes(row.weddingId)) return yield* Effect.fail(new MemberStepOff());
-              // The guest passes every check, so the session itself went
-              // between `sessionAuth` and the write.
               return yield* Effect.fail(new SessionGone());
             }
             yield* Effect.sync(() => metricHouseholdMemberChosen("picked"));
@@ -649,8 +549,6 @@ export const createClaimMemberRoutes = (
           ),
         );
       },
-      // Sentinel parse hook: the handler parses the body itself, so a
-      // malformed payload degrades to the schema's 400.
       { parse: () => ({}) },
     )
     .delete("/member", async ({ familyId, request, set }) => {
@@ -662,9 +560,6 @@ export const createClaimMemberRoutes = (
             Effect.tap(() => Effect.sync(() => metricHouseholdMemberCleared())),
             Effect.withSpan("cire.claim.clearMember"),
             Effect.as(true),
-            // Logged inside the service. The page keeps the member until this
-            // answers 2xx, so a failed write must not read as cleared: a
-            // reload would bring the last person back.
             Effect.catchTag("SessionWriteError", () => Effect.succeed(false)),
           ),
         );
@@ -676,22 +571,6 @@ export const createClaimMemberRoutes = (
       set.status = 204;
       return null;
     })
-    /**
-     * `PUT` / `DELETE /api/claim/member/email` — the chosen member's own
-     * address. `PUT { memberGuestId, email, consentVersion }` stores it under
-     * the guest's consent, recording an address the hosts added that it
-     * replaces as the member's opt-out; `DELETE { memberGuestId }` removes it
-     * and records the member's opt-out until this seat gives it back — for
-     * the whole wedding when the hosts added it, for this seat alone when the
-     * guest gave it themselves. Refused, in this order: a host preview
-     * (403), a wedding without the member step (404), no member chosen or a
-     * page showing another member (409), then for `PUT` a wedding whose RSVP
-     * deadline has passed and the address is not one this seat removed itself
-     * (403 `rsvp_closed`; `DELETE` stays open), an address
-     * that is not one (400), consent to words the page did not show (422), and an address
-     * the seat did not withdraw itself once it holds its cap of opt-outs (429).
-     * Never logs the address.
-     */
     .put(
       "/member/email",
       async ({ familyId, memberGuestId, request, set }) => {
@@ -699,14 +578,11 @@ export const createClaimMemberRoutes = (
           set.status = 401;
           return { error: "Unauthorized" };
         }
-        // Started before the body is read, and awaited after the seat read.
         const memberStepOff = memberStepOffFor(accountLinking, familyId, request);
         const raw: unknown = await request.json().catch(() => null);
         return runCire(
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(GuestEmailBody)(raw);
-            // The seat is checked before the address, so a refused seat learns
-            // nothing about the address rule. Only a save reads the opt-outs.
             const seat = yield* guestEmailService.resolveSeat({
               familyId,
               sessionMember: memberGuestId,
@@ -715,10 +591,6 @@ export const createClaimMemberRoutes = (
               countOptOuts: true,
             });
             const address = parseGuestEmail(body.email);
-            // After the RSVP deadline a guest gives no new address. The one
-            // save left is an address this seat removed itself, which undoes
-            // its own removal; removing stays open (the DELETE below is not
-            // gated). An address that is not one is no give-back.
             if (seat.rsvpClosed) {
               const givesBack =
                 address !== null && (yield* guestEmailService.withdrewOwn(seat, address));
@@ -774,10 +646,6 @@ export const createClaimMemberRoutes = (
               bodyMember: body.memberGuestId,
               memberStepOff,
             });
-            // Recorded outside the database before the address goes, so a
-            // database restore cannot bring it back; a record it cannot write
-            // refuses the removal (503). A seat with no address removes
-            // nothing to record.
             yield* withDeletionRecord(instrumentDeletionRecords(deletionRecords), {
               build: (at: number): DeletionRecord => ({
                 v: 1,

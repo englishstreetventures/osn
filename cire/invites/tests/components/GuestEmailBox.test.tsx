@@ -27,9 +27,6 @@ afterEach(() => {
 });
 
 describe("GuestEmailBox", () => {
-  // The browser passed the address and the server refused it: the line under
-  // the box says so, and the field names it, since the field is what to fix.
-  // A failure that is not the address's leaves the field unmarked.
   it("names the email box by the server's address refusal, and only by that", async () => {
     render(() => (
       <GuestEmailBox
@@ -41,7 +38,6 @@ describe("GuestEmailBox", () => {
       />
     ));
     const field = screen.getByLabelText("Your email, Ada");
-    // The browser's own check names the field by its own sentence.
     fireEvent.input(field, { target: { value: "ada@" } });
     fireEvent.blur(field);
     expect(field.getAttribute("aria-describedby")?.split(" ")).toHaveLength(1);
@@ -61,8 +57,6 @@ describe("GuestEmailBox", () => {
     expect(description(field)).toMatch(/look like one email address/);
     expect(field.getAttribute("aria-invalid")).toBe("true");
 
-    // Both at once: the browser's sentence joins the server's line, and
-    // neither replaces the other.
     fireEvent.input(field, { target: { value: "ada@" } });
     fireEvent.blur(field);
     expect(field.getAttribute("aria-describedby")?.split(" ")).toHaveLength(2);
@@ -80,8 +74,6 @@ describe("GuestEmailBox", () => {
   describe("after the RSVP deadline", () => {
     const hostsAdded: MemberEmail = { address: "ada@example.test", source: "organiser_attested" };
 
-    // An address is not a reply, but the hosts have stopped taking them: the
-    // page shows what is on file and the way to remove it, and nothing to add.
     it("offers removal of a stored address and no way to change it", async () => {
       const onChange = vi.fn();
       render(() => (
@@ -104,17 +96,12 @@ describe("GuestEmailBox", () => {
       fetchMock.mockResolvedValueOnce(Response.json({ email: null }));
       fireEvent.click(screen.getByRole("button", { name: "Remove email" }));
       await waitFor(() => expect(onChange).toHaveBeenCalledWith(null));
-      // The removal is announced with the reason beside it, and the heading
-      // holds focus.
       expect(screen.getByRole("status").textContent).toMatch(/won’t email that address/);
       expect(screen.getByRole("status").textContent).not.toMatch(/add it again/);
       expect(screen.getByRole("status").textContent).toMatch(/RSVPs have closed/);
       await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading")));
     });
 
-    // After the deadline the one address the box takes is the one this seat
-    // just removed: the field holds it and cannot be edited, and putting it
-    // back saves it as the API allows.
     it("offers the removed address back, and no other", async () => {
       const [email, setEmail] = createSignal<MemberEmail | null>(hostsAdded);
       render(() => (
@@ -146,8 +133,6 @@ describe("GuestEmailBox", () => {
       expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({ method: "PUT" });
     });
 
-    // The clock passes the deadline under a guest who is typing: the form goes,
-    // the closed line is announced, and focus lands on the heading, not the page.
     it("closes the form under a guest who is typing and moves focus to the heading", async () => {
       const [closed, setClosed] = createSignal(false);
       render(() => (
@@ -169,8 +154,6 @@ describe("GuestEmailBox", () => {
       expect(document.activeElement).toBe(screen.getByRole("heading"));
     });
 
-    // A page that loads closed has nothing to rescue focus from, and a guest
-    // who is somewhere else on the page when the deadline passes keeps their place.
     it("moves focus to the heading only from the box or from nowhere", async () => {
       const loadedClosed = render(() => (
         <GuestEmailBox
@@ -205,8 +188,6 @@ describe("GuestEmailBox", () => {
       elsewhere.remove();
     });
 
-    // Only the server's own closed answer closes the box: any other 403 is an
-    // ordinary failure, and the form stays for another try.
     it("keeps the form after a 403 that is not the deadline's", async () => {
       render(() => (
         <GuestEmailBox
@@ -229,8 +210,6 @@ describe("GuestEmailBox", () => {
       expect(screen.getByLabelText("Your email, Ada")).toBeTruthy();
     });
 
-    // The page's clock can run behind the server's: the server's refusal is the
-    // verdict, and the form goes instead of inviting a retry.
     it("closes the form when the server says RSVPs have closed", async () => {
       render(() => (
         <GuestEmailBox

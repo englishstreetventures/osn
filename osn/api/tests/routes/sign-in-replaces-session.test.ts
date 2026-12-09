@@ -1,20 +1,3 @@
-/**
- * A route that sets a new session cookie ends the device session the request's
- * own cookie named: every session of that cookie's family, live or rotated out.
- *
- * The browser keeps whichever `Set-Cookie` lands last. A `POST /token` grant
- * sent with the old cookie before a sign-in can answer after it, and its answer
- * carries the old family's rotated cookie. Ending that family when the sign-in
- * lands means the late cookie names no session, whatever the grant's timing:
- * the next renewal with it is refused, so the page is signed out rather than
- * acting as whoever held the old cookie.
- *
- * Each session-setting route is checked twice: a sign-in that succeeds ends
- * the incoming cookie's family and keeps the new session, and one that is
- * refused or not yet finished ends nothing. The grant's timings are checked
- * against passkey sign-in with `POST /token` held at each statement it runs.
- */
-
 import { Database } from "bun:sqlite";
 
 import { Db } from "@osn/db/service";
@@ -25,8 +8,6 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer, Logger } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-// No unit test can produce a real WebAuthn attestation or assertion, so only
-// the two verifiers are stubbed: the challenges are real.
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   let seq = 0;
@@ -86,7 +67,6 @@ const TOTP_STEP_SECONDS = 30;
 
 type LogLine = { level: string; message: unknown };
 
-/** A route app and a service over one in-memory database whose statements a test can hold. */
 function makeHarness() {
   const sqlite = new Database(":memory:");
   applySchema(sqlite);
@@ -125,11 +105,9 @@ function makeHarness() {
   const withCookie = (token: string | null): Record<string, string> =>
     token === null ? {} : { cookie: `osn_session=${token}` };
 
-  /** `POST /token` with `token` as the session cookie. */
   const grant = (token: string) =>
     request("/token", { grant_type: "refresh_token" }, withCookie(token));
 
-  /** An account holding a passkey, with one ordinary session; its refresh token and family. */
   const signedIn = async (handle: string) => {
     const profile = await svc(registerWithPasskey(auth, `${handle}@example.com`, handle));
     const token = await openSession(profile);
@@ -187,7 +165,6 @@ function makeHarness() {
 
 type Harness = ReturnType<typeof makeHarness>;
 
-/** The session token a response's `Set-Cookie` carries, or null. */
 function sessionCookieOf(res: Response): string | null {
   for (const line of res.headers.getSetCookie()) {
     const match = /^osn_session=([^;]+)/.exec(line);
@@ -207,7 +184,6 @@ const fakeAssertion = (credentialId: string) => ({
   clientExtensionResults: {},
 });
 
-/** An account with one passkey, enrolled as its sign-up does; its email and credential id. */
 async function withPasskey(h: Harness, handle: string) {
   const profile = await h.svc(h.auth.registerProfile(`${handle}@example.com`, handle));
   await h.svc(
@@ -228,7 +204,6 @@ async function withPasskey(h: Harness, handle: string) {
   };
 }
 
-/** `/login/passkey/begin` then `/login/passkey/complete`, the second with `cookie`. */
 async function passkeySignIn(
   h: Harness,
   account: { identifier: string; credentialId: string },
@@ -243,7 +218,6 @@ async function passkeySignIn(
   );
 }
 
-/** An account with a confirmed authenticator; its email and secret. */
 async function withTotp(h: Harness, handle: string) {
   const profile = await h.svc(h.auth.registerProfile(`${handle}@example.com`, handle));
   const tokens = await h.svc(
@@ -269,11 +243,6 @@ async function withTotp(h: Harness, handle: string) {
   return { identifier: profile.email, secret, step };
 }
 
-/**
- * One route that sets a new session cookie: how to reach it successfully and
- * unsuccessfully, each time with `cookie` on the request that would set it.
- * Every account here is another account than the cookie's.
- */
 interface SessionRoute {
   readonly name: string;
   readonly okStatus: number;
@@ -288,7 +257,6 @@ const ROUTES: readonly SessionRoute[] = [
     okStatus: 200,
     refusedStatus: 400,
     signIn: async (h, cookie) => passkeySignIn(h, await withPasskey(h, "pk_ok"), cookie),
-    // No ceremony was begun, so no challenge waits for this assertion.
     refused: async (h, cookie) => {
       const account = await withPasskey(h, "pk_no");
       return h.request(
@@ -326,7 +294,6 @@ const ROUTES: readonly SessionRoute[] = [
   {
     name: "POST /register/:requestId/status",
     okStatus: 201,
-    // Not yet confirmed: the poll answers `pending` and sets no cookie.
     refusedStatus: 200,
     signIn: async (h, cookie) => {
       const { body } = await beginThroughRoutes(h.app, {
@@ -354,7 +321,6 @@ const ROUTES: readonly SessionRoute[] = [
   {
     name: "POST /login/recovery/email/:requestId/status",
     okStatus: 201,
-    // Not yet confirmed: the poll answers `pending` and sets no cookie.
     refusedStatus: 200,
     signIn: async (h, cookie) => {
       await h.svc(h.auth.registerProfile("er-ok@example.com", "er_ok"));
@@ -389,7 +355,6 @@ const ROUTES: readonly SessionRoute[] = [
     refusedStatus: 400,
     signIn: async (h, cookie) => {
       const { identifier, secret, step } = await withTotp(h, "rt_ok");
-      // The enrolment spent the current step's code.
       const code = await deriveTotpCode(secret, step + 1);
       return h.request("/login/recovery/totp/complete", { identifier, code }, h.withCookie(cookie));
     },
@@ -402,7 +367,6 @@ const ROUTES: readonly SessionRoute[] = [
   {
     name: "POST /login/cross-device/:requestId/status",
     okStatus: 200,
-    // Not yet approved: the poll answers `pending` and sets no cookie.
     refusedStatus: 200,
     signIn: async (h, cookie) => {
       const approver = await h.svc(registerWithPasskey(h.auth, "cd-ok@example.com", "cd_ok"));
@@ -462,7 +426,6 @@ const ROUTES: readonly SessionRoute[] = [
   },
 ];
 
-/** The form post the dev sign-in page sends. */
 function devForm(h: Harness, secret: string, cookie: string) {
   return h.app.handle(
     new Request("http://localhost/dev/login/form", {
@@ -520,8 +483,6 @@ describe("a passkey sign-in and the session the request carried", () => {
   });
 
   it("signs in quietly with a cookie that names no session", async () => {
-    // The commonest cookie a browser brings to a sign-in: one logged out, or
-    // long expired. Ending its family finds nothing and is no failure.
     const h = makeHarness();
     const old = await h.signedIn("old_owner");
     expect((await h.request("/logout", {}, h.withCookie(old.token))).status).toBe(200);
@@ -581,12 +542,6 @@ describe("a passkey sign-in and the session the request carried", () => {
 });
 
 describe("a sign-in on a browser holding a session of an account scheduled for deletion", () => {
-  /**
-   * Account A asks to be deleted from the session `token`, which the deletion
-   * keeps as its cancel handle. The account can also sign in again from any
-   * device while the deletion is pending, so a sign-in ends this session as it
-   * ends any other.
-   */
   async function scheduledForDeletion(h: Harness) {
     const old = await h.signedIn("leaving");
     await h.svc(
@@ -599,7 +554,6 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
     return old;
   }
 
-  /** `POST /token` with `token` as the cookie, naming `profileId`. */
   const grantFor = (h: Harness, token: string, profileId: string) =>
     h.request(
       "/token",
@@ -608,8 +562,6 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
     );
 
   it("ends the old family when the account signs in again over its own session", async () => {
-    // Red on sparing every family of an account scheduled for deletion: a
-    // copy of the old refresh token would stay live beside the new session.
     const h = makeHarness();
     const account = await withPasskey(h, "comeback");
     const token = await h.openSession(account.profile);
@@ -643,9 +595,6 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
   });
 
   it("ends the handle as reuse when the cookie was rotated out past the grace window", async () => {
-    // A token the handle's own renewals moved on from long ago is a replay,
-    // whatever request carries it: reuse detection ends the family here as
-    // `/token` would.
     const h = makeHarness();
     const leaving = await scheduledForDeletion(h);
     const renewed = await grantFor(h, leaving.token, leaving.profile.id);
@@ -674,9 +623,6 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
   });
 
   it("keeps a session marked replaced renewing only as its own account, the deletion cancelled or not", async () => {
-    // The mark is planted by hand here; a sign-in sets it only over the cancel
-    // handle of a deletion with no restore record (the describe below). A row
-    // that carries the mark keeps its rule until it expires.
     const h = makeHarness();
     const leaving = await scheduledForDeletion(h);
     const newcomer = await withPasskey(h, "newcomer");
@@ -698,8 +644,6 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
   });
 
   it("refuses a handle no sign-in marked a renewal for a profile its account does not own", async () => {
-    // A row written before the mark existed, or one no sign-in has replaced
-    // yet, is still refused another account's profile.
     const h = makeHarness();
     const leaving = await scheduledForDeletion(h);
     const newcomer = await withPasskey(h, "newcomer");
@@ -709,8 +653,6 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
   });
 
   it("ends the renewed session when the sign-in carries the cookie it just rotated", async () => {
-    // The session renewed a moment before the sign-in, which still carries the
-    // old cookie: the end reaches the family through the rotation record.
     const h = makeHarness();
     const leaving = await scheduledForDeletion(h);
     const newcomer = await withPasskey(h, "newcomer");
@@ -725,8 +667,6 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
   });
 
   it("leaves a handle no sign-in replaced to renew naming no profile", async () => {
-    // The account's own cold start, on its own browser: the refusals above
-    // follow the sign-in, not the deletion.
     const h = makeHarness();
     const leaving = await scheduledForDeletion(h);
 
@@ -734,10 +674,6 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
   });
 
   it("refuses the handle's cookie a renewal for the profile the new sign-in holds", async () => {
-    // The handle's cookie can land after the sign-in's (a renewal of it was
-    // in flight); the page that signed in then renews with it, naming its own
-    // profile. The grant is refused, so the page is signed out rather than
-    // acting as the account scheduled for deletion.
     const h = makeHarness();
     const leaving = await scheduledForDeletion(h);
     const newcomer = await withPasskey(h, "newcomer");
@@ -748,20 +684,14 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
 
     expect(swapped.status).toBe(400);
     expect(sessionCookieOf(swapped)).toBeNull();
-    // The sign-in ended it: it renews for no profile, its own included.
     expect((await grantFor(h, leaving.token, leaving.profile.id)).status).toBe(400);
   });
 });
 
 describe("a sign-up held at its passkey step, and the page of the account before it", () => {
-  // Someone signed in as A starts a sign-up from the same browser. The
-  // completing status poll sets B's cookie; the page still holds A, and the
-  // sign-up holds B's session until a passkey is enrolled. A renewal from A's
-  // page then carries B's cookie and names A's profile.
   it("refuses the renewal and rotates nothing, so the page is signed out rather than acting as B", async () => {
     const h = makeHarness();
     const before = await h.signedIn("before");
-    // The completing answer as it lands, its session still B's restricted one.
     const signedUp = await registeredResponse(h.app, h.recorded, "after@example.com", "after", {
       headers: h.withCookie(before.token),
     });
@@ -778,8 +708,6 @@ describe("a sign-up held at its passkey step, and the page of the account before
     );
 
     expect(renewal.status).toBe(400);
-    // The body @osn/client reads as a refused grant, which ends the page's
-    // session (osn/client/tests/runtime.test.ts).
     expect(await renewal.json()).toEqual({
       error: "invalid_grant",
       message: "AuthError: Invalid or expired session",
@@ -788,13 +716,11 @@ describe("a sign-up held at its passkey step, and the page of the account before
     expect(
       renewal.headers.getSetCookie().some((line) => line.startsWith("osn_has_session=;")),
     ).toBe(true);
-    // Nothing rotated: B's session stands under its own id, with no record.
     const freshHash = h.auth.hashSessionToken(fresh);
     expect(h.sqlite.query("SELECT id FROM sessions WHERE id = ?").all(freshHash)).toHaveLength(1);
     expect(
       h.sqlite.query("SELECT token_hash FROM rotated_sessions WHERE token_hash = ?").all(freshHash),
     ).toEqual([]);
-    // A page that names no profile, or B's, renews as B and shows it.
     expect((await h.grant(fresh)).status).toBe(200);
   });
 });
@@ -814,7 +740,6 @@ describe("a renewal racing a sign-in sent with the same cookie", () => {
     expect((await h.grant(sessionCookieOf(res)!)).status).toBe(200);
   });
 
-  /** The statements of a rotation, in the order `refreshTokens` runs them. */
   const ROTATION_STEPS: ReadonlyArray<{ readonly step: string; readonly pattern: RegExp }> = [
     { step: "insert of the new session", pattern: /^insert into "sessions"/ },
     { step: "rotation record", pattern: /^insert into "rotated_sessions"/ },
@@ -857,9 +782,6 @@ describe("a renewal racing a sign-in sent with the same cookie", () => {
     expect(res.status).toBe(200);
     expect(answer.status).toBe(400);
     expect(sessionCookieOf(answer)).toBeNull();
-    // The refusal proves the old cookie dead, so the answer retracts the
-    // marker, landing after the sign-in's. The next renewal of the new
-    // cookie sets it again.
     expect(answer.headers.getSetCookie().some((line) => line.startsWith("osn_has_session=;"))).toBe(
       true,
     );
@@ -868,11 +790,6 @@ describe("a renewal racing a sign-in sent with the same cookie", () => {
 });
 
 describe("a sign-in over the cancel handle of a deletion scheduled before restore records existed", () => {
-  /**
-   * A job with no restore record: the soft delete that wrote it also deleted
-   * the account's passkeys, recovery codes and TOTP, so the session it kept is
-   * that account's only way to cancel. Simulated by clearing the record.
-   */
   async function scheduledBeforeRestoreRecords(h: Harness) {
     const old = await h.signedIn("legacy");
     await h.svc(
@@ -903,8 +820,6 @@ describe("a sign-in over the cancel handle of a deletion scheduled before restor
     ).n;
 
   it("keeps the handle live, marks it replaced, and it can still cancel", async () => {
-    // Red on ending every family at sign-in: this account has no credential
-    // left to sign in with, so it would lose its only way to cancel.
     const h = makeHarness();
     const leaving = await scheduledBeforeRestoreRecords(h);
 
@@ -932,15 +847,11 @@ describe("a sign-in over the cancel handle of a deletion scheduled before restor
 
     expect(answer.status).toBe(400);
     expect(sessionCookieOf(answer)).toBeNull();
-    // The handle is untouched: still live, marked, and renewing as itself.
     expect((await h.grant(leaving.token)).status).toBe(400);
     expect((await grantFor(h, leaving.token, leaving.profile.id)).status).toBe(200);
   });
 
   it("fails the handle's own renewal as a rotation race when the mark lands while it rotates", async () => {
-    // The guard cannot tell the account's own profile from another's while
-    // the account is scheduled for deletion, so its own renewal loses the
-    // race too; the retry, naming its own profile, renews.
     const h = makeHarness();
     const leaving = await scheduledBeforeRestoreRecords(h);
     const newcomer = await withPasskey(h, "newcomer");
@@ -956,8 +867,6 @@ describe("a sign-in over the cancel handle of a deletion scheduled before restor
   });
 
   it("marks the handle's renewed session when the sign-in carries the cookie it just rotated", async () => {
-    // The handle renewed a moment before the sign-in, which still carries the
-    // old cookie: the mark reaches the family through the rotation record.
     const h = makeHarness();
     const leaving = await scheduledBeforeRestoreRecords(h);
     const newcomer = await withPasskey(h, "newcomer");

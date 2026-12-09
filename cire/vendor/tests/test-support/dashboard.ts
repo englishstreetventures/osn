@@ -85,7 +85,6 @@ export const ENQUIRY = {
   status: "open",
   createdBy: "usr_couple",
   quotedMinor: null,
-  // Two hours ago, so the row reads as an inbox does.
   lastMessageAt: Date.now() - 2 * 60 * 60 * 1000,
   createdAt: Date.now() - 3 * 60 * 60 * 1000,
   updatedAt: Date.now() - 2 * 60 * 60 * 1000,

@@ -1,23 +1,3 @@
-/**
- * Deactivate / reactivate a single family — the organiser's "cut off a
- * withdrawn invite" control. Deactivating sets `families.deactivated_at = now`
- * (and, atomically, revokes every live guest session for the family, so a guest
- * already holding a cookie is logged out in the same commit a withdrawn code
- * stops claiming). Reactivating clears it back to NULL. NOTHING is deleted: the
- * family, its guests, and its RSVPs survive, so a re-activated code claims again
- * with all its data intact.
- *
- * The guest claim path (`claimService.lookup`) rejects a deactivated family's
- * code with the SAME generic invalid-credentials failure an unknown code gets,
- * so the withdrawn code stops working without revealing it ever existed.
- *
- * Tenant safety is enforced one layer up by the route gate; this service
- * additionally verifies `familyId` belongs to `weddingId` before writing, so a
- * member of wedding A can't toggle a family that lives under wedding B. Host
- * preview families (`kind === "host"`) are refused — they're the organiser's own
- * preview, never a withdrawable guest invite.
- */
-
 import { families, sessions } from "@cire/db";
 import { and, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -26,8 +6,6 @@ import { Data, Effect } from "effect";
 import { commitBatch, DbService, dbQuery } from "../db";
 import { metricFamilyDeactivated } from "../metrics";
 
-/** The family isn't a `kind='guest'` family under `weddingId` (missing, in a
- *  different wedding, or the synthetic host-preview family). 404-class. */
 class FamilyNotInWedding extends Data.TaggedError("FamilyNotInWedding") {}
 
 class DeactivateWriteError extends Data.TaggedError("DeactivateWriteError")<{
@@ -56,10 +34,6 @@ export const familyDeactivateService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      // Scope + kind check in one query: a row only comes back when the family
-      // lives under this exact wedding AND is a real guest family. Host-preview
-      // families (kind='host') are excluded, so the route can never deactivate
-      // the organiser's own preview.
       const [row] = yield* dbQuery(() =>
         db
           .select({ id: families.id })
@@ -80,9 +54,6 @@ export const familyDeactivateService = {
       const now = new Date();
       const deactivatedAt = deactivate ? now : null;
 
-      // Deactivating also revokes the family's live sessions in the same commit
-      // (a withdrawn invite shouldn't keep a guest signed in). Reactivating only
-      // clears the marker — no sessions exist to restore.
       const statements: BatchItem<"sqlite">[] = [
         db.update(families).set({ deactivatedAt, updatedAt: now }).where(eq(families.id, familyId)),
       ];

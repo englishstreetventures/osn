@@ -7,26 +7,15 @@ import { Miniflare } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-/**
- * The triggers `20261207155524_deletion_job_replay_hold.sql` adds, on D1 as
- * the migration chain builds it: a held deletion job has a 32-hex hold key,
- * the restore point beside it, and no purge begun, so no write leaves a hold
- * no release can name or a held job a sweep has begun purging. Every other
- * test builds its database from the schema and `@osn/db`'s copy of the
- * triggers, which `ddl-lockstep` holds to the migrations without case.
- */
-
 setDefaultTimeout(30_000);
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "drizzle");
 const REFUSAL = "a held deletion job needs a 32-hex hold key";
-/** A hold key of the right shape: 32 hex characters. */
 const KEY = "a".repeat(32);
 
 let mf: Miniflare;
 let d1: D1Database;
 
-/** The error a write fails with, or "accepted" when D1 takes it. */
 async function refusal(write: Promise<unknown>): Promise<string> {
   try {
     await write;

@@ -5,12 +5,6 @@ import { createSignal, Show } from "solid-js";
 
 import { DismissButton } from "./DismissButton";
 
-/**
- * Spelled with the package's former name. The value is an opaque
- * `localStorage` key, and every browser that has already dismissed the prompt
- * holds it under this string — renaming it would show the prompt again to
- * exactly the people who said no.
- */
 const DISMISSED_KEY = "@osn/ui:profile_onboarding_dismissed";
 
 export interface ProfileOnboardingProps {

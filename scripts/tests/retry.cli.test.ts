@@ -1,24 +1,8 @@
-// scripts/retry.sh, one test per way it can fail. It runs a CI step whose
-// failure comes from the network or the runner, not the change —
-// `playwright install-deps`, whose apt mirror can stall — so a wrong exit
-// code turns a red step green or a passing one red, and a process it leaves
-// running holds apt's lock against the next attempt. Only the attempt's
-// process group is in reach: the dpkg apt-get starts in a session of its own
-// is not, and install-chromium-system-libraries.cli.test.ts holds the wait for
-// its lock. Each command here is a small bash script that counts its runs in a
-// file of the test's own.
-
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Several cases run for their limits by design: up to two attempts of a
-// second's limit and a second's grace, about 4 s. Under Bun's 5 s default,
-// 1 of 50 runs of this file on a laptop failed: the run took 20.4 s against
-// about 9.4 s, and a case that had not started its first attempt after 5 s
-// was cut. 15 s leaves room for such a stall, and still fails a case whose
-// command was never cut, since each hanging command sleeps 30 s.
 setDefaultTimeout(15_000);
 
 const RETRY = join(import.meta.dir, "..", "retry.sh");
@@ -31,16 +15,11 @@ afterAll(() => {
 
 let next = 0;
 
-/** A directory of the test's own, for its run counter and pid files. */
 function dir(): string {
   next += 1;
   return mkdtempSync(join(scratch, `case-${next}-`));
 }
 
-/**
- * A bash command that adds one to `<at>/runs`, then runs the body `bodies`
- * gives for that run (1-based); the last body serves every run after it.
- */
 function counted(at: string, bodies: readonly string[]): string[] {
   const cases = bodies
     .map((body, i) => (i === bodies.length - 1 ? `*) ${body} ;;` : `${i + 1}) ${body} ;;`))
@@ -70,7 +49,6 @@ async function retry(
   return { exitCode, output: stdout + stderr, ms: performance.now() - from };
 }
 
-/** Whether a process with this pid is still running. */
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -107,9 +85,6 @@ describe("retry.sh", () => {
     expect(output).toContain("::error::");
   });
 
-  // The stall that never clears is the case the script exists for: the step
-  // must fail, with the status `timeout` gives an attempt it cut, 124 after
-  // SIGTERM and 137 after SIGKILL.
   test.each([
     ["stops at SIGTERM", "sleep 30", 124],
     ["ignores SIGTERM until SIGKILL", "trap '' TERM; sleep 30", 137],
@@ -132,7 +107,6 @@ describe("retry.sh", () => {
       ...counted(at, [`(trap '' TERM; exec sleep 30) & echo $! > "${at}/child"; exit 0`]),
     ]);
     expect({ exitCode, runs: runsIn(at) }, output).toEqual({ exitCode: 0, runs: 1 });
-    // Left running, it would hold apt's lock against the step after this one.
     expect(alive(Number(readFileSync(join(at, "child"), "utf8")))).toBe(false);
   });
 
@@ -149,14 +123,11 @@ describe("retry.sh", () => {
     expect(output).toContain("attempt 1 of 2");
     expect(output).toContain("cut at its 1 s limit");
     expect(alive(Number(readFileSync(join(at, "hung"), "utf8")))).toBe(false);
-    // One second's limit and one second's grace, well short of the 30 s sleep.
     expect(ms).toBeLessThan(10_000);
   });
 
   test("a process an attempt started that ignores SIGTERM and outlives the attempt is killed before the next attempt runs", async () => {
     const at = dir();
-    // The attempt's own shell dies at the limit; its child, which ignores
-    // SIGTERM, would keep running (as an apt-get holding its lock would).
     const { exitCode, output } = await retry([
       "-k",
       "1",
@@ -189,14 +160,12 @@ exit 1 # 100%\r`,
       expect(line).toContain("%0Aexit 1 # 100%25%0D");
       expect(line).not.toContain("\r");
     }
-    // Nothing of the command spills onto a line of its own.
     expect(
       lines.filter((line) => line.startsWith("exit 1")),
       output,
     ).toEqual([]);
   });
 
-  // CMD stands for a command that leaves a file behind if it runs.
   test.each([
     ["no command", ["3", "10"]],
     ["attempts that are not a number", ["three", "10", "CMD"]],

@@ -1,13 +1,5 @@
 import { Schema } from "effect";
 
-/**
- * Wire schema for OAuth-style token responses. The `refresh_token` field is
- * declared optional for schema flexibility but is never populated by the
- * first-party `/login/*` or `/token` endpoints — the refresh token lives
- * only in the HttpOnly session cookie (Copenhagen Book C3). The parsed
- * `Session` intentionally drops it so application code never holds a
- * refresh token in JS.
- */
 const TokenResponseSchema = Schema.Struct({
   access_token: Schema.String,
   refresh_token: Schema.optional(Schema.String),
@@ -113,15 +105,6 @@ export interface StoredAccount {
   signInId: string;
 }
 
-// ---------------------------------------------------------------------------
-// Schema validation
-// ---------------------------------------------------------------------------
-
-/**
- * Reads exactly these fields; anything else in the stored value, the tokens
- * an older client wrote included, is dropped. A value an older client wrote
- * has no `signInId`; the reader gives it one.
- */
 const StoredAccountSchema = Schema.Struct({
   hasSession: Schema.Boolean,
   activeProfileId: Schema.String,
@@ -138,11 +121,6 @@ const PublicProfileSchema = Schema.Struct({
   avatarUrl: Schema.NullOr(Schema.String),
 });
 
-/**
- * `maxProfiles` is optional: an osn-api that predates it answers without one,
- * and the list still loads with the cap unknown. One that is there must be a
- * whole number.
- */
 const ListProfilesResponseSchema = Schema.Struct({
   profiles: Schema.Array(PublicProfileSchema),
   maxProfiles: Schema.optional(Schema.Number.check(Schema.isInt())),
@@ -178,7 +156,6 @@ const DeleteProfileResponseSchema = Schema.Struct({
  */
 export const decodeDeleteProfileResponse = Schema.decodeUnknownOption(DeleteProfileResponseSchema);
 
-/** The claims this package reads from a JWT, unverified and untyped until checked. */
 interface JwtClaims {
   readonly sub?: unknown;
   readonly aud?: unknown;
@@ -186,20 +163,12 @@ interface JwtClaims {
   readonly exp?: unknown;
 }
 
-/**
- * The audience osn-api gives the access tokens of an account whose deletion
- * is pending. Mirrors `PENDING_DELETION_TOKEN_AUDIENCE` in `@osn/api`
- * (`src/services/auth/constants.ts`); `tests/pending-deletion-session.test.ts`
- * reads it from tokens the way osn-api writes them.
- */
 const PENDING_DELETION_AUDIENCE = "osn-pending-deletion";
 
-/** Decode a JWT's payload without cryptographic verification; null when it will not decode. */
 function decodeJwtPayload(jwt: string): JwtClaims | null {
   try {
     const payload = jwt.split(".")[1];
     if (!payload) return null;
-    // JWT payloads use Base64URL encoding (RFC 7515) — convert to standard Base64
     const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
     const decoded: unknown = JSON.parse(atob(base64));
     return typeof decoded === "object" && decoded !== null ? (decoded as JwtClaims) : null;
@@ -229,12 +198,6 @@ export function isPendingDeletionToken(jwt: string): boolean {
     : aud === PENDING_DELETION_AUDIENCE;
 }
 
-/**
- * The audience osn-api gives the access tokens of a restricted session: one
- * that may only enrol a passkey, which account recovery and a sign-up before
- * its first passkey hold. Mirrors `RECOVERY_TOKEN_AUDIENCE` in `@osn/api`
- * (`src/services/auth/constants.ts`).
- */
 const RESTRICTED_AUDIENCE = "osn-recovery";
 
 /**

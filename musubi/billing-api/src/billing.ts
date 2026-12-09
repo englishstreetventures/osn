@@ -1,13 +1,3 @@
-/**
- * The one `@shared/billing` instance the Worker builds per isolate: the
- * vendor plans, the Worker's D1 tables, Stripe with Stripe Tax and tax id
- * collection, and the origins Checkout and the portal may send a buyer back
- * to.
- *
- * `onAccess` is left out: the Worker pushes nothing to a product, and each
- * product asks `check` when it needs an answer.
- */
-
 import { createBilling, type Tuning } from "@shared/billing";
 import { createSqliteBillingStorage } from "@shared/billing/storage/sqlite";
 import { createStripeProvider, type FetchFn } from "@shared/billing/stripe";
@@ -55,8 +45,6 @@ export function createVendorBilling(config: BillingConfig, overrides: BillingOve
       timeoutMs: overrides.stripeTimeoutMs,
     }),
     returnOrigins: config.returnOrigins,
-    // GST goes on through Stripe Tax; Checkout collects a business's tax id
-    // and does not require one.
     tax: { automatic: true, collectTaxIds: true, requireTaxId: false },
     portalConfiguration: config.portalConfiguration,
     tuning: overrides.tuning,

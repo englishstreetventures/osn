@@ -1,16 +1,3 @@
-/**
- * Tests for sendGiftSummaryEmails — delivery of the retention sweep's parting
- * summary.
- *
- * The behaviour worth pinning is what happens when things go wrong: by the time
- * this runs the deletes have committed, so nothing here may fail the caller.
- * An owner osn-api has no address for is skipped, a bounced send costs one
- * owner their summary and no more, and an osn-api that does not answer — fails,
- * rejects or hangs until the sweep's timeout — still leaves the effect
- * successful, but is logged and counted, because no later sweep resends the
- * summary. Every owner of a wedding gets the summary, once per address.
- */
-
 import { describe, it, expect } from "bun:test";
 
 import { EmailError, EmailService, type SendEmailInput } from "@shared/email";
@@ -57,8 +44,6 @@ function notice(overrides: Partial<GiftSummaryNotice> = {}): GiftSummaryNotice {
       firstGiftOn: "2025-06-01",
       lastGiftOn: "2025-08-19",
       claims: { reserved: 7, purchased: 5 },
-      // Two gifts in the wedding's currency, and one given in New Zealand
-      // dollars before the couple changed it.
       contributions: {
         count: 3,
         totals: [
@@ -76,7 +61,6 @@ function notice(overrides: Partial<GiftSummaryNotice> = {}): GiftSummaryNotice {
   };
 }
 
-/** A notice for a wedding whose gifts all arrived in one currency. */
 function inOneCurrency(currency: string, amountMinor: number): GiftSummaryNotice {
   const base = notice();
   return notice({
@@ -92,17 +76,14 @@ function inOneCurrency(currency: string, amountMinor: number): GiftSummaryNotice
   });
 }
 
-/** What `Intl` itself prints for a MAJOR-unit amount, in the runtime's locale. */
 const intl = (major: number, currency: string): string =>
   new Intl.NumberFormat(undefined, { style: "currency", currency }).format(major);
 
-/** osn-api answered every call, with these addresses. */
 const lookupOf =
   (pairs: Record<string, string>): OsnOrganiserEmailLookup =>
   () =>
     Promise.resolve({ answered: true, emails: new Map(Object.entries(pairs)) });
 
-/** At least one call to osn-api failed; these are what the others returned. */
 const unansweredWith =
   (pairs: Record<string, string>): OsnOrganiserEmailLookup =>
   () =>
@@ -111,7 +92,6 @@ const unansweredWith =
 const unmailed = (reason: GiftSummaryUnmailedReason) =>
   counterValue(CIRE_METRICS.giftSummaryUnmailed, { reason });
 
-/** The template data one notice is handed to the email as. */
 async function dataFor(n: GiftSummaryNotice): Promise<RegistryGiftSummaryData> {
   const { layer, calls } = makeRecordingStub();
   await Effect.runPromise(
@@ -122,7 +102,6 @@ async function dataFor(n: GiftSummaryNotice): Promise<RegistryGiftSummaryData> {
   return calls[0]?.data as RegistryGiftSummaryData;
 }
 
-/** The couple-currency total for a one-currency notice, and its one gift's line. */
 async function totalFor(n: GiftSummaryNotice): Promise<{ total: string; line: string }> {
   const data = await dataFor(n);
   return { total: data.giftTotals[0]?.total ?? "", line: data.gifts[0]?.amount ?? "" };
@@ -150,8 +129,6 @@ describe("sendGiftSummaryEmails", () => {
   });
 
   it("totals each currency with the gifts it adds, the couple's own first", async () => {
-    // The count of every gift never sits beside a total that adds fewer: each
-    // total carries its own count, and the wedding's currency leads.
     const data = await dataFor(notice());
     expect(data.giftTotals).toEqual([
       { currency: "AUD", total: intl(450, "AUD"), count: 2 },
@@ -170,8 +147,6 @@ describe("sendGiftSummaryEmails", () => {
   });
 
   it("counts the gifts a summary holds but does not list", async () => {
-    // A summary kept before gifts were listed: a count, totals without counts,
-    // and no list.
     const base = notice();
     const data = await dataFor(
       notice({
@@ -197,8 +172,6 @@ describe("sendGiftSummaryEmails", () => {
   });
 
   it("renders a full list under the size at which Gmail clips a message", async () => {
-    // The widest list the record can hold: every gift at the cap, nine-digit
-    // amounts, each in another currency so each carries its smaller line.
     const base = notice();
     const gifts = Array.from({ length: GIFT_SUMMARY_MAX_LISTED }, () => ({
       on: "2025-06-01",
@@ -225,14 +198,12 @@ describe("sendGiftSummaryEmails", () => {
   });
 
   it("prints a yen total and gift without dividing them", async () => {
-    // A fixed `/ 100` told a JPY wedding its gifts came to ¥10.
     const { total, line } = await totalFor(inOneCurrency("JPY", 1000));
     expect(total).toBe(intl(1000, "JPY"));
     expect(line).toBe(intl(1000, "JPY"));
   });
 
   it("prints a dinar total and gift to the thousandth", async () => {
-    // A fixed `/ 100` told a KWD wedding its gifts came to ten times 1.500 dinar.
     const { total, line } = await totalFor(inOneCurrency("KWD", 1500));
     expect(total).toBe(intl(1.5, "KWD"));
     expect(total).toContain("1.500");
@@ -262,7 +233,6 @@ describe("sendGiftSummaryEmails", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.to).toBe("couple@example.com");
     expect(await unmailed("no_address")).toBe(before + 1);
-    // osn-api answered: an owner it has no address for is not an outage.
     expect(logs).not.toContain("osn-api did not answer");
   });
 
@@ -289,7 +259,6 @@ describe("sendGiftSummaryEmails", () => {
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(asked).toEqual([["usr_owner1", "usr_owner2"]]);
     expect(calls.map((c) => c.to).toSorted()).toEqual(["ada@example.com", "bo@example.com"]);
-    // The same summary to each.
     expect(calls[0]?.data).toEqual(calls[1]?.data);
   });
 
@@ -354,7 +323,6 @@ describe("sendGiftSummaryEmails", () => {
 
     expect(calls).toHaveLength(0);
     expect(logs).toContain("osn-api did not answer");
-    // Counts only: no profile id and no address reaches the log line.
     expect(logs).not.toContain("usr_owner");
     expect(logs).not.toContain("@example.com");
     expect(await unmailed("lookup_failed")).toBe(before + 2);
@@ -373,7 +341,6 @@ describe("sendGiftSummaryEmails", () => {
       );
     });
 
-    // No later sweep resends a summary, so what did resolve is sent now.
     expect(calls.map((c) => c.to)).toEqual(["couple@example.com"]);
     expect(logs).toContain("osn-api did not answer");
     expect(await unmailed("lookup_failed")).toBe(before + 1);
@@ -401,8 +368,6 @@ describe("sendGiftSummaryEmails", () => {
     const { layer, calls } = makeRecordingStub();
     const before = await unmailed("lookup_failed");
 
-    // The sweep bounds the notifier with `Effect.timeout`; a hung osn-api is
-    // the most likely outage, and its interrupt must still be reported.
     const logs = await captureLogs(async () => {
       await Effect.runPromiseExit(
         sendGiftSummaryEmails(
@@ -442,8 +407,6 @@ describe("sendGiftSummaryEmails", () => {
     );
 
     expect(Exit.isSuccess(exit)).toBe(true);
-    // One provider call for every recipient: each send is an external
-    // subrequest, and the cron's whole invocation shares a small budget.
     expect(batches).toHaveLength(1);
     expect(batches[0]?.map((input) => input.to).toSorted()).toEqual([
       "ada@example.com",
@@ -474,8 +437,6 @@ describe("sendGiftSummaryEmails", () => {
   });
 
   it("labels a defect in delivery as a defect, and still succeeds", async () => {
-    // A transport that throws instead of failing never reaches the per-send
-    // catch; the outer one must hold it.
     const layer = Layer.succeed(EmailService, {
       send: () => {
         throw new Error("transport bug");

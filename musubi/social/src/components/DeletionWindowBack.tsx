@@ -2,11 +2,6 @@ import { describeAuthError } from "@osn/client";
 import { Notice } from "@shared/ui/ui/notice";
 import { Show } from "solid-js";
 
-// Back to the app, as the deletion screen on `/authorize` draws it: in the
-// screen itself (`DeletionWindow`), and on the card the consent page draws
-// when the screen's code fails to load (`AuthorizePage`). Its own module, so
-// both lazy chunks share it and the entry chunk carries none of it.
-
 /**
  * Back to the app's label: "Taking you back…" while it leaves, the words the
  * page shows once it has; else the app's name, cut short with an ellipsis

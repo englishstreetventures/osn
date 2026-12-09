@@ -1,20 +1,3 @@
-/**
- * The gift list's one read, and the shape it answers with.
- *
- * Apart from the rest of the guest-side client (`gift-registry.ts`,
- * `gift-registry-display.ts`) so that the invitation's gift band island can ask
- * whether this wedding has a list for this guest without downloading the band
- * or anything it shows the list with: the API answers this
- * read with one 404 for a wedding below Gold, an unpublished list and an
- * unknown slug, and only an `ok` loads the rest (`GiftRegistryTeaserIsland`).
- * Everything here must stay small enough to ship on every invitation.
- *
- * The read is CREDENTIALED: `cire_session` is HttpOnly and host-scoped to the
- * API ORIGIN, a different origin from the guest site, so a cross-origin `fetch`
- * on the default `same-origin` mode drops the cookie silently and every read
- * answers "signed out".
- */
-
 /** Mirrors `RegistryItemKind` in `cire/api/src/services/registry.ts`. */
 export type GiftRegistryItemKind = "product" | "cash_fund";
 
@@ -101,9 +84,10 @@ export function giftRegistryBase(apiUrl: string, slug: string): string {
 }
 
 /**
- * This wedding's gift list. Credentialed — see the module header for why the
- * cookie mode is load-bearing, and `GiftRegistryFetch` for why the list needs
- * one at all. `no-store` matches the route's own header: the counts here are
+ * This wedding's gift list. Credentialed: the session cookie lives on the API
+ * origin, so without `credentials: "include"` every read answers "signed out".
+ * `GiftRegistryFetch` says why the list needs a session at all. `no-store`
+ * matches the route's own header: the counts here are
  * live, and a stale list shows a claimed gift as available.
  */
 export async function fetchGiftRegistry(apiUrl: string, slug: string): Promise<GiftRegistryFetch> {

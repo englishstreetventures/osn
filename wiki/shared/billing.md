@@ -21,7 +21,7 @@ related:
   - "[[billing-api]]"
 packages:
   - "@shared/billing"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-09
 ---
 
 # @shared/billing
@@ -160,7 +160,9 @@ plan's price back by lookup key, with each currency's amount and the price's
    keeps its default.
 
 3. **The webhook** on its own endpoint with its own signing secret, mounted only
-   when the secret is set: `billingWebhookRoute(billing, { path, run })`. Exempt
+   when the secret is set: `billingWebhookRoute(billing, { path, run })`. The
+   route sets `parse: () => ({})` so Elysia leaves the body unread: Stripe signs
+   the exact bytes. Exempt
    the path from any CSRF origin guard (Stripe sends no `Origin`). Subscribe the
    Stripe endpoint ("Your account", not connected accounts) to:
    `checkout.session.completed`, `checkout.session.expired`,
@@ -345,6 +347,8 @@ under a new nonce; a completed one whose webhook has not landed answers
 `billing-customer-<bcus id>`, with only `metadata[billing_customer]`; a 409 on
 that key is replayed.
 
+`checkout` reads the customer row before the subscriptions. The completion webhook stores the subscription before it clears the pending checkout, so in this order a finished checkout is never missed.
+
 `portal({ customerRef, returnUrl })` opens a portal session on the
 configuration `syncPlans` manages; `NoBillingCustomer` before any checkout,
 `ReturnUrlRefused` for a `returnUrl` off `returnOrigins`.
@@ -381,7 +385,10 @@ methods, so a Postgres adapter can sit beside the SQLite one. The SQLite
 adapter takes `@shared/db-utils`'s schema-less `Db`, which both drivers'
 handles are, and uses that package's `commitBatch` and `rowsChanged`: a data
 write and its version bump go out as one batch, atomic on D1 and in that order
-on bun:sqlite.
+on bun:sqlite. Every adapter keeps two promises, which `tests/storage/contract.ts`
+checks: a write that changes access commits together with the customer's dirty
+mark, the data first; and a compare-and-set method never overwrites a newer
+value.
 
 | Table | Key | Holds |
 |---|---|---|
@@ -476,6 +483,11 @@ and portal pages were read at their current version.
   `BillingProviderError` carrying Stripe's code — map that code then.
 - **`taxBehavior` lives on the plan**, read only by `syncPlans`, beside the
   amounts. Runtime reads it back from Stripe.
+- **No `stripe` package.** Billing calls Stripe over `fetch`
+  (`src/stripe/http.ts`): the package is built around Node's http stack, and a
+  Worker ships inside a compressed size budget. Its errors never carry the
+  secret key or Stripe's raw error bodies, which can echo request parameters
+  back.
 - **The price cache is per instance**, a plain value with a TTL, not
   module-level: two instances with different keys can never read each other's
   prices. It is never an `Effect.cached`, `Deferred` or `Semaphore`: a request

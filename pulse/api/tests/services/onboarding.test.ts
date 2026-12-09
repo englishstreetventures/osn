@@ -69,11 +69,6 @@ const NO_PREFERENCES = {
   locationPerm: "prompt",
 } as const;
 
-/**
- * Onboarding sends its ask in the background, so a send from an earlier case
- * can still be running: each case below uses its own account and waits for the
- * call made for it. osn-api answers that call with `answer`.
- */
 const joinSentFor = (accountId: string, answer: ReturnType<typeof osnBridge.notifyAppJoined>) => {
   const called = Promise.withResolvers<void>();
   vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed(accountId));
@@ -94,10 +89,6 @@ const leaveSentFor = (accountId: string) => {
   return Effect.promise(() => called.promise);
 };
 
-// ---------------------------------------------------------------------------
-// resolveAccountId
-// ---------------------------------------------------------------------------
-
 describe("resolveAccountId", () => {
   it.effect("hits the bridge on first call and caches the result", () =>
     Effect.gen(function* () {
@@ -105,7 +96,6 @@ describe("resolveAccountId", () => {
       const a2 = yield* resolveAccountId("usr_alice");
       expect(a1).toBe("acc_alice");
       expect(a2).toBe("acc_alice");
-      // Second call should hit the cache, not the bridge.
       expect(vi.mocked(bridge.getAccountIdForProfile)).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -120,10 +110,6 @@ describe("resolveAccountId", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 });
-
-// ---------------------------------------------------------------------------
-// getOnboardingStatus
-// ---------------------------------------------------------------------------
 
 describe("getOnboardingStatus", () => {
   it.effect("returns the stored row after completion", () =>
@@ -145,11 +131,6 @@ describe("getOnboardingStatus", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Privacy invariant — defence-in-depth at the service layer. The route
-  // layer also asserts this on the wire shape, but a field added here for
-  // "convenience" would still pass the wire test if `toWire` strips it.
-  // Asserting on the service surface keeps the invariant one-deep at every
-  // boundary. Mirrors osn/api/tests/privacy.test.ts.
   it.effect("returned status object never carries accountId (privacy invariant)", () =>
     Effect.gen(function* () {
       const empty = yield* getOnboardingStatus("usr_alice");
@@ -173,14 +154,7 @@ describe("getOnboardingStatus", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// completeOnboarding
-// ---------------------------------------------------------------------------
-
 describe("completeOnboarding", () => {
-  // The join is asked in the batch that stores the completion and sent at
-  // once; the answer to that send does not settle it, so the sweep sends it
-  // again later.
   it.effect("a first completion asks the join, sends it at once and leaves it for the sweep", () =>
     Effect.gen(function* () {
       const sent = joinSentFor("acc_first_join", Effect.succeed({ enrolled: true }));
@@ -194,8 +168,6 @@ describe("completeOnboarding", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // An account Pulse has erased stays erased: a completion that resolved it
-  // before the erasure ran stores nothing and asks nothing.
   it.effect("a completion for an erased account stores nothing and asks no join", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -222,8 +194,6 @@ describe("completeOnboarding", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A completion for an account that already has its onboarding row returns
-  // what is stored and asks nothing: it must not undo a leave asked since.
   it.effect("a repeat completion writes no ask and sends nothing", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -249,8 +219,6 @@ describe("completeOnboarding", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Completing onboarding does not cancel a leave pending for the account, so
-  // it must not replace the leave's ask with a join.
   it.effect("a first completion while the account has a pending leave asks no join", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -269,7 +237,6 @@ describe("completeOnboarding", () => {
           .values({ accountId: "acc_leaving", state: "left", requestedAt: 1_000, sentAt: null }),
       );
 
-      // The send carries the ask the row still holds: the pending leave.
       const sent = leaveSentFor("acc_leaving");
       yield* completeOnboarding("usr_leaving", NO_PREFERENCES);
 
@@ -279,14 +246,8 @@ describe("completeOnboarding", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // With `onConflictDoNothing` two concurrent first-time completes both
-  // pass the "no row exists" check, both attempt to insert, and one wins.
-  // The service re-reads the row before it answers, so the loser sees the
-  // winner's state, not a payload that was never stored.
   it.effect("race-loser receives the persisted (winner's) state, not their own input", () =>
     Effect.gen(function* () {
-      // Pre-seed the row directly to simulate the winner having already
-      // committed by the time the loser's "no row exists" read fires.
       const { db } = yield* Db;
       yield* Effect.tryPromise({
         try: () =>
@@ -301,8 +262,6 @@ describe("completeOnboarding", () => {
           }),
         catch: () => new Error("seed failed"),
       });
-      // Now call complete with a *different* payload — it should return
-      // the winner's state, not the input we passed.
       const result = yield* completeOnboarding("usr_alice", {
         interests: ["food", "arts"],
         notificationsOptIn: false,
@@ -319,7 +278,6 @@ describe("completeOnboarding", () => {
 
   it.effect("two profiles on the same account share onboarding state", () =>
     Effect.gen(function* () {
-      // Both profiles resolve to acc_shared.
       vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_shared"));
 
       yield* completeOnboarding("usr_first_profile", {
@@ -330,7 +288,6 @@ describe("completeOnboarding", () => {
         locationPerm: "granted",
       });
 
-      // Different profile, same account — should already be onboarded.
       const status = yield* getOnboardingStatus("usr_second_profile");
       expect(status.completedAt).toBeInstanceOf(Date);
       expect(status.interests).toEqual(["music"]);

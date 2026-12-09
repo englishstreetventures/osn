@@ -2,10 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { inputToPaint, median, type TraceEvent } from "./perf/paint-timing";
 
-// A Chrome trace, cut down to the events the parser reads: the renderer's
-// main thread (pid 7, tid 1), its compositor (tid 2), and another process
-// (pid 9) whose events must never count. Times are in microseconds, as the
-// trace writes them.
 const MAIN = { pid: 7, tid: 1 };
 const COMPOSITOR = { pid: 7, tid: 2 };
 const OTHER = { pid: 9, tid: 1 };
@@ -43,7 +39,6 @@ const commit = (ts: number, dur: number, at = COMPOSITOR): TraceEvent => ({
   dur,
   ...at,
 });
-/** The browser's note of which process draws the page's main frame. */
 const started = (pid: number): TraceEvent => ({
   name: "TracingStartedInBrowser",
   cat: "disabled-by-default-devtools.timeline",
@@ -68,12 +63,10 @@ const mark = (name: string, ts: number): TraceEvent => ({
   ...MAIN,
 });
 
-/** A click: pointerdown in one task, the click handler's work in a later one. */
 const click = (): TraceEvent[] => [
   task(1_000, 300),
   dispatch("pointerdown", 1_000),
   dispatch("mousedown", 1_150),
-  // The pressed look painted between the two tasks: not the click's paint.
   paint(1_500, 200),
   task(2_000, 40_000),
   dispatch("pointerup", 2_000),
@@ -104,8 +97,6 @@ describe("inputToPaint", () => {
       dispatch("keyup", 20_000),
       paint(33_000, 1_000),
     ];
-    // The paint at 16ms lands before the keyup's task ends; the key is not
-    // done until that task is.
     expect(inputToPaint(trace, { step: "edit first key", input: "keydown" }).ms).toBe(24);
   });
 
@@ -130,8 +121,6 @@ describe("inputToPaint", () => {
     const trace = [
       ...click(),
       paint(45_000, 2_000),
-      // The mark's task runs 60–66ms; the compositor commits the frame before
-      // it while that task is still running.
       task(60_000, 6_000),
       mark("perf:view-ready", 61_000),
       commit(62_000, 500),

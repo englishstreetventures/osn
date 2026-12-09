@@ -68,8 +68,6 @@ export function AuthorizeSignIn(props: {
               onSuccess={() => props.onSuccess()}
               onHoldChange={(hold) => setHoldingRecovery(hold !== null)}
             />
-            {/* Gone while a recovery session is held: the swap would unmount
-                sign-in and lose a session the person has just proved they own. */}
             <Show when={!holdingRecovery()}>
               <p class="text-muted-foreground text-body mt-6 text-center">
                 No account yet?{" "}
@@ -86,9 +84,6 @@ export function AuthorizeSignIn(props: {
           </>
         }
       >
-        {/* Registration ends with an enrolled passkey and an adopted session,
-            which is exactly what the parked request is waiting for — so the
-            new account carries straight on to consent, no second sign-in. */}
         <Register
           host="page"
           client={registrationClient}

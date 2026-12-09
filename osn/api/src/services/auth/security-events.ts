@@ -1,10 +1,3 @@
-/**
- * Security-event audit surface: the unacknowledged-events banner feed, the
- * step-up-gated acknowledge paths, and the shared best-effort email
- * notification used by the passkey, TOTP, cross-device, recovery-factor and
- * email-change flows.
- */
-
 import { accounts, securityEvents } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { type EmailTemplateData, EmailService, type SendEmailInput } from "@shared/email";
@@ -24,12 +17,6 @@ import { AuthError, DatabaseError, EmailChangeHeldError } from "./errors";
 import type { StepUpModule } from "./step-up";
 import type { SecurityEventSummary } from "./types";
 
-/**
- * The templates {@link SecurityEventsModule.notifySecurityEventByAccountId}
- * and {@link SecurityEventsModule.notifySecurityEventTo} will send. A closed
- * list rather than `EmailTemplate`, so neither helper can ever be pointed at
- * an OTP template and mail a code.
- */
 type SecurityNoticeTemplate =
   | "account-deletion-scheduled"
   | "account-deletion-cancelled"
@@ -45,27 +32,12 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
   const { config, recoveryGenerateAllowedAmr } = ctx;
   const { verifyStepUpToken } = stepUp;
 
-  /**
-   * The rows an acknowledgement may change at `nowSec`: every kind but an
-   * `email_changed` row still inside its hold. Part of each acknowledging
-   * UPDATE, so the hold is judged row by row in the write itself.
-   */
   const outsideHold = (nowSec: number) =>
     or(
       ne(securityEvents.kind, "email_changed"),
       lte(securityEvents.createdAt, nowSec - EMAIL_CHANGE_ACK_HOLD_SECONDS),
     );
 
-  /**
-   * Lists still-unacknowledged security events for an account, newest first:
-   * the newest 50, plus any `email_changed` row still inside its hold, which
-   * no acknowledgement can clear and so must not page out behind newer rows.
-   * Intended for the Settings banner — acknowledged rows are kept for audit
-   * but are filtered out of the surface.
-   *
-   * Explicit projection, so adding an internal column later (e.g. a JSON
-   * context blob) doesn't silently grow the wire payload.
-   */
   const listUnacknowledgedSecurityEvents = (
     accountId: string,
   ): Effect.Effect<{ events: SecurityEventSummary[] }, DatabaseError, Db> =>
@@ -89,7 +61,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
         .where(unacknowledged)
         .orderBy(desc(securityEvents.createdAt))
         .limit(50);
-      // The change cap keeps this to two rows in practice; the limit bounds it.
       const held = db
         .select(projection)
         .from(securityEvents)
@@ -102,7 +73,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
         )
         .limit(50);
       const [page, heldRows] = yield* Effect.tryPromise({
-        // One round trip on D1.
         try: () => (canBatch(db) ? db.batch([newest, held]) : Promise.all([newest, held])),
         catch: (cause) => new DatabaseError({ cause }),
       });
@@ -113,9 +83,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       return {
         events: rows.map((row) => ({
           id: row.id,
-          // Service boundary re-asserts the bounded kind union so a hand-
-          // written INSERT (or a downgrade that widens the column) can't
-          // leak an unbounded string into the metric attribute.
           kind: row.kind as SecurityEventKind,
           createdAt: row.createdAt,
           uaLabel: row.uaLabel,
@@ -124,24 +91,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       };
     }).pipe(Effect.withSpan("auth.security_event.list"));
 
-  /**
-   * Marks a single security event as acknowledged.
-   *
-   * Step-up gated. Without step-up, an XSS that sniffed the access
-   * token could GET the list and POST ack on every id before the user ever
-   * saw the banner — the banner is the defence against the very scenario
-   * that compromised the access token, so it can't be dismissible by that
-   * same token. The allowed amr set is `recoveryGenerateAllowedAmr`, the
-   * `/recovery/generate` gate's.
-   *
-   * Idempotent on the row side — acking a row that's already acknowledged,
-   * or a row that doesn't exist on the caller's account, returns
-   * `{ acknowledged: false }` rather than surfacing "not found" (same posture
-   * as `/logout` and `/sessions/:id`). An `email_changed` row inside its hold
-   * fails with `EmailChangeHeldError` instead. The step-up jti is still
-   * consumed on such calls; callers are expected to bulk-ack via
-   * `acknowledgeAllSecurityEvents` when dismissing a full banner.
-   */
   const acknowledgeSecurityEvent = (
     accountId: string,
     eventId: string,
@@ -164,9 +113,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       }
       const { db } = yield* Db;
       const nowSec = Math.floor(Date.now() / 1000);
-      // One statement, guarded on the row still being unacknowledged: of two
-      // acks at once, only the one whose write changed the row reports it,
-      // and the first acknowledgement time stands.
       const changed = yield* Effect.tryPromise({
         try: () =>
           db
@@ -185,8 +131,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       });
       const match = changed[0];
       if (!match) {
-        // Nothing changed: the row is missing, already acknowledged, or held.
-        // Only the last is a refusal.
         const [row] = yield* Effect.tryPromise({
           try: () =>
             db
@@ -212,16 +156,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       return { acknowledged: true };
     }).pipe(Effect.withSpan("auth.security_event.ack"));
 
-  /**
-   * Bulk-acks every unacknowledged security event for an account in one
-   * statement, and reports and counts the rows that statement changed. An
-   * `email_changed` row inside its hold is left in place. One step-up → one
-   * call dismisses the rest of the banner. This is
-   * the UX path the banner uses; `acknowledgeSecurityEvent` remains for API
-   * clients that want per-row control.
-   *
-   * Step-up gated on the same amr set as `/recovery/generate`.
-   */
   const acknowledgeAllSecurityEvents = (
     accountId: string,
     stepUpToken: string,
@@ -257,12 +191,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       return { acknowledged: acked.length };
     }).pipe(Effect.withSpan("auth.security_event.ack_all"));
 
-  /**
-   * Sends `template` to `recipient` and counts the outcome. The body is a
-   * boilerplate "it was you or investigate" framing; codes are never
-   * included. A send failure becomes `notify_dispatch_failed`, with the
-   * provider's response (which may echo the recipient) left out.
-   */
   const dispatch = <T extends SecurityNoticeTemplate>(
     recipient: string,
     kind: SecurityEventKind,
@@ -272,11 +200,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
     Effect.gen(function* () {
       const email = yield* EmailService;
       const start = Date.now();
-      // `SendEmailInput` is a discriminated union over `template`, and TypeScript
-      // will not narrow it from an unresolved generic — the pair is correct by
-      // the signature above (`data` typed against `T`, less the instance name
-      // added here), which is where the check that matters happens. Narrowed
-      // here so the union is reconstructed rather than widened away.
       const input = {
         template,
         to: recipient,
@@ -299,23 +222,10 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       );
     });
 
-  /**
-   * Best-effort "a security-relevant thing happened on your account" email,
-   * shared by the passkey add / remove, TOTP, cross-device-login and
-   * recovery-factor flows. Fetches the account's email and dispatches the
-   * given template. Callers fork this as a daemon with a timeout so mailer
-   * health never gates the user-visible operation.
-   */
   const notifySecurityEventByAccountId = <T extends SecurityNoticeTemplate>(
     accountId: string,
     kind: SecurityEventKind,
     template: T,
-    /**
-     * The template's own data, less the instance name, which this helper adds
-     * from `config`. Most notices are boilerplate and pass `{}`;
-     * `recovery-used` carries the "this wasn't me" URL. Typed against the
-     * template so a caller cannot pass the wrong bag or forget a required one.
-     */
     data: Omit<EmailTemplateData<T>, "instanceName">,
   ): Effect.Effect<void, AuthError | DatabaseError, Db | EmailService> =>
     Effect.gen(function* () {
@@ -332,11 +242,6 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       yield* dispatch(recipient, kind, template, data);
     }).pipe(Effect.withSpan("auth.security_event.notify", { attributes: { kind } }));
 
-  /**
-   * The same notice, sent to an address the caller names instead of the one
-   * the account holds now: for the email-change notice, whose recipient is
-   * the address the change replaced. Forked like its sibling.
-   */
   const notifySecurityEventTo = <T extends SecurityNoticeTemplate>(
     recipient: string,
     kind: SecurityEventKind,

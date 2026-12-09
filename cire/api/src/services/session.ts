@@ -82,9 +82,6 @@ export const sessionService = {
         return yield* Effect.fail(new SessionInvalid({ reason: "missing" }));
       }
       const tokenHash = yield* hashToken(token);
-      // A session for a soft-deleted wedding matches no row and reads as
-      // missing. It is refused, not revoked: `sessionAuth` answers 401 without
-      // clearing the cookie, so the same cookie works again after a restore.
       const [row] = yield* dbQuery(() =>
         db
           .select({
@@ -149,13 +146,6 @@ export const sessionService = {
       const now = new Date();
       const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
 
-      // Insert before delete in the statement list — on the bun:sqlite
-      // sequential fallback (no `.batch()`) that keeps the family with a live
-      // session at every point, matching the previous by-hand ordering.
-      //
-      // The new row takes the old row's member inside the same batch, so a
-      // "Not you?" that clears it between the request's start and this write
-      // is never undone. No old row (already revoked) leaves the member null.
       const statements: BatchItem<"sqlite">[] = [
         db.insert(sessions).values({
           id: crypto.randomUUID(),

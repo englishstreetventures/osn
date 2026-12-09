@@ -21,7 +21,6 @@ export class SiteBuildError extends Data.TaggedError("SiteBuildError")<{
   readonly message: string;
 }> {}
 
-/** Files a site build writes as text. */
 const TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
   ".html",
   ".js",
@@ -32,10 +31,8 @@ const TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
   ".txt",
 ]);
 
-/** Cloudflare's static-asset config files: text with no extension. A cire site's CSP names its API only in `_headers`. */
 const TEXT_NAMES: ReadonlySet<string> = new Set(["_headers", "_redirects"]);
 
-/** Every regular text file under `directory`; a link is never followed, so nothing outside it is read. */
 function textFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -47,11 +44,6 @@ function textFiles(directory: string): string[] {
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/**
- * `origin` as a whole origin: not followed by more of a host name (a label
- * character, or a dot and another label) or by a port, either of which makes
- * it a different origin.
- */
 const wholeOrigin = (origin: string): RegExp =>
   new RegExp(`${escape(origin)}(?![A-Za-z0-9-]|\\.[A-Za-z0-9]|:[0-9])`);
 

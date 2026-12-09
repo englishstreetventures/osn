@@ -9,11 +9,8 @@ type PlanSummary =
   | { readonly kind: "changes"; readonly counts: Readonly<Record<string, number>> }
   | { readonly kind: "missing" };
 
-/** Actions Alchemy counts as `<n> to <action>`, in its order. */
 const ACTIONS: readonly string[] = ["create", "update", "adopted", "replace", "delete", "orphaned"];
-/** Counts Alchemy prints as `<n> <name>`, after the actions. */
 const TOTALS: readonly string[] = ["binding changes", "tasks"];
-/** The name a part of the plan line takes when Alchemy is not known to print it. */
 const UNRECOGNISED = "unrecognised";
 
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");

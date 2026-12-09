@@ -16,7 +16,5 @@ export function sendFallbackBeacon(endpoint: string, outcome: FallbackOutcome): 
     fetch(endpoint, { method: "POST", body: outcome, keepalive: true, credentials: "omit" }).catch(
       () => {},
     );
-  } catch {
-    // No `fetch`, or a URL it refuses outright: the beacon is dropped.
-  }
+  } catch {}
 }

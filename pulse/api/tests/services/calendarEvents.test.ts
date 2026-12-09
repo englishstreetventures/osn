@@ -12,8 +12,6 @@ import { listMyCalendarEvents } from "../../src/services/events";
 import { upsertRsvp } from "../../src/services/rsvps";
 import { createTestLayer, seedEvent } from "../helpers/db";
 
-// Db layer over a schema-less SQLite — every query fails at execution
-// ("no such table"), exercising the DatabaseError channel.
 const noSchemaLayer = () =>
   Layer.succeed(Db, { db: drizzle({ client: new Database(":memory:") }) });
 
@@ -24,8 +22,6 @@ const now = Date.now();
 const inDays = (n: number) => new Date(now + n * 86_400_000).toISOString();
 const daysAgo = (n: number) => new Date(now - n * 86_400_000).toISOString();
 
-// Insert a raw RSVP row (used for the organiser-only "invited" status,
-// which upsertRsvp never accepts from end users).
 const seedRsvpRow = (eventId: string, profileId: string, status: "invited") =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -150,20 +146,12 @@ it.effect("returns a single entry when the viewer hosts AND RSVP'd their own eve
     yield* upsertRsvp(event.id, VIEWER, { status: "going" });
 
     const entries = yield* listMyCalendarEvents(VIEWER);
-    // Both UNION arms surface this row; dedupe collapses them while
-    // preserving the attending row's myStatus.
     expect(entries).toHaveLength(1);
     expect(entries[0]!.isHost).toBe(true);
     expect(entries[0]!.myStatus).toBe("going");
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// applyTransitions preserves row order, so the parallel myStatus
-// array zips back by index. Interleave transitioning (already-started,
-// stored "upcoming") and non-transitioning (future) events with different
-// myStatus/isHost values and assert each returned entry's pairing. The
-// calendar's window starts at local midnight, so the clock is pinned to local
-// noon: events that started minutes ago are then always on today.
 it.effect("keeps myStatus/isHost paired to the right event when transitions interleave", () =>
   Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -172,8 +160,6 @@ it.effect("keeps myStatus/isHost paired to the right event when transitions inte
     const minutesAgo = (n: number) => new Date(at - n * 60_000).toISOString();
     const daysAhead = (n: number) => new Date(at + n * 86_400_000).toISOString();
 
-    // Seeded out of start-time order on purpose so the merge sort + zip is
-    // exercised, not just the insertion order.
     const upcomingGoing = yield* seedEvent({
       title: "Upcoming Going",
       startTime: daysAhead(1),
@@ -200,7 +186,6 @@ it.effect("keeps myStatus/isHost paired to the right event when transitions inte
 
     const entries = yield* listMyCalendarEvents(VIEWER);
 
-    // Chronological order survives the transition pass.
     expect(entries.map((e) => e.event.id)).toEqual([
       startedMaybe.id,
       startedHosted.id,
@@ -208,8 +193,6 @@ it.effect("keeps myStatus/isHost paired to the right event when transitions inte
       upcomingHosted.id,
     ]);
 
-    // Each entry keeps ITS OWN myStatus/isHost — a shifted zip would swap
-    // neighbours' values.
     const byId = new Map(entries.map((e) => [e.event.id, e]));
     expect(byId.get(startedMaybe.id)!.myStatus).toBe("maybe");
     expect(byId.get(startedMaybe.id)!.isHost).toBe(false);
@@ -220,8 +203,6 @@ it.effect("keeps myStatus/isHost paired to the right event when transitions inte
     expect(byId.get(upcomingHosted.id)!.myStatus).toBe("going");
     expect(byId.get(upcomingHosted.id)!.isHost).toBe(true);
 
-    // The started rows actually transitioned (upcoming → ongoing) while the
-    // future rows did not — proving the mix was genuinely interleaved.
     expect(byId.get(startedMaybe.id)!.event.status).toBe("ongoing");
     expect(byId.get(startedHosted.id)!.event.status).toBe("ongoing");
     expect(byId.get(upcomingGoing.id)!.event.status).toBe("upcoming");

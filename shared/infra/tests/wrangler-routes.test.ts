@@ -1,7 +1,3 @@
-// PS8: no Worker that Wrangler deploys routes a site's production host. The
-// plan guard reads the production stacks' site Workers alone, so a host
-// PRODUCTION_HOST_HOLDS holds off stays off only while no Wrangler-deployed
-// Worker can take it.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +7,6 @@ import { productionHost, SITE_SURFACES } from "../src/production-sites";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
-/** Every tracked Wrangler config outside a test fixture. */
 const CONFIGS = Bun.spawnSync(
   ["git", "ls-files", "*wrangler.toml", "*wrangler.jsonc", "*wrangler.json"],
   { cwd: ROOT },
@@ -21,16 +16,11 @@ const CONFIGS = Bun.spawnSync(
   .filter((path) => path !== "" && !path.includes("/tests/"))
   .toSorted();
 
-/** A Wrangler config as data: TOML, or JSON with comments. */
 const parse = (config: string): unknown => {
   const text = readFileSync(`${ROOT}${config}`, "utf8");
   return config.endsWith(".toml") ? Bun.TOML.parse(text) : Bun.JSONC.parse(text);
 };
 
-/**
- * Every route pattern in `value`, at the top level and in each `env` block:
- * a `route` string, and each `routes` entry, a string or a `{ pattern }`.
- */
 function routePatterns(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(routePatterns);
   if (typeof value !== "object" || value === null) return [];
@@ -51,12 +41,10 @@ function routePatterns(value: unknown): string[] {
   });
 }
 
-/** Each config's route patterns, read once. */
 const ROUTES: ReadonlyMap<string, readonly string[]> = new Map(
   CONFIGS.map((config) => [config, routePatterns(parse(config))]),
 );
 
-/** Whether a route pattern's host part, `*` matching anything, takes `host`. */
 const takes = (pattern: string, host: string): boolean => {
   const hostPart = pattern.split("/")[0] ?? "";
   const escaped = hostPart.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");

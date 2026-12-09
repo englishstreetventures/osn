@@ -14,14 +14,6 @@ import { createFakeNamespace } from "../helpers/coordination-namespace";
 import { createTestLayer } from "../helpers/db";
 import { completeTotpStepUp, mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * The TOTP lockout bounds how many codes are compared per account per window,
- * however many attempts arrive at once. Each attempt's lockout call is held
- * until every attempt has sent one, then let go in the order they were sent —
- * the worst case for a counter that is read before it is counted. A right code
- * sent behind the threshold's worth of wrong ones must be refused unread.
- */
-
 let base: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
@@ -30,10 +22,6 @@ beforeAll(async () => {
 
 const STEP_SECONDS = 30;
 
-/**
- * `ns` with every `totp_lockout` call held, once armed, until `release()`;
- * `sent` counts them, and `sentAtLeast(n)` resolves once `n` have been sent.
- */
 function holdingLockout(ns: CoordinationNamespace) {
   let armed = false;
   let sent = 0;
@@ -80,10 +68,6 @@ function holdingLockout(ns: CoordinationNamespace) {
   };
 }
 
-/**
- * Waits until `gate` has held `n` lockout calls. The bound only ends a wait
- * that would never end; a passing run never reaches it.
- */
 const reached = (gate: ReturnType<typeof holdingLockout>, n: number) =>
   Effect.promise(() => gate.sentAtLeast(n)).pipe(
     Effect.timeoutOrElse({
@@ -114,7 +98,6 @@ describe("a burst of TOTP attempts compares at most the threshold's worth of cod
         const step = Math.floor(Date.now() / 1000 / STEP_SECONDS);
         const enrolCode = yield* Effect.promise(() => deriveTotpCode(secret, step));
         yield* auth.completeTotpEnrollment(profile.accountId, enrolCode, "Test phone");
-        // The next step's code: inside the drift window, and not yet used.
         const right = yield* Effect.promise(() => deriveTotpCode(secret, step + 1));
         const accepted = new Set(
           yield* Effect.promise(() =>

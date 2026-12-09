@@ -1,20 +1,4 @@
 /**
- * The contract's token names, as data.
- *
- * `tokens.css` is the authority on what the contract *is*; this module exists
- * so a mapping can be checked **exhaustively** rather than by eye. An app's
- * conformance test asks for `CONTRACT_COLOR_TOKENS` and asserts that it has
- * mapped every one, which is what turns "we adopted the contract" from a claim
- * into something that fails a build.
- *
- * Keeping the list here rather than parsing it back out of the stylesheet is
- * deliberate: a regex over CSS would happily "find" a token in a comment, and
- * the drift it is supposed to catch is exactly a token added to one and not the
- * other. `tests/tokens-css-agrees.test.ts` asserts the two agree, so the
- * duplication is guarded rather than hoped about.
- */
-
-/**
  * Colour tokens, grouped by the contrast obligation each one carries.
  *
  * The grouping is not documentation — {@link assertContractConformance} reads
@@ -78,34 +62,12 @@ export const CONTRACT_SCALAR_TOKENS = {
     "--ui-radius-md",
     "--ui-radius-lg",
     "--ui-radius-pill",
-    // A role rather than a size, like `--ui-focus`. How round a control is
-    // turns out to be an app-level decision independent of how round a card
-    // is — musubi's house style is pill CTAs — and a shared control that
-    // picked a sized step instead gets overridden at every call site in at
-    // least one app.
     "--ui-radius-control",
-    // The text-input role: the corner `Input`, `Textarea` and `Select` share.
-    // Apart from `control` so an app can have pill buttons without pill text
-    // fields. It falls back to `control`, so an app that maps only that one
-    // keeps its fields and buttons alike.
     "--ui-radius-field",
-    // The third role radius: the TOP corners of a bottom sheet, whose own
-    // bottom corners are square against the screen edge. Independent of `lg`
-    // because a sheet's grip scales with the edge it is pulled from rather
-    // than with a card's corner — cire's guest site wants 28px there with
-    // smaller card corners.
     "--ui-radius-sheet",
-    // The fourth role radius: a row inside a menu panel. Apart from `sm`,
-    // which the drawn Checkbox's 16px box also reads, so an app can round its
-    // menu rows like its list rows without turning its checkboxes round. It
-    // falls back to `sm`, so an app that maps none draws its rows at its own
-    // `sm`.
     "--ui-radius-menu-row",
   ],
   fontFamily: ["--ui-font-body", "--ui-font-display", "--ui-font-mono"],
-  // A role, not a step: the weight a shared part sets a short title or a tag
-  // in — `Badge`'s label, `DialogTitle` — one step over body text. It falls
-  // back to 600, Tailwind's `font-semibold`.
   fontWeight: ["--ui-weight-title"],
   focus: ["--ui-focus-width", "--ui-focus-offset"],
   motion: [
@@ -200,7 +162,6 @@ export const CONTRACT_SCALES = {
  */
 export const SCALE_MIGRATION = {
   text: {
-    // → xs (0.7rem). The 8–9.5px entries are the ones to look at by hand
     "8px": "xs",
     "9px": "xs",
     "9.5px": "xs",
@@ -219,7 +180,6 @@ export const SCALE_MIGRATION = {
     "0.7rem": "xs",
     "0.72rem": "xs",
     "0.74rem": "xs",
-    // → sm (0.8rem)
     "12px": "sm",
     "12.5px": "sm",
     "13px": "sm",
@@ -231,7 +191,6 @@ export const SCALE_MIGRATION = {
     "0.82rem": "sm",
     "0.84rem": "sm",
     "0.85rem": "sm",
-    // → base (0.9rem)
     "15.5px": "base",
     "0.86rem": "base",
     "0.875rem": "base",
@@ -239,7 +198,6 @@ export const SCALE_MIGRATION = {
     "0.9rem": "base",
     "0.92rem": "base",
     "0.95rem": "base",
-    // → md (1.05rem)
     "16.5px": "md",
     "0.98rem": "md",
     "1rem": "md",
@@ -247,20 +205,17 @@ export const SCALE_MIGRATION = {
     "1.05rem": "md",
     "1.1rem": "md",
     "1.15rem": "md",
-    // → lg (1.3rem)
     "22px": "lg",
     "1.2rem": "lg",
     "1.25rem": "lg",
     "1.3rem": "lg",
     "1.4rem": "lg",
     "1.5rem": "lg",
-    // → xl (1.75rem)
     "26px": "xl",
     "28px": "xl",
     "1.6rem": "xl",
     "1.7rem": "xl",
     "2rem": "xl",
-    // → 2xl (2.5rem)
     "34px": "2xl",
     "42px": "2xl",
     "2.5rem": "2xl",
@@ -333,9 +288,6 @@ export function contrastPairs(): readonly { fg: string; bg: string; min: number 
     for (const bg of grounds) pairs.push({ fg, bg, min: WCAG_UI });
   }
 
-  // On-fill ink is asserted against the fill it names, never against the page:
-  // `--ui-on-accent` sitting on `--ui-ground` is a combination no component
-  // produces, and asserting it would fail honest palettes for no reason.
   pairs.push({ fg: "--ui-on-accent", bg: "--ui-accent", min: WCAG_TEXT });
   pairs.push({ fg: "--ui-on-accent", bg: "--ui-accent-strong", min: WCAG_TEXT });
   pairs.push({ fg: "--ui-on-danger", bg: "--ui-danger", min: WCAG_TEXT });

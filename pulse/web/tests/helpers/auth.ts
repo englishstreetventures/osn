@@ -1,9 +1,3 @@
-/**
- * Test double for `@shared/rp-auth/solid`.
- *
- * The browser holds no token under the BFF model, so a test says who is signed
- * in by setting `authState.session` — there is nothing else to stub.
- */
 import type { RpSession } from "@shared/rp-auth";
 import { type Mock, vi } from "vitest";
 

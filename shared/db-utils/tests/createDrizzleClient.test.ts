@@ -1,15 +1,3 @@
-/**
- * `createDrizzleClient` is the bun:sqlite constructor behind every `DbLive`
- * layer (`makeDbLive`), which the dev servers and seeds build. No test layer
- * goes through it — they open `:memory:` databases themselves — so these are
- * its only tests.
- *
- * What they pin: the handle writes to the file it was given, foreign keys are
- * enforced on it, and a write waits out another process's read lock. SQLite
- * leaves `foreign_keys` off by default while D1 enforces it, and a handle that
- * silently skips it lets an orphaning write pass locally and fail on deploy.
- */
-
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -89,11 +77,6 @@ describe("createDrizzleClient", () => {
     expect(rows).toEqual([{ id: "p1" }]);
   });
 
-  // The stack's databases use the rollback journal, so a reader's lock refuses
-  // a commit. Another process holds a read transaction for a second; a write
-  // sent inside that second must wait for it rather than fail with `database is
-  // locked`. A write sent after the second passes either way, so a slow machine
-  // can only make this test weaker for one run, never red.
   it("waits out another process's read lock instead of failing at once", async () => {
     const db = await createDrizzleClient(dbPath);
     const lock = await holdReadLock(dbPath, 1_000);
@@ -108,12 +91,6 @@ describe("createDrizzleClient", () => {
   });
 });
 
-/**
- * Starts a second process that opens `path`, begins a read transaction and
- * holds its lock for `holdMs`. Resolves once the lock is held; `released`
- * settles when the process has let it go and exited. The promise sits inside an
- * object because an async function that returns a promise waits for it.
- */
 async function holdReadLock(
   path: string,
   holdMs: number,

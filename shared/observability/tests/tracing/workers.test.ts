@@ -5,13 +5,6 @@ import { loadConfig } from "../../src/config";
 import { makeLoggerLayer } from "../../src/logger/layer";
 import { installWorkersTracing, WorkersTracingLive } from "../../src/tracing/workers";
 
-/**
- * The mirror from Effect spans into Cloudflare Workers custom spans, against a
- * recording stand-in for the Workers `tracing` API. One test per way the mirror
- * can fail; `tests/wrangler/workers-observability.e2e.ts` runs the real API on
- * workerd.
- */
-
 interface Call {
   readonly span: number;
   readonly op: string;
@@ -21,7 +14,6 @@ interface Call {
 interface FakeOptions {
   readonly isTraced?: boolean;
   readonly throwOnStart?: boolean;
-  /** A span method that throws, as workerd's do from another request's I/O context. */
   readonly throwOn?: "setAttribute" | "setStatus" | "end";
 }
 
@@ -47,8 +39,6 @@ const makeFake = (options: FakeOptions = {}) => {
           calls.push({ span, op: "setStatus", args: [status] });
           refuse("setStatus");
         },
-        // The real API has it; the mirror must never call it, since each call
-        // also writes an error-level line to Workers Logs.
         recordException(exception: unknown) {
           calls.push({ span, op: "recordException", args: [exception] });
         },
@@ -105,8 +95,6 @@ describe("WorkersTracingLive", () => {
       ),
     );
 
-    // The match ignores case (`accessToken` is listed as `accesstoken`), and
-    // a dotted key matches on its last segment, as OpenTelemetry's `user.email`.
     const attributes = fake.calls.filter((c) => c.op === "setAttribute").map((c) => c.args);
     expect(attributes).toEqual([
       ["email", "[REDACTED]"],
@@ -234,7 +222,6 @@ describe("WorkersTracingLive", () => {
       );
 
       expect(succeeded).toStrictEqual(Exit.succeed(7));
-      // The effect's own typed failure, not a defect from the refused call.
       expect(Exit.isFailure(failed) ? failed.cause.reasons.map((r) => r._tag) : []).toEqual([
         "Fail",
       ]);

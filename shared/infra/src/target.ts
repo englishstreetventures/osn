@@ -49,8 +49,6 @@ export function assertDeployTarget(
       message: `Stage '${valid}' runs on the ${tier} tier, and OSN_DEPLOY_TIER does not say ${tier}. Set OSN_DEPLOY_TIER beside the ${tier} account's credentials.`,
     });
   }
-  // Alchemy reads the account from the environment only when both are set
-  // (alchemy src/Auth/Resolve.ts:51-90); otherwise it loads a stored profile.
   for (const name of CREDENTIALS) {
     if ((env[name] ?? "").trim() === "") {
       throw new DeployTargetError({

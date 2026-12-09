@@ -24,21 +24,6 @@ import {
 } from "../helpers/step-up-link";
 import { completeTotpStepUp, mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * A success answers once the work that matters has committed. The store call
- * that only tidies up after it — deleting a spent code's entry, clearing a
- * lockout counter — runs in the background, registered with the request's
- * `waitUntil`, so the caller never waits a round trip for it. Each case holds
- * that one call until the answer is in, which an awaited cleanup would never
- * reach, then lets it go and checks it landed. A recovery code whose counter
- * read 0 on the way in has nothing to clear, so it makes no call at all. A TOTP check counts its own attempt before it compares
- * the code, so a right code always clears the count.
- *
- * The later cases hold one call — a cleanup, a claim, a capped guess's delete
- * — while another request writes at the same key, then let it go and check
- * what the other request wrote survived it.
- */
-
 let base: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
@@ -46,14 +31,8 @@ beforeAll(async () => {
 });
 
 const STEP_SECONDS = 30;
-/** Longer than any success takes here; far shorter than a call that never answers. */
 const ANSWER_WITHIN = "2 seconds";
 
-/**
- * `ns` with every call `held` accepts waiting until `release()`. Calls reach
- * the stand-in, and are recorded there, only once let go. `reached(n)`
- * resolves once `n` held calls have been sent; `sent()` counts them so far.
- */
 function holding(ns: CoordinationNamespace, held: (store: string, op: CoordinationOp) => boolean) {
   let release!: () => void;
   let waiting = 0;
@@ -93,11 +72,6 @@ function holding(ns: CoordinationNamespace, held: (store: string, op: Coordinati
   return { ns: wrapped, release, reached, sent: () => waiting };
 }
 
-/**
- * The auth service on the Durable Object bundle over a stand-in namespace,
- * with every call `held` accepts — asked at the moment the call is made —
- * waiting until `release()`. Mail goes to a recorder unless `mail` replaces it.
- */
 function harness(
   held: (store: string, op: CoordinationOp) => boolean = () => false,
   mail?: Layer.Layer<EmailService>,
@@ -113,9 +87,6 @@ function harness(
     totpLockoutStore: bundle.totpLockoutStore,
   });
   const email = makeLogEmailLive();
-  // The work each call forks after its answer, collected so a check waits for
-  // it rather than for the clock. Never closed: a held cleanup cannot finish
-  // before `release()`.
   const pending: Promise<unknown>[] = [];
   const sink = Layer.succeed(CurrentBackgroundSink, {
     add: (work: Promise<unknown>) => {
@@ -125,10 +96,6 @@ function harness(
   const layer = Layer.mergeAll(createTestLayer(), mail ?? email.layer, sink);
   const ops = (from = 0) => fake.calls.slice(from).map((call) => `${call.store}.${call.op}`);
   const recorded = () => email.recorded();
-  /**
-   * Waits for the background work started so far, then checks that `op`, or
-   * one of several, reached the store since call `from`.
-   */
   const landed = (op: string | readonly string[], from = 0) =>
     Effect.gen(function* () {
       for (let seen = -1; seen !== pending.length;) {
@@ -140,11 +107,6 @@ function harness(
         throw new Error(`${wanted.join(" or ")} never reached the store`);
       }
     });
-  /**
-   * Waits until `n` held calls have been sent and are waiting on the gate. A
-   * call that is never sent fails the case after two seconds, naming how many
-   * arrived; a passing run never reaches the bound.
-   */
   const holdingAtLeast = (n: number) =>
     Effect.promise(() => gate.reached(n)).pipe(
       Effect.timeoutOrElse({
@@ -164,10 +126,8 @@ function harness(
   };
 }
 
-/** A six-digit code that is not `code`. */
 const wrongFor = (code: string) => (code === "000000" ? "000001" : "000000");
 
-/** An account with a confirmed TOTP credential, and the step its enrolment code used. */
 const withTotp = (auth: ReturnType<typeof createAuthService>, handle: string) =>
   Effect.gen(function* () {
     const profile = yield* auth.registerProfile(`${handle}@example.com`, handle);
@@ -177,12 +137,10 @@ const withTotp = (auth: ReturnType<typeof createAuthService>, handle: string) =>
     const step = Math.floor(Date.now() / 1000 / STEP_SECONDS);
     const code = yield* Effect.promise(() => deriveTotpCode(secret, step));
     yield* auth.completeTotpEnrollment(profile.accountId, code, "Test phone");
-    // The next step's code: inside the drift window, and not yet used.
     const next = yield* Effect.promise(() => deriveTotpCode(secret, step + 1));
     return { profile, next };
   });
 
-/** The authenticator code for the base32 `secret` now. */
 const totpCodeFor = (secret: string) =>
   Effect.promise(() =>
     deriveTotpCode(base32Decode(secret), Math.floor(Date.now() / 1000 / STEP_SECONDS)),
@@ -269,7 +227,6 @@ describe("a lockout with no failures on record", () => {
       const profile = yield* h.auth.registerProfile("clean-rc0@example.com", "cleanrc0");
       const { recoveryCodes } = yield* h.auth.generateRecoveryCodesForAccount(profile.accountId);
       const from = h.ops().length;
-      // Every call the sign-in forks has finished before the check.
       yield* settle(h.auth.consumeRecoveryCode("cleanrc0", recoveryCodes[0]!));
       expect(h.ops(from)).toContain("recovery_lockout.count");
       expect(h.ops(from)).not.toContain("recovery_lockout.remove");
@@ -277,16 +234,8 @@ describe("a lockout with no failures on record", () => {
   });
 });
 
-/**
- * A cleanup removes only what its own request saw. Each case holds the cleanup
- * while another request writes to the same key — a new `begin`, a wrong code —
- * then lets the cleanup land, and checks that the other request's write
- * survived it.
- */
 describe("a cleanup leaves what another request wrote", () => {
   it.live("email change: a begin after the answer keeps its entry", () => {
-    // Every pending-change remove is held, so the completed change's cleanup
-    // is still in flight when the next change begins.
     const h = harness((store, op) => store === "pending_email_change" && op === "remove");
     return Effect.gen(function* () {
       const profile = yield* h.auth.registerProfile("keep-ec@example.com", "keepec");
@@ -329,7 +278,6 @@ describe("a cleanup leaves what another request wrote", () => {
       yield* Effect.flip(h.auth.consumeRecoveryCode("keeprc", "wrong-code"));
       yield* h.auth.consumeRecoveryCode("keeprc", recoveryCodes[0]!);
 
-      // The reset is still held when the next wrong code is counted.
       yield* Effect.flip(h.auth.consumeRecoveryCode("keeprc", "wrong-code"));
       h.release();
       yield* h.landed("recovery_lockout.remove");
@@ -346,7 +294,6 @@ describe("a cleanup leaves what another request wrote", () => {
       yield* Effect.flip(completeTotpStepUp(h.auth, profile.accountId, wrongFor(next)));
       yield* completeTotpStepUp(h.auth, profile.accountId, next);
 
-      // The reset is still held when the next attempt is counted.
       yield* Effect.flip(completeTotpStepUp(h.auth, profile.accountId, wrongFor(next)));
       h.release();
       yield* h.landed("totp_lockout.remove");
@@ -357,18 +304,11 @@ describe("a cleanup leaves what another request wrote", () => {
   });
 });
 
-/** The tag of the error `result` failed with, or `"ok"`. */
 const outcome = (result: {
   readonly _tag: string;
   readonly failure?: { readonly _tag: string };
 }) => (result._tag === "Success" ? "ok" : result.failure!._tag);
 
-/**
- * A right code claims, and a wrong code at the cap deletes, only the entry its
- * guess read. Each case holds that claim or delete while a new `begin` writes a
- * fresh entry at the same key, then lets it go: the old code wins nothing, and
- * the fresh code works.
- */
 describe("a claim or a capped guess's delete takes only the entry the guess read", () => {
   it.live("TOTP enrolment: a begin while the right code's claim is in flight", () => {
     const h = harness((store, op) => store === "pending_totp_enroll" && op === "remove");
@@ -434,10 +374,6 @@ describe("a claim or a capped guess's delete takes only the entry the guess read
   });
 
   it.live("email change: a begin while the request's claim is in flight keeps its entry", () => {
-    // The claim is the request's own entry, which a new begin does not touch,
-    // so the change already authorised goes through; the cleanup after it
-    // removes the account's pending change only while it names that request,
-    // so the new begin's change can still complete.
     const h = harness((store, op) => store === "email_link" && op === "remove");
     return Effect.gen(function* () {
       const profile = yield* h.auth.registerProfile("claim-ec@example.com", "claimec");

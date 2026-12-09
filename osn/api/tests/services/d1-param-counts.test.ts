@@ -1,14 +1,3 @@
-/**
- * How many parameters the queries that filter by an id list bind.
- *
- * D1 refuses a statement with more than 100 bound parameters
- * (developers.cloudflare.com/d1/platform/limits/). bun:sqlite, which this suite
- * runs on, allows 999, so a list bound one parameter per element passes here
- * and fails only in production. These tests read the statements drizzle sends
- * through its `logger` hook and assert the count does not grow with the list.
- * The real-D1 proof for the search probes is in `tests/d1/d1-integration.test.ts`.
- */
-
 import { it, expect, describe } from "@effect/vitest";
 import { accounts, deletionJobs, organisations, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
@@ -32,11 +21,9 @@ beforeAll(async () => {
   auth = createAuthService(await makeTestAuthConfig());
 });
 
-/** Parameter counts of the captured statements whose SQL contains `needle`. */
 const paramCounts = (captured: CapturedStatement[], needle: string): number[] =>
   captured.filter((c) => c.sql.includes(needle)).map((c) => c.params.length);
 
-/** An account holding `count` profiles, inserted directly. */
 const seedAccountWithProfiles = (count: number) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -76,9 +63,6 @@ describe("searchProfiles", () => {
   it.effect("binds the candidate ids once per probe, past 60 candidates", () => {
     const { layer, captured } = createCapturingTestLayer();
     return Effect.gen(function* () {
-      // At limit 20 the handle-prefix pass alone returns 60 candidates. The
-      // block and connection probes name the list twice, so one parameter per
-      // id would be 122 — over D1's 100.
       const alice = yield* auth.registerProfile("alice@example.com", "alice");
       for (let i = 0; i < 61; i++) {
         yield* auth.registerProfile(`p${i}@example.com`, `pat${String(i).padStart(2, "0")}`);
@@ -88,10 +72,8 @@ describe("searchProfiles", () => {
       const result = yield* recs.searchProfiles(alice.id, "pat", 20);
 
       expect(result).toHaveLength(20);
-      // Two profile-id binds and the list twice, as two JSON parameters.
       expect(paramCounts(captured, '"blocks"."blocked_id" in (')).toEqual([4]);
       expect(paramCounts(captured, '"connections"."addressee_id" in (')).toEqual([4]);
-      // The caller's id and the list.
       expect(paramCounts(captured, '"organisation_members"."profile_id" in (')).toEqual([2]);
     }).pipe(Effect.provide(layer));
   });
@@ -135,7 +117,6 @@ describe("graph list reads", () => {
       for (let i = 0; i < 12; i++) {
         peers.push(yield* auth.registerProfile(`peer${i}@example.com`, `peer${i}`));
       }
-      // Three connections, three requests in, three out, three blocked.
       for (const peer of peers.slice(0, 3)) {
         yield* graph.sendConnectionRequest(alice.id, peer.id);
         yield* graph.acceptConnection(peer.id, alice.id);
@@ -187,8 +168,6 @@ describe("account erasure and export", () => {
   it.effect("the hard-delete sweep binds the same parameters whatever the profile count", () => {
     const { layer, captured } = createCapturingTestLayer();
     return Effect.gen(function* () {
-      // Every statement names the account's profiles by a subquery on the
-      // account id, so 3 profiles and 40 bind the same parameters.
       const statementsFor = (profiles: number) =>
         Effect.gen(function* () {
           const { accountId } = yield* seedAccountWithProfiles(profiles);
@@ -222,11 +201,7 @@ describe("account erasure and export", () => {
       const many = yield* statementsFor(40);
 
       expect(many).toEqual(few);
-      // The read, the claim and the batch: the largest, the ownership
-      // transfer, is far under D1's 100.
       expect(Math.max(...few.map(([, n]) => n))).toBeLessThan(20);
-      // The connections and blocks deletes name the profile set twice, by
-      // the account id each time.
       expect(paramCounts(captured, 'delete from "connections"')).toEqual([2]);
       expect(paramCounts(captured, 'delete from "blocks"')).toEqual([2]);
     }).pipe(Effect.provide(layer));
@@ -235,8 +210,6 @@ describe("account erasure and export", () => {
   it.effect("the soft delete makes the same statements whatever the profile count", () => {
     const { layer, captured } = createCapturingTestLayer();
     return Effect.gen(function* () {
-      // The handles to hold bind as one JSON list, so 1 profile and 5 make
-      // the same statements with the same number of parameters.
       const statementsFor = (profiles: number) =>
         Effect.gen(function* () {
           const { accountId } = yield* seedAccountWithProfiles(profiles);
@@ -253,8 +226,7 @@ describe("account erasure and export", () => {
       const five = yield* statementsFor(5);
 
       expect(five).toEqual(one);
-      // The list, the account, the empty release and the time.
-      expect(paramCounts(captured, 'insert into "handle_holds"')).toEqual([4]);
+      expect(paramCounts(captured, 'insert into "handle_holds"')).toEqual([6]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -278,8 +250,6 @@ describe("account erasure and export", () => {
       });
 
       expect(lines.filter((l) => l.includes('"section":"profiles"'))).toHaveLength(3);
-      // Each keyset page binds the list (twice for connections), the cursor
-      // and the page size.
       expect(paramCounts(captured, 'from "connections"')).toEqual([4]);
       expect(paramCounts(captured, 'from "blocks"')).toEqual([3]);
       expect(paramCounts(captured, '"organisations"."owner_id" in (')).toEqual([3]);

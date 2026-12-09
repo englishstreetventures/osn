@@ -27,11 +27,6 @@ import { createTotpClient, TotpError } from "../src/totp";
 const config = { issuerUrl: "https://osn.example.com" };
 const TOKEN = "acc_token";
 
-/**
- * Stands in for the page runtime's `authFetch`: it sends through the stubbed
- * global `fetch`, so each case below reaches the client's own error handling.
- * P9 swaps in a rejection the runtime gives.
- */
 const sendThroughFetch: AuthFetch = (input, init) => fetch(input, init);
 let sendThrough: AuthFetch = sendThroughFetch;
 const authFetch: AuthFetch = (input, init) => sendThrough(input, init);
@@ -56,7 +51,6 @@ interface Site {
   name: string;
   ErrorClass: abstract new (...args: never[]) => OsnApiError;
   call: () => Promise<unknown>;
-  /** False for the calls that read no body on success, so a non-JSON 2xx resolves. */
   readsBody: boolean;
 }
 
@@ -67,11 +61,6 @@ const site = (
   readsBody = true,
 ): Site => ({ name, ErrorClass, call, readsBody });
 
-/**
- * One entry per client method that can throw, except in the three modules
- * built on `createAuthFetchers` (graph, organisations, recommendations),
- * which share one throw site per helper: there, one method per helper.
- */
 const SITES: Site[] = [
   site("login.passkeyBegin", LoginError, () => login.passkeyBegin("alice")),
   site("login.passkeyComplete", LoginError, () =>
@@ -190,7 +179,6 @@ const json = (body: unknown, status: number) =>
     headers: { "Content-Type": "application/json" },
   });
 
-/** The rejection of `call`, failing the test if it resolves. */
 async function rejectionOf(call: () => Promise<unknown>): Promise<unknown> {
   try {
     await call();
@@ -272,11 +260,6 @@ describe("every client error carries the response's status and the server's code
     },
   );
 
-  /**
-   * A 2xx body of the wrong shape: a site with a shape check rejects, one
-   * without returns the body as sent, and `login.passkeyComplete` fails
-   * decoding the session. None may read the body's `error` field as a code.
-   */
   const settleWrongShape = async (s: Site) => {
     stubFetch(() => json({ error: "rate_limited" }, 200));
     try {
@@ -292,7 +275,6 @@ describe("every client error carries the response's status and the server's code
     async (_name, s) => {
       const err = (await settleWrongShape(s))?.err;
       expect((err as { code?: unknown } | undefined)?.code).toBeUndefined();
-      // A client error, when it is one, is this site's own at the 2xx status.
       const typed =
         err instanceof OsnApiError
           ? { status: err.status, own: err instanceof s.ErrorClass }
@@ -354,11 +336,6 @@ describe("every client error carries the response's status and the server's code
   });
 });
 
-/**
- * The calls that answer a refusal instead of throwing it: the sign-up and
- * recovery status polls and the emailed link's two calls read every 4xx but a
- * 429 as `expired`. What they do throw follows every other client's contract.
- */
 const ANSWERING_SITES: Site[] = [
   site("register.registrationStatus", RegistrationError, () =>
     register.registrationStatus({ requestId: "signup_0123456789ab", claimSecret: "c" }),
@@ -420,7 +397,6 @@ describe("the calls that answer a refusal", () => {
   );
 });
 
-/** The sites that send without the page's `authFetch`. */
 const SENDS_WITHOUT_AUTH_FETCH = new Set([
   "recovery.loginWithRecoveryCode",
   "recovery.emailRecoveryBegin",
@@ -429,11 +405,6 @@ const SENDS_WITHOUT_AUTH_FETCH = new Set([
   "recovery.endRecoverySession",
   "recovery.disown",
 ]);
-/**
- * The emailed-link polls and Resends of step-up and email change. They answer
- * a refusal as `expired` rather than throwing it, so they are not in `SITES`;
- * they go through `authFetch` all the same.
- */
 const LINK_POLL_SITES: Site[] = [
   site("stepUp.emailStatus", StepUpError, () =>
     stepUp.emailStatus({ requestId: "stepup_0123456789ab", claimSecret: "c" }),
@@ -456,11 +427,6 @@ const AUTH_FETCH_SITES = [
   ...LINK_POLL_SITES,
 ];
 
-/**
- * What `authFetch` rejects with when the session, not the network, is the
- * problem. A client that wrapped one as its own error at status 0 would hide
- * a sign-out from `isAuthExpiredError` and show the connection sentence.
- */
 const SESSION_REJECTIONS = [
   new AuthExpiredError({ cause: "refused" }),
   new TokenRefreshError({ cause: "unreachable" }),

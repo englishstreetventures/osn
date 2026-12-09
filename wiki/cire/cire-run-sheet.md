@@ -351,8 +351,8 @@ titles and notes are sensitive).
 - `cire/host/tests/lib/run-sheet-store.test.ts`, `run-sheet.test.ts`,
   `run-time-write.test.ts`; `tasks-store.test.ts`, unedited across the move
   into `reread-cache.ts`.
-- `cire/host/tests/components/RunSheetView.test.tsx` and
-  `RunTimeEditor.test.tsx` — the screens' contract: the states and their copy,
+- `cire/host/tests/components/RunSheetView.dom.test.tsx` and
+  `RunTimeEditor.dom.test.tsx` — the screens' contract: the states and their copy,
   grouping by each row's zone, the flags, the timer (one timer of the longest
   wait a browser keeps for a flag weeks away) and tab wake, the re-reads, a
   holder with no name, an event's run of show ordered across midnight on its

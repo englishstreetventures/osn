@@ -16,18 +16,11 @@ import {
   writePrebuiltStage,
 } from "../src/prebuilt";
 
-/** Bytes no text round trip keeps: a NUL, a lone continuation byte, a CRLF. */
 const WASM = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x80, 0xff, 0x0d, 0x0a]);
 
 const map = (fields: Record<string, unknown>): string =>
   JSON.stringify({ version: 3, names: [], mappings: "AAAA", ...fields });
 
-/**
- * A server directory shaped like the guest site's: an entry and chunks with
- * maps beside them, a chunk with none, a map no module names, the adapter's
- * `wrangler.json`, `wrangler dev`'s `.wrangler/tmp`, and a module under
- * another dot directory, which Wrangler uploads.
- */
 const FILES: Readonly<Record<string, string | Uint8Array>> = {
   "entry.mjs": "import './chunks/a.mjs';\nexport default {};\n//# sourceMappingURL=entry.mjs.map\n",
   "entry.mjs.map": map({
@@ -35,7 +28,6 @@ const FILES: Readonly<Record<string, string | Uint8Array>> = {
     sources: ["../../src/entry.ts"],
     sourcesContent: ["export default {}"],
   }),
-  // A debugId line after the map comment, as some bundlers write.
   "chunks/a.mjs": "export const a = 1;\n//# sourceMappingURL=a.mjs.map\n//# debugId=0000\n",
   "chunks/a.mjs.map": map({
     file: "a.mjs",

@@ -1,23 +1,4 @@
 #!/usr/bin/env bun
-/**
- * CI guard: fail on a literal motion value in a product stylesheet or Astro
- * file.
- *
- * `house/no-literal-motion` reports a written duration, delay or easing in
- * TypeScript and JavaScript. oxlint never parses `.css`, and `oxlintrc.json`
- * ignores `*.astro` (oxlint would read only an Astro file's frontmatter and
- * `<script>`), so this script is the same check for those files: every `.css`
- * file, and every `.astro` file's `<style>` blocks, markup classes, `style`
- * attributes, frontmatter and `<script>` classes, under `<product>/*\/src/`
- * for each product directory below. What counts as a literal, and the
- * `motion-literal:` marker that keeps one with its reason, live in
- * `scripts/lib/motion-literals.ts`, which the lint rule imports too. A file's
- * path decides whether Tailwind's `ease-out` reads its app's own token.
- *
- * Wired into the `script-tests` job in ci.yml: a directory walk, with no build
- * and no install. Its tests, scripts/tests/check-motion-literals.test.ts, run
- * in "Test the scripts" there.
- */
 
 import { join, relative } from "node:path";
 
@@ -29,10 +10,8 @@ import {
   themeEasingsFor,
 } from "./lib/motion-literals";
 
-/** The product trees; `tools/` and `scripts/` are not shipped. */
 const PRODUCTS = ["osn", "musubi", "pulse", "cire", "shared", "zap"] as const;
 
-/** The `.css` and `.astro` files under each product package's `src/`, relative to `root`, sorted. */
 function sourceFiles(root: string): string[] {
   const glob = new Bun.Glob(`{${PRODUCTS.join(",")}}/*/src/**/*.{css,astro}`);
   return [...glob.scanSync({ cwd: root, onlyFiles: true })]
@@ -41,8 +20,6 @@ function sourceFiles(root: string): string[] {
 }
 
 if (import.meta.main) {
-  // Test-only override, the idiom of check-tests-outside-src.ts. `||`, so an
-  // empty value falls back to the repository root.
   const root = Bun.env.MOTION_LITERALS_ROOT || join(import.meta.dir, "..");
   const files = sourceFiles(root);
 

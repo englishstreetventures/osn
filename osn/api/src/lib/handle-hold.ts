@@ -1,32 +1,14 @@
-/**
- * Handle holds: a deleted account's handles cannot be taken while its
- * deletion is pending, or for 30 days after the hard delete. `handle_holds`
- * stores a keyed digest of each held handle, never the handle itself.
- *
- * The soft delete writes the digests; registration (`registerProfile`, the
- * sign-up probe, `checkHandle`), profile creation and organisation creation
- * read them through {@link heldHandleRow}, most through {@link handleArms},
- * and refuse a held handle with the answer they give a taken one.
- */
-
 import { createHmac } from "node:crypto";
 
 import { handleHolds, organisations, users } from "@osn/db/schema";
 import type { DbService } from "@osn/db/service";
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 
-/** Hashed in before the handle, so no other digest under the same key can equal one. */
 const HANDLE_HOLD_LABEL = "osn-api handle hold\0";
 
 /** The `handle_holds.handle` value for a handle. */
 export type HeldHandleDigest = (handle: string) => string;
 
-/**
- * The key every digest made with no pepper uses: random, made on first use
- * and kept for the life of the process or isolate. One key, not one per
- * service, because each route factory builds its own auth service, and a hold
- * written through one must be found through the others.
- */
 let unpepperedKey: Uint8Array | undefined;
 
 /**

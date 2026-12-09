@@ -1,7 +1,3 @@
-// Tests for scripts/check-trace-redaction.ts: the pure checks against fixture
-// configs, the parser on both file kinds, and the CLI run as a subprocess. The `script-tests` job in .github/workflows/ci.yml runs these and
-// then runs the script against the committed configs; both halves are needed.
-
 import { expect, test } from "bun:test";
 
 import {
@@ -45,8 +41,6 @@ enabled = false
 const api = (toml: string) => checkApiWorker("api", parseWorkerConfig("wrangler.toml", toml));
 
 test("an API config that redacts staging and production, traces off there, passes", () => {
-  // The fixture's top level and dev both trace with redaction off, as local
-  // and dev do by decision; only staging and production are judged.
   expect(api(apiToml)).toEqual([]);
 });
 

@@ -41,7 +41,6 @@ import { Notice, type NoticeProps } from "@shared/ui/ui/notice";
 
 export type NoteProps = Omit<NoticeProps, "tone" | "mark" | "fill">;
 
-/** A four-pointed star with curved sides, the ✦ the portal's ornament draws. */
 function Star() {
   return (
     <svg

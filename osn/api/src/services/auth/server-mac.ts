@@ -1,33 +1,7 @@
-/**
- * Keyed digests the auth service makes under one server secret, the session IP
- * pepper (`OSN_SESSION_IP_PEPPER`, read in `build-deps.ts` and required in
- * every deployed tier). Each use hashes its own label in first, so no two uses
- * can produce the same digest from the same input, and none can collide with
- * the IP hashes the pepper also keys (an IP never starts with a label).
- *
- * Rotating the pepper changes every probe key, which only moves padding to
- * fresh objects; voids the discoverable passkey challenges in flight, which
- * live two minutes (`CHALLENGE_TTL_MS`); and voids the emailed-link requests in
- * flight, which live ten minutes (`otpTtl`): their pairing number is no longer
- * among the candidates the confirm page shows, so a person begins again; and
- * voids the Email Verification API nonces in flight, which live ten minutes,
- * so a token sent with one takes the emailed link instead. The pepper also
- * keys the handle holds (`lib/handle-hold.ts`): rotating it makes every row in
- * `handle_holds` stop matching its handle, so each held handle becomes free
- * before its hold ends.
- *
- * With no pepper (local dev and tests), the key is random and made once per
- * service, never a fixed one: a fixed key in the source would make every
- * digest reversible by anyone who reads it. The handle-hold key is the one
- * exception to "per service": it is made once per process, so a hold written
- * through one service is found through the others.
- */
-
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { clientNetwork } from "@shared/rate-limit";
 
-/** Each use's label. A new use takes a new label. */
 const PROBE_KEY_LABEL = "osn-api probe key\0";
 const CHALLENGE_LABEL = "osn-api discoverable passkey challenge\0";
 const PAIRING_CANDIDATES_LABEL = "osn-api email link candidates\0";
@@ -36,24 +10,18 @@ const RECOVERY_SEND_KEY_LABEL = "osn-api recovery send key\0";
 const TYPED_PAIRING_LABEL = "osn-api email link typed number\0";
 const EMAIL_VERIFICATION_NONCE_LABEL = "osn-api email verification nonce\0";
 
-/** Typed pairing numbers: 00 to 99. */
 const TYPED_SPAN = 100;
-/** The largest multiple of `TYPED_SPAN` a byte can hold; bytes at or past it are skipped. */
 const TYPED_BYTE_CEILING = Math.floor(256 / TYPED_SPAN) * TYPED_SPAN;
 
-/** What every probe key starts with. No account id does. */
 const PROBE_KEY_PREFIX = "prb_";
 
 /** Whether `key` is a probe key, which names no account. */
 export const isProbeKey = (key: string): boolean => key.startsWith(PROBE_KEY_PREFIX);
 
-/** Two-digit pairing numbers: 10 to 99. */
 const PAIRING_MIN = 10;
 const PAIRING_SPAN = 90;
-/** The largest multiple of `PAIRING_SPAN` a byte can hold; bytes at or past it are skipped. */
 const PAIRING_BYTE_CEILING = Math.floor(256 / PAIRING_SPAN) * PAIRING_SPAN;
 
-/** A discoverable challenge's bytes: nonce, expiry (ms, big-endian), MAC. */
 const NONCE_BYTES = 16;
 const EXPIRY_BYTES = 8;
 const MAC_BYTES = 32;
@@ -184,8 +152,6 @@ export function createServerMac(secret: string | undefined): ServerMac {
       for (let round = 0; found.size < count; round++) {
         const digest = mac(PAIRING_CANDIDATES_LABEL).update(`${requestId}\0${round}`).digest();
         for (const byte of digest) {
-          // Uniform over the 90 values: a byte past the last whole multiple
-          // of 90 would favour the low ones, so it is skipped.
           if (byte >= PAIRING_BYTE_CEILING) continue;
           found.add(PAIRING_MIN + (byte % PAIRING_SPAN));
           if (found.size === count) break;
@@ -200,8 +166,6 @@ export function createServerMac(secret: string | undefined): ServerMac {
       for (let round = 0; ; round++) {
         const digest = mac(TYPED_PAIRING_LABEL).update(`${requestId}\0${round}`).digest();
         for (const byte of digest) {
-          // Uniform over the 100 values: a byte past the last whole multiple
-          // of 100 would favour the low ones, so it is skipped.
           if (byte < TYPED_BYTE_CEILING) return String(byte % TYPED_SPAN).padStart(2, "0");
         }
       }

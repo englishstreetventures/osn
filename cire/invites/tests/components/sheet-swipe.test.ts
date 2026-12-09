@@ -20,7 +20,6 @@ describe("beginsDrag", () => {
   });
 
   it("refuses a move toward the side with no panel", () => {
-    // Details is the start-side panel: nothing lies to its left.
     expect(beginsDrag({ dx: 40, dy: 0, panel: "details" })).toBe(false);
     expect(beginsDrag({ dx: -40, dy: 0, panel: "rsvp" })).toBe(false);
   });
@@ -145,7 +144,7 @@ describe("shouldCommit", () => {
 describe("velocityOf", () => {
   it("measures px per ms over the last 100ms only", () => {
     const samples = [
-      { x: 0, t: 0 }, // older than the window: ignored
+      { x: 0, t: 0 },
       { x: -10, t: 400 },
       { x: -60, t: 500 },
     ];
@@ -183,7 +182,6 @@ describe("velocityOf", () => {
 });
 
 describe("startsInside", () => {
-  /** A computed-style stub keyed by element, so jsdom's missing layout is not consulted. */
   function styles(map: Map<Element, string>) {
     return (el: Element) => ({ overflowX: map.get(el) ?? "visible" }) as CSSStyleDeclaration;
   }

@@ -3,20 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { designLayout, LAYOUTS } from "../../../src/components/invite/design-layout";
 
-/**
- * Drift guard for the preview's design shapes. The catalog is the source of
- * truth for what packs exist; this table is the source of truth for how each
- * one previews. A new catalog entry with no row here would silently preview as
- * Classic — the exact bug the table was added to fix — so that fails a test.
- */
 describe("designLayout", () => {
   it("gives every catalog design an entry of its own", () => {
-    // A KEY-set assertion, not value-uniqueness. Comparing stringified shapes
-    // would fail the first time two packs legitimately share a signature (two
-    // centred packs differing only in colour and type is entirely plausible),
-    // and a guard that fails for a legitimate reason is a guard that gets
-    // deleted. It would also miss a typo'd key whose fallback shape happened
-    // to be unique.
     expect(DESIGNS.map((d) => d.id).toSorted()).toEqual(Object.keys(LAYOUTS).toSorted());
   });
 
@@ -28,11 +16,6 @@ describe("designLayout", () => {
   });
 
   it("falls back for PROTOTYPE keys too, which a bare lookup would resolve", () => {
-    // `LAYOUTS["constructor"]` is truthy via the prototype chain, so a
-    // `lookup ?? default` never fires and every field reads `undefined` — a
-    // fourth, unintended shape. Not reachable today (the API validates
-    // `designId` against the catalog), but the fallback should hold whatever
-    // the caller passes.
     const fallback = designLayout(DEFAULT_DESIGN_ID);
     for (const key of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) {
       expect(designLayout(key)).toEqual(fallback);

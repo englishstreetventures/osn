@@ -31,7 +31,6 @@ export function d1Database(): {
     await mf?.dispose();
   });
 
-  /** Deletes every row, children before parents: D1 enforces the foreign keys. */
   const empty = async () => {
     const d1 = await boot();
     for (const table of [

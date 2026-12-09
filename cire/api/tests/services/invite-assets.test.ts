@@ -33,7 +33,7 @@ describe("detectImageType", () => {
 
   it("rejects a disallowed format (GIF) and obvious non-images", () => {
     expect(detectImageType(buf(GIF))).toBeNull();
-    expect(detectImageType(buf(new Uint8Array([0x3c, 0x73, 0x76, 0x67])))).toBeNull(); // "<svg"
+    expect(detectImageType(buf(new Uint8Array([0x3c, 0x73, 0x76, 0x67])))).toBeNull();
     expect(detectImageType(new ArrayBuffer(0))).toBeNull();
   });
 });
@@ -65,9 +65,6 @@ describe("invite-assets R2 round-trip", () => {
   });
 
   it("fails deleteAsset with AssetR2Error when the delete rejects", async () => {
-    // A backend whose delete rejects — exercises the call sites in
-    // invite.ts / event-image.ts that catch this and log a warning instead
-    // of failing the request.
     const failing = {
       put: () => Promise.resolve(),
       get: () => Promise.resolve(null),
@@ -89,7 +86,6 @@ describe("fetchAssetStream (original-serve streaming)", () => {
       Effect.gen(function* () {
         const key = yield* storeAsset("wed_y", "story", buf(JPEG), "image/jpeg");
         const streamed = yield* fetchAssetStream(key);
-        // Drain the stream the way the serve route hands it to `new Response(body)`.
         const collected = yield* Effect.promise(() => new Response(streamed.body).arrayBuffer());
         return { contentType: streamed.contentType, bytes: collected };
       }).pipe(Effect.provideService(AssetsR2Service, stub)),
@@ -99,7 +95,6 @@ describe("fetchAssetStream (original-serve streaming)", () => {
   });
 
   it("falls back to buffering when the object exposes no streaming body", async () => {
-    // A minimal backend that only implements `arrayBuffer()` — no `.body`.
     const bufferOnly = {
       put: () => Promise.resolve(),
       get: (_key: string) => ({

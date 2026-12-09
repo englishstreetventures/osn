@@ -5,23 +5,6 @@ import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * A task's time on its checklist row, painted: the trigger on the row and the
- * popover it opens. Only a real engine can say the trigger fits a row as
- * narrow as a 22rem bucket beside its title and the holders, that the popover
- * stays inside a phone's width with every field whole, that its words and the
- * slot's dotted edge clear their contrast floors in both ramps, that Tab stays
- * inside the popover while it is open, and that the focus is back on the
- * trigger once a time is saved.
- *
- * Every layout case leaves a screenshot under `__screenshots__/` beside this
- * file (gitignored), at 390 and 1280px in both ramps: the rows, the popover
- * on a linked task and on an untimed one.
- *
- * The factories below are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/api", async (importOriginal) => ({
@@ -127,13 +110,11 @@ const VIEWPORTS = [
 ] as const;
 const THEMES = ["light", "dark"] as const;
 
-/** Beside this file, in the gitignored `__screenshots__/`. */
 const shot = (name: string) => `__screenshots__/RunTimeEditor.browser.test.tsx/${name}.png`;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-/** The events, the seats, and a run-time write answered as the API stores it. */
 function answering() {
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/events")) return json(EVENTS);
@@ -181,7 +162,6 @@ const contains = (outer: DOMRect, inner: DOMRect) =>
   inner.top >= outer.top - 0.5 &&
   inner.bottom <= outer.bottom + 0.5;
 
-/** Paint `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -203,7 +183,6 @@ function alphaOf(colour: string): number {
   return ctx.getImageData(0, 0, 1, 1).data[3]! / 255;
 }
 
-/** What `element` sits on, over the page's own ground. */
 function backdropOf(element: Element): string {
   const layers: string[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {
@@ -214,14 +193,11 @@ function backdropOf(element: Element): string {
   return composite([ground, ...layers.toReversed()]);
 }
 
-/** `colour` over what sits behind `element`, against that. For a control's
- *  own edge, what is behind it is its parent's backdrop. */
 function ratioOn(element: Element, colour: string): number {
   const backdrop = backdropOf(element);
   return contrastRatio(composite([backdrop, colour]), backdrop)!;
 }
 
-/** Every element in `root` that paints words of its own. */
 function wordsIn(root: Element): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>("*")].filter((el) => {
     const own = [...el.childNodes].some(
@@ -239,8 +215,6 @@ async function openFor(title: string) {
   return dialog;
 }
 
-/** The popover inside the screen, every field whole inside the panel, and
- *  every word in it readable. */
 function expectPanelWhole(dialog: HTMLElement, viewport: { width: number; height: number }) {
   const panel = dialog.getBoundingClientRect();
   expect(panel.left).toBeGreaterThanOrEqual(0);
@@ -286,8 +260,6 @@ describe("a task's time on its row, painted", () => {
         await screen.findByTestId("tasks-day_of");
         await document.fonts.ready;
 
-        // The time on its own clock: Kolkata's 10 am, not Sydney's 2:30 pm,
-        // and its zone, which is not the reader's.
         expect(triggerFor("Collect the flowers").textContent).toMatch(/^10:00\samGMT\+5:30,/);
         expect(triggerFor("Greet the celebrant").textContent).toMatch(/^1:30\spm/);
         for (const title of [
@@ -303,13 +275,11 @@ describe("a task's time on its row, painted", () => {
             `${title}'s time inside its row`,
           ).toBe(true);
         }
-        // The empty slot is a 28px circle whose dotted edge clears 3:1.
         const slot = triggerFor("Bring the rings");
         const box = slot.getBoundingClientRect();
         expect([Math.round(box.width), Math.round(box.height)]).toEqual([28, 28]);
         const edge = ratioOn(slot.parentElement!, getComputedStyle(slot).borderTopColor);
         expect(edge, `the slot's edge at ${edge.toFixed(2)}:1`).toBeGreaterThanOrEqual(WCAG_UI_MIN);
-        // A time's words read at 4.5:1, the removed one's warning ink included.
         for (const title of ["Greet the celebrant", "Set up the cake table"]) {
           const words = triggerFor(title).querySelector("span:not(.sr-only)")!;
           const measured = ratioOn(words, getComputedStyle(words).color);
@@ -326,7 +296,6 @@ describe("a task's time on its row, painted", () => {
         checklist();
         await screen.findByTestId("tasks-day_of");
         const dialog = await openFor("Greet the celebrant");
-        // Linked, there is no zone to pick — even before the events land.
         expect(within(dialog).queryByLabelText("Time zone")).toBeNull();
         await waitFor(() =>
           expect((within(dialog).getByLabelText("Event") as HTMLSelectElement).value).toBe(
@@ -349,8 +318,6 @@ describe("a task's time on its row, painted", () => {
         await waitFor(() =>
           expect(dialog.textContent).toContain("Sat 20 Jun, 1:30 pm, on Ceremony's clock"),
         );
-        // The row's droplet: the same growth the holders' popover opens with,
-        // on the portal's ease-out.
         expect(getComputedStyle(dialog).transitionProperty).toBe(
           "transform, opacity, border-radius",
         );
@@ -370,7 +337,6 @@ describe("a task's time on its row, painted", () => {
         checklist();
         await screen.findByTestId("tasks-day_of");
         const dialog = await openFor("Bring the rings");
-        // The events land after it opened, and bring the day and the zone.
         await waitFor(() =>
           expect((within(dialog).getByLabelText("Time zone") as HTMLSelectElement).value).toBe(
             SYDNEY,
@@ -418,7 +384,6 @@ describe("the event picker", () => {
     const picker = within(dialog).getByLabelText("Event") as HTMLSelectElement;
     expect(picker.value).toBe("evt_reception");
     expect(picker.selectedOptions[0]?.textContent).toMatch(/^Reception/);
-    // Again, with the events already read when the popover opens.
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set task time" })).toBeNull());
     const again = await openFor("Cue the first dance");
@@ -446,7 +411,6 @@ describe("the popover, from the keyboard", () => {
     }
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set task time" })).toBeNull());
-    // Kobalte hands it back as the panel unmounts, a tick after it leaves.
     await waitFor(() => expect(document.activeElement).toBe(triggerFor("Bring the rings")));
   });
 
@@ -485,7 +449,6 @@ describe("a viewer's checklist", () => {
       await screen.findByTestId("tasks-day_of");
       expect(screen.queryAllByRole("button", { name: /time for/ })).toHaveLength(0);
       const greet = rowOf(TASKS[1]!.title);
-      // The zone shows only when it is not the reader's: this browser's own.
       const away = Intl.DateTimeFormat().resolvedOptions().timeZone !== SYDNEY;
       expect(greet.textContent).toMatch(
         new RegExp(`1:30\\spm${away ? "AEST" : ""}, time for Greet the celebrant`),

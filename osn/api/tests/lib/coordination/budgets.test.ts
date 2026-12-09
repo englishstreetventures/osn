@@ -22,22 +22,12 @@ import {
 } from "../../../src/services/auth/constants";
 import { createFakeNamespace } from "../../helpers/coordination-namespace";
 
-/**
- * Both builders hold every limiter to the one budget table: `maxRequests`
- * hits pass, the next is refused, the refusal lasts the budget's whole window
- * and no longer, and two limiters never share a counter.
- */
-
 interface Slot {
   readonly label: string;
   readonly check: (key: string) => boolean | Promise<boolean>;
   readonly budget: RateLimitBudget;
 }
 
-/**
- * How each non-auth limiter is reached on a bundle. Keyed by every
- * `OSN_RATE_LIMITS` entry, so the type checker refuses a limiter left out.
- */
 const OSN_LIMITERS: Record<keyof typeof OSN_RATE_LIMITS, (b: CoordinationStores) => Slot["check"]> =
   {
     graphWrite: (b) => (k) => b.graphRateLimiter.check(k),
@@ -85,15 +75,10 @@ function slots(bundle: CoordinationStores): Slot[] {
   return [...auth, ...osn];
 }
 
-/** Every field of the bundle that holds a lockout store. */
 type LockoutField = {
   [K in keyof CoordinationStores]: CoordinationStores[K] extends RecoveryLockoutStore ? K : never;
 }[keyof CoordinationStores];
 
-/**
- * Each lockout's threshold and window. Keyed by every lockout field of the
- * bundle, so the type checker refuses a lockout left out.
- */
 const LOCKOUTS: Record<LockoutField, readonly [threshold: number, lockoutMs: number]> = {
   recoveryLockoutStore: [RECOVERY_LOCKOUT_THRESHOLD, RECOVERY_LOCKOUT_MS],
   recoveryOtpLockoutStore: [RECOVERY_LOCKOUT_THRESHOLD, RECOVERY_LOCKOUT_MS],
@@ -116,7 +101,6 @@ describe.each(Object.entries(builders))("%s bundle", (_name, build) => {
       }
       // eslint-disable-next-line no-await-in-loop -- one slot at a time
       expect(await slot.check("key-1"), `${slot.label} over budget`).toBe(false);
-      // Another key has its own window.
       // eslint-disable-next-line no-await-in-loop -- one slot at a time
       expect(await slot.check("key-2"), `${slot.label} other key`).toBe(true);
     }
@@ -127,7 +111,6 @@ describe.each(Object.entries(builders))("%s bundle", (_name, build) => {
     try {
       const count = slots(build()).length;
       for (let i = 0; i < count; i++) {
-        // A fresh bundle for each limiter, so its window starts at `start`.
         const slot = slots(build())[i]!;
         const { maxRequests, windowMs } = slot.budget;
         const start = Date.now();
@@ -138,9 +121,6 @@ describe.each(Object.entries(builders))("%s bundle", (_name, build) => {
         // eslint-disable-next-line no-await-in-loop -- one slot at a time
         expect(await slot.check("key-1"), `${slot.label} over budget`).toBe(false);
 
-        // Still refused a moment before the window ends — for an hour or a day
-        // budget, long after a one-minute window would have let it through —
-        // and admitted a moment after.
         vi.setSystemTime(start + windowMs - 1);
         // eslint-disable-next-line no-await-in-loop -- one slot at a time
         expect(await slot.check("key-1"), `${slot.label} at the end of its window`).toBe(false);
@@ -186,8 +166,6 @@ describe.each(Object.entries(builders))("%s bundle", (_name, build) => {
 
   it("never lets one limiter spend another's budget", async () => {
     const all = slots(build());
-    // Exhaust every limiter on one shared key, then check none was spent early:
-    // a shared counter would refuse before its own budget ran out.
     for (const slot of all) {
       for (let i = 0; i < slot.budget.maxRequests; i++) {
         // eslint-disable-next-line no-await-in-loop -- a window counts hits in order

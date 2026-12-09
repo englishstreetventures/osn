@@ -1,34 +1,3 @@
-/**
- * Guard the D1 cost of building a database from its migration chain.
- *
- * Replays every `.sql` in the chain into in-memory `bun:sqlite` and counts
- * SCHEMA WRITES — one per schema-changing statement, two for an `ALTER TABLE
- * ... DROP COLUMN` table rebuild — then prices them at
- * {@link ROWS_WRITTEN_PER_SCHEMA_WRITE}. Rows a data statement in a migration
- * actually writes are counted exactly, from SQLite's own `changes`. No D1 call.
- *
- * The schema-write count is exact. Every ROW figure the guard prints carries a
- * 22-27 band and is pessimistic by up to about a fifth, which is why the line
- * the guard enforces is printed in schema writes beside the budget — the
- * threshold can be read without trusting the constant at all.
- *
- * @see wiki/conventions/bundle-size-guards.md — the budgets file, and the two
- * rules any threshold obeys.
- * @see wiki/decisions/d1-migration-cost-budget-calibration.md — how the
- * constant was calibrated, and what is not in it (the seed, the ledger insert,
- * the read ceiling).
- *
- * Usage:
- *   guard-d1-migration-cost.ts --all              every row in the budgets
- *                                                 file. What ci.yml calls.
- *   guard-d1-migration-cost.ts <migrations-dir>   one chain, matched to its
- *                                                 row by repo-relative path.
- *
- * D1_MIGRATION_COST_BUDGETS_FILE overrides the budgets file path, and
- * D1_MIGRATION_COST_BUDGETS_ROOT the root each row's path resolves against
- * (the repo root in real use; a fixture tree in the tests).
- */
-
 import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -97,7 +66,6 @@ export function splitSqlStatements(sql: string): string[] {
     current = "";
   };
 
-  /** Whether what has accumulated so far opens a body ended by `END`. */
   const opensTriggerBody = () =>
     /\bCREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(stripComments(current));
 
@@ -122,8 +90,6 @@ export function splitSqlStatements(sql: string): string[] {
       const lineEnd = sql.indexOf("\n", index);
       const stop = lineEnd === -1 ? sql.length : lineEnd;
       const comment = sql.slice(index, stop);
-      // The breakpoint marker is written as a comment, so it has to be
-      // recognised here rather than after comments are stripped.
       if (/^-->\s*statement-breakpoint/.test(comment)) {
         flush();
         triggerDepth = 0;
@@ -166,12 +132,10 @@ export function splitSqlStatements(sql: string): string[] {
   return statements;
 }
 
-/** Index just past the closing quote of the run starting at `open`. */
 function closingQuote(sql: string, open: number, quote: string): number {
   let index = open + 1;
   while (index < sql.length) {
     if (sql[index] === quote) {
-      // A doubled quote is an escaped one and the run continues.
       if (sql[index + 1] === quote) {
         index += 2;
         continue;
@@ -194,7 +158,6 @@ function stripComments(sql: string): string {
     .join("\n");
 }
 
-/** Where `needle` first sits outside any quoted run of `line`. */
 function indexOfUnquoted(line: string, needle: string): number {
   let index = 0;
   while (index < line.length) {
@@ -210,21 +173,9 @@ function indexOfUnquoted(line: string, needle: string): number {
 }
 
 const SCHEMA_STATEMENT = /^(?:CREATE|DROP|ALTER)\b/i;
-/**
- * `ALTER TABLE <name> DROP [COLUMN] <name>`. SQLite implements this by
- * rebuilding the table, which is the statement D1 bills at about twice an
- * ordinary schema write. Anchored on the two names either side of `DROP` so a
- * column default that merely contains the word does not match.
- */
 const TABLE_REBUILD = /^ALTER\s+TABLE\s+\S+\s+DROP\s+(?:COLUMN\s+)?\S/i;
-/**
- * Drizzle's other table rebuild: copy into `__new_x`, drop `x`, rename. Each
- * of its statements already costs a schema write of its own, so this only
- * counts them for the reader.
- */
 const REBUILD_SCRATCH_TABLE = /\b__(?:new|keep)_/i;
 
-/** One statement's contribution, ready to sum. */
 type Charge = {
   readonly schemaWrites: number;
   readonly rebuild: boolean;
@@ -250,9 +201,6 @@ export function measureChain(dir: string): ChainCost {
 
   const db = new Database(":memory:");
   try {
-    // Off for the same reason `wrangler d1 migrations apply` gets away with
-    // the rebuild idiom: a chain that drops and recreates a parent table
-    // would otherwise fail on its children mid-replay.
     db.run("PRAGMA foreign_keys=OFF");
 
     let statements = 0;
@@ -334,11 +282,6 @@ function percentOfCeiling(rows: number): string {
   return `${((rows / DAILY_ROWS_WRITTEN_CEILING) * 100).toFixed(1)}%`;
 }
 
-/**
- * The budget restated in the unit the guard counts exactly: the largest whole
- * number of schema writes that still fits, once the chain's real data rows are
- * taken off the top.
- */
 function budgetInSchemaWrites(budget: number, dataRows: number): number {
   return Math.max(0, Math.floor((budget - dataRows) / ROWS_WRITTEN_PER_SCHEMA_WRITE));
 }
@@ -364,9 +307,6 @@ export function runGuard(chain: string, dir: string, budget: number, budgetsPath
     `  budget ${budget} rows written (${rebuildsPerDay(budget)} a day), ` +
       `${budget - rows} rows of headroom`,
   );
-  // Every row figure above is priced by a constant the evidence only pins to
-  // about 22-27 (see the file header). This line is the same threshold in the
-  // unit the guard counts exactly, so it can be read without that constant.
   console.log(
     `  exactly: ${cost.schemaWrites} schema writes against a line at ` +
       `${budgetInSchemaWrites(budget, cost.dataRows)}`,
@@ -447,8 +387,6 @@ function main(argv: readonly string[]): number {
     return 1;
   }
 
-  // Every record runs even after one fails, so a run reports every chain over
-  // budget in one pass instead of stopping at the first.
   let failed = false;
   for (const record of selected) {
     const dir = resolve(root, record.chain);

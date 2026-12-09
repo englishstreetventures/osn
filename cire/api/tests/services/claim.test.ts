@@ -37,7 +37,6 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { allowPlusOne, eventIdsOf, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
-/** Read a family's `first_opened_at` (epoch-ms or null) by public id. */
 function firstOpenedAt(db: Db, publicId: string): Effect.Effect<number | null> {
   return Effect.gen(function* () {
     const rows = yield* Effect.promise(() =>
@@ -72,7 +71,6 @@ describe("claimService.lookup", () => {
           expect(typeof m.guestId).toBe("string");
           expect(m.guestId.length).toBeGreaterThan(0);
         }
-        // All guestIds within a family are unique
         const ids = new Set(result.members.map((m) => m.guestId));
         expect(ids.size).toBe(result.members.length);
       }),
@@ -145,11 +143,6 @@ describe("claimService.lookup", () => {
     "reports dietaryConsentCurrent per row, false once the stored version is superseded",
     withDb(
       Effect.gen(function* () {
-        // This is the second, independent computation of the same rule — the
-        // RSVP service has its own — so each needs its own assertion. The
-        // sheet re-lights its picker from `dietaryPresets` and decides whether
-        // the consent box may open ticked from this boolean, so a row consented
-        // against superseded wording has to come back `false`.
         const db = yield* DbService;
         const now = new Date();
         const adaRows = yield* Effect.promise(() =>
@@ -189,7 +182,6 @@ describe("claimService.lookup", () => {
         const stale = result.rsvps.find((r) => r.eventId === RECEPTION_ID);
         expect(current?.dietaryConsentCurrent).toBe(true);
         expect(stale?.dietaryConsentCurrent).toBe(false);
-        // Both rows still carry the data; only the "still current?" answer moves.
         expect(current?.dietaryPresets).toEqual(["halal"]);
         expect(stale?.dietaryPresets).toEqual(["halal"]);
       }),
@@ -197,9 +189,6 @@ describe("claimService.lookup", () => {
   );
 });
 
-// The household's details sheet and the organiser's events tab read an
-// event's run of show, getting-there notes and guest policy from these two
-// reads; an event that has none of them carries an empty list and nulls.
 describe("an event's run of show, notes and policy in the claim and the events read", () => {
   const seedDetails = (db: Db) => {
     db.update(eventsTable)
@@ -211,7 +200,6 @@ describe("an event's run of show, notes and policy in the claim and the events r
       })
       .where(eq(eventsTable.id, CATHOLIC_ID))
       .run();
-    // Written out of order: the reads return the organiser's order.
     db.insert(runOfShowItems)
       .values([
         {
@@ -310,7 +298,6 @@ describe("an event's run of show, notes and policy in the claim and the events r
               .all(),
           ),
         );
-        // An invitation row naming another wedding's event.
         db.insert(guestEvents).values({ guestId: ada!.id, eventId: "evt_other" }).run();
         const result = yield* claimService.lookup("TESTONE-IVY-AA11");
         expect(result.events.map((e) => e.id)).not.toContain("evt_other");
@@ -319,8 +306,6 @@ describe("an event's run of show, notes and policy in the claim and the events r
     ),
   );
 
-  // "Welcome" goes only to a household one of whose members may bring a
-  // plus-one to that event; any other reads the preset as not stated.
   it(
     "sends the welcome preset only to a household with a member who may bring a plus-one",
     withDb(
@@ -362,7 +347,6 @@ describe("an event's run of show, notes and policy in the claim and the events r
           "welcome",
           "by_invitation",
         ]);
-        // The organiser's own read gives the preset as stored.
         const listed = yield* claimService.listEvents(BOOTSTRAP_WEDDING_ID, "cire-wedding");
         expect(listed.find((e) => e.id === CATHOLIC_ID)?.plusOnePolicy).toBe("welcome");
       }),
@@ -414,7 +398,6 @@ describe("claimService.getAllGuests", () => {
         const db = yield* DbService;
         expect(rows.length).toBeGreaterThan(0);
         for (const row of rows) {
-          // The id of a guest row in this household, not some other id.
           const guest = yield* Effect.promise(() =>
             Promise.resolve(db.select().from(guests).where(eq(guests.id, row.guestId)).get()),
           );
@@ -438,8 +421,6 @@ describe("claimService.getAllGuests", () => {
           ),
         );
         const rows = yield* claimService.getAllGuests(BOOTSTRAP_WEDDING_ID);
-        // The column is nullable; the wire shape is `string | null`, never
-        // undefined — the editor round-trips this through DesiredState.
         expect(rows.some((row) => row.guestId === named!.id)).toBe(true);
         for (const row of rows) {
           expect(row.nickname).toBe(row.guestId === named!.id ? "Bea" : null);
@@ -456,12 +437,10 @@ describe("claimService.getAllGuests", () => {
         const db = yield* DbService;
         expect(rows.length).toBeGreaterThan(0);
         for (const row of rows) {
-          // A household of this wedding.
           const family = yield* Effect.promise(() =>
             Promise.resolve(db.select().from(families).where(eq(families.id, row.familyId)).get()),
           );
           expect(family?.weddingId).toBe(BOOTSTRAP_WEDDING_ID);
-          // Seed never marks a family shared.
           expect(row.codeSharedAt).toBeNull();
         }
       }),
@@ -484,9 +463,6 @@ describe("claimService.getAllGuests", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date();
-        // Plant a legacy orphan row. FK enforcement (now on, matching D1)
-        // forbids creating one normally, so toggle it off for this insert —
-        // the service must still skip such rows defensively.
         db.run(sql`PRAGMA foreign_keys = OFF`);
         db.insert(guests)
           .values({
@@ -535,10 +511,8 @@ describe("claimService.lookup — first-open recording", () => {
         const first = yield* firstOpenedAt(db, "TESTONE-IVY-AA11");
         expect(first).not.toBeNull();
 
-        // Re-claim (e.g. a guest re-opening the link / a page reload).
         yield* claimService.lookup("TESTONE-IVY-AA11");
         const second = yield* firstOpenedAt(db, "TESTONE-IVY-AA11");
-        // Unchanged: reflects first contact, not the latest open.
         expect(second).toBe(first);
       }),
     ),
@@ -550,7 +524,6 @@ describe("claimService.lookup — first-open recording", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date();
-        // Plant the synthetic per-wedding host preview family.
         db.insert(families)
           .values({
             id: "fam_host",
@@ -564,7 +537,6 @@ describe("claimService.lookup — first-open recording", () => {
           .run();
 
         const result = yield* claimService.lookup("HOST-PREVIEWCODE0000");
-        // The organiser's own preview — never counts as a guest opening.
         expect(result.preview).toBe(true);
         expect(yield* firstOpenedAt(db, "HOST-PREVIEWCODE0000")).toBeNull();
       }),
@@ -608,8 +580,6 @@ describe("claimService.lookup — first-open recording", () => {
   it("best-effort: a first-open write failure does NOT fail the claim", async () => {
     const db = createDb(":memory:");
     seedDb(db);
-    // Make the recording UPDATE throw — every other query (the reads) still
-    // works, so the claim must still resolve the family's invite.
     const realUpdate = db.update.bind(db);
     let updateCalls = 0;
     (db as unknown as { update: typeof db.update }).update = ((
@@ -625,7 +595,6 @@ describe("claimService.lookup — first-open recording", () => {
       claimService.lookup("TESTONE-IVY-AA11").pipe(Effect.provideService(DbService, db)),
     );
 
-    // The write was attempted (and threw) but the claim still succeeded.
     expect(updateCalls).toBeGreaterThan(0);
     expect(result.familyName).toBe("Testfamily");
     expect(result.publicId).toBe("TESTONE-IVY-AA11");
@@ -633,7 +602,6 @@ describe("claimService.lookup — first-open recording", () => {
 });
 
 describe("claimService.restore", () => {
-  /** The family id behind a public claim code, for calling `restore` directly. */
   function familyIdFor(db: Db, publicId: string): Effect.Effect<string> {
     return Effect.gen(function* () {
       const rows = yield* Effect.promise(() =>
@@ -656,7 +624,6 @@ describe("claimService.restore", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        // An FAQ entry, so the FAQ half of the compare is not `[] === []`.
         yield* Effect.promise(() =>
           Promise.resolve(
             db
@@ -676,9 +643,6 @@ describe("claimService.restore", () => {
         const claimed = yield* claimService.lookup("TESTONE-IVY-AA11");
         expect(claimed.faq.entries).toEqual([{ question: "Is there parking?", answer: "Yes." }]);
         const restored = yield* claimService.restore(yield* familyIdFor(db, "TESTONE-IVY-AA11"));
-        // Whole-object, not field-by-field: `buildClaimResponse` exists precisely
-        // so the two entry points cannot serve different views of one household,
-        // and a whole-object compare pins every field ClaimResponse ever gains.
         expect(restored).toEqual(claimed);
       }),
     ),
@@ -693,10 +657,6 @@ describe("claimService.restore", () => {
 
         yield* claimService.restore(yield* familyIdFor(db, "TESTONE-IVY-AA11"));
 
-        // Still null. This is the invariant the shared `buildClaimResponse`
-        // creates room to break: moving the first-open write into the builder
-        // would compile, keep every other test green, and start stamping
-        // `first_opened_at` (and inflating `invite_opened`) on every page load.
         expect(yield* firstOpenedAt(db, "TESTONE-IVY-AA11")).toBeNull();
       }),
     ),
@@ -738,9 +698,6 @@ describe("claimService.restore", () => {
 
         const restored = yield* claimService.restore("fam_host_restore");
 
-        // `preview` gates the RSVP no-op and hides the account-link affordance;
-        // a restore reporting `false` would show an organiser a live RSVP
-        // surface against a synthetic household.
         expect(restored.preview).toBe(true);
       }),
     ),
@@ -750,11 +707,6 @@ describe("claimService.restore", () => {
     "fails InvalidCredentials for a family id that no longer exists",
     withDb(
       Effect.gen(function* () {
-        // Unreachable over HTTP — `sessions.family_id` cascades on delete, so
-        // `sessionAuth` 401s first. That is exactly why it is tested here: the
-        // guard is the production safety net for the case where the cascade
-        // does NOT hold (SQLite/D1 enforce FKs only under `PRAGMA
-        // foreign_keys=ON`), and without it a stale session is a 500, not a 401.
         const err = yield* Effect.flip(claimService.restore("fam_does_not_exist"));
         expect(err).toBeInstanceOf(InvalidCredentials);
       }),
@@ -777,7 +729,6 @@ describe("claimService.restore", () => {
 });
 
 describe("claim payload account-link state", () => {
-  /** A gate that answers the flag with `on` and counts how often it was asked. */
   function gate(on: boolean | (() => Promise<boolean>), osnSessionToken: string | null = null) {
     const calls: string[] = [];
     const g: AccountLinkGate = {
@@ -790,7 +741,6 @@ describe("claim payload account-link state", () => {
     return { gate: g, calls };
   }
 
-  /** Link Bo's seat in the Sampleton household directly, as the link POST would. */
   function linkBo(db: Db): Effect.Effect<string> {
     return Effect.promise(async () => {
       const [family] = await db
@@ -864,10 +814,8 @@ describe("claim payload account-link state", () => {
           signedIn: true,
           linkedGuestIds: [boId],
         });
-        // The account id stays server-to-server.
         expect(JSON.stringify(signedIn)).not.toContain("acc_secret");
 
-        // The restore reports the same state as the claim.
         const restored = yield* claimService.restore(signedIn.familyId, gate(true, token).gate);
         expect(restored.accountLink).toEqual(signedIn.accountLink);
       }),
@@ -883,7 +831,6 @@ describe("claim payload account-link state", () => {
           BOOTSTRAP_WEDDING_ID,
           "cire-wedding",
         );
-        // The organiser opening the preview holds a live OSN session.
         const token = yield* Effect.promise(() => seedOrganiserSession(db, "usr_owner"));
         const { gate: g, calls } = gate(true, token);
 
@@ -900,7 +847,6 @@ describe("claim payload account-link state", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        // A deploy whose link table is missing: the read throws.
         db.run(sql`DROP TABLE guest_account_links`);
         const result = yield* claimService.lookup("TESTTWO-OAK-BB22", gate(true).gate);
         expect(result.accountLink).toEqual({ enabled: false });
@@ -927,9 +873,7 @@ describe("claim payload account-link state", () => {
         const { gate: g } = gate(() => new Promise<boolean>(() => {}));
         const { familyId } = yield* claimService.lookup("TESTONE-IVY-AA11");
         const restoring = yield* Effect.forkChild(claimService.restore(familyId, g));
-        // Real time, so the restore reaches the hung flag before the clock moves.
         yield* TestClock.withLive(Effect.sleep("20 millis"));
-        // It waits for the flag (`ACCOUNT_LINK_FLAG_WAIT`, 250 ms) and no longer.
         yield* TestClock.adjust("249 millis");
         expect(restoring.pollUnsafe()).toBeUndefined();
         yield* TestClock.adjust("1 millis");
@@ -956,8 +900,6 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
 
   it("lists the plus-one straight after the member who brought them", async () => {
     const { db, bo, samId, run } = setUp();
-    // Reorder the household so Bo is last: the plus-one still follows Bo, not
-    // the stale sort order copied when they were named.
     db.update(guests).set({ sortOrder: 9 }).where(eq(guests.id, bo.id)).run();
 
     const claim = await run(claimService.lookup("TESTTWO-OAK-BB22"));
@@ -973,13 +915,6 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
     });
   });
 
-  /**
-   * "Current" decides whether a consent box may open already ticked, so it has
-   * to mean "this row's record was made by the person that box speaks for,
-   * against the words it shows now". A member's own box is the guest's; a
-   * plus-one's is the household's attestation. A record anyone else made — an
-   * organiser's phone reply above all — never pre-ticks either.
-   */
   it("counts a reply's consent as current only against the copy its box shows", async () => {
     const { db, bo, samId, run } = setUp();
     const events = eventIdsOf(db, bo.id);
@@ -1037,12 +972,6 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
   });
 });
 
-/**
- * Whether the household has replied itself — what the invite needs to greet it
- * as returning. A reply an organiser recorded for it by phone or on paper does
- * not count, and the payload says only yes or no for the whole household,
- * never which rows a host wrote.
- */
 describe("householdReplied in the claim payload", () => {
   const setUp = () => {
     const db = createDb(":memory:");
@@ -1097,7 +1026,6 @@ describe("householdReplied in the claim payload", () => {
   it("is false when every reply on file is one an organiser recorded", async () => {
     const { bo, first, second, lookup, organiserReply, statusOnly } = setUp();
     await organiserReply(bo.id, first);
-    // A status-only save on a row nobody has answered is the organiser's too.
     await statusOnly(bo.id, second);
     expect((await lookup()).householdReplied).toBe(false);
   });
@@ -1110,8 +1038,6 @@ describe("householdReplied in the claim payload", () => {
   });
 
   it("keeps counting a household reply whose status a host changed, while it holds the household's dietary answer", async () => {
-    // The status-only save keeps the stored dietary answer and the consent
-    // basis that names the household, so the household's reply is still there.
     const { bo, first, lookup, reply, statusOnly } = setUp();
     await reply(bo.id, first, { dietaryPresets: ["nuts"], dietaryConsent: true });
     await statusOnly(bo.id, first);
@@ -1119,9 +1045,6 @@ describe("householdReplied in the claim payload", () => {
   });
 
   it("loses a household reply that a host saved over with nothing of the household's left", async () => {
-    // The row records its latest writer only. A status-only save on a reply
-    // with no dietary answer makes the row the organiser's, and nothing
-    // stored says the household answered it first.
     const { bo, first, lookup, reply, statusOnly } = setUp();
     await reply(bo.id, first);
     await statusOnly(bo.id, first);
@@ -1230,8 +1153,6 @@ describe("decodePalette", () => {
 
 describe("claimService.lookup — a household invited to many events", () => {
   it("binds the household's event ids as one parameter, however many there are", async () => {
-    // An import allows a wedding up to 200 events, and D1 refuses a statement
-    // over 100 parameters.
     const db = createDb(":memory:");
     seedDb(db);
     const [family] = db
@@ -1268,7 +1189,6 @@ describe("claimService.lookup — a household invited to many events", () => {
       (s) => s.sql.includes('from "events" where') && s.sql.includes('"events"."id" in ('),
     );
     expect(reads).toHaveLength(1);
-    // The ids as one JSON parameter, and the household's wedding.
     expect(boundParameterCount(reads[0]!.sql)).toBe(2);
   });
 });

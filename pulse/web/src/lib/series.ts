@@ -1,9 +1,3 @@
-/**
- * REST wrappers for the series endpoints. Raw fetch for the same reason as
- * `rsvps.ts` — Eden types chain left-to-right and destabilise as routes
- * are added in separate PRs.
- */
-
 import { PULSE_API_URL, publicFetch } from "./auth";
 
 const BASE_URL = PULSE_API_URL;

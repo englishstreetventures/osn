@@ -272,20 +272,7 @@ export function createApp(deps: AppDeps) {
     aot,
   } = deps;
 
-  // `aot: false` disables Elysia's ahead-of-time handler compilation, which
-  // uses `new Function(...)` — forbidden on workerd ("Code generation from
-  // strings disallowed"). The Workers path passes `false`; the Bun path keeps
-  // AOT on (default). Mirrors cire's Workers app. The flag propagates to the
-  // route plugins composed via `.use()` below.
   const base = new Elysia({ aot })
-    // `maxAge` is in seconds. A waiting sign-up tab polls the same URL every few
-    // seconds; a cached preflight halves its requests. A narrowed allow-list
-    // reaches a browser within ten minutes.
-    //
-    // `exposeHeaders` names every response header an app reads across the
-    // origin: the export's file name (`@osn/client`'s `exportAccount`) and a
-    // refused grant's `Retry-After` (`@osn/client`'s renewal pause). The
-    // plugin's default exposes only the names of the request's headers.
     .use(
       cors({
         origin: corsOrigins,
@@ -296,10 +283,6 @@ export function createApp(deps: AppDeps) {
     )
     .onBeforeHandle(originGuard);
 
-  // The per-request observability plugin is gated behind a deps flag: the Bun
-  // path mounts it; the Workers path omits it (see `includeObservabilityPlugin`
-  // in AppDeps for why — `process.hrtime` on the request hot path). `healthRoutes`
-  // and the redacting logger remain on both paths regardless.
   const withObservability = includeObservabilityPlugin ? base.use(observabilityPlugin()) : base;
 
   const withRoot = withObservability
@@ -314,10 +297,6 @@ export function createApp(deps: AppDeps) {
     )
     .get("/", () => ({ status: "ok", service: "osn-auth" }));
 
-  // The docs are gated the same way, and mounted in the same position in the
-  // chain either way: the plugin renders from the finished route table, so the
-  // document is identical wherever it sits, but keeping the position fixed
-  // keeps the committed spec byte-stable.
   const withDocs = includeOpenapiPlugin
     ? withRoot.use(
         openapi({
@@ -329,16 +308,6 @@ export function createApp(deps: AppDeps) {
               },
             },
           },
-          // Only exact strings work here. The option is typed to accept a RegExp
-          // as well, but the plugin matches with `excludePaths.includes(path)`, so
-          // a pattern silently matches nothing. The ARC-gated internal prefixes
-          // are therefore dropped in `scripts/generate-openapi.ts` instead.
-          //
-          // `staticFile: false` because the plugin's static-asset heuristic is
-          // "the path contains a dot", which silently drops
-          // `/.well-known/openid-configuration` and `/.well-known/jwks.json` —
-          // the two endpoints every relying party reads first. No route here
-          // serves a file, so nothing else changes.
           exclude: {
             paths: ["/", "/health", "/health/coordination", "/ready"],
             staticFile: false,
@@ -347,10 +316,6 @@ export function createApp(deps: AppDeps) {
       )
     : withRoot;
 
-  // The coordination stores join the auth config, and every route factory
-  // gets this one. A factory given the bare `authConfig` builds an auth
-  // service on in-memory defaults, whose step-up guard is then single-use
-  // per isolate rather than across every isolate.
   const sharedAuthConfig: AuthConfig = {
     ...authConfig,
     stepUpJtiStore,

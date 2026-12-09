@@ -1,35 +1,3 @@
-/**
- * Musubi's base styles, measured and pictured: the ink a resting label takes,
- * the hairline a bare `border` draws and the ink edge a bare field keeps, the
- * colour fade that leaves the focus ring out, the house focus outline (inset
- * where a box would clip it), the 8px corner a text field's edge sits on, the
- * theme menu's radio rows and their 8px corner, the bar that marks the
- * current bottom-bar tab, every button and link in the shell and Settings
- * 40px tall on a phone, and the legal pages' head and prose, and
- * (`musubiNotice`) the notices the shell draws. Each rule lives in
- * `musubi/social/src/App.css` or one shared shell part and reaches many
- * screens at once, so a lost rule shows here before it shows on any one of
- * them.
- *
- * `musubi-passkey` calls it while signed in, after its own `POST /token`
- * check, so it spends no sign-in of its own (`tests/flows.test.ts` counts
- * them). Every check reads computed style against a probe painted with the
- * token itself, or wearing the class itself, as `cire-surfaces.ts` does, so a
- * token that resolves elsewhere fails it. Each view is shot into
- * `screenshots/musubi-surfaces/`.
- *
- * The exports after it check the call sites that draw from shared parts, from
- * the flows that already reach them: `musubi-org-detail` the organisation
- * dialogs (their plain `Field` labels among them), list rows, roster, a search
- * result, the row actions' phone height and `/authorize`'s dead end;
- * `musubi-passkey` the create-account and sign-in dialogs' fields and
- * standalone link, a busy button, Discover's empty note, the authenticator
- * setup's span labels, the signed-out note, `/authorize`'s link inside a
- * sentence, the first-party consent screen's mark and chosen profile, and the
- * third-party consent screen's chip and scope rows. Each puts back the
- * viewport, scheme and motion preference it found.
- */
-
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -44,10 +12,6 @@ const SHOTS = resolve(SCREENSHOT_DIR, "musubi-surfaces");
 const PHONE = { width: 390, height: 844 } as const;
 const DESKTOP = { width: 1440, height: 900 } as const;
 const WIDTHS = [PHONE, DESKTOP] as const;
-/**
- * Where every `/authorize` screen is shot: the narrowest phone, the width at
- * which the layout's one breakpoint flips, and a desktop.
- */
 const AUTHORIZE_WIDTHS = [
   { width: 320, height: 640 },
   { width: 768, height: 1024 },
@@ -72,10 +36,8 @@ export const AUTHORIZE_TITLES = {
 const SCHEMES = ["light", "dark"] as const;
 type Scheme = (typeof SCHEMES)[number];
 
-/** Tailwind's `transition-colors` with the outline left out: the house fade. */
 const HOUSE_FADE = "color, background-color, border-color, text-decoration-color";
 
-/** The app follows the system scheme live (`src/lib/theme.ts`); wait for `.dark` to follow. */
 async function scheme(page: Page, colorScheme: Scheme): Promise<void> {
   await page.emulateMedia({ colorScheme });
   await page.waitForFunction(
@@ -84,10 +46,6 @@ async function scheme(page: Page, colorScheme: Scheme): Promise<void> {
   );
 }
 
-/**
- * One width and scheme, with the rail or the bottom bar that width mounts —
- * or, on `/authorize`, which runs with no shell, none.
- */
 async function at(
   page: Page,
   size: { width: number; height: number },
@@ -97,19 +55,9 @@ async function at(
   await page.setViewportSize(size);
   await scheme(page, colorScheme);
   if (!bare) await expect(size.width >= 768 ? rail(page) : primaryBar(page)).toBeVisible();
-  // A scheme change fades every `transition-ui-colors` row; a read or a shot
-  // taken mid-fade sees the colour between the two themes.
   await animationsSettled(page);
 }
 
-/**
- * Waits out every animation on the page that ends, but three: a loop (a
- * loading pulse), which never ends; the fill behind `CheckEmailView`'s "Resend
- * in …s", which ends only with the wait, 30 or 120 seconds, so a flow on the
- * "Check your email" screen never stalls here; and the fade under a dialog's
- * title, which runs on the dialog's scroll rather than on time and ends only
- * when the dialog is scrolled.
- */
 async function animationsSettled(page: Page): Promise<void> {
   await page.evaluate(() =>
     Promise.all(
@@ -126,23 +74,15 @@ async function animationsSettled(page: Page): Promise<void> {
   );
 }
 
-// By selector, not role: a modal menu or dialog hides the rest of the page from
-// the accessibility tree, and `at()` still has to find the shell behind it.
 const primaryBar = (page: Page) => page.locator('nav[aria-label="Primary"]');
 const rail = (page: Page) => page.locator("aside");
 
-/**
- * Whether a dialog's title sits alone in its header and centred in the
- * dialog: `text-align: center`, no button beside it, and its text's middle
- * within 1px of the dialog's. One boolean, so a rerun reads the same.
- */
 async function titleCentred(dialog: Locator, title: Locator): Promise<boolean> {
   const [dialogBox, centred] = await Promise.all([
     dialog.boundingBox(),
     title.evaluate((el) => ({
       align: getComputedStyle(el).textAlign,
       buttons: el.parentElement?.querySelectorAll("button").length ?? -1,
-      // The words' own box, line boxes and all, not the title element's.
       box: (() => {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -159,13 +99,6 @@ async function titleCentred(dialog: Locator, title: Locator): Promise<boolean> {
   );
 }
 
-/**
- * A dialog's title row at rest, as `@shared/ui`'s `DialogHeader` draws it: it
- * sticks to the top of the panel, draws no line under it (its 1px edge is
- * clear), and the fade under it is not drawn while nothing has scrolled under
- * it. One string, `<position> <edge colour> <fade opacity>`, so a rerun reads
- * the same.
- */
 function titleRowAtRest(title: Locator): Promise<string> {
   return title.evaluate((el) => {
     const header = el.parentElement!;
@@ -175,7 +108,6 @@ function titleRowAtRest(title: Locator): Promise<string> {
   });
 }
 
-/** The names of the buttons in the footer `cancel` sits in, in order, joined by " | ". */
 function footerRow(cancel: Locator): Promise<string> {
   return cancel.evaluate((el) =>
     [...(el.parentElement?.querySelectorAll("button") ?? [])]
@@ -184,12 +116,10 @@ function footerRow(cancel: Locator): Promise<string> {
   );
 }
 
-/** One computed property of `target`. */
 function computed(target: Locator, property: string): Promise<string> {
   return target.evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property);
 }
 
-/** `value` resolved by the browser as a colour, on a probe beside `target`. */
 function painted(target: Locator, value: string): Promise<string> {
   return target.evaluate((el, colour) => {
     const probe = document.createElement("span");
@@ -201,10 +131,6 @@ function painted(target: Locator, value: string): Promise<string> {
   }, value);
 }
 
-/**
- * The value `property` takes on a probe that wears `classes` beside `target`,
- * so the probe sits in the same scope and the class decides it.
- */
 function probed(target: Locator, classes: string, property: string): Promise<string> {
   return target.evaluate(
     (el, [cls, prop]) => {
@@ -219,7 +145,6 @@ function probed(target: Locator, classes: string, property: string): Promise<str
   );
 }
 
-/** Font size and weight, in one string: "14px 500", read from one element in one pass. */
 function type(target: Locator): Promise<string> {
   return target.evaluate((el) => {
     const style = getComputedStyle(el);
@@ -227,26 +152,22 @@ function type(target: Locator): Promise<string> {
   });
 }
 
-/** Font size and weight a probe wearing `classes` takes beside `target`. */
 async function probedType(target: Locator, classes: string): Promise<string> {
   return `${await probed(target, classes, "font-size")} ${await probed(target, classes, "font-weight")}`;
 }
 
-/** Padding on all four sides, in one string. */
 async function padding(target: Locator): Promise<string> {
   const sides = ["top", "right", "bottom", "left"] as const;
   const read = await Promise.all(sides.map((side) => computed(target, `padding-${side}`)));
   return read.join(" ");
 }
 
-/** Waits out `target`'s running transitions, so a read is of the settled colour. */
 async function settled(target: Locator): Promise<void> {
   await target.evaluate((el) =>
     Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))),
   );
 }
 
-/** Outline style, width and offset, in one string. */
 async function outline(target: Locator): Promise<string> {
   const [style, width, offset] = await Promise.all([
     computed(target, "outline-style"),
@@ -256,11 +177,6 @@ async function outline(target: Locator): Promise<string> {
   return `${style} ${width} ${offset}`;
 }
 
-/**
- * An overlay's held frame, read as Musubi's fade with no scale: no transform
- * on it, and opacity 0 as it starts to open or part-faded half-way out
- * (DESIGN.md §Motion).
- */
 function fadesOnly(flow: Flow, what: string, run: "open" | "close", frame: HeldFrame): void {
   const when = run === "open" ? "as it opens" : "half-way out";
   flow.check(`${what}: no transform ${when}`, true, frame.identity);
@@ -268,11 +184,6 @@ function fadesOnly(flow: Flow, what: string, run: "open" | "close", frame: HeldF
   else flow.check(`${what}: part-faded half-way out`, true, frame.opacity > 0 && frame.opacity < 1);
 }
 
-/**
- * A sheet's held frame, read as its slide below `md` (DESIGN.md §Motion): at
- * full opacity and unscaled throughout, its own height below the bottom edge
- * as it starts to open, part-way down half-way out.
- */
 function slides(flow: Flow, what: string, run: "open" | "close", frame: HeldFrame): void {
   const when = run === "open" ? "as it opens" : "half-way out";
   flow.check(`${what}: unscaled ${when}`, 1, frame.scale);
@@ -292,7 +203,6 @@ function slides(flow: Flow, what: string, run: "open" | "close", frame: HeldFram
   }
 }
 
-/** Focus `before` from script, then Tab to `target`, as a keyboard user arrives. */
 async function tabTo(page: Page, before: Locator, target: Locator): Promise<void> {
   await before.focus();
   await page.keyboard.press("Tab");
@@ -300,7 +210,6 @@ async function tabTo(page: Page, before: Locator, target: Locator): Promise<void
   expect(await target.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
 }
 
-/** Shoots the view at `size` × `colorScheme`, after `settle`. */
 async function shoot(
   page: Page,
   view: string,
@@ -317,9 +226,6 @@ async function shoot(
       await at(page, size, colorScheme, options.bare);
       await settle();
       if (options.whole) {
-        // The page scrolls inside the app's column, not the document, so a
-        // full-page shot would stop at the viewport. Grow the viewport to the
-        // column's whole height instead.
         const extra = await page.evaluate(() => {
           const column = document.querySelector("article")!.closest(".overflow-y-auto")!;
           return column.scrollHeight - column.clientHeight;
@@ -335,7 +241,6 @@ async function shoot(
   }
 }
 
-/** An `/authorize` screen, which has no shell, at `AUTHORIZE_WIDTHS` in both schemes. */
 function shootAuthorize(page: Page, view: string, settle: () => Promise<void>): Promise<void> {
   return shoot(page, view, settle, { widths: AUTHORIZE_WIDTHS, bare: true });
 }
@@ -358,7 +263,6 @@ export async function authorizeShots(
   );
 }
 
-/** Where Settings → Security's change of email is shot: the narrowest phone, and the width the layout's one breakpoint flips at. */
 const CHANGE_EMAIL_WIDTHS = [
   { width: 320, height: 640 },
   { width: 768, height: 1024 },
@@ -387,8 +291,6 @@ export async function changeEmailShots(
         `change-email-${view}`,
         async () => {
           await expect(ready).toBeVisible();
-          // Centred, so a phone shows the step clear of its bottom bar and
-          // a sheet over it shows what it was opened from.
           await section.evaluate((el) => el.scrollIntoView({ block: "center" }));
           const past = await section.evaluate((el) => ({
             width: window.innerWidth,
@@ -410,7 +312,6 @@ export async function changeEmailShots(
   );
 }
 
-/** Rail, bottom bar, borders and focus, on the signed-in Connections page. */
 async function shell(flow: Flow, page: Page): Promise<void> {
   const discover = rail(page).getByRole("link", { name: "Discover" });
 
@@ -543,24 +444,11 @@ async function shell(flow: Flow, page: Page): Promise<void> {
   );
 }
 
-/**
- * The rail's theme menu and account menu, then the phone's account menu: the
- * shared radio rows and their `aria-checked`, the house outline on two
- * controls drawn by hand, the account menu's separator as a hairline, and the
- * fade with no scale each menu opens and closes on. The account menu is also
- * the profile switcher; an account of one profile has nothing to switch to,
- * so it shows no profile rows (`musubi-passkey` switches between two once
- * Settings has added the second).
- */
 async function menus(flow: Flow, page: Page): Promise<void> {
   await at(page, DESKTOP, "light");
-  // Out of the way of every menu, so no row takes the pointer's highlight.
   await page.mouse.move(0, 0);
   const theme = rail(page).getByRole("button", { name: /^Theme:/ });
   const rows = page.getByRole("menuitemradio");
-  // The rows again, by their `role` attribute, for reads that do not wait:
-  // Kobalte can hide `<body>` from the accessibility tree for a frame or two
-  // as a menu opens or unmounts, and the role engine then finds no row.
   const rowsNow = page.locator('[role="menu"] [role="menuitemradio"]');
   await flow.step("surfaces: open the theme menu from the keyboard", async () => {
     await theme.focus();
@@ -587,8 +475,6 @@ async function menus(flow: Flow, page: Page): Promise<void> {
     await painted(rows.nth(1), "var(--ui-surface-sunk)"),
     await computed(rows.nth(1), "background-color"),
   );
-  // Musubi maps the contract's menu-row corner to its 8px `--radius-md`; its
-  // small corner, 6px, is a checkbox's (`musubi-account-deletion`).
   flow.check(
     "theme menu: a row takes the 8px menu-row corner",
     "8px",
@@ -634,7 +520,6 @@ async function menus(flow: Flow, page: Page): Promise<void> {
 
   await at(page, PHONE, "light");
   const header = page.locator("header");
-  // Found by its name: the avatar says nothing, so the trigger names itself.
   const avatar = header.getByRole("button", { name: /^Account menu, @/ });
   await flow.step("surfaces: reach the top bar's account menu from the keyboard", () =>
     tabTo(page, header.getByRole("button", { name: /^Theme:/ }), avatar),
@@ -644,7 +529,6 @@ async function menus(flow: Flow, page: Page): Promise<void> {
     "solid 2px 2px",
     await outline(avatar),
   );
-  // With one profile, the first row the keyboard reaches is the one to add another.
   const add = page.getByRole("menuitem", { name: "Add a profile" });
   const barOpened = await holdOverlay(page, '[role="menu"]', "ui-enter", 0);
   await flow.step("surfaces: open the top bar's account menu", async () => {
@@ -669,23 +553,8 @@ async function menus(flow: Flow, page: Page): Promise<void> {
   });
 }
 
-/**
- * A sheet: "Create a new profile", which Settings' add-a-profile card opens, at
- * the phone width. It slides up from its own height below the edge as it opens
- * and is part-way down half-way out, at full opacity and unscaled (DESIGN.md
- * §Motion); its title sits alone in the header, centred, at Musubi's title
- * step; its footer holds Cancel, then the commit. Then a finger drags it down
- * by its title row and lets go past a quarter of its height: it follows the
- * finger to the pixel, and closes. The finger goes through Chromium's own
- * input pipeline (CDP `Input.dispatchTouchEvent`), each event stamped with its
- * own time, so `touch-action` and the drag's speed are as on a phone. Shoots
- * the sheet at rest and half way down. Every check runs while the sheet is
- * idle: nothing is typed, so closing it changes nothing a later step reads.
- */
 async function profileSheet(flow: Flow, page: Page): Promise<void> {
   await at(page, PHONE, "light");
-  // The card's button, pressed only while the sheet is shut: the form's submit
-  // inside the sheet has the same name.
   const open = page.getByRole("button", { name: "Create profile" });
   const dialog = page.getByRole("dialog", { name: "Create a new profile" });
   const title = dialog.getByRole("heading", { name: "Create a new profile" });
@@ -739,9 +608,6 @@ async function profileSheet(flow: Flow, page: Page): Promise<void> {
   const session = await page.context().newCDPSession(page);
   const x = box.x + box.width / 2;
   const y0 = box.y + box.height / 2;
-  // The scripted clock starts a second behind the page's and stays behind it,
-  // so no event waits on its own time: the drag closes on distance, held
-  // still before the lift, so only the order of the stamps matters.
   let t = Date.now() / 1000 - 1;
   const touch = async (kind: "touchStart" | "touchMove" | "touchEnd", y?: number) => {
     await session.send("Input.dispatchTouchEvent", {
@@ -776,18 +642,9 @@ async function profileSheet(flow: Flow, page: Page): Promise<void> {
     0,
     await dialog.count(),
   );
-  // The session stays attached until the page closes: detached here, it left
-  // the passkey ceremonies later in `musubi-passkey` unanswered by the page's
-  // virtual authenticator.
 }
 
-/**
- * Settings: the Profile section's name and the add-a-profile card's title at
- * title size, its hint in secondary ink and its field on the 8px corner, then
- * Security's rows and rules, drawn as hairlines.
- */
 async function security(flow: Flow, page: Page, profileName: string): Promise<void> {
-  // A passkey row: `Card radius="md" padding="sm"` inside its `li`, the nested row's 8px corner.
   const row = page
     .locator("li")
     .filter({ has: page.getByRole("button", { name: /^Rename / }) })
@@ -799,15 +656,12 @@ async function security(flow: Flow, page: Page, profileName: string): Promise<vo
     await rail(page).getByRole("link", { name: "Settings" }).click();
     await expect(hint).toBeVisible();
   });
-  // The card's head, first in the page; Settings' profiles list names it again.
   const name = page.getByRole("main").getByText(profileName, { exact: true }).first();
   flow.check(
     "settings: the profile's name is at title size and 500",
     await probedType(name, "text-title font-medium"),
     await type(name),
   );
-  // The person has one profile and a fresh browser, so the card that offers a
-  // second one shows; its `CardTitle` is the one card title Musubi draws.
   const onboarding = page.getByRole("heading", { name: "Add another profile" });
   await expect(onboarding).toBeVisible();
   flow.check(
@@ -871,14 +725,6 @@ async function security(flow: Flow, page: Page, profileName: string): Promise<vo
   );
 }
 
-/**
- * Settings → Security's own parts, each read against a probe wearing the
- * classes the contract gives it: the panel headings at `DialogTitle`'s type,
- * a passkey row as a nested `Card` (8px corner, 16px inside, the card's
- * fill), its meta line and its actions 40px tall on a phone, the only
- * passkey's Remove disabled and described by the line that says why, and the
- * "Signing in somewhere new?" summary taking Button's ring from the keyboard.
- */
 async function securityPanelSurfaces(flow: Flow, page: Page, row: Locator): Promise<void> {
   for (const name of ["Passkeys", "Authenticator app", "Recovery codes"]) {
     const heading = page.getByRole("heading", { name, exact: true });
@@ -909,13 +755,7 @@ async function securityPanelSurfaces(flow: Flow, page: Page, row: Locator): Prom
     await phoneTall(flow, row.getByRole("button", { name: /^Rename / }), "security: Rename");
     await phoneTall(flow, row.getByRole("button", { name: /^Remove / }), "security: Remove");
   });
-  // `onPhone` hands the scheme back to the system, which the app follows
-  // live: pin light again and wait for `.dark` to follow, or the probe and
-  // the summary below can be read either side of the switch.
   await at(page, DESKTOP, "light");
-  // The account's one passkey: its Remove is disabled, and the line under the
-  // list says why. Disabled, it takes no focus, so the keyboard reaches the
-  // summary from Rename.
   const remove = row.getByRole("button", { name: /^Remove / });
   flow.check("security: the only passkey's Remove is disabled", true, await remove.isDisabled());
   flow.check(
@@ -936,7 +776,6 @@ async function securityPanelSurfaces(flow: Flow, page: Page, row: Locator): Prom
     `none ${await probed(summary, "ring-2 ring-ui-focus", "box-shadow")}`,
     `${await computed(summary, "outline-style")} ${await computed(summary, "box-shadow")}`,
   );
-  // Focus leaves the page's controls, so the shots after this show no ring.
   await summary.evaluate((el) => (el as HTMLElement).blur());
 }
 
@@ -982,10 +821,6 @@ export async function removalSheetSurfaces(flow: Flow, page: Page, sheet: Locato
       PHONE.height,
       Math.round((box?.y ?? 0) + (box?.height ?? 0)),
     );
-    // On a phone short enough that the sheet passes its 85% cap, the built
-    // stylesheet's scroll timeline holds: scrolled to the end, the title row
-    // is still stuck and the fade under it is whole. Read before the shot,
-    // which cancels a scroll-driven run for its frame.
     await page.setViewportSize({
       width: PHONE.width,
       height: Math.floor(((box?.height ?? 0) - 48) / 0.85),
@@ -1010,13 +845,6 @@ export async function removalSheetSurfaces(flow: Flow, page: Page, sheet: Locato
   });
 }
 
-/**
- * `/privacy` and `/terms`: the page head and the body, on Musubi's scale.
- * Each is reached inside the app, as the router's own move to a new address,
- * so neither lists the profiles. Each signed-in page load lists them, and
- * `musubi-passkey` keeps its lists to eight of the run's ten a minute. A legal
- * route's deep link is `musubi-passkey`'s terms tab, opened signed out.
- */
 async function legal(flow: Flow, page: Page): Promise<void> {
   for (const [view, title] of [
     ["privacy", "Privacy Notice"],
@@ -1064,9 +892,6 @@ async function legal(flow: Flow, page: Page): Promise<void> {
         await computed(prose.locator("strong").first(), "font-weight"),
       );
     }
-    // The contact address: a link inside a sentence on /privacy, and the
-    // whole paragraph under "Contact" on /terms. `.prose-legal` sets no rule
-    // on `a`, so the link classes alone decide it.
     const address = prose.locator('a[href^="mailto:"]').first();
     await settled(address);
     flow.check(
@@ -1131,16 +956,8 @@ export async function musubiSurfaces(flow: Flow, page: Page, profileName: string
   await page.emulateMedia({ colorScheme: null });
 }
 
-/**
- * Every button and link in the shell and each Settings tab at 390px, read
- * where `security` leaves the page: the top bar, the bottom bar, the banners
- * and notices, and the page. A link inside a sentence is left out, as WCAG
- * 2.5.8 leaves it: it is set in the sentence's own line. Moves between tabs
- * inside the page, so no page load lists the profiles again.
- */
 async function phoneTargets(flow: Flow, page: Page): Promise<void> {
   const sections = page.getByRole("navigation", { name: "Settings sections" });
-  // By name and height, once each: the shell's controls are on every tab.
   const short = new Set<string>();
   await at(page, PHONE, "light");
   for (const tab of ["Profile", "Account", "Security", "Connected apps"]) {
@@ -1172,10 +989,6 @@ async function phoneTargets(flow: Flow, page: Page): Promise<void> {
   );
 }
 
-/**
- * Runs `body`, then puts back the viewport the flow had, the system scheme and
- * the system's motion preference.
- */
 async function restoring(page: Page, body: () => Promise<void>): Promise<void> {
   const viewport = page.viewportSize();
   try {
@@ -1229,19 +1042,13 @@ export async function otpDigitSurfaces(flow: Flow, page: Page, box: Locator): Pr
   });
 }
 
-/** The vertical space between the bottom of `above` and the top of `below`, in whole px. */
 async function gapBetween(above: Locator, below: Locator): Promise<string> {
-  // The two boxes are read one after the other, so every animation that ends
-  // is waited out first and nothing on the page moves between the reads, but
-  // a loading pulse and the Resend wait's fill, which `animationsSettled`
-  // leaves running.
   await animationsSettled(above.page());
   const [a, b] = await Promise.all([above.boundingBox(), below.boundingBox()]);
   if (!a || !b) return "no box";
   return `${Math.round(b.y - (a.y + a.height))}px`;
 }
 
-/** The text of every element `target`'s `aria-describedby` names, in order. */
 function description(target: Locator): Promise<string> {
   return target.evaluate((el) =>
     (el.getAttribute("aria-describedby") ?? "")
@@ -1252,11 +1059,6 @@ function description(target: Locator): Promise<string> {
   );
 }
 
-/**
- * A plain `Field` label (`@shared/ui`'s `Field`, `labelTreatment="plain"`):
- * `Label`'s default look — the control type step at 500, the full ink, the
- * words as written — 6px above its control.
- */
 async function plainLabel(
   flow: Flow,
   name: string,
@@ -1285,13 +1087,7 @@ async function plainLabel(
   );
 }
 
-/**
- * A form dialog's body and footer: the fields padded 16px from the dialog's
- * edge, the actions in `DialogFooter` under a hairline. `field` is one of the
- * body's fields, `action` the footer's commit button.
- */
 async function formDialog(flow: Flow, label: string, field: Locator, action: Locator) {
-  // The field sits in its label's column; the column sits in the body.
   const body = field.locator("xpath=../..");
   const footer = action.locator("xpath=..");
   flow.check(
@@ -1313,10 +1109,6 @@ async function formDialog(flow: Flow, label: string, field: Locator, action: Loc
   );
 }
 
-/**
- * A dialog's `DialogTitle`, on Musubi's title step at 500 (DESIGN.md
- * §Typography), alone in its header and centred (§Responsive layout, Dialogs).
- */
 async function dialogTitle(flow: Flow, label: string, dialog: Locator, name: string) {
   const title = dialog.getByRole("heading", { name });
   flow.check(
@@ -1387,7 +1179,6 @@ export async function orgListSurfaces(flow: Flow, page: Page, link: Locator): Pr
   await restoring(page, async () => {
     for (const colorScheme of SCHEMES) {
       await at(page, DESKTOP, colorScheme);
-      // Off the row: a read under the pointer would see the hover fill.
       await page.mouse.move(0, 0);
       await settled(card);
       flow.check(
@@ -1401,13 +1192,11 @@ export async function orgListSurfaces(flow: Flow, page: Page, link: Locator): Pr
       "16px",
       await computed(card, "border-top-left-radius"),
     );
-    // An organisation's avatar is a square with 8px corners (the owner's D5).
     flow.check(
       "organisations: an organisation's avatar has 8px corners",
       "8px",
       await computed(card.locator("[data-org-avatar]"), "border-top-left-radius"),
     );
-    // The card keeps its fill under the pointer; the chevron marks the hover.
     const chevron = card.locator("svg");
     await link.hover();
     await settled(chevron);
@@ -1438,8 +1227,6 @@ export async function orgListSurfaces(flow: Flow, page: Page, link: Locator): Pr
  */
 export async function orgRosterSurfaces(flow: Flow, page: Page, memberName: string): Promise<void> {
   const main = page.getByRole("main");
-  // The organisation's avatar is a square with 8px corners; a person's stays
-  // a circle (the owner's D5).
   flow.check(
     "organisation: its avatar has 8px corners",
     "8px",
@@ -1545,7 +1332,6 @@ export async function authorizeDeadSurfaces(flow: Flow, page: Page): Promise<voi
     await page.goto(`${ORIGINS.musubi}/authorize`);
     await expect(heading).toBeVisible();
   });
-  // The heading and its line share a block inside the card.
   const box = heading.locator("xpath=../..");
   await restoring(page, async () => {
     for (const colorScheme of SCHEMES) {
@@ -1568,7 +1354,6 @@ export async function authorizeDeadSurfaces(flow: Flow, page: Page): Promise<voi
   });
 }
 
-/** The colours a CSS block names: `--name` to its value, as written. */
 function customProperties(block: string): Record<string, string> {
   return Object.fromEntries(
     [...block.matchAll(/--([\w-]+):\s*([^;}]+)/g)].map(([, name, value]) => [
@@ -1578,13 +1363,11 @@ function customProperties(block: string): Record<string, string> {
   );
 }
 
-/** The first `selector { … }` block at the top level of Musubi's `App.css`. */
 function appCssBlock(css: string, selector: string): Record<string, string> {
   const start = css.indexOf(`\n${selector} {\n`);
   return customProperties(css.slice(start, css.indexOf("\n}", start + 1)));
 }
 
-/** osn-api's policy for its own error page: its inline style, and nothing else. */
 const ERROR_PAGE_POLICY =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
 
@@ -1732,8 +1515,6 @@ export async function authorizeThirdPartySurfaces(flow: Flow, page: Page): Promi
     await painted(chip, "var(--border)"),
     await computed(chip, "border-top-color"),
   );
-  // The app's name is its own words: it breaks anywhere, and at 320px the
-  // checks under it stay on screen beside it.
   const name = page.getByRole("heading", { level: 1 });
   flow.check(
     "authorize: the app's name breaks anywhere",
@@ -1780,7 +1561,6 @@ export async function authorizeThirdPartySurfaces(flow: Flow, page: Page): Promi
  */
 export async function signedOutSurfaces(flow: Flow, page: Page, message: string): Promise<void> {
   const main = page.getByRole("main");
-  // No `.first()`: strict mode fails if the note draws its button twice.
   const signIn = main.getByRole("button", { name: "Sign in" });
   const note = main.getByRole("status").filter({ hasText: message });
   await expect(signIn).toBeVisible();
@@ -1850,8 +1630,6 @@ export async function registerFieldSurfaces(flow: Flow, page: Page): Promise<voi
     ),
   );
 
-  // Kobalte gives the popover's panel `role="dialog"` too; the positioner
-  // Popper wraps it in tells it from the register dialog.
   const panel = '[data-popper-positioner] [role="dialog"]';
   const uses = page.locator(panel);
   const opened = await holdOverlay(page, panel, "ui-enter", 0);
@@ -1886,7 +1664,6 @@ export async function signInLinkSurfaces(flow: Flow, page: Page): Promise<void> 
     dialog.getByText("Email or @handle", { exact: true }),
     identifier,
   );
-  // No error line is up, so this is the standalone link, not the one inside a line.
   const link = dialog.getByRole("button", { name: "Lost your passkey?" });
   const proceed = dialog.getByRole("button", { name: "Continue" });
   flow.check(
@@ -2006,7 +1783,6 @@ export async function busyButtonSurfaces(
   button: Locator,
   label: string,
 ): Promise<void> {
-  // The orb's module loads on demand; until it lands a box holds its room.
   const orb = button.locator('canvas[aria-hidden="true"]');
   await expect(orb).toHaveCount(1);
   await busyButtonHeld(flow, button, label, "busy");
@@ -2029,12 +1805,6 @@ export async function busyButtonSurfaces(
   });
 }
 
-/**
- * A link inside a sentence (`Button`'s `link` at `inline`, or an `<a>` wearing
- * its classes): underlined at rest 2px under the text, in its sentence's own
- * size and weight, in the accent ink. The sentence is the link's parent.
- * `what` starts each check's name.
- */
 async function inlineLink(flow: Flow, what: string, link: Locator): Promise<void> {
   const sentence = link.locator("xpath=..");
   flow.check(
@@ -2069,8 +1839,6 @@ export async function authorizeSignInSurfaces(flow: Flow, page: Page): Promise<v
   const link = page.getByRole("button", { name: "Create one" });
   const sentence = link.locator("xpath=..");
   await expect(link).toBeVisible();
-  // The app's name leads at the display step, the panel's own heading
-  // under it at the title step, and the panel draws no frame of its own.
   const client = page.getByRole("heading", { level: 1 });
   const heading = page.getByRole("heading", { name: "Sign in to Musubi", exact: true });
   flow.check(
@@ -2089,8 +1857,6 @@ export async function authorizeSignInSurfaces(flow: Flow, page: Page): Promise<v
   await restoring(page, async () => {
     await page.mouse.move(0, 0);
     await settled(link);
-    // A `<button>` stays one box at `display: inline` (Chromium computes
-    // `inline-block`), so "no box" is no padding and no height past its line.
     flow.check("authorize: Create one has no padding", "0px 0px 0px 0px", await padding(link));
     flow.check(
       "authorize: Create one is one line of its sentence tall",
@@ -2142,10 +1908,6 @@ export async function totpSetupSurfaces(flow: Flow, page: Page): Promise<void> {
     6,
     await row.getByRole("textbox", { name: /^Code from the app Digit [1-6]$/ }).count(),
   );
-  // The card's column: the viewport less `main`'s `px-4`, the card's 12px
-  // below `md` (`Card padding="section"`) and its 1px edges. The boxes share
-  // it at a gap of 4px to 8px, to 48px each (`OtpInput`'s geometry), so at
-  // 320px each is over the 40px floor a 260px column gives.
   const widths = [
     { width: 320, column: "262px", box: "40.3px" },
     { width: 390, column: "332px", box: "48px" },
@@ -2190,8 +1952,6 @@ export async function totpSetupSurfaces(flow: Flow, page: Page): Promise<void> {
 export async function securityLoadingSurfaces(flow: Flow, page: Page): Promise<string> {
   const view = page.getByRole("heading", { name: "Passkeys", exact: true }).locator("xpath=../..");
   const region = view.locator(':scope > [aria-busy="true"]');
-  // One block per width: the row is taller below `md`, so the placeholder
-  // draws the one this width shows.
   const block = region.locator('[aria-hidden="true"]').filter({ visible: true });
   await expect(block).toBeVisible();
   const height = await computed(block, "height");
@@ -2220,8 +1980,6 @@ export async function securityLoadingSurfaces(flow: Flow, page: Page): Promise<s
       await computed(block, "animation-name"),
     );
   });
-  // Shot under reduced motion: the pulse never ends, and `at()` waits for
-  // every running animation to finish before a shot.
   await flow.step("surfaces: shoot Settings → Security while the list loads", () =>
     restoring(page, async () => {
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2231,7 +1989,6 @@ export async function securityLoadingSurfaces(flow: Flow, page: Page): Promise<s
   return height;
 }
 
-/** Where Settings → Security's session list and its sheet are shot: the narrowest phone, and the width the layout flips at. */
 const SESSIONS_WIDTHS = [
   { width: 320, height: 844 },
   { width: 768, height: 1024 },
@@ -2247,7 +2004,6 @@ const SESSIONS_WIDTHS = [
  */
 export async function sessionsSurfaces(flow: Flow, page: Page, panel: Locator): Promise<void> {
   const chip = panel.getByText("This device", { exact: true });
-  // The sign-in's toast, gone before the shots, so it covers no row.
   await expect(page.locator("[data-toast-id]")).toHaveCount(0);
   flow.check(
     "sessions: This device's tag takes the secondary ink",
@@ -2298,7 +2054,6 @@ export async function sessionsSurfaces(flow: Flow, page: Page, panel: Locator): 
  */
 export async function sessionsSheetSurfaces(flow: Flow, page: Page, sheet: Locator): Promise<void> {
   const action = sheet.getByRole("button", { name: "Sign out everywhere else" });
-  // No toast over the shots.
   await expect(page.locator("[data-toast-id]")).toHaveCount(0);
   flow.check(
     "sessions sheet: the title sits alone in the header, centred",

@@ -11,23 +11,10 @@ export class HostCodeError extends Data.TaggedError("HostCodeError")<{
   readonly cause?: unknown;
 }> {}
 
-/** Display name for the synthetic host family + its single member. The web
- *  invite renders these only behind the "preview" banner, so they never reach
- *  a real guest. */
 const HOST_FAMILY_NAME = "Host Preview";
 const HOST_GUEST_FIRST = "Wedding";
 const HOST_GUEST_LAST = "Host";
 
-/**
- * Mint a `HOST-*` claim code with 128 bits of CSPRNG entropy (16 raw
- * `crypto.getRandomValues` bytes, hex-encoded) — well above the project's
- * 112-bit credential bar and far stronger than the 32-bit family code, because
- * this one code unlocks every event in the wedding. Raw bytes (not UUID hex,
- * which wastes bits on fixed version/variant nibbles) give full entropy per
- * char. The `HOST-` prefix keeps it visually distinct from family codes and out
- * of their namespace. Host codes are organiser deep-links, never hand-typed, so
- * the length is unconstrained by the guest input's manual cap.
- */
 function mintHostPublicId(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -61,12 +48,6 @@ export const hostCodeService = {
       const db = yield* DbService;
       const now = new Date();
 
-      // `run` is declared `void`: each caller hands over a Drizzle write (or a
-      // `commitBatch`) whose result nobody here reads — the write either landed
-      // or threw, and that is the whole contract. TypeScript's "return value is
-      // ignored" rule lets a builder returning a row/`D1Result`, a Promise, or
-      // nothing at all satisfy it, and `Promise.resolve(...)` below still awaits
-      // the async drivers properly.
       const write = (op: string, run: () => void) =>
         Effect.tryPromise({
           try: () => Promise.resolve(run()),
@@ -75,7 +56,6 @@ export const hostCodeService = {
           Effect.tapError((err) => Effect.logError("host-code write failed", { op: err.reason })),
         );
 
-      // Find-or-create the single host family for this wedding.
       const [existing] = yield* dbQuery(() =>
         db
           .select({ id: families.id, publicId: families.publicId })
@@ -108,7 +88,6 @@ export const hostCodeService = {
         );
       }
 
-      // Ensure the host family has exactly one member to carry event links.
       const [hostGuest] = yield* dbQuery(() =>
         db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)).all(),
       );
@@ -133,9 +112,6 @@ export const hostCodeService = {
         );
       }
 
-      // (Re-)link the host guest to every event in the wedding. Idempotent:
-      // only the missing links are inserted, so repeated previews are cheap and
-      // newly imported events get picked up on the next call.
       const eventRows = yield* dbQuery(() =>
         db.select({ id: events.id }).from(events).where(eq(events.weddingId, weddingId)).all(),
       );
@@ -149,9 +125,6 @@ export const hostCodeService = {
       const linked = new Set(existingLinks.map((l) => l.eventId));
       const missing = eventRows.filter((e) => !linked.has(e.id));
       if (missing.length > 0) {
-        // One atomic batch (D1) / sequential run (bun:sqlite) instead of a
-        // round-trip per event. `onConflictDoNothing` + the guest_events
-        // PK keep it idempotent across concurrent previews.
         const statements = missing.map((e) =>
           db
             .insert(guestEvents)

@@ -1,5 +1,35 @@
 # @osn/osn
 
+## 3.63.5
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/coordination@0.1.8
+  - @shared/crypto@0.18.3
+  - @shared/db-utils@0.15.1
+  - @shared/email@0.25.1
+  - @shared/observability@0.28.4
+  - @shared/openapi-tools@0.1.12
+  - @shared/rate-limit@0.4.4
+  - @shared/turnstile@0.2.46
+  - @osn/db@0.33.5
+
+## 3.63.4
+
+### Patch Changes
+
+- df6ab6c: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [df6ab6c]
+  - @osn/db@0.33.4
+  - @shared/crypto@0.18.2
+
+## 3.63.3
+
+### Patch Changes
+
+- 1e5375f: An account deletion request that lands while a cancel, a hard delete or another deletion request of the same account is still running on bun:sqlite now writes nothing and is refused, instead of recording the redacted profiles as what a cancel puts back, or failing with a database error and keeping its deletion record. Its job is written only while the account has no tombstone and no job, every later statement only while that job stands, and the answer comes from the tombstone it wrote. A cancel deletes the job only while the account is tombstoned, so it never takes the job of a deletion request still part way. A cancel reopens at most one app enrolment per app, the earliest its restore record names, where two closed at the deletion's time would both have reopened.
+
 ## 3.63.2
 
 ### Patch Changes

@@ -8,7 +8,6 @@ import {
   restoreWedding,
 } from "../../src/lib/wedding-lifecycle";
 
-/** An `authFetch` that answers every request with `res`. */
 const answering = (res: Response): AuthFetch => (async () => res) as unknown as AuthFetch;
 
 const json = (body: unknown, status: number) =>

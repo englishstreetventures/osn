@@ -1,7 +1,6 @@
 import { type DisplayNameRefusal, displayNameRefusal, trimDisplayName } from "@osn/db/display-name";
 import { Effect, Schema } from "effect";
 
-/** What a caller is told for each refusal; none quotes the name. */
 const REFUSAL_MESSAGES = {
   too_long: "A display name is too long",
   unassigned: "A display name cannot hold a hidden or control character",
@@ -10,13 +9,6 @@ const REFUSAL_MESSAGES = {
   invisible: "A display name must show something",
 } as const satisfies Record<DisplayNameRefusal, string>;
 
-/**
- * The rule of `@osn/db/display-name`, which every writer of a display name
- * applies. Every route that takes a display name (profile create, the profile
- * edit, sign-up) declares `DISPLAY_NAME_MAX_LENGTH` on its body, and the
- * services hold the whole rule again here, so a name the HTTP boundary refuses
- * is refused for every other caller too.
- */
 const DisplayNameInput = Schema.String.check(
   Schema.makeFilter((name: string) => {
     const refusal = displayNameRefusal(name);

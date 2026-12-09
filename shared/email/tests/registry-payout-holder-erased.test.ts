@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { renderTemplate } from "../src/templates";
 
-/**
- * The email a wedding's remaining owners get when the owner who connected its
- * Stripe account deletes their account. The wedding's name is written by an
- * owner, so it is escaped and kept off a second subject line.
- */
 describe("registry-payout-holder-erased", () => {
   it("escapes the wedding's name in the HTML and keeps the subject on one line", () => {
     const out = renderTemplate("registry-payout-holder-erased", {

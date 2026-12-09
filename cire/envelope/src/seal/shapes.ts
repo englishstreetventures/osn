@@ -25,20 +25,17 @@ export function rim(r: number): Outline {
   return points;
 }
 
-/** The same points, last first. */
 function backwards(points: readonly Point[]): Point[] {
   const out: Point[] = [];
   for (let i = points.length - 1; i >= 0; i--) out.push(points[i]!);
   return out;
 }
 
-/** The rim index nearest an angle. */
 function rimIndex(angle: number): number {
   const turn = angle / (Math.PI * 2);
   return ((Math.round(turn * RIM_POINTS) % RIM_POINTS) + RIM_POINTS) % RIM_POINTS;
 }
 
-/** Rim points from index `from` round to index `to`, both included, counter-clockwise. */
 function arc(outline: Outline, from: number, to: number): Point[] {
   const points: Point[] = [];
   let i = from;
@@ -49,7 +46,6 @@ function arc(outline: Outline, from: number, to: number): Point[] {
   }
 }
 
-/** A crack between two points, zig-zagging `amount` either side of the straight line. */
 function crack(a: Point, b: Point, steps: number, amount: number): Point[] {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   const length = Math.hypot(dx, dy) || 1;

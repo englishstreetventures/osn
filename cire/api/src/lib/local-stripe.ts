@@ -1,15 +1,3 @@
-/**
- * Where the local dev server sends Stripe calls when a stand-in answers them:
- * `STRIPE_API_URL` for the API host, `STRIPE_CONNECT_URL` for Connect's OAuth
- * token and deauthorize calls. The E2E suite sets both, to its own stand-in.
- *
- * Read by `src/local.ts` alone. Every call carries the platform's secret key,
- * so each must be a loopback origin and nothing else; anything else stops the
- * server rather than sending the key somewhere. The Worker never reads either,
- * and the secret inventory forbids both on every deployed tier. A refusal names
- * the variable, never its value.
- */
-
 import { loopbackOrigin } from "./loopback-origin";
 
 const STAND_IN = "a local Stripe stand-in";

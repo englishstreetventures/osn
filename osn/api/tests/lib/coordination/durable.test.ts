@@ -51,7 +51,6 @@ describe("durable ceremony store", () => {
     expect(await store.guess(KEY)).toEqual({ value: VALUE, n: 2 });
     expect(await store.take(KEY)).toEqual(VALUE);
     expect(await store.take(KEY)).toBeNull();
-    // Every call reached the one object, asked for in Oceania.
     expect(new Set(fake.names)).toEqual(new Set([`pending_totp_enroll:${KEY}`]));
     expect(new Set(fake.hints)).toEqual(new Set(["oc"]));
   });

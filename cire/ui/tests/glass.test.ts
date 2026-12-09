@@ -4,17 +4,8 @@ import { buttonClass } from "../src/button";
 import { GLASS_CHOICE, GLASS_FILL } from "../src/lib/glass";
 import tabsSource from "../src/segmented-tabs.tsx?raw";
 
-/*
- * `Button`'s `glass` is the strip's glass on a pill of its own. Tailwind reads
- * source as text, so its chosen look cannot be `GLASS_FILL` with a state put in
- * front at run time: it is written out again behind the chosen state. These hold the two copies to
- * one look, so the glass on a preset never drifts from the glass in a strip.
- */
-
-/** The chosen state's variant, as `GLASS_CHOICE` writes it. */
 const CHOSEN = "base:[&:is([aria-pressed=true],[aria-checked=true])]:";
 
-/** The strip's halfway hover colour and ink, as `segmented-tabs.tsx` writes them. */
 function stripHover(): string[] {
   return [...tabsSource.matchAll(/base:not-data-\[chosen\]:hover:(\[[^\]"]+\])/g)].map(
     (m) => m[1]!,

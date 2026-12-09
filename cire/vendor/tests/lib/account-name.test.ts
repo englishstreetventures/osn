@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { accountName } from "../../src/lib/account-name";
 
-/*
- * The name the account menu heads with and the account circle takes its
- * initial from: the best the session has, in order, and never empty, so the
- * circle never shows a blank before the session arrives.
- */
 describe("accountName", () => {
   it.each([
     [

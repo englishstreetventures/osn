@@ -1,6 +1,3 @@
-// Data layer for vendor-side enquiries. Pure async helpers over `authFetch`
-// (from useAuth()) — no module-level state. Mirrors vendor-store.ts idioms:
-// local ensureOk + safeJson, apiUrl from ./api, functions take authFetch first.
 import { apiUrl, friendlyError } from "./api";
 
 type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -17,7 +14,6 @@ export interface VendorEnquiryListItem {
   lastMessageAt: number;
   createdAt: number;
   updatedAt: number;
-  // Joined fields
   vendorName: string;
   category: string;
   weddingName: string;
@@ -30,7 +26,6 @@ export interface VendorEnquiryMessage {
   createdAt: number;
 }
 
-/** Read the response as JSON, or null if the body isn't JSON. */
 async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | null> {
   try {
     return (await res.json()) as T & { error?: string };
@@ -39,7 +34,6 @@ async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | nu
   }
 }
 
-/** Throw a trimmed server error message on non-2xx. */
 async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
   const body = await safeJson<{ error?: string }>(res);
@@ -118,9 +112,6 @@ export async function submitQuote(
   return body.enquiry;
 }
 
-/** Friendly error codes specific to enquiries, with fallback to the shared friendlyError. */
-// The key is an arbitrary server-supplied marker, so the contract is an
-// index signature and the `??` below is the real miss handler.
 interface EnquiryFriendlyMessages {
   readonly [marker: string]: string;
 }
@@ -133,7 +124,5 @@ const ENQUIRY_FRIENDLY: EnquiryFriendlyMessages = {
 
 export function friendlyEnquiryError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  // The table is closed; the message is not. Probing it with an arbitrary
-  // string is the point, and the `??` covers the miss.
   return ENQUIRY_FRIENDLY[msg] ?? friendlyError(err);
 }

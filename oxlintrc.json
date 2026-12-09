@@ -346,30 +346,30 @@
       {
         "allow": {
           "cire/host/tests/components/BudgetView.undo.browser.test.tsx": 2,
-          "cire/host/tests/components/ChecklistView.assign.test.tsx": 5,
-          "cire/host/tests/components/ChecklistView.test.tsx": 6,
+          "cire/host/tests/components/ChecklistView.assign.dom.test.tsx": 5,
+          "cire/host/tests/components/ChecklistView.dom.test.tsx": 6,
           "cire/host/tests/components/ChecklistView.undo.browser.test.tsx": 3,
-          "cire/host/tests/components/DirectoryBrowseView.test.tsx": 2,
-          "cire/host/tests/components/EnquiriesView.test.tsx": 1,
-          "cire/host/tests/components/EventsEditor.slice.test.tsx": 1,
-          "cire/host/tests/components/GettingStarted.test.tsx": 1,
+          "cire/host/tests/components/DirectoryBrowseView.dom.test.tsx": 2,
+          "cire/host/tests/components/EnquiriesView.dom.test.tsx": 1,
+          "cire/host/tests/components/EventsEditor.slice.dom.test.tsx": 1,
+          "cire/host/tests/components/GettingStarted.dom.test.tsx": 1,
           "cire/host/tests/components/GuestTable.compact.browser.test.tsx": 1,
-          "cire/host/tests/components/GuestTable.plus-one.test.tsx": 2,
-          "cire/host/tests/components/GuestsEditor.test.tsx": 2,
-          "cire/host/tests/components/HostsPanel.test.tsx": 16,
+          "cire/host/tests/components/GuestTable.plus-one.dom.test.tsx": 2,
+          "cire/host/tests/components/GuestsEditor.dom.test.tsx": 2,
+          "cire/host/tests/components/HostsPanel.dom.test.tsx": 16,
           "cire/host/tests/components/ModuleShell.view-arrive.browser.test.tsx": 1,
           "cire/host/tests/components/ModuleSidebar.keyboard.browser.test.tsx": 2,
           "cire/host/tests/components/OrganiserApp.realtime.browser.test.tsx": 2,
-          "cire/host/tests/components/Overview.checklist.test.tsx": 4,
+          "cire/host/tests/components/Overview.checklist.dom.test.tsx": 4,
           "cire/host/tests/components/Overview.look.browser.test.tsx": 1,
-          "cire/host/tests/components/Overview.test.tsx": 1,
+          "cire/host/tests/components/Overview.dom.test.tsx": 1,
           "cire/host/tests/components/RegistryView.undo.browser.test.tsx": 2,
-          "cire/host/tests/components/RsvpChangesCard.test.tsx": 1,
-          "cire/host/tests/components/RsvpView.changes.test.tsx": 3,
-          "cire/host/tests/components/SeatingView.test.tsx": 12,
-          "cire/host/tests/components/SettingsPanel.test.tsx": 1,
-          "cire/host/tests/components/invite/FaqEditor.test.tsx": 1,
-          "cire/host/tests/components/invite/InviteMessageCopy.test.tsx": 1,
+          "cire/host/tests/components/RsvpChangesCard.dom.test.tsx": 1,
+          "cire/host/tests/components/RsvpView.changes.dom.test.tsx": 3,
+          "cire/host/tests/components/SeatingView.dom.test.tsx": 12,
+          "cire/host/tests/components/SettingsPanel.dom.test.tsx": 1,
+          "cire/host/tests/components/invite/FaqEditor.dom.test.tsx": 1,
+          "cire/host/tests/components/invite/InviteMessageCopy.dom.test.tsx": 1,
           "cire/host/tests/lib/run-time-write.test.ts": 1,
           "cire/host/tests/lib/tasks-store.test.ts": 2,
           "cire/invites/tests/components/AnimatedModal.browser.test.tsx": 1,
@@ -379,8 +379,8 @@
           "cire/invites/tests/designs/gala/InviteHeader.test.tsx": 2,
           "cire/ui/tests/file-input.browser.test.tsx": 1,
           "cire/ui/tests/message-thread.browser.test.tsx": 4,
-          "cire/vendor/tests/components/VendorApp.thread-chunk.test.tsx": 1,
-          "musubi/social/tests/App.pending-deletion.test.tsx": 1,
+          "cire/vendor/tests/components/VendorApp.thread-chunk.dom.test.tsx": 1,
+          "musubi/social/tests/App.pending-deletion.dom.test.tsx": 1,
           "musubi/social/tests/App.profile-sheet-load-failure.browser.test.tsx": 1,
           "musubi/social/tests/App.profiles.browser.test.tsx": 3,
           "musubi/social/tests/components/CheckEmailView.layout.browser.test.tsx": 2,
@@ -389,7 +389,7 @@
           "musubi/social/tests/pages/OrgDetailPage.decline.browser.test.tsx": 1,
           "osn/api/tests/d1/change-notices.test.ts": 1,
           "osn/api/tests/d1/waituntil.test.ts": 1,
-          "osn/auth-ui/tests/turnstile-theme.test.tsx": 2,
+          "osn/auth-ui/tests/turnstile-theme.dom.test.tsx": 2,
           "shared/billing/tests/billing/access.test.ts": 1,
           "shared/observability/tests/plugin.test.ts": 1,
           "shared/observability/tests/wrangler/workers-observability.e2e.ts": 1,
@@ -451,7 +451,7 @@
           "shared/realtime/tests/d1/hub.test.ts": 14,
           "shared/ui/tests/orb.browser.test.tsx": 1,
           "tools/e2e/tests/fixtures.test.ts": 2,
-          "tools/lab/tests/stories.test.tsx": 1,
+          "tools/lab/tests/stories.dom.test.tsx": 1,
           "tools/oxlint/house/tests/no-literal-motion.test.ts": 3,
           "tools/oxlint/house/tests/no-module-scope-process-env.test.ts": 3,
           "tools/oxlint/house/tests/no-unbounded-in-array.test.ts": 2,
@@ -467,11 +467,12 @@
     // Off: both reject the layout AGENTS.md requires, tests in `tests/` at
     // the package root mirroring `src/`. They report 577 and 1,584 files.
     "landmines-structure/colocated-tests": "off",
-    "landmines-structure/test-file-names": "off"
-    // landmines-style (`no-comments`) and landmines-types
-    // (`no-explicit-return-types`) are not in jsPlugins, so neither rule can
-    // be switched on here by accident. no-comments waits on
-    // englishstreetventures/osn#2437.
+    "landmines-structure/test-file-names": "off",
+    // Code keeps directives, licence headers, TSDoc on exports, and one-line
+    // `// WARNING:` and `// DEFER:` comments: wiki/conventions/code-comments.md.
+    "landmines-style/no-comments": ["error", { "allow": ["WARNING", "DEFER"] }]
+    // landmines-types (`no-explicit-return-types`) is not in jsPlugins, so it
+    // cannot be switched on here by accident.
     // house/no-non-subscribing-store-read is scoped to cire/**/*-store.ts in
     // the "overrides" block below, not turned on here — the pattern it flags
     // (`cache.get(id)?.accessor()`) is a cire-specific organiser-cache
@@ -705,10 +706,11 @@
     // `shadcn/...`. Needs Node >= 20.19, and landmines needs 22.18: the
     // `lint` CI job and release.yml's lint count pin Node 24 for them.
     "@shadcn/lint",
-    // Only the testing and structure plugins: the rules above are all they
+    // The testing, structure and style plugins: the rules above are all they
     // hold that this repo runs.
     { "name": "landmines-testing", "specifier": "@interfere/landmines/testing" },
-    { "name": "landmines-structure", "specifier": "@interfere/landmines/structure" }
+    { "name": "landmines-structure", "specifier": "@interfere/landmines/structure" },
+    { "name": "landmines-style", "specifier": "@interfere/landmines/style" }
   ],
   "ignorePatterns": [
     "node_modules",

@@ -1,26 +1,3 @@
-/**
- * The opening: a full-screen overlay holding a WebGL scene of a sealed
- * envelope whose card is the invite's own hero, drawn live with the
- * HTML-in-Canvas API.
- *
- * The overlay is a `<div data-envelope-overlay>` appended to the host (the
- * page's `<body>`), so no transformed ancestor can trap it. Inside it, the
- * `<canvas content="drawable">` holds the hero's clone and draws the scene, and
- * one `<button>` covering the screen takes every tap, click, Enter and Space;
- * its text, "Open your invitation", is its name and is the prompt that fades in
- * when the guest has not tapped for a few seconds.
- *
- * The opening ends on a frame that is the hero exactly: a viewport-sized plane
- * at z = 0, the camera at `fitDistance`, the texture at device-pixel size, and
- * colour management off so each texel reaches the screen unchanged. The page
- * underneath is then uncovered and the overlay fades out over a picture
- * identical to it.
- *
- * This module touches none of the page's `<html>` attributes; the invite's
- * mount script owns them. It reports through promises instead: {@link
- * EnvelopeScene.ready}, then {@link EnvelopeScene.landed}.
- */
-
 import {
   AmbientLight,
   ColorManagement,
@@ -74,9 +51,7 @@ export const BREAK_ATTR = "data-envelope-break";
 export const OPEN_LABEL = "Open your invitation";
 
 const FOV = 35;
-/** Device pixels per CSS pixel, at most: a texture past it costs memory no screen shows. */
 const MAX_DPR = 3;
-/** How wide the card's paper edge is while it is in the envelope, in CSS pixels. */
 const CARD_EDGE = 5;
 
 export interface EnvelopeSceneOptions {
@@ -140,10 +115,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
   let layout: EnvelopeLayout | null = null;
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 1, 10_000);
-  // Every material in the scene is `transparent`, so three draws them all in
-  // one list ordered by `renderOrder` (it draws opaque materials first,
-  // whatever their order). At opacity 1 a transparent material writes its
-  // texel unchanged, so the card's last frame is still the hero exactly.
   const cardEdge = new Mesh(
     new PlaneGeometry(1, 1),
     new MeshBasicMaterial({
@@ -190,8 +161,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     resolveLanded = resolve;
     rejectLanded = reject;
   });
-  // Observed by the mount once it has revealed the scene; a failure before
-  // then is reported through `ready` instead.
   landed.catch(() => {});
 
   const measure = (): Viewport => {
@@ -213,7 +182,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     camera.updateProjectionMatrix();
   };
 
-  /** Builds the envelope and seal for the current viewport, replacing any built before. */
   const buildPaper = () => {
     envelope?.group.removeFromParent();
     envelope?.dispose();
@@ -222,7 +190,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     envelope = buildEnvelope(
       layout,
       {
-        // A step lighter than the page, so the open liner reads against it.
         ground: cssVar(doc, "--color-surface-raised", cssVar(doc, "--color-bg", "#14261b")),
         ink: cssVar(doc, "--color-gold", "#c9a86a"),
       },
@@ -239,7 +206,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     scene.add(envelope.group);
   };
 
-  /** Places everything for `phase` at `progress` (0-1 through it). */
   const pose = () => {
     if (!layout || !envelope || !seal) return;
     const { width: W, height: H } = viewport;
@@ -253,14 +219,11 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
       phase === "slide" ? easeInOutCubic(p(SLIDE_S)) : phase === "fill" || phase === "done" ? 1 : 0;
     const fill = phase === "fill" ? easeInOutCubic(p(FILL_S)) : phase === "done" ? 1 : 0;
 
-    // The envelope drops away and fades as the card comes forward.
     envelope.group.position.set(0, layout.centreY - H * 0.55 * easeInCubic(fill), 0);
     const paper = 1 - clamp01(fill / 0.6);
     envelope.setOpacity(paper);
     seal.setOpacity(paper);
 
-    // The card: a window onto the hero, full width, its height growing with
-    // the card until the plane is the viewport and the window the whole hero.
     const restY = layout.centreY + lerp(layout.cardRestY, layout.cardLiftY, lift);
     const cw = lerp(layout.cardWidth, W, fill);
     const ch = lerp(layout.cardHeight, H, fill);
@@ -306,8 +269,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     phase = next;
     overlay.dataset["phase"] = next;
     if (next === "slide" && card) {
-      // The hero may have changed since the first clone (a returning
-      // household's title, say); the card lands on the hero as it is now.
       fresh = false;
       const refreshing = card.refresh(viewport);
       void (async () => {
@@ -361,8 +322,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
   };
 
   const start = () => {
-    // Bounded: a seal that never lets go, or frames that never come, end in
-    // the page as it is rather than in a guest stuck behind the overlay.
     deadline = win.setTimeout(() => {
       if (phase !== "done") rejectLanded(new Error("envelope: the opening did not land"));
     }, OPENING_DEADLINE_MS);
@@ -370,7 +329,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     enter("breaking");
     delete overlay.dataset["prompt"];
     win.clearTimeout(promptTimer);
-    // The style handed to the seal, readable on the overlay.
     overlay.setAttribute(BREAK_ATTR, options.breakStyle);
     const breaking = seal?.break(options.breakStyle);
     void (async () => {
@@ -385,7 +343,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
   button.addEventListener("click", () => {
     if (!armed || disposed || overlay.dataset["state"] !== "shown") return;
     if (phase === "sealed") {
-      // Inside the tap's own handler: Chrome allows a vibration only here.
       haptic("open");
       start();
     } else if (phase !== "done") {
@@ -393,28 +350,19 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     }
   });
 
-  // A lost context (Android drops them for backgrounded tabs) draws nothing
-  // again; the page underneath is shown instead.
   canvas.addEventListener("webglcontextlost", () => {
     rejectLanded(new Error("envelope: WebGL context lost"));
   });
 
-  // The head stylesheet makes every other child of `<body>` inert while the
-  // page is covered, so focus can only land outside the overlay on what sits
-  // outside them, such as a browser extension's controls added to `<html>`.
-  // While the envelope waits, that focus comes back to the button.
   const onFocusIn = (event: FocusEvent) => {
     if (phase !== "sealed" || overlay.dataset["state"] !== "shown") return;
     const target = event.target;
     if (!(target instanceof Node) || overlay.contains(target)) return;
-    // The consent prompt and its preferences are modal dialogs in the top
-    // layer; focus inside them is theirs.
     if (target instanceof Element && target.closest("dialog[open]")) return;
     button.focus({ preventScroll: true });
   };
   doc.addEventListener("focusin", onFocusIn);
 
-  /** Fits the scene to the overlay's size now, if it changed. */
   const resize = () => {
     resizeRequest = 0;
     if (disposed || !renderer || phase === "done") return;
@@ -435,8 +383,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     requestDraw();
   };
 
-  // A dragged window edge, or a phone's address bar sliding, fires `resize`
-  // many times a frame; the rebuild runs once per frame at the latest size.
   const onResize = () => {
     if (disposed || resizeRequest) return;
     resizeRequest = win.requestAnimationFrame(resize);
@@ -445,15 +391,11 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
 
   const ready = (async () => {
     if (!options.hero()) throw new Error("envelope: no hero");
-    // Already loaded by `prepareCard`; the seal's letter is drawn in it.
     await doc.fonts?.load(`600 100px ${displayFont(doc)}`).catch(() => []);
     if (disposed) throw new Error("envelope: disposed");
 
     viewport = measure();
     ColorManagement.enabled = false;
-    // Multisampling only where a pixel is big enough for its edges to show:
-    // at 2x and above they are already sub-pixel, and the buffers it adds
-    // are several times the drawing buffer's size.
     renderer = new WebGLRenderer({ canvas, alpha: true, antialias: viewport.dpr < 2 });
     renderer.outputColorSpace = LinearSRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
@@ -493,8 +435,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     cardEdge.material.dispose();
     cardFace.geometry.dispose();
     cardFace.material.dispose();
-    // `dispose` frees three's programs and textures, not the context and its
-    // drawing buffer; those would wait for the detached canvas to be collected.
     const lost = renderer?.getContext().isContextLost() ?? true;
     renderer?.dispose();
     if (!lost) renderer?.forceContextLoss();

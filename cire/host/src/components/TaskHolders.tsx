@@ -25,14 +25,10 @@ export interface Holder {
   seat?: SeatFace;
 }
 
-/** Faces on a stack before the rest are counted in a "+N" bubble. */
 const FACES = 3;
-/** More people than this, and the popover opens on a search. */
 const SEARCH_ABOVE = 5;
 
-/** Built on the first list a row names, then kept for every row after. */
 let conjunction: Intl.ListFormat | undefined;
-/** "Sam Lee, @jo and Priya Raman". */
 const listOf = (names: string[]) =>
   (conjunction ??= new Intl.ListFormat("en-AU", { type: "conjunction" })).format(names);
 
@@ -76,9 +72,6 @@ interface TaskHoldersProps {
  * role: "Held by Sam Lee and @jo".
  */
 export default function TaskHolders(props: TaskHoldersProps) {
-  // The faces go by seat id, so a change of who holds the task, or the seats
-  // arriving, keeps every face still there — and its photo, and whether that
-  // photo failed to load — rather than building it again.
   const faces = createMemo(() => props.holders.slice(0, FACES).map((h) => h.hostId));
   const rest = () => props.holders.slice(FACES);
   const holderById = createMemo(() => new Map(props.holders.map((h) => [h.hostId, h])));
@@ -93,18 +86,6 @@ export default function TaskHolders(props: TaskHoldersProps) {
     return `Held by ${listOf(holders.map((h) => nameOf(h)!))}`;
   };
 
-  // Each layer of the stack is positioned (the faces are, for their photos),
-  // so they paint in document order and every one covers the edge of the one
-  // before it — the + last, on top. One left static would paint under all of
-  // them. A face's own name shows on hover, for a sighted reader with a mouse;
-  // a screen reader hears the names once, from the text above.
-  //
-  // `beforePlus`: the + follows the stack. It covers the count's edge as it
-  // covers a face's — the 8px overlap and its 2px ring — so the count holds
-  // that strip as padding at its inline end, and its figures, however many,
-  // keep 7px clear of the +'s ring; that padding makes it a pill always. With
-  // nothing after it the count is a disc with its figures centred, until they
-  // need more room.
   const stack = (beforePlus: boolean): JSX.Element => (
     <>
       <For each={faces()}>
@@ -144,7 +125,6 @@ export default function TaskHolders(props: TaskHoldersProps) {
             fallback={
               <Show when={props.open}>
                 <span
-                  // A picture with a name: an `<img>` would need a file to show.
                   // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
                   role="img"
                   aria-label="Nobody assigned yet"
@@ -165,11 +145,9 @@ export default function TaskHolders(props: TaskHoldersProps) {
   );
 }
 
-/** The + trigger and its popover, for an owner or editor. */
 function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) => JSX.Element }) {
   const [open, setOpen] = createSignal(false);
   const openedBy = createOpenedBy();
-  /** The people list's answer to a key pressed on the panel itself. */
   let fromPanel: ((e: KeyboardEvent) => void) | undefined;
 
   return (
@@ -206,18 +184,11 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         </span>
       </Popover.Trigger>
       <Popover.Portal>
-        {/* It opens with the focus on the panel, so nobody is highlighted and
-            no ring shows until the pointer or a key moves there. */}
         <Popover.Content
           onOpenAutoFocus={focusPanelOnOpen}
           data-instant={openedBy.instant() ? "" : undefined}
           class="droplet-popover border-border bg-surface-raised z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none"
           onKeyDown={(e: KeyboardEvent) => {
-            // On the panel itself, Tab and the list's keys move into the
-            // people (`fromPanel`). Anywhere else, and Shift+Tab from the
-            // panel, Tab would carry the focus out of a popover portalled to
-            // the end of the page, past everything; it closes it instead, and
-            // the focus goes back to the trigger.
             if (e.target === e.currentTarget && !(e.key === "Tab" && e.shiftKey)) {
               fromPanel?.(e);
             } else if (e.key === "Tab") {
@@ -238,9 +209,7 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
   );
 }
 
-/** No person highlighted: where the popover opens. */
 const NOBODY = -1;
-/** The keys the list answers. */
 const LIST_KEYS: ReadonlySet<string> = new Set([
   "ArrowDown",
   "ArrowUp",
@@ -250,12 +219,8 @@ const LIST_KEYS: ReadonlySet<string> = new Set([
   " ",
 ]);
 
-/** The people in the popover: a listbox of toggles, with a search above it
- *  once there are more than five. Nobody is highlighted until the pointer
- *  moves over someone or a key moves the highlight. */
 function PeopleList(
   props: TaskHoldersProps & {
-    /** Hands the popover what to do with a key pressed on its panel. */
     answerPanel: (answer: (e: KeyboardEvent) => void) => void;
   },
 ) {
@@ -269,9 +234,6 @@ function PeopleList(
 
   const searchable = () => (props.seats?.length ?? 0) > SEARCH_ABOVE;
   const seatById = createMemo(() => new Map(props.seats?.map((s) => [s.hostId, s])));
-  // By seat id, not by seat object: a re-read of the seats hands back new
-  // objects, and a list keyed by object would rebuild every row under the
-  // reader's highlight.
   const people = createMemo(() => {
     const ids = (props.seats ?? []).map((s) => s.hostId);
     const me = props.viewerHostId;
@@ -293,10 +255,6 @@ function PeopleList(
     if (id !== undefined) props.onToggle(id);
   };
 
-  /** Arrows, Home and End move the highlight; Enter toggles it. Space toggles
-   *  only on the list itself: in the search it types the space a name has.
-   *  With nobody highlighted, ArrowDown starts at the first person and ArrowUp
-   *  at the last, and Enter and Space toggle nobody. */
   const onKeyDown = (e: KeyboardEvent, spaceToggles: boolean) => {
     const count = results().length;
     switch (e.key) {
@@ -328,19 +286,13 @@ function PeopleList(
     }
   };
 
-  // Keep the highlight in range as the search narrows the list.
   createEffect(() => {
     const count = results().length;
     if (active() >= count) setActive(count - 1);
   });
 
-  /** Where the keys go inside the popover: the search when there is one. */
   const keyTarget = () => (searchable() ? searchRef : listRef);
 
-  // A key pressed on the panel, where the focus starts: Tab moves into the
-  // search or the list; the list's own keys move in and act there, so Enter
-  // toggles whoever the pointer left highlighted; with a search, a key that
-  // types moves into it and types there.
   props.answerPanel((e) => {
     const into = keyTarget();
     if (!into) return;
@@ -356,12 +308,6 @@ function PeopleList(
     }
   });
 
-  // Follow the highlight with the list's own scroll, so arrowing past the fold
-  // works. Only the list moves, never the page: `scrollIntoView` scrolls every
-  // ancestor that scrolls, the page included, and the panel mounts at the
-  // page's top left and is put beside its trigger a frame later, so on a
-  // scrolled page it would carry the page up to that corner. Offsets, not
-  // boxes: they are the list's own layout, untouched by the panel's spring.
   createEffect(() => {
     const option = listRef?.querySelector<HTMLElement>(`[id="${optionId(active())}"]`);
     if (!listRef || !option) return;
@@ -373,10 +319,6 @@ function PeopleList(
     }
   });
 
-  // The seats can arrive after the focus moved onto the list alone. When they
-  // bring a search, the focus moves into it: Tab closes the popover, so from
-  // the list there would be no way to reach it. On the panel it stays, and
-  // the next key goes in.
   createEffect(() => {
     if (searchable() && listRef && document.activeElement === listRef) {
       searchRef?.focus({ preventScroll: true });
@@ -386,9 +328,6 @@ function PeopleList(
   const activeId = () =>
     active() !== NOBODY && active() < results().length ? optionId(active()) : undefined;
 
-  /** What the list says beside its options, read out politely as it changes:
-   *  that it is still looking, how many people a search matches, or that it
-   *  matches nobody. Nothing while the whole list shows. */
   const status = () => {
     if (props.seats === null) return props.seatsFailed ? "" : "Finding the people on this wedding…";
     if (!searchable() || !query().trim()) return "";
@@ -399,8 +338,6 @@ function PeopleList(
 
   return (
     <>
-      {/* Only while there is nobody to show: seats that arrive take it away
-          at once, before the read that brought them reports back. */}
       <Show when={props.seatsFailed && props.seats === null}>
         <div class="px-3 pb-2">
           <Notice tone="danger" alert>
@@ -438,8 +375,6 @@ function PeopleList(
             value={query()}
             onInput={(e) => {
               setQuery(e.currentTarget.value);
-              // Typing aims at the first match, so Enter takes it; an empty
-              // search aims at nobody.
               setActive(e.currentTarget.value.trim() ? 0 : NOBODY);
             }}
             onKeyDown={(e) => onKeyDown(e, false)}
@@ -450,8 +385,6 @@ function PeopleList(
       <ul
         ref={listRef}
         id={listId}
-        // A `<select multiple>` cannot hold a face and a tick beside each
-        // name, so this is the ARIA listbox the command palette also is.
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
         role="listbox"
         aria-label="People"
@@ -460,8 +393,6 @@ function PeopleList(
         aria-activedescendant={searchable() ? undefined : activeId()}
         tabindex={searchable() ? -1 : 0}
         onKeyDown={(e) => onKeyDown(e, true)}
-        // The house ring, drawn inside: the panel clips anything outside it.
-        // Positioned, so each person's offset is measured from the list.
         class="relative flex min-h-0 flex-col overscroll-contain p-1 focus-visible:-outline-offset-2"
         classList={{ "max-h-[14.75rem] overflow-y-auto": searchable() }}
       >
@@ -477,17 +408,12 @@ function PeopleList(
                 // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
                 role="option"
                 aria-selected={on()}
-                // The focus stays in the search or on the list: a click on a
-                // row must not take it to the popover's frame.
                 onMouseDown={(e) => e.preventDefault()}
                 onPointerMove={() => setActive(index())}
                 onClick={() => {
                   setActive(index());
                   props.onToggle(hostId);
                 }}
-                // The house ring stays on the search or the list and never
-                // reaches a person: a bar in the ring's colour marks the
-                // highlighted one instead, with gold ink on the name.
                 class="font-body transition-ui-colors relative flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out) before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-full"
                 classList={{ "bg-gold/10 before:bg-focus": lit() }}
               >
@@ -534,9 +460,6 @@ function PeopleList(
           }}
         </For>
       </ul>
-      {/* A status (`<output>`), outside the list, which holds people only.
-          Always there, never `display: none`, so a screen reader hears each
-          change; the count is for a screen reader alone, the rest shows. */}
       <output
         class="text-text-muted text-ui-sm block"
         classList={{

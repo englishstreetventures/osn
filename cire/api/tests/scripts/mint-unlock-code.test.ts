@@ -21,7 +21,6 @@ describe("parseMintArgs", () => {
     ).toEqual({
       tier: "gold",
       uses: 3,
-      // The code works through the whole of its last day, in UTC.
       expiresAt: new Date("2027-07-01T00:00:00.000Z"),
       createdBy: "script:ops_ana",
     });

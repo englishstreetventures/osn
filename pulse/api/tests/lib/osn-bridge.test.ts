@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Key generation is slow under the test runner and beside the point here.
 vi.mock("@shared/crypto", () => ({
   generateArcKeyPair: vi.fn().mockResolvedValue({
     privateKey: {} as CryptoKey,
@@ -13,8 +12,6 @@ vi.mock("@shared/crypto", () => ({
 
 import { notifyAppJoined, notifyAppLeft, verifyStepUp } from "../../src/lib/osn-bridge";
 
-// workerd fills `process.env` only inside a handler, so osn-api's origin is
-// read at each call: these set it after the module has loaded.
 describe("osn-bridge calls the OSN_API_URL set after the module loaded", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -67,9 +64,6 @@ describe("osn-bridge refuses a plain-http OSN_API_URL on a deployed tier", () =>
   });
 });
 
-// The ARC token goes to osn-api's configured origin and nowhere else: a
-// redirect, to `http://` or anywhere, comes back as its 3xx status and fails
-// the call.
 describe("osn-bridge does not follow a redirect from osn-api", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -94,8 +88,6 @@ describe("osn-bridge does not follow a redirect from osn-api", () => {
   });
 });
 
-// A timed-out enrolment call must not land later: interrupting it aborts the
-// request it sent.
 describe("osn-bridge aborts an interrupted enrolment call", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

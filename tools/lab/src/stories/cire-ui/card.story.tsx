@@ -30,7 +30,6 @@ function themesFor(choice: ThemeChoice): CireTheme[] {
   return choice === "both" ? ["dark", "light"] : [choice];
 }
 
-/** A wrapper that carries cire's whole `--ui-*` mapping for one theme. */
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   return (
     <div
@@ -114,11 +113,6 @@ export const Cards: Story<ThemeArgs> = {
   ),
 };
 
-/**
- * One `Card` with the props given, captioned with what the browser painted for
- * the property the step changes. The ref is on a wrapper, since `Card` takes
- * none; the card is its first child.
- */
 function Measured(props: {
   name: string;
   property: string;

@@ -13,6 +13,6 @@ export function toastMock(): { default: ToastFn; toast: ToastFn } {
   });
   return {
     default: toastFn,
-    toast: toastFn, // named export used by `import { toast } from "@shared/toast"`
+    toast: toastFn,
   };
 }

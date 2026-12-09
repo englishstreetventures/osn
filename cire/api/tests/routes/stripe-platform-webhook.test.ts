@@ -12,20 +12,6 @@ import { StripeError, type StripeClient } from "../../src/services/stripe";
 import { jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 
-/**
- * The endpoint that actually grants.
- *
- * What is load-bearing here:
- *   - it verifies against ITS OWN secret. The Connect endpoint's secret must
- *     not open this one — that is the whole reason there are two endpoints
- *     rather than one route with a second branch;
- *   - an event carrying `event.account` grants nothing, however well signed:
- *     a connected account naming itself must never move a wedding's tier;
- *   - Stripe redelivers, so a duplicate is the ordinary case;
- *   - it carries no Origin, so the CSRF guard must let it through — the
- *     failure that makes every other assertion here vacuous.
- */
-
 const PLATFORM_SECRET = "whsec_platform";
 const CONNECT_SECRET = "whsec_connect";
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -42,7 +28,6 @@ async function hmacHex(secret: string, payload: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Refunds the app asked Stripe for, and what the next one answers. */
 interface RefundLog {
   calls: { paymentIntentId: string; idempotencyKey: string }[];
   refuse: string | null;
@@ -75,9 +60,6 @@ function buildApp({
   const db = createDb(":memory:");
   seedDb(db);
   const app = createApp(db, {
-    // A configured allowlist, so the origin guard is ACTIVE. Without this the
-    // guard is skipped entirely and the exemption these deliveries rely on is
-    // never exercised.
     webOrigin: "http://localhost:4321",
     allowedOrigins: ["http://localhost:4321"],
     organiserOrigin: "https://host.test",
@@ -86,8 +68,6 @@ function buildApp({
     stripeWebhookSecret: CONNECT_SECRET,
     upgradePrices: { crimson: "price_c" },
     upgradeLimiter: createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
-    // Owner mail on: the address lookup answers once `mail.lookup` settles,
-    // and the transport keeps what it is handed.
     ...(mail === undefined
       ? {}
       : {
@@ -107,10 +87,6 @@ function buildApp({
 }
 type App = ReturnType<typeof buildApp>["app"];
 
-/**
- * A pending purchase, as `startPurchase` would have left one. A tier purchase
- * records the Price it opened at; a legacy per-module product predates that.
- */
 function seedPurchase(
   db: ReturnType<typeof createDb>,
   product: (typeof weddingUpgradePurchases.$inferInsert)["entitlement"] = "crimson",
@@ -137,7 +113,6 @@ function seedPurchase(
   return id;
 }
 
-/** No `Origin` header, the way Stripe actually sends it. */
 async function deliver(
   app: App,
   body: Record<string, unknown>,
@@ -209,10 +184,6 @@ describe("granting from a verified delivery", () => {
     expect(tierOf(db)).toMatchObject({ tier: "gold" });
   });
 
-  /**
-   * Money taken for a product that names no tier is given back, rather than
-   * answered 500 until Stripe stops asking.
-   */
   it("refunds a payment whose purchase names no tier", async () => {
     const { app, db, refunds } = buildApp();
     seedPurchase(db, "ai");
@@ -227,11 +198,6 @@ describe("granting from a verified delivery", () => {
     expect(db.$client.query("SELECT COUNT(*) AS n FROM platform_sales").get()).toEqual({ n: 0 });
   });
 
-  /**
-   * Checkout can charge something other than the Price — tax, a discount, a
-   * converted currency. The session is the purchase's own, so the payment
-   * bought the purchase's tier.
-   */
   it("grants a payment of another amount than the Price, from the purchase's own session", async () => {
     const { app, db } = buildApp();
     seedPurchase(db);
@@ -278,11 +244,6 @@ describe("granting from a verified delivery", () => {
 });
 
 describe("what must never grant", () => {
-  /**
-   * THE REASON THERE ARE TWO ENDPOINTS. If one secret opened both, the split
-   * would be decoration — and a branch on `event.account` alone is not a
-   * security boundary, because the account field is inside the body.
-   */
   it("refuses a delivery signed with the CONNECT endpoint's secret", async () => {
     const { app, db } = buildApp();
     seedPurchase(db);
@@ -294,8 +255,6 @@ describe("what must never grant", () => {
   });
 
   it("grants nothing for an event carrying a connected account", async () => {
-    // Belt and braces behind the separate secret: an account naming itself
-    // must not be able to move a wedding's tier.
     const { app, db } = buildApp();
     seedPurchase(db);
 
@@ -305,8 +264,6 @@ describe("what must never grant", () => {
   });
 
   it("grants nothing for a session that names no purchase of ours", async () => {
-    // This endpoint belongs to the platform account, which does whatever else
-    // it does. An unfamiliar session is ordinary, not an error.
     const { app, db, refunds } = buildApp();
     seedPurchase(db);
 
@@ -321,12 +278,6 @@ describe("what must never grant", () => {
     expect(refunds.calls).toEqual([]);
   });
 
-  /**
-   * The purchase id rides in `client_reference_id`, which any payment on this
-   * Stripe account can carry — a Payment Link lets the payer set it. A paid
-   * session that names a purchase of ours but is not the session the purchase
-   * holds did not come from cire's checkout: nothing granted, nothing refunded.
-   */
   it("grants and refunds nothing for a paid session naming our purchase that is not its own", async () => {
     const { app, db, refunds } = buildApp();
     seedPurchase(db);
@@ -345,8 +296,6 @@ describe("what must never grant", () => {
   });
 
   it("answers 200 and grants nothing for a purchase an operator refunded", async () => {
-    // A resend from the Stripe dashboard, or a retry after a 500, of a payment
-    // that was later refunded and the wedding lowered.
     const { app, db } = buildApp();
     seedPurchase(db);
     await deliver(app, completed());
@@ -396,8 +345,6 @@ describe("what must never grant", () => {
 
 describe("mounting", () => {
   it("does not exist without a signing secret", async () => {
-    // Nothing could be verified, and an endpoint that writes rows from
-    // unverified bodies is an unauthenticated write API.
     const { app } = buildApp({ platformSecret: null });
     const res = await deliver(app, completed());
     expect(res.status).toBe(404);
@@ -413,8 +360,6 @@ describe("mounting", () => {
   });
 
   it("leaves the Connect endpoint alone", async () => {
-    // A platform-shaped session arriving at the Connect endpoint still falls
-    // through as unknown — that route's behaviour is unchanged.
     const { app, db } = buildApp();
     seedPurchase(db);
     const res = await deliver(app, completed(), {
@@ -453,12 +398,6 @@ describe("a payment for a wedding deleted while its checkout was open", () => {
     expect(db.$client.query("SELECT COUNT(*) AS n FROM platform_sales").get()).toEqual({ n: 0 });
   });
 
-  /**
-   * Stripe counts a slow answer as a failed delivery, so the owners' mail goes
-   * after the answer, held by the request's `waitUntil`. The address lookup
-   * here does not answer until the response is in hand: a webhook that waited
-   * on the mail would never answer at all.
-   */
   it("answers before the owners are mailed, and mails them through the request's waitUntil", async () => {
     let answerLookup = () => {};
     const lookup = new Promise<void>((resolve) => {
@@ -489,12 +428,6 @@ describe("a payment for a wedding deleted while its checkout was open", () => {
     ).toEqual({ told: 1 });
   });
 
-  /**
-   * A refund Stripe refuses is acknowledged: the purchase reads `refunding`,
-   * so nothing can grant it, and the daily reconciliation asks Stripe again.
-   * A 500 would only replay Stripe's saved refusal and count against the
-   * endpoint until Stripe disabled it.
-   */
   it("acknowledges a refund Stripe refuses, keeping the purchase refunding for the next attempt", async () => {
     const { app, db, refunds } = buildApp();
     seedPurchase(db);
@@ -516,7 +449,6 @@ describe("a payment for a wedding deleted while its checkout was open", () => {
 });
 
 describe("a refund the bank returned", () => {
-  /** A purchase id of the shape cire mints, `upg_<uuid>`. */
   const OURS = "upg_0f8fad5b-d9cb-469f-a165-70867728950e";
   const refundFailed = (refundId: string, purchaseId = OURS) => ({
     id: "evt_rf",
@@ -552,18 +484,12 @@ describe("a refund the bank returned", () => {
     });
     expect(res?.status).toBe(200);
     expect(await jsonBody(res as Response)).toEqual({ received: true, outcome: "recorded" });
-    // The alarm names the charge, so a person can find it before returning money.
     expect(logs).toContain("pi_1");
     expect(
       db.$client.query("SELECT status FROM wedding_upgrade_purchases WHERE id = ?").get(OURS),
     ).toEqual({ status: "refund_failed" });
   });
 
-  /**
-   * Another integration's refund on the platform account can carry any
-   * metadata. Only a purchase id of the shape cire mints is read as cire's,
-   * so a stranger's refund raises no alarm about money cire owes.
-   */
   it("reads a failed refund naming a purchase id cire never mints as not ours", async () => {
     const { app } = buildApp();
     for (const purchaseId of ["upg_1", "order_42", `${OURS}x`]) {

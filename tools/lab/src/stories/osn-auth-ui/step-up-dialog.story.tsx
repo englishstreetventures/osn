@@ -34,7 +34,6 @@ import { Gallery, Mono } from "../design-system/chrome.tsx";
  */
 export const meta = { title: "osn/auth-ui/StepUpDialog", layout: "padded" as const };
 
-/** A request that never settles. */
 function never<T>(): Promise<T> {
   return new Promise<T>(() => {});
 }
@@ -48,7 +47,6 @@ const LINK: StepUpEmailRequest = {
   expiresAt: 1_900_000_000,
 };
 
-/** The request a new link starts, with a number of its own. */
 const NEW_LINK: StepUpEmailRequest = {
   requestId: "fixture-request-2",
   claimSecret: "fixture-secret-two",
@@ -56,7 +54,6 @@ const NEW_LINK: StepUpEmailRequest = {
   expiresAt: 1_900_000_000,
 };
 
-/** The first link sent, which the first poll finds expired; every later one is new and waits. */
 function expiringClient(answers: Partial<StepUpClient> = {}): StepUpClient {
   let sent = 0;
   return client({
@@ -67,7 +64,6 @@ function expiringClient(answers: Partial<StepUpClient> = {}): StepUpClient {
   });
 }
 
-/** Every call waits forever unless the story says otherwise. */
 function client(answers: Partial<StepUpClient> = {}): StepUpClient {
   return {
     passkeyBegin: () => Promise.resolve({ options: { challenge: "Zml4dHVyZQ" } }),
@@ -80,7 +76,6 @@ function client(answers: Partial<StepUpClient> = {}): StepUpClient {
   };
 }
 
-/** An account with an authenticator app set up. */
 const authenticator: TotpClient = {
   status: () =>
     Promise.resolve({ enrolled: true, label: "Phone", lastUsedAt: null, createdAt: 1_700_000_000 }),
@@ -89,7 +84,6 @@ const authenticator: TotpClient = {
   disable: () => never(),
 };
 
-/** The passkey prompt answered: a signed assertion, every field a placeholder. */
 const passingCeremony: RunPasskeyCeremony = () =>
   Promise.resolve({
     id: "fixture-credential",
@@ -103,24 +97,15 @@ const passingCeremony: RunPasskeyCeremony = () =>
     type: "public-key",
   });
 
-/** The passkey prompt open, never answered. */
 const heldCeremony: RunPasskeyCeremony = () => never();
 
-/** The passkey prompt closed by the person, as the browser reports it. */
 const refusedCeremony: RunPasskeyCeremony = () =>
   Promise.reject(Object.assign(new Error("fixture"), { name: "NotAllowedError" }));
 
 const WARNING = "You'll need another credential to sign in. Confirm it's you to remove it.";
 
-/** A step a story takes once the sheet is open: press the button `name`, or type a code. */
 type Step = { press: string } | { type: string } | { focusTab: true };
 
-/**
- * The opener, and the sheet open over it. `steps` run once after it opens,
- * each waiting for its button to appear (the authenticator factor shows once
- * its status read lands). Closing the sheet keeps the opener, which opens a
- * fresh one with no steps.
- */
 function Bench(props: {
   label: string;
   steps?: readonly Step[];
@@ -144,7 +129,6 @@ function Bench(props: {
   );
 }
 
-/** Takes `step` in the open sheet; false while what it needs has not appeared. */
 function take(step: Step): boolean {
   const sheet = document.querySelector('[role="dialog"]');
   if (!sheet) return false;
@@ -162,24 +146,16 @@ function take(step: Step): boolean {
     box.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
   }
-  // Coming back to the tab polls the emailed link at once.
   window.dispatchEvent(new Event("focus"));
   return true;
 }
 
-/** What a step looks for, as the line below names it when it is not found. */
 function wanted(step: Step): string {
   if ("press" in step) return `the button "${step.press}"`;
   if ("type" in step) return "the code boxes";
   return "the open sheet";
 }
 
-/**
- * Runs `steps` in order, each retried every 50ms for up to two seconds. A step
- * whose button never appears — a label renamed, say — stops the run and says
- * so in a line under the opener, so nobody judges the earlier state the sheet
- * was left in as the one the story names.
- */
 function Drive(props: { steps: readonly Step[] }) {
   const [missed, setMissed] = createSignal<string | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -191,7 +167,6 @@ function Drive(props: { steps: readonly Step[] }) {
     else if (tries < 40) timer = setTimeout(() => run(index, tries + 1), 50);
     else setMissed(wanted(step));
   }
-  // After the sheet's own focus move, which lands a tick after it opens.
   onMount(() => {
     timer = setTimeout(() => run(0, 0), 100);
   });
@@ -209,7 +184,6 @@ function Drive(props: { steps: readonly Step[] }) {
 
 type SheetProps = Omit<StepUpDialogOptions, "onToken" | "onCancel"> & StepUpCause;
 
-/** `props` as a function builds them afresh for each sheet the story opens. */
 function state(
   title: string,
   intro: JSX.Element,
@@ -652,10 +626,6 @@ const CEREMONIES = {
   none: undefined,
 } satisfies Record<PlaygroundArgs["passkey"], RunPasskeyCeremony | undefined>;
 
-/**
- * The line each purpose's caller gives the sheet (`osn/auth-ui/DESIGN.md` §8,
- * Musubi's step-up requests): a reason, or a removal's warning.
- */
 const PURPOSE_LINES = {
   passkey_register: { reason: "To add a passkey, confirm it's you." },
   passkey_delete: {
@@ -674,10 +644,6 @@ const PURPOSE_LINES = {
   cire_app_delete: { reason: "Cire asks Musubi to confirm it's you before it removes your data." },
 } satisfies Record<(typeof PURPOSES)[number], StepUpCause>;
 
-/**
- * The playground's line: its warning, else its reason. A host always gives
- * one, so with both fields blank the sheet says what the purpose's caller says.
- */
 function cause(purpose: (typeof PURPOSES)[number], reason: string, warning: string): StepUpCause {
   if (warning) return { warning, reason: reason || undefined };
   if (reason) return { reason };

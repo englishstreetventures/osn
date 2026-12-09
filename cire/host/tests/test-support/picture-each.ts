@@ -1,12 +1,6 @@
 import { expect } from "vitest";
 import { page } from "vitest/browser";
 
-/**
- * Pictures for a reviewer, from a browser test: the page as it stands at a
- * phone's width and a desktop's, light and dark. The host's and the vendor
- * portal's browser tests share it.
- */
-
 const VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 1280, height: 800 },

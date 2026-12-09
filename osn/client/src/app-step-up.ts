@@ -1,17 +1,3 @@
-/**
- * An app's step-up request, Musubi's half.
- *
- * An app whose own pages cannot run a step-up (cire's organiser portal holds
- * no OSN token, and passkeys are bound to Musubi's origin) asks osn-api for a
- * request over ARC and sends the person to Musubi's confirm page with its id.
- * The page reads the request, runs a step-up for the request's purpose, and
- * confirms; osn-api answers where to send the person back, with a code on the
- * address's fragment that only the app's page in the browser that asked can
- * use. Read by Musubi's `/confirm/:requestId` page.
- *
- * Each call ends at {@link STEP_UP_DEADLINE_MS}, as every step-up call does.
- */
-
 import { reach, readJson, withDeadline } from "./auth-fetch";
 import { safeJson } from "./response-body";
 import type { AuthFetch } from "./runtime";
@@ -34,13 +20,7 @@ export interface AppStepUpRequest {
 /** What a confirm answered. */
 export type AppStepUpConfirmed =
   | { readonly status: "confirmed"; readonly returnTo: string }
-  /** No pending request of this account by that id: gone, used, or never this account's. */
   | { readonly status: "gone" }
-  /**
-   * The passkey that confirmed was added by emailed link, authenticator code
-   * or recovery less than 72 hours ago. `holdEndsAt` (unix seconds) is when it
-   * can be used. The request stays pending.
-   */
   | { readonly status: "held"; readonly holdEndsAt: number };
 
 /**

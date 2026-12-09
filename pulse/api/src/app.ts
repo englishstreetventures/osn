@@ -114,22 +114,14 @@ export function createApp(options: AppOptions = {}) {
 
   const { write, discovery, share, exposure, authStart, authSession } = rateLimiters;
 
-  const base =
-    // `aot` is false on Workers — see `AppOptions.aot`.
-    new Elysia({ aot })
-      .use(corsOrigins ? cors({ origin: corsOrigins, credentials: true }) : cors())
-      .use(observabilityPlugin())
-      // CSRF guard for the cookie-authenticated surface — mounted before any
-      // route factory so it gates the whole app. Only fires when the request
-      // carries `pulse_web_session`; see `lib/origin-guard.ts` for why Pulse
-      // cannot guard every state-changing request the way cire does.
-      .use(originGuard(corsOrigins ?? []))
-      .use(healthRoutes({ serviceName: SERVICE_NAME }))
-      .get("/", () => ({ status: "ok", service: SERVICE_NAME }));
+  const base = new Elysia({ aot })
+    .use(corsOrigins ? cors({ origin: corsOrigins, credentials: true }) : cors())
+    .use(observabilityPlugin())
+    // WARNING: a route mounted above originGuard skips its CSRF check.
+    .use(originGuard(corsOrigins ?? []))
+    .use(healthRoutes({ serviceName: SERVICE_NAME }))
+    .get("/", () => ({ status: "ok", service: SERVICE_NAME }));
 
-  // Mounted in the same position either way: the plugin renders from the
-  // finished route table, so the document is identical wherever it sits, but a
-  // fixed position keeps the committed `shared/openapi/pulse.json` byte-stable.
   const withDocs = includeOpenapi
     ? base.use(
         openapi({

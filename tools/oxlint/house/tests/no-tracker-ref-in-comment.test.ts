@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const pluginEntry = join(packageDirectory, "index.ts");
 
-/** One oxlint diagnostic, cut down to the fields these tests assert on. */
 type Diagnostic = {
   message: string;
   code: string;
@@ -15,36 +14,21 @@ type Diagnostic = {
   labels?: { span: { offset: number; length: number } }[];
 };
 
-/**
- * Fixtures, keyed by file name. The rule reads comment text only, so a fixture
- * needs a comment and enough syntax to parse — nothing here is type-checked.
- * The reference shapes live in template literals, which are string content
- * rather than comments, so writing them here cannot trip the rule on this file.
- */
 const fixtures = {
   "tracker-ref.ts": `
 // Widened after osn-tracker#589 measured the fan-out.
 export const width = 500;
 `,
-  // The same private-issue reference under the shorter spelling this repo also
-  // uses — found live after the rule first shipped, so it needs its own case
-  // rather than trusting the "osn-tracker#" form to be the only one written.
   "tracker-ref-short-spelling.ts": `
 // Per-user connection list — never cached or stored (tracker#468).
 export const cacheHeader = "private, no-store";
 `,
-  // A space before the `#` is the fourth spelling of the same reference, and
-  // the one that survived two passes that had each declared the tree clean.
-  // Both prefixed and bare forms of it, so neither is covered by accident.
   "tracker-ref-spaced.ts": `
 // Fonts are self-hosted (tracker #98) — no third-party stylesheet to gate.
 export const fontSource = "self";
 // Bundle split measured under osn-tracker #287.
 export const chunkKb = 119;
 `,
-  // Five tags in the shapes the pre-review design would each have missed: a
-  // parenthesised one mid-line, a two-digit one, and tiers outside the
-  // security/perf pair, the state and design reviews' among them.
   "finding-id.ts": `
 // Bound checked at the edge (S-M1).
 export const a = 1;
@@ -57,31 +41,22 @@ export const d = 4;
 // Drawn with Eyebrow, as U-H1 asked.
 export const e = 5;
 `,
-  // One tag at the start of its line, one mid-sentence.
   "phase-code.ts": `
 // O3: short TTL for the challenge entry.
 export const ttl = 120_000;
 // Enforced during X1: the seed pass, before any request is served.
 export const seeded = true;
 `,
-  // The shape that appears throughout the tree: a finding tag used as a label,
-  // so its own trailing colon sits where a plan code's would. One reference,
-  // and so exactly one diagnostic — the finding tag, not a plan code as well.
   "finding-id-as-label.ts": `
 // S-M2: restrict CORS to a known origin allowlist.
 export const origins = [];
 `,
-  // A standard that numbers its clauses the way a plan numbers its phases. The
-  // citation is stable and is the kind of pointer the convention encourages, so
-  // it must not report — while a real plan code in the same file still does.
   "normative-citation.ts": `
 // Copenhagen Book M3: cap length at 255 to match the RFC 5321 mailbox limit.
 export const maxEmailLength = 255;
 // O3: enforced at the edge.
 export const enforced = true;
 `,
-  // Two more citation styles this repo actually uses, beyond the Copenhagen
-  // Book fixture above — neither should report.
   "normative-citation-other-standards.ts": `
 // WCAG M1: contrast ratio floor for body text.
 export const contrastFloor = 4.5;
@@ -96,8 +71,6 @@ export const b = 2;
 // Still used by removeMember — not a fold target in this plan.
 export const c = 3;
 `,
-  // Location precision: the tag sits on the block's fourth line, and that is
-  // the line the diagnostic must point at — not the line the block opens on.
   "multiline-block.ts": `
 /**
  * Caps fan-out width.
@@ -106,11 +79,6 @@ export const c = 3;
  */
 export const width = 500;
 `,
-  // Every line here is a near miss for one of the four patterns and must stay
-  // clean: present-tense "reported as" is ordinary prose, a bare issue number
-  // is a public cross-reference rather than a tracker finding, and neither
-  // "Step 1:" nor a compiler code puts a digit where the phase-code pattern
-  // needs one.
   "clean.ts": `
 // Anything slower is reported as a timeout.
 export const a = 1;
@@ -125,7 +93,6 @@ export const d = 4;
 
 let fixtureDirectory: string;
 
-/** Run oxlint over the fixture directory with only the house rule enabled. */
 function lintFixtures(): Diagnostic[] {
   const result = Bun.spawnSync({
     cmd: [
@@ -146,17 +113,14 @@ function lintFixtures(): Diagnostic[] {
   return parsed.diagnostics ?? [];
 }
 
-/** The fixture file names the rule reported, deduplicated and sorted. */
 function reportedFiles(diagnostics: Diagnostic[]): string[] {
   return [...new Set(diagnostics.map((d) => d.filename.split("/").at(-1) ?? ""))].toSorted();
 }
 
-/** Every diagnostic reported against one fixture file. */
 function forFixture(diagnostics: Diagnostic[], name: string): Diagnostic[] {
   return diagnostics.filter((d) => d.filename.endsWith(name));
 }
 
-/** The 1-indexed line each diagnostic points at, resolved against the fixture's own source. */
 function reportedLines(diagnostics: Diagnostic[], name: string): number[] {
   const source = fixtures[name as keyof typeof fixtures];
   return forFixture(diagnostics, name)

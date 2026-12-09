@@ -1,12 +1,3 @@
-/**
- * Unit tests for the OIDC browser-binding cookie helpers.
- *
- * The route tests only run under the non-secure local config, so the
- * `__Host-` secure branch — the one production uses — is pinned here: name
- * prefix, Secure attribute on set AND clear, and the set/read/clear naming
- * contract staying in lockstep. Mirrors `cookie-session.test.ts`.
- */
-
 import { describe, it, expect } from "vitest";
 
 import {
@@ -33,7 +24,6 @@ describe("buildBindingCookie", () => {
     expect(cookie).toContain("Path=/");
     expect(cookie).toContain("Max-Age=600");
     expect(cookie).toContain("Secure");
-    // __Host- forbids a Domain attribute — adding one silently kills the cookie.
     expect(cookie).not.toContain("Domain");
   });
 });

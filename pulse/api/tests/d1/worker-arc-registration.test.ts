@@ -14,22 +14,6 @@ import {
 
 import { BLOCK_BUDGET_MS } from "../../src/lib/worker-arc-keys";
 
-/**
- * pulse-api's Worker on workerd, the bundle `wrangler deploy` uploads, keeping
- * its two outbound ARC keys registered with osn-api (`src/lib/worker-arc-keys.ts`).
- * osn-api is a stand-in behind Miniflare's outbound service: it registers keys
- * as `POST /graph/internal/register-service` does, serves the access-token
- * JWKS, and answers an ARC call only when the token's kid is one it accepted
- * and the token verifies against that key, as osn-api's ARC middleware does.
- *
- * Each case boots a fresh Miniflare, so a fresh isolate with no key registered.
- *
- * It ends by writing `e2e-artifacts/pulse-api-workerd/results.json`: per case,
- * each request's status and the registrations it sent, how the stand-in
- * answered each ARC call, and any other outbound call. No kid, token, secret
- * or time goes in it, so a rerun writes the same bytes.
- */
-
 const HOOK_TIMEOUT_MS = 120_000;
 setDefaultTimeout(60_000);
 
@@ -41,10 +25,6 @@ const OSN = "https://osn.example";
 const PULSE = "https://api.pulse.example";
 const SECRET = "pulse-workerd-e2e-internal-service-secret";
 const SCOPES = "graph:read,graph:resolve-account,step-up:verify,app-enrollment:write";
-/**
- * Each key's life here, set by its own variable: a registration's life shows
- * which key it is for, and that the Worker read the variable.
- */
 const GRAPH_KEY_HOURS = 12;
 const LEAVE_APP_KEY_HOURS = 48;
 const HOUR_S = 3_600;
@@ -66,7 +46,6 @@ interface Registration {
   readonly kid: string;
   readonly serviceId: unknown;
   readonly allowedScopes: unknown;
-  /** Seconds from when it arrived to the key's end. */
   readonly lifeSeconds: number;
   readonly bearer: boolean;
   readonly jwk: string;
@@ -84,21 +63,16 @@ interface Step {
   readonly step: string;
   readonly method: string;
   readonly path: string;
-  /** 0 until the answer arrives. */
   status: number;
 }
 
-/** osn-api as pulse-api's Worker reaches it, recording each call. */
 class OsnStandIn {
   readonly registrations: Registration[] = [];
   readonly arcCalls: ArcCall[] = [];
   readonly stray: string[] = [];
-  /** Accepted kids and their public keys. */
   readonly accepted = new Map<string, CryptoKey>();
-  /** Registrations held unanswered while `holding`, until each is released. */
   readonly held: { readonly key: KeyName; release(): void }[] = [];
   holding = false;
-  /** The first this many registrations are refused with 503. */
   refuseFirst = 0;
   answered = 0;
   step = "";
@@ -106,7 +80,6 @@ class OsnStandIn {
 
   constructor(private readonly signer: AccessTokenSigner) {}
 
-  /** Settles at the stand-in's next change: a registration held or answered. */
   changed(): Promise<void> {
     return new Promise((resolve) => this.wakers.push(resolve));
   }
@@ -205,15 +178,11 @@ let signer: AccessTokenSigner;
 let mf: Miniflare | undefined;
 let osn: OsnStandIn;
 let steps: Step[];
-/** The Worker's log lines, as workerd writes them. */
 let logs: { readonly level: string; readonly message: string }[];
 const results: Record<string, unknown> = {};
 
 beforeAll(async () => {
   outdir = await mkdtemp(join(tmpdir(), "pulse-api-workerd-build-"));
-  // Wrangler's own bundle, as a deploy uploads it. wrangler compiles the
-  // shell's NODE_ENV into the bundle and `bun test` sets it to `test`; a deploy
-  // runs with none, which compiles `production`, so the child gets none.
   const { NODE_ENV: _unset, ...childEnv } = process.env;
   const build = Bun.spawnSync(
     ["bunx", "wrangler", "deploy", "--dry-run", "--env=", "--outdir", outdir],
@@ -234,15 +203,11 @@ afterAll(async () => {
   if (outdir) await rm(outdir, { recursive: true, force: true });
 }, HOOK_TIMEOUT_MS);
 
-/** A fresh isolate of the bundle, its outbound calls going to a fresh stand-in. */
 async function boot(): Promise<void> {
   osn = new OsnStandIn(signer);
   steps = [];
   logs = [];
   mf = new Miniflare({
-    // Listed rather than `scriptPath`: the bundle holds one `import()` of a
-    // computed specifier (`@shared/db-utils`' Bun-only driver, never reached
-    // on workerd), which Miniflare refuses to follow when it walks the module.
     modulesRoot: outdir,
     modules: [{ type: "ESModule", path: join(outdir, "index.js") }],
     compatibilityDate: wrangler.compatibility_date,
@@ -272,11 +237,9 @@ interface CallOptions {
   readonly body?: Readonly<Record<string, string>>;
 }
 
-/** Starts one request to the Worker as step `step`; settles with its status. */
 function call(step: string, path: string, options: CallOptions = {}): Promise<number> {
   const method = options.method ?? "GET";
   osn.step = step;
-  // Recorded in the order the requests start, so concurrent ones keep theirs.
   const entry: Step = { step, method, path, status: 0 };
   steps.push(entry);
   const headers = new Headers();
@@ -295,7 +258,6 @@ function call(step: string, path: string, options: CallOptions = {}): Promise<nu
     });
 }
 
-/** Settles once `ready()` holds, checked at each change of the stand-in. */
 async function until(what: string, ready: () => boolean, ms = 10_000): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
@@ -313,10 +275,8 @@ async function until(what: string, ready: () => boolean, ms = 10_000): Promise<v
 
 const sentIn = (step: string) => osn.registrations.filter((r) => r.step === step);
 
-/** What the artifact keeps of a case: no kid, token, secret or time. */
 function record(name: string, extra: Record<string, unknown> = {}): void {
   const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
-  // Requests that share a step share its registrations: listed once, on the first.
   const listed = new Set<string>();
   results[name] = {
     steps: steps.map(({ step, method, path, status }) => {
@@ -343,16 +303,11 @@ function record(name: string, extra: Record<string, unknown> = {}): void {
   };
 }
 
-/** An access token for a signed-in request. */
 const accessToken = () => signer.sign("usr_workerd_e2e", { issuer: OSN });
 
-/** Both outbound keys at work: each route below calls osn-api with one of them. */
 async function callOsnWithBothKeys(): Promise<void> {
   const bearer = await accessToken();
-  // The graph key: an unverified token would make this route answer 502.
   expect(await call("graph call", "/close-friends/candidates", { bearer })).toBe(200);
-  // The leave-app key: the route answers 403 either way (the stand-in never
-  // confirms a step-up), so the stand-in's record is the proof.
   expect(
     await call("leave-app call", "/account", {
       method: "DELETE",
@@ -374,7 +329,6 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
   it("answers its first requests after registering both keys", async () => {
     await boot();
     osn.holding = true;
-    // Each request notes how many registrations osn-api had answered when it got its own answer.
     const answeredAt: number[] = [];
     const firstTwo = [0, 1].map(() =>
       call("first two requests, concurrent", "/health").then((status) => {
@@ -388,7 +342,6 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
     expect(await Promise.all(firstTwo)).toEqual([200, 200]);
     expect(answeredAt).toEqual([2, 2]);
 
-    // Two registrations, one per key, each its own kid and the full scope union.
     expect(osn.registrations).toHaveLength(2);
     expect(osn.registrations.map((r) => r.key).toSorted()).toEqual(["graph", "leave-app"]);
     expect(new Set(osn.registrations.map((r) => r.kid)).size).toBe(2);
@@ -397,7 +350,6 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
       expect(r.allowedScopes).toBe(SCOPES);
       expect(r.bearer).toBe(true);
       expect(r.status).toBe(200);
-      // Each life is the one its variable sets, read inside the handler.
       const hours = r.key === "graph" ? GRAPH_KEY_HOURS : LEAVE_APP_KEY_HOURS;
       expect(Math.abs(r.lifeSeconds - hours * HOUR_S)).toBeLessThan(60);
       // eslint-disable-next-line no-await-in-loop -- two keys
@@ -411,7 +363,6 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
   });
 
   it("holds a first request while the graph key is unregistered, answers it after the 3-second wait budget, and finishes that registration after the answer", async () => {
-    // The owner's decided budget; a change to it is a change to this line too.
     expect(BLOCK_BUDGET_MS).toBe(3_000);
     await boot();
     osn.holding = true;
@@ -425,16 +376,12 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
     await until("both registrations", () => osn.held.length === 2);
     osn.held.find((h) => h.key === "leave-app")!.release();
 
-    // One key registered and the other not: the request goes ahead only once
-    // the budget passes, its own timer started before either was sent. The
-    // upper bound leaves room for a loaded machine, not for a longer budget.
     const result = await first;
     expect(result.status).toBe(200);
     expect(result.answered).toBe(1);
     expect(result.elapsed).toBeGreaterThanOrEqual(BLOCK_BUDGET_MS - 50);
     expect(result.elapsed).toBeLessThan(BLOCK_BUDGET_MS + 7_000);
 
-    // The graph registration finishes under the first request's waitUntil.
     osn.held.find((h) => h.key === "graph")!.release();
     await until("the second answer", () => osn.answered === 2);
     expect(await call("next request", "/health")).toBe(200);
@@ -451,8 +398,6 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
     osn.refuseFirst = 2;
     const bearer = await accessToken();
 
-    // Both registrations refused: the request goes ahead, and its graph call
-    // signs with a key osn-api does not hold, which osn-api refuses.
     expect(await call("request 1", "/close-friends/candidates", { bearer })).toBe(502);
     expect(
       sentIn("request 1")
@@ -466,7 +411,6 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
       expect.objectContaining({ path: "/graph/internal/connections", verified: false }),
     ]);
 
-    // Each failure reaches the Worker's log as an error, naming its key.
     const failures = logs.filter(({ message }) =>
       message.includes("pulse-api: ARC key registration failed"),
     );

@@ -2,14 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import { DAILY_CRON, HAND_BACK_CRON } from "../src/lib/crons";
 
-/**
- * The realtime push bindings, per Wrangler tier. Named environments inherit
- * no bindings, so each tier must declare its own; a tier that forgets ships
- * with push off and nothing fails. The class declaration is the opposite: a
- * top-level migration is inherited, and declaring it once is the rule. The
- * dev Worker is declared by the cire stack, not here (cire/infra's K2).
- */
-
 interface RateLimit {
   name: string;
   type: string;
@@ -52,8 +44,6 @@ describe("wrangler.toml — realtime push", () => {
     });
   });
 
-  // A rate-limit namespace id is the whole scope of its counter, so two
-  // bindings on one id in a tier share one count under two limits.
   it.each(tiers)("%s gives every rate-limit binding its own namespace", (_label, tier) => {
     const ids = (tier.unsafe?.bindings ?? []).map((binding) => binding.namespace_id);
     expect(ids.length).toBeGreaterThan(0);
@@ -61,11 +51,6 @@ describe("wrangler.toml — realtime push", () => {
   });
 });
 
-/**
- * `scheduled` tells its two jobs apart by the expression Cloudflare hands it,
- * character for character. A tier whose list drifts from the constants never
- * runs the hand-back, and runs the daily jobs twice a day.
- */
 describe("wrangler.toml — cron triggers", () => {
   const crons = (tier: { triggers?: { crons?: string[] } }) => tier.triggers?.crons;
 

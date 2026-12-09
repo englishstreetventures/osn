@@ -1,16 +1,3 @@
-/**
- * Stripe's REST API over `fetch`, as much of it as a Worker needs.
- *
- * No `stripe` package: it is built around Node's http stack, and a Worker ships
- * inside a compressed size budget it already shares with Elysia, Drizzle and
- * Effect. The API is form-encoded requests and JSON replies; `fetch` is the
- * whole client.
- *
- * What never leaves this module in an error: the secret key, and Stripe's raw
- * error bodies, which can echo request parameters back. {@link StripeError}
- * carries a fixed reason, the HTTP status and Stripe's machine-readable `code`.
- */
-
 import { Data, Effect } from "effect";
 
 /** Stripe's live API origin. Overridable so tests never need the network. */
@@ -66,8 +53,6 @@ export function encodeStripeForm(params: StripeFormParams, prefix = ""): string 
     if (value === null || value === undefined) continue;
     const path = prefix === "" ? key : `${prefix}[${key}]`;
     if (typeof value === "object") {
-      // An array is an object whose keys are its indices, so it encodes as
-      // `path[0]`, `path[1]`.
       const nested = encodeStripeForm(value as StripeFormParams, path);
       if (nested !== "") parts.push(nested);
       continue;
@@ -132,9 +117,6 @@ export function createStripeRequest(config: StripeRequestConfig): StripeRequest 
       if (options.idempotencyKey) headers.set("idempotency-key", options.idempotencyKey);
       if (options.stripeAccount) headers.set("stripe-account", options.stripeAccount);
 
-      // The fetch AND the body read in one effect under one timeout: a response
-      // whose headers arrive and whose body then stalls is as hung as one that
-      // never answers. The signal aborts the connection when the timeout fires.
       const response = yield* Effect.tryPromise({
         try: async (signal) => {
           const res = await doFetch(url, { method, headers, body, signal });
@@ -150,7 +132,6 @@ export function createStripeRequest(config: StripeRequestConfig): StripeRequest 
 
       const payload = yield* Effect.try({
         try: () => JSON.parse(response.text) as unknown,
-        // Something in front of Stripe answered: a proxy page, a gateway.
         catch: () => new StripeError({ reason: "unreadable", status: response.status }),
       });
 

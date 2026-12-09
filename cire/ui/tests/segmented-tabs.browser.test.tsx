@@ -1,9 +1,3 @@
-/**
- * `SegmentedTabs` measured in Chromium against cire's two ramps: where the
- * glass lands, how tall the strip is whatever the font, what each label reads
- * against, the focus ring, and a strip that scrolls sideways.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal, type JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -28,7 +22,6 @@ afterEach(async () => {
   cleanup();
 });
 
-/** Long enough for a slide or a colour fade on the fallback 200ms to finish. */
 const settle = (ms = 450) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function Ramp(props: { ramp: Ramp; children: JSX.Element; style?: JSX.CSSProperties }) {
@@ -67,7 +60,6 @@ function Strip(props: { ramp?: Ramp; initial?: string; scroll?: boolean; width?:
   );
 }
 
-/** The glass: the one element inside the clip layer. */
 function glass(): HTMLElement {
   return document.querySelector<HTMLElement>("[data-segmented-glass]")!;
 }
@@ -77,8 +69,6 @@ describe("the glass", () => {
     render(() => <Strip />);
     await settle();
     await userEvent.click(screen.getByRole("tab", { name: "Events" }));
-    // The owner's motion: the glide, not the rail's ease-out. How it moves
-    // frame by frame is `lib/sliding-pill.browser.test.tsx`.
     expect(glass().style.transition).toContain("--ease-glide");
     await settle(700);
     const item = screen.getByRole("tab", { name: "Events" }).getBoundingClientRect();
@@ -94,7 +84,6 @@ describe("the glass", () => {
       render(() => <Strip ramp={ramp} />);
       await settle();
       const pane = getComputedStyle(glass());
-      // The inner lip and the light edge are inset shadows; the lift is not.
       const shadows = pane.boxShadow.split(/,(?![^(]*\))/).map((s) => s.trim());
       expect(shadows.filter((s) => s.includes("inset"))).toHaveLength(2);
       expect(shadows.filter((s) => !s.includes("inset")).length).toBeGreaterThanOrEqual(2);
@@ -136,8 +125,6 @@ describe("what each label reads against", () => {
       await settle();
       const list = screen.getByRole("tablist", { name: "Sections" });
       const chosen = screen.getByRole("tab", { name: "Hero" });
-      // The glass is a sibling of the label, not an ancestor, so its colour is
-      // laid over the track's by hand. It must be there to be measured.
       const pane = getComputedStyle(glass());
       expect(pane.opacity).toBe("1");
       expect(pane.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
@@ -162,14 +149,11 @@ describe("what each label reads against", () => {
 });
 
 describe("the chosen word", () => {
-  /** The visible label inside an item: its one child that carries the text. */
   const word = (tab: HTMLElement) => tab.querySelector<HTMLElement>("[data-label]")!;
 
   it("is set at medium weight, and the rest at normal weight", async () => {
     render(() => <Strip />);
     await settle();
-    // The owner's second cue, which is not colour: the glass and the inks
-    // alone read under 3:1 between the chosen choice and the rest.
     expect(getComputedStyle(word(screen.getByRole("tab", { name: "Hero" }))).fontWeight).toBe(
       "500",
     );
@@ -193,7 +177,6 @@ describe("the chosen word", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Our story" }));
     await settle();
     expect(widths()).toEqual(before);
-    // The room kept for the medium weight is drawn, never named.
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(
       FIVE.map((item) => item.label),
     );
@@ -212,14 +195,11 @@ describe("in a contrast theme", () => {
 });
 
 describe("the clock each change runs on", () => {
-  /** The duration and curve a choice's colours move on, as the browser reads them. */
   function clock(tab: HTMLElement) {
     const style = getComputedStyle(tab);
     return { duration: style.transitionDuration, easing: style.transitionTimingFunction };
   }
 
-  // Values apart from the fallbacks and from each other, so the token each
-  // state reads is the one that shows.
   const LADDER = {
     "--dur-fast": "70ms",
     "--dur-base": "170ms",
@@ -254,7 +234,6 @@ describe("the clock each change runs on", () => {
       duration: "0.17s",
       easing: "cubic-bezier(0.6, 0, 0.4, 1)",
     });
-    // The choice giving the mark up goes back to the rest clock.
     expect(clock(screen.getByRole("tab", { name: "Hero" }))).toEqual({
       duration: "0.07s",
       easing: "cubic-bezier(0.1, 0.9, 0.2, 1)",
@@ -337,7 +316,6 @@ describe("a strip that scrolls", () => {
     window.scrollTo(200, 0);
     const [x, y] = [window.scrollX, window.scrollY];
     expect([x, y]).toEqual([200, 0]);
-    // The strip starts below the fold, so a focus that let the browser scroll would move the page.
     expect(
       screen.getByRole("tablist", { name: "Sections" }).getBoundingClientRect().top,
     ).toBeGreaterThan(window.innerHeight);
@@ -367,7 +345,6 @@ describe("a strip that scrolls", () => {
       </Ramp>
     ));
     const scroller = screen.getByRole("tablist", { name: "Sections" }).parentElement!;
-    // 150px less the 60px beside it, and the scroller's -4px margins.
     expect(scroller.getBoundingClientRect().width).toBeLessThanOrEqual(98);
     expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
   });

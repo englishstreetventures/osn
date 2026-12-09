@@ -47,13 +47,11 @@ const wrangler = Bun.TOML.parse(
   readFileSync(fileURLToPath(new URL("../../../osn/api/wrangler.toml", import.meta.url)), "utf8"),
 ) as WranglerConfig;
 
-/** Binding, var and secret names osn-api holds on dev and not on production, each with why. */
 const DEV_ONLY: Readonly<Record<string, string>> = {
   DEV_LOGIN_RETURN_ORIGINS: "dev-login targets exist only off production",
   DEV_LOGIN_SECRET: "dev login is refused on production",
 };
 
-/** Names osn-api holds on production and not on dev, each with why. */
 const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   TURNSTILE_SECRET_KEY: "dev does not enforce Turnstile; osn-api is key-optional",
   OSN_CHANGE_NOTICE_SECRET:
@@ -97,8 +95,6 @@ describe("osn-api on dev against Wrangler's production config", () => {
       Object.keys(PRODUCTION_ONLY).toSorted(),
     );
 
-    // Each limiter keeps production's budget in the dev range (production's
-    // namespace id plus 100), so dev traffic never spends a production counter.
     for (const limiter of production.ratelimits) {
       expect({ [limiter.name]: devEnv[limiter.name] }).toMatchObject({
         [limiter.name]: {
@@ -109,8 +105,6 @@ describe("osn-api on dev against Wrangler's production config", () => {
       });
     }
 
-    // Each Durable Object namespace binds production's class, hosted by
-    // osn-api itself: no script name, so the dev Worker exports the class.
     for (const binding of production.durable_objects.bindings) {
       expect({ [binding.name]: devEnv[binding.name] }).toMatchObject({
         [binding.name]: { kind: "Cloudflare.DurableObject", className: binding.class_name },
@@ -193,7 +187,6 @@ describe("PA: osn-api on production against Wrangler's production config", () =>
       enabled: production_.observability.enabled,
       headSamplingRate: production_.observability.head_sampling_rate,
       redactQueryString: production_.observability.redact_query_string,
-      // The file sets no invocation logs, which Cloudflare keeps on.
       logs: {
         enabled: true,
         invocationLogs: production_.observability.logs?.invocation_logs ?? true,

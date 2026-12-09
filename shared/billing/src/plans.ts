@@ -43,10 +43,6 @@ export type AnyPlan = Plan<string, string>;
 export type PlanIdOf<P extends readonly AnyPlan[]> = P[number]["id"];
 export type FeatureIdOf<P extends readonly AnyPlan[]> = P[number]["features"][number]["id"];
 
-/**
- * Plan ids name Stripe objects (product `billing_<id>`) and so are unique per
- * Stripe account; Stripe allows letters, digits, `_` and `-` in a custom id.
- */
 const ID = /^[a-z][a-z0-9_]{0,63}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 

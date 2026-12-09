@@ -23,10 +23,6 @@ import {
 import { generateArcKeyPair, exportKeyToJwk, importKeyFromJwk, ArcTokenError } from "../src/jwk";
 import { createTestLayer } from "./helpers/db";
 
-// ---------------------------------------------------------------------------
-// Key import/export
-// ---------------------------------------------------------------------------
-
 describe("exportKeyToJwk / importKeyFromJwk", () => {
   it("round-trips a public key through JWK", async () => {
     const { publicKey } = await generateArcKeyPair();
@@ -61,10 +57,6 @@ describe("exportKeyToJwk / importKeyFromJwk", () => {
     await expect(importKeyFromJwk(badJwk)).rejects.toThrow("missing x or y");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Token creation + verification
-// ---------------------------------------------------------------------------
 
 describe("createArcToken / verifyArcToken", () => {
   let privateKey: CryptoKey;
@@ -210,7 +202,6 @@ describe("createArcToken / verifyArcToken", () => {
     ).rejects.toThrow("Invalid scope format");
   });
 
-  // Optional expectedIssuer enforcement.
   it("accepts a token whose iss matches expectedIssuer", async () => {
     const token = await createArcToken(privateKey, {
       iss: "pulse-api",
@@ -241,15 +232,10 @@ describe("createArcToken / verifyArcToken", () => {
       scope: "graph:read",
       kid: "test-kid",
     });
-    // No expectedIssuer arg → iss not enforced.
     const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
     expect(payload.iss).toBe("any-issuer");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Token cache
-// ---------------------------------------------------------------------------
 
 describe("getOrCreateArcToken", () => {
   let privateKey: CryptoKey;
@@ -300,37 +286,28 @@ describe("getOrCreateArcToken", () => {
 
   it("reissues token within 30s of expiry", async () => {
     const claims = { iss: "pulse-api", aud: "osn-core", scope: "graph:read", kid: "test-kid" };
-    // Create a token with very short TTL (31s — will expire within reissue buffer soon)
     const token1 = await getOrCreateArcToken(privateKey, claims, 31);
 
-    // Advance clock by 2s so that expiresAt - 30 <= now
     vi.useFakeTimers();
     vi.advanceTimersByTime(2_000);
 
     const token2 = await getOrCreateArcToken(privateKey, claims, 31);
-    // token2 should be different because the original is within reissue buffer
     expect(token2).not.toBe(token1);
 
     vi.useRealTimers();
   });
 
-  // The cache key includes ttl, so a different requested TTL must not
-  // serve a cached token minted with another TTL.
   it("does not reuse a cached token across differing TTLs (X3)", async () => {
     const base = { iss: "pulse-api", aud: "osn-core", scope: "graph:read", kid: "test-kid" };
     const token60 = await getOrCreateArcToken(privateKey, base, 60);
     const token120 = await getOrCreateArcToken(privateKey, base, 120);
     expect(token120).not.toBe(token60);
-    // Two distinct cache entries (one per ttl).
     expect(tokenCacheSize()).toBe(2);
-    // Re-requesting the same (claims, ttl) hits the cache.
     const token60Again = await getOrCreateArcToken(privateKey, base, 60);
     expect(token60Again).toBe(token60);
     expect(tokenCacheSize()).toBe(2);
   });
 
-  // Scope is canonicalised (trim + lowercase) before keying, so
-  // formatting-only differences collapse onto one cache entry...
   it("collapses formatting-only scope differences onto one cache entry (X3)", async () => {
     const a = await getOrCreateArcToken(privateKey, {
       iss: "pulse-api",
@@ -341,15 +318,13 @@ describe("getOrCreateArcToken", () => {
     const b = await getOrCreateArcToken(privateKey, {
       iss: "pulse-api",
       aud: "osn-core",
-      scope: " Graph:Read ", // same scope, different casing/whitespace
+      scope: " Graph:Read ",
       kid: "test-kid",
     });
     expect(b).toBe(a);
     expect(tokenCacheSize()).toBe(1);
   });
 
-  // ...but differing scope ORDER stays distinct (no sorting), because the
-  // signed `scope` claim preserves order too.
   it("keeps differing scope order as distinct cache entries (X3, unsorted)", async () => {
     const ab = await getOrCreateArcToken(privateKey, {
       iss: "pulse-api",
@@ -368,10 +343,6 @@ describe("getOrCreateArcToken", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// evictExpiredTokens
-// ---------------------------------------------------------------------------
-
 describe("evictExpiredTokens", () => {
   beforeEach(() => {
     clearTokenCache();
@@ -381,11 +352,9 @@ describe("evictExpiredTokens", () => {
     const keyPair = await generateArcKeyPair();
     const claims = { iss: "pulse-api", aud: "osn-core", scope: "graph:read", kid: "test-kid" };
 
-    // Create token with 1s TTL
     await getOrCreateArcToken(keyPair.privateKey, claims, 1);
     expect(tokenCacheSize()).toBe(1);
 
-    // Advance past expiry
     vi.useFakeTimers();
     vi.advanceTimersByTime(2_000);
 
@@ -414,7 +383,6 @@ describe("evictExpiredTokens", () => {
     vi.advanceTimersByTime(2_000);
 
     evictExpiredTokens();
-    // Only the 1s TTL token should be evicted
     expect(tokenCacheSize()).toBe(1);
 
     vi.useRealTimers();
@@ -426,10 +394,6 @@ describe("evictExpiredTokens", () => {
     expect(tokenCacheSize()).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// resolvePublicKey (Effect + DB)
-// ---------------------------------------------------------------------------
 
 describe("resolvePublicKey", () => {
   beforeEach(() => {
@@ -471,7 +435,6 @@ describe("resolvePublicKey", () => {
       const resolvedKey = yield* resolvePublicKey(keyId, "pulse-api");
       expect(resolvedKey.algorithm).toMatchObject({ name: "ECDSA", namedCurve: "P-256" });
 
-      // Verify a token created with the original key can be verified with the resolved key
       const token = yield* Effect.promise(() =>
         createArcToken(keyPair.privateKey, {
           iss: "pulse-api",
@@ -524,11 +487,9 @@ describe("resolvePublicKey", () => {
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
       });
 
-      // Allowed scope succeeds
       const key = yield* resolvePublicKey(keyId, "limited-svc", ["graph:read"]);
       expect(key).toBeDefined();
 
-      // Disallowed scope fails
       const error = yield* Effect.flip(resolvePublicKey(keyId, "limited-svc", ["graph:write"]));
       expect(error._tag).toBe("ArcTokenError");
       expect(error.message).toContain("not authorised for scope");
@@ -561,7 +522,7 @@ describe("resolvePublicKey", () => {
             publicKeyJwk: jwk,
             registeredAt: now,
             expiresAt: null,
-            revokedAt: Math.floor(Date.now() / 1000) - 60, // revoked 1min ago
+            revokedAt: Math.floor(Date.now() / 1000) - 60,
           }),
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
       });
@@ -597,7 +558,7 @@ describe("resolvePublicKey", () => {
             serviceId: "expired-svc",
             publicKeyJwk: jwk,
             registeredAt: now,
-            expiresAt: Math.floor(Date.now() / 1000) - 60, // expired 1min ago
+            expiresAt: Math.floor(Date.now() / 1000) - 60,
             revokedAt: null,
           }),
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
@@ -609,7 +570,6 @@ describe("resolvePublicKey", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Enforces scope on the cache-hit path without re-querying the DB.
   effectIt.effect("enforces scope on cache-hit path without re-querying DB", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -641,19 +601,15 @@ describe("resolvePublicKey", () => {
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
       });
 
-      // First call: DB path — populates cache with allowedScopes "graph:read"
       const key = yield* resolvePublicKey(keyId, "cache-hit-svc", ["graph:read"]);
       expect(key).toBeDefined();
 
-      // Second call: cache-hit path — "graph:write" not in cached allowedScopes
-      // (No clearPublicKeyCache between calls — intentional to hit cache)
       const error = yield* Effect.flip(resolvePublicKey(keyId, "cache-hit-svc", ["graph:write"]));
       expect(error._tag).toBe("ArcTokenError");
       expect(error.message).toContain("not authorised for scope");
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // evictPublicKeyCacheEntry forces re-lookup and respects DB revocation.
   effectIt.effect("evictPublicKeyCacheEntry forces DB re-lookup and sees revocation", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -685,11 +641,9 @@ describe("resolvePublicKey", () => {
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
       });
 
-      // Populate cache
       const cachedKey = yield* resolvePublicKey(keyId, "evict-svc");
       expect(cachedKey).toBeDefined();
 
-      // Revoke key in DB (simulates /service-keys/:keyId DELETE)
       yield* Effect.tryPromise({
         try: () =>
           db
@@ -699,11 +653,9 @@ describe("resolvePublicKey", () => {
         catch: (e) => new ArcTokenError({ message: "revoke failed", cause: e }),
       });
 
-      // Without eviction, cache still serves the stale key
       const staleKey = yield* resolvePublicKey(keyId, "evict-svc");
       expect(staleKey).toBeDefined();
 
-      // Evict — next lookup hits DB and sees revokedAt
       evictPublicKeyCacheEntry(keyId);
       const error = yield* Effect.flip(resolvePublicKey(keyId, "evict-svc"));
       expect(error._tag).toBe("ArcTokenError");
@@ -711,11 +663,6 @@ describe("resolvePublicKey", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // S-review: a warm cache entry for (kid, ownerIss) must NOT satisfy a lookup
-  // for the SAME kid under a DIFFERENT issuer. The cache is keyed by
-  // (issuer, kid), so a cross-issuer lookup misses the cache and falls through
-  // to the `serviceId == issuer` DB binding, which finds no row → rejection.
-  // Guards against the kid-only-keyed cache defeating the kid→issuer binding.
   effectIt.effect("cache hit for one issuer does not satisfy another issuer's lookup", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -747,11 +694,9 @@ describe("resolvePublicKey", () => {
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
       });
 
-      // Warm the cache for the legitimate owner.
       const ownerKey = yield* resolvePublicKey(keyId, "owner-svc");
       expect(ownerKey).toBeDefined();
 
-      // Same kid, forged issuer — must be rejected, not served from cache.
       const error = yield* Effect.flip(resolvePublicKey(keyId, "victim-svc"));
       expect(error._tag).toBe("ArcTokenError");
       expect(error.message).toContain("Unknown or invalid key");
@@ -759,12 +704,7 @@ describe("resolvePublicKey", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// publicKeyCache LRU eviction
-// ---------------------------------------------------------------------------
-
 describe("publicKeyCache LRU eviction", () => {
-  /** Insert a service account + key into the DB and resolve its public key (warm the cache). */
   async function seedAndResolve(
     layer: ReturnType<typeof createTestLayer>,
     serviceId: string,
@@ -823,14 +763,11 @@ describe("publicKeyCache LRU eviction", () => {
     const run = <A>(eff: Effect.Effect<A, unknown, Db>) =>
       Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
 
-    // Fill cache to max (3): A, B, C inserted in order → A is oldest/LRU
     await seedAndResolve(layer, "svc-a", "key-a");
     await seedAndResolve(layer, "svc-b", "key-b");
     await seedAndResolve(layer, "svc-c", "key-c");
     expect(publicKeyCacheSize()).toBe(3);
 
-    // Delete B from the DB so it cannot be re-resolved after cache eviction.
-    // This lets us distinguish "evicted and gone" from "evicted but re-fetched from DB".
     await run(
       Effect.gen(function* () {
         const { db } = yield* Db;
@@ -841,14 +778,11 @@ describe("publicKeyCache LRU eviction", () => {
       }),
     );
 
-    // Touch A — makes A the MRU; B is now the LRU
     await run(resolvePublicKey("key-a", "svc-a"));
 
-    // Insert D — should evict B (LRU), not A (recently touched)
     await seedAndResolve(layer, "svc-d", "key-d");
     expect(publicKeyCacheSize()).toBe(3);
 
-    // A, C, D remain in cache; B was the LRU and is now gone from both cache and DB
     const [resA, resB, resC, resD] = await Promise.all([
       Effect.runPromise(
         Effect.result(resolvePublicKey("key-a", "svc-a")).pipe(Effect.provide(layer)),
@@ -864,19 +798,12 @@ describe("publicKeyCache LRU eviction", () => {
       ),
     ]);
 
-    expect(resA._tag).toBe("Success"); // A survived (was touched → MRU)
-    expect(resB._tag).toBe("Failure"); // B evicted (was LRU) and deleted from DB
-    expect(resC._tag).toBe("Success"); // C survived
-    expect(resD._tag).toBe("Success"); // D just inserted
+    expect(resA._tag).toBe("Success");
+    expect(resB._tag).toBe("Failure");
+    expect(resC._tag).toBe("Success");
+    expect(resD._tag).toBe("Success");
   });
 
-  // The eviction scan picks the entry with the lowest access rank, so two
-  // accesses must never compare equal — on a tie it keeps whichever key it
-  // happens to iterate first and can throw away a just-used entry.
-  // Back-to-back accesses land in the same millisecond, so a clock reading
-  // cannot serve as the rank. This asserts the property directly: an eviction
-  // outcome goes wrong only when the timing happens to tie, so the LRU test
-  // above cannot be relied on to catch it.
   it("gives every access a distinct, increasing rank", async () => {
     const layer = createTestLayer();
     const run = <A>(eff: Effect.Effect<A, unknown, Db>) =>
@@ -886,7 +813,6 @@ describe("publicKeyCache LRU eviction", () => {
     await seedAndResolve(layer, "rank-svc-b", "rank-key-b");
 
     const ranks: number[] = [];
-    // Back-to-back cache hits, as fast as the runtime will do them.
     for (let i = 0; i < 8; i++) {
       const kid = i % 2 === 0 ? "rank-key-a" : "rank-key-b";
       const svc = i % 2 === 0 ? "rank-svc-a" : "rank-svc-b";
@@ -903,7 +829,6 @@ describe("publicKeyCache LRU eviction", () => {
 
   it("cache size stays bounded at the configured max", async () => {
     const layer = createTestLayer();
-    // Insert sequentially so eviction order is deterministic
     await seedAndResolve(layer, "svc-0", "key-0");
     await seedAndResolve(layer, "svc-1", "key-1");
     await seedAndResolve(layer, "svc-2", "key-2");
@@ -913,19 +838,16 @@ describe("publicKeyCache LRU eviction", () => {
     expect(publicKeyCacheSize()).toBe(3);
   });
 
-  // A scope-denied cache hit must NOT promote the entry to MRU
   it("scope-failure hit does not update lastAccess — entry still gets evicted", async () => {
     const layer = createTestLayer();
     const run = <A>(eff: Effect.Effect<A, unknown, Db>) =>
       Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
 
-    // Fill cache: A (oldest), B, C — A's lastAccess is the earliest
     await seedAndResolve(layer, "ts1-svc-a", "ts1-key-a");
     await seedAndResolve(layer, "ts1-svc-b", "ts1-key-b");
     await seedAndResolve(layer, "ts1-svc-c", "ts1-key-c");
     expect(publicKeyCacheSize()).toBe(3);
 
-    // Delete A from DB so we can detect eviction (cache miss → DB miss → error)
     await run(
       Effect.gen(function* () {
         const { db } = yield* Db;
@@ -936,8 +858,6 @@ describe("publicKeyCache LRU eviction", () => {
       }),
     );
 
-    // Scope-denied hit on A — "graph:write" not in allowedScopes ("graph:read")
-    // This should NOT update lastAccess for A; A remains the LRU candidate
     await run(
       Effect.gen(function* () {
         const err = yield* Effect.flip(resolvePublicKey("ts1-key-a", "ts1-svc-a", ["graph:write"]));
@@ -945,18 +865,16 @@ describe("publicKeyCache LRU eviction", () => {
       }),
     );
 
-    // Insert D → eviction must pick A (lowest lastAccess), not B or C
     await seedAndResolve(layer, "ts1-svc-d", "ts1-key-d");
     expect(publicKeyCacheSize()).toBe(3);
 
-    // A evicted and not in DB → fails; B, C, D survive
     const resA = await Effect.runPromise(
       Effect.result(resolvePublicKey("ts1-key-a", "ts1-svc-a")).pipe(Effect.provide(layer)),
     );
     const resB = await Effect.runPromise(
       Effect.result(resolvePublicKey("ts1-key-b", "ts1-svc-b")).pipe(Effect.provide(layer)),
     );
-    expect(resA._tag).toBe("Failure"); // A was evicted and deleted from DB
-    expect(resB._tag).toBe("Success"); // B survived — was not LRU
+    expect(resA._tag).toBe("Failure");
+    expect(resB._tag).toBe("Success");
   });
 });

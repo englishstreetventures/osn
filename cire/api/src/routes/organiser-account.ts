@@ -42,63 +42,10 @@ import type { HeldPayoutWedding } from "../services/account-removal";
 import type { OsnRemovalBridge } from "../services/osn-bridge";
 import type { WeddingSignals } from "../services/realtime";
 
-/**
- * A host removes their Cire data and keeps their Musubi account. Three routes,
- * each behind the organiser session and the per-user limiter:
- *
- * - `POST /api/organiser/account/removal/preview` — what the removal would do:
- *   every wedding the person holds a seat on, which of them they alone own,
- *   and the open actions their answers must cover. Before the person has
- *   confirmed on Musubi, the signed-in profile's seats; after, with the code
- *   Musubi sent them back with, every profile of the account's.
- * - `POST /api/organiser/account/removal/confirmation` — asks osn-api for a
- *   step-up request, bound to a secret this browser's `cire_removal` cookie
- *   holds, which the person confirms on Musubi. Answers the request's id, for
- *   the portal to send the person to Musubi's confirm page.
- * - `DELETE /api/organiser/account` — the removal. It needs the confirmed
- *   request (the cookie, and the code in the body). While a profile of the
- *   account holds a wedding's payout account as one of its owners, it is
- *   refused, naming those weddings and the way on: hand the account over or
- *   disconnect it, then remove. Then it needs an answer of `delete` for each
- *   wedding the person alone owns, or `deleteEverything`; it is refused with
- *   the fresh list otherwise. It then runs the account erasure
- *   with the `host` scope, once: every seat of every profile goes, a wedding
- *   left with no owner is deleted, and the person's organiser sessions end.
- *   Past three owned weddings it answers 202 `not_finished`, and the portal
- *   calls again with the same confirmation, which lasts five minutes. The
- *   other owners of each wedding the person leaves are emailed.
- *
- * A guest removes the links between their Musubi account and Cire's guest
- * seats, and keeps the account, through two more routes behind the same
- * session, limiter and confirmation:
- *
- * - `POST /api/organiser/account/guest-removal/preview` — every wedding a link
- *   names, by name, with its seat count. Before the person has confirmed, the
- *   signed-in profile's links; after, with the code, every link of the
- *   account, by its id or any profile's.
- * - `DELETE /api/organiser/account/guest-links` — the removal, with the
- *   confirmed request (the cookie, and the code in the body). Recorded
- *   outside the database first when there is a link to remove; then every
- *   link of the account goes, with the "signed in" mark on the replies its
- *   seats sent. It answers the counts, ends no organiser session and touches
- *   no seat, wedding or vendor claim. It clears the `cire_removal` cookie, so
- *   the host removal asks for a confirmation of its own.
- *
- * Someone holding a stolen organiser cookie can begin a request in their own
- * browser, but the code goes to the browser of whoever confirms on Musubi:
- * neither holds both the cookie's secret and the code.
- */
-
 const PREFIX = "/api/organiser";
 
-/**
- * How long the browser holds the request: osn-api's 10 minutes for a pending
- * one and its 5 for a confirmed one, so the cookie outlasts every request it
- * can still spend.
- */
 const REMOVAL_COOKIE_SECONDS = 15 * 60;
 
-/** A request id or secret as made here and by osn-api: base64url. */
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 
 const PreviewBody = Schema.Struct({
@@ -107,15 +54,12 @@ const PreviewBody = Schema.Struct({
 
 const RemoveBody = Schema.Struct({
   code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
-  /** The person's answer to each open action, by its id; `delete` is the one there is. */
   choices: Schema.optional(
     Schema.Record(Schema.String.check(Schema.isMaxLength(128)), Schema.Literal("delete")),
   ),
-  /** Answers every open action `delete`. */
   deleteEverything: Schema.optional(Schema.Boolean),
 });
 
-/** A guest's removal of their links takes the confirmation's code and nothing else. */
 const GuestRemoveBody = Schema.Struct({
   code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
 });
@@ -125,7 +69,6 @@ const sha256Hex = (value: string): string => createHash("sha256").update(value).
 const randomToken = (): string =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
 
-/** The request id and secret the removal cookie holds, or null. */
 function readRemovalCookie(
   header: string | null,
   secure: boolean,
@@ -138,7 +81,6 @@ function readRemovalCookie(
   return { requestId, secret };
 }
 
-/** An open action as the portal needs it: its id, and the wedding it names. */
 function wireAction(action: OpenAction) {
   const prefix = "cire:wedding:";
   return {
@@ -147,7 +89,6 @@ function wireAction(action: OpenAction) {
   };
 }
 
-/** The weddings the account alone owns, as the removal refuses on: the deletion preview's rule. */
 const soleOwned = (profileIds: ReadonlyArray<string>, organiserOrigin: string) =>
   accountErasureService.preview({
     profileIds,
@@ -155,7 +96,6 @@ const soleOwned = (profileIds: ReadonlyArray<string>, organiserOrigin: string) =
     organiserOrigin,
   });
 
-/** What a removal would do, for `profileIds`: the screen's list and the actions to answer. */
 const plan = (profileIds: ReadonlyArray<string>, organiserOrigin: string) =>
   Effect.gen(function* () {
     const [listed, actions] = yield* Effect.all(
@@ -171,10 +111,6 @@ const plan = (profileIds: ReadonlyArray<string>, organiserOrigin: string) =>
 
 type SetStatus = { status?: number | string };
 
-/**
- * The way on from a refusal for a payout account the person holds, in the
- * words the removal screen can show as they are.
- */
 const HOLDS_PAYOUT_ACCOUNT_MESSAGE =
   "You connected the Stripe account that money gifts are paid into on the weddings listed. Before you remove your Cire data, hand money gifts to another owner or disconnect the account in each wedding's Money gifts settings, then remove your data again.";
 
@@ -216,11 +152,6 @@ export const createOrganiserAccountRoutes = (
     metricGuestRemoval(result);
     return answer;
   };
-  /**
-   * The removal refused while the person holds a payout account: the weddings
-   * by id and name, which they see as one of its owners, and the way on.
-   * Logged with no wedding, profile or name.
-   */
   const holdsRefusal = (set: SetStatus, held: ReadonlyArray<HeldPayoutWedding>) =>
     Effect.logInfo("account removal refused: holds payout account").pipe(
       Effect.andThen(
@@ -235,11 +166,6 @@ export const createOrganiserAccountRoutes = (
       ),
     );
 
-  /**
-   * The account's profiles from a confirmed request, or why there are none:
-   * `refused` when the cookie, the code or osn-api's answer does not hold,
-   * `unavailable` when osn-api could not be asked.
-   */
   const confirmedProfiles = async (
     osnProfileId: string,
     cookieHeader: string | null,
@@ -252,8 +178,6 @@ export const createOrganiserAccountRoutes = (
     if (!held || !code || !TOKEN.test(code)) return { ok: false, reason: "refused" };
     if (!bridge) return { ok: false, reason: "unavailable" };
     try {
-      // The cross-check, cire's own lookup of the account behind the
-      // signed-in profile, asked beside osn-api's verify of the request.
       const [verified, own] = await Promise.all([
         bridge.verify({
           profileId: osnProfileId,
@@ -347,9 +271,6 @@ export const createOrganiserAccountRoutes = (
             ).pipe(Effect.withSpan("cire.account_removal.confirm")),
           );
           if (!begun.ok) {
-            // `not_found`: osn-api knows no live account behind the profile
-            // (its deletion is pending); `refused`: osn-api will not send the
-            // person back to this portal, a setting out of step.
             if (begun.reason === "refused") {
               await runCire(Effect.logError("account removal: osn-api refused the return address"));
               return unavailable(set);
@@ -384,8 +305,6 @@ export const createOrganiserAccountRoutes = (
         }
         const body = decoded.value;
 
-        // Before anything is read: a removal the person has not confirmed on
-        // Musubi, from this browser, goes no further.
         const found = await confirmedProfiles(
           osnProfileId,
           request.headers.get("cookie"),
@@ -400,16 +319,9 @@ export const createOrganiserAccountRoutes = (
 
         return runCire(
           Effect.gen(function* () {
-            // A wedding whose payout account a profile of the account holds,
-            // as one of its owners beside another, is handed over first: the
-            // owner chose to refuse the removal until then. Ahead of the
-            // answers, since the hand-over is done outside this screen.
             const held = yield* accountRemovalService.payoutHolds(profileIds);
             if (held.length > 0) return yield* holdsRefusal(set, held);
 
-            // Every wedding the account alone owns needs its answer, on the
-            // rows as they stand now, over every profile of the account. The
-            // full list is read only for the refusal, which shows it.
             const actions = yield* soleOwned(profileIds, origin);
             const unanswered = actions.filter(
               (action) => !body.deleteEverything && body.choices?.[action.id] !== "delete",
@@ -424,8 +336,6 @@ export const createOrganiserAccountRoutes = (
                 more: current.more,
               });
             }
-            // Accepted: recorded outside the database before anything is
-            // erased, or refused with nothing erased (lib/deletion-records.ts).
             const removal = {
               v: 1,
               kind: "organiser_data_removed",
@@ -443,14 +353,6 @@ export const createOrganiserAccountRoutes = (
               return counted("error", { error: "deletion_not_recorded" });
             }
 
-            // A holder's owner seat the erasure's own writes kept (an account
-            // connected since the read above) answers `not_finished`: the
-            // portal calls again, and that call is refused by the read.
-            // The record then says what this call did, which is all a replay
-            // applies, a failure part way included: a call the payout guard
-            // stopped before it removed a seat did nothing, and the portal's
-            // next call is refused, so its record goes; any other carries its
-            // outcome.
             const progress = erasureProgress();
             const erased = yield* accountErasureService
               .eraseWithOutcomes(
@@ -458,15 +360,11 @@ export const createOrganiserAccountRoutes = (
                   accountId,
                   profileIds,
                   scope: "host",
-                  // A wedding left to the account alone since the answers
-                  // were read keeps its seats, and the next call asks.
                   answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
                 },
                 progress,
               )
               .pipe(
-                // A failure, a defect or an interruption: what the call did
-                // before it stopped, and the batch it had sent.
                 Effect.onError(() =>
                   settleDeletionRecord(records, recorded, {
                     ...removal,
@@ -483,9 +381,6 @@ export const createOrganiserAccountRoutes = (
                 : { ...removal, outcome: erasureOutcome(progress, result.status === "done") },
             );
 
-            // The owners who remain on each wedding the person left are told,
-            // naming the profile that held the seat there and no other, so no
-            // notice says two profiles are one person.
             if (options.ownerNotices) {
               for (const { weddingId, outcome, leavers } of owned) {
                 if (outcome !== "seat_removed") continue;
@@ -499,9 +394,6 @@ export const createOrganiserAccountRoutes = (
                 }
               }
             }
-            // Each wedding a seat went from: its open tabs re-read their
-            // members, and the person's own sockets close, except where the
-            // erasure kept a payout holder's seat: the holder still sits there.
             if (options.signals) {
               const touched = new Set([...owned.map((o) => o.weddingId), ...lowerSeatWeddings]);
               for (const weddingId of touched) {
@@ -517,9 +409,6 @@ export const createOrganiserAccountRoutes = (
               set.status = 202;
               return counted("not_finished", { status: "not_finished" as const });
             }
-            // Every organiser session of the account is gone; the browser's
-            // cookies go with them. One `Set-Cookie` per cookie, which only a
-            // built `Response` can carry.
             const headers = new Headers({ "content-type": "application/json" });
             headers.append("set-cookie", clearOrganiserSessionCookie({ secure: secureCookies }));
             headers.append("set-cookie", clearRemovalCookie({ secure: secureCookies }));
@@ -565,8 +454,6 @@ export const createOrganiserAccountRoutes = (
           set.status = 400;
           return { error: "invalid_body" };
         }
-        // Before confirmation, the signed-in profile's links alone: no other
-        // profile of the account is named until the person has shown it is them.
         let accountId: string | null = null;
         let profileIds = [osnProfileId];
         let confirmed = false;
@@ -585,8 +472,6 @@ export const createOrganiserAccountRoutes = (
         return runCire(
           accountRemovalService.guestPlan(accountId, profileIds).pipe(
             Effect.provideService(DbService, db),
-            // Names and counts only: a guest holds no seat on these weddings,
-            // so their ids are of no use to the screen.
             Effect.map(({ weddings, more }) => ({
               weddings: weddings.map(({ name, seats }) => ({ name, seats })),
               more,
@@ -617,8 +502,6 @@ export const createOrganiserAccountRoutes = (
           set.status = 400;
           return { error: "invalid_body" };
         }
-        // Before anything is read: a removal the person has not confirmed on
-        // Musubi, from this browser, goes no further.
         const found = await confirmedProfiles(
           osnProfileId,
           request.headers.get("cookie"),
@@ -630,8 +513,6 @@ export const createOrganiserAccountRoutes = (
           return guestCounted("confirmation_required", { error: "confirmation_required" });
         }
         const { accountId, profileIds } = found;
-        // Answered: the confirmation is spent, and the host removal asks for
-        // its own. A refusal or a failure keeps it, for a retry.
         const spent = <A>(result: "done" | "none", answer: A): A => {
           set.headers["set-cookie"] = clearRemovalCookie({ secure: secureCookies });
           return guestCounted(result, answer);
@@ -639,12 +520,8 @@ export const createOrganiserAccountRoutes = (
 
         return runCire(
           Effect.gen(function* () {
-            // An account with no link has nothing to record or remove: a
-            // retry after a removal lands here too.
             const linked = yield* accountLinkService.countForAccount({ accountId, profileIds });
             if (linked === 0) return spent("none", { removedLinks: 0, clearedReplies: 0 });
-            // Recorded outside the database before anything is removed, or
-            // refused with nothing removed (lib/deletion-records.ts).
             const recorded = yield* records
               .write({ v: 1, kind: "guest_links_removed", at: Date.now(), accountId, profileIds })
               .pipe(Effect.catchTag("DeletionRecordWriteError", () => Effect.succeed(null)));
@@ -653,8 +530,6 @@ export const createOrganiserAccountRoutes = (
               return guestCounted("error", { error: "deletion_not_recorded" });
             }
             const removed = yield* accountLinkService.removeForAccount({ accountId, profileIds });
-            // Another request removed the links after the count: this one
-            // removed nothing, so its record goes and it answers as a retry.
             if (removed.removedLinks === 0) {
               yield* settleDeletionRecord(records, recorded, null);
               return spent("none", removed);

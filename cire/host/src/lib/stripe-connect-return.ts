@@ -1,15 +1,3 @@
-// Coming back from connecting a Stripe account the couple already have.
-//
-// cire-api's callback (`/api/organiser/stripe/oauth/callback`) exchanged the
-// code with Stripe and stored the account, or refused, and sent the browser to
-// `/?stripe_connect=<outcome>#/w/<wedding>/registry/settings`. The code and the
-// state never reach the portal. This reads the one word, says what it means,
-// and strips it.
-//
-// NOTHING HERE GRANTS ANYTHING. The registry settings the panel shows come from
-// the API as stored; a hand-typed `?stripe_connect=connected` only shows a
-// message.
-
 const PARAM = "stripe_connect";
 
 /** The outcome in a URL's query, or `null` when there is none. */

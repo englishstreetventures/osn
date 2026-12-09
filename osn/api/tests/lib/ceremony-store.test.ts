@@ -32,7 +32,6 @@ describe("createInMemoryCeremonyStore", () => {
       vi.setSystemTime(new Date(1_000_000));
       await store.set("k", entry("c"), 1_000);
       expect(await store.get("k")).toMatchObject({ challenge: "c" });
-      // The instant the TTL ends, the entry is already gone.
       vi.setSystemTime(new Date(1_000_000 + 1_000));
       expect(await store.get("k")).toBe(null);
       vi.setSystemTime(new Date(1_000_000 + 2_000));
@@ -48,15 +47,12 @@ describe("createInMemoryCeremonyStore", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date(1_000_000));
-      await store.set("stale", entry("s"), 1_000); // first set sweeps (empty) + arms debounce
+      await store.set("stale", entry("s"), 1_000);
 
-      // 5s later — "stale" is expired, but we are inside the 30s debounce
-      // window, so a write does NOT trigger the O(n) sweep.
       vi.setSystemTime(new Date(1_000_000 + 5_000));
       await store.set("fresh1", entry("f1"), 60_000);
       expect(onEntryDelta).not.toHaveBeenCalledWith(-1, "login_challenge");
 
-      // Past the debounce window — the next write sweeps and evicts "stale".
       vi.setSystemTime(new Date(1_000_000 + 40_000));
       await store.set("fresh2", entry("f2"), 60_000);
       expect(onEntryDelta).toHaveBeenCalledWith(-1, "login_challenge");
@@ -81,7 +77,6 @@ describe("createInMemoryCeremonyStore", () => {
       // eslint-disable-next-line no-await-in-loop -- sequential insert
       await store.set(`k${i}`, entry(`c${i}`), 60_000);
     }
-    // Oldest insertions dropped, newest retained.
     expect(await store.get("k0")).toBe(null);
     expect(await store.get(`k${CEREMONY_STORE_MAX + 4}`)).not.toBe(null);
   });
@@ -92,10 +87,6 @@ describe("createInMemoryCeremonyStore", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date(1_000_000));
-      // Fill past the cap (CEREMONY_STORE_MAX + 1 — the bound check runs
-      // BEFORE each insert, so the breach is only observed on the next set)
-      // with three short-TTL entries interleaved among long-TTL live ones.
-      // "live-0" is the OLDEST live insertion — first in FIFO order.
       const shortIndices = new Set([100, 5_000, 9_000]);
       for (let i = 0; i < CEREMONY_STORE_MAX + 1; i++) {
         if (shortIndices.has(i)) {
@@ -108,14 +99,9 @@ describe("createInMemoryCeremonyStore", () => {
       }
       expect(onEntryDelta).not.toHaveBeenCalledWith(-1, "cross_device");
 
-      // Advance past the short TTLs but WITHIN the 30s sweep debounce — the
-      // debounced TTL sweep is still armed from the first set, so only the
-      // cap-breach path can evict.
       vi.setSystemTime(new Date(1_000_000 + 5_000));
       await store.set("extra", entry("x"), 600_000);
 
-      // The breach swept the three expired entries (size drops back under the
-      // cap), so NO live entry was FIFO-dropped: exactly 3 evictions.
       const evictions = onEntryDelta.mock.calls.filter(
         ([delta, ns]) => delta === -1 && ns === "cross_device",
       );
@@ -124,8 +110,6 @@ describe("createInMemoryCeremonyStore", () => {
         // eslint-disable-next-line no-await-in-loop -- sequential read
         expect(await store.get(`short-${i}`)).toBe(null);
       }
-      // The oldest LIVE key survived — expired entries were preferred over
-      // FIFO-dropping live insertions.
       expect(await store.get("live-0")).toMatchObject({ challenge: "l0" });
       expect(await store.get("extra")).toMatchObject({ challenge: "x" });
     } finally {
@@ -155,12 +139,6 @@ describe("createInMemoryCeremonyStore", () => {
   });
 });
 
-/**
- * The single-use claim. `get`-then-`delete` is not the same guarantee: two
- * concurrent presentations of one single-use secret can both pass a `get`
- * before either `delete` lands, and both then do the guarded work. Every store
- * that guards a one-shot secret goes through `consume` for that reason.
- */
 describe("CeremonyStore.consume — first consumer wins", () => {
   it("memory: exactly one of two racing claims wins", async () => {
     const store = createInMemoryCeremonyStore<Entry>("recovery_disown");
@@ -188,12 +166,6 @@ describe("CeremonyStore.consume — first consumer wins", () => {
   });
 });
 
-/**
- * A guess is counted on the entry it is a guess at, in the same call that
- * reads it, so no guess can read the entry and then count from a fresh
- * number. `take` is the single-use read: the value, removed in the same call.
- * The Durable Object store gives both the same guarantees.
- */
 describe("CeremonyStore.guess and take", () => {
   it("counts nothing, and stores nothing, when there is no live entry", async () => {
     const store = createInMemoryCeremonyStore<Entry>("pending_totp_enroll");
@@ -257,12 +229,6 @@ describe("CeremonyStore.guess and take", () => {
   });
 });
 
-/**
- * `swap` is the store's compare-and-set: from `null` it writes only where
- * nothing is live, and from a value `get` answered it replaces only that
- * value. Of several swaps from one value, one wins. Both builders answer
- * alike; the Durable Object store compares the JSON it stored.
- */
 describe.each([
   ["memory", () => createInMemoryCeremonyStore<Entry>("cross_device")],
   [
@@ -305,12 +271,6 @@ describe.each([
   });
 });
 
-/**
- * A `delete` or a `consume` that names the value it read removes only that
- * value: a `set` that landed since — a new `begin` at the same key — keeps its
- * entry and its guess count, and the `consume` answers that it won nothing.
- * Both builders answer alike.
- */
 describe.each([
   ["memory", () => createInMemoryCeremonyStore<Entry>("pending_email_change")],
   [

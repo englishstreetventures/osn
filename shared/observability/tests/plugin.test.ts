@@ -23,7 +23,6 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  // Let any `onAfterResponse` from the previous test finish first.
   await new Promise((resolve) => setTimeout(resolve, 5));
 });
 
@@ -51,14 +50,12 @@ const activeRequests = async (method: string): Promise<unknown> => {
   return points.find((p) => p.attributes["http.request.method"] === method)?.value;
 };
 
-/** Requests recorded so far, summed over every series. */
 const requestsRecorded = async (): Promise<number> =>
   (await collectPoints("http.server.requests")).reduce(
     (sum, point) => sum + (typeof point.value === "number" ? point.value : 0),
     0,
   );
 
-/** Waits until `onAfterResponse` has recorded `count` more requests. */
 const recorded = async (before: number, count = 1): Promise<void> => {
   await vi.waitFor(async () => expect(await requestsRecorded()).toBe(before + count));
 };
@@ -73,7 +70,6 @@ const send = async (app: ReturnType<typeof makeApp>, url: string, init?: Request
 let release: () => void = () => {};
 let entered: () => void = () => {};
 
-// Mounted the way the services mount it: a plain `.use()` on the app.
 const makeApp = () =>
   new Elysia()
     .use(observabilityPlugin())
@@ -110,12 +106,6 @@ describe("observabilityPlugin", () => {
     expect(res.headers.get("x-request-id")).toBe("req_external_abc123");
   });
 
-  // Strict validation. Bun's Request constructor rejects
-  // literal CRLF in headers before we ever see the value, which is
-  // already a layer of defence. What we test here is our extra
-  // layer: values that Bun accepts but that fail our stricter
-  // regex (anything outside `[A-Za-z0-9_.-]{1,64}`) must be
-  // replaced with a fresh generated ID.
   it("rejects an x-request-id with spaces and generates a fresh one", async () => {
     const app = makeApp();
     const res = await app.handle(

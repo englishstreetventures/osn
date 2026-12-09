@@ -10,14 +10,6 @@ import { Miniflare } from "miniflare";
 import { createDisplayNameSweepRoutes } from "../../src/routes/display-name-sweep";
 import { holdQueries } from "../helpers/held-query";
 
-/**
- * The display-name run on real D1 (Miniflare). It reads a stored value's type,
- * its length in bytes and whether it holds a NUL in SQL, and writes each name
- * in one batch with the run's cursor, every write conditional on the value it
- * read and on the cursor. This proves those expressions and that batch on the
- * driver production runs, where the route tests prove them on bun:sqlite.
- */
-
 setDefaultTimeout(30_000);
 
 const SECRET = "display-name-secret-for-tests-0123456789abcdef";
@@ -95,7 +87,7 @@ async function call(body: Record<string, unknown>) {
 
 describe("display-name run on D1", () => {
   it("decides over-long, NUL-holding and non-text values unread, and writes each change once", async () => {
-    await profile("usr_d1", "é".repeat(160)); // 320 bytes
+    await profile("usr_d1", "é".repeat(160));
     await profile("usr_d2", "Ada\u0000Lovelace");
     await profile("usr_d3", new Uint8Array([0x41, 0x64, 0x61]).buffer);
     await profile("usr_d4", "  Grace  ");
@@ -134,7 +126,6 @@ describe("display-name run on D1", () => {
     for (let i = 0; i < 201; i += 1) {
       await profile(`usr_e${String(i).padStart(4, "0")}`, i === 200 ? "\u200B" : `Person ${i}`);
     }
-    // The first call reads a full page, so the run goes on past it.
     const first = await call({ dryRun: false });
     expect(first.body).toMatchObject({ finished: false });
 

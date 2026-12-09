@@ -1,15 +1,3 @@
-/**
- * Mutation testing: `bun run test:mutation`, usually scoped with
- * `--changed`. See wiki/conventions/testing-patterns.md §Mutation testing.
- *
- * `bun test` has no Stryker runner, so this uses the command runner, which runs
- * the whole command once per mutant. The full suite takes over a minute and
- * boots workerd, so `STRYKER_TESTS` must name the test files that cover the
- * code being mutated, relative to this package:
- *
- *   STRYKER_TESTS=tests/lib/money.test.ts bun run test:mutation --mutate src/lib/money.ts
- */
-
 import { cireStryker } from "../../../tools/stryker/src/options.mjs";
 
 const { pkg, options } = cireStryker(import.meta.dirname);

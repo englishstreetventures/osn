@@ -41,11 +41,6 @@ const NOW = new Date("2026-06-20T04:00:00.000Z");
 const OLD = new Date(NOW.getTime() - RECONCILE_GRACE_MS - 60_000);
 const FRESH = new Date(NOW.getTime() - 60_000);
 
-/**
- * In-memory `cire-sheets`: code-unit-ordered, a cursor that is the last key a
- * page returned, `startAfter` honoured as R2 does, recording deletes. `get` and
- * `put` hold the walk's position next to the sheets, as the real bucket does.
- */
 function createSheetsStub(initial: ReadonlyArray<{ key: string; uploaded: Date }>): SheetsBucket & {
   deleted: Set<string>;
   remaining: () => string[];
@@ -143,11 +138,6 @@ function insertChange(
   return keys;
 }
 
-/**
- * One wedding with one change row. `before: false` leaves the before-image
- * keys NULL, as a preview row has them and as the before-image prune leaves
- * them once it has taken a change's snapshot away.
- */
 function seedChange(
   opts: { status?: "preview" | "applied" | "reverted"; before?: boolean } = {},
 ): Effect.Effect<ReturnType<typeof keysFor>, never, DbService> {
@@ -167,17 +157,10 @@ describe("sheet reconciliation settings", () => {
   });
 
   it("has apply refuse a preview an hour inside the grace window", () => {
-    // An apply retried on a preview puts its before-image again under the same
-    // key. The apply refuses a preview this old just before it puts, so the
-    // earlier put of a key a retry rewrites is younger than the grace window
-    // while the put and the gap between the Worker's and R2's clocks take
-    // less than the hour.
     expect(RECONCILE_GRACE_MS - PREVIEW_EXPIRES_AFTER_MS).toBeGreaterThanOrEqual(60 * 60 * 1000);
   });
 
   it("sends a full page of the longest key the writers build in under 100 KB", async () => {
-    // Every key shape `r2-imports.ts` writes, for a change id of the length the
-    // route mints (`crypto.randomUUID()`).
     const written = await Effect.runPromise(
       Effect.gen(function* () {
         const id = crypto.randomUUID();
@@ -201,7 +184,6 @@ describe("sheet reconciliation settings", () => {
         const db = yield* DbService;
         const weddingId = seedWedding(db);
         const asked: string[] = [];
-        // One more row than a run can ask about: each matches on its before-image.
         for (let i = 0; i <= SHEET_LIST_LIMITS.maxObjects; i++) {
           asked.push(insertChange(db, weddingId, crypto.randomUUID()).beforeEvents);
         }
@@ -230,8 +212,6 @@ describe("sheet reconciliation settings", () => {
   });
 
   it("reads and matches every key column imports has, and no other", () => {
-    // A key column added to `imports` but not to the lookup would make its
-    // objects look orphaned. This fails until the lookup names it.
     const keyColumns = getTableConfig(imports)
       .columns.map((c) => c.name)
       .filter((name) => name.endsWith("r2_key"))
@@ -269,7 +249,6 @@ describe("namedSheetKeys", () => {
         expect([...named.named].toSorted()).toEqual(Object.values(asked).toSorted());
         expect(named.named.has(other.events)).toBe(false);
         expect(named.named.has(pruned.beforeEvents)).toBe(false);
-        // Every row counts, whether or not it was asked about.
         expect(named.referencingRows).toBe(3);
       }),
     ),
@@ -300,7 +279,6 @@ describe("namedSheetKeys", () => {
 });
 
 describe("namedSheetKeys given a malformed answer", () => {
-  /** A database whose lookup answers one row with this `hits` value. */
   const answering = (hits: string) =>
     ({ all: () => [{ n: 1, hits }] }) as unknown as DbService["Service"];
 
@@ -387,8 +365,6 @@ describe("sheetReconcileService.reconcileOrphans", () => {
     "reaps a before-image whose row no longer names it, and keeps that row's uploads",
     withDb(
       Effect.gen(function* () {
-        // The row exists, but its before keys are NULL: a prune that cleared
-        // them after its R2 delete failed. Per-key, not per-import, decides.
         const pruned = yield* seedChange({ before: false });
         const bucket = createSheetsStub(
           old(pruned.events, pruned.guests, pruned.beforeEvents, pruned.beforeGuests),
@@ -406,8 +382,6 @@ describe("sheetReconcileService.reconcileOrphans", () => {
     "reaps orphans when no row names any of them, as long as the live sample is in the bucket",
     withDb(
       Effect.gen(function* () {
-        // The live row's sheet is too new to judge, so the lookup matches
-        // nothing but the live sample, which passes the control.
         const live = yield* seedChange({});
         const orphan = keysFor(crypto.randomUUID());
         const bucket = createSheetsStub([
@@ -425,8 +399,6 @@ describe("sheetReconcileService.reconcileOrphans", () => {
     "fails and deletes nothing when the database's rows name no object in this bucket",
     withDb(
       Effect.gen(function* () {
-        // A database paired with another environment's bucket: it has rows,
-        // so the live sample exists, but the bucket holds none of their sheets.
         yield* seedChange({});
         const strangers = keysFor(crypto.randomUUID());
         const bucket = createSheetsStub(old(strangers.events, strangers.guests));
@@ -462,8 +434,6 @@ describe("sheetReconcileService.reconcileOrphans", () => {
     "keeps an unreferenced object inside the grace window",
     withDb(
       Effect.gen(function* () {
-        // Uploaded, row not yet written: the preview route stores the sheets
-        // before it inserts the row.
         const live = yield* seedChange({});
         const pending = keysFor(crypto.randomUUID());
         const bucket = createSheetsStub([
@@ -515,8 +485,6 @@ describe("sheetReconcileService.reconcileOrphans", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const weddingId = seedWedding(db);
-        // 505 live changes are 1,010 objects: more than one run lists. The
-        // orphan sorts after all of them.
         const live: string[] = [];
         for (let i = 0; i < 505; i++) {
           const keys = insertChange(db, weddingId, `c${String(i).padStart(4, "0")}`, {
@@ -531,10 +499,8 @@ describe("sheetReconcileService.reconcileOrphans", () => {
         const stored = JSON.parse(bucket.stored(SHEET_POSITION_KEY)!) as { after: string };
         expect(stored.after).toBe(live.toSorted()[999]);
 
-        // The second run reaches the orphan and the end of the bucket.
         expect(yield* sheetReconcileService.reconcileOrphans(bucket, NOW)).toBe(1);
         expect(bucket.deleted).toEqual(new Set([orphan]));
-        // Between laps the object keeps only the row count.
         expect(JSON.parse(bucket.stored(SHEET_POSITION_KEY)!)).toEqual({ referenced: 505 });
         expect(bucket.remaining()).toEqual(live.toSorted());
       }),
@@ -550,7 +516,6 @@ describe("sheetReconcileService.reconcileOrphans", () => {
         const bucket = createSheetsStub(old(live.events, live.guests, orphan.events));
         const alerts: ReconcileAlert[] = [];
         const alertOperator = (alert: ReconcileAlert) => Effect.sync(() => void alerts.push(alert));
-        // The last run counted three rows; one is left.
         yield* Effect.promise(() =>
           bucket.put(SHEET_POSITION_KEY, JSON.stringify({ referenced: 3 })),
         );
@@ -574,7 +539,6 @@ describe("sheetReconcileService.reconcileOrphans", () => {
           },
         ]);
 
-        // Two rows is not more than half gone.
         yield* seedChange({ before: false });
         expect(yield* sheetReconcileService.reconcileOrphans(bucket, NOW, { alertOperator })).toBe(
           1,

@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-09
 ---
 
 # Cire development guide
@@ -84,6 +84,20 @@ The platform shape is in [[backend-patterns]]. Cire's departures:
   `cire/host` or `cire/vendor`.
 - **Cloudflare bindings are typed from `wrangler types`** output
   (`worker-configuration.d.ts`); regenerate after any schema or binding change.
+- **Elysia 1.4 hooks are local by default.** An auth or gate plugin declares its
+  `resolve` and `onBeforeHandle` with `{ as: "scoped" }`. Without it they never
+  run in the parent app, and every request passes unauthenticated
+  (`cire/api/src/middleware/osn-auth.ts`).
+- **The error handler in `createApp` answers with a generic body** and logs only
+  the error's code, name and `_tag`, never `error.message`: `redact()` scrubs by
+  object key, not inside a string, so a message could carry guest data past it.
+- **Decode a webhook body with `stream: true`** (`cire/api/src/lib/webhook-body.ts`),
+  so a multi-byte character split across two chunks decodes as one character;
+  the signature covers the exact text.
+- **R2 `delete` takes one key or an array.** `services/r2-cleanup.ts` sends the
+  array and falls back to one key at a time only when the call throws
+  synchronously; an async rejection is a real failure. A test stub of the bucket
+  must accept an array, or the per-key fallback is never exercised.
 
 ### Middleware
 
@@ -253,6 +267,9 @@ owner, in memory), then the shared one, which it spends too. What it keeps to:
   wedding with much in it can pass 10 ms and be stopped, mid-stream if it
   happens while R2 objects are read. The archive then has no
   end-of-central-directory record, and the portal saves nothing.
+- **Data descriptors.** fflate writes a data descriptor after every entry
+  (`lib/stored-zip.ts`), which Java's `ZipInputStream` cannot read for a stored
+  entry.
 
 ## Tests
 
@@ -336,7 +353,7 @@ or a `node:` import), they move to `tests/tsconfig.json`, so the shipped-source
 program stays at the floor: `@cire/dietary`, `@cire/theme`, `@shared/color`,
 `@shared/design-tokens` and `@shared/ui` do this.
 
-`cire/invites/tests/browser-floor.test.ts` lists the files of the site's
+`cire/invites/tests/browser-floor.node.test.ts` lists the files of the site's
 program and of each package's own program with `tsc --listFilesOnly`, walks the
 site's workspace dependencies (its `dependencies` and `devDependencies`, then
 each package's `dependencies`), and fails when:
@@ -667,6 +684,8 @@ production. Every response header they send comes from
 ([[infrastructure-as-code#Production sites]]). `astro dev` does
 not read that file, so the devloop runs with no CSP at all.
 
+**The organiser portal's fonts are self-hosted.** `cire/host/astro.config.mjs` downloads the faces at build time rather than linking `fonts.googleapis.com`, which cost a DNS lookup, a TLS handshake and a render-blocking round trip, and told Google about every host who opened the portal. Astro emits the preloads and fallback font metrics, so the swap does not shift the layout. A build therefore needs the network.
+
 **The committed file is the production policy.** Its `connect-src`, `img-src`,
 `report-uri` and `Reporting-Endpoints` name `https://api.cireweddings.com` and
 nothing else, except that the organiser portal's `connect-src` also names
@@ -766,6 +785,12 @@ committed file names only the production API and no loopback origin:
 | A deploy (`OSN_DEPLOY_TIER` set) whose `PUBLIC_API_URL` is unset or loopback, or a production one naming any other API | Nothing: the build fails |
 | `astro dev` (portless or not) | The middleware's policy for the devloop's `PUBLIC_API_URL`; no `_headers` applies |
 
+The guest site needs the middleware because Workers Static Assets applies `public/_headers` only to responses the asset layer serves: an SSR route such as `/<slug>` never gets them. Prerendered routes skip the middleware, so a change to the policy goes in both places.
+
+The guest-site policy ships as `Content-Security-Policy-Report-Only` while the enforce flag in `src/lib/security-headers.ts` is `false`. Flip it once a walk in a real browser on the deployed site logs no violations. The header sends both `report-uri` and `report-to`, aimed at cire-api's collector. `connect-src` names no OSN issuer: the Pulse account link signs in by a top-level redirect to musubi, cire-api does the code exchange, and a top-level navigation is not a `connect-src` subject.
+
+`src/middleware.ts` also sets the charset in `Content-Type`. The palette `<style>` comes before `<meta charset>` and can push it past the first 1,024 bytes, the most the HTML standard lets a browser scan for it.
+
 ### Checking a policy change
 
 `astro dev` applies no `_headers`, so check a policy change in two places:
@@ -809,6 +834,11 @@ a report-only policy. The log is harder to read than it looks:
 - The collector drops reports past 60 a minute from one IP address and still
   answers 204. Walk at a normal pace. From one request it logs at most 20
   reports, then one `csp report batch truncated` line with the number dropped.
+- The collector (`cire/api/src/routes/csp-report.ts`) is public by design:
+  browsers send reports without credentials and from other origins, so it has
+  no `Origin`, auth or Turnstile gate. It reads at most 16 KB of a body, writes
+  nothing to D1, always answers 204, and logs origins and paths with the query
+  string cut off.
 - The `cire.csp.report` counter is keyed by directive, site and disposition,
   never by blocked origin, and records nothing on workerd until metric export
   is wired ([[cire-workerd]]). Read the logs.
@@ -871,8 +901,7 @@ also checks each token's Chrome signature, origin and feature, and that none is
 third-party. Register the origin again for the feature on the Chrome
 origin-trials site (Match subdomains on, third-party off), replace the string in
 `origin-trial.ts` (and, for a WebMCP token, its line in the host `_headers`), and
-move the expiry date in that test, in the table above and
-in the `Lapses` comment beside the string. A trial can also end before its token
+move the expiry date in that test and in the table above. A trial can also end before its token
 does, so a page tests for a feature before it uses it. The envelope does:
 `"requestPaint" in HTMLCanvasElement.prototype`
 (`cire/envelope/src/boot.ts`). The WebMCP code must do the same.
@@ -1014,6 +1043,8 @@ Three choices keep the bundle small; together they took it from 285 KB to
   actions (`src/actions` doesn't exist here). There's no app-level config to
   skip that code path, so it is not stubbed — it's a real, reachable Astro core
   dependency, not dead weight from an unreachable path.
+
+Two other settings in `cire/invites/astro.config.mjs` matter. The image service is `passthrough`: cire-api transforms invite images through its Cloudflare Images binding, so Astro's image handling stays inert and this Worker needs no Images binding. `vite.optimizeDeps` lists the SSR dev dependencies and the envelope scene's: a dependency Vite finds on the first request makes it re-optimise and reload, the runner then imports a chunk the optimiser has just deleted, and `astro dev` exits, or the envelope reloads half-open.
 
 ## Related
 

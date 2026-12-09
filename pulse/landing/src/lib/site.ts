@@ -1,7 +1,3 @@
-// Single source of truth for the marketing site's external targets, copy and the
-// colourful category palette. Centralised so a domain cutover or a content tweak
-// is a one-line edit, not a hunt through markup.
-
 /**
  * Pulse app — target of every primary "Find events" / "Get the app" CTA.
  * Build-time override via PUBLIC_APP_URL; the default is the local Pulse app dev

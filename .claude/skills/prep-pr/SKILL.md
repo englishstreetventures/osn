@@ -537,13 +537,13 @@ Labels, exactly one of each:
 Defer only what Step 6 lets stay open: out of scope for the feature, unrelated
 and found mid-task, or a larger piece of work. A rule left at `warn` or a
 workaround standing in for the real fix, in code this feature changes, is in
-scope and is finished here. What is deferred gets an issue, and the code carries the link and nothing more
-(`// Bounded until englishstreetventures/osn#412 lands.`). A comment that explains the deferral
+scope and is finished here. What is deferred gets an issue, and the code carries one line and nothing more
+(`// DEFER: bounded until englishstreetventures/osn#412 lands.`). A comment that explains the deferral
 instead has no owner and appears in no backlog, so it is found only by whoever
-next opens the file.
+next opens the file, and `landmines-style/no-comments` reports it.
 
-A settled decision with a reason is different and stays inline with no issue —
-the test is whether the sentence implies future work. "For now", "until",
+A settled decision is different: it needs no issue and takes no comment, and its
+reason goes in the pull request. The test is whether the sentence implies future work. "For now", "until",
 "eventually", "ideally" are deferrals wearing an explanation. Full convention:
 `wiki/conventions/code-comments.md`.
 

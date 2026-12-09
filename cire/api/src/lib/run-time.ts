@@ -1,23 +1,3 @@
-/**
- * A checklist task's time on the day, as every answer that carries a task
- * reads it.
- *
- * A task is in one of four states (the columns are `tasks.run_*`, migration
- * 20261021153838_task_run_time; only `services/tasks.ts` and the schedule
- * change in `services/import.ts` write them):
- *  - untimed;
- *  - fixed: a stored instant and the zone it was set in;
- *  - linked: an event and an offset in minutes from the event's START, so the
- *    time follows the event wherever it moves, day and zone included;
- *  - frozen: its event was removed, so it kept the time it last had.
- *
- * A linked task's time is never stored: it is derived here, on every read, as
- * the event's start moved by the offset in REAL elapsed minutes and read on the
- * event's own clock. Elapsed time, not wall-clock arithmetic, so "an hour after
- * 01:30" on the morning the clocks go forward is 03:30, the instant an hour
- * later, not a 02:30 that never happens.
- */
-
 import { formatInstantInZone, parseWallTime, zoneOffsetAt } from "./event-time";
 
 /** How far from its event's start a linked task may be: a day either way. */

@@ -5,24 +5,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The words the 2026-11-04 consistency audit found drawn in an ink with no
- * contrast contract, as painted, in both themes: each must read 4.5:1 on what
- * it sits on (`DESIGN.md` §2, "Gold is metal; gold-ink is ink", and the
- * token table's `--text-faint`: large text, ornament and the disabled only).
- *
- * - the RSVP tally's "Attending";
- * - the chosen design card's "Current" (no design is premium today, so
- *   "Locked" draws nowhere; `readable-ink.test.ts` holds its class);
- * - the overview's "Today!", its attending count, its open-task and vendor
- *   counts;
- * - the getting-started guide's "0 / 4 done" and a step's number;
- * - the command palette's group label and its Esc key;
- * - a locked module's name in the rail and in the phone's sheet.
- *
- * `readable-ink.test.ts` keeps every other word in the portals off those inks.
- */
-
 const { authFetch, routes } = vi.hoisted(() => ({
   authFetch: vi.fn(),
   routes: { value: {} as Record<string, unknown> },
@@ -79,7 +61,6 @@ const json = (body: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
-/** Answer by the path's last segment from `routes.value`; anything else `{}`. */
 function routeByPath() {
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
@@ -94,11 +75,6 @@ beforeAll(() => {
   document.head.append(style);
 });
 
-// The sheet's tests open it, and it is `lazy()`. Cold, its chunk (the shared
-// dialog and all it imports) can take longer to load than the one-second wait
-// for the sheet on a loaded runner, so it is loaded here, inside the hook's
-// own budget (wiki/conventions/testing-patterns.md, "A `lazy()` component's
-// first render in a test").
 beforeAll(async () => {
   await import("../../src/components/MenuSheet");
 });
@@ -117,20 +93,17 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-/** The word's ink over every ground beneath it, against that ground. */
 function ratio(el: Element): number {
   const ground = backdrop(el);
   return contrastRatio(over(getComputedStyle(el).color, ground), ground)!;
 }
 
-/** The named words under 4.5:1, each with its ratio, so a failure says which. */
 function unreadable(words: Record<string, Element>): (readonly [string, number])[] {
   return Object.entries(words)
     .map(([name, el]) => [name, Math.round(ratio(el) * 100) / 100] as const)
     .filter(([, r]) => r < WCAG_TEXT_MIN);
 }
 
-/** Today in the wedding date's form, so the countdown reads "Today!". */
 function todayIso(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -304,7 +277,6 @@ for (const theme of THEMES) {
     ] as const) {
       it(`reads a locked module's name in the ${where}`, async () => {
         document.documentElement.dataset.theme = theme;
-        // On the free tier Vendors is locked: its row opens an offer, not the module.
         render(() => (
           <div class="@container/shell" style={{ width: `${width}px` }}>
             <ModuleSidebar
@@ -335,12 +307,6 @@ for (const theme of THEMES) {
   });
 }
 
-/*
- * Two rules of DESIGN.md §4 measured on parts this file already draws: the
- * command palette floats at the one panel depth, on the raised surface lit by
- * the inner lip, and a chosen design card is a block marked as `choice` marks
- * an answer, a gold edge and a 2px ring with no wash.
- */
 describe("the palette's depth and a chosen design card", () => {
   const paint = (value: string) => {
     const probe = document.createElement("div");
@@ -395,7 +361,6 @@ describe("the palette's depth and a chosen design card", () => {
     gold.remove();
     expect(style.boxShadow).toMatch(/0px 0px 0px 2px/);
     expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
-    // A choice arrives on the base clock; the cards not chosen sit on the fast.
     const idle = screen.getAllByRole("radio", { checked: false })[0]!.closest("div")!;
     const clock = (token: string) => {
       const probe = document.createElement("div");

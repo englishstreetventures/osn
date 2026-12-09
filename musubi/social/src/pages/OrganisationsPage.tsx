@@ -32,8 +32,6 @@ export function OrganisationsPage() {
   const { session } = useAuth();
   usePageTitle(() => "Organisations");
 
-  // Through the page cache: shown again, the last list draws at once and is
-  // read again behind it.
   const orgs = myOrganisations.use(() => []);
 
   const [showCreate, setShowCreate] = createSignal(false);
@@ -41,8 +39,6 @@ export function OrganisationsPage() {
   const [handle, setHandle] = createSignal("");
   const [name, setName] = createSignal("");
   const [description, setDescription] = createSignal("");
-  // A refused create, above the dialog's buttons: the copy map's sentence for
-  // a form of details. Each submit clears it, and so does opening the dialog.
   const [failure, setFailure] = createSignal<string | null>(null);
 
   function openCreate() {
@@ -67,7 +63,6 @@ export function OrganisationsPage() {
       setHandle("");
       setName("");
       setDescription("");
-      // On the list at once; the read behind it puts it in the API's order.
       myOrganisations.update(
         [],
         (value) => ({ ...value, organisations: [...value.organisations, organisation] }),
@@ -105,7 +100,6 @@ export function OrganisationsPage() {
             when={orgs()}
             fallback={
               <div class="flex flex-col gap-2">
-                {/* As many as the page last landed, one when nothing is known. */}
                 {Array.from({ length: orgs.rows }, () => (
                   <Skeleton standsFor="card" height={18.5} />
                 ))}
@@ -119,17 +113,7 @@ export function OrganisationsPage() {
               <div class="flex flex-col gap-2">
                 <For each={orgs()?.organisations}>
                   {(org) => (
-                    <A
-                      // Handle, not id: the public `orgProjection` never returns
-                      // an id, so this interpolated `undefined` and every row
-                      // linked to a 404. `GET /organisations/:handle` is what the
-                      // detail route actually resolves.
-                      href={`/organisations/${org.handle}`}
-                      class="group rounded-card block"
-                    >
-                      {/* A card that is a link. `Card` owns its fill, so the row
-                        takes no wash: its chevron turns to full ink on hover
-                        and press instead. */}
+                    <A href={`/organisations/${org.handle}`} class="group rounded-card block">
                       <Card padding="sm" class="flex items-center gap-3">
                         <OrgAvatar org={org} class="size-10" decorative />
                         <div class="min-w-0 flex-1">
@@ -162,11 +146,9 @@ export function OrganisationsPage() {
         </div>
       </Show>
 
-      {/* Create org dialog */}
       <Dialog open={showCreate()} onOpenChange={setShowCreate}>
         <ResponsiveDialogContent>
           <AuthHeader host="dialog" title="Create organisation" />
-          {/* The footer sits inside the form, so Enter in a field still submits. */}
           <form onSubmit={handleCreate}>
             <div class="flex flex-col gap-4 p-4">
               <Field
@@ -209,8 +191,6 @@ export function OrganisationsPage() {
                   />
                 )}
               </Field>
-              {/* osn-api's refusal names no field, so the line sits above the
-                  buttons it follows. */}
               <Show when={failure()}>
                 {(line) => (
                   <Notice tone="danger" size="inline" alert>

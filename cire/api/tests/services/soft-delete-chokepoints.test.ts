@@ -13,13 +13,6 @@ import { hostsService } from "../../src/services/hosts";
 import { sessionService } from "../../src/services/session";
 import { fullWeddingCode, fullWeddingStatements } from "../test-helpers/full-wedding";
 
-/**
- * The service-level chokepoints a soft-deleted wedding meets, each against the
- * same wedding live, deleted, and restored. The route-level net is
- * `tests/routes/soft-deleted-wedding.test.ts`; crons and mail are in their own
- * service tests.
- */
-
 const WID = "wed_choke";
 const OWNER = `usr_owner_${WID}`;
 const FAMILY = `fam_${WID}`;

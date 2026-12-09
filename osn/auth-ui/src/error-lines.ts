@@ -15,7 +15,6 @@ export interface FieldError {
   readonly invalid: boolean;
 }
 
-/** `400` codes that refuse something other than what was typed. */
 const NOT_THE_INPUT: ReadonlySet<unknown> = new Set(["turnstile_failed", "profile_limit_reached"]);
 
 /**
@@ -31,9 +30,7 @@ export function fieldError(text: string, err: unknown): FieldError {
       const { status, code } = err as { status?: unknown; code?: unknown };
       invalid = (status === 400 || status === 422) && !NOT_THE_INPUT.has(code);
     }
-  } catch {
-    // A throwing getter says nothing about the input.
-  }
+  } catch {}
   return { text, invalid };
 }
 
@@ -54,12 +51,10 @@ export function statusOf(err: unknown): number | undefined {
     const { status } = err as { status?: unknown };
     return typeof status === "number" ? status : undefined;
   } catch {
-    // A throwing getter is not a status.
     return undefined;
   }
 }
 
-/** Whether a failed call says the session has ended. */
 function sessionEnded(err: unknown): boolean {
   return isAuthExpiredError(err) || statusOf(err) === 401;
 }

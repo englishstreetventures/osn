@@ -1,25 +1,3 @@
-/**
- * What one osn-api isolate remembers of its published outbound keys, so the
- * key route answers an app's ask for a key from memory and reads the database
- * at most once a minute for it, however often it is asked
- * (`routes/arc-jwks.ts`).
- *
- * Keyed by a kid's `<uuid>.<expiry>`. A key is held only when its row was
- * found, so every key held is one osn-api wrote; at most
- * {@link KEY_MEMORY_MAX}, about 1.4 KB each on V8, and past that a key is
- * answered from a read and not held. An absence is held only when the route
- * asks it to, for an id a MAC osn-api holds verified, at most
- * {@link ABSENT_MEMORY_MAX} of them in a map of their own: anyone holding a
- * kid secret can MAC ids that name no key, and those can fill only that map,
- * never push a key out. A key found is held {@link FOUND_KEY_HELD_MS} from
- * when its read started: with the four minutes an app keeps it from when its
- * fetch started, a key whose row is deleted stops being accepted within five
- * minutes. A key not found is held {@link ABSENT_KEY_HELD_MS}, the time an app
- * remembers a miss. Asks that arrive while a read runs share it for
- * {@link READ_SHARED_MS}; after that a new ask starts its own read, so a read
- * that never settles (its request cancelled) holds nothing up. A read that
- * fails is not held.
- */
 import type { PublishedArcKey } from "./outbound-arc";
 
 /** The most keys one isolate holds: above the 1,000 keys the published list serves. */
@@ -45,7 +23,6 @@ export interface KeyMemoryAnswer {
   readonly full: boolean;
 }
 
-/** A read in flight, shared by the asks that arrive while it is young. */
 interface Reading {
   readonly promise: Promise<{ key: PublishedArcKey | null; full: boolean }>;
   readonly startedAt: number;
@@ -60,7 +37,6 @@ export function createOutboundKeyMemory(
   const absent = new Map<string, number>();
   const reading = new Map<string, Reading>();
 
-  /** The key or absence held for `id`, dropping one whose time has passed. */
   const heldFor = (id: string, now: number): { key: PublishedArcKey | null } | undefined => {
     const key = found.get(id);
     if (key) {
@@ -75,12 +51,10 @@ export function createOutboundKeyMemory(
     return undefined;
   };
 
-  /** Drops every entry of `entries` whose time has passed. */
   const prune = <V>(entries: Map<string, V>, until: (value: V) => number, now: number): void => {
     for (const [id, value] of entries) if (until(value) <= now) entries.delete(id);
   };
 
-  /** Holds what a read started at `startedAt` answered; says whether a key found was turned away. */
   const hold = (
     id: string,
     key: PublishedArcKey | null,
@@ -103,16 +77,10 @@ export function createOutboundKeyMemory(
   };
 
   return {
-    /** The key or absence held for `id`, if any: an answer with no read. */
     held(id: string): { key: PublishedArcKey | null } | undefined {
       return heldFor(id, Date.now());
     },
 
-    /**
-     * The key `id` names: from memory when held, otherwise from `read`, which
-     * asks for the same id within {@link READ_SHARED_MS} share. A key found is
-     * held; an absence only with `holdAbsence`.
-     */
     async answer(
       id: string,
       read: () => Promise<PublishedArcKey | null>,

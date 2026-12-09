@@ -1,9 +1,3 @@
-// Runs scripts/check-free-tier-ceilings.ts as a process, the way
-// free-tier-ceiling-alert.yml does: `bun run scripts/check-free-tier-ceilings.ts
-// --account <production|dev> …` from the repository root. These pin the exit
-// code for a call that names no account, or one the alert does not know, which
-// must be refused before any credential is read or any request sent.
-
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,8 +8,6 @@ const root = join(import.meta.dir, "..", "..");
 const home = mkdtempSync(join(tmpdir(), "free-tier-ceilings-cli-"));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-// No Cloudflare credential at all: a script that read one before checking the
-// account would exit 1 naming CLOUDFLARE_API_TOKEN, not 2 naming --account.
 async function run(args: string[]) {
   const proc = Bun.spawn(["bun", "run", "scripts/check-free-tier-ceilings.ts", ...args], {
     cwd: root,

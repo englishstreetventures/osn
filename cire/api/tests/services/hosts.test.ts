@@ -28,16 +28,12 @@ import { TIER_PEOPLE_LIMIT, TIERS } from "../../src/services/tiers";
 import { failLikeD1, recordStatements, setTier } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
 
-/** Every value the role column may hold, taken from the guard rather than
- *  restated — a restated list stops matching the column when it is widened. */
 const STORED_ROLES = Object.keys(STORED_HOST_ROLES) as StoredHostRole[];
 
 const OWNER = "usr_owner";
 const ALICE = "usr_alice";
 const WEDDING_ID = "wed_test";
 
-/** A wedding whose owner was seated a minute ago, so seats added during a test
- *  sort after theirs — `created_at` is stored in seconds. */
 function buildDb() {
   const db = createDb(":memory:");
   const seated = new Date(Date.now() - 60_000);
@@ -54,7 +50,6 @@ function buildDb() {
 
 type TestDb = ReturnType<typeof createDb>;
 
-/** Seat `osnProfileId` directly, with no cap or role check in the way. */
 function seat(db: TestDb, osnProfileId: string, role: StoredHostRole) {
   db.insert(weddingHosts)
     .values({
@@ -93,9 +88,6 @@ describe("hostConflictReason", () => {
   });
 
   it("reads the database's wording, not the table a clash or the statement names", () => {
-    // A primary-key clash names the table, and on D1 the text read through
-    // `driverErrorText` opens with drizzle's `Failed query: insert into
-    // "wedding_hosts" …`. Neither is one person seated twice.
     expect(hostConflictReason("UNIQUE constraint failed: wedding_hosts.id")).toBeNull();
     expect(
       hostConflictReason(
@@ -107,8 +99,6 @@ describe("hostConflictReason", () => {
 
 describe("hostAddFailure", () => {
   it("reads the unique violation off the cause, where D1 puts it under a wrapped statement", () => {
-    // drizzle wraps a failed single statement on D1, so its own message names
-    // the statement only, and the database's reason is the cause.
     const wrapped = new DrizzleQueryError(
       'insert into "wedding_hosts" select ?',
       ["whost_x"],
@@ -130,8 +120,6 @@ describe("hostAddFailure", () => {
   });
 
   it("leaves any other failure a write error, logged by its statement alone", () => {
-    // The database's own text can quote a bound value: D1 names the value it
-    // could not bind.
     const failure = hostAddFailure(
       new DrizzleQueryError(
         'insert into "wedding_hosts" select ?',
@@ -163,10 +151,6 @@ describe("normaliseHostRole", () => {
   });
 
   it("maps every stored role except the legacy 'host' to itself", () => {
-    // The guard against the quiet way to satisfy the exhaustiveness check:
-    // a role added to the column can be given a `case` that folds it into an
-    // existing role, which compiles and hands it that role's whole reach.
-    // `host` is the one deliberate fold, and it is asserted separately above.
     for (const role of STORED_ROLES) {
       if (role === "host") continue;
       expect(normaliseHostRole(role)).toBe(role);
@@ -174,17 +158,12 @@ describe("normaliseHostRole", () => {
   });
 
   it("degrades unknown/corrupted values to the least-privileged role, never fail-open", () => {
-    // Asserted against LEAST_PRIVILEGE_ROLE rather than a literal: the floor
-    // moves when a narrower role is added, and a test naming today's floor
-    // would keep passing while the fallback silently outranked the new role.
     expect(normaliseHostRole("")).toBe(LEAST_PRIVILEGE_ROLE);
     expect(normaliseHostRole("admin")).toBe(LEAST_PRIVILEGE_ROLE);
     expect(normaliseHostRole("EDITOR")).toBe(LEAST_PRIVILEGE_ROLE);
   });
 
   it("puts the least-privileged role at or below every other role's reach", () => {
-    // The property that makes the fallback safe: whatever the floor is, no
-    // other role may have fewer capabilities than it.
     const floor = policyFor(LEAST_PRIVILEGE_ROLE).capabilities;
     for (const role of STORED_ROLES) {
       const other = policyFor(normaliseHostRole(role)).capabilities;
@@ -239,13 +218,10 @@ describe("hostsService.add", () => {
     );
     expect(err._tag).toBe("HostConflict");
     expect((err as { reason: string }).reason).toBe("already_host");
-    // Still one seat each — the owner's and Alice's — no duplicate.
     expect(db.select().from(weddingHosts).all()).toHaveLength(2);
   });
 
   it("logs a failed seat insert by its statement, never the database's text", async () => {
-    // Failed as D1 fails it. The database's text here stands in for one that
-    // quotes a bound value, as D1's own refusal to bind a value does.
     const db = buildDb();
     failLikeD1(db);
     db.$client.exec(
@@ -270,8 +246,6 @@ describe("hostsService.add", () => {
   });
 
   it("refuses to seat an owner again (already_host) and leaves their owner seat alone", async () => {
-    // An owner holds a seat like everyone else, so the unique index answers
-    // this too — an editor cannot quietly re-add an owner at a lower role.
     const db = buildDb();
     const err = await run(
       db,
@@ -308,7 +282,6 @@ describe("hostsService.add", () => {
 
   it("counts owners towards MAX_HOSTS_PER_WEDDING: a full wedding refuses an owner too", async () => {
     const db = buildDb();
-    // The creator's seat plus 49 more fills the wedding.
     for (let i = 1; i < MAX_HOSTS_PER_WEDDING; i += 1) seat(db, `usr_seat_${i}`, "editor");
     const err = await run(
       db,
@@ -345,8 +318,6 @@ describe("hostsService.add", () => {
   });
 
   it("seats an owner into the last place add can reach: Crimson's 40 people and two owners", async () => {
-    // The people limit binds before the seat cap on every tier, so the last
-    // seat add can fill is the partner's on a full Crimson wedding.
     const db = buildDb();
     setTier(db, WEDDING_ID, "crimson");
     for (let i = 0; i < 40; i += 1) seat(db, `usr_seat_${i}`, "editor");
@@ -369,7 +340,6 @@ describe("the people limit", () => {
   const BEN = "usr_ben";
   const CAROL = "usr_carol";
 
-  /** Seat `n` viewers directly, named `usr_v_<i>`. */
   const seatViewers = (db: TestDb, n: number, from = 0) => {
     for (let i = from; i < from + n; i += 1) seat(db, `usr_v_${i}`, "viewer");
   };
@@ -427,10 +397,8 @@ describe("the people limit", () => {
   it("never counts the first two owners, and counts a third like a co-host", async () => {
     const db = buildDb();
     seatViewers(db, 6);
-    // At the limit, the second owner — the partner — still joins.
     const partner = await addAs(db, ALICE, "owner");
     expect(partner.peopleLimit.used).toBe(6);
-    // A third owner is one more person.
     const err = await refusedAdd(db, BEN, "owner");
     expect(err._tag).toBe("PeopleLimitReached");
     expect(roleOf(db, BEN)).toBeUndefined();
@@ -560,7 +528,6 @@ describe("the people limit", () => {
     expect(peopleLimit).toEqual({ used: 10, limit: 6, tier: "gold" });
 
     expect((await refusedAdd(db, ALICE))._tag).toBe("PeopleLimitReached");
-    // Moving a co-host between roles below owner adds no one.
     await run(
       db,
       hostsService.setRole({
@@ -572,7 +539,6 @@ describe("the people limit", () => {
     );
     expect(roleOf(db, "usr_v_0")).toBe("editor");
 
-    // Removing people brings the wedding back under, and then it can add.
     for (let i = 0; i < 4; i += 1) {
       const { peopleLimit: after } = await run(
         db,
@@ -594,7 +560,6 @@ describe("the people limit", () => {
   });
 
   it("keeps the 50-seat ceiling out of reach of add on every tier", async () => {
-    // Crimson's 40 people plus the two exempt owners is the most add can seat.
     const db = buildDb();
     setTier(db, WEDDING_ID, "crimson");
     await addAs(db, ALICE, "owner");
@@ -606,8 +571,6 @@ describe("the people limit", () => {
   });
 
   it("names the seat ceiling first when a wedding seeded past every limit is also full", async () => {
-    // Both limits refuse a viewer here: 49 people against Crimson's 40, and
-    // 50 seats. The cap is named, since no tier lifts it.
     const db = buildDb();
     setTier(db, WEDDING_ID, "crimson");
     seatViewers(db, MAX_HOSTS_PER_WEDDING - 1);
@@ -619,11 +582,9 @@ describe("the people limit", () => {
   it("names already_host ahead of the limit for someone already seated", async () => {
     const db = buildDb();
     seatViewers(db, 6);
-    // The WHERE refuses before the unique index is reached.
     const again = await refusedAdd(db, "usr_v_0");
     expect(again._tag).toBe("HostConflict");
     expect((again as HostConflict).reason).toBe("already_host");
-    // Seating the owner again, where the owner's add has room: the index answers.
     const owner = await refusedAdd(db, OWNER, "owner");
     expect((owner as HostConflict).reason).toBe("already_host");
   });
@@ -637,9 +598,6 @@ describe("the people limit", () => {
   });
 
   it("seats no owner on a wedding already over its limit, so step-downs cannot climb", async () => {
-    // The partner joins at the limit and steps down: one past it, which the
-    // owner accepts. The next would-be partner is refused, or seating owners
-    // who step down would raise the count without bound.
     const db = buildDb();
     seatViewers(db, 6);
     await addAs(db, ALICE, "owner");
@@ -683,8 +641,6 @@ describe("the people limit", () => {
       }),
     );
     expect(neighbour.peopleLimit).toEqual({ used: 1, limit: 40, tier: "crimson" });
-    // The list reads each wedding's own tier and seats too. `wed_rich` is
-    // the second wedding inserted, so a read not keyed to it would show Ivory.
     expect((await run(db, hostsService.list("wed_rich"))).peopleLimit).toEqual({
       used: 1,
       limit: 40,
@@ -706,7 +662,6 @@ describe("the people limit", () => {
 describe("hostsService.list", () => {
   it("lists the wedding's hosts oldest-first and scopes to the wedding", async () => {
     const db = buildDb();
-    // A second wedding whose host must not leak in.
     const now = new Date();
     insertWedding(db, {
       id: "wed_other",
@@ -736,28 +691,15 @@ describe("hostsService.list", () => {
       }),
     );
     const { hosts, total } = await run(db, hostsService.list(WEDDING_ID));
-    // Owners are seats too, listed with their role.
     expect(hosts.map((h) => [h.osnProfileId, h.role])).toEqual([
       [OWNER, "owner"],
       [ALICE, "editor"],
     ]);
-    // Attribution rides along: with editors able to create seats, "who added
-    // this one" is what lets an owner spot a seat they didn't create.
     expect(hosts.map((h) => h.addedByOsnProfileId)).toEqual([OWNER, OWNER]);
-    // `total` counts the wedding's OWN rows — the other wedding's seats are
-    // excluded from it as well as from the list.
     expect(total).toBe(2);
   });
 
   it("caps the seats a wedding can hold, so every seat stays listable", async () => {
-    // The property the cap defends: seats past the list ceiling are invisible to the owners, and
-    // DELETE needs a profile id they can only get from that list — so an
-    // uncapped add lets one owner create seats the others cannot remove.
-    // "Any owner can take a seat back" only holds while every seat is listed,
-    // which is what keeps the cap below the ceiling. The people limit stops
-    // `add` at 42 seats on any tier, so the seats are written directly, as on a
-    // wedding seeded before either limit existed. The owner's own seat counts,
-    // so 49 more fill the wedding.
     const db = buildDb();
     setTier(db, WEDDING_ID, "crimson");
     for (let i = 1; i < MAX_HOSTS_PER_WEDDING; i += 1) seat(db, `usr_seat_${i}`, "editor");
@@ -776,8 +718,6 @@ describe("hostsService.list", () => {
     expect(err._tag).toBe("HostConflict");
     expect((err as { reason: string }).reason).toBe("host_cap_reached");
 
-    // The refusal is real: no row was written, and the whole set — the owner's
-    // seat included — is listed.
     const { hosts, total } = await run(db, hostsService.list(WEDDING_ID));
     expect(total).toBe(MAX_HOSTS_PER_WEDDING);
     expect(hosts).toHaveLength(MAX_HOSTS_PER_WEDDING);
@@ -785,10 +725,6 @@ describe("hostsService.list", () => {
   });
 
   it("reports the true total when a legacy wedding sits above the list ceiling", async () => {
-    // The cap stops new weddings getting here, but rows seeded before it
-    // existed can. `total` is what stops a truncated list looking complete —
-    // an owner shown 200 of 205 has no way to know five readers of their
-    // guests' data are missing from it.
     const db = buildDb();
     const now = new Date();
     for (let i = 0; i < 205; i += 1) {
@@ -824,7 +760,6 @@ describe("hostsService.remove", () => {
     await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE }));
     expect(roleOf(db, ALICE)).toBeUndefined();
     expect(db.select().from(weddingHosts).all()).toHaveLength(1);
-    // Idempotent — removing again succeeds.
     await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE }));
   });
 
@@ -848,7 +783,6 @@ describe("hostsService.remove", () => {
         createdAt: now,
       })
       .run();
-    // Removing ALICE scoped to WEDDING_ID must NOT touch wed_b's row.
     await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE }));
     expect(
       db
@@ -919,12 +853,6 @@ describe("hostsService.setRole", () => {
   });
 });
 
-/**
- * The payout account's holder cannot give up their owner seat while they hold
- * it. The rule rides in each write's own statements, beside the last-owner
- * rule, and the read that names the refusal rides in the same batch: nothing
- * is read first, so whatever committed before the batch is what decides.
- */
 describe("the payout account's holder, in the hosts writes", () => {
   const removeAlice = () => hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE });
   const aliceStepsDown = () =>
@@ -953,8 +881,6 @@ describe("the payout account's holder, in the hosts writes", () => {
     seat(db, ALICE, "owner");
     holds(db, ALICE);
 
-    // Each statement by its verb and the table drizzle names in it; a
-    // subquery's `FROM` is written in capitals, so it is not the one read.
     const shape = (sql: string) =>
       `${sql.split(" ")[0]} ${/^(?:delete from|update) "(\w+)"/.exec(sql)?.[1] ?? / from "(\w+)"/.exec(sql)?.[1]}`;
 
@@ -968,7 +894,6 @@ describe("the payout account's holder, in the hosts writes", () => {
       "delete wedding_hosts",
       "select wedding_hosts",
     ]);
-    // Each write carries the holder's rule itself.
     expect(removal[0]!.sql).toContain('"registry_settings"');
     expect(removal[1]!.sql).toContain('"registry_settings"');
 
@@ -1009,7 +934,6 @@ describe("the payout account's holder, in the hosts writes", () => {
   it("holds the seat once a connect has committed", async () => {
     const db = buildDb();
     seat(db, ALICE, "owner");
-    // With no account, Alice may step down; once she connects one, she may not.
     await run(
       db,
       registryService.attachStripeAccount(
@@ -1086,7 +1010,6 @@ describe("hostsService.authorize", () => {
         weddingId: WEDDING_ID,
         osnProfileId: ALICE,
         addedByOsnProfileId: OWNER,
-        // No role — lands on the column's legacy DDL DEFAULT 'host'.
         createdAt: new Date(),
       })
       .run();
@@ -1137,7 +1060,6 @@ describe("hostsService.authorize", () => {
 });
 
 describe("hostsService.authorizeWithRsvpDigest", () => {
-  /** The caller's notice row, as `rsvpChangeService.setDigest` writes it. */
   function setDigest(db: TestDb, osnProfileId: string, digestEnabled: boolean) {
     db.insert(hostRsvpNotices)
       .values({ weddingId: WEDDING_ID, osnProfileId, digestEnabled, updatedAt: new Date() })
@@ -1296,8 +1218,6 @@ describe("equal owners", () => {
     });
 
     it("lets one of two owners step down on a full wedding: a role change adds no seat", async () => {
-      // The wedding is over its people limit as well as at the seat cap; an
-      // owner stepping down is allowed past both.
       const db = buildDb();
       seat(db, BEN, "owner");
       for (let i = 2; i < MAX_HOSTS_PER_WEDDING; i += 1) seat(db, `usr_seat_${i}`, "editor");
@@ -1382,7 +1302,6 @@ describe("equal owners", () => {
       );
       expect(err._tag).toBe("LastOwner");
       expect(roleOf(db, OWNER)).toBe("owner");
-      // The marker belongs to the seat; a refused removal must not take it.
       expect(noticeOf(db, OWNER)).toHaveLength(1);
       expect(noticeOf(db, OWNER)[0]).toMatchObject({ seenSeq: 4, digestEnabled: false });
     });

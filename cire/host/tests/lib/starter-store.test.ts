@@ -16,13 +16,6 @@ import {
   type TaskRow,
 } from "../../src/lib/tasks-store";
 
-/**
- * The starter checklist's preview says which items are already on the
- * checklist and which the couple deleted, so any change to the tasks makes a
- * cached preview wrong. Every way the tasks store learns of a change has to
- * mark the preview stale.
- */
-
 const PREVIEW: StarterPreview = { weddingDate: "2099-06-20", items: [] };
 const TASKS: TaskRow[] = [];
 

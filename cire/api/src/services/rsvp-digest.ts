@@ -1,32 +1,3 @@
-/**
- * The daily RSVP change digest: one email per organiser per wedding, on a day
- * guests changed their RSVPs, and only then.
- *
- * Who gets one: every owner of the wedding and every co-host whose role
- * carries the `editor` capability (`policyFor` in `middleware/wedding-role.ts`),
- * less anyone who turned it off for that wedding. What it covers: the
- * household changes in `rsvp_changes` past that person's `digest_seq` (never
- * an organiser's status save), counted in households per kind, and for
- * someone with no marker yet only what changed after they were given their
- * seat. It carries no guest name (see the template in
- * `@shared/email`).
- *
- * Built for one shared cron invocation on Workers Free — 50 external
- * subrequests, 50 D1 queries and 10 ms of CPU for every sweep at once:
- *
- *  - six D1 queries whatever the number of recipients (the candidates, three
- *    reads naming them, the changes, one upsert for every marker);
- *  - at most {@link RSVP_DIGEST_MAX_EMAILS_PER_RUN} recipients, which is one
- *    osn-api lookup call and, on Resend, one batch send;
- *  - recipients are taken one wedding at a time, round the weddings, so no
- *    wedding can fill a run while another waits; the rest are counted
- *    `deferred` and come first next run, because the oldest markers go first;
- *  - a recipient's marker moves only when they were mailed or osn-api answered
- *    without an address for them. A failed send or an unanswered lookup moves
- *    nothing, and the next run includes whatever has changed since. Nothing
- *    older than {@link RSVP_DIGEST_LOOKBACK_MS} is ever mailed.
- */
-
 import {
   hostRsvpNotices,
   rsvpChanges,
@@ -111,7 +82,6 @@ interface ChangeGroup {
   familyId: string;
   kind: RsvpChangeKind;
   maxSeq: number;
-  /** Epoch ms of the group's newest change. */
   maxAt: number;
 }
 
@@ -125,11 +95,9 @@ const read = <A>(run: () => A | Promise<A>) =>
     catch: (e) => new RsvpDigestError({ reason: String(e) }),
   });
 
-/** An aggregated `created_at`: a Date through Drizzle's column, seconds through `max()`. */
 const epochMs = (value: Date | number | null): number =>
   value instanceof Date ? value.getTime() : typeof value === "number" ? value * 1000 : 0;
 
-/** May this role receive the digest? The policy table's `editor` capability. */
 const receivesDigest = (role: WeddingRole) => decideCapability(role, "editor").allowed;
 
 const byString = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -172,7 +140,6 @@ export function chooseRecipients(pending: readonly Recipient[], limit: number): 
   return { chosen, deferred: pending.length - chosen.length };
 }
 
-/** Households per kind, and in all, for one recipient's groups. */
 function countGroups(groups: readonly ChangeGroup[]) {
   const byKind = new Map<RsvpChangeKind, Set<string>>();
   const households = new Set<string>();
@@ -187,15 +154,6 @@ function countGroups(groups: readonly ChangeGroup[]) {
   return { households: households.size, counts };
 }
 
-/**
- * One upsert moving every given marker forward, never back. The rows ride as
- * one JSON parameter. A row is written only for someone who still holds a seat
- * on the wedding, so anyone removed while the run was going does not get their
- * row back. A new row takes the defaults a missing row
- * reads as (nothing seen, digest on); an existing row keeps its switch, so a
- * recipient who turned the digest off mid-run stays off. The `WHERE` is also
- * what lets SQLite read the `ON` that follows as the upsert rather than a join.
- */
 function buildMarkStatement(db: Db, marks: readonly Mark[], now: Date) {
   const updatedAt = hostRsvpNotices.updatedAt.mapToDriverValue(now);
   const payload = JSON.stringify(marks.map((m) => [m.weddingId, m.osnProfileId, m.seq]));
@@ -251,11 +209,6 @@ export function buildCandidateQuery(db: Db, since: Date) {
     .groupBy(sql`+${rsvpChanges.weddingId}`);
 }
 
-/**
- * Send every message, and say which went. With a batch-capable transport it is
- * one provider call for the lot, all or nothing; otherwise one send each, four
- * at a time.
- */
 function sendAll(
   emailService: EmailService["Service"],
   messages: readonly { key: string; input: SendEmailInput }[],
@@ -300,7 +253,6 @@ export const rsvpDigestService = {
       const maxEmails = options.maxEmails ?? RSVP_DIGEST_MAX_EMAILS_PER_RUN;
       const lookback = new Date(now.getTime() - RSVP_DIGEST_LOOKBACK_MS);
 
-      // 1. Weddings with a change in the window, and each one's newest change.
       const candidates = yield* read(() => buildCandidateQuery(db, lookback).all());
       if (candidates.length === 0) return EMPTY;
       const newest = new Map(
@@ -308,7 +260,6 @@ export const rsvpDigestService = {
       );
       const weddingIds = [...newest.keys()];
 
-      // 2. Who might be mailed for them, and where each one's marker stands.
       const [weddingRows, hostRows, noticeRows] = yield* Effect.all(
         [
           read(() =>
@@ -318,8 +269,6 @@ export const rsvpDigestService = {
                 name: weddings.displayName,
               })
               .from(weddings)
-              // A soft-deleted wedding is left out, and with it every one of
-              // its recipients below.
               .where(and(inArray(weddings.id, jsonEachIn(weddingIds)), weddingIsLive))
               .all(),
           ),
@@ -353,8 +302,6 @@ export const rsvpDigestService = {
 
       const notices = new Map(noticeRows.map((n) => [noticeKey(n.weddingId, n.osnProfileId), n]));
       const names = new Map(weddingRows.map((w) => [w.id, w.name]));
-      // Every organiser holds a seat, owners included, so the seats are the
-      // whole list of people who might be mailed.
       const people = hostRows.map((h) => ({
         weddingId: h.weddingId,
         osnProfileId: h.osnProfileId,
@@ -368,9 +315,6 @@ export const rsvpDigestService = {
         const notice = notices.get(noticeKey(person.weddingId, person.osnProfileId));
         if (notice?.digestEnabled === false) continue;
         const cursor = notice?.digestSeq ?? 0;
-        // Someone with no marker yet is owed only what changed after they
-        // were seated — which also means a seat removed and added again does
-        // not start over with the whole window.
         const since = notice ? lookback.getTime() : Math.max(lookback.getTime(), person.seatedAt);
         const latest = newest.get(person.weddingId);
         if (!latest || cursor >= latest.seq || latest.at < since) continue;
@@ -384,7 +328,6 @@ export const rsvpDigestService = {
       const { chosen, deferred } = chooseRecipients(pending, maxEmails);
       if (chosen.length === 0) return EMPTY;
 
-      // 3. The changes those recipients have not had, as (household, kind) groups.
       const chosenWeddings = [...new Set(chosen.map((r) => r.weddingId))];
       const minCursor = Math.min(...chosen.map((r) => r.cursor));
       const groups: ChangeGroup[] = (yield* read(() =>
@@ -392,7 +335,6 @@ export const rsvpDigestService = {
           .select({
             weddingId: rsvpChanges.weddingId,
             familyId: rsvpChanges.familyId,
-            // The WHERE admits only the household's kinds.
             kind: sql<RsvpChangeKind>`${rsvpChanges.kind}`,
             maxSeq: max(rsvpChanges.seq),
             maxAt: max(rsvpChanges.createdAt),
@@ -416,9 +358,6 @@ export const rsvpDigestService = {
         maxAt: epochMs(g.maxAt),
       }));
 
-      // 4. One lookup. If osn-api did not answer, mail nobody and move no
-      // marker: the next run asks again. An id missing from an answer has no
-      // address, and that recipient's marker moves.
       const answer: OrganiserEmailAnswer = yield* Effect.tryPromise(() =>
         options.lookup([...new Set(chosen.map((r) => r.osnProfileId))]),
       ).pipe(Effect.orElseSucceed(() => ({ answered: false, emails: new Map<string, string>() })));
@@ -431,9 +370,6 @@ export const rsvpDigestService = {
         return result;
       }
 
-      // 5. Build each recipient's email and its marker. Stop links are signed
-      // for the recipients with an address, before the plans: a signing
-      // failure sends the email without one rather than not at all.
       const stopUrls = yield* signStopLinks(
         options.stopLinks,
         chosen.filter((r) => answer.emails.has(r.osnProfileId)),
@@ -473,8 +409,6 @@ export const rsvpDigestService = {
         return { key, mark, outcome: null, input };
       });
 
-      // 6. Send. A marker moves on a send or a definite "no address", never on
-      // a failure.
       const messages = plans.flatMap((p) => (p.input ? [{ key: p.key, input: p.input }] : []));
       const sentKeys = yield* sendAll(emailService, messages);
 
@@ -506,7 +440,6 @@ export const rsvpDigestService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, osnProfileId } = target;
-      // One statement: this person's seat on the wedding, if any.
       const [row] = yield* read(() =>
         db
           .select({ seatRole: weddingHosts.role })
@@ -524,7 +457,6 @@ export const rsvpDigestService = {
   },
 };
 
-/** One stop link per recipient, keyed like the plans. Empty without a key. */
 function signStopLinks(
   stopLinks: RsvpDigestOptions["stopLinks"],
   recipients: readonly Recipient[],

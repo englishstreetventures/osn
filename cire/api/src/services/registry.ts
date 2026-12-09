@@ -1,22 +1,3 @@
-/**
- * Gift registry (platform Phase 4, [[registry]]) — the couple's gift list, the
- * households that claim from it, and the gift log they thank people from.
- *
- * A GOLD MODULE: every organiser route that reaches this service sits behind
- * `weddingTier(db, "gold")`, and the guest routes check the same tier in their
- * own gate. A wedding below Gold reaches none of it.
- *
- * TENANCY: the route gate proves the caller may touch `weddingId`. Every read and
- * write here ADDITIONALLY scopes by `wedding_id`, so an editor of wedding A can
- * never reach wedding B's item even with a leaked id — a mismatch fails
- * `RegistryItemNotInWedding` rather than touching a row.
- *
- * MONEY: the wedding has ONE primary currency (`weddings.currency`). Everything
- * the organiser authors — `registry_items.price_minor` — is denominated in it and
- * carries no currency code of its own. Only RECEIVED money can be foreign, and a
- * contribution stores both the as-given amount and its primary-currency
- * equivalent, each snapshotted once at charge time (see `giftLog`).
- */
 import {
   families,
   registryClaims,
@@ -58,8 +39,6 @@ import {
 import { weddingIsLive } from "../db/live-wedding";
 import { REGISTRY_IMAGE_NAME } from "./invite-assets";
 import { payoutHolderAbsentSql } from "./payout-holder";
-// Type only — `./retention` owns the shape, this module only reads it back.
-// Nothing at runtime crosses between them, so no import cycle.
 import type { GiftSummary, GiftSummaryGift, GiftSummaryTotal } from "./retention";
 import { normaliseTier, tierAtLeast } from "./tiers";
 
@@ -71,19 +50,9 @@ export class ItemFullyClaimed extends Data.TaggedError("ItemFullyClaimed") {}
 export class GiftNotInWedding extends Data.TaggedError("GiftNotInWedding") {}
 /** The claiming household is not on this wedding's guest list. 404-class. */
 export class FamilyNotInWedding extends Data.TaggedError("FamilyNotInWedding") {}
-/**
- * The household is the wedding's host preview household (`families.kind =
- * 'host'`), which reads the gift list and never writes to it. 403-class: the
- * session is valid for this wedding, so saying so tells the caller nothing new.
- */
 class RegistryPreviewSession extends Data.TaggedError("RegistryPreviewSession") {}
 /** The image key names another wedding's object. 400-class. */
 export class ImageKeyNotInWedding extends Data.TaggedError("ImageKeyNotInWedding") {}
-/**
- * Cash gifts asked for without a Stripe account that can take charges.
- * 409-class. This and the two currency refusals below carry the row as it
- * stands, so the caller can show why guests cannot give without asking again.
- */
 class StripeNotReady extends Data.TaggedError("StripeNotReady")<{
   readonly current: RegistrySettingsDto;
 }> {}
@@ -94,18 +63,9 @@ class StripeNotReady extends Data.TaggedError("StripeNotReady")<{
 export class CurrencyMismatch extends Data.TaggedError("CurrencyMismatch")<{
   readonly current: RegistrySettingsDto;
 }> {}
-/**
- * Cash gifts asked for while Stripe has not said which currency the connected
- * account settles in. 409-class: it clears once Stripe names one.
- */
 class SettlementCurrencyUnknown extends Data.TaggedError("SettlementCurrencyUnknown")<{
   readonly current: RegistrySettingsDto;
 }> {}
-/**
- * Cash gifts asked for while the account's holder holds no owner seat here, or
- * nobody is recorded. 409-class: it clears when the holder is an owner again,
- * or an owner replaces the account. The route names it to owners alone.
- */
 class PayoutHolderAbsent extends Data.TaggedError("PayoutHolderAbsent")<{
   readonly current: RegistrySettingsDto;
 }> {}
@@ -117,14 +77,7 @@ class PayoutHolderAbsent extends Data.TaggedError("PayoutHolderAbsent")<{
 export class SettingsChanged extends Data.TaggedError("SettingsChanged")<{
   readonly current: RegistrySettingsDto;
 }> {}
-/** A guest asked to give money to a couple who are not taking it. 409-class. */
 class CashGiftsUnavailable extends Data.TaggedError("CashGiftsUnavailable") {}
-/**
- * A guest asked to give to a cash fund this wedding does not have: the couple
- * deleted it, or the id names a gift to reserve, another wedding's fund or
- * nothing at all. One answer for all of them. 409-class: the page they gave
- * from is out of date.
- */
 class FundUnavailable extends Data.TaggedError("FundUnavailable") {}
 /**
  * An owner named a wedding to take a Stripe account from, and it is not one
@@ -170,11 +123,6 @@ export class StripeRetireForbidden extends Data.TaggedError("StripeRetireForbidd
  * seat (`replaced`), or while no current owner held it (`holder_absent`).
  */
 export type RetireReason = "handed_over" | "disconnected" | "replaced" | "holder_absent";
-/**
- * An item write carrying a field of the other kind: a cash fund with a price,
- * a link, a category or more than one wanted, or a gift to reserve with a
- * target. 400-class.
- */
 class RegistryItemFieldsInvalid extends Data.TaggedError("RegistryItemFieldsInvalid") {}
 /** The wedding is at its item ceiling. 409-class. */
 export class RegistryItemLimitReached extends Data.TaggedError("RegistryItemLimitReached") {}
@@ -184,72 +132,16 @@ export class RegistryItemLimitReached extends Data.TaggedError("RegistryItemLimi
  * throw, which surfaces as a 500 and says nothing useful.
  */
 export class InvalidQuantity extends Data.TaggedError("InvalidQuantity") {}
-/**
- * No registry a guest may see at this slug. 404-class, and DELIBERATELY one error
- * for four different causes: unknown slug, wedding below the Gold tier,
- * registry never opened, registry opened but unpublished.
- *
- * Telling them apart would tell an unauthenticated caller which weddings exist
- * and which of them are drafting a gift list — so the guest surface answers all
- * four the same way, the same posture the session-gated invite image slots take
- * (404, not 401/403).
- */
 class RegistryNotVisible extends Data.TaggedError("RegistryNotVisible") {}
 
-/** One page of the gift log. A wedding's log is unbounded; a snapshot is not. */
 const GIFT_LOG_PAGE = 50;
-/**
- * How deep `offset` may go. The merge reads `offset + limit` rows from BOTH
- * tables to serve one page, so an unbounded offset is an unbounded read by
- * another name — the thing the pagination exists to stop.
- */
 const MAX_GIFT_LOG_OFFSET = 500;
-/**
- * Ceiling on items per wedding. `reorderItems` already caps its id list at
- * 500; without a matching cap on creation the two disagree, and a list past the
- * reorder cap becomes unorderable.
- */
 const MAX_ITEMS_PER_WEDDING = 500;
-/** Range the `registry_claims.quantity` CHECK allows. Kept in step with the DDL. */
 const MIN_CLAIM_QUANTITY = 1;
 const MAX_CLAIM_QUANTITY = 99;
 
 export type RegistryItemKind = "product" | "cash_fund";
 type RegistryClaimStatus = "reserved" | "purchased" | "released";
-/**
- * A contribution's lifecycle, mirroring `registry_contributions.status`.
- *
- * Every one of the five is written, and each by exactly one kind of Stripe
- * event:
- *
- *  - `pending` — the row the guest's own request writes, before they are handed
- *    a payment page. Also where a completed session whose money has not moved
- *    yet stays: a delayed bank debit completes the session and settles days
- *    later.
- *  - `succeeded` — the money moved. `checkout.session.completed` with
- *    `payment_status: "paid"`, or the `async_payment_succeeded` that follows a
- *    delayed debit.
- *  - `failed` — it never will. The delayed debit bounced
- *    (`async_payment_failed`), or the guest walked away and Stripe expired the
- *    session. A failed row is kept rather than deleted — a webhook that deletes
- *    is a webhook a forged event can use to erase a gift — but it is not a gift
- *    and the couple's log does not show it.
- *  - `refunded` — it moved and went back. A `charge.refunded` for the FULL
- *    amount; a partial refund leaves the row `succeeded`, because the couple
- *    did keep part of it and the log would otherwise say a gift never arrived.
- *  - `disputed` — the guest's bank has taken it back while it decides
- *    (`charge.dispute.created`). The one status that is a HOLD rather than an
- *    ending: `charge.dispute.closed` moves it on, to `succeeded` if the couple
- *    won and `refunded` if they lost. It stays in the gift log — the couple
- *    needs to see it — and out of the received total, which filters on
- *    `succeeded`, because today the money is not theirs.
- *
- * The transitions are one-way and guarded in the service, not here: `pending` is
- * the only status that may fail or settle, `succeeded` the only one that may
- * refund or open a dispute, and only a dispute may leave `disputed`. Stripe
- * delivers at least once, out of order, and retries for days, so every one of
- * these events arrives twice sooner or later.
- */
 type RegistryContributionStatus = "pending" | "succeeded" | "failed" | "refunded" | "disputed";
 /** Which table a gift-log row came from — the discriminator the portal reads. */
 export type GiftKind = "claim" | "contribution";
@@ -324,29 +216,12 @@ export const accountTypeOf = (settings: {
  * The four middle values are the settings PUT's own 409 codes.
  */
 export type MoneyGiftsBlock =
-  /** This deployment cannot take a money gift (`takesPayments` false). */
   | "payments_unavailable"
-  /**
-   * The account's holder holds no owner seat here, or nobody is recorded
-   * (`payoutHolderAbsentSql`): a gift would be paid to someone who no longer
-   * runs the wedding. Ahead of `stripe_not_ready`, since only a new account
-   * fixes it. To owners only; anyone else reads `stripe_not_ready`
-   * ({@link settingsForReader}).
-   */
   | "payout_holder_absent"
-  /** No connected account, or Stripe cannot take a charge on it. */
   | "stripe_not_ready"
-  /** Stripe has not said which currency the account settles in. */
   | "stripe_currency_unknown"
-  /** The account settles in a currency other than the wedding's. */
   | "currency_mismatch"
-  /** The couple have not turned money gifts on. */
   | "cash_gifts_off"
-  /**
-   * Guests are offered no money, and the reason is not this reader's: a
-   * member who cannot edit is never told anything about the payout currency
-   * (see {@link settingsForReader}).
-   */
   | "not_offered";
 
 /**
@@ -405,11 +280,7 @@ export interface RegistrySettingsDto {
 }
 
 /** Why an account an owner connected on another wedding cannot take this one's gifts. */
-export type ReusableAccountBlock =
-  /** It settles in another currency than this wedding charges gifts in. */
-  | "currency_mismatch"
-  /** This wedding has an owner who is not an owner of the wedding it is on. */
-  | "stripe_owners_differ";
+export type ReusableAccountBlock = "currency_mismatch" | "stripe_owners_differ";
 
 /**
  * One Stripe account the caller connected on another wedding they own, as
@@ -612,7 +483,6 @@ interface RegistrySettingsFields {
   shippingVisibleFrom: string | null;
 }
 
-/** Every key of `RegistrySettingsFields`, each also a `registry_settings` column. */
 const SETTINGS_FIELDS = [
   "published",
   "headline",
@@ -663,16 +533,6 @@ interface UpdateRegistryItemPatch {
   targetMinor?: number | null;
 }
 
-/**
- * Which kind of item a write's fields fit, or `null` when they fit either.
- *
- * A cash fund is a purpose to give money to: a price would read as a thing
- * for sale, a link as a shop, a category as a shelf, and more than one wanted
- * as several funds. A gift to reserve has no target. Only a value that says
- * something counts: a null, or a quantity of one, fits both.
- *
- * `"both"` means the fields belong to two kinds at once, which no item is.
- */
 function kindTheFieldsNeed(fields: {
   externalUrl?: string | null;
   priceMinor?: number | null;
@@ -708,7 +568,6 @@ interface SettingsRow {
   stripeDefaultCurrency: string | null;
   stripeAccountUpdatedAt: Date | null;
   stripeAccountGeneration: number;
-  /** Written by the retention sweep, never from the portal. Both or neither. */
   giftSummaryJson: string | null;
   giftSummaryAt: Date | null;
   createdAt: Date;
@@ -753,7 +612,6 @@ const NOTHING_RAISED: GroupGiftRaised = { raisedMinor: 0, giftCount: 0, otherCur
  */
 export const toEpochSeconds = (d: Date): number => Math.floor(d.getTime() / 1000);
 
-/** What an absent `registry_settings` row means — never opened reads as "off". */
 const defaultSettings = (weddingId: string): RegistrySettingsRecord => ({
   weddingId,
   published: false,
@@ -773,10 +631,6 @@ const defaultSettings = (weddingId: string): RegistrySettingsRecord => ({
   updatedAt: null,
 });
 
-/**
- * A settings row as a statement read it, with {@link payoutHolderAbsentSql}
- * answered beside its columns.
- */
 type SettingsRowRead = SettingsRow & { payoutHolderAbsent: number | null };
 
 const toSettingsRecord = (r: SettingsRowRead): RegistrySettingsRecord => ({
@@ -793,33 +647,11 @@ const toSettingsRecord = (r: SettingsRowRead): RegistrySettingsRecord => ({
   stripeChargesEnabled: r.stripeChargesEnabled,
   stripePayoutsEnabled: r.stripePayoutsEnabled,
   stripeDefaultCurrency: r.stripeDefaultCurrency,
-  // SQLite answers the predicate as 0 or 1.
   payoutHolderAbsent: r.payoutHolderAbsent === 1,
   stripeAccountGeneration: r.stripeAccountGeneration,
   updatedAt: r.updatedAt.getTime(),
 });
 
-/**
- * What stops the couple and their account taking money today, or null: the
- * account's holder holds an owner seat here, an account is named and Stripe
- * can take a charge on it, the account settles in the currency every gift is
- * charged in, and the couple said yes. In {@link MoneyGiftsBlock}'s order.
- *
- * The holder half: the account carries one person's identity and bank, so
- * while they hold no owner seat — or nobody is recorded — no gift is taken
- * into it. The account is kept: seated as an owner again, money opens with
- * the switch on.
- * `payoutHolderAbsent` is false with no account, so a wedding with none reads
- * `stripe_not_ready`. The account is read by its id as well as through
- * Stripe's flag, as `updateSettings`' write reads it, so a row recording
- * charges with no account named is not open either.
- *
- * The currency half is checked HERE, where money moves, and not only when the
- * couple switch gifts on: an account can be revoked and another connected, or
- * Stripe can change where it pays out, while the switch stays on. An account
- * that settles in another currency — or has not said which — would convert
- * each gift on Stripe's terms, so the form stays hidden until the two agree.
- */
 const accountMoneyBlock = (
   settings: RegistrySettingsRecord,
   currency: string,
@@ -835,19 +667,9 @@ const accountMoneyBlock = (
   return settings.cashGiftsEnabled ? null : "cash_gifts_off";
 };
 
-/**
- * Whether the couple and their account can take money today — the contribute
- * route's own gate, which is only mounted where the deployment can.
- */
 const takesMoney = (settings: RegistrySettingsRecord, currency: string): boolean =>
   accountMoneyBlock(settings, currency) === null;
 
-/**
- * Why guests are offered no money and no fund here today, or null when they
- * are: the deployment can take a payment at all (`takesPayments`, true exactly
- * when the contribute route is mounted: a Stripe key and the Connect webhook
- * secret both set), and the couple and their account can.
- */
 const moneyGiftsBlock = (
   deployment: MoneyDeployment,
   settings: RegistrySettingsRecord,
@@ -855,7 +677,6 @@ const moneyGiftsBlock = (
 ): MoneyGiftsBlock | null =>
   deployment.takesPayments ? accountMoneyBlock(settings, currency) : "payments_unavailable";
 
-/** Whether guests may give money here today, and so whether funds are offered. */
 const moneyIsOpen = (
   takesPayments: boolean,
   settings: RegistrySettingsRecord,
@@ -920,10 +741,6 @@ export function settingsForReader(
   }
 }
 
-/**
- * The organiser-facing view of a settings record — see `RegistrySettingsDto`.
- * `currency` is the wedding's, which the reason is judged against.
- */
 const toSettingsDto = (
   s: RegistrySettingsRecord,
   deployment: MoneyDeployment,
@@ -946,7 +763,6 @@ const toSettingsDto = (
   updatedAt: s.updatedAt,
 });
 
-/** One per-currency line of a stored summary, checked rather than trusted. */
 const isCurrencyTotal = (value: unknown): value is GiftSummaryTotal =>
   typeof value === "object" &&
   value !== null &&
@@ -955,10 +771,8 @@ const isCurrencyTotal = (value: unknown): value is GiftSummaryTotal =>
   "amountMinor" in value &&
   typeof value.amountMinor === "number" &&
   Number.isFinite(value.amountMinor) &&
-  // Absent on a total kept before counts were; present, it must be a count.
   (!("count" in value) || (typeof value.count === "number" && Number.isFinite(value.count)));
 
-/** One listed money gift of a stored summary, checked rather than trusted. */
 const isListedGift = (value: unknown): value is GiftSummaryGift =>
   typeof value === "object" &&
   value !== null &&
@@ -970,7 +784,6 @@ const isListedGift = (value: unknown): value is GiftSummaryGift =>
   "currency" in value &&
   typeof value.currency === "string";
 
-/** Both halves of a stored summary's claim counts, present and finite. */
 const isClaimCounts = (value: unknown): value is { reserved: number; purchased: number } =>
   typeof value === "object" &&
   value !== null &&
@@ -1084,12 +897,6 @@ const toItemDto = (
   updatedAt: r.updatedAt.getTime(),
 });
 
-/**
- * The settings row and the wedding's currency, in one statement: both are
- * keyed on the wedding id, so a join answers what two point reads would. An
- * absent settings row reads as the defaults (`row` null), and an absent
- * wedding as "AUD", budgetService.get's fallback.
- */
 function settingsWithCurrency(weddingId: string): Effect.Effect<
   {
     row: SettingsRow | null;
@@ -1127,7 +934,6 @@ function settingsWithCurrency(weddingId: string): Effect.Effect<
   });
 }
 
-/** Non-released claimed quantity per item, for every item on the wedding. */
 function claimedByItem(weddingId: string): Effect.Effect<Map<string, number>, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -1152,14 +958,6 @@ function claimedByItem(weddingId: string): Effect.Effect<Map<string, number>, ne
   });
 }
 
-/**
- * Why turning money gifts on is refused for this row, or null: the holder,
- * account, Stripe and currency half of {@link accountMoneyBlock}, which the
- * guest gate reads too, and which `updateSettings`' write repeats in its own
- * `WHERE`. An account can take charges before Stripe names the currency it
- * settles in; until it does, a gift could be converted on Stripe's terms, so
- * the switch waits. Each refusal carries `current`, the row as it stands.
- */
 function moneyOnRefusal(
   record: RegistrySettingsRecord,
   currency: string,
@@ -1200,12 +998,6 @@ interface StripeAccountState {
   observedAt?: number;
 }
 
-/**
- * Write what Stripe said about an account onto every settings row naming it,
- * unless the row already holds something Stripe said later, and answer the
- * rows written, each with its wedding's currency. See
- * {@link registryService.applyStripeAccountState} for the rules.
- */
 function writeStripeAccountState(
   account: StripeAccountState,
 ): Effect.Effect<Array<{ record: RegistrySettingsRecord; currency: string }>, never, DbService> {
@@ -1219,9 +1011,6 @@ function writeStripeAccountState(
       stripeAccountUpdatedAt: observed,
       updatedAt: now,
     };
-    // Named only when the caller actually read a settlement currency off the
-    // payload. A caller that saw no such field says nothing here rather than
-    // writing null over what Stripe told us earlier.
     if (account.defaultCurrency !== undefined) {
       patch.stripeDefaultCurrency = account.defaultCurrency;
     }
@@ -1232,22 +1021,12 @@ function writeStripeAccountState(
         .where(
           and(
             eq(registrySettings.stripeAccountId, account.id),
-            // MONOTONIC, and this is the whole point. Stripe does not
-            // guarantee order and retries a failed delivery for three days,
-            // so an older event carrying `charges_enabled: true` can arrive
-            // after Stripe has disabled the account — and this column is the
-            // only gate on whether a couple may show guests a contribute
-            // button. Applying it would re-open a payment surface Stripe has
-            // shut. A row is written only by something Stripe said LATER than
-            // what it already holds.
             or(
               isNull(registrySettings.stripeAccountUpdatedAt),
               lte(registrySettings.stripeAccountUpdatedAt, observed),
             ),
           ),
         )
-        // The rows as written, with each wedding's currency, so the live
-        // refresh can answer from them with no read after the write.
         .returning({
           ...getTableColumns(registrySettings),
           weddingCurrency: sql<
@@ -1260,15 +1039,12 @@ function writeStripeAccountState(
     return (rows as Array<SettingsRowRead & { weddingCurrency: string | null }>).map(
       ({ weddingCurrency, ...row }) => ({
         record: toSettingsRecord(row),
-        // The row's wedding exists (a cascading foreign key), so the
-        // subquery finds it; "AUD" is budgetService.get's fallback all the same.
         currency: weddingCurrency ?? "AUD",
       }),
     );
   });
 }
 
-/** The refresh's answer for one settings row: see `StripeStatusDto`. */
 const toStripeStatus = (
   record: RegistrySettingsRecord,
   deployment: MoneyDeployment,
@@ -1281,40 +1057,13 @@ const toStripeStatus = (
   payoutHolderAbsent: record.payoutHolderAbsent,
 });
 
-/** One currency's worth of settled gift money, given to one item or to none. */
 interface CurrencyTotal {
-  /** The fund or group gift it was given to; null for a gift to neither. */
   itemId: string | null;
-  /** Upper-case ISO code, as `RegistrySnapshot.currency` is. */
   currency: string;
   totalMinor: number;
   count: number;
 }
 
-/**
- * Succeeded contributions totalled PER ITEM AND CURRENCY, computed IN SQL.
- *
- * Per item as well, so one statement serves both totals the snapshot shows:
- * the wedding's, which is every row summed, and each group gift's, which is
- * its own rows. A wedding has at most `MAX_ITEMS_PER_WEDDING` items, so the
- * rows are bounded by that times the currencies it has been given in.
- *
- * In SQL, not summed from the gift log: a total taken from the log would be
- * a function of how many rows one page returns, and would under-report the
- * money once the log ran past a page. One query, whatever the page size.
- *
- * A same-currency row has no primary snapshot (the FX columns are NULL) and so
- * contributes its as-given amount; that is the `coalesce` pair.
- *
- * GROUPED, because adding two currencies together produces a number that is not
- * an amount of anything. The caller takes the wedding's own currency out of this
- * and reports the rest as a count. `retention.ts` groups the same way for the
- * same reason.
- *
- * The key is upper-cased: the column's CHECK holds a code to three characters
- * but not to one case, and the column compares case-sensitively, so the raw
- * values would split one currency across two groups.
- */
 function contributionsByCurrency(
   weddingId: string,
 ): Effect.Effect<CurrencyTotal[], never, DbService> {
@@ -1348,10 +1097,6 @@ function contributionsByCurrency(
   });
 }
 
-/**
- * Totals in the wedding's currency added up, and gifts in any other counted
- * beside them: two currencies summed is not an amount of anything.
- */
 function foldRaised(totals: readonly CurrencyTotal[], primary: string): GroupGiftRaised {
   let raisedMinor = 0;
   let giftCount = 0;
@@ -1367,24 +1112,10 @@ function foldRaised(totals: readonly CurrencyTotal[], primary: string): GroupGif
   return { raisedMinor, giftCount, otherCurrencyCount };
 }
 
-/** What {@link raisedColumns} adds to an item row. */
 interface RaisedColumns {
-  /** `{"minor":…,"count":…,"other":…}` on a group gift; NULL on anything else. */
   raisedJson: string | null;
 }
 
-/**
- * One item's {@link GroupGiftRaised}, as a column of a statement that names
- * `registry_items` — an UPDATE's RETURNING — so an edit learns it without a
- * second read. The same rule as `contributionsByCurrency` and `foldRaised`:
- * succeeded gifts of this item and wedding, keyed on the primary currency where
- * a row has one, compared with the wedding's own.
- *
- * Gated on the row being a group gift, so a gift to reserve or a plain fund
- * reads no contribution at all. One scan of the item's gifts, with the
- * wedding's currency read once beside it, and the three figures packed into
- * one JSON value.
- */
 function raisedColumns() {
   const rc = registryContributions;
   const ours = sql`upper(coalesce(${rc.primaryCurrency}, ${rc.currency})) = wc.cur`;
@@ -1403,7 +1134,6 @@ function raisedColumns() {
   };
 }
 
-/** A group gift's figures from {@link raisedColumns}; nothing raised when absent. */
 function raisedOf(row: RaisedColumns): GroupGiftRaised {
   if (!row.raisedJson) return NOTHING_RAISED;
   const parsed = JSON.parse(row.raisedJson) as {
@@ -1418,20 +1148,6 @@ function raisedOf(row: RaisedColumns): GroupGiftRaised {
   };
 }
 
-/**
- * The kind of a household of this wedding, or `null` when it is not one of
- * this wedding's.
- *
- * `releaseClaim` reads it on its failure path, to tell a household of another
- * wedding, the wedding's own preview household and an item of another wedding
- * apart. The guest gate makes the same check inside its own statement
- * (`resolveVisibleRegistry` with a `familyId`). A `cire_session` names a
- * household and nothing else, so without this check one leaked code reaches
- * every couple's list on the platform.
- *
- * A primary-key point read — `families.id` is the PK — so the cost is one hop,
- * not one per row.
- */
 function householdKind(
   weddingId: string,
   familyId: string,
@@ -1449,54 +1165,14 @@ function householdKind(
   });
 }
 
-/**
- * The row a Stripe event names, and whether the account it arrived on may move
- * it — in ONE read.
- *
- * Every webhook path needs the same two facts, and asking for them separately
- * cost two serial D1 round trips inside a handler Stripe times out at 20
- * seconds and retries for days. The join is LEFT on purpose: an account that
- * does not own the row must still come back WITH the row, so the caller can
- * tell "no such contribution" (acknowledge, nothing a retry fixes) from "not
- * yours" (reject, and worth an operator's attention).
- *
- * The `where` is the caller's because the two lookups differ: a checkout
- * session event names the contribution id we minted, and a refund names only
- * the payment intent.
- */
 interface WebhookContributionRow {
   id: string;
   status: RegistryContributionStatus;
-  /**
-   * NULL while the row exists but Stripe has not answered yet — the window the
-   * route opens deliberately. A webhook that names such a
-   * row by `client_reference_id` is the first news of which session it was.
-   */
   sessionId: string | null;
-  /**
-   * The gift the guest chose, for the settle-time check. Stripe's session keeps
-   * this amount and currency even when its page shows the guest a converted
-   * price in their own currency.
-   */
   amountMinor: number;
   currency: string;
-  /**
-   * What Stripe has sent back so far, or NULL where no refund has been seen.
-   * Read so a refund write can be monotonic: Stripe's `amount_refunded` is
-   * cumulative, and two deliveries can arrive out of order.
-   */
   refundedAmountMinor: number | null;
-  /**
-   * Non-null exactly when the event came on the account the gift was paid
-   * into: the account recorded on the gift, or, for a gift with none
-   * recorded, the account its wedding names now.
-   */
   ownedAccountId: string | null;
-  /**
-   * That account's stored type, beside `ownedAccountId`: `standard` whenever a
-   * settings row naming the account says so, else the gift's own where it
-   * recorded an account, the wedding's where it did not.
-   */
   ownedAccountType: StripeAccountType | null;
 }
 
@@ -1507,15 +1183,7 @@ function contributionsOnAccount(
 ): Effect.Effect<WebhookContributionRow[], never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    // A gift that recorded its account is judged on that account alone. The
-    // settings row joins only for a gift with none, so an event on the account
-    // the wedding names now cannot move a gift paid into another, and a
-    // refund on an account the wedding no longer names still finds its gift.
     const paidInto = sql`${registryContributions.stripeAccountId} = ${stripeAccountId}`;
-    // The type is Standard when any settings row naming the account says so,
-    // whatever the gift copied: an older Worker can give a Standard account no
-    // type, and a NULL copied from that row would read as Express for the life
-    // of the gift, opening adoption by `client_reference_id` to its holder.
     const namedStandard = sql`EXISTS (SELECT 1 FROM ${registrySettings} named
                                       WHERE named.stripe_account_id = ${stripeAccountId}
                                         AND named.stripe_account_type = 'standard')`;
@@ -1550,13 +1218,6 @@ function contributionsOnAccount(
   });
 }
 
-/**
- * The columns a Stripe account-state write touches.
- *
- * `stripeDefaultCurrency` is optional because a caller that read a payload
- * which never mentioned the settlement currency must leave the stored value
- * alone rather than write null over what Stripe told us earlier.
- */
 interface StripeAccountStatePatch {
   stripeChargesEnabled: boolean;
   stripePayoutsEnabled: boolean;
@@ -1565,60 +1226,27 @@ interface StripeAccountStatePatch {
   updatedAt: Date;
 }
 
-/**
- * The columns a settle or an expiry writes.
- *
- * `stripeCheckoutSessionId` is optional because it is written ONLY while
- * adopting — a row that already holds its session id must not have the column
- * named in the UPDATE at all, since that write is the one carrying the
- * uniqueness guard.
- */
 interface ContributionPatch {
   status: RegistryContributionStatus;
   updatedAt: Date;
   stripeCheckoutSessionId?: string;
   stripePaymentIntentId?: string | null;
-  // The four currency columns, which move together or not at all: a row either
-  // carries a complete primary-currency snapshot or none of one. They are
-  // optional for the same reason the session id is — a settle that has nothing
-  // to say about currency must not name them in the UPDATE and overwrite a
-  // snapshot some earlier event wrote.
   primaryAmountMinor?: number;
   primaryCurrency?: string;
   fxRate?: string;
   fxRateAt?: Date;
 }
 
-/** The columns a refund writes. Both are optional: a refund may move only one. */
 interface RefundPatch {
   updatedAt: Date;
   status?: RegistryContributionStatus;
-  /** Written as the larger of the stored total and the new one, in SQL. */
   refundedAmountMinor?: SQL;
 }
 
-/**
- * A refunded amount worth writing, or `null`.
- *
- * Stripe sends whole minor units, so anything fractional, negative, absent or
- * not a number at all is an event this product cannot honestly record. Zero is
- * excluded too: it is what a charge with no refund on it reports, and writing
- * it would turn "nothing went back" into a recorded refund of nothing.
- */
 function refundedAmountOf(value: number | null): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-/**
- * The `where` that lets a session-less row adopt a session id without ever
- * risking the UNIQUE.
- *
- * `dbQuery` is `Effect.promise`, so a constraint violation is a DEFECT — a 500
- * inside a webhook Stripe will then retry for three days. So the check has to
- * live in the predicate rather than in a catch: the row still has no session,
- * and no other row has claimed this one. If either stopped being true between
- * the read and the write, the update matches nothing and the caller sees it.
- */
 function sessionAdoptionGuard(contributionId: string, checkoutSessionId: string): SQL {
   return and(
     eq(registryContributions.id, contributionId),
@@ -1627,12 +1255,6 @@ function sessionAdoptionGuard(contributionId: string, checkoutSessionId: string)
   ) as SQL;
 }
 
-/**
- * Log why a write adopting a checkout session wrote nothing, from the row as it
- * stands now. Another delivery moving the row off `pending` first is two
- * deliveries for one gift, a warning. Anything else is another row holding the
- * session id, one gift being settled or closed by another's event: an error.
- */
 function logAdoptionMiss(
   writer: "settle" | "expiry",
   contributionId: string,
@@ -1662,7 +1284,6 @@ function logAdoptionMiss(
   });
 }
 
-/** The single row a lookup on a unique column names, or nothing. */
 function contributionOnAccount(
   where: SQL,
   stripeAccountId: string,
@@ -1670,20 +1291,6 @@ function contributionOnAccount(
   return contributionsOnAccount(where, stripeAccountId, 1).pipe(Effect.map((rows) => rows[0]));
 }
 
-/**
- * Does this R2 key name a REGISTRY object under this wedding?
- *
- * `ImageKey` in the HTTP schema pins the SHAPE — `assets/<wedding>/registry-…` —
- * but shape alone lets an editor of wedding A point an item at wedding B's
- * upload, which the guest site would then serve. The middle segment IS the
- * wedding id, so ownership is a string compare, not a query.
- *
- * The slot prefix is checked here too, not only in the schema, because deleting
- * an item REAPS the object it names: a key of `assets/<own-wedding>/hero-<uuid>`
- * owns the same wedding, so ownership alone would let an editor destroy their
- * own invite hero through the registry. Both halves of the key have to be
- * earned.
- */
 function imageKeyBelongsTo(weddingId: string, key: string): boolean {
   const parts = key.split("/");
   return (
@@ -1694,38 +1301,14 @@ function imageKeyBelongsTo(weddingId: string, key: string): boolean {
   );
 }
 
-/** Integer in `[min, max]`? The guard behind the quantity CHECK constraints. */
 const inQuantityRange = (n: number, min: number, max: number): boolean =>
   Number.isInteger(n) && n >= min && n <= max;
 
-/** Clamp a caller-supplied paging number into a range. NaN reads as the floor. */
 const clamp = (n: number, min: number, max: number): number =>
   Number.isFinite(n) ? Math.min(max, Math.max(min, Math.trunc(n))) : min;
 
-/**
- * At most this many source weddings are answered when listing the accounts an
- * owner may reuse. It caps the response, not the rows read: the read still
- * walks every seat the caller holds (through `wedding_hosts_profile_idx`) and
- * sorts the matches by name before it cuts. A person owns a handful of
- * weddings.
- */
 const REUSABLE_ACCOUNT_SOURCES = 50;
 
-/*
- * The rules for giving one wedding the Stripe account on another, as SQL over
- * `src`, an alias of `registry_settings` in the statement around them. The
- * reuse's write and its failure-path read share them, so the two cannot
- * disagree. Every rule is a WHERE term or an EXISTS: the reuse is an
- * INSERT … SELECT … ON CONFLICT, and a JOIN's ON in its outer SELECT would be
- * read as part of the upsert.
- */
-
-/**
- * `osnProfileId` may give `weddingId` the account on `src`: cire's own record
- * says they connected it there, they still hold an owner seat on that wedding,
- * it is live, and it is not `weddingId` itself. A pasted account id proves
- * none of this, which is why the route takes none.
- */
 const controlsSourceAccount = (weddingId: string, osnProfileId: string): SQL =>
   sql`src.wedding_id <> ${weddingId}
     AND src.stripe_account_id IS NOT NULL
@@ -1736,11 +1319,6 @@ const controlsSourceAccount = (weddingId: string, osnProfileId: string): SQL =>
                   AND seat.role = 'owner')
     AND EXISTS (SELECT 1 FROM ${weddings} sw WHERE sw.id = src.wedding_id AND sw.deleted_at IS NULL)`;
 
-/**
- * Every owner of `weddingId` is an owner of `src`'s wedding, so the account
- * goes nowhere it does not already sit beside each of them: anyone who could
- * remove its connector from `weddingId` could already do so where it came from.
- */
 const ownersSitBesideSource = (weddingId: string): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} mine
                   WHERE mine.wedding_id = ${weddingId}
@@ -1750,17 +1328,11 @@ const ownersSitBesideSource = (weddingId: string): SQL =>
                                       AND theirs.role = 'owner'
                                       AND theirs.osn_profile_id = mine.osn_profile_id))`;
 
-/** `src`'s account settles in `weddingId`'s currency, or has not said which. */
 const sourceCurrencyFits = (weddingId: string): SQL =>
   sql`(src.stripe_default_currency IS NULL
        OR upper(src.stripe_default_currency) =
           (SELECT upper(tw.currency) FROM ${weddings} tw WHERE tw.id = ${weddingId}))`;
 
-/**
- * `osnProfileId` holds an owner seat on `weddingId` and it is live. The route's
- * gate read the same in its own query; the write asks again, so a demotion or
- * a delete in between attaches nothing.
- */
 const ownsLiveWedding = (weddingId: string, osnProfileId: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${weddingHosts} ts
               WHERE ts.wedding_id = ${weddingId}
@@ -1769,21 +1341,11 @@ const ownsLiveWedding = (weddingId: string, osnProfileId: string): SQL =>
                 AND EXISTS (SELECT 1 FROM ${weddings} tw
                             WHERE tw.id = ${weddingId} AND tw.deleted_at IS NULL))`;
 
-/** An account settling in `currency` (or not having said) may take `weddingId`'s gifts. */
 const accountCurrencyFits = (weddingId: string, currency: string | null): SQL =>
   sql`(${currency} IS NULL
        OR upper(${currency}) = (SELECT upper(cw.currency) FROM ${weddings} cw WHERE cw.id = ${weddingId}))`;
 
-/**
- * An account Stripe just connected for `osnProfileId` may join `weddingId`
- * only where the reuse rules would let it: no other wedding names it, or one
- * that does is the caller's to give — they connected it there and own it — and
- * every owner here owns that wedding too. Stripe's sign-in proves the caller
- * holds the account; it does not settle where it may go. One account across
- * weddings of different couples is a planner's account, which is
- * englishstreetventures/osn#2018's to decide. It also keeps every row naming
- * one account on one connector.
- */
+// DEFER: no account is shared across weddings of different owners until englishstreetventures/osn#2018 lands.
 const accountMayJoin = (weddingId: string, osnProfileId: string, accountId: string): SQL =>
   sql`(NOT EXISTS (SELECT 1 FROM ${registrySettings} other
                    WHERE other.stripe_account_id = ${accountId}
@@ -1793,16 +1355,11 @@ const accountMayJoin = (weddingId: string, osnProfileId: string, accountId: stri
                     AND ${controlsSourceAccount(weddingId, osnProfileId)}
                     AND ${ownersSitBesideSource(weddingId)}))`;
 
-/**
- * A `registry_settings` row's values in the table's column order, which is the
- * order an INSERT … SELECT names the columns in.
- */
 const inColumnOrder = (values: Record<keyof typeof registrySettings.$inferSelect, SQL>): SQL[] =>
   (Object.keys(getTableColumns(registrySettings)) as Array<keyof typeof values>).map(
     (key) => values[key],
   );
 
-/** One wedding whose account the caller may be offered, as the list reads it. */
 interface ReusableSourceRow {
   weddingId: string;
   displayName: string;
@@ -1828,11 +1385,6 @@ export const registryService = {
   ): Effect.Effect<RegistrySnapshot, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Five independent reads. Each is a separate D1 round trip and none
-      // depends on another's result, so issuing them together overlaps the
-      // latency instead of stacking it — the same shape claimService.get uses.
-      // On bun:sqlite the concurrency is a no-op; on D1 it is most of the
-      // endpoint's wall clock.
       const { claimed, contributionTotals, gifts, itemRows, settingsAndCurrency } =
         yield* Effect.all(
           {
@@ -1852,10 +1404,6 @@ export const registryService = {
           { concurrency: "unbounded" },
         );
       const { row: settingsRow, record, currency } = settingsAndCurrency;
-      // Split here rather than in SQL: the wedding's currency comes from its own
-      // read, and the two run together above. Passing one into the other would
-      // serialise two D1 round trips that currently overlap, to save a filter
-      // over one row per item and currency.
       const primary = currency.toUpperCase();
       const wedding = foldRaised(contributionTotals, primary);
       const byItem = new Map<string, CurrencyTotal[]>();
@@ -1877,9 +1425,6 @@ export const registryService = {
         ),
         gifts: gifts.entries,
         giftsHasMore: gifts.hasMore,
-        // Read off the settings row already in hand. The sweep writes the summary
-        // onto the one registry row it keeps, so this costs no extra D1 round
-        // trip, and a wedding that was never swept simply has nothing here.
         giftSummary: settingsRow
           ? decodeGiftSummary(settingsRow.giftSummaryJson, settingsRow.giftSummaryAt)
           : null,
@@ -1936,9 +1481,6 @@ export const registryService = {
       const limit = clamp(options?.limit ?? GIFT_LOG_PAGE, 1, GIFT_LOG_PAGE);
       const offset = clamp(requested, 0, MAX_GIFT_LOG_OFFSET);
 
-      // The claims branch's `itemId`, `itemTitle`, `quantity` and `status` are
-      // widened to the cash-gift types, because Drizzle types the whole union
-      // from its first branch.
       const claims = db
         .select({
           kind: sql<GiftKind>`'claim'`.as("kind"),
@@ -1973,9 +1515,6 @@ export const registryService = {
           kind: sql<GiftKind>`'contribution'`.as("kind"),
           id: unionColumn(registryContributions.id),
           itemId: unionColumn(registryContributions.itemId),
-          // The fund's name as the guest saw it when they gave, kept on the
-          // gift itself: a fund renamed or deleted since does not rewrite
-          // what the couple's record says the money was for.
           itemTitle: unionColumn(registryContributions.itemTitle),
           familyId: unionColumn(registryContributions.familyId),
           familyName: unionColumn(families.familyName),
@@ -1989,9 +1528,6 @@ export const registryService = {
           primaryAmountMinor: unionColumn(registryContributions.primaryAmountMinor),
           primaryCurrency: unionColumn(registryContributions.primaryCurrency),
           fxRate: unionColumn(registryContributions.fxRate),
-          // The wedding's current account is one value for every row, so
-          // SQLite reads it once. `IS NOT` is NULL-safe: a wedding that names
-          // no account now marks every gift that recorded one.
           paidIntoEarlierAccount:
             sql<number>`(${registryContributions.stripeAccountId} IS NOT NULL AND ${registryContributions.stripeAccountId} IS NOT (SELECT current_row.stripe_account_id FROM ${registrySettings} current_row WHERE current_row.wedding_id = ${weddingId}))`.as(
               "paid_into_earlier_account",
@@ -2006,20 +1542,10 @@ export const registryService = {
         .where(
           and(
             eq(registryContributions.weddingId, weddingId),
-            // A gift whose money never moved is not a gift. A bounced
-            // bank debit or a session the guest abandoned leaves a `failed`
-            // row, which is kept for the audit trail and the idempotency
-            // anchor — but showing it to the couple would be telling them
-            // somebody gave them money that nobody gave them, and inviting a
-            // thank-you note for it. `refunded` is NOT hidden: that one did
-            // happen, and then went back, and the couple should see both.
             ne(registryContributions.status, "failed"),
           ),
         );
 
-      // One row past the page decides `hasMore` without a count — except on
-      // a page whose successor would pass the offset cap, where the answer is
-      // already no and the extra row could not change it.
       const lastReachable = offset + limit > MAX_GIFT_LOG_OFFSET;
       const rows = yield* dbQuery(() =>
         db
@@ -2137,16 +1663,11 @@ export const registryService = {
       const now = new Date();
 
       if (patch.cashGiftsEnabled === true) {
-        // Only on the write that asks for it. An absent settings row means the
-        // registry was never opened, so certainly no Stripe.
         const { record, currency } = yield* settingsWithCurrency(weddingId);
         const refused = moneyOnRefusal(record, currency, deployment);
         if (refused) return yield* Effect.fail(refused);
       }
 
-      // The columns the conflict branch writes, typed off the table itself — a
-      // partial insert IS an update set, so a key that isn't a column (or a
-      // value the column can't hold) fails here rather than at the D1 boundary.
       const set: Partial<typeof registrySettings.$inferInsert> = { updatedAt: now };
       if (patch.published !== undefined) set.published = patch.published;
       if (patch.headline !== undefined) set.headline = patch.headline;
@@ -2157,9 +1678,6 @@ export const registryService = {
         set.shippingVisibleFrom = patch.shippingVisibleFrom;
       }
 
-      // A save that changes nothing and expects nothing reads the row instead
-      // of writing it. The answer is the same, and an absent row already reads
-      // as the defaults.
       const expectsSomething = SETTINGS_FIELDS.some(
         (field) => patch.expected?.[field] !== undefined,
       );
@@ -2168,17 +1686,8 @@ export const registryService = {
         return toSettingsDto(record, deployment, currency);
       }
 
-      // `IS` is SQLite's null-safe equality, so a field the caller saw as empty
-      // matches a NULL column. Each value is bound through its column, which is
-      // what turns a boolean into the 0/1 the column stores.
       const unchanged: SQL[] = [];
       if (patch.cashGiftsEnabled === true) {
-        // The check above, again, inside the write, on the conflicting row:
-        // an account named, its holder in an owner seat here, Stripe taking
-        // charges, and its settlement currency the wedding's. The correlated
-        // subqueries name that row through `outerColumn` (as
-        // `payoutHolderAbsentSql` does), since drizzle would write the inner
-        // columns bare.
         unchanged.push(
           isNotNull(registrySettings.stripeAccountId),
           sql`not ${payoutHolderAbsentSql()}`,
@@ -2212,16 +1721,11 @@ export const registryService = {
             createdAt: now,
             updatedAt: now,
           })
-          // `and()` of nothing is undefined, which drizzle writes as no WHERE.
           .onConflictDoUpdate({
             target: registrySettings.weddingId,
             set,
             setWhere: and(...unchanged),
           })
-          // The wedding's currency rides back in the same statement, for the
-          // answer's `moneyGiftsBlockedBy`: a correlated subquery on the row
-          // just written, rather than a second read. So does whether the
-          // account's holder is seated.
           .returning({
             ...getTableColumns(registrySettings),
             weddingCurrency: sql<
@@ -2231,13 +1735,7 @@ export const registryService = {
           })
           .all(),
       );
-      // No row back means the conflict arm's `WHERE` refused it: the row
-      // exists, and a field moved under the caller or the row no longer lets
-      // money on. The insert arm always returns its row.
       if (!row) {
-        // A refusal on the money re-check (account, holder, Stripe, currency)
-        // is not "someone else saved these settings": say what is actually
-        // wrong. One read answers both.
         const { record, currency } = yield* settingsWithCurrency(weddingId);
         if (patch.cashGiftsEnabled === true) {
           const refused = moneyOnRefusal(record, currency, deployment);
@@ -2250,8 +1748,6 @@ export const registryService = {
       const { weddingCurrency, ...saved } = row as SettingsRowRead & {
         weddingCurrency: string | null;
       };
-      // The row's wedding exists (a cascading foreign key), so the subquery
-      // finds it; "AUD" is budgetService.get's fallback all the same.
       return toSettingsDto(toSettingsRecord(saved), deployment, weddingCurrency ?? "AUD");
     }).pipe(Effect.withSpan("cire.registry.updateSettings"));
   },
@@ -2377,15 +1873,12 @@ export const registryService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const accountType = options.accountType ?? "express";
-      // An account Stripe connected must also settle in the wedding's currency
-      // as it stands at the write, not as it was read before the exchange.
       const joins = options.ownersMustFit
         ? sql` AND ${accountMayJoin(weddingId, connectedByOsnProfileId, account.id)}
                AND ${accountCurrencyFits(weddingId, account.defaultCurrency ?? null)}`
         : sql``;
       const now = new Date();
       const stamp = toEpochSeconds(now);
-      // What a new row holds: the defaults, and the account Stripe just made.
       const values = {
         weddingId: sql`${weddingId}`,
         published: sql`0`,
@@ -2420,35 +1913,16 @@ export const registryService = {
           .onConflictDoUpdate({
             target: registrySettings.weddingId,
             set: {
-              // `coalesce` on the EXISTING value, so a second create can only
-              // ever fill a null — never repoint a couple's payouts.
               stripeAccountId: sql`coalesce(${registrySettings.stripeAccountId}, ${account.id})`,
-              // The connector follows the id: whoever filled it connected it.
               stripeConnectedByOsnProfileId: sql`case when ${registrySettings.stripeAccountId} is null then ${connectedByOsnProfileId} else ${registrySettings.stripeConnectedByOsnProfileId} end`,
-              // And so does how it came: an account another request attached
-              // first keeps its own type.
               stripeAccountType: sql`case when ${registrySettings.stripeAccountId} is null then ${accountType} else ${registrySettings.stripeAccountType} end`,
               stripeConnectedAt: sql`case when ${registrySettings.stripeAccountId} is null then ${stamp} else ${registrySettings.stripeConnectedAt} end`,
-              // And the capabilities follow the id. Writing them
-              // unconditionally would leave a row describing account A's id
-              // beside account B's capabilities — the invariant that saves that
-              // today lives in the caller, and a caller that does not exist yet
-              // cannot be relied on to repeat it.
               stripeChargesEnabled: sql`case when ${registrySettings.stripeAccountId} is null then ${account.chargesEnabled} else ${registrySettings.stripeChargesEnabled} end`,
               stripePayoutsEnabled: sql`case when ${registrySettings.stripeAccountId} is null then ${account.payoutsEnabled} else ${registrySettings.stripePayoutsEnabled} end`,
-              // And so does the settlement currency, for the same reason: it
-              // describes the account the id names, and the two have to agree.
               stripeDefaultCurrency: sql`case when ${registrySettings.stripeAccountId} is null then ${account.defaultCurrency ?? null} else ${registrySettings.stripeDefaultCurrency} end`,
-              // And so does Stripe's timestamp. An account another request
-              // attached first may be one several weddings share; stamping
-              // this row alone would put its time-order guard out of step with
-              // theirs, and a late `account.updated` would then reach the
-              // others and not this one.
               stripeAccountUpdatedAt: sql`case when ${registrySettings.stripeAccountId} is null then ${stamp} else ${registrySettings.stripeAccountUpdatedAt} end`,
               updatedAt: now,
             },
-            // The generation the caller read, or nothing is written: an
-            // account cleared since may be the very one Stripe just replayed.
             setWhere:
               options.generation === undefined
                 ? undefined
@@ -2481,7 +1955,6 @@ export const registryService = {
   ): Effect.Effect<"forbidden" | "account_changed", never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // A SELECT with no FROM answers exactly one row.
       const rows = yield* dbQuery(() =>
         db.all<{ owns: number }>(sql`SELECT ${ownsLiveWedding(weddingId, osnProfileId)} AS owns`),
       );
@@ -2526,8 +1999,6 @@ export const registryService = {
           LIMIT ${REUSABLE_ACCOUNT_SOURCES}
         `),
       );
-      // Several weddings can name one account; it is offered once. The wedding
-      // named for it is one it can be taken from, where there is one.
       const byAccount = new Map<string, ReusableSourceRow[]>();
       for (const row of rows) {
         const group = byAccount.get(row.accountId);
@@ -2587,7 +2058,6 @@ export const registryService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const now = toEpochSeconds(new Date());
-      // What a new row holds: the defaults, and the account fields off `src`.
       const values = {
         weddingId: sql`${weddingId}`,
         published: sql`0`,
@@ -2637,7 +2107,6 @@ export const registryService = {
               stripeDefaultCurrency: sql`excluded.stripe_default_currency`,
               updatedAt: sql`excluded.updated_at`,
             },
-            // Only a row with no account takes one: never repoint payouts.
             setWhere: isNull(registrySettings.stripeAccountId),
           })
           .returning({
@@ -2655,9 +2124,6 @@ export const registryService = {
         return toSettingsDto(toSettingsRecord(row), deployment, weddingCurrency ?? "AUD");
       }
 
-      // Nothing written: say which rule failed, in a fixed order. ONE read
-      // gives the verdict and the settings a 409 carries: the wedding, its
-      // row, and the source row by its key, every rule tested against it.
       const source = alias(registrySettings, "src");
       const [verdict] = yield* dbQuery(() =>
         db
@@ -2676,7 +2142,6 @@ export const registryService = {
           .where(eq(weddings.id, weddingId))
           .all(),
       );
-      // A caller who no longer owns this wedding is told nothing about it.
       if (verdict?.ownsTarget !== 1) return yield* Effect.fail(new StripeAccountNotFound());
       const row = verdict.settings as SettingsRow | null;
       const current = toSettingsDto(
@@ -2692,8 +2157,6 @@ export const registryService = {
       if (verdict.controls !== 1) return yield* Effect.fail(new StripeAccountNotFound());
       if (verdict.ownersFit !== 1) return yield* Effect.fail(new StripeOwnersDiffer({ current }));
       if (verdict.currencyFits !== 1) return yield* Effect.fail(new CurrencyMismatch({ current }));
-      // Every rule holds now: something changed between the write and this
-      // read. Nothing was written, so the caller is told to look again.
       return yield* Effect.fail(new StripeAccountNotFound());
     }).pipe(Effect.withSpan("cire.registry.adoptStripeAccount"));
   },
@@ -2885,8 +2348,6 @@ export const registryService = {
             accountId: registrySettings.stripeAccountId,
             mayJoin: sql<number>`${accountMayJoin(weddingId, osnProfileId, accountId)}`,
             currencyFits: sql<number>`${accountCurrencyFits(weddingId, accountCurrency)}`,
-            // Whether a live wedding names it: if none does, only a wedding
-            // being deleted holds it back.
             liveElsewhere: sql<number>`EXISTS (SELECT 1 FROM ${registrySettings} other
                                                JOIN ${weddings} ow ON ow.id = other.wedding_id
                                                WHERE other.stripe_account_id = ${accountId}
@@ -2979,8 +2440,6 @@ export const registryService = {
           AND ${handToAllowed}`;
         const now = new Date();
         const stamp = toEpochSeconds(now);
-        // The reason the row's standing gives at the write: the holder is the
-        // caller, or holds an owner seat, or neither.
         const reason = sql`CASE
           WHEN ${holder} = ${osnProfileId}
             THEN (CASE WHEN ${handTo} IS NULL THEN 'disconnected' ELSE 'handed_over' END)
@@ -3021,7 +2480,6 @@ export const registryService = {
                 stripeChargesEnabled: false,
                 stripePayoutsEnabled: false,
                 stripeDefaultCurrency: null,
-                // What Stripe last said describes an account the row no longer names.
                 stripeAccountUpdatedAt: null,
                 updatedAt: now,
               })
@@ -3038,8 +2496,6 @@ export const registryService = {
         const [record] = recorded as Array<{ reason: RetireReason }>;
         const [row] = cleared as Array<SettingsRowRead & { weddingCurrency: string | null }>;
         if (row) {
-          // Both carry the same rules in one transaction, so a clear without
-          // its record cannot happen; failing beats a retire with no record.
           if (!record)
             return yield* Effect.die(new Error("retire cleared the row but recorded no account"));
           const { weddingCurrency, ...saved } = row;
@@ -3103,13 +2559,9 @@ export const registryService = {
         row?.stripeAccountId !== input.accountId ||
         row.stripeAccountGeneration !== input.generation;
       if (changed) return yield* Effect.fail(new StripeAccountChanged({ current }));
-      // A hand-over is the holder's own. Asked by someone the row no longer
-      // names, the page that offered it is stale, whoever holds the seat.
       if (input.handTo !== null && row?.stripeConnectedByOsnProfileId !== input.osnProfileId)
         return yield* Effect.fail(new StripeAccountChanged({ current }));
       if (verdict.handToAllowed !== 1) return yield* Effect.fail(new HandoverNotOwner());
-      // Every rule holds now: something changed between the write and this
-      // read. Nothing was written, so the caller is told to look again.
       return yield* Effect.fail(new StripeAccountChanged({ current }));
     }).pipe(Effect.withSpan("cire.registry.stripeRetireRefusal"));
   },
@@ -3123,7 +2575,6 @@ export const registryService = {
   stripeAccountNamed(accountId: string): Effect.Effect<boolean, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // A SELECT with no FROM answers exactly one row.
       const rows = yield* dbQuery(() =>
         db.all<{ held: number }>(
           sql`SELECT (EXISTS (SELECT 1 FROM ${registrySettings} named
@@ -3150,7 +2601,6 @@ export const registryService = {
   ): Effect.Effect<StripeAccountType | "unknown", never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // A SELECT with no FROM answers exactly one row.
       const [row] = yield* dbQuery(() =>
         db.all<{ named: number; standard: number }>(
           sql`SELECT (EXISTS (SELECT 1 FROM ${registrySettings} named
@@ -3225,12 +2675,9 @@ export const registryService = {
             .update(registrySettings)
             .set({
               stripeAccountId: null,
-              // Nobody connected the account the wedding no longer has, so the
-              // next one is whoever connects it.
               stripeConnectedByOsnProfileId: null,
               stripeAccountType: null,
               stripeConnectedAt: null,
-              // What the cleared id leaves behind — see the column comments.
               stripeDeauthorizedAccountId: input.accountId,
               stripeDeauthorizedAt: observed,
               stripeChargesEnabled: false,
@@ -3241,11 +2688,6 @@ export const registryService = {
             .where(
               and(
                 eq(registrySettings.stripeAccountId, input.accountId),
-                // A row connected after the revocation is a newer connection: the
-                // couple reconnected, or cire handed the account back and they
-                // connected it again. Its own connect time decides, never the
-                // capability stamp, which a refresh or `account.updated` moves.
-                // Without Stripe's time, every row naming the account is cleared.
                 input.observedAt === undefined
                   ? undefined
                   : or(
@@ -3329,10 +2771,6 @@ export const registryService = {
     DbService
   > {
     return Effect.gen(function* () {
-      // The household and fund checks ride in the gate's own statement. A
-      // household of another wedding fails the gate as `RegistryNotVisible`,
-      // and any household but a `guest` one is refused here, both before the
-      // cash checks: the same allow-list the claim and release statements use.
       const itemId = input.itemId || null;
       const { settings, weddingId, currency, fundTitle, familyKind } =
         yield* resolveVisibleRegistry(input.slug, {
@@ -3345,10 +2783,6 @@ export const registryService = {
       }
       const stripeAccountId = settings.stripeAccountId;
       if (!stripeAccountId) return yield* Effect.fail(new CashGiftsUnavailable());
-      // A guest who chose a fund chose where the money goes. A gift to reserve,
-      // another wedding's fund, a fund the couple deleted and an id that names
-      // nothing all get this one refusal, rather than a gift quietly given to
-      // the couple in general.
       if (itemId !== null && fundTitle === null) return yield* Effect.fail(new FundUnavailable());
       return {
         weddingId,
@@ -3361,29 +2795,6 @@ export const registryService = {
     }).pipe(Effect.withSpan("cire.registry.contributionContext"));
   },
 
-  /**
-   * Write the gift a completed Checkout Session paid for.
-   *
-   * IDEMPOTENT ON THE SESSION ID, which is `unique` on the column: Stripe
-   * retries a delivery until it gets a 2xx, and at-least-once means a duplicate
-   * is the ordinary case, not the edge. A second delivery of the same session
-   * writes nothing and reports `false`.
-   *
-   * THE METADATA IS NOT TRUSTED ON ITS OWN. We wrote it at session creation, but
-   * the event arrives on a webhook endpoint that also hears about sessions the
-   * connected account created for itself — where the metadata is whatever the
-   * account owner typed. So the wedding must actually own the account the event
-   * came from, and the family must belong to that wedding. Either failing means
-   * the row is not written and the caller is told, rather than a gift being
-   * recorded against a household that never gave one.
-   *
-   * FX IS LEFT NULL. Every gift is priced in the wedding's currency, and money
-   * gifts are only taken while the account settles in that same currency
-   * (`takesMoney`), so no rate reaches the couple's side. A guest who pays in
-   * their own currency through Stripe's Adaptive Pricing is converted on
-   * Stripe's page, and the session and charge still carry the wedding's
-   * currency and amount, so there is no other-currency figure to record.
-   */
   /**
    * The gift this guest already has a payment page open for, if there is one.
    *
@@ -3446,14 +2857,9 @@ export const registryService = {
                 ? isNull(registryContributions.displayName)
                 : eq(registryContributions.displayName, input.displayName),
               gte(registryContributions.createdAt, input.since),
-              // A row whose session id is still NULL is an attempt that never
-              // reached Stripe — there is no payment page to send anyone back
-              // to, so it cannot be reused.
               isNotNull(registryContributions.stripeCheckoutSessionId),
             ),
           )
-          // Newest first: if a guest somehow has two open attempts of the same
-          // shape, the one they were just sent to is the one to send them back.
           .orderBy(desc(registryContributions.createdAt))
           .limit(1)
           .all(),
@@ -3525,11 +2931,8 @@ export const registryService = {
             status: "pending",
             amountMinor: input.amountMinor,
             currency: input.currency,
-            // Nothing to write yet — Stripe has not been asked.
             stripeCheckoutSessionId: null,
             stripePaymentIntentId: null,
-            // The account the gift will be paid into, kept with it: its
-            // events are matched by this, whatever the wedding names later.
             stripeAccountId: input.stripeAccountId,
             stripeAccountType: input.stripeAccountType,
             message: input.message,
@@ -3580,8 +2983,6 @@ export const registryService = {
       );
       if ((attached as Array<{ id: string }>).length > 0) return "attached";
 
-      // The guard refused. Which of its three clauses failed decides the
-      // answer, so read the row back rather than guess.
       const rows = yield* dbQuery(() =>
         db
           .select({
@@ -3601,8 +3002,6 @@ export const registryService = {
         contributionId: input.contributionId,
         heldSessionId: row.sessionId,
       });
-      // Close the loser, but only while it is still session-less: a row that
-      // has since acquired a session of its own is somebody's live attempt.
       yield* dbQuery(() =>
         db
           .update(registryContributions)
@@ -3696,19 +3095,10 @@ export const registryService = {
         input.stripeAccountId,
       );
       if (!pending) return "unknown";
-      // A NULL session id is not a mismatch: it is a row written before Stripe
-      // answered, and this event is the first news of which session it became.
-      // Any OTHER session id still means one gift is being settled by another
-      // gift's event.
       if (pending.sessionId !== null && pending.sessionId !== input.checkoutSessionId) {
         return "rejected";
       }
       if (!pending.ownedAccountId) return "rejected";
-      // Adoption trusts `client_reference_id` to name our own gift, which holds
-      // only while nobody but cire creates Checkout Sessions on the account.
-      // A Standard account's holder has their own API keys and can put any id
-      // there, so on one a completed session settles only the row that stored
-      // its id. A real gift's id is stored before the guest is given the page.
       if (
         pending.sessionId === null &&
         accountTypeOf({
@@ -3720,19 +3110,6 @@ export const registryService = {
       }
       if (pending.status !== "pending") return "duplicate";
 
-      // The row's amount is the gift the guest chose; the session's is what
-      // Stripe charged. Stripe's page may show the guest a converted price in
-      // their own currency (Adaptive Pricing), but the session keeps the gift's
-      // amount and currency, and nothing in the checkout we build can make
-      // them disagree — one fixed line item, no promotion codes, no adjustable
-      // quantity — so a disagreement means something changed that we do not
-      // model, and the gift log would quietly record a figure Stripe never
-      // charged.
-      //
-      // It is logged, not corrected and not refused. The money has moved
-      // either way, and a row the couple can see beats a webhook we keep
-      // rejecting; the as-given figure stays as given, because that is the
-      // gift the guest chose.
       const amountDiffers =
         input.paidAmountMinor !== null && input.paidAmountMinor !== pending.amountMinor;
       const currencyDiffers =
@@ -3748,15 +3125,8 @@ export const registryService = {
         });
       }
 
-      // Adopting means writing the UNIQUE column, so the write carries the
-      // guard and its result is checked; the ordinary settle does not.
       const adopting = pending.sessionId === null;
       const patch: ContributionPatch = {
-        // `paid` is the only status that means the money moved. A completed
-        // session that is not paid yet (a delayed bank debit) stays pending
-        // so the couple see it without being told it has landed — the
-        // `async_payment_succeeded` or `async_payment_failed` that follows
-        // days later is what moves it off pending.
         status: input.paid ? "succeeded" : "pending",
         stripePaymentIntentId: input.paymentIntentId,
         updatedAt: new Date(),
@@ -3766,10 +3136,6 @@ export const registryService = {
         db
           .update(registryContributions)
           .set(patch)
-          // `pending` is re-checked in the predicate, not only read above:
-          // Stripe can deliver an unpaid completion while the debit that
-          // cleared is being settled, and writing `pending` over that would
-          // take a received gift out of every total.
           .where(
             and(
               adopting
@@ -3782,13 +3148,7 @@ export const registryService = {
           .all(),
       );
       if ((updated as Array<{ id: string }>).length === 0) {
-        // Another delivery moved the row off `pending` between the read and
-        // the write, which is a duplicate like any other.
         if (!adopting) return "duplicate";
-        // While adopting it may also be that another row claimed this session
-        // id, so this row is not the one that was paid. Nothing is written
-        // either way, and Stripe is still answered — a retry would only lose
-        // the same race again. The row is read again so the log names which.
         yield* logAdoptionMiss("settle", pending.id, input);
         return "rejected";
       }
@@ -3830,14 +3190,8 @@ export const registryService = {
         input.stripeAccountId,
       );
       if (!row) return "unknown";
-      // As in the settle path: NULL is a row that never heard back from Stripe,
-      // and an `expired` naming it is exactly how such a row gets closed.
       if (row.sessionId !== null && row.sessionId !== input.checkoutSessionId) return "rejected";
       if (!row.ownedAccountId) return "rejected";
-      // The settle path's rule, for the same reason: a Standard account's
-      // holder can create and expire a session naming any gift id, so on one an
-      // ending closes only the gift that stored its id. A row that never stored
-      // one there stays pending rather than be closed by someone else's session.
       if (
         row.sessionId === null &&
         accountTypeOf({
@@ -3847,8 +3201,6 @@ export const registryService = {
       ) {
         return "rejected";
       }
-      // Already settled, already failed, already refunded: nothing to move, and
-      // a redelivery of an event we acted on weeks ago is the ordinary case.
       if (row.status !== "pending") return "ignored";
 
       const adopting = row.sessionId === null;
@@ -3858,8 +3210,6 @@ export const registryService = {
         db
           .update(registryContributions)
           .set(patch)
-          // `pending` is re-checked in the predicate: a settlement landing
-          // between the read and this write must not be closed as `failed`.
           .where(
             and(
               adopting
@@ -3872,10 +3222,7 @@ export const registryService = {
           .all(),
       );
       if ((updated as Array<{ id: string }>).length === 0) {
-        // The row moved off `pending` meanwhile: nothing left to close.
         if (!adopting) return "ignored";
-        // Adopting, the same race as settle: the session may belong to another
-        // row, so closing this one against it would be closing the wrong gift.
         yield* logAdoptionMiss("expiry", row.id, input);
         return "rejected";
       }
@@ -3942,25 +3289,12 @@ export const registryService = {
       const rows = yield* contributionsOnAccount(
         and(
           eq(registryContributions.stripePaymentIntentId, input.paymentIntentId),
-          // Defensive, not decorative: the column is nullable, and a NULL never
-          // equals anything in SQL, but the intent is that a pending row with no
-          // intent yet can never be matched by a refund.
           ne(registryContributions.status, "pending"),
         ) as SQL,
         input.stripeAccountId,
-        // Two, because two is all it takes to know the answer is not one.
         2,
       );
       if (rows.length > 1) {
-        // The column is indexed, not unique, and deliberately so — see
-        // migration 0058. So the read has to carry the check the constraint
-        // does not: more than one gift on this intent means the refund names a
-        // row we cannot pick, and picking the first would move somebody's gift
-        // to `refunded` on the strength of an ORDER BY nobody wrote.
-        //
-        // Nothing is written. The event is still acknowledged, because a 500
-        // would only buy the same undecidable read on Stripe's retry schedule
-        // for the next three days; the log is the thing that wants a human.
         yield* Effect.logError("refund names more than one contribution", {
           paymentIntentId: input.paymentIntentId,
           stripeAccountId: input.stripeAccountId,
@@ -3974,8 +3308,6 @@ export const registryService = {
       if (row.status !== "succeeded") return "ignored";
 
       const refunded = refundedAmountOf(input.refundedAmountMinor);
-      // Cumulative and monotonic: anything at or below what the row already
-      // holds is an older delivery of a total already recorded.
       const advances = refunded !== null && refunded > (row.refundedAmountMinor ?? 0);
       if (!input.fullyRefunded && !advances) {
         yield* Effect.logWarning("partial refund carried no new amount", {
@@ -3988,8 +3320,6 @@ export const registryService = {
       }
 
       const patch: RefundPatch = { updatedAt: new Date() };
-      // The larger of the two in the statement itself, so a delivery of an
-      // older total racing a newer one can never lower what is recorded.
       if (advances) {
         patch.refundedAmountMinor = sql`max(coalesce(${registryContributions.refundedAmountMinor}, 0), ${refunded})`;
       }
@@ -3999,9 +3329,6 @@ export const registryService = {
         db
           .update(registryContributions)
           .set(patch)
-          // `succeeded` is re-checked in the predicate, as the dispute path
-          // does: a dispute that took hold meanwhile is the next delivery's
-          // to resolve, not this one's to overwrite.
           .where(
             and(
               eq(registryContributions.id, row.id),
@@ -4069,8 +3396,6 @@ export const registryService = {
       }
       const row = rows[0];
       if (!row) return "unknown";
-      // The gift was not paid into the account the event came from. Same
-      // refusal a refund makes, and for the same reason.
       if (!row.ownedAccountId) return "rejected";
 
       const next =
@@ -4091,9 +3416,6 @@ export const registryService = {
         db
           .update(registryContributions)
           .set({ status: next, updatedAt: new Date() })
-          // The status is re-checked in the predicate, not just read above: two
-          // dispute deliveries for one charge can be in flight together, and the
-          // read has already happened by the time either writes.
           .where(
             and(eq(registryContributions.id, row.id), eq(registryContributions.status, row.status)),
           )
@@ -4117,8 +3439,6 @@ export const registryService = {
       if (needs !== null && needs !== kind) {
         return yield* Effect.fail(new RegistryItemFieldsInvalid());
       }
-      // A group gift is a cash fund with a target. The flag says nothing on a
-      // gift to reserve, and a group gift with no target is a plain fund.
       const allowPartial = input.allowPartial === true;
       if (allowPartial && (kind !== "cash_fund" || (input.targetMinor ?? null) === null)) {
         return yield* Effect.fail(new RegistryItemFieldsInvalid());
@@ -4129,10 +3449,6 @@ export const registryService = {
       if (!inQuantityRange(input.quantityWanted, 1, Number.MAX_SAFE_INTEGER)) {
         return yield* Effect.fail(new InvalidQuantity());
       }
-      // One aggregate, not a full column scan, and it answers both questions
-      // the insert has: is the wedding at its ceiling, and what is the next
-      // sort_order. Reading every row's sort_order to take a max would read the
-      // whole list on every create.
       const [agg] = yield* dbQuery(() =>
         db
           .select({
@@ -4187,14 +3503,8 @@ export const registryService = {
       const db = yield* DbService;
       const { weddingId, itemId, patch } = input;
 
-      // The fields this patch sets decide which kind of item it may touch. The
-      // kind goes in the UPDATE's own WHERE, so the success path stays one
-      // statement; only a refusal pays for telling "no such item" from "the
-      // other kind" below.
       const needs = kindTheFieldsNeed(patch);
       if (needs === "both") return yield* Effect.fail(new RegistryItemFieldsInvalid());
-      // A plain fund may drop its goal; a group gift keeps its target, so the
-      // flag goes in the WHERE beside the kind.
       const clearsTarget = patch.targetMinor === null;
       if (patch.imageKey && !imageKeyBelongsTo(weddingId, patch.imageKey)) {
         return yield* Effect.fail(new ImageKeyNotInWedding());
@@ -4205,7 +3515,6 @@ export const registryService = {
         }
       }
 
-      // Typed off the table, as in `updateSettings` above.
       const set: Partial<typeof registryItems.$inferInsert> = { updatedAt: new Date() };
       if (patch.title !== undefined) set.title = patch.title;
       if (patch.description !== undefined) set.description = patch.description;
@@ -4217,10 +3526,6 @@ export const registryService = {
       if (patch.category !== undefined) set.category = patch.category;
       if (patch.targetMinor !== undefined) set.targetMinor = patch.targetMinor;
 
-      // One round trip (as budgetService.updateItem): RETURNING reports whether
-      // an (item, wedding) row existed, so there is no separate existence SELECT.
-      // It also carries what the item has raised, which only a group gift
-      // reports, so an edit to one stays a single statement.
       const [returned] = yield* dbQuery(() =>
         db
           .update(registryItems)
@@ -4241,8 +3546,6 @@ export const registryService = {
         if (needs === null && !clearsTarget) {
           return yield* Effect.fail(new RegistryItemNotInWedding());
         }
-        // The kind was part of the match, so a miss may be an item of the
-        // other kind. One point read on the failure path tells the two apart.
         const [exists] = yield* dbQuery(() =>
           db
             .select({ id: registryItems.id })
@@ -4254,11 +3557,7 @@ export const registryService = {
           exists ? new RegistryItemFieldsInvalid() : new RegistryItemNotInWedding(),
         );
       }
-      // A cash fund is never claimed, so it has nothing to count.
       if (updated.kind === "cash_fund") return toItemDto(updated, 0, raisedOf(updated));
-      // The claimed sum for the ONE item that changed. The wedding-wide
-      // GROUP BY this used to call built a map of every item's claims to read a
-      // single key out of it.
       const [claimedRow] = yield* dbQuery(() =>
         db
           .select({ claimed: sql<number>`coalesce(sum(${registryClaims.quantity}), 0)` })
@@ -4310,10 +3609,6 @@ export const registryService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Claims cascade with the item; contributions do NOT — their `item_id` is
-      // ON DELETE SET NULL, so removing a listing never erases a record of money
-      // someone actually sent, and each gift keeps its fund's name in
-      // `item_title`.
       const [removed] = yield* dbQuery(() =>
         db
           .delete(registryItems)
@@ -4351,11 +3646,6 @@ export const registryService = {
   ): Effect.Effect<void, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Each id gets its array index as sort_order, scoped to the wedding so a
-      // foreign id is a no-op UPDATE rather than a write. commitGroupedBatches,
-      // not db.transaction(): D1's only atomic primitive is batch(), and the
-      // write set scales with the list length so it must chunk under the
-      // 50-statement cap. Singleton groups — each UPDATE is independent.
       yield* dbQuery(() =>
         commitGroupedBatches(
           db,
@@ -4422,10 +3712,6 @@ export const registryService = {
         return yield* Effect.fail(new InvalidQuantity());
       }
       const id = `rcl_${crypto.randomUUID()}`;
-      // `integer({ mode: "timestamp" })` is epoch SECONDS in drizzle-sqlite. This
-      // statement writes those columns directly rather than through a Date-valued
-      // insert, so it must use the same unit — pinned by a test, because getting
-      // it wrong stores milliseconds and dates the gift log to the year 58000.
       const now = toEpochSeconds(new Date());
 
       const written = yield* dbQuery(() =>
@@ -4459,14 +3745,8 @@ export const registryService = {
           RETURNING id
         `),
       );
-      // RETURNING is what makes this decidable: an empty result means the guard
-      // refused the write. Re-reading the (item, family) row instead would be
-      // WRONG — a household that had released this item still has a row, so a
-      // refused re-claim would read as a success.
       if ((written as unknown[]).length > 0) return;
 
-      // Nothing written means one of five things; only the failure path pays
-      // for telling them apart.
       const { familyRows, itemRows } = yield* Effect.all(
         {
           itemRows: dbQuery(() =>
@@ -4486,19 +3766,10 @@ export const registryService = {
         },
         { concurrency: "unbounded" },
       );
-      // FAMILY FIRST, and the order is the security property. A cookie
-      // names a household, not a wedding, so a holder of ANY valid session can
-      // point it at any slug. Answering `RegistryItemNotInWedding` first told
-      // them whether the item id they guessed exists on a wedding they cannot
-      // read; answering `FamilyNotInWedding` first tells them only what they
-      // already knew — that this cookie is not for this wedding — and the route
-      // maps it to the same `registry_not_found` an invisible registry gives.
+      // WARNING: check the family before the item: the other order tells any session holder whether a guessed item id exists on another wedding.
       const [family] = familyRows;
       if (!family) return yield* Effect.fail(new FamilyNotInWedding());
-      // This wedding's own preview household: it learns nothing it did not know.
       if (family.kind === "host") return yield* Effect.fail(new RegistryPreviewSession());
-      // A cash fund is not a gift to reserve, so to a claim it is no gift at
-      // all — never "fully claimed", which would say someone took it.
       const [item] = itemRows;
       if (!item || item.kind !== "product") {
         return yield* Effect.fail(new RegistryItemNotInWedding());
@@ -4524,13 +3795,6 @@ export const registryService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // The WHERE matches an EXISTING claim row, which `claim` already refused
-      // to write unless the household belonged to the wedding — so a foreign
-      // family id simply matches nothing. What that leaves is a probe:
-      // "matched nothing" would answer `registry_item_not_found` to a foreign
-      // cookie on a visible registry and `registry_not_found` on an invisible
-      // one, which is a probe for which weddings have a list. The failure path
-      // below tells the two apart so both answer the same thing.
       const [released] = yield* dbQuery(() =>
         db
           .update(registryClaims)
@@ -4547,7 +3811,6 @@ export const registryService = {
           .all(),
       );
       if (!released) {
-        // One extra point read, and only ever on the failure path.
         const kind = yield* householdKind(input.weddingId, input.familyId);
         if (kind === null) return yield* Effect.fail(new FamilyNotInWedding());
         if (kind === "host") return yield* Effect.fail(new RegistryPreviewSession());
@@ -4639,9 +3902,6 @@ export const registryService = {
                 and(
                   eq(registryContributions.id, giftId),
                   eq(registryContributions.weddingId, weddingId),
-                  // The gift log and its CSV never show a `failed` row, and an
-                  // unhide answers with the words, so this route may not reach
-                  // one either.
                   ne(registryContributions.status, "failed"),
                 ),
               )
@@ -4660,9 +3920,6 @@ export const registryService = {
   hasRows(weddingId: string): Effect.Effect<boolean, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Both probes always: the short-circuit saved a round trip only for
-      // weddings that HAVE items, and cost a serial second one for every wedding
-      // that does not — which is every wedding, since the feature ships locked.
       const [itemRows, contributionRows] = yield* Effect.all(
         [
           dbQuery(() =>
@@ -4688,16 +3945,6 @@ export const registryService = {
     }).pipe(Effect.withSpan("cire.registry.hasRows"));
   },
 };
-
-// ── Guest surface ─────────────────────────────────────────────────────────────
-//
-// Everything below serves the GUEST site, off a wedding slug rather than a
-// `:weddingId` path segment, behind no organiser role gate. It is a separate
-// export rather than more methods on `registryService` because the audience —
-// and therefore what may leave the process — is different: `registryService.get`
-// returns the gift log, Stripe account state and the shipping address to a
-// caller the route already proved owns the wedding, and none of that may reach a
-// guest. Two objects means the narrow DTOs cannot be widened by accident.
 
 /**
  * One item as a guest sees it.
@@ -4810,20 +4057,10 @@ export interface HouseholdRegistryDto {
   preview?: true;
 }
 
-/** Today in the same `YYYY-MM-DD` shape `shipping_visible_from` is stored in. */
 const todayIso = (): string => new Date().toISOString().slice(0, 10);
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/**
- * Has the couple's shipping-address embargo lifted?
- *
- * A NULL date means no embargo, and so does an unparseable one — the write
- * schema validates the shape, so a value that got past it is corruption,
- * and failing open here matches what `schemas/registry.ts` documents. Comparing
- * `YYYY-MM-DD` strings lexicographically IS a date comparison for that shape, and
- * avoids inventing a timezone the couple never chose.
- */
 function embargoLifted(visibleFrom: string | null): boolean {
   if (!visibleFrom || !ISO_DATE.test(visibleFrom)) return true;
   return visibleFrom <= todayIso();
@@ -4848,7 +4085,6 @@ const toPublicItemDto = (
   sortOrder: r.sortOrder,
 });
 
-/** The last segment of a gift's own R2 key, or null for a key it does not own. */
 const publicImageName = (weddingId: string, imageKey: string | null): string | null =>
   imageKey && imageKeyBelongsTo(weddingId, imageKey) ? (imageKey.split("/")[2] ?? null) : null;
 
@@ -4862,54 +4098,6 @@ const toPublicFundDto = (weddingId: string, r: ItemRow): PublicRegistryFundDto =
   groupGift: isGroupGift(r),
 });
 
-/**
- * Slug → wedding id, but ONLY when a guest may see this wedding's registry.
- *
- * Two independent gates, both of which must hold: the wedding is on Gold or
- * above, and `registry_settings.published` is 1. Either one missing fails
- * `RegistryNotVisible`, which every guest route turns into the same 404 — so a
- * wedding below Gold, an unpublished one and a slug nobody registered are
- * indistinguishable from outside.
- *
- * Two optional checks join them, each failing the same way:
- *
- * - `imageName` — an item of this wedding still names the image
- *   `assets/<weddingId>/<imageName>`. The public image route asks it, so a gift
- *   the couple deleted, or a picture they replaced, stops serving by its name
- *   at once — including from the Worker's own cache, whose every lookup runs
- *   after this gate. The kind of that item comes back as `imageKind`
- *   (`product` when both kinds name it, and when not asked), because a cash
- *   fund's picture serves only while the fund is offered, which is the
- *   caller's to judge.
- * - `familyId` — the household belongs to THIS wedding. A `cire_session` names
- *   a household, not a wedding, so without it one leaked code would open every
- *   couple's list; answering it as `RegistryNotVisible` keeps a stranger
- *   household's 404 identical to an unpublished list's.
- *
- * Two more checks answer rather than fail:
- *
- * - `itemId` — the name of that item if it is a cash fund of THIS wedding,
- *   returned as `fundTitle` (null otherwise, and when not asked). A gift given
- *   to a fund keeps the name, and the caller refuses a gift aimed at anything
- *   else; it is not the gate's to close.
- * - with `familyId`, the household's kind, returned as `familyKind` (`guest`
- *   when not asked): a real invited household, or the wedding's host preview
- *   household. The same subquery reads the household's wedding and its kind.
- *   The reads stay open to a preview; a write admits only `guest` and refuses
- *   anything else (`RegistryPreviewSession`).
- *
- * ONE statement, whatever the answer: the slug read, the tier, the
- * settings row and every check are keyed on the id the slug read produces, so
- * each is folded into it rather than run after it. Every guest route pays this
- * gate, and the image route pays it per image.
- *
- * The settings row travels back with the id because every caller that needs the
- * gate also needs the settings, and re-reading it per route would be a second
- * round trip for a row already in hand. So does the wedding's currency, which
- * saves `guestView` and `contributionContext` a second read of the same row,
- * and whether the account's holder holds an owner seat, which the money gate
- * reads (`payoutHolderAbsentSql`).
- */
 function resolveVisibleRegistry(
   slug: string,
   also: GateChecks = {},
@@ -4934,35 +4122,20 @@ function resolveVisibleRegistry(
           id: weddings.id,
           currency: weddings.currency,
           tier: weddings.tier,
-          // The kind of an item of this wedding naming the image, or NULL when
-          // none does. Two items can share one picture, and a gift on the list
-          // keeps its picture whatever a fund beside it does: `max` gives
-          // 'product' whenever one names it, because the kind CHECK allows only
-          // 'product' and 'cash_fund' and 'product' sorts after. An aggregate
-          // rather than ORDER BY … LIMIT 1, so the read needs no sort. A check
-          // the caller did not ask for is the constant 'product', so the row
-          // keeps one shape.
           imageKind: (imageName === undefined
             ? sql<RegistryItemKind | null>`'product'`
             : sql<RegistryItemKind | null>`(SELECT max(${registryItems.kind}) FROM ${registryItems} WHERE ${registryItems.weddingId} = ${outerColumn(weddings.id)} AND ${registryItems.imageKey} = 'assets/' || ${outerColumn(weddings.id)} || '/' || ${imageName})`
           ).as("image_kind"),
-          // The household's kind, or NULL when it is not this wedding's. Not
-          // asked, it is the constant 'guest': the check passes and nothing
-          // is a preview. `families.id` is the key, so this is a point read.
           familyKind: (familyId === undefined
             ? sql<FamilyKind | null>`'guest'`
             : sql<FamilyKind | null>`(SELECT ${families.kind} FROM ${families} WHERE ${families.id} = ${familyId} AND ${families.weddingId} = ${outerColumn(weddings.id)})`
           ).as("family_kind"),
-          // The fund's name, or NULL when the id names no cash fund of this
-          // wedding. This check answers, it does not gate.
           fundTitle: (itemId === undefined
             ? sql<string | null>`NULL`
             : sql<
                 string | null
               >`(SELECT ${registryItems.title} FROM ${registryItems} WHERE ${registryItems.id} = ${itemId} AND ${registryItems.weddingId} = ${outerColumn(weddings.id)} AND ${registryItems.kind} = 'cash_fund')`
           ).as("fund_title"),
-          // NULL exactly when the wedding has no settings row: the LEFT JOIN
-          // leaves every settings column NULL then, and this one is the key.
           settingsWeddingId: registrySettings.weddingId,
           published: registrySettings.published,
           headline: registrySettings.headline,
@@ -4977,14 +4150,10 @@ function resolveVisibleRegistry(
           stripeDefaultCurrency: registrySettings.stripeDefaultCurrency,
           stripeAccountGeneration: registrySettings.stripeAccountGeneration,
           updatedAt: registrySettings.updatedAt,
-          // Whether the account's holder holds an owner seat here: one probe
-          // of `wedding_hosts`' unique index, made only when the row names an
-          // account. 0 with no settings row, where the account is NULL.
           payoutHolderAbsent: payoutHolderAbsentSql(),
         })
         .from(weddings)
         .leftJoin(registrySettings, eq(registrySettings.weddingId, weddings.id))
-        // A soft-deleted wedding has no registry to show, as an unknown slug.
         .where(and(eq(weddings.slug, slug), weddingIsLive))
         .all(),
     );
@@ -4995,7 +4164,6 @@ function resolveVisibleRegistry(
     if (!onGold || !settings.published || row.imageKind === null || row.familyKind === null) {
       return yield* Effect.fail(new RegistryNotVisible());
     }
-    // budgetService.get's fallback.
     return {
       weddingId: row.id,
       settings,
@@ -5007,17 +4175,14 @@ function resolveVisibleRegistry(
   });
 }
 
-/** `families.kind`: a real invited household, or the wedding's host preview one. */
 type FamilyKind = "guest" | "host";
 
-/** The optional checks {@link resolveVisibleRegistry} folds into its read. */
 interface GateChecks {
   imageName?: string;
   familyId?: string;
   itemId?: string;
 }
 
-/** The one row the guest gate reads — see {@link resolveVisibleRegistry}. */
 interface GateRow {
   id: string;
   currency: string | null;
@@ -5042,13 +4207,6 @@ interface GateRow {
   payoutHolderAbsent: number | null;
 }
 
-/**
- * The settings half of a gate row whose wedding HAS a settings row. The guest
- * gate reads whether the account's holder holds an owner seat, since money
- * gifts close while they do not, but not who they are — no guest path uses
- * that — so the record names nobody, which no authorisation check would match.
- * It does read how the account came, as stored, since a gift keeps it.
- */
 const gateSettings = (r: GateRow): RegistrySettingsRecord => ({
   weddingId: r.id,
   published: r.published === true,
@@ -5063,7 +4221,6 @@ const gateSettings = (r: GateRow): RegistrySettingsRecord => ({
   stripeChargesEnabled: r.stripeChargesEnabled === true,
   stripePayoutsEnabled: r.stripePayoutsEnabled === true,
   stripeDefaultCurrency: r.stripeDefaultCurrency,
-  // SQLite answers the predicate as 0 or 1.
   payoutHolderAbsent: r.payoutHolderAbsent === 1,
   stripeAccountGeneration: r.stripeAccountGeneration ?? 0,
   updatedAt: r.updatedAt ? r.updatedAt.getTime() : null,
@@ -5147,7 +4304,6 @@ export const registryGuestService = {
   }): Effect.Effect<PublicRegistryDto, RegistryNotVisible, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // The household check rides in the gate's own statement.
       const { settings, weddingId, currency } = yield* resolveVisibleRegistry(input.slug, {
         familyId: input.familyId,
       });
@@ -5165,8 +4321,6 @@ export const registryGuestService = {
         },
         { concurrency: "unbounded" },
       );
-      // A deployment and a couple that can take money, intent AND capability
-      // AND one currency. See the DTO and `takesMoney`.
       const cashGiftsEnabled = moneyIsOpen(input.takesPayments, settings, currency);
       const rows = itemRows as ItemRow[];
       return {
@@ -5177,7 +4331,6 @@ export const registryGuestService = {
         items: rows
           .filter((r) => r.kind === "product")
           .map((r) => toPublicItemDto(weddingId, r, claimed.get(r.id) ?? 0)),
-        // A fund nobody can give to today is not offered at all.
         funds: cashGiftsEnabled
           ? rows.filter((r) => r.kind === "cash_fund").map((r) => toPublicFundDto(weddingId, r))
           : [],
@@ -5204,12 +4357,6 @@ export const registryGuestService = {
   }): Effect.Effect<HouseholdRegistryDto, RegistryNotVisible, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // The same household check the list read keeps, in the gate's own
-      // statement. Without it this route answered 200 `{claims: []}` for a
-      // visible registry and 404 for an invisible one — so anyone holding any
-      // valid session could walk slugs and learn which weddings have a
-      // published gift list, which is the exact fact the single 404 code exists
-      // to hide.
       const { settings, weddingId, familyKind } = yield* resolveVisibleRegistry(input.slug, {
         familyId: input.familyId,
       });

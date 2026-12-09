@@ -3,11 +3,6 @@ import { describe, expect, it } from "vitest";
 import { ARC_METRICS, classifyArcVerifyError } from "../src/arc-metrics";
 import { ArcTokenError } from "../src/jwk";
 
-/**
- * `classifyArcVerifyError` converts a caught exception thrown during ARC
- * token verification into one of the bounded `ArcVerifyResult` strings
- * used as a metric attribute. Pure, deterministic, table-driven.
- */
 describe("classifyArcVerifyError", () => {
   it.each([
     [new Error("JWT expired"), "expired"],

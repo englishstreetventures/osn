@@ -33,7 +33,6 @@ beforeAll(async () => {
   profile = createProfileService(auth);
 });
 
-/** Register an account + profile, returning the profile and accountId. */
 function setupAccount(email: string, handle: string, displayName?: string) {
   return Effect.gen(function* () {
     const p = yield* auth.registerProfile(email, handle, displayName);
@@ -41,7 +40,6 @@ function setupAccount(email: string, handle: string, displayName?: string) {
   });
 }
 
-/** Each of the account's profiles and whether it is the default. */
 const defaultRows = (accountId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -53,10 +51,6 @@ const defaultRows = (accountId: string) =>
     );
     return Object.fromEntries(rows.map((r) => [r.id, r.isDefault]));
   });
-
-// ---------------------------------------------------------------------------
-// createProfile
-// ---------------------------------------------------------------------------
 
 describe("createProfile", () => {
   it.effect("creates a new profile with usr_ prefix and isDefault false", () =>
@@ -71,9 +65,6 @@ describe("createProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // This service keeps its own copy of the reserved list, so the dev-login
-  // principal's two handles have to be blocked here as well as in
-  // `services/auth/constants.ts` — a second profile is another way to take them.
   it.effect("rejects a reserved handle", () =>
     Effect.gen(function* () {
       const { accountId } = yield* setupAccount("reserve@test.com", "reserver");
@@ -85,8 +76,6 @@ describe("createProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A soft delete renames each profile to `deleted_` and its id's suffix,
-  // and profile ids are visible to other people.
   it.effect("rejects a handle in the form a soft delete gives a profile", () =>
     Effect.gen(function* () {
       const { accountId } = yield* setupAccount("reserve@test.com", "reserver");
@@ -97,9 +86,6 @@ describe("createProfile", () => {
   );
 
   it.live("a profile whose insert waits while the account's soft delete commits is refused", () => {
-    // Red on inserting with no look at the account: the profile lands after
-    // the soft delete's redaction and holds, unredacted and unheld, on an
-    // account whose deletion is pending.
     const { db, email } = createTestLayerWithSqlite();
     const queries = holdQueries(db);
     const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);
@@ -137,14 +123,11 @@ describe("createProfile", () => {
 
   it.effect("enforces maxProfiles limit", () =>
     Effect.gen(function* () {
-      // Register creates account with maxProfiles=5, plus the first profile
       const { accountId } = yield* setupAccount("max@test.com", "maxuser");
-      // Create 4 more to hit the limit of 5
       yield* profile.createProfile(accountId, "max_alt2");
       yield* profile.createProfile(accountId, "max_alt3");
       yield* profile.createProfile(accountId, "max_alt4");
       yield* profile.createProfile(accountId, "max_alt5");
-      // 6th should fail
       const error = yield* Effect.flip(profile.createProfile(accountId, "max_alt6"));
       expect(error._tag).toBe("ProfileLimitError");
     }).pipe(Effect.provide(createTestLayer())),
@@ -210,10 +193,6 @@ describe("createProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The pre-check sees the handle free; a twin row written in between, as a
-  // parallel request would, makes the insert itself hit the unique index. The
-  // database's reason sits below drizzle's "Failed query" message on both
-  // drivers, so this is the case that proves it is read through the cause.
   it.effect("answers a handle taken between the check and the insert as taken", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
@@ -250,29 +229,21 @@ describe("createProfile", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// deleteProfile
-// ---------------------------------------------------------------------------
-
 describe("deleteProfile", () => {
   it.effect("deletes a profile and cascades graph edges", () =>
     Effect.gen(function* () {
       const { profile: main, accountId } = yield* setupAccount("del@test.com", "deluser");
       const alt = yield* profile.createProfile(accountId, "del_alt");
 
-      // Create a connection between the two profiles
       yield* graph.sendConnectionRequest(main.id, alt.id);
       yield* graph.acceptConnection(alt.id, main.id);
 
-      // Delete the alt profile
       yield* profile.deleteProfile(accountId, alt.id);
 
-      // Verify the profile is gone — list should show only one profile
       const { profiles } = yield* auth.listAccountProfiles(accountId);
       expect(profiles).toHaveLength(1);
       expect(profiles[0]!.id).toBe(main.id);
 
-      // Verify connections are cleaned up — main should have no connections
       const connections = yield* graph.listConnections(main.id);
       expect(connections).toHaveLength(0);
     }).pipe(Effect.provide(createTestLayer())),
@@ -283,22 +254,17 @@ describe("deleteProfile", () => {
       const { profile: main, accountId } = yield* setupAccount("casc@test.com", "cascuser");
       const alt = yield* profile.createProfile(accountId, "casc_alt");
 
-      // Create an org owned by main, add alt as member
       const myOrg = yield* org.createOrganisation(main.id, "cascorg", "Cascade Org");
       yield* org.addMember(myOrg.id, main.id, alt.id, "member");
 
-      // Block from another account
       const { profile: other } = yield* setupAccount("blocker@test.com", "blocker");
       yield* graph.blockProfile(other.id, alt.id);
 
-      // Delete alt
       yield* profile.deleteProfile(accountId, alt.id);
 
-      // Org membership should be gone
       const members = yield* org.listMembers(myOrg.id);
       expect(members.filter((m) => m.profile.id === alt.id)).toHaveLength(0);
 
-      // And the block on it
       const { db } = yield* Db;
       const blocked = yield* Effect.promise(() =>
         db.select().from(blocks).where(eq(blocks.blockedId, alt.id)),
@@ -337,13 +303,6 @@ describe("deleteProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The answer names the account's default profile once the deleted one is
-  // gone: the profile a client that deleted its active profile names next.
-
-  /**
-   * Sets a profile's `created_at`. It holds whole seconds, so profiles made in
-   * one test tie, and only explicit values tell oldest from newest.
-   */
   const setCreatedAt = (profileId: string, iso: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -406,9 +365,6 @@ describe("deleteProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A delete reads before its batch writes (D1 has no interactive
-  // transaction), so another request can land in between. Each test holds
-  // one request at its batch and runs the other to the end first.
   const heldLayer = () => {
     const { db, email } = createTestLayerWithSqlite();
     const queries = holdQueries(db);
@@ -420,11 +376,9 @@ describe("deleteProfile", () => {
     return Effect.gen(function* () {
       const { profile: main, accountId } = yield* setupAccount("pair@test.com", "pairuser");
       const alt = yield* profile.createProfile(accountId, "pair_alt");
-      // What the surviving profile owns, which the losing delete must leave.
       const { profile: stranger } = yield* setupAccount("pairs@test.com", "pairstranger");
       yield* graph.sendConnectionRequest(main.id, stranger.id);
       yield* graph.acceptConnection(stranger.id, main.id);
-      // A block ends a connection, so another account blocks.
       const { profile: blocker } = yield* setupAccount("pairb@test.com", "pairblocker");
       yield* graph.blockProfile(blocker.id, main.id);
       const club = yield* org.createOrganisation(stranger.id, "pairclub", "Pair Club");
@@ -524,10 +478,6 @@ describe("deleteProfile", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// setDefaultProfile
-// ---------------------------------------------------------------------------
-
 describe("setDefaultProfile", () => {
   it.effect("sets a new default profile and clears the old one", () =>
     Effect.gen(function* () {
@@ -569,18 +519,10 @@ describe("setDefaultProfile", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// updateProfile
-// ---------------------------------------------------------------------------
-
 describe("updateProfile", () => {
-  /** The profile's stored name, read past the deletion tombstone. */
   const storedName = (profileId: string) =>
     Effect.map(auth.findProfileByIdIncludingTombstoned(profileId), (p) => p?.displayName);
 
-  // The route resolves the caller before the write; a deletion that lands in
-  // between is refused by the write itself, which names the account's live
-  // state in its WHERE.
   it.effect("refuses a write once the account's deletion is pending, and writes nothing", () =>
     Effect.gen(function* () {
       const { profile: p, accountId } = yield* setupAccount("upend@test.com", "upend", "Ada");
@@ -597,14 +539,11 @@ describe("updateProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A soft delete writes its job before its tombstone; on bun:sqlite a write
-  // can land between the two. Red on a guard that reads the tombstone alone.
   it.effect("refuses a rename, and a new profile, while the account's deletion job stands", () =>
     Effect.gen(function* () {
       const { profile: p, accountId } = yield* setupAccount("upjob@test.com", "upjob", "Ada");
       yield* requestErasure({ accountId, cancel: null, heldHandleDigest: auth.heldHandleDigest });
       const { db } = yield* Db;
-      // The job stands; the tombstone has not landed yet.
       yield* Effect.promise(() =>
         db.update(accounts).set({ deletedAt: null }).where(eq(accounts.id, accountId)),
       );
@@ -620,9 +559,6 @@ describe("updateProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // On bun:sqlite the write and the read of what it wrote are two statements.
-  // A cancel landing between them makes the read match a row the write never
-  // touched. Red on deciding from the read alone, which answers the old name.
   it.live(
     "a rename refused by a deletion stays refused when the cancel lands before its read",
     () => {
@@ -654,9 +590,6 @@ describe("updateProfile", () => {
     },
   );
 
-  // On bun:sqlite a cancel's statements run one at a time. The names go back
-  // before the tombstone clears, so a rename waiting for a live account cannot
-  // land between them and be written over. Red on clearing the tombstone first.
   it.live(
     "a rename while a cancel puts the names back is refused, and the recorded name stands",
     () => {
@@ -680,15 +613,12 @@ describe("updateProfile", () => {
     },
   );
 
-  // TypeBox refuses a long name at the route; the service holds the same
-  // bound for any other caller, and its refusal never carries the name.
   it.effect("refuses a name over 100 characters without echoing it", () =>
     Effect.gen(function* () {
       const { profile: p, accountId } = yield* setupAccount("uplong@test.com", "uplong", "Ada");
       const long = "Z".repeat(101);
       const error = yield* Effect.flip(profile.updateProfile(accountId, p.id, long));
       expect(error._tag).toBe("ValidationError");
-      // The schema's text rides in `cause`, which the failure log reads.
       expect(String(error.cause)).not.toContain(long.slice(0, 20));
       expect(JSON.stringify(error)).not.toContain(long.slice(0, 20));
       expect(yield* storedName(p.id)).toBe("Ada");

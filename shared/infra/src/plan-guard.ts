@@ -92,14 +92,6 @@ export interface ParsedPlan {
 
 // oxlint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]/g;
-/**
- * The prefix on each line of an Alchemy run's console: `[hh:mm:ss.mmm] LEVEL: `,
- * as Alchemy's console sink prints a record and a plan line (alchemy
- * src/Util/ConsoleSink.ts `prettyLine`, src/Cli/Present.ts `present`). A
- * fiber id and span after the level, as Effect's own pretty logger prints a
- * record, are read too: Alchemy's failure line carries them, and so do the
- * dev deploy logs in tests/fixtures.
- */
 const LINE_PREFIX =
   /^\[\d{2}:\d{2}:\d{2}\.\d{3}\] (?:TRACE|DEBUG|INFO|WARN|ERROR|FATAL)(?: \(#\d+\)(?: [^:]+)?)?: /;
 const PLAN = /^Plan:\s+(.+?)\s*$/;
@@ -114,7 +106,6 @@ export function messageOf(line: string): string {
   return line.replace(ANSI, "").replace(/\r$/, "").replace(LINE_PREFIX, "");
 }
 
-/** A Plan line read: its counts, and what in it the guard could not read. */
 interface PlanLine {
   readonly counts: Record<string, number>;
   readonly problems: string[];
@@ -329,7 +320,6 @@ export interface DomainReading {
   readonly problems: readonly string[];
 }
 
-/** The hosts `live` lists for `surface`, or undefined unless it lists them as strings. */
 function heldBy(live: unknown, surface: ProductionSurface): readonly string[] | undefined {
   if (typeof live !== "object" || live === null || Array.isArray(live)) return undefined;
   const held = Object.entries(live).find(([key]) => key === surface)?.[1];
@@ -574,7 +564,6 @@ export function adoptingIds(
   );
 }
 
-/** The live state `read:live` wrote, or undefined when the file is missing or not one. */
 function readLive(file: string): LiveState | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
@@ -587,9 +576,7 @@ function readLive(file: string): LiveState | undefined {
     ) {
       return parsed as LiveState;
     }
-  } catch {
-    // A missing or malformed file is refused below.
-  }
+  } catch {}
   return undefined;
 }
 
@@ -634,15 +621,11 @@ export function runPlanGuardCli(input: PlanGuardCliInput): number {
   let text = "";
   try {
     text = readFileSync(log, "utf8");
-  } catch {
-    // An unreadable log holds no Plan line, which the guard refuses.
-  }
+  } catch {}
   let live: unknown;
   try {
     live = JSON.parse(readFileSync(domainsFile, "utf8"));
-  } catch {
-    // An unreadable or malformed file names no site's hosts, which the guard refuses.
-  }
+  } catch {}
   const holds = input.holds ?? PRODUCTION_HOST_HOLDS;
   const domains = domainChanges({ declared: input.declared, live });
   const plan = parsePlan(text);

@@ -19,8 +19,6 @@ describe("fetchInviteForQueryRoute", () => {
     expect(url).not.toContain("couple-name");
     expect(init.method).toBe("POST");
     expect(init.body).toBe(JSON.stringify({ slug: "couple-name" }));
-    // Without the JSON content type the API cannot read the body, and every
-    // fixed-path link would answer "not found".
     expect(new Headers(init.headers).get("content-type")).toBe("application/json");
     expect(init.cache).toBe("no-store");
   });

@@ -19,12 +19,6 @@ import { purgeAccount } from "../../src/services/accountErasure";
 import { ZAP_REPLAY_STATEMENT_BUDGET } from "../../src/services/deletionReplay";
 import { seedChat, seedMember, seedMessage } from "../helpers/db";
 
-// The operator's replay of zap-api's deletion records after a restore of its
-// database. Each case erases an account the way osn-api's fan-out does (a
-// record, then `purgeAccount`), "restores" a snapshot taken before, replays,
-// and checks the restored rows. Every case keeps a bystander's chat and
-// checks that nothing of it moved.
-
 const SECRET = "zap-replay-secret-for-tests-0123456789abcdef";
 const ME = "usr_me";
 const THEM = "usr_them";
@@ -35,7 +29,6 @@ interface Answer {
   readonly body: Record<string, unknown>;
 }
 
-/** A database whose every statement is counted. */
 function database(bytes?: Uint8Array) {
   const sqlite = bytes === undefined ? new Database(":memory:") : Database.deserialize(bytes);
   if (bytes === undefined) applySchema(sqlite);
@@ -57,7 +50,6 @@ function database(bytes?: Uint8Array) {
   return { sqlite, statements, layer, run, dump };
 }
 
-/** Me alone in one chat, me and them in another, and the bystander's chat; erased after the snapshot. */
 async function world() {
   const live = database();
   const bucket = memoryDeletionRecordBucket();
@@ -78,7 +70,6 @@ async function world() {
     }),
   );
   const snapshot = { bytes: live.sqlite.serialize(), at: Date.now() };
-  /** osn-api's fan-out reaching Zap: the record, then the erasure. */
   const erase = async (accountId: string, profileIds: string[]) => {
     await Effect.runPromise(
       store.write({ v: 1, kind: "account_erased", at: Date.now(), accountId, profileIds }),
@@ -176,8 +167,6 @@ describe("an account erasure Zap made after the restore point", () => {
     expect(counts).toEqual({ applied: 1, unchanged: 0, refused: 0, needs_operator: 0 });
     expect(r.chatsOf(ME)).toEqual([]);
     expect(r.sqlite.query("SELECT id FROM chats WHERE id = ?").get(w.seeded.alone.id)).toBeNull();
-    // THEM keeps the shared chat; the bystander's chat, its members and its
-    // message are as they were.
     expect(r.chatsOf(THEM)).toHaveLength(2);
     expect(bystander()).toBe(bystanderBefore);
   });
@@ -250,8 +239,6 @@ describe("a run", () => {
     }
     expect(perCall.length).toBeGreaterThan(1);
     expect(Math.max(...perCall)).toBeLessThanOrEqual(ZAP_REPLAY_STATEMENT_BUDGET);
-    // A dry run of the same window reads the ledger once, in one call; a
-    // rerun finds every account erased and spends a statement on each.
     const again = restore(w);
     const dry = await again.call(again.bodyOf({ dryRun: true }));
     expect(dry.body.done).toBe(true);
@@ -294,7 +281,6 @@ describe("who may call it", () => {
     for (const authorization of [
       null,
       "Bearer wrong-secret-0123456789abcdef0123456789",
-      // The secret osn-api and zap-api share, and an app's token.
       "Bearer internal-service-secret-0123456789abcdef",
       "Bearer eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1c3JfbWUifQ.c2ln",
       "ARC eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1c3JfbWUifQ.c2ln",
@@ -328,7 +314,6 @@ describe("who may call it", () => {
       // oxlint-disable-next-line no-await-in-loop -- one at a time
       expect(await r.call({ ...body, ...extra })).toEqual({ status: 400, body: { error } });
     }
-    // Each bound's own edge is in bounds, read against the route's clock held still.
     const fixed = Date.now() + 60_000;
     const edge = restore(w, { now: () => fixed });
     for (const extra of [{ since: fixed - REPLAY_MAX_AGE_MS }, { restoredAt: fixed }]) {

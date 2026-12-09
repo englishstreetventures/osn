@@ -127,13 +127,7 @@ describe("checkout", () => {
   });
 
   it("sells no second subscription while the completion webhook commits between its two reads", async () => {
-    // The webhook stores the subscription, then clears the pending checkout.
-    // Here it commits right after this request reads the subscriptions; a
-    // request that read the customer row after that, and the subscriptions
-    // before, would see neither and open a second session.
     let armed = false;
-    // Set once the subscription read is asked for: a customer read that runs
-    // after that waits for the webhook's commit.
     let commit: Promise<void> | null = null;
     let committed: () => void = () => {};
     const webhook = new Promise<void>((resolve) => {
@@ -219,7 +213,6 @@ describe("checkout", () => {
 
     const g = await createHarness();
     await run(g.billing.checkout(input()));
-    // The buyer pays between our read and our expire.
     g.stripe.setIntercept((call) => {
       if (call.path.endsWith("/expire")) {
         [...g.stripe.sessions.values()][0]!.status = "complete";
@@ -281,7 +274,6 @@ describe("checkout", () => {
     const h = await createHarness();
     h.stripe.setIntercept((call) => {
       if (call.method === "POST" && call.path === "/v1/checkout/sessions") {
-        // Another request moves the nonce while this create is in flight.
         void run(
           Effect.gen(function* () {
             const customer = (yield* h.storage.findCustomer("org_1"))!;

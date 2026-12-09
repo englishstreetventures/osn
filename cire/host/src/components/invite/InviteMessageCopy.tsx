@@ -16,7 +16,6 @@ import {
 import { buildInviteMessage, copyToClipboard } from "../../lib/invite-message";
 import { markHouseholdShared } from "../../lib/mark-shared";
 
-/** Stands where the code goes when no household is chosen. */
 const CODE_PLACEHOLDER = "[household code]";
 
 const NOTE_CLASS = "font-body text-text-muted text-ui-xs italic";
@@ -37,11 +36,8 @@ interface InviteMessageCopyProps {
   codesRevision?: number;
 }
 
-/** A household whose code gets someone into an invitation: it has a guest, and
- *  its code has not been cut off. */
 const canReceive = (row: OrganiserHouseholdRow) => row.guestCount > 0 && row.deactivatedAt === null;
 
-/** A first line as the message will carry it: trimmed, and blank as the default. */
 const asSent = (line: string | null) => line?.trim() || null;
 
 /**
@@ -65,28 +61,16 @@ const asSent = (line: string | null) => line?.trim() || null;
  */
 export default function InviteMessageCopy(props: InviteMessageCopyProps) {
   const { authFetch } = useAuth();
-  // A store reconciled by household, so a second read (after a re-mint) keeps
-  // each household's option and with it the picker's selection, its code
-  // updated in place.
   const [households, setHouseholds] = createStore<OrganiserHouseholdRow[]>([]);
   const [status, setStatus] = createSignal<"loading" | "ready" | "failed">("loading");
   const [chosenId, setChosenId] = createSignal("");
-  // Households marked sent from here. The rows stay as read, so marking one
-  // relabels its option rather than replacing it — a replaced option would
-  // drop the picker's selection.
   const [sentNow, setSentNow] = createSignal<ReadonlySet<string>>(new Set());
   const pickerId = createUniqueId();
   const pickerNoteId = createUniqueId();
   const copyNoteId = createUniqueId();
 
-  /** Numbers each read of the households: only the newest one's answer, or
-   *  failure, is shown. */
   let readSeq = 0;
 
-  /** The households, through the shared cache: a fresh list sends nothing,
-   *  and a re-mint marks it stale, so the read after one fetches the codes. A
-   *  read replaced while out (a write elsewhere marked the list stale) is not
-   *  a failure: the list is read once more, as the starter checklist does. */
   async function loadHouseholds(retried = false): Promise<void> {
     const mine = ++readSeq;
     try {
@@ -103,7 +87,6 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
       if (!loaded && !retried) return await loadHouseholds(true);
       const rows = householdsAccessor(props.weddingId)();
       if (!loaded || !rows) throw new Error("households unavailable");
-      // A copy: the store changes the objects it is given.
       setHouseholds(reconcile(structuredClone(rows.filter(canReceive)), { key: "familyId" }));
       setStatus("ready");
     } catch (err) {
@@ -111,7 +94,6 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
       if (mine === readSeq) setStatus("failed");
     }
   }
-  // A new codes revision means the codes were re-minted: read them again.
   createEffect(
     on(
       () => props.codesRevision,
@@ -188,8 +170,6 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
           )}
         </Show>
       </div>
-      {/* `select-all`: one tap selects the whole message, the way to copy it
-          by hand when the clipboard refuses. */}
       <p
         data-testid="invite-message-preview"
         class="border-border font-body text-text text-ui-sm rounded-ui-field border p-3 wrap-break-word whitespace-pre-wrap select-all"
@@ -197,8 +177,6 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
         {message(props.draftLine)}
       </p>
       <div class="flex flex-wrap items-center gap-3">
-        {/* `aria-disabled`, never `disabled`: the button keeps its tab stop,
-            so the reason it cannot copy stays reachable. */}
         <Button
           variant="quiet"
           size="sm"

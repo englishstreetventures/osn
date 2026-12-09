@@ -1,12 +1,6 @@
-// Types for cire-api's gift-payout model.mjs, which `bend model.bend -o
-// model.mjs` writes. A Bend value crosses as `{ $: "<constructor>", ...fields }`,
-// a Nat as a number, a Bool as a boolean, and a List as `Con`/`Nil` cells. Only
-// the defs the agreement test calls are declared.
-
 export type List<T> = { $: "Nil" } | { $: "Con"; head: T; tail: List<T> };
 export type Maybe<T> = { $: "None" } | { $: "Some"; value: T };
 
-// payout.bend
 export type Role = { $: "Owner" } | { $: "Editor" };
 export type Seat = { $: "Seat"; profile: number; role: Role };
 export type Reason =

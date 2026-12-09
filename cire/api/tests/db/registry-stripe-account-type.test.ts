@@ -4,12 +4,6 @@ import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
 
 import { createDb, seedDb } from "../../src/db/setup";
 
-/**
- * `registry_settings.stripe_account_type` is `express`, `standard` or NULL, held
- * by two triggers: a CHECK added to an existing table would rebuild it. The DDL
- * lockstep test proves the migration and the test DDL declare the same
- * triggers; this proves the triggers refuse.
- */
 describe("registry_settings.stripe_account_type", () => {
   const seeded = () => {
     const db = createDb(":memory:");
@@ -53,7 +47,6 @@ describe("registry_settings.stripe_account_type", () => {
         "INSERT INTO registry_settings (wedding_id, stripe_account_id, stripe_account_type, stripe_connected_at, created_at, updated_at) VALUES (?, 'acct_x', 'standard', ?, ?, ?)",
       )
       .run(BOOTSTRAP_WEDDING_ID, now, now, now);
-    // What an older Worker's detach writes: the id alone.
     client
       .prepare("UPDATE registry_settings SET stripe_account_id = NULL WHERE wedding_id = ?")
       .run(BOOTSTRAP_WEDDING_ID);

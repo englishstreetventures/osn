@@ -1,7 +1,3 @@
-/**
- * The scene's arithmetic, with no `three` and no DOM, so it is tested alone.
- */
-
 /** The fastest the opening plays: three taps in. */
 export const MAX_RATE = 8;
 

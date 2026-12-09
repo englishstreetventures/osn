@@ -8,9 +8,7 @@ import {
   type ArcKidSecrets,
 } from "../src/arc-kid";
 
-/** `OSN_ARC_KID_SECRET`'s stand-in: the secret held for the key-id MAC alone. */
 const KID = "kid-secret-kid-secret-kid-secret-kid";
-/** `INTERNAL_SERVICE_SECRET`'s stand-in: the value no key-id MAC is keyed from. */
 const SERVICE = "test-internal-secret-of-32-chars!";
 
 const NONE: ArcKidSecrets = { kidSecret: undefined };
@@ -19,21 +17,13 @@ const HOLDS: ArcKidSecrets = { kidSecret: KID };
 afterEach(() => vi.restoreAllMocks());
 const NOW = 1_900_000_000;
 
-/**
- * Kids an osn-api isolate minted, expiring at `NOW + 60`, before osn-api put
- * one MAC in each: holding {@link KID} and {@link SERVICE}, the kid secret's
- * MAC then the service secret's; and holding {@link SERVICE} alone. Written
- * out rather than minted, since nothing mints either shape now.
- */
 const OLD_BOTH =
   "86ec8a18-2895-4566-a67a-02f256a242f0.1900000060.OKh2FpyHJrAYfpOxKMRlLh.ery7Q97LAdKFa_XjZjMpfL";
 const OLD_SERVICE_ONLY = "5d33f2c0-4ff9-467d-8289-0f9ffb1cb9ea.1900000060.M4M5PDIuGH3UEXOQ-yoOOy";
 
-/** Whether `kid` passes the check, whatever the app then looks it up by. */
 const passes = async (kid: string, secrets: ArcKidSecrets, nowSec: number): Promise<boolean> =>
   (await checkArcKid(kid, secrets, nowSec)) !== null;
 
-/** `kid` with part `index` replaced by 22 base64url characters no secret keyed. */
 const swap = (kid: string, index: 2 | 3) => {
   const parts = kid.split(".");
   parts[index] = "Z".repeat(22);
@@ -110,11 +100,6 @@ describe("ARC key ids that carry their expiry and a MAC", () => {
   });
 });
 
-/**
- * osn-api and the apps deploy in either order, so a kid osn-api minted with
- * two MACs, the kid secret's and the service secret's, still passes on the
- * kid secret's alone, and one with the service secret's alone passes nowhere.
- */
 describe("key ids an osn-api minted with the service secret's MAC", () => {
   it("passes a 4-part kid on its kid-secret MAC, in either slot, until its expiry", async () => {
     const [uuid, expiry, first, second] = OLD_BOTH.split(".") as [string, string, string, string];
@@ -133,11 +118,6 @@ describe("key ids an osn-api minted with the service secret's MAC", () => {
   });
 });
 
-/**
- * What a key id that passes may be looked up by. A 4-part kid carries a MAC
- * part the app did not verify, and anyone can replace that part; the lookup
- * must not depend on it, or every altered copy would be a new fetch.
- */
 describe("what a kid that passes is looked up by", () => {
   it("an app looks a 4-part kid, and a copy with its unverified part replaced, up by the uuid and expiry", async () => {
     const [uuid, expiry] = OLD_BOTH.split(".");
@@ -188,8 +168,6 @@ describe("the MAC key", () => {
     base64url(
       await crypto.subtle.sign("HMAC", key, encoder.encode(`osn-arc-kid:${uuid}.${expiry}`)),
     ).slice(0, 22);
-  // The derivation is a contract between osn-api and every app that checks
-  // its kids, so its values are written out here rather than imported.
   const derivedKey = async (secret: string, info: string) =>
     crypto.subtle.deriveKey(
       {
@@ -238,19 +216,10 @@ describe("the MAC key", () => {
   });
 });
 
-/**
- * What an app sends osn-api to ask for the key a kid names, and what osn-api
- * reads from that ask. osn-api answers an ask it cannot read with no key and
- * no read, and an app that checked a MAC caches that answer under the kid's
- * `<uuid>.<expiry>`: so an ask the app builds for a kid whose MAC verified
- * must always be one osn-api reads, whatever the other parts hold.
- */
 describe("the ask for a key, and osn-api's reading of it", () => {
   const LIFE = 4 * 3_600 + 300;
   const junkParts = ["~".repeat(22), "!".repeat(22), `${"A".repeat(21)}\ud800`, "A".repeat(23), ""];
 
-  // Each row: a kid that passes for an app holding the kid secret, and the
-  // MAC slot it cannot verify (a 4th part added when the kid has three).
   it.each([
     ["a kid osn-api mints now", "fresh", 3],
     ["a 4-part kid an earlier osn-api minted", "old", 3],
@@ -265,14 +234,13 @@ describe("the ask for a key, and osn-api's reading of it", () => {
         const copy = [...parts];
         copy[slot] = junk;
         const lookup = await checkArcKid(copy.join("."), HOLDS, NOW);
-        if (!lookup) continue; // the app refused it before asking
+        if (!lookup) continue;
         const kept = copy.slice(2).filter((part) => /^[A-Za-z0-9_-]{22}$/.test(part));
         expect(lookup.ask).toBe([uuid, expiry, ...kept].join("."));
         expect(lookup.ask).not.toContain(junk === "" ? ".." : junk);
         expect(readArcKeyAsk(lookup.ask, NOW, LIFE)).toBe(`${uuid}.${expiry}`);
         asked += 1;
       }
-      // The three junk parts of 22 characters pass the app's length check.
       expect(asked).toBe(3);
       const real = await checkArcKid(kid, HOLDS, NOW);
       expect(real?.ask).toBe(kid);

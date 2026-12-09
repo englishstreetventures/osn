@@ -11,12 +11,19 @@ export const PRODUCTION_ZONES: readonly string[] = [
   "pulse.events",
 ];
 
-/** Shared suffixes whose hosts are `<script>.<subdomain>.<suffix>`, which this layout cannot use. */
+/**
+ * Returns `value` unchanged. Marks a string literal that names a production zone without naming a
+ * host a stack serves, such as a sender's address or a pairwise sector, so the literal-host scan
+ * passes it.
+ */
+export function notAHost<const T extends string>(value: T): T {
+  return value;
+}
+
 const SHARED_SUFFIXES: readonly string[] = ["workers.dev", "pages.dev"];
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-/** The longest DNS name, in characters. */
 const MAX_NAME = 253;
 
 export class MissingDevDomainError extends Data.TaggedError("MissingDevDomainError")<{

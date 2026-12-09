@@ -5,17 +5,6 @@ import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * A gift's ✕, painted: the gift leaves the list at once, a toast offers Undo,
- * Undo puts it back where it stood, and only a toast that goes without Undo
- * sends the `DELETE` — which also reaps the gift's picture, so nothing a guest
- * claimed and no picture is lost to a mis-click. A reload of the registry in
- * the meantime must not bring the gift back.
- *
- * The factories below are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const { authFetch, redirectToLogin } = vi.hoisted(() => ({
   authFetch: vi.fn(),
   redirectToLogin: vi.fn(),
@@ -95,10 +84,6 @@ const snapshot = (): RegistrySnapshot => ({
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-/**
- * The server's registry: a `DELETE` takes a gift off unless its id is in
- * `refuse`, or meets an expired session if it is in `expired`.
- */
 let server: RegistrySnapshot;
 let refuse: Set<string>;
 let expired: Set<string>;
@@ -164,9 +149,6 @@ describe("removing a gift", () => {
   it("Undo puts the gift back where it stood, and nothing is deleted", async () => {
     mount();
     await screen.findByText("Wine fridge");
-    // A move first: the row keeps its object across an order-only change, so
-    // the copy put back must be the list's, not the row's.
-    // The screen reader\'s move button: the grip covers it from the pointer.
     fireEvent.click(screen.getByRole("button", { name: "Move Wine fridge up" }));
     await waitFor(() => expect(titles()).toEqual(["Wine fridge", "Copper pan", "Kettle"]));
 
@@ -214,8 +196,6 @@ describe("removing a gift", () => {
 
     await removeGift("Wine fridge");
     await removeGift("Kettle");
-    // The kettle's delete is refused, and the view reloads the registry while
-    // the fridge's toast is still up: the server still holds both gifts.
     expire("Kettle");
     expect(await screen.findByText("Couldn't remove that gift.")).toBeTruthy();
     await waitFor(() => expect(titles()).toEqual(["Copper pan", "Kettle"]));
@@ -234,7 +214,6 @@ describe("removing a gift", () => {
     await removeGift("Wine fridge");
     expect(titles()).toEqual(["Copper pan", "Kettle"]);
 
-    // The settings tab's read writes the server's whole list into the cache.
     setCachedRegistry("wed_1", structuredClone(server));
     await waitFor(() => expect(titles()).toEqual(["Copper pan", "Wine fridge", "Kettle"]));
 

@@ -6,8 +6,6 @@ import { makeDbLive, makeD1DbLive, type Db as DbHandle } from "@shared/db-utils"
 import { Context, type Layer } from "effect";
 
 export interface DbService {
-  // Broadened over both SQLite result kinds so the same query code runs against
-  // bun:sqlite (the `local` env) and Cloudflare D1 (`dev`/`staging`/`prod`).
   readonly db: DbHandle;
 }
 

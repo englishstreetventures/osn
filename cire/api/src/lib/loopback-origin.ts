@@ -1,12 +1,3 @@
-/**
- * The one shape a local stand-in's override may take: an `http:` or `https:`
- * origin on this machine, with no credentials, path, query or fragment.
- * Read by `src/local.ts` alone, through `local-stripe.ts` and
- * `local-billing.ts`; each override carries something that must not leave
- * the machine. A refusal names the variable and the stand-in, never the
- * value.
- */
-
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**

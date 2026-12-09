@@ -30,12 +30,6 @@ const WEEKDAY_LABEL = {
 
 const WEEKDAY_ORDER = ["1", "2", "3", "4", "5", "6", "7"] as const;
 
-/**
- * Picks the next club night to feature in the timeline. Prefers
- * "ongoing", then the soonest "upcoming", then the most-recent
- * "finished" so the page never goes blank when the next night isn't
- * announced yet.
- */
 function pickFeaturedEvent(events: VenueEvent[]): VenueEvent | null {
   if (events.length === 0) return null;
   const ongoing = events.find((e) => e.status === "ongoing");
@@ -69,11 +63,6 @@ export function VenueDetailPage() {
   const [venue] = createResource(handles, ({ orgHandle, venueHandle }) =>
     fetchVenue(orgHandle, venueHandle),
   );
-  // Upcoming-first: the timeline + carousel only render upcoming/ongoing
-  // nights, so asking for scope=all would let a long venue history crowd
-  // them out of the server's LIMIT window. The single most-recent past
-  // night is fetched only as a fallback so the page never goes blank
-  // when the next night isn't announced yet.
   const [events] = createResource(handles, async ({ orgHandle, venueHandle }) => {
     const upcoming = await fetchVenueEvents(orgHandle, venueHandle, "upcoming");
     if (upcoming.length > 0) return upcoming;
@@ -83,8 +72,6 @@ export function VenueDetailPage() {
   const featuredEvent = createMemo(() => {
     const all = events();
     if (!all) return null;
-    // Hide the past night unless it's the only thing we have — see
-    // pickFeaturedEvent.
     const upcomingPlusOngoing = all.filter(
       (e) => e.status === "upcoming" || e.status === "ongoing",
     );
@@ -141,7 +128,6 @@ export function VenueDetailPage() {
       <Show when={venue()}>
         {(v) => (
           <article class="flex flex-col gap-6">
-            {/* Hero — identity + location + open status + quick links */}
             <Card class="overflow-hidden">
               <Show when={safeHttpUrl(v().heroImageUrl)}>
                 {(src) => <img class="h-64 w-full object-cover" src={src()} alt={v().name} />}
@@ -233,7 +219,6 @@ export function VenueDetailPage() {
               </div>
             </Card>
 
-            {/* Tonight's lineup */}
             <Show when={featuredEvent()}>
               {(e) => (
                 <section class="flex flex-col gap-2">
@@ -250,12 +235,10 @@ export function VenueDetailPage() {
               )}
             </Show>
 
-            {/* Programme carousel */}
             <Show when={!events.loading}>
               <VenueEventCarousel events={upcomingEvents()} heading={`Upcoming at ${v().name}`} />
             </Show>
 
-            {/* Full hours */}
             <Show when={hours()}>
               {(h) => (
                 <Card padding="md">
@@ -283,7 +266,6 @@ export function VenueDetailPage() {
               )}
             </Show>
 
-            {/* About */}
             <Show when={v().description}>
               <Card padding="md">
                 <p class="text-muted-foreground text-ui-xs tracking-ui-widest font-mono uppercase">

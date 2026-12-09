@@ -1,18 +1,3 @@
-/**
- * Colour maths shared by every side of the invite theme boundary — the API's
- * write-time validation, the guest site's render, and the organiser's live
- * preview. It lives HERE (not in any one app) for the same reason
- * `isSafeCssColor` does: three hand-maintained copies of the same conversion
- * would drift, and a drifted derivation means the organiser's preview lies
- * about what a guest sees.
- *
- * Everything is oklch-centred. Seeds arrive in whatever allow-listed format the
- * organiser's picker emits (hex today), get converted once, and every derived
- * token is emitted as `oklch(L% C H)` / `oklch(L% C H / A)` — a format the
- * existing `isSafeCssColor` allow-list already accepts, so derived output can
- * cross the same gate as hand-picked input.
- */
-
 /** Gamma-encoded sRGB components, each in [0, 1]. */
 export type Rgb = { r: number; g: number; b: number };
 
@@ -29,7 +14,6 @@ export interface Oklch {
   a: number;
 }
 
-/** Clamp into [0, 1] — oklch can name out-of-gamut colours; clip for our use. */
 function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
 }
@@ -37,9 +21,6 @@ function clamp01(n: number): number {
 function parseHex(value: string): Rgb | null {
   const hex = value.slice(1);
   if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
-  // 3/4-digit shorthand expands per-digit; 6/8-digit reads pairs. Alpha ignored
-  // (a translucent value over an unknown backdrop has no single contrast ratio,
-  // and seeds are always opaque).
   if (hex.length === 3 || hex.length === 4) {
     const [r, g, b] = hex;
     return {
@@ -58,7 +39,6 @@ function parseHex(value: string): Rgb | null {
   return null;
 }
 
-/** Split a functional notation's inner arguments on commas, slashes and spaces. */
 function args(value: string): string[] {
   const open = value.indexOf("(");
   const close = value.lastIndexOf(")");
@@ -69,7 +49,6 @@ function args(value: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-/** A numeric component: plain number, or a percentage scaled to `pctScale`. */
 function num(raw: string | undefined, pctScale: number): number | null {
   if (!raw) return null;
   const isPct = raw.endsWith("%");
@@ -114,12 +93,10 @@ function parseHslFn(value: string): Rgb | null {
   return { r: clamp01(r1 + m), g: clamp01(g1 + m), b: clamp01(b1 + m) };
 }
 
-/** Linear-light value → sRGB gamma encoding. */
 function gamma(linear: number): number {
   return linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
 }
 
-/** sRGB gamma encoding → linear light. */
 function degamma(encoded: number): number {
   return encoded <= 0.04045 ? encoded / 12.92 : Math.pow((encoded + 0.055) / 1.055, 2.4);
 }
@@ -157,8 +134,6 @@ export function rgbToOklch({ r, g, b }: Rgb): Oklch {
   const A = 1.9779984951 * l_ - 2.428592205 * m_ + 0.4505937099 * s_;
   const B = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.808675766 * s_;
   const c = Math.sqrt(A * A + B * B);
-  // A neutral (chroma ≈ 0) colour has no meaningful hue; pin it to 0 so the
-  // output is stable rather than dependent on floating-point noise.
   const h = c < 1e-6 ? 0 : ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360;
   return { l: clamp01(L), c, h, a: 1 };
 }
@@ -203,7 +178,6 @@ export function parseCssColor(value: string): Rgb | null {
   return null;
 }
 
-/** Round to `places` decimals without trailing zeros (keeps emitted CSS tidy). */
 function round(n: number, places: number): number {
   const f = 10 ** places;
   return Math.round(n * f) / f;
@@ -225,7 +199,6 @@ export function luminance({ r, g, b }: Rgb): number {
   return 0.2126 * degamma(r) + 0.7152 * degamma(g) + 0.0722 * degamma(b);
 }
 
-/** WCAG 2.x contrast ratio between two luminances (1..21). */
 function ratioOf(la: number, lb: number): number {
   const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
   return (hi + 0.05) / (lo + 0.05);
@@ -283,20 +256,16 @@ export function withAlpha(color: Oklch, a: number): Oklch {
  */
 export function ensureContrast(color: Oklch, against: Oklch, target: number): Oklch {
   if (contrastOklch(color, against) >= target) return color;
-  // Head for whichever pole is further from the backdrop — more room to move.
   const goLighter = against.l < 0.5;
   const STEP = 0.02;
   let best = color;
   for (let i = 1; i <= 50; i++) {
     const l = clamp01(color.l + (goLighter ? i * STEP : -i * STEP));
-    // Ease chroma off as we approach either pole so the colour stays in gamut.
     const headroom = goLighter ? 1 - l : l;
     const candidate: Oklch = { ...color, l, c: Math.min(color.c, headroom * 0.6) };
     best = candidate;
     if (contrastOklch(candidate, against) >= target) return candidate;
     if (l === 0 || l === 1) break;
   }
-  // Ran out of range (e.g. a mid-grey backdrop where nothing clears): return the
-  // most-contrasting candidate we found rather than the caller's original.
   return contrastOklch(best, against) > contrastOklch(color, against) ? best : color;
 }

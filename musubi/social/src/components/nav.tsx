@@ -50,7 +50,6 @@ function IconConnections(props: NavIconProps) {
   );
 }
 
-/** Plain magnifier — search. */
 function IconSearch(props: NavIconProps) {
   return (
     <svg
@@ -69,11 +68,6 @@ function IconSearch(props: NavIconProps) {
   );
 }
 
-/**
- * Person-with-a-plus — Discover, i.e. people to add. Distinct from Search's
- * magnifier icon; two magnifiers side by side in the tab bar would read as
- * the same destination twice.
- */
 function IconDiscover(props: NavIconProps) {
   return (
     <svg

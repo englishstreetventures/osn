@@ -20,22 +20,8 @@ import type { ImagesBindingLike } from "../services/invite-image-transform";
 import { registryGuestService, registryService } from "../services/registry";
 import type { StripeClient } from "../services/stripe";
 
-// Sentinel parse hook — the handler parses by hand so a malformed payload
-// degrades to the schema's 400 (same idiom as every other cire write route).
 const manualParse = { parse: () => ({}) };
 
-/**
- * The ONE 404 the whole guest surface answers with.
- *
- * Unknown slug, wedding below the Gold tier, registry never
- * opened, registry unpublished, a household of ANOTHER wedding, an image name
- * that doesn't match the registry prefix, an image no gift on the list names,
- * an object missing from R2 — all of them, on every route here, produce this
- * exact body. The image route is
- * genuinely public, and the rest are reachable by anyone holding any valid
- * `cire_session`; an answer that told these apart would let either enumerate
- * which weddings exist and which of them are quietly drafting a gift list.
- */
 const notVisible = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 404;
@@ -59,13 +45,6 @@ const badRequest = (set: { status?: number | string }) =>
     return { error: "Missing or invalid fields" };
   });
 
-/**
- * The wedding's host preview household — the organiser's "Preview invite"
- * session — reads the gift list and never writes to it, as it never writes an
- * RSVP. 403 rather than the shared 404: the session is valid for this wedding,
- * so the answer tells the caller nothing it did not know. A machine-readable
- * code, so the gift page can tell it from the origin guard's 403.
- */
 const previewReadOnly = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 403;
@@ -83,15 +62,6 @@ function unauthorisedSync(set: { status?: number | string }) {
   return { error: "Unauthorized" };
 }
 
-/**
- * Log a defect before it becomes an anonymous 500.
- *
- * Annotated with NOTHING. The organiser routes annotate `weddingId`, which these
- * handlers don't have until after the read that may be the very thing failing;
- * the identifier they DO have is the slug, and a slug is the couple's names
- * (`anna-and-ben`) — squarely the PII the logging rules keep out of log lines.
- * `runCire` still stamps the trace/span, which is what correlates the line.
- */
 const logDefect = (cause: unknown) => Effect.logError("registry guest handler defect", cause);
 
 /**
@@ -122,12 +92,7 @@ export const createRegistryGuestListRoutes = (db: Db, deps: { readonly takesPaym
   new Elysia({ prefix: "/api/invite" })
     .use(sessionAuth(db))
     .get("/:slug/registry", ({ params, familyId, set }) => {
-      // The sessionAuth plugin guarantees this; the check is a runtime net.
       if (!familyId) return unauthorisedSync(set);
-      // Same reasoning as the invite payload it sits beside: this JSON carries
-      // live claim totals and the couple's copy, and a guest revalidates it on
-      // mount. Served stale it would show a gift as available that someone
-      // claimed an hour ago — two households buying the same pan.
       set.headers["cache-control"] = "no-store";
       return runCire(
         registryGuestService
@@ -180,22 +145,10 @@ export const createRegistryGuestImageRoutes = (
     "/:slug/registry/image/:name",
     ({ params, query, request, set }) => {
       if (!REGISTRY_IMAGE_NAME.test(params.name)) return notVisibleSync(set);
-      // Bounded, allowlisted variant (?variant=) + Accept-negotiated format,
-      // both collapsing to a fixed value, so the transform-URL cardinality per
-      // image stays capped (3 variants × 3 formats) — the same cost guarantee
-      // the invite image routes make.
       const variant = resolveVariant((query as Record<string, string | undefined>).variant);
       const format = negotiateFormat(request.headers.get("accept"));
       return runCire(
         Effect.gen(function* () {
-          // The gate runs BEFORE any R2 or Images work: an unpublished or
-          // below-Gold wedding must not be able to spend a transform call, and
-          // an image no gift shows must not be reachable by anyone holding or
-          // guessing its name. The key comes back rebuilt server-side from the
-          // resolved wedding id and a `:name` already matched against
-          // `registry-<uuid>` — so no request can name another wedding's object,
-          // climb out of the prefix, or reach the invite builder's slots,
-          // however it spells the path.
           const key = yield* registryGuestService.visibleImageKey(
             params.slug,
             params.name,
@@ -204,27 +157,12 @@ export const createRegistryGuestImageRoutes = (
           return yield* serveTransformedImage({
             request,
             key,
-            // Server-derived version, NEVER the client's `?v=`. Every
-            // save mints a fresh uuid, so the key IS the content version; keying
-            // on `?v=` would let anyone loop ?v=1,2,3… on a public slug to mint
-            // unbounded per-call-billed transforms.
             version: versionFromKey(key),
-            // Slug-namespaced, and including the image name. The name is what
-            // stops every gift in a wedding sharing one cache path (told apart
-            // only by a 32-bit hash); the slug prefix is what stops this PUBLIC
-            // entry ever colliding with the organiser route's PRIVATE one for
-            // the same bytes — `serveTransformedImage` folds `visibility` into
-            // the response header, not into the cache key.
             cacheSlot: `${params.slug}:registry:${params.name}`,
             logSlot: "registry",
             variant,
             format,
-            // Public, and the one part of the gift surface that still is —
-            // see the route header above for why the uuid name is the gate.
             visibility: "public",
-            // An hour outside the Worker, not a year: no gate sees a browser's
-            // or proxy's copy again, so this bounds how long an unpublish takes
-            // to reach it.
             lifetime: "revocable",
             images: deps.images,
           });
@@ -232,8 +170,6 @@ export const createRegistryGuestImageRoutes = (
           Effect.provideService(DbService, db),
           Effect.provideService(AssetsR2Service, deps.assets as AssetsBucket),
           Effect.catchTag("RegistryNotVisible", () => notVisible(set)),
-          // A key absent from R2 is a stale reference, not a fault: the item's
-          // row outlived its object (or never had one).
           Effect.catchTag("AssetR2Error", () => notVisible(set)),
           Effect.tapDefect(logDefect),
           Effect.catchDefect(() => internal(set)),
@@ -255,7 +191,6 @@ export const createRegistryGuestMineRoutes = (db: Db) =>
   new Elysia({ prefix: "/api/invite" })
     .use(sessionAuth(db))
     .get("/:slug/registry/mine", ({ params, familyId, set }) => {
-      // The sessionAuth plugin guarantees this; the check is a runtime net.
       if (!familyId) return unauthorisedSync(set);
       set.headers["cache-control"] = "no-store";
       return runCire(
@@ -268,33 +203,10 @@ export const createRegistryGuestMineRoutes = (db: Db) =>
       );
     });
 
-/**
- * How long two presses count as the same attempt, in milliseconds.
- *
- * Long enough to swallow a double-tap and a browser retry; short enough that a
- * guest who genuinely gives the same amount twice in one evening — a couple
- * paying separately from one household, say — is two gifts and not one.
- */
 const GIFT_ATTEMPT_WINDOW_MS = 5 * 60 * 1000;
 
-/**
- * How long a gift's payment page stays payable at Stripe. A page created
- * before a change here — the wedding's currency, or where Stripe pays the
- * couple out — can still be paid until it closes, so it closes within the hour
- * rather than after Stripe's default day. Stripe's floor is 30 minutes; the
- * reuse window above is far inside either.
- */
 const GIFT_CHECKOUT_LIFETIME_SECONDS = 60 * 60;
 
-/**
- * An idempotency key over the whole request, bucketed in time, and the account
- * the page is made on: two attempts that differ only in the account are two
- * pages, whether or not Stripe scopes a key to the account it names.
- *
- * Hashed rather than concatenated because the parts include free text: a note
- * containing the separator would otherwise collide with a different note that
- * did not.
- */
 function giftIdempotencyKey(input: {
   stripeAccountId: string;
   familyId: string;
@@ -383,8 +295,6 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
         return runCire(
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(ContributeBody)(raw);
-            // The household and item checks ride in the registry gate's own
-            // statement: one round trip before Stripe is asked anything.
             const context = yield* registryService.contributionContext({
               slug: params.slug,
               familyId,
@@ -392,20 +302,12 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
             });
             const { itemId, itemTitle } = context;
 
-            // The attempt this guest already has open, if they have one. This
-            // is the idempotency that has no edges: the time bucket
-            // below can put two presses either side of a boundary, but a row
-            // we already wrote is a row either press can find.
             const openAttempt = yield* registryService.findReusableContribution({
               weddingId: context.weddingId,
-              // Only a page on the account the gate approved just now: one
-              // made on an account the wedding has since left lives there.
               stripeAccountId: context.stripeAccountId,
               familyId,
               itemId,
               amountMinor: body.amountMinor,
-              // Only a page in the currency the gate approved just now: one
-              // opened before a currency change would charge in the old one.
               currency: context.currency,
               message: body.message,
               displayName: body.displayName,
@@ -416,29 +318,15 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
                 accountId: context.stripeAccountId,
                 sessionId: openAttempt.sessionId,
               });
-              // `null` means the page is no longer somewhere they can pay —
-              // expired, or already paid. Fall through and mint a fresh one.
               if (existing) return { url: existing.url };
             }
 
             const giftUrl = `${deps.guestOrigin.replace(/\/+$/, "")}/cire/registry?slug=${encodeURIComponent(params.slug)}`;
-            // Minted here so the row and the session name the same gift. It is
-            // the ONLY thing about this gift that reaches Stripe.
             const contributionId = `rct_${crypto.randomUUID()}`;
 
-            // THE ROW COMES FIRST, before Stripe is told anything. Written the
-            // other way round there is a window — small, but
-            // it is the window in which the guest's money moves — where a
-            // session exists at Stripe and no row exists here: evict the Worker
-            // between the call and the insert and the settle webhook names a
-            // gift we have no record of. Writing the row first inverts which
-            // side the orphan falls on, and an orphan on our side is one we can
-            // see, close, and count.
             const stored = yield* registryService.createPendingContribution({
               id: contributionId,
               weddingId: context.weddingId,
-              // The account the session below is created on, kept with the
-              // gift: its events are matched by it.
               stripeAccountId: context.stripeAccountId,
               stripeAccountType: context.stripeAccountType,
               familyId,
@@ -456,33 +344,12 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
                 accountId: context.stripeAccountId,
                 amountMinor: body.amountMinor,
                 currency: context.currency,
-                // Deliberately generic. It is what the guest sees on the Stripe
-                // page and on their statement, and a gift's line item is not the
-                // place to publish what a couple asked for.
                 productName: "Wedding gift",
                 successUrl: `${giftUrl}&gift=thanks`,
                 cancelUrl: `${giftUrl}&gift=cancelled`,
-                // One opaque id, and nothing else. The guest's note and
-                // the name they chose stay in D1 under a basis we have declared;
-                // Stripe needs neither to take a payment.
                 metadata: { contributionId },
-                // The same id again, in the one field a connected account cannot
-                // rewrite. Stripe echoes it on every event for this session, so
-                // the settle path can read it before it reads any metadata.
                 clientReferenceId: contributionId,
                 expiresAt: Math.floor(Date.now() / 1000) + GIFT_CHECKOUT_LIFETIME_SECONDS,
-                // Keyed on WHAT is being given and WHEN, to the nearest few
-                // minutes. SECOND belt now, behind the reuse read above:
-                // it covers the simultaneous double-tap, where neither request
-                // has written a row for the other to find.
-                // The previous key folded the note down to its
-                // LENGTH, which had both failure modes an idempotency key exists
-                // to avoid: two different gifts of the same amount collided, so
-                // the second silently never charged, and a retry with different
-                // words hit Stripe's `idempotency_error` — permanently, because
-                // the key never changed. A hash of the whole request plus a
-                // coarse time bucket collapses a double-tap and separates
-                // everything else.
                 idempotencyKey: yield* giftIdempotencyKey({
                   stripeAccountId: context.stripeAccountId,
                   familyId,
@@ -495,20 +362,11 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
                 }),
               })
               .pipe(
-                // Stripe refused, so the row above is an attempt that will never
-                // be paid. Close it here rather than leave the guest's note and
-                // chosen name sitting `pending` for a year.
                 Effect.tapError(() =>
                   registryService.abandonPendingContribution({ contributionId }),
                 ),
               );
 
-            // Now the row knows which session it became. `duplicate` means
-            // another request's row already holds this session — Stripe's
-            // idempotency handed both the same one — and this row has closed
-            // itself; the guest still goes to the same page. `missing` means
-            // the row we just wrote is gone, which nothing explains, so nobody
-            // is sent to pay.
             const attached = yield* registryService.attachCheckoutSession({
               contributionId,
               checkoutSessionId: session.id,
@@ -527,8 +385,6 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
                 return { error: "cash_gifts_unavailable" };
               }),
             ),
-            // The page offered a fund this wedding no longer has (or never
-            // had). Its own code, so the page can say so and re-read the list.
             Effect.catchTag("FundUnavailable", () =>
               Effect.sync(() => {
                 set.status = 409;
@@ -537,8 +393,6 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
             ),
             Effect.catchTag("StripeError", () =>
               Effect.sync(() => {
-                // Stripe refusing is not the guest's fault and not a broken
-                // list: 502, so the page can offer the button again.
                 set.status = 502;
                 return { error: "stripe_unavailable" };
               }),
@@ -612,11 +466,6 @@ export const createRegistryGuestClaimRoutes = (db: Db, deps: RegistryGuestClaimD
         return runCire(
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(ClaimItemBody)(raw);
-            // Resolve the wedding from the SLUG and hand THAT id to the service.
-            // The cookie names a household, not a wedding, so this is what stops
-            // a family of wedding A acting on wedding B: `claim` proves the
-            // family belongs to the wedding it was given, and fails
-            // `FamilyNotInWedding` when it doesn't.
             const weddingId = yield* registryGuestService.visibleWeddingId(params.slug);
             yield* registryService.claim({
               weddingId,
@@ -641,9 +490,6 @@ export const createRegistryGuestClaimRoutes = (db: Db, deps: RegistryGuestClaimD
                 return { error: "item_fully_claimed" };
               }),
             ),
-            // Unreachable through this route — the schema bounds quantity to
-            // 1..99 before the service sees it — but mapped rather than cast, so
-            // a future schema change can only widen the 400, never 500.
             Effect.catchTag("InvalidQuantity", () =>
               Effect.sync(() => {
                 set.status = 400;
@@ -662,9 +508,6 @@ export const createRegistryGuestClaimRoutes = (db: Db, deps: RegistryGuestClaimD
       return runCire(
         Effect.gen(function* () {
           const weddingId = yield* registryGuestService.visibleWeddingId(params.slug);
-          // A release is a tombstone, not a delete: the row survives as
-          // `released` so a re-claim reuses it under the unique index. Scoped by
-          // all three ids, so releasing is as cross-tenant-safe as claiming.
           yield* registryService.releaseClaim({ weddingId, itemId: params.itemId, familyId });
           return { ok: true };
         }).pipe(

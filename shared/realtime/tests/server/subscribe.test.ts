@@ -164,8 +164,6 @@ describe("subscribe — refused before anything costly", () => {
   it("refuses another adopted product's topic before authenticating", async () => {
     const authenticate = vi.fn(async () => "usr_alice");
     const { hub, fetches } = fakeHub({});
-    // One product has adopted realtime so far; a second is the only way to
-    // build a topic that parses but belongs to someone else.
     const res = await run(
       upgradeRequest(),
       RAW,

@@ -42,7 +42,6 @@ describe("decideEdges", () => {
 });
 
 describe("bottomIsHero", () => {
-  // A hero exactly one viewport tall: its bottom is innerHeight − scrollY.
   const innerHeight = 844;
   const heroBottomAt = (scrollY: number) => innerHeight - scrollY;
 
@@ -104,8 +103,6 @@ describe("EDGE_BOOT_SCRIPT", () => {
     vi.unstubAllGlobals();
   });
 
-  // The script is what runs before first paint, so run the string itself
-  // against a stubbed probe padding, rather than trusting a copy of its logic.
   const run = (paddingTop: string, paddingBottom: string) => {
     vi.stubGlobal("getComputedStyle", () => ({ paddingTop, paddingBottom }));
     // eslint-disable-next-line no-eval
@@ -132,7 +129,6 @@ describe("EDGE_BOOT_SCRIPT", () => {
   });
 
   it("removes its probe element", () => {
-    // jsdom drops env() from inline styles, so count the root's children instead.
     const before = document.documentElement.children.length;
     run("34px", "0px");
     expect(document.documentElement.children.length).toBe(before);

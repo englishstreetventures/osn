@@ -1,43 +1,4 @@
 #!/usr/bin/env bun
-/**
- * CI guard: no cire site links a directory page without its trailing slash.
- *
- * Every cire site page is built as `<dir>/index.html` (Astro's default
- * `build.format: "directory"`), and Cloudflare's asset server, set to
- * `htmlHandling: "auto-trailing-slash"` (`cire/infra/src/declaration.ts`),
- * answers the slash-less address `/<dir>` with a 307 to `/<dir>/`. Pages
- * answers it with a 308. A link that names `/privacy` therefore costs every
- * click a redirect, and tells a search engine the address is a temporary one.
- * The owner accepted the 307 for addresses typed or linked from elsewhere, on
- * the condition that cire's own links use the slash form
- * (englishstreetventures/osn#1988). This guard holds them there.
- *
- * It reads what the builds wrote, not the source:
- *
- *   - the directory pages: every `index.html` under each site's page
- *     directory but a root one, as `/<dir>`. The union of all four sites, so
- *     the organiser portal's link to the marketing site's `/privacy` is read
- *     against the marketing site's pages;
- *   - the links: every `.html`, `.js` and `.mjs` file in each site's scan
- *     directories, read for a string naming one of those pages without its
- *     slash (`directoryLinks` below). HTML is read with its entity-quoted
- *     attribute values (an island's props) decoded first.
- *
- * The guest site's Worker renders its own pages, so its scan takes in the
- * server's component chunks as well as `dist/client`. Not `dist/server/entry.mjs`:
- * that file holds Astro's route manifest, which names every route by its
- * slash-less path and links nothing.
- *
- * A site that fails to build, a directory that is missing, a page directory
- * with no page in it, and a site in which the scan finds no link to any
- * directory page in the slash form are each a finding, never a pass. The last
- * of those is the guard checking itself: every cire site links at least one
- * of its own pages, so a scan that finds none has stopped reading the build.
- *
- * Run from the repository root after `bun run build` (`.github/workflows/ci.yml`,
- * job `build-test`). With arguments, it checks each named directory instead,
- * as both its pages and its scan.
- */
 
 import { stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
@@ -88,30 +49,9 @@ export const CIRE_SITES: readonly Site[] = [
   scan: site.scan.map((dir) => join(REPO_ROOT, dir)),
 }));
 
-/**
- * A string that may be a link: opened by a quote or backtick, or by an
- * unquoted `href=` (Solid's templates drop attribute quotes). Then one of
- *
- *   - a leading `${…}` in a template literal, an origin held in a variable;
- *   - an origin written out, `https://host` or `//host`;
- *   - nothing, a root-relative path;
- *
- * then the path, which runs to a quote, `?`, `#`, an interpolation (`$`), an
- * escaped quote (`\`), whitespace, `>` or the end. A `${…}` in the middle of a
- * template (`${api}/items/${id}/claim`) is never a prefix: the match has to
- * start at the opening quote.
- */
 const LINK =
   /(?:["'`]|\bhref=)(?:(\$\{[^{}`]*\})|(?:https?:)?\/\/([A-Za-z0-9.-]+)(?::\d+)?)?(\/(?!\/)[A-Za-z0-9._~%/-]*)(?=["'`?#$\\\s>]|$)/g;
 
-/**
- * Whether an origin written out is one of cire's: the production domain and
- * its subdomains, and the local ones a build without its `PUBLIC_*` URLs
- * falls back to (`localhost` on any port, portless' `*.cire.localhost`).
- * Every other host's pages are that host's business. A `${…}` prefix is taken
- * as cire's too, so a link to another local service's page of the same name
- * would be reported; none exists.
- */
 function isCireHost(host: string): boolean {
   const name = host.toLowerCase();
   if (name === "cireweddings.com" || name.endsWith(".cireweddings.com")) return true;
@@ -146,7 +86,6 @@ export function directoryLinks(text: string, addresses: ReadonlySet<string>): Li
   return { slashless, slashForm };
 }
 
-/** Attribute values Astro writes with entity quotes, an island's props among them. */
 function decodeQuotes(html: string): string {
   return html.replace(/&quot;|&#34;|&#x22;/gi, '"').replace(/&#39;|&#x27;|&apos;/gi, "'");
 }
@@ -165,7 +104,6 @@ async function list(dir: string, pattern: string): Promise<string[]> {
   return found.toSorted();
 }
 
-/** `privacy/hosts/index.html` → `/privacy/hosts`; the root page names no directory. */
 function addressOf(indexFile: string): string | null {
   const dir = indexFile
     .split("\\")
@@ -174,7 +112,6 @@ function addressOf(indexFile: string): string | null {
   return dir === "" ? null : `/${dir}`;
 }
 
-/** A site's directory pages, or the finding that says why it has none to read. */
 async function readPages(site: Site): Promise<readonly string[] | Finding> {
   if (!(await isDirectory(site.pages))) {
     return { site: site.name, problem: `${site.pages} is missing; build the site first` };
@@ -190,7 +127,6 @@ type Scan = {
   readonly findings: readonly Finding[];
   readonly files: number;
   readonly slashForm: number;
-  /** False when a scan directory is missing, so the count proves nothing. */
   readonly complete: boolean;
 };
 

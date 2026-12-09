@@ -87,7 +87,6 @@ import { StatusMark } from "./StatusMark";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
 interface FamilyMember {
-  /** Identity for `reconcile`: the guest id. */
   key: string;
   guestId: string;
   firstName: string;
@@ -101,7 +100,6 @@ interface FamilyMember {
 }
 
 interface FamilyGroup {
-  /** Identity for `reconcile`: the household's code, which is what groups it. */
   key: string;
   familyId: string;
   publicId: string;
@@ -112,8 +110,6 @@ interface FamilyGroup {
   members: FamilyMember[];
 }
 
-/** The guest rows grouped into households, each plus-one after the guest who
- *  brought them. */
 function groupIntoFamilies(rows: readonly OrganiserGuestRow[]): FamilyGroup[] {
   const map = new Map<string, FamilyGroup>();
   for (const guest of rows) {
@@ -132,8 +128,6 @@ function groupIntoFamilies(rows: readonly OrganiserGuestRow[]): FamilyGroup[] {
       map.set(guest.publicId, family);
     }
     family.members.push({
-      // A row always carries its id; the fallback only keeps two id-less rows
-      // from being taken for one.
       key: guest.guestId ?? `${guest.publicId}#${family.members.length}`,
       guestId: guest.guestId,
       firstName: guest.firstName,
@@ -150,11 +144,6 @@ function groupIntoFamilies(rows: readonly OrganiserGuestRow[]): FamilyGroup[] {
   return Array.from(map.values());
 }
 
-/**
- * The guest's address under their name, saying who gave it, and — when a
- * guest withdrew it — that guest comms will not mail it. In words, not colour
- * alone.
- */
 function GuestEmailLine(props: { member: FamilyMember }) {
   return (
     <Show when={props.member.email}>
@@ -180,25 +169,18 @@ function GuestEmailLine(props: { member: FamilyMember }) {
 const fullName = (person: { firstName: string; lastName: string }) =>
   `${person.firstName} ${person.lastName}`.trim();
 
-/** One plus-one a confirmation names, and whose they are. Carries the first
- *  and last name exactly as the guest list served them: that is what the
- *  removal sends back for the API to check against. */
 interface NamedPlusOne extends ConfirmedPlusOne {
   name: string;
   inviterName: string;
 }
 
-/** A turn-off that would delete named plus-ones, waiting on the organiser. */
 interface PendingRemoval {
   scope: PlusOneScope;
-  /** The household, for the household-wide wording. */
   familyName: string;
   plusOnes: NamedPlusOne[];
-  /** Asked again because the household changed its plus-ones meanwhile. */
   changed: boolean;
 }
 
-/** Friendly date for the "Opened" tooltip (e.g. "19 Jun 2026"). */
 function formatOpenedDate(epochMs: number): string {
   return new Intl.DateTimeFormat("en-AU", {
     day: "numeric",
@@ -207,25 +189,10 @@ function formatOpenedDate(epochMs: number): string {
   }).format(new Date(epochMs));
 }
 
-// "Opened" is a reliable, server-only signal: a guest actually claimed/opened
-// the invite with the family's current code (host-preview claims excluded). No
-// optimistic flip — unlike "Sent", it never comes from a local action, so it's
-// a pure function of the server row (kept at module scope).
 const isOpened = (family: FamilyGroup) => family.firstOpenedAt !== null;
 
-// A family whose code the organiser cut off (withdrawn invite). Pure function of
-// the server row plus the local optimistic override (see `deactivatedNow` /
-// `reactivatedNow` below), so the row mutes + relabels immediately on toggle.
-
-/** Debounce window (ms) before a typed search prefix re-filters the roster —
- *  a wedding on Crimson can hold up to 1000 guests (`TIER_GUEST_CAP` in
- *  cire-api's `services/tiers.ts`), and
- *  without this every keystroke re-tokenises + re-scans the whole roster
- *  synchronously on the main thread. */
 const SEARCH_DEBOUNCE_MS = 200;
 
-/** True when `family` itself (name or code) matches the query — as opposed to
- *  one of its members. */
 function householdMatches(family: FamilyGroup, tokens: string[], lowerQuery: string): boolean {
   return (
     tokensPrefixName(family.familyName, tokens) ||
@@ -259,52 +226,22 @@ interface GuestTableProps {
   compact?: boolean;
 }
 
-/**
- * The narrowest panel the households' tables fit: the fixed Plus-one (7rem)
- * and Code (12rem, a 16-character code in the code face with the cell's
- * padding) columns, Events at a third, and room for a 12rem Guest column —
- * about 47rem. Without the Plus-one column, 41rem. Narrower, the rows stack.
- */
 const TABLE_MIN_REM = { plusOnes: 47, plain: 41 } as const;
 
-/**
- * The stuck stack a household sits under: the top bar, the view bar, and the
- * head strip when there is one. Set once, as `--hh-stack`, on the households'
- * frame (`householdFrame`): a household's bar sticks at it, a focused
- * control's scroll margin counts from it, and the list drawn near the screen
- * reads where its rows meet the stack from it, so the three cannot part.
- */
 const HOUSEHOLD_STACK_VAR =
   "[--hh-stack:calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px))]";
 
-/** Where a focused control in a household's rows must stay below: the stuck
- *  stack and the household's bar, and a rem more, because a switch's
- *  focusable input sits inside its label, below the track's top edge. */
 const ROWS_SCROLL_MARGIN =
   "[&_:is(button,input,a,[tabindex])]:scroll-mt-[calc(var(--hh-stack)+var(--hh-bar-h)+1rem)]";
 
-/**
- * A household's height before it is drawn, per layout: its bar and rules,
- * plus each guest it shows. The list fits better numbers from the first
- * households it measures; these only stand in until then.
- */
 const HOUSEHOLD_GUESS = {
   wide: { fixed: 46, perPart: 56 },
   compact: { fixed: 70, perPart: 120 },
 } as const;
 
-/** One row of a household's bar: its name and state, then what can be done. */
 const HOUSEHOLD_BAR =
   "border-border bg-surface sticky top-(--hh-stack) z-5 flex h-(--hh-bar-h) items-center gap-3 border-b px-4 whitespace-nowrap";
 
-/**
- * What the households draw hollow from while they load (`SkeletonOutline`):
- * three households, run through the same bar, table and stacked list as the
- * loaded ones. Never shown — every word in the outline is transparent — so
- * they only have to be shaped like real households: two or three guests, a
- * plus-one, an address under a name, a code shared. The owner's call
- * (englishstreetventures/osn#1955): typed samples beside the view, not data.
- */
 const sampleMember = (
   key: string,
   [firstName, lastName]: readonly [string, string],
@@ -364,99 +301,44 @@ const SAMPLE_HOUSEHOLDS: FamilyGroup[] = [
   ]),
 ];
 
-/** The count line's numbers for the samples: a list the size weddings reach. */
 const SAMPLE_COUNT = { guests: 120, households: 48 } as const;
 
 export default function GuestTable(props: GuestTableProps) {
   const { authFetch } = useAuth();
-  // Guest rows live in a module-scoped, weddingId-keyed cache (`guests-store`,
-  // the fetch-lift sibling of `events-store`) so this fetch fires once per
-  // wedding and is reused when the module shell unmounts/remounts us on a
-  // Guests ↔ Schedule switch. An import apply invalidates the entry.
   const guests = () => guestsAccessor(props.weddingId)() ?? [];
-  // The event id→name chip map reads the SHARED events cache instead of a second
-  // `/events` fetch (the same fetch-lift pattern as the guest cache above): a
-  // Schedule visit already populated it, and if not we `ensureEventsLoaded` it
-  // once below.
   const eventNameById = createMemo(
     () => new Map((eventsAccessor(props.weddingId)() ?? []).map((e) => [e.id, e.name])),
   );
-  // Optional host override for the first line of the copied invite message. Read
-  // through the invite cache the Invite builder writes; `null` ⇒
-  // buildInviteMessage falls back to its default prose.
   const invite = inviteAccessor(props.weddingId);
   const inviteMessage = () => invite()?.inviteMessage ?? null;
-  // Whether that read has settled — cached, answered, failed or thrown. Copy
-  // waits for it: on a remount the cached rows paint at once, and a copy before
-  // the read lands would send the default first line in place of the host's own.
   const [messageSettled, setMessageSettled] = createSignal(untrack(invite) !== null);
-  // Skip the skeleton on a cache hit — a remount already has rows to paint.
   const [loading, setLoading] = createSignal(!hasCachedGuests(props.weddingId));
   const [error, setError] = createSignal<string | null>(null);
-  // Optimistic "Sent" state keyed by family public_id — flips the instant a
-  // copy succeeds, so the indicator updates without a reload while the
-  // best-effort mark-shared POST settles in the background.
   const [sharedNow, setSharedNow] = createSignal<Set<string>>(new Set());
-  // Optimistic deactivation overrides keyed by family id, applied over the
-  // server's `deactivatedAt` so a confirmed toggle mutes/relabels the row at once
-  // while the POST settles. A family id can appear in at most one set; clearing
-  // the other on each toggle keeps them mutually exclusive.
   const [deactivatedNow, setDeactivatedNow] = createSignal<Set<string>>(new Set());
   const [reactivatedNow, setReactivatedNow] = createSignal<Set<string>>(new Set());
-  // Per-family in-flight + confirm state for the deactivate/reactivate toggle.
   const [togglingId, setTogglingId] = createSignal<string | null>(null);
   const [confirmingId, setConfirmingId] = createSignal<string | null>(null);
 
-  // Households live in a store that each new set of rows is RECONCILED into,
-  // keyed by household code and guest id, rather than rebuilt: a household or
-  // guest that is still there keeps its object, so `<For>` keeps its row and
-  // the DOM inside it. Rebuilding would remount every row on any change to the
-  // cached rows — a plus-one switch the organiser just pressed would leave the
-  // page, and focus with it.
   const [families, setFamilies] = createStore<FamilyGroup[]>([]);
   createComputed(() => setFamilies(reconcile(groupIntoFamilies(guests()), { key: "key" })));
 
-  // Whether the API serving this list knows about plus-ones (see
-  // `supportsPlusOnes`), and so whether the column shows at all.
-  // While the list loads, the samples answer, so the outline draws the
-  // Plus-one column the cire API serves.
   const plusOnesShown = createMemo(() =>
     supportsPlusOnes(loading() ? SAMPLE_HOUSEHOLDS.flatMap((family) => family.members) : guests()),
   );
   const canEdit = () => props.canEdit === true;
-  // The one plus-one write — or the reload that goes with one — in flight, by
-  // what it covers: `guest:<id>`, `family:<id>`. One at a time across the
-  // table, so a reload never lands over a write that finished after it read,
-  // and a household write never races one of its members'. A control asked
-  // for meanwhile does nothing, and a switch stays as it was.
   const [plusOneBusy, setPlusOneBusy] = createSignal<string | null>(null);
-  // Which controls show the write as theirs. A selector, so a write re-renders
-  // only the switches it covers rather than every row in the roster; the lock
-  // itself is the check in `exclusively` and `requestPermission`.
   const isBusy = createSelector(plusOneBusy);
   const [pendingRemoval, setPendingRemoval] = createSignal<PendingRemoval | null>(null);
-  // What the dialog renders while it fades out: its body names people.
   const shownRemoval = heldWhileClosing(pendingRemoval);
   const removalTitleId = `plus-one-removal-title-${createUniqueId()}`;
   const removalBodyId = `plus-one-removal-body-${createUniqueId()}`;
 
-  // Free-text search over the already-loaded roster — the whole list is
-  // fetched up front for this wedding (bounded by guest-list size, not
-  // paginated), so this filters client-side rather than round-tripping a
-  // `/guests?q=` search. Matches a household name (any member visible once it
-  // does), a member's full name (word-prefix, via the same tokeniser the rest
-  // of the monorepo's name search uses), or the family code verbatim.
-  //
-  // `searchInput` is the raw, un-debounced box value (so typing feels
-  // instant); `search` is what actually drives filtering, debounced so a
-  // 1000-guest roster (the top of cire-api's plan tiers) isn't re-tokenised
-  // and re-scanned on every keystroke.
   const [searchInput, setSearchInput] = createSignal("");
   const [search, setSearch] = createSignal("");
   let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(searchDebounceTimer));
 
-  /** The search that filters, trimmed. */
   const searchQuery = createMemo(() => search().trim());
 
   function handleSearchInput(value: string) {
@@ -465,14 +347,6 @@ export default function GuestTable(props: GuestTableProps) {
     searchDebounceTimer = setTimeout(() => setSearch(value), SEARCH_DEBOUNCE_MS);
   }
 
-  /**
-   * What the search leaves: each household it finds, by key, with the members
-   * it shows — all of them when the household itself matches, else those
-   * whose names do. The query is tokenised once and each household matched
-   * once per settled search; the list, the size it draws each household at
-   * and each household's own rows all read this. `null` with no search, when
-   * every household shows every member.
-   */
   const searchShown = createMemo((): ReadonlyMap<string, FamilyMember[]> | null => {
     const query = searchQuery();
     if (!query) return null;
@@ -492,15 +366,8 @@ export default function GuestTable(props: GuestTableProps) {
     return shown;
   });
 
-  /** The members `family`'s rows draw: every one, unless a search shows fewer. */
   const membersShown = (family: FamilyGroup) => searchShown()?.get(family.key) ?? family.members;
 
-  // Membership only — which households have a match. Returns the ORIGINAL
-  // `family` references from `families` unchanged (never a copy), so a
-  // household whose visibility doesn't change between two searches keeps its
-  // identity and `<For>` reuses its row instead of tearing it down and
-  // remounting it. Which of a matched household's members are actually shown
-  // is each row's own read of `searchShown` (`visibleMembers`).
   const visibleFamilies = createMemo(() => {
     const shown = searchShown();
     return shown === null ? families : families.filter((family) => shown.has(family.key));
@@ -509,15 +376,12 @@ export default function GuestTable(props: GuestTableProps) {
   const isShared = (family: FamilyGroup) =>
     family.codeSharedAt !== null || sharedNow().has(family.publicId);
 
-  /** Resolve a family's deactivation, blending the server row with the local
-   *  optimistic override so a just-toggled row reflects the new state at once. */
   const isDeactivated = (family: FamilyGroup) => {
     if (reactivatedNow().has(family.familyId)) return false;
     if (deactivatedNow().has(family.familyId)) return true;
     return family.deactivatedAt !== null;
   };
 
-  /** The guest list, fresh from the API — the fetcher behind the guest cache. */
   async function fetchGuests(): Promise<OrganiserGuestRow[]> {
     const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/guests")));
     if (res.status === 401) {
@@ -530,10 +394,6 @@ export default function GuestTable(props: GuestTableProps) {
 
   onMount(async () => {
     try {
-      // Guests, events and the invite all flow through their shared caches (one
-      // fetch each per wedding, deduped across module switches). Events are
-      // needed only for the chip map; the invite only for the message's first
-      // line, which is non-essential: a failed read leaves the default prose.
       await Promise.all([
         ensureGuestsLoaded(props.weddingId, fetchGuests),
         ensureEventsLoaded(props.weddingId, async () => {
@@ -566,26 +426,12 @@ export default function GuestTable(props: GuestTableProps) {
     }
   });
 
-  /** Best-effort: tell the API the family's code was just shared. Never blocks
-   *  or surfaces an error to the organiser — the copy already succeeded. The
-   *  API records it for an owner or an editor, so a viewer's copy marks
-   *  nothing: no request that can only be refused, and no "Sent" the server
-   *  never saw. */
   function markShared(family: FamilyGroup) {
     if (!canEdit()) return;
-    // The flip stays if the POST fails: a missed mark only under-counts the
-    // remint warning.
     setSharedNow((prev) => new Set(prev).add(family.publicId));
     void markHouseholdShared(authFetch, props.weddingId, family.familyId);
   }
 
-  /**
-   * Deactivate (cut off a withdrawn invite) or reactivate a family. Confirm-gated
-   * for the destructive deactivate direction; reactivate fires directly. Flips the
-   * optimistic override on success, surfaces an inline error + toast on failure,
-   * and redirects on 401 — matching the mark-shared / copy patterns. The family's
-   * guests/RSVPs are never deleted, so reactivating restores the code's data.
-   */
   async function toggleDeactivated(family: FamilyGroup, deactivate: boolean) {
     if (togglingId() === family.familyId) return;
     setTogglingId(family.familyId);
@@ -613,21 +459,17 @@ export default function GuestTable(props: GuestTableProps) {
         );
         return;
       }
-      // The cached rows say the same, so the next visit draws it at once; the
-      // households list (the invite message's picker) reads it again.
       const rows = peekCachedGuests(props.weddingId);
       if (rows) {
         const deactivatedAt = deactivate ? Date.now() : null;
         setCachedGuests(
           props.weddingId,
-          // New row objects: the cache's readers compare rows by identity.
           rows.map((row) =>
             row.familyId === family.familyId ? Object.assign({}, row, { deactivatedAt }) : row,
           ),
         );
       }
       invalidateHouseholds(props.weddingId);
-      // Flip the optimistic override (mutually exclusive sets).
       if (deactivate) {
         setDeactivatedNow((prev) => new Set(prev).add(family.familyId));
         setReactivatedNow((prev) => {
@@ -670,15 +512,6 @@ export default function GuestTable(props: GuestTableProps) {
     }
   }
 
-  // ── Plus-one permission ─────────────────────────────────────────────────
-  // Contract: `wiki/cire/cire-plus-ones.md`. Turning permission off where a
-  // plus-one is named deletes them with their replies, outside the change
-  // history, so it is never sent without the organiser having been shown who
-  // and said yes. The write carries the plus-ones the confirmation showed, and
-  // the API refuses it if the household has changed them since.
-
-  /** The plus-ones `scope` would delete, named with whose they are. Built from
-   *  the whole list, never the search-filtered rows. */
   function namePlusOnes(rows: readonly OrganiserGuestRow[], scope: PlusOneScope): NamedPlusOne[] {
     const byId = new Map(rows.map((row) => [row.guestId, row]));
     return plusOnesRemovedBy(rows, scope).map((plusOne) => {
@@ -693,7 +526,6 @@ export default function GuestTable(props: GuestTableProps) {
     });
   }
 
-  /** The household a scope sits in, for the wording. */
   function familyNameOf(rows: readonly OrganiserGuestRow[], scope: PlusOneScope): string {
     const row =
       scope.kind === "guest"
@@ -705,7 +537,6 @@ export default function GuestTable(props: GuestTableProps) {
   const busyKey = (scope: PlusOneScope) =>
     scope.kind === "guest" ? `guest:${scope.guestId}` : `family:${scope.familyId}`;
 
-  /** Run one plus-one write at a time; a second asked for meanwhile is dropped. */
   async function exclusively(scope: PlusOneScope, work: () => Promise<void>) {
     if (plusOneBusy() !== null) return;
     setPlusOneBusy(busyKey(scope));
@@ -719,8 +550,6 @@ export default function GuestTable(props: GuestTableProps) {
     }
   }
 
-  /** Read the guest list again. `null` when it could not be read — the error
-   *  is then on screen, in place of a list that would read as empty. */
   async function reloadGuests(): Promise<OrganiserGuestRow[] | null> {
     invalidateGuests(props.weddingId);
     try {
@@ -738,7 +567,6 @@ export default function GuestTable(props: GuestTableProps) {
     }
   }
 
-  /** Ask for the removal, naming everyone it deletes. */
   function askToRemove(rows: readonly OrganiserGuestRow[], scope: PlusOneScope, changed: boolean) {
     setPendingRemoval({
       scope,
@@ -748,11 +576,6 @@ export default function GuestTable(props: GuestTableProps) {
     });
   }
 
-  /**
-   * Send one permission write and apply its answer. `remove` is the plus-ones
-   * the organiser confirmed, as the confirmation captured them; `null` for a
-   * write that confirms nobody.
-   */
   async function sendPermission(
     scope: PlusOneScope,
     allowed: boolean,
@@ -767,14 +590,10 @@ export default function GuestTable(props: GuestTableProps) {
       case "saved": {
         const rows = peekCachedGuests(props.weddingId);
         if (rows) setCachedGuests(props.weddingId, withPermission(rows, scope, allowed));
-        // A removal changes the household's guest count, and the RSVP replies
-        // lose the plus-ones removed.
         if (answer.removed > 0) {
           invalidateHouseholds(props.weddingId);
           guestListChanged(props.weddingId);
         }
-        // Fewer than confirmed is not an error: the household took one back
-        // meanwhile, and the API deletes only people on the confirmed list.
         if (answer.removed > 0) {
           toast.success(
             answer.removed === 1 && remove?.length === 1
@@ -792,9 +611,6 @@ export default function GuestTable(props: GuestTableProps) {
         return;
       }
       case "named": {
-        // A plus-one in scope was not among those confirmed: named after this
-        // list was read, or swapped or renamed since the confirmation opened.
-        // Show who is there now, and ask.
         const fresh = await reloadGuests();
         if (!fresh) return;
         if (plusOnesRemovedBy(fresh, scope).length > 0) askToRemove(fresh, scope, true);
@@ -814,25 +630,15 @@ export default function GuestTable(props: GuestTableProps) {
     }
   }
 
-  /** A switch or household button asked for `allowed` on `scope`. */
   function requestPermission(scope: PlusOneScope, allowed: boolean) {
     if (!canEdit() || plusOneBusy() !== null) return;
     if (!allowed && plusOnesRemovedBy(guests(), scope).length > 0) {
-      // Opened once the gesture has finished, not inside it: a switch pressed
-      // with a pointer asks for the change before it takes focus, and the
-      // dialog returns focus to whatever held it when it opened.
       queueMicrotask(() => askToRemove(guests(), scope, false));
       return;
     }
     void exclusively(scope, () => sendPermission(scope, allowed, null));
   }
 
-  /**
-   * The organiser said yes to removing the plus-ones the dialog named. The
-   * write carries the dialog's own snapshot of them — never the list as it is
-   * now, which would confirm whoever the household has named since. If they
-   * have changed, the API refuses and the organiser is asked again.
-   */
   function confirmRemoval() {
     const pending = pendingRemoval();
     if (!pending) return;
@@ -842,26 +648,17 @@ export default function GuestTable(props: GuestTableProps) {
 
   const hasGuests = () => families.length > 0;
 
-  // The narrow layout, from the width the module panel has (or, drawn alone,
-  // from the `compact` prop). One variant is drawn, never both.
   const layout = createCompact(
     () => (plusOnesShown() ? TABLE_MIN_REM.plusOnes : TABLE_MIN_REM.plain),
     () => props.compact ?? false,
   );
   const compact = layout.compact;
 
-  // Hold the module panel open until the list is in, so a sub-tab change made
-  // deep in another list does not clamp the page meanwhile.
   const ready = holdUntilReady();
   createEffect(() => {
     if (!loading()) ready();
   });
 
-  // A search redraws the list once the debounce settles. If the host had
-  // scrolled into it, the page brings the list's top back to the foot of the
-  // stuck chrome; otherwise nothing moves, and focus stays in the field. The
-  // move goes through the list drawn near the screen when there is one
-  // (`scrollList`), so its corrections start from where the page now is.
   let results: HTMLDivElement | undefined;
   let scrollList: ((delta: number) => void) | undefined;
   createEffect(
@@ -878,9 +675,6 @@ export default function GuestTable(props: GuestTableProps) {
     ),
   );
 
-  // The narrow layout's Deactivate asks in a dialog: a menu closes as soon as
-  // an item is chosen, so the wide bar's inline "Disable this code?" has
-  // nowhere to live.
   const [confirmingDialog, setConfirmingDialog] = createSignal<FamilyGroup | null>(null);
   const shownConfirm = heldWhileClosing(confirmingDialog);
   const confirmTitleId = `deactivate-title-${createUniqueId()}`;
@@ -890,21 +684,10 @@ export default function GuestTable(props: GuestTableProps) {
       householdCount === 1 ? "household" : "households"
     }`;
 
-  /**
-   * The count line's paragraph, loaded or drawn hollow: in the view bar on a
-   * wide panel, where it ends in an ellipsis, else over the list.
-   */
   const countParagraph = (text: () => string, inBar: boolean) => (
     <p class={`font-body text-text-muted text-ui-sm${inBar ? " truncate" : ""}`}>{text()}</p>
   );
 
-  /**
-   * The household's state, as a mark (`StatusMark`): Deactivated on the red
-   * circle, else Opened on the gold, else Sent on the tint. Its explanation —
-   * and, for Opened, the day — is a `TipNote`: hidden text for a screen
-   * reader, the shell's one panel on hover. On a narrow bar Deactivated says it
-   * in a word.
-   */
   const householdBadge = (family: FamilyGroup) => (
     <>
       <Show when={isDeactivated(family)}>
@@ -921,9 +704,6 @@ export default function GuestTable(props: GuestTableProps) {
           />
         </TipNote>
       </Show>
-      {/* Suppressed while deactivated — that is the only relevant state then.
-          "Opened" (a real guest claim) takes precedence over the copy-only
-          "Sent". */}
       <Show when={!isDeactivated(family)}>
         <Show
           when={isOpened(family)}
@@ -947,8 +727,6 @@ export default function GuestTable(props: GuestTableProps) {
     </>
   );
 
-  /** The four columns, shared by every household's table and the head strip,
-   *  so they line up. They follow whether the Plus-one column is shown. */
   const colgroup = () => (
     <colgroup>
       <col />
@@ -960,18 +738,10 @@ export default function GuestTable(props: GuestTableProps) {
     </colgroup>
   );
 
-  /** The column heads: in words for a screen reader, the plus-one column as
-   *  "+1" for the eye (DESIGN.md §Names and meta lines). */
   const HEADS = () =>
     plusOnesShown() ? ["Guest", "Events", "Plus-one", "Code"] : ["Guest", "Events", "Code"];
   const shownHead = (name: string) => (name === "Plus-one" ? "+1" : name);
 
-  /**
-   * The wide bar's actions: four icons, each named and with its name as a
-   * tooltip — Allow everyone, Allow no one, Copy message, Deactivate (or
-   * Reactivate). Deactivate's confirmation takes their place in the same
-   * row, so the bar never grows.
-   */
   function wideActions(
     family: FamilyGroup,
     permission: () => { allowed: number; total: number },
@@ -984,10 +754,6 @@ export default function GuestTable(props: GuestTableProps) {
           when={props.canManage && !isDeactivated(family) && confirmingId() === family.familyId}
           fallback={
             <>
-              {/* Editors only: these write. A viewer reads each guest's
-                  switch instead. `aria-disabled`, never `disabled`: the button
-                  keeps focus through its own write and stays reachable when it
-                  would change nothing. */}
               <Show when={plusOneControls()}>
                 <fieldset class="m-0 flex min-w-0 items-center gap-1 border-0 p-0">
                   <legend class="sr-only">Plus-ones for the {family.familyName} household</legend>
@@ -1030,9 +796,6 @@ export default function GuestTable(props: GuestTableProps) {
               >
                 <Copy aria-hidden="true" strokeWidth={1.75} class="size-4" />
               </IconButton>
-              {/* Deactivate is confirm-gated (cuts off a live code);
-                  Reactivate is a direct restore. Owner-only — code management
-                  sits above editor writes. */}
               <Show when={props.canManage}>
                 <Show
                   when={isDeactivated(family)}
@@ -1088,25 +851,8 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  /**
-   * The narrow bar's actions: the same, in a "⋯" menu. One menu serves the
-   * whole list — a household's "⋯" is a plain button that opens it for that
-   * household — so 300 households mount one menu, not 300. It opens as
-   * Kobalte's own trigger opens one: a click opens it on the panel, the
-   * keyboard on its first item (its last for ArrowUp). It is placed against the
-   * pressed household's "⋯", found by id each time, so a list redrawn
-   * meanwhile still has it in the right place; and it closes once that "⋯" is
-   * no longer drawn — the household gone, or a search hiding it.
-   */
   const [menuFamilyId, setMenuFamilyId] = createSignal<string | null>(null);
-  // The household whose menu is open, or has closed and not yet given focus
-  // back to its "⋯": the list keeps its row drawn until then, wherever the
-  // page has gone. A click on a button need not focus it (Safari's does
-  // not), so focus alone does not keep the row.
   const [menuHeld, setMenuHeld] = createSignal<string | null>(null);
-  // Deactivate, chosen in the menu: its dialog opens once the menu has gone
-  // and focus is back on the "⋯". A modal dialog gives focus back, when it
-  // closes, to what had it when it opened, and a menu item would be gone.
   let confirmAfterMenu: FamilyGroup | null = null;
   const [menuOpen, setMenuOpen] = createSignal(false);
   const menuFamily = () => {
@@ -1121,15 +867,12 @@ export default function GuestTable(props: GuestTableProps) {
     on([visibleFamilies, menuOpen], () => {
       const id = menuFamilyId();
       if (!menuOpen() || id === null) return;
-      // After the list has redrawn for this change.
       queueMicrotask(() => {
         if (menuFamilyId() === id && !actionsButton(id)) householdMenu?.close();
       });
     }),
   );
 
-  /** Open the menu for `family` — once the last one has finished leaving, so
-   *  its panel is mounted afresh at the new "⋯" and takes focus as it opens. */
   function openMenu(family: FamilyGroup, focus: true | "first" | "last", frames = 12) {
     const menu = householdMenu;
     if (!menu) return;
@@ -1171,7 +914,6 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  /** The chosen household's choices: its plus-ones, its message, its code. */
   function menuItems(family: FamilyGroup) {
     const permission = householdPermission(family.members);
     const householdScope: PlusOneScope = { kind: "household", familyId: family.familyId };
@@ -1194,9 +936,6 @@ export default function GuestTable(props: GuestTableProps) {
           <DropdownMenuSeparator />
         </Show>
         <DropdownMenuItem disabled={!messageSettled()} onSelect={() => void copyMessage(family)}>
-          {/* Led by the copy glyph, as every copy action is; the other rows
-              keep their words alone, as the invite builder's menu marks only
-              the rows its icon means. */}
           <span class="flex items-center gap-2">
             <Copy aria-hidden="true" strokeWidth={1.75} class="size-3.5 shrink-0" />
             Copy message
@@ -1226,7 +965,6 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  /** The one menu, drawn with the narrow list. */
   const householdMenuView = () => (
     <DropdownMenu
       placement="bottom-end"
@@ -1242,10 +980,6 @@ export default function GuestTable(props: GuestTableProps) {
         variant="accent"
         class="min-w-48"
         aria-label={`Actions for ${menuFamily()?.familyName ?? "this household"}`}
-        // No trigger of Kobalte's to return to: focus goes back to the "⋯"
-        // that opened the menu, as it would to the trigger. Then a Deactivate
-        // chosen in it asks, with the "⋯" as where its dialog gives focus
-        // back; focus there keeps the household drawn until then.
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           const id = menuFamilyId();
@@ -1264,12 +998,8 @@ export default function GuestTable(props: GuestTableProps) {
   return (
     <div
       class="flex flex-col gap-8"
-      // Whether a head strip (its row and its hairline) sits between the view
-      // bar and each household's bar: the households' bars stick below it.
       style={{ "--heads-h": compact() ? "0px" : "calc(var(--head-strip-h) + 1px)" }}
     >
-      {/* The pointer to where the message is written sits with the intro, not
-          a whole section gap below it. */}
       <div class="flex flex-col gap-3">
         <SectionIntro
           title="Households, invites & RSVPs"
@@ -1287,13 +1017,8 @@ export default function GuestTable(props: GuestTableProps) {
         {props.inviteMessageLinks}
       </div>
 
-      {/* Busy while the first read is out: it holds the placeholders and what
-          replaces them, never a form or the heading. Hidden when empty, so it
-          adds no gap. */}
       <div class="flex flex-col gap-8 empty:hidden" aria-busy={loading() ? "true" : undefined}>
         <Show when={loading()}>
-          {/* The count line drawn hollow where the wide layout puts it, then
-              the search field's block. On a phone the count is in the list. */}
           <ViewBar slot="end">
             <Show when={!compact()}>
               <div class="min-w-0">
@@ -1307,11 +1032,6 @@ export default function GuestTable(props: GuestTableProps) {
             </Show>
             <Skeleton standsFor="field" class="h-7 w-64 max-w-full min-w-0" />
           </ViewBar>
-          {/* The list drawn hollow from the samples, in the layout the loaded
-              one takes: on a phone the count line over stacked guests, else
-              the head strip over each household's table (DESIGN.md §4, Hollow
-              rows). One outline per layout, so a layout change draws a new
-              one. */}
           <Show
             when={compact()}
             fallback={<SkeletonOutline>{hollowHouseholds(false)}</SkeletonOutline>}
@@ -1332,8 +1052,6 @@ export default function GuestTable(props: GuestTableProps) {
         </Show>
 
         <Show when={!loading() && !error() && hasGuests() && layout.known()}>
-          {/* The count and the search, lent to the view bar's first row. On a
-            narrow panel the count stays here, under the bar. */}
           <ViewBar slot="end">
             <Show when={!compact()}>{countParagraph(() => countLine(), true)}</Show>
             <Field
@@ -1355,7 +1073,6 @@ export default function GuestTable(props: GuestTableProps) {
           <Show when={compact()}>{countParagraph(() => countLine(), false)}</Show>
 
           <div ref={results}>
-            {/* How many households a search leaves, said once it settles. */}
             <output class="sr-only">
               {searchQuery()
                 ? `${visibleFamilies().length} ${
@@ -1376,10 +1093,8 @@ export default function GuestTable(props: GuestTableProps) {
         </Show>
       </div>
 
-      {/* The narrow layout's one household menu. */}
       <Show when={compact()}>{householdMenuView()}</Show>
 
-      {/* The narrow layout's Deactivate confirmation. */}
       <Modal
         open={confirmingDialog() !== null}
         onClose={() => setConfirmingDialog(null)}
@@ -1427,10 +1142,6 @@ export default function GuestTable(props: GuestTableProps) {
         </Show>
       </Modal>
 
-      {/* Asks before a turn-off that deletes named plus-ones. `onClose` is the
-          one place the pending removal is dropped: the dialog also closes on
-          Escape and a backdrop click. It opens on Cancel, and closing hands
-          focus back to the control that asked. */}
       <Modal
         open={pendingRemoval() !== null}
         onClose={() => setPendingRemoval(null)}
@@ -1439,10 +1150,6 @@ export default function GuestTable(props: GuestTableProps) {
       >
         <Show when={shownRemoval()}>
           {(removal) => {
-            // The body mounts just after `showModal()` has run, which by then
-            // has found nothing inside to focus and focused the dialog itself.
-            // So Cancel takes focus here; `autofocus` covers a reopen during the
-            // exit, when the body is still mounted as the dialog opens.
             let cancel: HTMLButtonElement | undefined;
             onMount(() => cancel?.focus());
             const single = () =>
@@ -1505,8 +1212,6 @@ export default function GuestTable(props: GuestTableProps) {
                   </Show>
                 </div>
                 <div class="flex flex-wrap justify-end gap-2">
-                  {/* First, and focused on opening: the safe answer is the
-                      one under the keyboard. */}
                   <Button
                     ref={cancel}
                     variant="quiet"
@@ -1545,22 +1250,12 @@ export default function GuestTable(props: GuestTableProps) {
     </div>
   );
 
-  /**
-   * The households in their frame: the head strip on a wide panel, then the
-   * households under it. The frame and the head strip are the same whether
-   * the list is the loaded one, drawn near the screen, or the outline drawn
-   * while it loads (`hollowHouseholds`), which draws every sample.
-   */
   function householdFrame(rows: JSX.Element) {
     return (
       <div
         data-household-list
         class={`border-border flex flex-col rounded-sm border ${HOUSEHOLD_STACK_VAR}`}
       >
-        {/* The column heads, once for the whole list, stuck under the
-          view bar. A table of its own with the households' columns, so
-          it lines up with every one of them; hidden from assistive
-          technology, which reads each household table's own heads. */}
         <Show when={!compact()}>
           <div
             aria-hidden="true"
@@ -1588,21 +1283,10 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  /** Every household in `list`, in the page's flow: the outline's samples. */
   function staticHouseholds(list: () => readonly FamilyGroup[]) {
     return householdFrame(<For each={list()}>{(family) => householdRow(family)}</For>);
   }
 
-  /**
-   * The loaded households, drawn near the screen (`lib/window-list.ts`,
-   * DESIGN.md §Long lists draw near the screen): a box as tall as every
-   * household, with those near the screen drawn at their places. A
-   * household whose menu is open stays drawn wherever the page goes, until
-   * focus is back on its "⋯"; from there focus holds it, through the
-   * Deactivate dialog the menu can open. A line for a screen reader says
-   * which are drawn and that there are more, read in place rather than
-   * announced as the page scrolls.
-   */
   function WindowedHouseholds(p: { list: () => readonly FamilyGroup[] }) {
     const keyOfFamily = (familyId: string | null | undefined) =>
       familyId ? families.find((f) => f.familyId === familyId)?.key : undefined;
@@ -1636,10 +1320,6 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  /**
-   * One household: its bar over its guests. `at` places it in the list drawn
-   * near the screen; without it, it sits in the page's flow.
-   */
   function householdRow(
     family: FamilyGroup,
     at?: {
@@ -1649,13 +1329,7 @@ export default function GuestTable(props: GuestTableProps) {
       ref: (el: HTMLElement) => void;
     },
   ) {
-    // Which of this household's members to show — reactive on
-    // the search and the household's own members, so a keystroke
-    // that leaves this household's own visibility unchanged (see
-    // `visibleFamilies` above) still updates its member rows
-    // without the outer `<For>` remounting the whole household.
     const visibleMembers = createMemo(() => membersShown(family));
-    // Counted over every member, whatever the search shows.
     const permission = createMemo(() => householdPermission(family.members));
     const householdScope: PlusOneScope = {
       kind: "household",
@@ -1680,9 +1354,6 @@ export default function GuestTable(props: GuestTableProps) {
         }
       />
     );
-    /** The events a guest is invited to, as a quiet line of
-     *  names with a dot between: each name whole, the line free
-     *  to wrap between them. Nothing boxed that needs no box. */
     const eventChips = (member: FamilyMember) => (
       <p class="font-body text-text-muted text-ui-sm flex flex-wrap gap-x-1.5 gap-y-0.5">
         <For each={member.events}>
@@ -1702,9 +1373,6 @@ export default function GuestTable(props: GuestTableProps) {
         </Show>
       </p>
     );
-    /** A guest's name on one line, cut short; under it, muted,
-     *  whose plus-one they are ("+1 · Kai" — the words in full
-     *  for a screen reader) and their address. */
     const nameAndMeta = (member: FamilyMember) => (
       <>
         <span data-name class="text-text block truncate">
@@ -1720,11 +1388,6 @@ export default function GuestTable(props: GuestTableProps) {
       </>
     );
     return (
-      // A group named by its household, so a screen reader hears
-      // whose rows these are; not a `fieldset`, which brings form
-      // semantics and a `min-content` inline size the table
-      // inside would be held to, nor a named `section`, which
-      // would make 300 landmarks.
       <div
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
         role="group"
@@ -1738,13 +1401,7 @@ export default function GuestTable(props: GuestTableProps) {
         }
         style={at ? { top: `${at.top()}px` } : undefined}
       >
-        {/* The household's bar: one fixed-height row, stuck
-          under the head strip while the household is on
-          screen, and gone with it. Opaque, so the rows
-          passing under it never show through. */}
         <div class={HOUSEHOLD_BAR} data-household-bar>
-          {/* A deactivated household's name recedes; its mark
-            stays at full strength, so its word still reads. */}
           <div class="flex min-w-0 flex-1 items-center gap-3">
             <span
               id={nameId}
@@ -1756,8 +1413,6 @@ export default function GuestTable(props: GuestTableProps) {
             </span>
             {householdBadge(family)}
           </div>
-          {/* The count, shortened to an icon and a fraction: the
-            narrow bar holds the name, its state and this. */}
           <Show when={compact() && plusOneControls()}>
             <span class="font-body text-text-muted text-ui-xs font-ui-mono flex shrink-0 items-center gap-1">
               <span aria-hidden="true">
@@ -1786,10 +1441,6 @@ export default function GuestTable(props: GuestTableProps) {
               class={`[&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
             >
               {colgroup()}
-              {/* The real heads, for assistive technology: kept
-                in the table's layout, their words hidden and
-                the row given no height. The head strip above
-                is what the eye reads. */}
               <thead>
                 <tr>
                   <For each={HEADS()}>{(name) => <Th srOnly>{name}</Th>}</For>
@@ -1803,8 +1454,6 @@ export default function GuestTable(props: GuestTableProps) {
                       <Td valign="middle">{eventChips(member)}</Td>
                       <Show when={plusOnesShown()}>
                         <Td valign="middle">
-                          {/* A plus-one cannot bring one, so
-                            their row has no switch. */}
                           <Show when={!isPlusOne(member)}>{plusOneSwitch(member, true)}</Show>
                         </Td>
                       </Show>
@@ -1818,9 +1467,6 @@ export default function GuestTable(props: GuestTableProps) {
             </Table>
           }
         >
-          {/* Each guest a block on a narrow panel — name; email;
-            events; their plus-one switch; the household's code
-            once — so nothing scrolls sideways. */}
           <ul aria-labelledby={nameId} class={ROWS_SCROLL_MARGIN}>
             <For each={visibleMembers()}>
               {(member, index) => (
@@ -1847,10 +1493,6 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  /**
-   * The list as it loads: the samples' count line on a phone, then the
-   * samples' households, in the busy region's own column and gap.
-   */
   function hollowHouseholds(stacked: boolean) {
     return (
       <div class="flex flex-col gap-8">

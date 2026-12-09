@@ -1,20 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Summarises one Alchemy run's plan from its log:
- * `bun run plan-summary -- --stack <stack> [--expect-no-change] <log file>`.
- * Appends `### <stack>: <summary>` to `$GITHUB_STEP_SUMMARY` (stdout when
- * unset): counts only, never a line of the log, which can carry
- * account-level values. Without `--expect-no-change` it exits 0 whatever the
- * plan, warning when the log holds no plan line, so it never fails a deploy
- * that did not ask for the check. With it, it exits 1 unless the plan is
- * `no changes`. Exits 2 on bad arguments.
- *
- * It also reads the plan as the production plan guard does and warns, still
- * exiting 0, at each fault the guard would refuse in its text alone (a line
- * it cannot read, lines that disagree with the Plan line's counts), so a dev
- * deploy after an Alchemy upgrade that changed the plan's format says so
- * before a production release refuses its plan.
- */
 import { appendFileSync, readFileSync } from "node:fs";
 
 import { parsePlan, planTextFaults } from "../src/plan-guard";
@@ -53,9 +37,7 @@ try {
 let log = "";
 try {
   log = readFileSync(input.log, "utf8");
-} catch {
-  // An unreadable log holds no plan line, which the check below reports.
-}
+} catch {}
 
 const summary = summarisePlan(log);
 const described = describePlan(summary);
@@ -67,8 +49,6 @@ else appendFileSync(summaryFile, heading);
 if (summary.kind === "missing") {
   process.stdout.write(`::warning::${input.stack}: ${described}.\n`);
 }
-// Each fault is a fixed phrase and at most a resource's logical id, as the
-// guard prints it in a production run.
 for (const fault of planTextFaults(parsePlan(log))) {
   process.stdout.write(
     `::warning::${input.stack}: the production plan guard would refuse this plan's text: ${fault}. If Alchemy's output changed, fix parsePlan (shared/infra/src/plan-guard.ts) before a production release plans this stack.\n`,

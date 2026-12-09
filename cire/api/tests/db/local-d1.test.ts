@@ -11,7 +11,6 @@ const seeded = () => {
 };
 
 describe("localD1Binding", () => {
-  // The arrays-mode path the Effect export takes: prepare, bind, raw.
   it("returns rows as arrays for prepare, bind and raw", async () => {
     const binding = seeded();
     const rows = await binding.prepare("select id, n from t where n > ? order by id").bind(0).raw();
@@ -21,7 +20,6 @@ describe("localD1Binding", () => {
     ]);
   });
 
-  // The session the request shim picks: withSession returns a session that prepares on the same connection.
   it("prepares through a session on the same connection, with no bookmark yet", async () => {
     const binding = seeded();
     const session = binding.withSession("first-primary");
@@ -30,7 +28,6 @@ describe("localD1Binding", () => {
     expect(rows).toEqual([[2]]);
   });
 
-  // The raw statement can name its columns, as the D1 type's first overload allows.
   it("returns the column names first when asked for them", async () => {
     const binding = seeded();
     const rows = await binding
@@ -43,7 +40,6 @@ describe("localD1Binding", () => {
     ]);
   });
 
-  // Members no Effect path calls throw, so a later stage that reaches one fails at that call.
   it.each([
     ["batch", (b: ReturnType<typeof seeded>) => b.batch([])],
     ["session batch", (b: ReturnType<typeof seeded>) => b.withSession().batch([])],

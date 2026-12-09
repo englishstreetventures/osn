@@ -1,80 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Guard: every Alchemy CLI run sends no telemetry, no committed command prints
- * or deletes Alchemy state or the state store, and no stack chooses its own
- * state store.
- *
- *  - Commands are read after joining backslash line continuations and split
- *    into segments on `&&`, `||`, `;`, `|` and a background `&` (not the `&`
- *    of a redirection such as `2>&1`); each segment is checked alone, as the
- *    words the shell hands the command: quotes (`'…'`, `"…"`, `$'…'`) and
- *    backslashes removed, a quoted space kept inside its word. A segment
- *    whose arguments after `alchemy` use an expansion (`$`, a backtick, or
- *    brace expansion such as `{a,b}`) fails, since the guard cannot know what
- *    it runs.
- *  - package.json scripts: every segment that runs Alchemy starts with
- *    `DO_NOT_TRACK=1 ` and sets `CI=true` among its leading assignments, so a
- *    run on someone's own machine takes credentials from the environment alone
- *    and never deploys or upgrades a state store without `--yes`; when the
- *    leading assignments set either more than once, the last one decides. The
- *    guard reads only those assignments: an `--env-file` that sets `CI` is
- *    outside what it sees.
- *  - workflows: a step that runs Alchemy has `DO_NOT_TRACK: "1"` in its own
- *    `env` or, when the step sets none, in the job or workflow `env`; a
- *    different value there turns telemetry on. A segment's own leading
- *    `DO_NOT_TRACK=` overrides the env, and must then be `1`; with no env
- *    value, each Alchemy segment carries the inline prefix. Composite
- *    actions: on the step or the segment.
- *  - all three: `alchemy state ls`/`list` and `alchemy state bootstrap`
- *    without `--force` are the only `state` commands allowed (bare `state`
- *    opens an explorer that reads records; `state logs` reads the store's
- *    logs; `state bootstrap --force` redeploys a store that is serving), and
- *    never `nuke`, `drift … --repair`, `teardown`, `provider cloudflare token`
- *    (it prints the token it creates), `logs` (it prints a stage's Worker
- *    logs), and `destroy` unless it names exactly one stage with a literal
- *    `--stage` that is neither `dev` nor `production`: without `--stage` the
- *    stage comes from `ALCHEMY_STAGE` in the environment, `--env-file` or
- *    `.env`, and a variable or expression may hold either.
- *  - all three, in every command whether or not it runs Alchemy itself (a
- *    package script passes its arguments on): `--log-level` only as `info`,
- *    since a lower level prints Debug records, whole failure causes among
- *    them, into a public run log and a higher one prints no plan; `--log-format`
- *    only as `pretty`, since under `json` Alchemy prints no plan for the plan
- *    summary or the production plan guard to read; either flag with no value
- *    of its own fails, since it would take the caller's next argument; and
- *    `ALCHEMY_LOG_LEVEL` and `ALCHEMY_LOG_FORMAT` never named, in a command,
- *    as a key of any workflow, job or step `env`, or in a tracked `.env*`
- *    file, which Bun loads into a run started in its directory: a variable
- *    reaches every Alchemy run after it, which the guard cannot follow. An
- *    `env` given as one `${{ … }}` expression fails, since it may hold either.
- *  - all three: a `bun run` of a package script that runs Alchemy (one of that
- *    name in any tracked manifest) passes it no argument but `--force`,
- *    written out or as `${NAME:+--force}`, and the script's command with that
- *    appended passes every rule above. Bun appends a script's arguments to its
- *    command, so `bun run state:bootstrap --force` runs `state bootstrap
- *    --force`.
- *  - stack files (`*\/infra/**\/*.ts`, `*alchemy.run.ts`, tests excluded): no
- *    state constructor name (`localState`, `inMemoryState`, `postgresState`,
- *    `makeLocalState`, `makePostgresState`, `makeHttpStateStore`,
- *    `makeBucketState`, `InMemoryService`), called or not; no module that
- *    holds a state store, its lifecycle or a command that runs it, in any
- *    import form:
- *    `alchemy/State`, `alchemy/Contributions`, `alchemy/Alchemist`,
- *    `alchemy/Cli/commands`, `@alchemy.run/sql/PostgresState`, and a
- *    provider's `StateStore`, `Alchemist`, `Contributions` or `Cli`, each with
- *    any path under it; no `export *` from `@alchemy.run/cloudflare` or
- *    `@alchemy.run/aws` or a path under either; and in a file that names one
- *    of those as a module, no `state` or `bootstrap` taken from it in any
- *    form: an import, a member (`.state`, called or not), a computed member
- *    (`["state"]`) or a destructuring key, quoted or not.
- *    `shared/infra/src/stack.ts` alone calls `Cloudflare.state()`.
- *
- * Tests: scripts/tests/check-alchemy-usage.test.ts (the checks) and
- * scripts/tests/check-alchemy-usage.cli.test.ts (this file run as CI runs it).
- * CI runs this file against the committed tree in the `script-tests` job of
- * .github/workflows/ci.yml.
- * Imports only Bun and Node built-ins.
- */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -83,27 +7,14 @@ export type Finding = { readonly where: string; readonly problem: string };
 
 export const STATE_STORE_FILE = "shared/infra/src/stack.ts";
 
-/**
- * `alchemy` run as a command: the word on its own or at the end of a path,
- * with or without `@<version>`, then whitespace and anything (a subcommand, a
- * flag or an entry file). `alchemy-state` and `alchemy.run.ts` do not match.
- */
 const ALCHEMY_COMMAND = /(?:^|[\s;&|(`'"/])alchemy(?:@\S+)?\s+\S/m;
 
-/** The start of an Alchemy invocation inside a command line. */
 const INVOCATION = String.raw`\balchemy(?:@\S+)?\s+`;
 
-/** Alchemy's console log settings as environment variables. */
 const LOG_SETTING_VARIABLE = /\bALCHEMY_LOG_(?:LEVEL|FORMAT)\b/;
 
-/**
- * A `--log-level` or `--log-format` flag in a command's words, and its value:
- * empty when the command gives it none, so that the caller's next argument
- * would become its value.
- */
 const LOG_FLAG = /(?:^|\s)--log-(level|format)(?:(?:=|\s+)(\S*))?(?=\s|$)/gi;
 
-/** The one value each flag may take: Info, the level that prints the plan and no Debug record, and the text format. */
 const ALLOWED_LOG_VALUES = { level: "info", format: "pretty" } as const;
 
 export const LOG_LEVEL_WHY =
@@ -158,20 +69,12 @@ const FORBIDDEN: readonly { readonly pattern: RegExp; readonly why: string }[] =
 
 const DESTROY = new RegExp(String.raw`${INVOCATION}(?:[^\n]*?\s)?destroy(?=\s|$)`);
 
-/** Every `--stage` value in a segment, as written. */
 const STAGE_FLAG = /(?:^|\s)--stage(?:=|\s+)(\S+)/g;
 
-/** A stage name as `parseStage()` in shared/infra/src/stage.ts shapes it, written out literally. */
 const LITERAL_STAGE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 const LONG_LIVED_STAGES: ReadonlySet<string> = new Set(["dev", "production"]);
 
-/**
- * `destroy` runs only on one stage the guard can read and prove short-lived.
- * Without `--stage`, Alchemy takes the stage from ALCHEMY_STAGE in the
- * environment, an --env-file or .env; a variable or an expression may hold
- * dev or production. Every form the guard cannot read fails.
- */
 function destroyProblem(segment: string): string | undefined {
   if (!DESTROY.test(segment)) return undefined;
   const stages = [...segment.matchAll(STAGE_FLAG)].map((match) => match[1] ?? "");
@@ -184,87 +87,47 @@ function destroyProblem(segment: string): string | undefined {
     : undefined;
 }
 
-/**
- * `@alchemy.run/cloudflare` or `@alchemy.run/aws`, or a path under either: each
- * exports `state()`, which builds a state store layer, and `bootstrap()`, which
- * deploys a store.
- */
 const PROVIDER_MODULE = String.raw`@alchemy\.run\/(?:cloudflare|aws)(?:\/[^"'\n]*)?`;
 
-/** The provider exports that choose or deploy a state store. */
 const STORE_EXPORT = String.raw`(?:state|bootstrap)`;
 
-/** A state constructor named anywhere, called or not, or a store export imported from a provider module. */
 const STATE_CONSTRUCTOR = new RegExp(
   String.raw`\b(?:localState|inMemoryState|postgresState|makeLocalState|makePostgresState|makeHttpStateStore|makeBucketState|InMemoryService)\b|\bCloudflare\.state\b|\bimport\s*\{[^}]*\b${STORE_EXPORT}\b[^}]*\}\s*from\s*["']${PROVIDER_MODULE}["']`,
 );
 
-/**
- * A module that holds a state store, its lifecycle (bootstrap, teardown, logs)
- * or a command that runs one, or a path under it, quoted as a module
- * specifier: core `alchemy/State`, `alchemy/Contributions`,
- * `alchemy/Alchemist` and `alchemy/Cli/commands`;
- * `@alchemy.run/sql/PostgresState`; and a provider's `StateStore`,
- * `Alchemist`, `Contributions` and `Cli`.
- */
 const STATE_MODULE =
   /["'](?:alchemy\/(?:State|Contributions|Alchemist|Cli\/commands)|@alchemy\.run\/sql\/PostgresState|@alchemy\.run\/(?:cloudflare|aws)\/(?:StateStore|Alchemist|Contributions|Cli))(?:\/[^"'\n]*)?["']/;
 
-/** A provider module quoted as a module specifier. */
 const STATE_PROVIDER_MODULE = new RegExp(String.raw`["']${PROVIDER_MODULE}["']`);
 
-/** Every export of a provider module passed on to another file, which the guard reads alone. */
 const PROVIDER_STAR_EXPORT = new RegExp(
   String.raw`\bexport\s*\*\s*(?:as\s+\w+\s*)?from\s*["']${PROVIDER_MODULE}["']`,
 );
 
-/**
- * A store export taken from a module in the file: a member (`.state`, called
- * or not, `?.bootstrap`), a computed member (`["state"]`), or a key or
- * shorthand in a destructuring pattern (`{ state }`, `{ state: s }`,
- * `{ "state": s }`, `{ state = x }`), nested or in an arrow's parameters.
- */
 const STORE_BINDING = new RegExp(
   String.raw`\.${STORE_EXPORT}\b|\[\s*(["'\x60])${STORE_EXPORT}\1\s*\]|[{,]\s*(["'\x60]?)${STORE_EXPORT}\2\s*(?:[:,}]|=(?!=))`,
 );
 
-/** Backslash-newline continuations become one space, as the shell reads them. */
 const joinContinuations = (command: string): string => command.replace(/\\\r?\n\s*/g, " ");
 
-/** `&&`, `||`, `;`, `|`, or a lone `&` that runs a command in the background; never the `&` of `2>&1`, `>&2` or `&>`. */
 const COMMAND_SEPARATOR = /&&|\|\||;|\||(?<![<>])&(?!>)/;
 
-/** A segment as the shell reads it. */
 interface Segment {
-  /** Its words joined by single spaces; whitespace inside a word is `QUOTED_SPACE`. */
   readonly text: string;
-  /** Whether a word after the `alchemy` word uses an expansion the guard cannot read. */
   readonly expands: boolean;
 }
 
-/** Stands in for whitespace inside a quoted or escaped word, so the word stays one when the words are joined again. */
 const QUOTED_SPACE = "\u0001";
 
-/** `alchemy` as a whole word: on its own or at the end of a path, with or without `@<version>`. */
 const ALCHEMY_WORD = /(?:^|\/)alchemy(?:@\S+)?$/;
 
-/** A brace expansion starting at an unquoted `{`: `{a,b}` or `{1..3}`. */
 const BRACE_EXPANSION = /^\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}/;
 
-/** One word of a segment as the shell hands it over, and whether it uses an expansion. */
 interface Word {
   readonly text: string;
   readonly expands: boolean;
 }
 
-/**
- * The words of one segment as the shell hands them to the command: a backslash
- * keeps the next character, `'…'` keeps everything up to the next `'`, `$'…'`
- * keeps its text with each backslash escape reduced to the escaped character,
- * and `"…"` keeps everything but a backslash before `"`, `\`, `$` or a
- * backtick. An unquoted or double-quoted `$` or backtick, or an unquoted
- * brace expansion, marks its word as expanding.
- */
 function readWords(raw: string): Word[] {
   const words: Word[] = [];
   let text = "";
@@ -316,7 +179,6 @@ function readWords(raw: string): Word[] {
   return words;
 }
 
-/** A segment's words joined, and whether any word after the `alchemy` word expands. */
 function readSegment(raw: string): Segment {
   const words = readWords(raw);
   const command = words.findIndex((word) => ALCHEMY_WORD.test(word.text));
@@ -326,13 +188,11 @@ function readSegment(raw: string): Segment {
   };
 }
 
-/** A command's parts between separators, each as written. */
 const rawSegments = (command: string): string[] =>
   joinContinuations(command)
     .split("\n")
     .flatMap((line) => line.split(COMMAND_SEPARATOR));
 
-/** The Alchemy segments of a command: one per part between separators. */
 const alchemySegments = (command: string): Segment[] =>
   rawSegments(command)
     .map(readSegment)
@@ -355,7 +215,6 @@ export function alchemyScripts(manifestTexts: readonly string[]): AlchemyScripts
   return scripts;
 }
 
-/** `bun`'s and `bun run`'s own options that take the next word as their value. */
 const BUN_VALUE_OPTIONS: ReadonlySet<string> = new Set([
   "--cwd",
   "--filter",
@@ -366,20 +225,12 @@ const BUN_VALUE_OPTIONS: ReadonlySet<string> = new Set([
   "-c",
 ]);
 
-/** A redirection operator alone, whose target is the next word. */
 const REDIRECTION = /^\d*(?:>>?|<|&>>?)$/;
 
-/** A redirection with its target in the same word: `2>&1`, `>"$LOG"`. */
 const REDIRECTION_WITH_TARGET = /^\d*(?:>>?|<|&>>?)\S+$/;
 
-/** `${NAME:+word}`, which expands to nothing or to its literal word; read as the word. */
 const SET_ALTERNATIVE = /^\$\{[A-Za-z_]\w*:\+([^\s$`{}"'\\]+)\}$/;
 
-/**
- * The package script a segment runs with `bun run`, by name, and the words
- * it passes on, which Bun appends to the script's command: redirections left
- * out and a leading `--` dropped. Undefined for any other command.
- */
 function packageScriptCall(
   words: readonly Word[],
 ): { readonly name: string; readonly passed: readonly Word[] } | undefined {
@@ -412,13 +263,6 @@ function packageScriptCall(
   return { name, passed };
 }
 
-/**
- * What a command segment passes on to an Alchemy package script, read as part
- * of that script's command: only `--force` may be passed, written out or as
- * `${NAME:+--force}`, and the script's command with it appended must pass
- * every rule a package script does. A script of that name in any manifest
- * counts, since the guard does not follow `--cwd` or a working directory.
- */
 function passedOnProblems(raw: string, scripts: AlchemyScripts): string[] {
   const call = packageScriptCall(readWords(raw));
   const bodies = call === undefined ? undefined : scripts.get(call.name);
@@ -440,16 +284,13 @@ function passedOnProblems(raw: string, scripts: AlchemyScripts): string[] {
   return [...problems];
 }
 
-/** Every finding of what `command`'s segments pass on to Alchemy package scripts, at `where`. */
 const passedOnFindings = (where: string, command: string, scripts: AlchemyScripts): Finding[] =>
   rawSegments(command).flatMap((raw) =>
     passedOnProblems(raw, scripts).map((problem) => ({ where, problem })),
   );
 
-/** The `NAME=value` assignments a command segment starts with. */
 const LEADING_ASSIGNMENTS = /^\s*((?:[A-Za-z_]\w*=\S*\s+)*)/;
 
-/** The value a segment's own leading assignments give `name` (the last one wins), or undefined when they set none. */
 const inlineValue = (segment: Segment, name: string): string | undefined =>
   [...(LEADING_ASSIGNMENTS.exec(segment.text)?.[1] ?? "").matchAll(/(?:^|\s)([A-Za-z_]\w*)=(\S*)/g)]
     .filter((match) => match[1] === name)
@@ -474,7 +315,6 @@ interface Manifest {
   readonly scripts?: Readonly<Record<string, string>>;
 }
 
-/** Each Alchemy segment of each script in a manifest, with where it is. */
 const scriptSegments = (
   where: string,
   manifestText: string,
@@ -517,7 +357,6 @@ export function checkScriptsRunAsCi(where: string, manifestText: string): Findin
     .map(({ at }) => ({ where: at, problem: "an Alchemy package script must set CI=true" }));
 }
 
-/** A workflow or step `env:` block; GitHub Actions values are scalars. */
 type EnvBlock = Readonly<Record<string, string | number | boolean>>;
 
 interface Step {
@@ -536,7 +375,6 @@ interface CompositeAction {
   readonly runs?: { readonly steps?: readonly Step[] };
 }
 
-/** The log settings a command refuses, read from its words as the shell hands them over. */
 function logSettingProblems(command: string): string[] {
   const problems = new Set<string>();
   if (LOG_SETTING_VARIABLE.test(command)) problems.add(LOG_VARIABLE_WHY);
@@ -550,10 +388,6 @@ function logSettingProblems(command: string): string[] {
   return [...problems];
 }
 
-/**
- * An env block that sets either of Alchemy's log variables, whatever the
- * value, or that is not a mapping: a `${{ … }}` expression may hold any key.
- */
 const envLogProblems = (where: string, env: unknown): Finding[] => {
   if (env === undefined || env === null) return [];
   if (typeof env !== "object" || Array.isArray(env)) {
@@ -574,7 +408,6 @@ export function checkEnvFile(where: string, text: string): Finding[] {
   return LOG_SETTING_VARIABLE.test(text) ? [{ where, problem: LOG_VARIABLE_WHY }] : [];
 }
 
-/** The first env block that sets `DO_NOT_TRACK` decides; none set means on. */
 const telemetryOff = (...levels: readonly (EnvBlock | undefined)[]): boolean => {
   const decider = levels.find((env) => env !== undefined && env.DO_NOT_TRACK !== undefined);
   return decider !== undefined && String(decider.DO_NOT_TRACK) === "1";

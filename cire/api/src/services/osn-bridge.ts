@@ -1,61 +1,11 @@
 import { importKeyFromJwk, signArcToken } from "@shared/crypto/jwk";
 
-/**
- * Server-to-server bridge to osn-api: guest account linking, the co-host add
- * (handle lookup and the block check), the co-host list's names and photos, the
- * co-host autocomplete, the vendor portal's organisation checks, the
- * organiser email lookup, and the step-up request a host's removal of their
- * Cire data spends. The ONLY file in cire/api that makes an outbound S2S
- * call to osn-api.
- *
- * Why this is hand-rolled rather than reusing pulse/osn `outbound-arc.ts`:
- * those helpers import the `@shared/crypto` barrel (which pulls
- * `@osn/db` → `bun:sqlite`) — it does not bundle for Cloudflare Workers.
- * cire/api runs on workerd, so it mints ARC tokens via the DB-free,
- * metric-free `@shared/crypto/jwk` subpath. The call is a plain `fetch`, which
- * Cloudflare traces as a `fetch` span in cire's request trace; it carries no
- * trace context, since Workers do not propagate it, so osn-api's trace of the
- * same call is a separate trace. The `Authorization: ARC` header is the only
- * credential it sends.
- *
- * Key distribution: cire holds a stable ES256 private key (the
- * `CIRE_API_ARC_PRIVATE_KEY` wrangler secret); the matching public key is
- * pre-registered in osn-api's `service_accounts` table under serviceId
- * `cire-api`, allowed every scope this file signs with — the `ARC_*_SCOPE`
- * constants below: `graph:read`, `graph:resolve-account`, `org:read`,
- * `account:email-read` and `step-up:verify`. Workers have
- * no long-lived process, so the ephemeral-key + startup self-registration +
- * rotation dance that pulse-api uses does not apply here — see
- * `[[wiki/cire/cire-auth]]`.
- */
-
 const ARC_ISSUER = "cire-api";
 const ARC_AUDIENCE = "osn-api";
 const ARC_SCOPE = "graph:read";
-/**
- * Dedicated scope for the profileId → accountId lookup — osn-api's
- * `/graph/internal/profile-account` rejects plain `graph:read`, so only a
- * caller granted it can link a profile to the account behind it (least
- * privilege on the rule that one account's profiles are not linkable).
- */
 const ARC_RESOLVE_ACCOUNT_SCOPE = "graph:resolve-account";
-/**
- * Scope for org-membership resolution — osn-api's
- * `/organisations/internal/*` requires this dedicated scope.
- */
 const ARC_ORG_READ_SCOPE = "org:read";
-/**
- * Scope for the organiser-address lookup — osn-api's
- * `/internal/accounts/emails` requires this and refuses `graph:read`. An email
- * address is the one field the graph routes never return, so it is granted and
- * withdrawn on its own.
- */
 const ARC_ACCOUNT_EMAIL_SCOPE = "account:email-read";
-/**
- * Scope for the app step-up request a host's removal of their Cire data
- * spends: osn-api's `POST /internal/step-up/requests` and `/step-up/verify`,
- * each of which also pins its purpose to the issuer `cire-api`.
- */
 const ARC_STEP_UP_SCOPE = "step-up:verify";
 /**
  * How long a co-host call waits for osn-api before giving up: the add's handle
@@ -66,18 +16,8 @@ const ARC_STEP_UP_SCOPE = "step-up:verify";
  */
 export const OSN_LOOKUP_TIMEOUT_MS = 5_000;
 
-/**
- * osn-api caps the lookup at 100 ids per request and 422s a longer body, so a
- * cohort larger than that is chunked here rather than truncated there.
- */
 const MAX_EMAIL_IDS_PER_CALL = 100;
 
-/**
- * How many of those calls may be in flight together. These are cross-service
- * POSTs into osn-api, which also serves interactive sign-ins, so a large
- * retention cohort must not turn into a burst against the login path. Matches
- * the bound the summary sender uses over the addresses this returns.
- */
 const MAX_EMAIL_CALLS_IN_FLIGHT = 4;
 
 /** Outcome of resolving an OSN profile id to its owning account id. */
@@ -131,8 +71,6 @@ export function createArcAccountResolver(config: ArcResolverConfig): OsnAccountR
       return { ok: false, reason: "profile_not_found" };
     }
     if (!res.ok) {
-      // Surface as a throw so the service maps it to `osn_unavailable` (500),
-      // distinct from the profile-not-found path above.
       throw new Error(`osn-api GET /graph/internal/profile-account returned ${res.status}`);
     }
 
@@ -205,10 +143,6 @@ export async function createAccountResolverFromEnv(env: {
   if (!env.osnApiUrl || !env.arcPrivateKeyJwk || !env.arcKeyId) {
     return null;
   }
-  // A present-but-INVALID key (corrupt / garbled JWK) must degrade EXACTLY like
-  // an absent one — disable the feature (the POST then answers 503), never throw
-  // out of the builder. A malformed CIRE_API_ARC_PRIVATE_KEY once made cire-api
-  // throw on EVERY authed request and took down the whole organiser dashboard.
   const arcPrivateKey = await importKeyFromJwk(env.arcPrivateKeyJwk).catch(() => null);
   if (!arcPrivateKey) return null;
   return createArcAccountResolver({
@@ -295,9 +229,6 @@ export async function createHandleResolverFromEnv(env: {
   if (!env.osnApiUrl || !env.arcPrivateKeyJwk || !env.arcKeyId) {
     return null;
   }
-  // Present-but-INVALID key ⇒ degrade like absent (co-host-by-handle disabled,
-  // add-host POST answers 503) instead of throwing on every request. See the
-  // account-resolver builder above for the incident this guards against.
   const arcPrivateKey = await importKeyFromJwk(env.arcPrivateKeyJwk).catch(() => null);
   if (!arcPrivateKey) return null;
   return createArcHandleResolver({
@@ -382,17 +313,8 @@ export interface OsnProfileDisplay {
   readonly avatarUrl: string | null;
 }
 
-/** Longest photo URL passed on. A profile photo's URL is a host and a short
- *  path; anything near the cap is not one. */
 const AVATAR_URL_MAX = 2048;
 
-/**
- * `value` when it is an absolute `https:` URL on one of `origins`, with no user
- * name or password and at most {@link AVATAR_URL_MAX} characters; else `null`.
- * Every reader's browser fetches the photo, so its host sees their IP address
- * and when they open the page: only musubi's own hosts may be that host, and the
- * portal's CSP is the second check, not the only one.
- */
 function allowedAvatarUrl(value: unknown, origins: readonly string[]): string | null {
   if (typeof value !== "string" || value.length > AVATAR_URL_MAX) return null;
   let url: URL;
@@ -409,7 +331,6 @@ function allowedAvatarUrl(value: unknown, origins: readonly string[]): string | 
   return allowed ? value : null;
 }
 
-/** `[origin]` of `url`, or `[]` when it is absent or does not parse. */
 function originsOf(url: string | undefined): string[] {
   try {
     return [new URL(url ?? "").origin];
@@ -486,7 +407,6 @@ export function createArcProfileDisplayResolver(
       }
       return map;
     } catch {
-      // FAIL-SOFT: never let a display lookup failure break the host list.
       return empty;
     }
   };
@@ -535,8 +455,6 @@ export function cacheProfileDisplayResolver(
     if (missing.length === 0) return answer;
     const resolved = await resolve(missing);
     for (const [id, display] of resolved) {
-      // Out and in again, so a refreshed profile is the newest. An expired one
-      // osn-api no longer names stays until it is the oldest, never served.
       entries.delete(id);
       if (entries.size >= maxEntries) {
         const oldest = entries.keys().next();
@@ -653,7 +571,6 @@ export function createArcHandleSearchResolver(
       }
       return out;
     } catch {
-      // FAIL-SOFT: never let an autocomplete lookup failure break the portal.
       return empty;
     }
   };
@@ -721,7 +638,6 @@ export function createArcOrganiserEmailLookup(config: ArcResolverConfig): OsnOrg
     const ids = [...new Set(profileIds)];
     if (ids.length === 0) return { answered: true, emails: new Map() };
 
-    // Set by any chunk that did not get a well-formed 2xx answer.
     let failed = false;
     try {
       const token = await signArcToken(config.arcPrivateKey, {
@@ -761,12 +677,6 @@ export function createArcOrganiserEmailLookup(config: ArcResolverConfig): OsnOrg
         }
       };
 
-      // Chunked, then run a few chunks at a time. The chunks are independent,
-      // so nothing here has to be sequential — but `Promise.all` over all of
-      // them would make the concurrency whatever the cohort happened to be,
-      // and these are cross-service calls into the API that also serves live
-      // sign-ins. The sender one layer up bounds itself at 4 for the same
-      // reason; an unbounded lookup underneath would undo that.
       const chunks: string[][] = [];
       for (let i = 0; i < ids.length; i += MAX_EMAIL_IDS_PER_CALL) {
         chunks.push(ids.slice(i, i + MAX_EMAIL_IDS_PER_CALL));
@@ -775,8 +685,6 @@ export function createArcOrganiserEmailLookup(config: ArcResolverConfig): OsnOrg
       for (let i = 0; i < chunks.length; i += MAX_EMAIL_CALLS_IN_FLIGHT) {
         windows.push(chunks.slice(i, i + MAX_EMAIL_CALLS_IN_FLIGHT));
       }
-      // Windows chained rather than looped over: each waits for the one before,
-      // which is the whole point of the bound.
       const settled = await windows.reduce<Promise<[string, string][]>>(
         (chain, window) =>
           chain.then(async (pairs) => [
@@ -787,7 +695,6 @@ export function createArcOrganiserEmailLookup(config: ArcResolverConfig): OsnOrg
       );
       return { answered: !failed, emails: new Map(settled) };
     } catch {
-      // FAIL-SOFT: see the type docstring.
       return { answered: false, emails: new Map() };
     }
   };
@@ -884,7 +791,6 @@ export function createArcConnectionSearchResolver(
       }
       return out;
     } catch {
-      // FAIL-SOFT: never let a connection lookup failure break the portal.
       return empty;
     }
   };
@@ -914,10 +820,6 @@ export async function createConnectionSearchResolverFromEnv(env: {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Org-membership resolvers (Vendors platform — uses `org:read` scope)
-// ---------------------------------------------------------------------------
-
 /** One organisation as osn-api's internal profile-orgs route reports it. */
 export interface OsnOrgSummary {
   id: string;
@@ -943,11 +845,6 @@ export interface OsnOrgSummary {
  */
 export type OsnProfileOrgsResolver = (profileId: string) => Promise<OsnOrgSummary[]>;
 
-/**
- * One org as it arrives from osn-api. The keys are the ones {@link toOrgSummary}
- * reads; every value stays `unknown` because the payload is never trusted as
- * typed — the checks below turn it into an {@link OsnOrgSummary} or nothing.
- */
 interface OsnOrgWire {
   id?: unknown;
   handle?: unknown;
@@ -959,16 +856,10 @@ interface OsnOrgWire {
   updatedAt?: unknown;
 }
 
-/** The wire says only "an object"; the field checks do the rest. */
 function isOsnOrgWire(value: unknown): value is OsnOrgWire {
   return typeof value === "object" && value !== null;
 }
 
-/**
- * Normalises one wire entry into an {@link OsnOrgSummary}, or `null` when the
- * identifying fields are missing — the payload is never trusted as typed. The
- * optional display fields fall back rather than dropping the whole org.
- */
 function toOrgSummary(value: unknown): OsnOrgSummary | null {
   if (!isOsnOrgWire(value)) return null;
   if (
@@ -1023,7 +914,6 @@ export function createArcProfileOrgsResolver(config: ArcResolverConfig): OsnProf
         .map(toOrgSummary)
         .filter((o): o is OsnOrgSummary => o !== null);
     } catch {
-      // FAIL-SOFT: never let an org-list lookup failure break the caller.
       return [];
     }
   };
@@ -1046,9 +936,6 @@ export async function createProfileOrgsResolverFromEnv(env: {
   if (!env.osnApiUrl || !env.arcPrivateKeyJwk || !env.arcKeyId) {
     return failSoft;
   }
-  // Present-but-INVALID key ⇒ degrade like absent (caller resolves to no orgs,
-  // list empty) instead of throwing on every request. See
-  // createAccountResolverFromEnv for the incident this guards against.
   const arcPrivateKey = await importKeyFromJwk(env.arcPrivateKeyJwk).catch(() => null);
   if (!arcPrivateKey) return failSoft;
   return createArcProfileOrgsResolver({
@@ -1099,8 +986,6 @@ export function createArcOrgMembershipResolver(
       if (data.role === "admin" || data.role === "member") return data.role;
       return null;
     } catch {
-      // FAIL-SOFT: a non-member or unreachable osn-api is treated identically —
-      // access denied.
       return null;
     }
   };
@@ -1128,9 +1013,6 @@ export async function createOrgMembershipResolverFromEnv(env: {
   if (!env.osnApiUrl || !env.arcPrivateKeyJwk || !env.arcKeyId) {
     return failSoft;
   }
-  // Present-but-INVALID key ⇒ degrade like absent (all org-gated routes answer
-  // 403) instead of throwing on every request. See createAccountResolverFromEnv
-  // for the incident this guards against.
   const arcPrivateKey = await importKeyFromJwk(env.arcPrivateKeyJwk).catch(() => null);
   if (!arcPrivateKey) return failSoft;
   return createArcOrgMembershipResolver({
@@ -1140,16 +1022,10 @@ export async function createOrgMembershipResolverFromEnv(env: {
   });
 }
 
-// ---------------------------------------------------------------------------
-// A host's removal of their Cire data: the step-up request
-// ---------------------------------------------------------------------------
-
 /** What osn-api answered a begin: the request's id, or why it began none. */
 export type OsnStepUpBegun =
   | { readonly ok: true; readonly requestId: string }
-  /** No live profile by that id, or its account's deletion is pending. */
   | { readonly ok: false; readonly reason: "not_found" }
-  /** The return address is not cire's organiser portal, or osn-api has none configured. */
   | { readonly ok: false; readonly reason: "refused" };
 
 /** What osn-api answered a verify: the account and every profile of it, or a refusal. */
@@ -1182,7 +1058,6 @@ export interface OsnRemovalBridge {
   readonly resolveAccount: OsnAccountResolver;
 }
 
-/** The step-up purpose a host's removal of their Cire data spends. */
 const REMOVAL_PURPOSE = "cire_app_delete";
 
 export function createArcRemovalBridge(config: ArcResolverConfig): OsnRemovalBridge {
@@ -1244,7 +1119,6 @@ export function createArcRemovalBridge(config: ArcResolverConfig): OsnRemovalBri
     },
     resolveAccount: (() => {
       const resolve = createArcAccountResolver(config);
-      // The lookup's own bound, as `begin` and `verify` have.
       return (profileId: string, options?: { signal?: AbortSignal }) =>
         resolve(profileId, {
           signal: options?.signal ?? AbortSignal.timeout(OSN_LOOKUP_TIMEOUT_MS),

@@ -17,16 +17,11 @@ export function createFirstScroll(): Accessor<boolean> {
   const [scrolled, setScrolled] = createSignal(false);
 
   const onScroll = () => {
-    // `> 0`, not `!== 0`: iOS rubber-banding reports a negative offset when
-    // the guest pulls the top of the page down.
     if (window.scrollY <= 0) return;
     setScrolled(true);
     window.removeEventListener("scroll", onScroll);
   };
 
-  // Everything that touches `window` is inside `onMount`, cleanup included:
-  // the server build runs `onCleanup` when it disposes the render, and has no
-  // `window`.
   onMount(() => {
     onScroll();
     if (scrolled()) return;

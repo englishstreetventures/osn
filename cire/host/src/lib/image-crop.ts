@@ -88,7 +88,6 @@ export const ASPECT_PRESETS: readonly AspectPreset[] = [
   { id: "4:3", label: "4:3", ratio: 4 / 3 },
   { id: "1:1", label: "1:1", ratio: 1 },
   { id: "4:5", label: "4:5", ratio: 4 / 5 },
-  // Tall portrait — the hero-mobile slot's default shape, offered everywhere.
   { id: "9:16", label: "9:16", ratio: 9 / 16 },
   { id: "freeform", label: "Free", ratio: null },
 ];
@@ -114,7 +113,7 @@ export function presetAspectRatio(preset: AspectPresetId, slot: CropSlot): numbe
 export function presetForCrop(crop: ImageCrop | null | undefined, slot: CropSlot): AspectPresetId {
   if (!crop) return "original";
   const aspect = cropAspectRatio(crop, Number.NaN);
-  if (!Number.isFinite(aspect)) return "original"; // legacy crop, no dims
+  if (!Number.isFinite(aspect)) return "original";
   if (Math.abs(aspect - CROP_ASPECT[slot]) < 0.02) return "original";
   for (const p of ASPECT_PRESETS) {
     if (p.ratio != null && Math.abs(aspect - p.ratio) < 0.02) return p.id;
@@ -190,16 +189,6 @@ export function isRenderableCrop(crop: ImageCrop | null | undefined): crop is Im
   return true;
 }
 
-/**
- * The range a crop's pixel aspect may land in. `natW`/`natH` are captured in the
- * browser and stored as plain JSON, and the API validates only that they are
- * positive and finite — so a wedding editor can persist `natW: 1e308,
- * natH: 1e-300`, whose ratio stringifies to `"1e+308"`. CSS rejects exponential
- * notation, the `aspect-ratio` declaration is dropped, and the band renders as a
- * zero-height box for every guest of that wedding. Clamping at the point the
- * value is produced covers the guest band and the organiser preview together
- * (S-L1); anything outside the range falls back to the slot default.
- */
 const MIN_CROP_ASPECT = 0.05;
 const MAX_CROP_ASPECT = 20;
 
@@ -219,17 +208,10 @@ export function cropAspectRatio(crop: ImageCrop | null | undefined, fallback: nu
   return aspect;
 }
 
-/**
- * Escape a URL for interpolation inside a CSS `url("…")` string context
- * (S-L1): backslash + double-quote are escaped and control characters
- * stripped, so the value can never terminate the string no matter where a
- * caller sourced it. Today every caller passes a server-built path, but the
- * helper's contract is "any string" — the sink defends itself.
- */
 function cssUrlValue(imageUrl: string): string {
   let out = "";
   for (const ch of imageUrl) {
-    if (ch.charCodeAt(0) < 0x20) continue; // strip control characters
+    if (ch.charCodeAt(0) < 0x20) continue;
     if (ch === "\\" || ch === '"') out += "\\";
     out += ch;
   }

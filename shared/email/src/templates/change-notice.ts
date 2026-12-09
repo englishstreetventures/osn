@@ -1,22 +1,3 @@
-/**
- * `change-notice`: tells an account holder that a page they agreed to — a
- * privacy notice, the terms — is changing, what changes, the day it takes
- * effect, and where to read it.
- *
- * Sent by osn-api's operator run to every account, once per notice. It is a
- * legal notice, not marketing: it carries nothing but the notice, and no
- * unsubscribe link or `List-Unsubscribe` header, because a person cannot opt
- * out of being told how their data is used or what they agreed to.
- *
- * The notice's words come from osn-api's reviewed registry, never from a
- * request; they are still escaped in the HTML part and kept off the subject's
- * line, as every template treats text it did not write. Nothing in it is
- * personal: every recipient of one notice gets the same message.
- *
- * It names the identity instance it comes from (`instanceName`), which the
- * sender passes in: this package names no product of its own.
- */
-
 import { emailButton } from "./button";
 import { utcDay } from "./date";
 import type { RenderedEmail } from "./index";
@@ -41,7 +22,6 @@ const esc = (s: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-/** One line: every run of whitespace, line breaks included, as one space. */
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 const wrap = (bodyHtml: string): string =>

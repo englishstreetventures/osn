@@ -1,7 +1,3 @@
-// The pure half of scripts/deploy-surfaces.ts: which surface a changed path
-// redeploys, on which tier, and why. The git half is driven against real
-// repositories in deploy-surfaces.cli.test.ts.
-
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -23,13 +19,11 @@ import {
   type SurfaceKey,
 } from "../deploy-surfaces";
 
-/** The keys a list of changed files redeploys on `tier`. */
 function redeployed(files: readonly string[], tier: "dev" | "production"): SurfaceKey[] {
   const surfaces = tier === "production" ? PRODUCTION_SURFACES : SURFACES;
   return surfaces.filter((s) => deployReason(s, files, tier) !== undefined).map((s) => s.key);
 }
 
-/** The dev stacks a push of `files` deploys. */
 function stacksDeployed(files: readonly string[]): StackKey[] {
   return devStackDecisions(devDecisions({ event: "push", files }), files, "push")
     .filter((d) => d.deploy)
@@ -152,13 +146,9 @@ describe("which surfaces a change redeploys", () => {
     ["cire/invite-designs/src/index.ts", ["cire_api", "cire_invites", "cire_host"]],
     ["cire/envelope/src/index.ts", ["cire_api", "cire_invites", "cire_host"]],
     ["cire/envelope/package.json", ["cire_api", "cire_invites", "cire_host"]],
-    // The scene, the seal and the boot script ship only in the guest site;
-    // cire-api and cire-host import the catalog entry alone.
     ["cire/envelope/src/scene.ts", ["cire_invites"]],
     ["cire/envelope/src/seal/index.ts", ["cire_invites"]],
     ["cire/build-tools/src/index.ts", ["cire_invites", "cire_host", "cire_vendor"]],
-    // The host imports the waves' entries, which import the vendored core, so
-    // a re-vendor redeploys it as a fix to either wave does.
     ["cire/waves/vendor/controller.ts", ["cire_host"]],
     ["osn/api/src/index.ts", ["osn_api"]],
     ["osn/db/drizzle/0009_x.sql", ["osn_api"]],
@@ -264,11 +254,9 @@ describe("which surfaces a change redeploys", () => {
     expect(deployReason(surface("zap_api"), [file], "production")).toBe(
       `${file} changed, which the zap stack deploys`,
     );
-    // DS3: the stack's paths are part of what production deploys for every surface it ships.
     expect(PRODUCTION_SURFACES.filter((s) => changesContent(s, file)).map((s) => s.key)).toEqual(
       PRODUCTION,
     );
-    // The rest of shared/ is still what every surface builds from.
     expect(redeployed(["shared/ui/src/x.ts"], "dev")).toEqual(ALL);
     expect(redeployed(["shared/ui/src/x.ts"], "production")).toEqual(PRODUCTION);
   });
@@ -324,9 +312,6 @@ describe("changesContent: what a surface is built from", () => {
   });
 });
 
-// A workspace's Bend law sets ship in no Worker or site, so a change to one
-// alone redeploys nothing, on either tier, and runs no stack; the code beside
-// them still redeploys.
 describe("a Bend law set redeploys nothing", () => {
   const laws = [
     "osn/api/laws/account-deletion/LAWS.bend",
@@ -335,7 +320,6 @@ describe("a Bend law set redeploys nothing", () => {
     "cire/api/laws/account-deletion/model.d.mts",
     "zap/api/laws/messaging/PROOF.bend",
     "shared/ui/laws/focus/LAWS.bend",
-    // Beside a stack's own files, so the stack lookups' guard is tested too.
     "cire/infra/laws/x/LAWS.bend",
     "shared/infra/laws/x/LAWS.bend",
   ];
@@ -360,7 +344,6 @@ describe("a Bend law set redeploys nothing", () => {
     "osn/api/tests/laws/deletion-lifecycle.test.ts",
     "osn/api/src/laws.ts",
     "cire/api/src/laws/x.ts",
-    // In `laws/` but in no topic folder.
     "osn/api/laws/helper.ts",
   ])("%s is not a law set, and still redeploys its surface", (file) => {
     expect(redeployed([file], "production").length).toBeGreaterThan(0);

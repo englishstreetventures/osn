@@ -1,30 +1,5 @@
-/**
- * Signed stop links for the daily RSVP digest.
- *
- * Every digest names one recipient and one wedding, and carries a link that
- * turns that recipient's digest off for that wedding without signing in. The
- * link holds a token: the two ids, and an HMAC-SHA256 over them. The stop
- * route acts only on a token whose MAC verifies, so nobody can stop a digest
- * they were not sent.
- *
- * KEY: derived by HKDF-SHA256 from the OIDC client secret
- * (`CIRE_OIDC_CLIENT_SECRET`) under its own `info`, the same way the OIDC
- * transaction cookie's MAC key is, so the two keys are unrelated and no new
- * secret needs provisioning. Rotating the client secret voids every stop link
- * already sent; the Overview switch still works.
- *
- * NO EXPIRY: a stop link in an old email keeps working, as a mail client's
- * one-click unsubscribe expects. The token is not secret from everyone — it is
- * in the email, so the mail provider holds it, and in the request URL, so the
- * Worker's request logs hold it for their retention — and anyone holding it can
- * do exactly one thing: turn that one person's digest off for that one wedding.
- * The ids it carries are encoded, not encrypted.
- */
-
-/** HKDF `info` for the stop-link MAC key. Distinct from every other use of the secret. */
 const DIGEST_STOP_HMAC_INFO = "cire-rsvp-digest-stop-v1";
 
-/** Bumped if the payload's shape ever changes, so an old token cannot be misread. */
 const TOKEN_VERSION = "v1";
 
 const encoder = new TextEncoder();
@@ -35,7 +10,6 @@ const bytesToB64url = (bytes: Uint8Array): string =>
     .replaceAll("/", "_")
     .replace(/=+$/, "");
 
-/** `null` for anything that is not base64url. */
 function b64urlToBytes(raw: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]*$/.test(raw)) return null;
   try {
@@ -89,7 +63,6 @@ export async function verifyDigestStopToken(
   key: CryptoKey,
   token: string,
 ): Promise<DigestStopTarget | null> {
-  // Far longer than any real token; refuses a huge query string before decoding it.
   if (token.length > 512) return null;
   const [payloadPart, macPart, extra] = token.split(".");
   if (payloadPart === undefined || macPart === undefined || extra !== undefined) return null;

@@ -35,7 +35,6 @@ describe("isPlusOne / invitedMembers", () => {
   it("tells a plus-one from the household's own members", () => {
     expect(isPlusOne(sam)).toBe(true);
     expect(isPlusOne(bo)).toBe(false);
-    // An API that predates the field sends no `plusOneOf`: an ordinary member.
     expect(isPlusOne({ plusOneOf: undefined })).toBe(false);
   });
 

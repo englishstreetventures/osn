@@ -6,22 +6,10 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * The organisation page's decline block, from the "you now own" email's link,
- * in the shell and a real Chromium. Holds that Decline is 40px tall below
- * `md` and `sm`'s 32px from it, that nothing scrolls sideways on a 320px
- * phone, a name with no space to break at included, and writes screenshots
- * of the block offered and refused and of Delete's dialog, light and dark,
- * at 390px and 1280px, to `__screenshots__/`. The roster's Remove asks in the
- * same shape of sheet; its words and footer fit a 320px phone, a long
- * organisation name included, and it is shot at 320px and 768px.
- */
-
 const mocks = vi.hoisted(() => ({
   declineOwnership: vi.fn(),
   org: { name: "Acme Climbing Club" },
 }));
-// A fixed day, so every screenshot carries the same sentence.
 const DECLINE_UNTIL = "2026-12-16T12:00:00.000Z";
 
 vi.mock("@osn/client/solid", async () => {
@@ -84,7 +72,6 @@ vi.mock("../../src/lib/api", () => ({
           createdAt: "2026-01-01T00:00:00Z",
           updatedAt: "2026-01-01T00:00:00Z",
         },
-        // The owner, who sees Delete: the block is theirs to decline.
         caller: { role: "admin", owner: true },
       }),
     listMembers: () =>
@@ -196,7 +183,6 @@ describe("the decline block", () => {
         await shot("decline-refused", width, theme);
         fireEvent.click(screen.getByRole("button", { name: "Delete" }));
         await screen.findByRole("dialog", { name: "Delete this organisation?" });
-        // The sheet's slide and the card's fade run their course first.
         await new Promise((resolve) => setTimeout(resolve, 400));
         await shot("delete-dialog", width, theme);
       }, 30_000);
@@ -218,7 +204,6 @@ describe("the roster's removal", () => {
         const dialogs = watchBrowserDialogs();
         fireEvent.click(screen.getByRole("button", { name: "Remove @carol" }));
         const sheet = await screen.findByRole("dialog", { name: `Remove @carol from ${name}?` });
-        // The sheet's slide and the card's fade run their course first.
         await settle();
         const box = sheet.getBoundingClientRect();
         const title = within(sheet).getByRole("heading", { level: 2 });
@@ -230,7 +215,6 @@ describe("the roster's removal", () => {
           expect(part.right).toBeLessThanOrEqual(box.right);
         }
         expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
-        // Cancel, then the red Remove, at the touch height below md and sm's from it.
         const cancel = within(sheet).getByRole("button", { name: "Cancel" });
         const footer = [...cancel.parentElement!.querySelectorAll("button")];
         expect(footer.map((button) => button.textContent)).toEqual(["Cancel", "Remove"]);

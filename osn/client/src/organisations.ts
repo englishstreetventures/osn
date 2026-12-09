@@ -1,9 +1,3 @@
-/**
- * Promise client for the organisations API. No Effect — mirrors the pattern
- * in `./login.ts`. Each method calls the OSN core REST API through the page's
- * `authFetch`, which supplies and renews the access token.
- */
-
 import { OsnApiError } from "./api-error";
 import { createAuthFetchers, qs } from "./auth-fetch";
 import type { AuthFetch } from "./runtime";
@@ -56,10 +50,6 @@ export class OrgClientError extends OsnApiError {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Client interface & factory
-// ---------------------------------------------------------------------------
-
 /**
  * Each method returns its route's success body as sent. An organisation is
  * addressed by its `handle`, a member by their profile's `profileHandle`.
@@ -106,19 +96,10 @@ export interface OrgClient {
 
 export function createOrgClient(config: OrgClientConfig): OrgClient {
   const base = `${config.issuerUrl.replace(/\/$/, "")}/organisations`;
-  // Built here, not at module scope: a top-level `createAuthFetchers(...)` is
-  // a call no bundler will drop, which pinned this module into the entry
-  // chunk of every app importing the barrel. `/* @__PURE__ */` does not fix
-  // that on a destructuring declarator.
   const { authGet, authPost, authPatch, authDeleteVoid } = createAuthFetchers(
     OrgClientError,
     config.authFetch,
   );
-  // `deleteOrg` and `removeMember` are declared `Promise<void>` on `OrgClient`
-  // and their callers use no body, so this module discards it. The routes do
-  // return `{ ok: true }` (see `osn/api/src/routes/organisation.ts`) — the
-  // void variant simply never reads it, which also means a success response
-  // that does not parse cannot throw.
   const authDelete = authDeleteVoid;
 
   const org = (handle: string) => `${base}/${encodeURIComponent(handle)}`;

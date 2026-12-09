@@ -37,11 +37,11 @@ import { parseTokenResponse, type Session } from "./tokens";
  *                                            credential. The server
  *                                            derives the caller's session
  *                                            token from the HttpOnly
- *                                            cookie (S-H1); no body field
+ *                                            cookie; no body field
  *                                            for it here.
  *
  * Adding a SECOND passkey post-registration requires a `stepUpToken` on
- * `passkeyRegisterBegin` (S-H1) — pass one minted by the step-up client.
+ * `passkeyRegisterBegin` — pass one minted by the step-up client.
  * The first-passkey bootstrap flow after `registrationStatus` never needs it
  * because the account has no credentials yet.
  *
@@ -65,11 +65,6 @@ export class RegistrationError extends OsnApiError {
   }
 }
 
-/**
- * Request headers as `fetch` wants them. Named rather than `Record<string,
- * string>` so the optional `Authorization` can be assigned after the fact
- * without the literal losing its evidence.
- */
 interface JsonHeaders {
   [name: string]: string;
 }
@@ -81,23 +76,6 @@ async function postJson<T>(
 ): Promise<T> {
   const headers: JsonHeaders = { "Content-Type": "application/json" };
   if (options.bearer) headers.Authorization = `Bearer ${options.bearer}`;
-  // `sessionFetch` because the completing `/register/:requestId/status` sets
-  // the refresh cookie; see `./session-fetch.ts` for why iOS cannot take it
-  // through the webview.
-  //
-  // `credentials: "include"` is not optional here, and it is the whole reason
-  // registration produces a usable session. The issuer is a DIFFERENT ORIGIN
-  // from every app that calls it (`musubi.social` → `id.musubi.social`), and a
-  // cross-origin fetch left on the default `same-origin` credentials mode does
-  // not process the response's `Set-Cookie` at all. The completing status poll
-  // returns the refresh token ONLY as an HttpOnly cookie (the body carries the
-  // access token and nothing else), so dropping that header would end
-  // registration with an in-memory access token and no session: a reload would
-  // sign the new account straight back out, and an OIDC `prompt=create` flow
-  // would bounce to the consent screen's sign-up panel again because
-  // `/authorize/context` would still see a signed-out browser. Every other
-  // cookie-setting route in this package (`login`, `recovery`, `/token`) sends
-  // it too.
   const res = await reach(
     RegistrationError,
     url,
@@ -175,8 +153,8 @@ export type RegistrationStatus =
 export interface RegistrationClient {
   /**
    * "Is this @ free?" probe. Pass an `AbortSignal` so debounced callers can
-   * cancel the previous in-flight probe before issuing a new one (P-W10) —
-   * an aborted call rejects with the fetch `AbortError`.
+   * cancel the previous in-flight probe before issuing a new one — an
+   * aborted call rejects with the fetch `AbortError`.
    */
   checkHandle(handle: string, signal?: AbortSignal): Promise<{ available: boolean }>;
   /**
@@ -188,7 +166,7 @@ export interface RegistrationClient {
     email: string;
     handle: string;
     /**
-     * Date of birth, `YYYY-MM-DD` (C-H8 / COPPA). The server hard-rejects
+     * Date of birth, `YYYY-MM-DD` (COPPA). The server hard-rejects
      * under-13 with HTTP 422 before sending the link; the value is never stored.
      */
     birthdate: string;
@@ -230,10 +208,9 @@ export interface RegistrationClient {
   resendRegistrationLink(
     input: RegistrationClaim,
   ): Promise<{ status: "sent" | "limit" | "expired" }>;
-  /** WebAuthn options for the first-passkey enrollment. `accessToken` is the one `registrationStatus` returned. */
   /**
    * Fetch WebAuthn options. `stepUpToken` is REQUIRED by the server when
-   * the account already has ≥1 passkey (S-H1); the first-passkey
+   * the account already has ≥1 passkey; the first-passkey
    * bootstrap flow after `registrationStatus` can omit it.
    *
    * Returns the server's creation options verbatim — feed them straight to
@@ -264,7 +241,6 @@ export function createRegistrationClient(config: RegistrationClientConfig): Regi
     const json = await safeJson<{ available?: boolean }>(res);
     if (typeof json?.available === "boolean" && res.ok) return { available: json.available };
     const err = responseError(RegistrationError, res, json);
-    // A refusal with no message of its own reads "Invalid handle", not "Request failed".
     if (typeof json?.error === "string" && json.error.length > 0) throw err;
     throw new RegistrationError("Invalid handle", err.status, err.code);
   };
@@ -293,7 +269,6 @@ export function createRegistrationClient(config: RegistrationClientConfig): Regi
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // The completing answer sets the refresh cookie; see `postJson`.
         credentials: "include",
         body: JSON.stringify({ claimSecret: input.claimSecret }),
       },

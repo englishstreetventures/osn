@@ -27,8 +27,6 @@ export default { plugins: [solid()], test: { environment: "node" } };
 const NO_SOLID = `export default { test: { environment: "node" } };
 `;
 
-// `tools/lab/vitest.config.ts` in the real tree: a config that deliberately
-// leaves the plugin out and spends a paragraph saying so.
 const SOLID_IN_A_COMMENT = `// Deliberately without \`vite-plugin-solid\`, which would inject a jest-dom
 // setup file this package has no dependency for.
 export default { test: { environment: "node" } };
@@ -59,9 +57,6 @@ describe("check-jest-dom-markers", () => {
     expect(result.stderr.toString()).toContain("b/vitest.config.ts");
   });
 
-  // The guard is about the plugin's injection, and a config without the plugin
-  // has none to suppress. Flagging those would make the marker mandatory
-  // everywhere, including the API and DB packages that never render a component.
   it("ignores configs that do not load vite-plugin-solid", async () => {
     await config("a", NO_SOLID);
     const result = run();
@@ -69,11 +64,6 @@ describe("check-jest-dom-markers", () => {
     expect(result.stdout.toString()).toContain("0 Solid vitest configs checked");
   });
 
-  // An installed tree carries hundreds of these under node_modules, none of
-  // them ours. A guard that walked them would fail on somebody else's config.
-  // A config that names the plugin only to explain why it does not use it takes
-  // no injection, so demanding a marker of it would be demanding the opposite of
-  // what its comment says. Matching the import statement is what separates them.
   it("ignores a config that mentions the plugin only in a comment", async () => {
     await config("a", SOLID_IN_A_COMMENT);
     const result = run();

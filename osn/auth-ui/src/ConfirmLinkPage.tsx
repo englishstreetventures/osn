@@ -114,7 +114,6 @@ export type ConfirmLinkPageProps = ConfirmLinkPageCommonProps &
 
 type Status = "ready" | "confirming" | "confirmed" | "expired" | "declined" | "error";
 
-/** The control that started the call under way, which shows the wait as `Button`'s `busy`. */
 type Pressed = "pick" | "confirm" | "decline" | "retry";
 
 const SLOW_AFTER_MS = 10_000;
@@ -127,7 +126,6 @@ const PICK_LINE = "Pick the number shown on the screen where you started.";
 
 const TYPE_LINE = "Type the number shown on the screen where you started.";
 
-/** What the field may hold while it is typed into: nothing, or up to six digits. */
 const DIGITS_SO_FAR = /^\d{0,6}$/;
 
 const ERROR_LINE = "We couldn't confirm this email just now.";
@@ -142,13 +140,6 @@ const SLOW_LINE = "This is taking longer than usual. Keep this page open.";
 
 const EXPIRED_HEADING = "This link no longer works";
 
-/**
- * What the refusal says to do next. A sign-up's, recovery's or email
- * change's waiting screen keeps reading "Check your email" after its link is
- * refused here, as it does for an address nobody was mailed, so the way
- * forward is its "Start again", which it shows from the first moment. Step-up's
- * waiting screen learns of the refusal itself and offers a new link.
- */
 const EXPIRED_BODY = {
   "sign-up":
     "It has expired or was already used. If you confirmed it already, go back to where you started and carry on. If not, go back to where you started and choose Start again.",
@@ -168,18 +159,8 @@ const IF_NOT_ASKED = {
   "email-change": "If you didn't, choose “I didn't ask for this” below.",
 } as const satisfies Record<ConfirmLinkPurpose, string>;
 
-/**
- * What the expired page says of wrong numbers: that one ends a link, and the
- * flow's lockout rule. The same on every expired page, so it says the rule and
- * never whether a number was wrong or a lockout holds.
- */
 const expiredRule = (rule: string) => `A wrong number ends a link too. ${rule}`;
 
-/**
- * What the expired page adds for a flow whose unasked link is itself a warning:
- * an unasked step-up means someone else may be signed in, whatever became of
- * the link.
- */
 const EXPIRED_WARNING = {
   "sign-up": undefined,
   recovery: undefined,
@@ -199,7 +180,6 @@ const DECLINED_BODY = {
     "Nothing was confirmed. You can close this page. If you did ask for it, go back to where you started and choose Start again.",
 } as const satisfies Record<ConfirmLinkPurpose, string>;
 
-/** What the device that began can do once this one confirms. */
 const FINISH = {
   "sign-up": "finish signing up",
   recovery: "get back into your account",
@@ -207,13 +187,11 @@ const FINISH = {
   "email-change": "finish changing your email",
 } as const satisfies Record<ConfirmLinkPurpose, string>;
 
-/** The answers that fit what was sent: a number is confirmed, a decline declined; either can be refused. */
 function fits(attempt: string | null, outcome: ConfirmOutcome): boolean {
   if (outcome === "expired") return true;
   return attempt === null ? outcome === "declined" : outcome === "confirmed";
 }
 
-/** A list the page can offer: three to five numbers, each well formed, none twice. */
 function offerable(candidates: Candidates | undefined): boolean {
   if (candidates === undefined) return false;
   if (candidates.length < FEWEST_CANDIDATES || candidates.length > MOST_CANDIDATES) return false;
@@ -281,7 +259,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
 
   const [status, setStatus] = createSignal<Status>("ready");
   const [slow, setSlow] = createSignal(false);
-  // Boxed, because `null` (the decline) is an attempt and `undefined` is none.
   const [attempt, setAttempt] = createSignal<{ pick: string | null }>();
   const [pressed, setPressed] = createSignal<Pressed>();
 
@@ -289,7 +266,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
 
   const ruleId = createUniqueId();
 
-  /** The flow's lockout rule, or nothing where the host cannot tell the flow. */
   const rule = () => (props.showLockoutRule === false ? undefined : lockoutRule(props.purpose));
 
   const usable = createMemo(() => offerable(props.candidates));
@@ -301,10 +277,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
       ? props.initialOutcome
       : undefined;
 
-  /**
-   * What the page draws. Until something is sent: the host's opening answer,
-   * or, for a list it cannot offer, a link that no longer works.
-   */
   const view = (): Status => {
     if (status() !== "ready") return status();
     const open = opening();
@@ -315,12 +287,10 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
 
   const declining = () => attempt()?.pick === null;
 
-  /** Whether `control` started the call under way. */
   const busy = (control: Pressed) => view() === "confirming" && pressed() === control;
 
   const retrying = () => busy("retry");
 
-  /** The label of a busy Confirm, decline or Try again: the wait it started. */
   const waitLabel = () => (declining() ? "Cancelling…" : "Confirming…");
 
   function stopSlowTimer() {
@@ -344,8 +314,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
       setSlow(false);
       setStatus("confirming");
     });
-    // The control that started the call is busy and keeps focus. Focus left
-    // anywhere else, on a choice that has just disabled, goes to the heading.
     if (document.activeElement?.getAttribute("aria-busy") !== "true") heading?.focus();
     slowTimer = setTimeout(() => {
       slowTimer = undefined;
@@ -355,9 +323,7 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
     try {
       const outcome = await props.onConfirm(pick);
       if (fits(pick, outcome)) next = outcome;
-    } catch {
-      // Shown as the fixed error line; the thrown text never reaches the page.
-    }
+    } catch {}
     stopSlowTimer();
     setSlow(false);
     show(next);
@@ -367,11 +333,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
     if (isPairingCode(entry())) void send(entry(), "confirm");
   }
 
-  /**
-   * Refuses an insertion that would leave anything but up to six digits in the
-   * field, so a stray keystroke or paste does nothing. What is already there is
-   * never changed, so the page sends exactly what was typed.
-   */
   function refuseNonDigits(event: InputEvent & { currentTarget: HTMLInputElement }) {
     if (!event.inputType.startsWith("insert")) return;
     const input = event.currentTarget;
@@ -382,7 +343,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
     if (!DIGITS_SO_FAR.test(next)) event.preventDefault();
   }
 
-  /** Enter confirms a valid entry, and never submits a form around the page. */
   function enterConfirms(event: KeyboardEvent) {
     if (event.key !== "Enter") return;
     event.preventDefault();
@@ -430,8 +390,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
     return "Confirm this email";
   };
 
-  // From the page's own state, not `view()`: an opening answer, or a list it
-  // cannot offer, is drawn from the start, and nothing has changed to be said.
   const spoken = () => {
     switch (status()) {
       case "ready":
@@ -440,7 +398,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
         if (slow()) return SLOW_LINE;
         return declining() ? "Cancelling…" : "Confirming…";
       case "error":
-        // The error line is an alert of its own.
         return "";
       case "confirmed":
         return `Confirmed. ${confirmedSentence()}`;
@@ -462,9 +419,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
 
   const asking = () => view() === "ready" || view() === "confirming" || view() === "error";
 
-  // Open after an error too: a person who did not ask must still be able to
-  // say so when the last call failed. It sends `null` as a new attempt; Try
-  // again repeats the last one.
   const declineButton = () => (
     <Button
       type="button"
@@ -530,22 +484,15 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
             when={typing()}
             fallback={
               <div class="flex flex-col gap-2">
-                {/* One column at every width: a number runs to six digits, and
-                    five of them do not fit a row of the card. */}
                 <fieldset
                   class="flex min-w-0 flex-col gap-2"
                   aria-describedby={rule() ? ruleId : undefined}
                 >
-                  {/* With a rule under it, the instruction sits 6px over it, as
-                      a Field's label sits over what it names, and the rule 8px
-                      over the numbers. */}
                   <legend
                     class={`text-ui-sm text-ui-ink-secondary leading-ui-snug ${rule() ? "mb-1.5" : "mb-2"}`}
                   >
                     {PICK_LINE}
                   </legend>
-                  {/* Field's hint, under the instruction rather than under the
-                      numbers, so it is read before a pick. */}
                   <Show when={rule()}>
                     {(stated) => (
                       <p id={ruleId} class="text-ui-xs text-ui-ink-secondary leading-ui-snug">
@@ -555,8 +502,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
                   </Show>
                   <For each={props.candidates}>
                     {(candidate) => {
-                      // A number keeps its digits while busy: the line under
-                      // the choices says "You picked {n}. Confirming…".
                       const tapped = () => busy("pick") && attempt()?.pick === candidate;
                       return (
                         <Button
@@ -583,9 +528,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
             }
           >
             <div class="flex flex-col gap-4">
-              {/* A plain label, as every auth form field has. Not `OtpInput`:
-                  its six boxes are a fixed length, and the number runs from
-                  one digit to six, which the page does not know. */}
               <Field labelTreatment="plain" label={TYPE_LINE} hint={rule()}>
                 {(field) => (
                   <Input
@@ -628,7 +570,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
         <Show when={view() === "confirming" || view() === "error" ? attempt() : undefined}>
           {(last) => (
             <div class="flex flex-col gap-2">
-              {/* A decline's wait is named by the busy control's own label. */}
               <Show when={last().pick}>
                 {(pick) => (
                   <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">
@@ -652,8 +593,6 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
           )}
         </Show>
 
-        {/* Kept while its own retry runs, so the control that started the
-            wait is the one that shows it and keeps focus. */}
         <Show when={view() === "error" || retrying()}>
           <Button
             type="button"

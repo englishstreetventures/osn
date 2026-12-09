@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Dev environment (cire + OSN identity)
@@ -148,7 +148,7 @@ The musubi stack gives `osn-api-dev` zap-api-dev's and cire-api-dev's origins
 (`OSN_DELETION_ABSENT_APPS = "pulse"`): a dev deletion asks Zap and cire for
 their previews and, after the window, erases there, and skips Pulse, which has
 no dev API. `CIRE_API_URL` is also where osn-api-dev ends cire organiser
-sessions; cire-api-dev needs no new secret for the deletion's calls. `OSN_DELETION_FANOUT_MAX_JOBS` is unset, so each cron run reaches
+sessions; cire-api-dev needs no new secret for the deletion's calls. `cire/infra/tests/cross-stack.test.ts` holds osn-api's `CIRE_API_URL` and cire client id equal to cire-api's own `CIRE_API_ORIGIN` and `CIRE_OIDC_CLIENT_ID`. `OSN_DELETION_FANOUT_MAX_JOBS` is unset, so each cron run reaches
 at most 4 jobs ([[account-deletion#The app contract]]).
 
 ---
@@ -376,6 +376,16 @@ a list, a search and a dashboard count all have enough rows to be honest. **No
 real guest's details are copied into dev** — the synthetic names, codes and
 dietary notes are invented and deterministic. The seed is `INSERT OR IGNORE`,
 so it never overwrites a row a tester changed.
+
+`cire/db/seed/dev-seed.sql` is generated: after editing anything under
+`cire/db/seed/data/`, run `bun run --cwd cire/db seed:generate` and commit the
+output; never edit the SQL by hand. `cire/db/tests/seed/seed.test.ts`
+regenerates it and fails CI on any byte of drift, so `seed/data/households.ts`
+draws from a fixed-seed PRNG in a fixed order: never use `Math.random` or
+`Date.now` there, and append to a weighted list rather than reorder it. Seed
+rows skip the API's validators, so every value must still pass them. A budget
+category, for one, must be a key in `cire/api/src/lib/service-categories.ts`,
+or the row seeds and then refuses every organiser write.
 
 The osn seed holds the cire OIDC client row and cire-api's ARC key, nothing else.
 A re-import never re-enables a client or a key someone disabled or revoked in
@@ -733,6 +743,8 @@ route, every parameter and every error shape, and nothing reads it at runtime.
 generated clients are built from those files, and each generator boots its own
 app to produce one. So a deployed public host gains nothing by serving it and
 saves an attacker the cheapest reconnaissance step there is.
+
+The committed documents pass through `normalize` ([normalize.ts](../../shared/openapi-tools/src/normalize.ts)), because swift-openapi-generator rejects what `@elysiajs/openapi` writes. It fixes four shapes: void content on a 204, OpenAPI 3.0's `nullable`, an `anyOf` with a null branch (from which the generator drops the whole field), and a bare name in a nested `$ref`. The plugin's `exclude.paths` matches by exact string and ignores a RegExp entry, so excluded prefixes are dropped after rendering. Keys are sorted, so CI's freshness diff compares a stable file.
 
 > [!important] The tier comes from the `env` binding, never `process.env`
 > On workerd `process.env` is a shim populated from `[vars]` on first access,

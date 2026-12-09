@@ -1,11 +1,3 @@
-/**
- * The pure-function tests beside this one feed `rewriteScales` strings and
- * never touch the filesystem, so they prove nothing about whether the binary
- * walks a tree, writes files, honours `--dry`, or prints a skip report anyone
- * can act on. These run the real script as a subprocess against a throwaway
- * fixture tree, the way `bun run scripts/codemod-scale.ts <app>/src` does.
- */
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -51,9 +43,6 @@ test("--dry changes nothing on disk", async () => {
 });
 
 test("names every computed value it left alone", async () => {
-  // The report is the reviewable artefact: "19 computed skipped" has to be
-  // visible, or the difference between the total and the rewritten count is
-  // something a reader has to notice for themselves.
   const dir = await fixture({
     "src/Hero.tsx": '<h1 class="text-[calc(clamp(2rem,5vw,3rem)*var(--invite-heading-scale,1))]">',
     "src/Badge.tsx": '<span class="text-[1em]">',
@@ -75,9 +64,6 @@ test("walks .tsx and .astro, and skips node_modules and dist", async () => {
   });
   const { stdout } = await run(dir);
   expect(stdout).toContain("2 value(s) across 2 file(s)");
-  // A `.ts` file can hold a class string, but rewriting one means deciding it
-  // is markup rather than data; the two that are unambiguously markup are the
-  // ones this touches.
   expect(await readFile(join(dir, "src/C.ts"), "utf8")).toContain("text-[0.72rem]");
   expect(await readFile(join(dir, "node_modules/pkg/D.tsx"), "utf8")).toContain("text-[0.72rem]");
   await rm(dir, { recursive: true });

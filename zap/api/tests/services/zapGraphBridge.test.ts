@@ -1,9 +1,6 @@
 import { Effect } from "effect";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// Mock @shared/crypto so key generation never hits the real Web Crypto API
-// (generateArcKeyPair is slow in the test env). Mirrors the pulse graphBridge
-// test setup.
 vi.mock("@shared/crypto", () => ({
   generateArcKeyPair: vi.fn().mockResolvedValue({
     privateKey: {} as CryptoKey,
@@ -30,9 +27,6 @@ function mockFetch(response: unknown, status = 200) {
   );
 }
 
-// The tier vars, NODE_ENV and the stable-key pair decide what the bridge
-// refuses and whether it registers, so the shell's own decide nothing here:
-// each test starts local, with NODE_ENV=test and no stable key.
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.stubEnv("NODE_ENV", "test");
@@ -85,11 +79,6 @@ describe("areConnected", () => {
   });
 });
 
-// ── osn-api's origin ────────────────────────────────────────────────────────
-
-// Each names a deployed tier. A tier var alone is how the Bun host knows one;
-// NODE_ENV=production alone is how a deployed Worker does, since its bundle
-// compiles it in.
 const DEPLOYED_TIERS = [
   ["OSN_ENV=dev, with NODE_ENV unset", { NODE_ENV: undefined, OSN_ENV: "dev" }],
   ["ZAP_ENV=staging, with NODE_ENV unset", { NODE_ENV: undefined, ZAP_ENV: "staging" }],
@@ -145,8 +134,6 @@ describe("osn-api origin", () => {
     );
   });
 
-  // workerd fills `process.env` only inside a handler, so the origin is read
-  // at each call: this sets it after the module has loaded.
   it("calls the https origin set after the module loaded, on a deployed tier", async () => {
     stubEnvs({ NODE_ENV: "production", OSN_ENV: "dev" });
     vi.stubEnv("OSN_API_URL", "https://osn.deployed.test");
@@ -158,10 +145,6 @@ describe("osn-api origin", () => {
   });
 });
 
-// ── redirects ───────────────────────────────────────────────────────────────
-
-// The credential goes to the configured origin and nowhere else: a redirect,
-// to `http://` or anywhere, comes back as its 3xx status and fails the call.
 describe("a redirect from osn-api", () => {
   function redirectOnce() {
     return vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
@@ -190,8 +173,6 @@ describe("a redirect from osn-api", () => {
     expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
   });
 });
-
-// ── registration without the service secret ────────────────────────────────
 
 describe("registerWithOsnApi with INTERNAL_SERVICE_SECRET unset", () => {
   it.each(DEPLOYED_TIERS)("throws and sends nothing, under %s", async (_, tier) => {

@@ -1,15 +1,3 @@
-// scripts/install-chromium-system-libraries.sh, one test per way a cached
-// package could reach apt unchecked, or the cache the workflow saves could
-// end up wrong. The script runs as root in CI and puts packages from a cache
-// in apt's archive, from which apt installs them; a cache is restored from
-// GitHub's store, so it is input, not trust. Each test runs the whole script
-// against a fake apt (fake-apt.ts) that installs whatever it finds in the
-// archive, and checks that only bytes the signed index names got there, that
-// apt downloaded the rest, and what the cache holds afterwards. The last
-// cases hold dpkg's lock against the step, as a dpkg left running by an
-// attempt cut mid-install does, and check that each attempt waits for it, for
-// how long, and what the step says when it gives up.
-
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -26,8 +14,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Each run starts bash, retry.sh and a Bun process per fake apt call; the
-// limit is the backstop for one that hangs, as a FIFO read would.
 setDefaultTimeout(30_000);
 
 const INSTALL = join(import.meta.dir, "..", "install-chromium-system-libraries.sh");
@@ -39,26 +25,17 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** One package the mirror holds. */
 interface Pkg {
   readonly name: string;
   readonly version: string;
   readonly arch: string;
-  /**
-   * The architecture variant apt names the file by, as on an Ubuntu 26.04
-   * runner, whose apt writes `_amd64v3.deb` for a package whose record says
-   * `Architecture: amd64`. Default: the architecture itself.
-   */
   readonly variant?: string;
-  /** Whether install-deps installs it. Default true. */
   readonly needed?: boolean;
 }
 
-/** The file name apt gives a package in its archive: `:` in a version is `%3a`. */
 const fileOf = (pkg: Pkg) =>
   `${pkg.name}_${pkg.version.replaceAll(":", "%3a")}_${pkg.variant ?? pkg.arch}.deb`;
 
-/** The mirror's bytes for a package: unique to its name, version and architecture. */
 const bytesOf = (pkg: Pkg) => `deb ${pkg.name} ${pkg.version} ${pkg.arch}\n`;
 
 const sha256 = (bytes: string | Buffer) =>
@@ -74,10 +51,6 @@ interface World {
 
 let next = 0;
 
-/**
- * A fake runner: the mirror and its signed index, an empty archive, and stubs
- * on a PATH of its own. The cache is the directory `cacheName` in it.
- */
 function world(mirror: readonly Pkg[], cacheName = "cache"): World {
   next += 1;
   const dir = mkdtempSync(join(scratch, `case-${next}-`));
@@ -122,14 +95,10 @@ function world(mirror: readonly Pkg[], cacheName = "cache"): World {
     writeFileSync(join(w.bin, tool), `#!/usr/bin/env bash\n${body}\n`);
     chmodSync(join(w.bin, tool), 0o755);
   };
-  // The runner user's sudo runs the command as root; here it just runs it.
   stub("sudo", 'exec "$@"');
   for (const tool of ["apt-get", "apt-cache", "dpkg", "bunx"]) {
     stub(tool, `exec "${process.execPath}" "${FAKE_APT}" "${dir}" ${tool} "$@"`);
   }
-  // fake-apt.ts's clock: `sleep 1` is one tick in the log and takes no time,
-  // so a minute's wait for dpkg's lock runs at once. Any other sleep, such as
-  // retry.sh's 0.1 s, is real.
   stub(
     "sleep",
     `if [ "$*" = 1 ]; then echo "sleep 1" >>"${dir}/log"; exit 0; fi\nexec /bin/sleep "$@"`,
@@ -137,7 +106,6 @@ function world(mirror: readonly Pkg[], cacheName = "cache"): World {
   return w;
 }
 
-/** Puts a file in the cache under `file`, holding `bytes`. */
 const cacheFile = (w: World, file: string, bytes: string) =>
   writeFileSync(join(w.cache, file), bytes);
 
@@ -145,9 +113,7 @@ interface Run {
   readonly status: number | null;
   readonly output: string;
   readonly log: readonly string[];
-  /** What the archive held when install-deps ran. */
   readonly archiveAtInstall: readonly string[];
-  /** Each file installed: the SHA-256 of the bytes apt took, and where it took them from. */
   readonly installed: ReadonlyMap<string, { readonly sha: string; readonly from: string }>;
   readonly downloaded: readonly string[];
 }
@@ -183,13 +149,11 @@ function install(w: World): Run {
   };
 }
 
-/** Each file in the cache and the bytes it holds. */
 const cacheContents = (w: World) =>
   Object.fromEntries(
     readdirSync(w.cache).map((file) => [file, readFileSync(join(w.cache, file), "utf8")]),
   );
 
-/** Each needed package was installed with the mirror's bytes, from `from`. */
 function expectGenuine(run: Run, expected: ReadonlyArray<readonly [Pkg, "archive" | "network"]>) {
   expect(Object.fromEntries(run.installed), run.output).toEqual(
     Object.fromEntries(
@@ -205,28 +169,16 @@ const GAMMA: Pkg = { name: "fonts-gamma", version: "1.0", arch: "all" };
 const LIB64: Pkg = { name: "libfoo1", version: "1.0", arch: "amd64" };
 const LIB32: Pkg = { name: "libfoo1", version: "1.0", arch: "i386", needed: false };
 
-/** The prefix of the one warning the script prints when it carries on without apt. */
 const SKIPPED = "::warning::install-chromium-system-libraries: skipped apt: ";
 
-/** The start of the line the script prints when it fails rather than carry on without apt. */
 const NOT_SKIPPED = "install-chromium-system-libraries: not skipped: ";
 
-/**
- * The line the script prints once its attempts end, whatever their result:
- * how long it ran, and how many packages in apt's archive came from the cache
- * and how many apt downloaded, with their size.
- */
 const tally = (fromCache: number, downloaded: number, bytes: number) =>
   new RegExp(
     `^install-chromium-system-libraries: took \\d+ s; packages in apt's archive: ${fromCache} from the cache, ${downloaded} downloaded \\(${bytes} bytes\\)$`,
     "m",
   );
 
-/**
- * What `apt-get update` printed in each attempt of ci.yml run 43054765174 on
- * 2026-11-11, when the runner could resolve none of Ubuntu's mirrors: one
- * other repository answered, the Ubuntu ones never did.
- */
 const UNREACHABLE = [
   "Get:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease [3964 B]",
   "Ign:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease",
@@ -237,7 +189,6 @@ const UNREACHABLE = [
   "",
 ].join("\n");
 
-/** apt's own words for an index it fetched and could not trust (methods/gpgv.cc, apt-pkg/acquire-item.cc). */
 const UNTRUSTED: Readonly<Record<string, string>> = {
   NO_PUBKEY: [
     "Err:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease",
@@ -257,10 +208,6 @@ const UNTRUSTED: Readonly<Record<string, string>> = {
   ].join("\n"),
 };
 
-/**
- * What `apt-get update` warns when an index fails its signature check and apt
- * holds an older copy: it keeps that copy (apt-pkg/acquire-item.cc).
- */
 const UNTRUSTED_KEPT = [
   "Err:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease",
   "  The following signatures were invalid: BADSIG 871920D1991BC93C Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>",
@@ -268,7 +215,6 @@ const UNTRUSTED_KEPT = [
   "",
 ].join("\n");
 
-/** Makes every `apt-get update` print `text` and fail without an index. */
 const unreachable = (w: World, text: string) => writeFileSync(join(w.dir, "update-fails"), text);
 
 describe("install-chromium-system-libraries.sh", () => {
@@ -283,24 +229,13 @@ describe("install-chromium-system-libraries.sh", () => {
       [EPOCH, "archive"],
     ]);
     expect(run.downloaded).toEqual([]);
-    // The fake apt-cache knows nothing until `apt-get update` has run, so the
-    // check read the index the attempt had just fetched.
     expect(run.log.indexOf("apt-get update")).toBeLessThan(
       run.log.findIndex((line) => line.startsWith("apt-cache show")),
     );
     expect(run.log).toContain(`apt-cache show ${EPOCH.name}=${EPOCH.version}`);
     expect(run.output).toMatch(tally(2, 0, 0));
-    // A mirror apt reaches installs as it always has: no dry run, no warning.
     expect(run.log).not.toContain("install-deps --dry-run");
     expect(run.output).not.toMatch(/^::warning::/m);
-    // Without the first line apt deletes what it downloads and the cache saves
-    // nothing. The second spares each connection a DNS query no mirror answers;
-    // when names do not resolve, that query is half the wait. The third makes an
-    // index that fails its signature check fail the update, where apt would
-    // otherwise keep the old copy and carry on. The fourth makes Playwright's
-    // `apt-get install` wait up to 60 s for dpkg's lock instead of failing the
-    // attempt at once. Retries and timeouts are the image's own (zz-retries),
-    // which apt reads after this file.
     expect(
       readFileSync(join(w.dir, "root", "etc", "apt", "apt.conf.d", "80-ci-chromium"), "utf8"),
     ).toBe(
@@ -312,7 +247,6 @@ describe("install-chromium-system-libraries.sh", () => {
         "",
       ].join("\n"),
     );
-    // A free lock costs no wait.
     expect(run.log).not.toContain("sleep 1");
     expect(run.output).not.toContain("configure-dpkg:");
   });
@@ -330,7 +264,6 @@ describe("install-chromium-system-libraries.sh", () => {
     ]);
     expect(run.downloaded).toEqual([fileOf(BETA)]);
     expect(run.output).toMatch(new RegExp(`^::warning::.*dropped ${fileOf(BETA)}`, "m"));
-    // The cached file of BETA's name is not the one apt installed.
     expect(run.output).toMatch(tally(1, 1, bytesOf(BETA).length));
     expect(readFileSync(join(w.cache, fileOf(BETA)), "utf8")).toBe(bytesOf(BETA));
     expect(readFileSync(join(w.cache, fileOf(ALPHA)), "utf8")).toBe(bytesOf(ALPHA));
@@ -345,7 +278,6 @@ describe("install-chromium-system-libraries.sh", () => {
     expect(run.archiveAtInstall).toEqual([]);
     expectGenuine(run, [[BETA, "network"]]);
     expect(run.output).toMatch(new RegExp(`^::warning::.*dropped ${fileOf(old)}`, "m"));
-    // A superseded version left in the cache would be saved with it, run after run.
     expect(readdirSync(w.cache)).toEqual([fileOf(BETA)]);
     expect(readFileSync(join(w.cache, fileOf(BETA)), "utf8")).toBe(bytesOf(BETA));
   });
@@ -358,14 +290,12 @@ describe("install-chromium-system-libraries.sh", () => {
     writeFileSync(join(w.dir, "fail"), "");
     const before = cacheContents(w);
     const run = install(w);
-    // apt's own status, through retry.sh and out of the step.
     expect(run.status, run.output).toBe(100);
     expect(run.log.filter((line) => line === "install-deps")).toHaveLength(3);
     expect(run.output.match(/^::warning::retry\.sh: /gm)?.length, run.output).toBe(3);
     expect(run.output.match(/^::error::/gm)?.length, run.output).toBe(1);
     expect(run.output).toMatch(tally(1, 0, 0));
     expect(run.output).not.toContain("kept for the cache");
-    // Neither emptied nor swapped for a partial archive a later save would keep.
     expect(cacheContents(w)).toEqual(before);
   });
 
@@ -402,7 +332,6 @@ describe("install-chromium-system-libraries.sh", () => {
     const LIB64V3: Pkg = { ...LIB64, variant: "amd64v3" };
     const w = world([LIB64V3, LIB32]);
     cacheFile(w, fileOf(LIB64V3), bytesOf(LIB32));
-    // The genuine amd64 bytes, under names that are not amd64 or a variant of it.
     cacheFile(w, "libfoo1_1.0_amd64x.deb", bytesOf(LIB64));
     cacheFile(w, "libfoo1_1.0_amd64v.deb", bytesOf(LIB64));
     const run = install(w);
@@ -429,16 +358,13 @@ describe("install-chromium-system-libraries.sh", () => {
     expectGenuine(run, [[ALPHA, "network"]]);
     expect(existsSync(join(w.work, "pwned"))).toBe(false);
     expect(readdirSync(w.work)).toEqual([]);
-    // A workflow command starts a line; no line here may be one a name wrote.
     expect(run.output).not.toContain("::error::");
     expect(run.output.match(/^::warning::/gm)?.length, run.output).toBe(bad.length);
-    // A % in a name is escaped as workflow-command data, so it shows as written.
     expect(run.output).toContain("dropped fonts-alpha_1%252e0-1_all.deb");
   });
 
   test("a cache entry named as a genuine package that is a symlink, a FIFO or a directory is dropped, and the run does not hang on it", () => {
     const w = world([ALPHA, BETA, GAMMA]);
-    // The symlink's target holds the genuine bytes: only the kind of entry is wrong.
     symlinkSync(join(w.dir, "mirror", fileOf(ALPHA)), join(w.cache, fileOf(ALPHA)));
     expect(spawnSync("mkfifo", [join(w.cache, fileOf(BETA))]).status).toBe(0);
     mkdirSync(join(w.cache, fileOf(GAMMA)));
@@ -453,7 +379,6 @@ describe("install-chromium-system-libraries.sh", () => {
       [GAMMA, "network"],
     ]);
     expect(run.output.match(/^::warning::.*not a regular file/gm)?.length, run.output).toBe(3);
-    // The symlink leads to the bytes apt downloaded, but apt did download them.
     expect(run.output).toMatch(
       tally(0, 3, bytesOf(ALPHA).length + bytesOf(BETA).length + bytesOf(GAMMA).length),
     );
@@ -462,8 +387,6 @@ describe("install-chromium-system-libraries.sh", () => {
   test("the bytes checked are the bytes copied: a copy that differs from the cached file is dropped", () => {
     const w = world([ALPHA]);
     cacheFile(w, fileOf(ALPHA), bytesOf(ALPHA));
-    // A cp that writes other bytes whenever it copies out of the cache, as a
-    // file changed between its check and its copy would.
     writeFileSync(
       join(w.bin, "cp"),
       [
@@ -495,7 +418,6 @@ describe("install-chromium-system-libraries.sh", () => {
     expect(run.installed.size).toBe(0);
     expect(run.log).not.toContain("install-deps --dry-run");
     expect(run.output).toContain(`${NOT_SKIPPED}apt reported a signature or hash failure`);
-    // Never read as an outage.
     expect(run.output).not.toContain(KEPT_INDEX);
     expect(cacheContents(w)).toEqual(before);
   });
@@ -503,10 +425,7 @@ describe("install-chromium-system-libraries.sh", () => {
   test("when the script cannot keep its copy of the output, the step fails, though the install passed, and leaves the cache as it found it", () => {
     const old: Pkg = { ...ALPHA, version: "0.9-1" };
     const w = world([ALPHA]);
-    // A cache the install would refresh: the old version out, the new one in.
     cacheFile(w, fileOf(old), bytesOf(old));
-    // A tee that cannot write its file, as on a full disk: it still passes
-    // what it reads on to the log, and exits 1. apt's configuration it writes.
     writeFileSync(
       join(w.bin, "tee"),
       [
@@ -529,14 +448,8 @@ describe("install-chromium-system-libraries.sh", () => {
   });
 });
 
-// The step carries on without apt only when no `apt-get update` finished, apt
-// said the network failed and never that an index was untrusted, and
-// Playwright's dry run finds nothing missing. Then it installs nothing, so no
-// cached package can reach apt; every other failure fails the step as before.
 describe("install-chromium-system-libraries.sh when apt cannot reach the mirror", () => {
   test("with nothing missing, the step passes with one warning, after three attempts, having installed nothing and left the cache as it found it", () => {
-    // retry.sh's annotations quote the command line, cache path and all; a
-    // path holding words apt's integrity errors use must not read as one.
     const w = world([ALPHA], "cache-signed-hash");
     cacheFile(w, fileOf(ALPHA), bytesOf(ALPHA));
     unreachable(w, UNREACHABLE);
@@ -550,7 +463,6 @@ describe("install-chromium-system-libraries.sh when apt cannot reach the mirror"
     expect(run.output).toContain(SKIPPED);
     expect(run.log.filter((line) => line === "apt-get update")).toHaveLength(3);
     expect(run.log.at(-1)).toBe("install-deps --dry-run");
-    // Nothing judged against an index, nothing put in the archive or installed.
     expect(
       run.log.filter((line) => line.startsWith("apt-cache show") || line === "install-deps"),
     ).toEqual([]);
@@ -604,7 +516,6 @@ describe("install-chromium-system-libraries.sh when apt cannot reach the mirror"
     expect(run.log).not.toContain("install-deps --dry-run");
     expect(run.output).toContain(`${NOT_SKIPPED}apt-get update finished`);
     expect(run.output).not.toContain(SKIPPED);
-    // In every attempt the cached package was checked after the update.
     const updates = run.log.flatMap((line, at) => (line === "apt-get update" ? [at] : []));
     const checks = run.log.flatMap((line, at) =>
       line === `apt-cache show ${ALPHA.name}=${ALPHA.version}` ? [at] : [],
@@ -639,32 +550,17 @@ describe("install-chromium-system-libraries.sh when apt cannot reach the mirror"
   });
 });
 
-/** The start of the warning the script prints when apt installed against the index copies on disk. */
 const KEPT_INDEX =
   "::warning::install-chromium-system-libraries: apt-get update could not fetch every index";
 
-/**
- * Makes the mirror's names unresolvable, as on 2026-11-11: every `apt-get
- * update`, the script's and Playwright's own, prints `UNREACHABLE` and
- * finishes keeping the index on disk only when the resolver gives up fast
- * enough (fake-apt.ts says how fast), and a download fails.
- */
 const unresolvable = (w: World) => writeFileSync(join(w.dir, "unresolvable"), UNREACHABLE);
 
-/**
- * The index the runner image was built with: the mirror's, as apt fetched
- * and checked it then, already in apt's lists before the step runs.
- */
 function indexOnDisk(w: World): void {
   const lists = join(w.dir, "root", "var", "lib", "apt", "lists");
   mkdirSync(lists, { recursive: true });
   writeFileSync(join(lists, "Packages"), readFileSync(join(w.dir, "mirror", "Packages")));
 }
 
-// With the resolver bounded, `apt-get update` gives up on names that do not
-// resolve inside its attempt, exits 0 and keeps the index on disk. Each cached
-// package is then checked against that index, as against a fresh one, and apt
-// installs what it can without the network.
 describe("install-chromium-system-libraries.sh when the mirror's names do not resolve", () => {
   test("with the cache holding what the index on disk names, the first attempt installs it all from the cache and passes with one warning", () => {
     const w = world([ALPHA, EPOCH]);
@@ -672,12 +568,9 @@ describe("install-chromium-system-libraries.sh when the mirror's names do not re
     cacheFile(w, fileOf(ALPHA), bytesOf(ALPHA));
     cacheFile(w, fileOf(EPOCH), bytesOf(EPOCH));
     unresolvable(w);
-    // On the image the fonts are not installed, so carrying on without apt is
-    // not open: only the install can pass the step.
     writeFileSync(join(w.dir, "missing"), `${ALPHA.name}\n${EPOCH.name}\n`);
     const run = install(w);
     expect(run.status, run.output).toBe(0);
-    // Both updates, the script's and Playwright's, finished in the one attempt.
     expect(run.output).not.toContain("::warning::retry.sh");
     expect(run.log.filter((line) => line === "apt-get update")).toHaveLength(1);
     expect(run.log.filter((line) => line === "install-deps")).toHaveLength(1);
@@ -697,7 +590,6 @@ describe("install-chromium-system-libraries.sh when the mirror's names do not re
 
   test("with the cache holding a newer version than the index on disk names, the step fails after three attempts with one line saying so, having put nothing unchecked in the archive", () => {
     const old: Pkg = { ...ALPHA, version: "0.9-1" };
-    // The image's index names 0.9-1; the cache was saved after 1.0-1 reached the mirror.
     const w = world([old]);
     indexOnDisk(w);
     cacheFile(w, fileOf(ALPHA), bytesOf(ALPHA));
@@ -734,17 +626,13 @@ describe("install-chromium-system-libraries.sh when the mirror's names do not re
   });
 });
 
-/** Seconds waited on fake-apt.ts's clock: one `sleep 1` line each. */
 const ticksIn = (run: Run) => run.log.filter((line) => line === "sleep 1").length;
 
-/** How many times dpkg refused to configure because its lock was held. */
 const refusalsIn = (run: Run, from = 0) =>
   run.log.slice(from).filter((line) => line === "dpkg --configure -a refused").length;
 
-/** The line fake-apt.ts logs when install-deps is cut at the limit and leaves its dpkg running. */
 const CUT = "install-deps cut at the limit: dpkg left";
 
-/** The indexes of the log lines that read apt's index, fetch it or install: what must wait for the lock. */
 const aptCalls = (run: Run) =>
   run.log.flatMap((line, at) =>
     line === "apt-get update" || line.startsWith("apt-cache show") || line === "install-deps"
@@ -752,12 +640,6 @@ const aptCalls = (run: Run) =>
       : [],
   );
 
-// dpkg never waits for its lock, and apt-get runs dpkg in a session of its own
-// (apt-pkg/deb/dpkgpm.cc, SetupSlavePtyMagic), out of reach of retry.sh's kill
-// of the attempt's process group. So an attempt cut mid-install can leave a
-// dpkg running that holds the lock against the next attempt. Each attempt
-// waits for the lock, up to 60 s, before it touches dpkg or apt, and
-// Playwright's install waits up to 60 s more.
 describe("install-chromium-system-libraries.sh when another dpkg holds dpkg's lock", () => {
   test("a lock another process holds when the attempt starts, and again when Playwright's install starts, is waited for in that attempt, which installs and passes", () => {
     const w = world([ALPHA]);
@@ -767,7 +649,6 @@ describe("install-chromium-system-libraries.sh when another dpkg holds dpkg's lo
     const run = install(w);
     expect(run.status, run.output).toBe(0);
     expect(run.output).not.toContain("::warning::retry.sh");
-    // Three seconds before `dpkg --configure -a` ran, then four in apt-get install.
     expect(ticksIn(run)).toBe(7);
     expect(refusalsIn(run)).toBe(3);
     expect(run.log.indexOf("dpkg --configure -a")).toBeGreaterThan(
@@ -775,7 +656,6 @@ describe("install-chromium-system-libraries.sh when another dpkg holds dpkg's lo
     );
     expect(run.log.indexOf("dpkg --configure -a")).toBeLessThan(run.log.indexOf("apt-get update"));
     expect(run.log).toContain("apt-get waits for dpkg's lock");
-    // dpkg's own refusal, each time, then one line saying the step waits and one when it may go on.
     expect(run.output.match(/^dpkg: error: dpkg database lock was locked by /gm)).toHaveLength(3);
     expect(run.output.match(/^configure-dpkg: waiting up to 60 s for dpkg's lock$/gm)).toHaveLength(
       1,
@@ -787,24 +667,19 @@ describe("install-chromium-system-libraries.sh when another dpkg holds dpkg's lo
   test("a dpkg left holding the lock past the wait fails the step: attempts 2 and 3 each wait 60 s, the step says the lock was the cause, and the cache is left as it was", () => {
     const w = world([ALPHA]);
     cacheFile(w, fileOf(ALPHA), bytesOf(ALPHA));
-    // Attempt 1 fetches the index and is cut mid-install; its dpkg never lets go.
     writeFileSync(join(w.dir, "leave-dpkg"), "never");
     const before = cacheContents(w);
     const run = install(w);
-    // dpkg's own status for a lock it could not take.
     expect(run.status, run.output).toBe(2);
     expect(run.output.match(/^::warning::retry\.sh: /gm)?.length, run.output).toBe(3);
-    // Attempts 2 and 3 each ask dpkg once, then once after each of 60 seconds.
     expect(ticksIn(run)).toBe(120);
     expect(refusalsIn(run)).toBe(122);
     expect(
       run.output.match(/^configure-dpkg: dpkg's lock was still held after 60 s$/gm),
     ).toHaveLength(2);
-    // Nothing after the cut read or fetched an index or installed.
     const cut = run.log.indexOf(CUT);
     expect(cut, run.log.join("\n")).toBeGreaterThan(-1);
     expect(aptCalls(run).filter((at) => at > cut)).toEqual([]);
-    // An update had finished, yet the reason given is the lock.
     expect(run.output.match(new RegExp(`^${NOT_SKIPPED}.*$`, "gm")), run.output).toEqual([
       `${NOT_SKIPPED}dpkg's lock was still held when the last attempt stopped waiting for it`,
     ]);
@@ -812,14 +687,11 @@ describe("install-chromium-system-libraries.sh when another dpkg holds dpkg's lo
     expect(run.installed.size).toBe(0);
     expect(run.output).not.toContain("kept for the cache");
     expect(cacheContents(w)).toEqual(before);
-    // 122 polls, each a fake dpkg in a Bun process of its own: 9.6 s on a
-    // laptop. The limit is the backstop for a wait that never ends.
   }, 90_000);
 
   test("only the last attempt's give-up names the lock as the cause: when an earlier attempt gave up and the last failed on the network, the step goes on without apt as before", () => {
     const w = world([ALPHA]);
     cacheFile(w, fileOf(ALPHA), bytesOf(ALPHA));
-    // Attempt 1 gives up after 60 s; the lock comes free 5 s into attempt 2.
     writeFileSync(join(w.dir, "dpkg-lock"), "4242 65\n");
     unreachable(w, UNREACHABLE);
     const before = cacheContents(w);
@@ -853,7 +725,6 @@ describe("install-chromium-system-libraries.sh when another dpkg holds dpkg's lo
       "dpkg: error: dpkg database lock was locked by /usr/bin/dpkg process with pid 3014",
     );
     expect(run.output).toMatch(/^configure-dpkg: dpkg's lock came free after 5 s$/m);
-    // Attempt 2's update, its check of the cached package and its install, each after the last second waited.
     const after = aptCalls(run).filter((at) => at > cut);
     expect(after.map((at) => run.log[at])).toEqual([
       "apt-get update",
@@ -868,7 +739,6 @@ describe("install-chromium-system-libraries.sh when another dpkg holds dpkg's lo
 
   test("a fatal dpkg error that is not about the lock fails each attempt at once, without waiting", () => {
     const w = world([ALPHA]);
-    // Exit 2, as dpkg's refusal of a held lock exits, so only the message tells them apart.
     writeFileSync(
       join(w.dir, "dpkg-fails"),
       "dpkg: error: parsing file '/var/lib/dpkg/status' near line 5 package 'fonts-alpha':\n missing 'Architecture' field\n",

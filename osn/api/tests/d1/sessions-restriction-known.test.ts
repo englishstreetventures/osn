@@ -7,21 +7,6 @@ import { Miniflare } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-/**
- * A session's restriction record is a known one, and only on a restricted
- * row, on real D1, whoever writes it. Migration
- * 20261126022912_sessions_restriction_known creates two triggers that refuse
- * a `restricted_amr` outside 'webauthn', 'otp', 'totp' and 'signup', or one
- * beside a NULL `restricted_until`, on insert and on an update of either
- * column, and changes no stored row.
- *
- * Every database here is built from the migration files, never from
- * `createSchemaSql()`, so it tests the DDL production runs rather than the
- * test copy of it. The refusals run on the whole chain, so a later migration
- * that drops the triggers turns them red. The migration's own behaviour runs
- * on the chain up to and including its file, with rows stored before it.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -30,9 +15,7 @@ const RESTRICTION_CHECK = "20261126022912_sessions_restriction_known.sql";
 const REFUSAL = "session restriction record is not known or has no deadline";
 const TRIGGERS = ["sessions_restriction_known", "sessions_restriction_known_update"];
 
-/** Every migration, in the order a deployed database applies them. */
 const CHAIN = listMigrations(MIGRATIONS_DIR);
-/** The chain before the check: the database the migration meets. */
 const BEFORE_CHECK = CHAIN.slice(0, CHAIN.indexOf(RESTRICTION_CHECK));
 
 const statementsOf = (file: string): readonly string[] =>
@@ -40,7 +23,6 @@ const statementsOf = (file: string): readonly string[] =>
 
 let mf: Miniflare;
 
-/** A fresh in-memory D1 database, with `files` applied in order and one account. */
 async function database(binding: string, files: readonly string[]): Promise<D1Database> {
   const d1 = (await mf.getD1Database(binding)) as unknown as D1Database;
   for (const file of files) await applyFile(d1, file);
@@ -56,7 +38,6 @@ async function applyFile(d1: D1Database, file: string): Promise<void> {
   for (const statement of statementsOf(file)) await d1.prepare(statement).run();
 }
 
-/** A session on the one account, with the restriction pair given. */
 const addSession = (d1: D1Database, id: string, until: number | null, amr: string | null) =>
   d1
     .prepare(
@@ -90,7 +71,6 @@ const triggerNames = async (d1: D1Database) =>
       .all<{ name: string }>()
   ).results.map((row) => row.name);
 
-/** The error a write fails with, or "accepted" when D1 takes it. */
 async function refusal(write: Promise<unknown>): Promise<string> {
   try {
     await write;
@@ -101,7 +81,6 @@ async function refusal(write: Promise<unknown>): Promise<string> {
 }
 
 beforeAll(async () => {
-  // One workerd process; each binding is its own in-memory database.
   mf = new Miniflare({
     modules: true,
     script: "export default { fetch() { return new Response('ok'); } };",
@@ -138,7 +117,6 @@ describe("a session's restriction record on D1, after every migration", () => {
     await addSession(d1, "ses_signup", 900, "signup");
     for (const amr of ["webauthn", "otp", "totp"]) await addSession(d1, `ses_${amr}`, 900, amr);
     await addSession(d1, "ses_ordinary", null, null);
-    // The shape restricted rows written before migration 0009 hold.
     await addSession(d1, "ses_unrecorded", 900, null);
 
     expect(await restrictionOf(d1, "ses_signup")).toEqual({
@@ -205,8 +183,6 @@ describe("the restriction check over rows stored before it", () => {
     await addSession(d1, "ses_otp", 900, "otp");
     await addSession(d1, "ses_ordinary", null, null);
     await addSession(d1, "ses_unrecorded", 900, null);
-    // A pair no writer produces, which the check refuses only when it is
-    // written again.
     await addSession(d1, "ses_unpaired", null, "otp");
     before = await sessionRows(d1);
     await applyFile(d1, RESTRICTION_CHECK);
@@ -237,7 +213,6 @@ it("the restriction check runs again from the top, after a whole run and after a
   const d1 = await database("RERUN", BEFORE_CHECK);
   await addSession(d1, "ses_again", 900, "signup");
 
-  // A run that stopped after its first statement, then the whole file twice.
   await d1.prepare(statementsOf(RESTRICTION_CHECK)[0]!).run();
   await applyFile(d1, RESTRICTION_CHECK);
   await applyFile(d1, RESTRICTION_CHECK);

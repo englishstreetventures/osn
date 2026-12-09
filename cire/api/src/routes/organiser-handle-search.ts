@@ -11,32 +11,14 @@ import type { OsnConnectionSearchResolver, OsnHandleSearchResolver } from "../se
 
 const PREFIX = "/api/organiser";
 
-/** Max suggestions returned, however many sources contributed to them. */
 const MAX_SUGGESTIONS = 8;
 
-/**
- * Shortest query the GLOBAL handle search can answer with anything. osn-api's
- * `/graph/internal/profile-search` floors at 2 characters *after* stripping the
- * `@`, so a shorter query is a signature plus a round trip to be told "empty".
- * Mirrored here — via the same `normaliseHandleQuery` that endpoint uses, so the
- * two floors stay in lockstep by construction rather than by comment.
- *
- * The CONNECTION source has no such floor: it searches one organiser's own
- * graph, where even a single character narrows a list they can already read.
- */
 const MIN_GLOBAL_SEARCH_LEN = 2;
 
-/** One suggestion as the organiser portal consumes it. */
 interface Suggestion {
   profileId: string;
   handle: string;
   displayName: string | null;
-  /**
-   * True when this profile is one of the caller's own OSN connections. Drives
-   * the portal's "Connected" badge and the grouping in the dropdown — an
-   * organiser about to hand someone write access to their guest list wants to
-   * see, before they click, whether this is the person they actually know.
-   */
   connected: boolean;
 }
 
@@ -98,8 +80,6 @@ export const createOrganiserHandleSearchRoutes = (
     .use(rateLimitMiddleware(limiter))
     .use(osnAuth(osnAuthOptions))
     .get("/handle-search", async ({ query, set, osnProfileId }) => {
-      // osnAuth resolves osnProfileId on every request; guard so a future remount
-      // without the plugin can't serve this unauthenticated.
       if (!osnProfileId) {
         set.status = 401;
         return { error: "unauthorised" };
@@ -107,12 +87,8 @@ export const createOrganiserHandleSearchRoutes = (
       const viewerId = osnProfileId;
 
       const q = typeof query.q === "string" ? query.q : "";
-      // Normalised the way osn-api will normalise it, so the global source's
-      // minimum-length decision is made on the same string osn-api would floor.
       const normalised = normaliseHandleQuery(q);
 
-      // Nothing configured at all — suggest nothing. Not an error: the manual
-      // add path is unaffected.
       if (!resolveOsnConnectionSearch && !resolveOsnHandleSearch) {
         return { profiles: [] };
       }
@@ -123,22 +99,6 @@ export const createOrganiserHandleSearchRoutes = (
       return runCire(
         Effect.tryPromise({
           try: async (): Promise<Suggestion[]> => {
-            // Both lookups are independent S2S calls — run them concurrently so
-            // the dropdown's latency is the slower of the two, not their sum.
-            // The global search is skipped below its own minimum length: osn-api
-            // floors at 2 characters, so a shorter query would cost an ARC
-            // signature and a round trip to be handed back an empty list. That
-            // includes the empty on-focus query, which is meant to show
-            // connections only.
-            //
-            // Each source is caught INDEPENDENTLY, not with a single
-            // `Promise.all` + outer catch: one failing lookup must degrade only
-            // itself. Losing the global search should still leave the organiser
-            // their connections, and losing connections should still let them
-            // find someone by typing a handle in full — collapsing both to empty
-            // because one 5xx'd is a strictly worse outcome than either half.
-            // (The ARC resolvers already swallow their own failures, so this is
-            // the second line of that defence, not the first.)
             const [connections, handles] = await Promise.all([
               connectionSearch
                 ? connectionSearch(viewerId, q).catch(() => [])
@@ -149,8 +109,6 @@ export const createOrganiserHandleSearchRoutes = (
             ]);
 
             const out: Suggestion[] = [];
-            // Seeded with the caller so they can't be suggested to themselves,
-            // and so the dedupe below needs only the one set.
             const seen = new Set<string>([viewerId]);
 
             for (const c of connections) {
@@ -179,8 +137,6 @@ export const createOrganiserHandleSearchRoutes = (
           },
           catch: () => null,
         }).pipe(
-          // FAIL-SOFT: both resolvers already swallow transport failures to an
-          // empty list; this orElse is a belt-and-braces guard for the same.
           Effect.orElseSucceed(() => null),
           Effect.map((suggestions) => ({ profiles: suggestions ?? [] })),
         ),

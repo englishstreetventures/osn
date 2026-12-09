@@ -1,54 +1,3 @@
-// A fake apt for the test of scripts/install-chromium-system-libraries.sh:
-// enough of `apt-get update`, `apt-cache show`, `dpkg --configure -a`,
-// `bunx playwright install-deps chromium` and its `--dry-run` to show which
-// bytes apt would install, and from where. Each stub on the test's PATH runs
-// this file with the world's directory and the stub's own name in front of its
-// arguments.
-//
-// A world is a directory holding:
-//   mirror/Packages                  the signed index, records as `apt-cache show` prints them
-//   mirror/<file>                    the mirror's packages
-//   needed                           the files install-deps installs, one per line
-//   root/var/lib/apt/lists/Packages  the index apt holds: the mirror's once `apt-get update` has reached
-//                                    it, or one a test puts there first, as the runner image does
-//   root/var/cache/apt/archives/     apt's archive
-//   log                              one line per call, per archive entry and per package installed
-//   fail                             when present, install-deps fails as apt does when a download does
-//                                    (exit 100), printing what the file holds, or a default line when empty
-//   update-fails                     when present, `apt-get update` prints what it holds, fetches no index
-//                                    and exits 100
-//   missing                          the packages the dry run reports missing, one per line; none when absent
-//   unsupported                      when present, the dry run takes Playwright's unknown-platform path: a
-//                                    warning, no check, exit 0
-//   unresolvable                     when present, no mirror's name resolves: every `apt-get update`,
-//                                    the one install-deps runs too, prints what it holds and either
-//                                    finishes keeping the index on disk or is cut (see unresolvedUpdate),
-//                                    and a download fails
-//   update-untrusted                 when present, the mirror's index fails its signature check: every
-//                                    `apt-get update` prints what it holds and keeps the index on disk,
-//                                    and fails if apt's configuration makes an auth failure fatal
-//   dpkg-lock                        `<pid> <tick|never>`: a dpkg of that pid holds dpkg's lock until the
-//                                    clock reaches that tick, or for good. While it does, `dpkg
-//                                    --configure -a` refuses as dpkg does, and install-deps waits as apt
-//                                    does for as long as apt's configuration allows, then refuses
-//   leave-dpkg                       `<ticks|never>`: the first install-deps is cut at the attempt's limit
-//                                    (exit 124) while its dpkg, which apt-get started in a session of its
-//                                    own, runs on holding the lock for that many more ticks, or for good
-//   lock-at-install                  `<ticks>`: just before the first install-deps takes dpkg's lock,
-//                                    another process takes it for that many ticks
-//   dpkg-fails                       when present, `dpkg --configure -a` prints what it holds and exits 2,
-//                                    as on a fatal error that is not the lock
-//
-// The clock is the number of `sleep 1` lines in the log. The test's `sleep`
-// stub writes one for each `sleep 1` and returns at once, and apt's own wait
-// for the lock writes one per second it waits, so a minute's wait takes no
-// time.
-//
-// install-deps behaves as the worst apt could: it installs whatever file of
-// the right name it finds in the archive, unchecked, and downloads from the
-// mirror only what is not there. So a cached file that reaches the archive
-// unverified shows up in the log as installed.
-
 import {
   appendFileSync,
   copyFileSync,
@@ -75,11 +24,9 @@ const log = (line: string) => appendFileSync(join(world, "log"), `${line}\n`);
 const sha256 = (path: string) =>
   new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 
-/** The text a world file holds, or undefined when the world has no such file. */
 const worldFile = (name: string) =>
   existsSync(join(world, name)) ? readFileSync(join(world, name), "utf8") : undefined;
 
-/** Every line of apt's configuration directory, as apt reads it. */
 function aptConf(): string {
   const conf = join(world, "root", "etc", "apt", "apt.conf.d");
   return readdirSync(conf)
@@ -87,28 +34,11 @@ function aptConf(): string {
     .join("\n");
 }
 
-/** apt-get update's warning when it kept an index on disk (apt-pkg/update.cc). */
 const KEPT_INDEX =
   "W: Some index files failed to download. They have been ignored, or old ones used instead.\n";
 
-/**
- * The longest an `apt-get update` may take when no name resolves: its share of
- * the script's 150 s attempt, which holds the script's update, Playwright's own
- * and the install when no other dpkg holds the lock. A wait for the lock comes
- * out of the same 150 s.
- */
 const UPDATE_SHARE_SECONDS = 60;
 
-/**
- * How long `apt-get update` waits on names that never resolve, as on the
- * runner in ci.yml run 43054765174: ten lookups one after another (four
- * indexes, each tried twice on the first mirror under the image's
- * `Acquire::Retries "1"`, then once on each of the other two), each an SRV
- * query unless `Acquire::EnableSrvRecords` is false and an address query, and
- * each query waits glibc's timeout times its attempts, 5 s and 2 unless
- * RES_OPTIONS sets them. Unbounded that is 200 s, 20 s a lookup, as the log
- * shows.
- */
 function unresolvedSeconds(): number {
   const option = (name: string, fallback: number) => {
     const set = new RegExp(`(?:^|\\s)${name}:(\\d+)`).exec(process.env.RES_OPTIONS ?? "");
@@ -118,16 +48,6 @@ function unresolvedSeconds(): number {
   return 10 * (srv ? 2 : 1) * option("timeout", 5) * option("attempts", 2);
 }
 
-/**
- * `apt-get update`, the script's or install-deps' own. With the mirror
- * reachable, its index becomes the one apt reads. With its names unresolvable,
- * apt warns and keeps the index already on disk (apt-pkg/update.cc) when it
- * gives up in time; otherwise retry.sh cuts the attempt first, which exits 124.
- * With an index that fails its signature check where one is already on disk,
- * apt warns, keeps that one, and runs the commands listed under
- * `APT::Update::Auth-Failure`; one that fails, as `false` does, makes the
- * update fail (apt-pkg/acquire-item.cc, apt-pkg/contrib/fileutl.cc).
- */
 function update(): number {
   const untrusted = worldFile("update-untrusted");
   if (untrusted !== undefined) {
@@ -153,31 +73,22 @@ function update(): number {
   return 0;
 }
 
-/** The clock: how many one-second sleeps the log records so far. */
 const ticks = () =>
   readFileSync(join(world, "log"), "utf8")
     .split("\n")
     .filter((line) => line === "sleep 1").length;
 
-/** The pid of the dpkg holding dpkg's lock now, or undefined when it is free. */
 function lockHolder(): string | undefined {
   const [pid, until] = (worldFile("dpkg-lock") ?? "").trim().split(" ");
   if (pid === undefined || pid === "") return undefined;
   return until === "never" || ticks() < Number(until) ? pid : undefined;
 }
 
-/** Puts dpkg's lock in the hands of `pid` for `more` ticks from now, or for good. */
 function holdLock(pid: string, more: string): void {
   const until = more.trim() === "never" ? "never" : String(ticks() + Number(more));
   writeFileSync(join(world, "dpkg-lock"), `${pid} ${until}\n`);
 }
 
-/**
- * `dpkg --configure -a`. dpkg never waits for its lock: `modstatdb_lock` takes
- * it with FILE_LOCK_NOWAIT (lib/dpkg/dbmodify.c), and `file_lock`
- * (lib/dpkg/file.c) fails through `ohshit`, which prints `dpkg: error: ` and
- * exits 2 (lib/dpkg/ehandle.c), as every fatal error does.
- */
 function configure(): number {
   const fails = worldFile("dpkg-fails");
   if (fails !== undefined) {
@@ -197,12 +108,6 @@ function configure(): number {
   return 0;
 }
 
-/**
- * apt-get install taking dpkg's lock. With `DPkg::Lock::Timeout "<n>"` apt
- * tries up to n times, sleeping a second after each refusal, and does not try
- * again after the last sleep (`GetLockMaybeWait` in apt-pkg/deb/debsystem.cc);
- * without it, once. Then it gives up as apt does (apt-pkg/contrib/fileutl.cc).
- */
 function aptLock(): boolean {
   const timeout = Number(/DPkg::Lock::Timeout "(\d+)";/.exec(aptConf())?.[1] ?? "0");
   let holder = lockHolder();
@@ -224,7 +129,6 @@ function aptLock(): boolean {
   return false;
 }
 
-/** The records of the index apt holds now, each as its lines' fields. */
 function records(): { readonly text: string; readonly fields: ReadonlyMap<string, string> }[] {
   const index = join(lists, "Packages");
   if (!existsSync(index)) return [];
@@ -265,7 +169,6 @@ function aptCacheShow(): number {
 }
 
 function installDeps(): number {
-  // Playwright's command runs `apt-get update` before `apt-get install`.
   const updated = update();
   if (updated !== 0) return updated;
   log("install-deps");
@@ -277,7 +180,6 @@ function installDeps(): number {
   if (!aptLock()) return 100;
   const leave = worldFile("leave-dpkg");
   if (leave !== undefined && !readFileSync(join(world, "log"), "utf8").includes("dpkg left\n")) {
-    // retry.sh's `timeout` exits 124 once it has cut the attempt.
     log("install-deps cut at the limit: dpkg left");
     holdLock("3014", leave);
     return 124;
@@ -290,7 +192,6 @@ function installDeps(): number {
   mkdirSync(archives, { recursive: true });
   for (const entry of readdirSync(archives).toSorted()) log(`archive ${entry}`);
   const needed = readFileSync(join(world, "needed"), "utf8").split("\n").filter(Boolean);
-  // apt fetches everything the archive lacks before it installs anything.
   const absent = needed.filter((file) => !existsSync(join(archives, file)));
   if (absent.length > 0 && worldFile("unresolvable") !== undefined) {
     for (const file of absent) {
@@ -316,12 +217,6 @@ function installDeps(): number {
   return 0;
 }
 
-/**
- * `install-deps --dry-run chromium`, as Playwright 1.64.1 writes it
- * (`reportMissingDependenciesLinux` in playwright-core's lib/coreBundle.js):
- * it simulates the install with `apt-get install -s`, which reads the index
- * apt already holds, and touches neither the network nor the archive.
- */
 function dryRun(): number {
   log("install-deps --dry-run");
   if (worldFile("unsupported") !== undefined) {

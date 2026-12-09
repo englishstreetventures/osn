@@ -35,9 +35,6 @@ export function RsvpSection(props: {
   inboundSource?: ShareSource | null;
   onSourceConsumed?: () => void;
 }) {
-  // Keyed on the viewer, not a credential: the session cookie rides along on
-  // its own, but who is signed in still decides what the server returns, so a
-  // sign-in or sign-out has to reload the list.
   const viewerSource = () => ({
     eventId: props.event.id,
     profileId: props.currentProfileId,
@@ -67,10 +64,6 @@ export function RsvpSection(props: {
         toast.error(result.error ?? "Failed to RSVP");
         return;
       }
-      // Clear the latched source the moment a sourced RSVP succeeds —
-      // subsequent status flips (going → not_going, etc.) shouldn't
-      // re-attribute. The parent owns the latch so it can also clear
-      // the URL when it wants to.
       if (sourceForThisCall) props.onSourceConsumed?.();
       toast.success("RSVP updated");
       refetchLatest();

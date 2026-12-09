@@ -113,7 +113,6 @@ describe("createRecoveryClient", () => {
 
       expect(result.profile).toEqual(sampleProfile);
       expect(result.session.accessToken).toBe("acc_abc");
-      // parseTokenResponse normalises expires_in → expiresAt (ms) on the client
       expect(result.session.expiresAt).toBeGreaterThan(Date.now());
 
       expect(calls[0]!.url).toBe("https://osn.example.com/login/recovery/complete");
@@ -149,11 +148,6 @@ describe("createRecoveryClient", () => {
 
       expect(calls[0]!.url).toBe("https://osn.example.com/login/recovery/email/begin");
       expect(calls[0]!.init?.method).toBe("POST");
-      // `wiki/osn/sessions.md`: the issuer is a different origin from every
-      // app that calls it, and a cross-origin fetch on the default
-      // `same-origin` mode silently discards `Set-Cookie` — no error, no
-      // warning, just no session. That is the bug class behind the 2026-08-06
-      // registration fix, so it is asserted on every call in this module.
       expect(calls[0]!.init?.credentials).toBe("include");
       expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({
         identifier: "alice@example.com",
@@ -211,7 +205,6 @@ describe("createRecoveryClient", () => {
       expect(calls[0]!.url).toBe(
         "https://osn.example.com/login/recovery/email/recovery_0123456789ab/status",
       );
-      // The completing answer sets the refresh cookie.
       expect(calls[0]!.init?.credentials).toBe("include");
       expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({
         claimSecret: input.claimSecret,
@@ -219,7 +212,6 @@ describe("createRecoveryClient", () => {
     });
   });
 
-  /** The authenticator-code completer: a restricted session, or a refusal. */
   function completerCases(
     path: string,
     call: (input: { identifier: string; code: string }) => Promise<unknown>,
@@ -239,8 +231,6 @@ describe("createRecoveryClient", () => {
 
       expect(calls[0]!.url).toBe(`https://osn.example.com${path}`);
       expect(calls[0]!.init?.method).toBe("POST");
-      // This route sets the refresh cookie. See the note in
-      // `emailRecoveryBegin` above.
       expect(calls[0]!.init?.credentials).toBe("include");
       expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({
         identifier: "alice@example.com",
@@ -283,7 +273,6 @@ describe("createRecoveryClient", () => {
       expect(sent[0]!.url).toBe("https://osn.example.com/login/recovery/end");
       expect(sent[0]!.init.method).toBe("POST");
       expect(new Headers(sent[0]!.init.headers).get("authorization")).toBe("Bearer acc_recovery");
-      // The server reads the cookie to decide whether to clear it.
       expect(sent[0]!.init.credentials).toBe("include");
     });
 

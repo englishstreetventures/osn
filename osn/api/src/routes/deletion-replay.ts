@@ -34,7 +34,6 @@ export interface DeletionReplayRouteOptions {
 
 const MS = t.Integer({ minimum: 0, maximum: 9_999_999_999_999 });
 
-/** The answer to a refusal of the call's inputs; nothing was read or written. */
 const badRequest = (set: { status?: number | string }, error: string) => {
   set.status = 400;
   return { error };
@@ -185,8 +184,6 @@ export function createDeletionReplayRoutes(
             dryRun: t.Boolean(),
             cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
             holdRequestsBefore: t.Optional(MS),
-            // Elysia drops a field a schema does not name, so each shape
-            // refuses the other's by name: a body holding both is a 422.
             release: t.Optional(t.Never()),
           },
           { additionalProperties: false },

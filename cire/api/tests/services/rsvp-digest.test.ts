@@ -40,7 +40,6 @@ const VIEWER = "usr_digest_viewer";
 const HELPER = "usr_digest_helper";
 const ORIGIN = "https://host.example.test";
 const NOW = new Date("2026-09-27T04:00:00Z");
-/** When a fixture wedding's owner was seated: before every change it makes. */
 const SEATED = new Date("2026-01-01T00:00:00Z");
 
 const ADDRESSES: Record<string, string> = {
@@ -55,7 +54,6 @@ function fixture() {
   const db = createDb(":memory:");
   seedDb(db);
   const created = new Date("2026-01-01T00:00:00Z");
-  // The owner was seated when the wedding was made, long before any change.
   db.update(weddingHosts)
     .set({ createdAt: created })
     .where(eq(weddingHosts.osnProfileId, OWNER))
@@ -101,13 +99,11 @@ function change(
       eventId: kind.startsWith("plus_one") ? null : eventsData.hindu.id,
       kind,
       createdAt: at,
-      // An organiser's status save names them, as `recordStatus` writes it.
       actorOsnProfileId: kind === "host_status_set" ? EDITOR : null,
     })
     .run();
 }
 
-/** A transport that records every send and fails the addresses it is told to. */
 function transport(failFor: readonly string[] = []) {
   const sent: SendEmailInput[] = [];
   const layer = Layer.succeed(EmailService, {
@@ -232,7 +228,6 @@ describe("rsvpDigestService.sendDailyDigests", () => {
       to: "owner@example.test",
       data: {
         weddingName: wedding!.name,
-        // Bo and Cleo share a household, so two households in all.
         households: 2,
         counts: { reply_new: 2, reply_edited: 1, plus_one_added: 1 },
         rsvpUrl: `${ORIGIN}/#/w/${BOOTSTRAP_WEDDING_ID}/guests/rsvps`,
@@ -327,13 +322,11 @@ describe("rsvpDigestService.sendDailyDigests", () => {
   it("counts only the household's changes beside an organiser's status saves", async () => {
     const { db, ada, bo } = fixture();
     change(db, ada, "reply_new");
-    // Bo's household is touched only by an organiser, after Ada's change.
     change(db, bo, "host_status_set", new Date(NOW.getTime() - 30 * 60 * 1000));
     const { sent, layer } = transport();
     await run(db, layer, lookupOf({ [OWNER]: ADDRESSES[OWNER]! }).lookup);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.data).toMatchObject({ households: 1, counts: { reply_new: 1 } });
-    // The marker stops at the household's change, so the status save is never mailed later.
     const [ada1] = db
       .select({ seq: rsvpChanges.seq })
       .from(rsvpChanges)
@@ -405,7 +398,6 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     change(db, ada, "reply_new");
     const result = await run(db, transport().layer, lookupOf({}).lookup);
     expect(result).toEqual({ sent: 0, failed: 0, noAddress: 3, lookupFailed: 0, deferred: 0 });
-    // Nobody is behind any more, so the next run asks osn-api nothing.
     const { lookup, calls } = lookupOf(ADDRESSES);
     await run(db, transport().layer, lookup);
     expect(calls).toEqual([]);
@@ -499,13 +491,11 @@ describe("rsvpDigestService.sendDailyDigests", () => {
       );
     const before = await counts();
     const { [LEGACY_HOST]: _legacy, ...withoutLegacy } = ADDRESSES;
-    // Owner sent, editor failed, legacy seat has no address; cap 3 of 3.
     await run(db, transport(["editor@example.test"]).layer, lookupOf(withoutLegacy).lookup);
     const mid = await counts();
     expect(mid.sent - before.sent).toBe(1);
     expect(mid.failed - before.failed).toBe(1);
     expect(mid.no_address - before.no_address).toBe(1);
-    // Then osn-api down, with a cap of one: one looked up and failed, none deferred.
     change(db, ada, "reply_edited");
     await run(db, transport().layer, unanswered, { maxEmails: 1 });
     const after = await counts();
@@ -527,8 +517,6 @@ describe("rsvpDigestService.sendDailyDigests", () => {
   it("serves the recipient who has waited longest first", async () => {
     const { db, ada, bo } = fixture();
     change(db, ada, "reply_new");
-    // Two of three are mailed; the third (the legacy seat) is deferred and
-    // its marker stays behind the other two.
     const first = transport();
     await run(db, first.layer, lookupOf(ADDRESSES).lookup, { maxEmails: 2 });
     expect(recipients(first.sent)).toEqual(["editor@example.test", "owner@example.test"]);
@@ -580,8 +568,6 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     const { db, ada } = fixture();
     change(db, ada, "reply_new");
     const lookup = async (ids: readonly string[]) => {
-      // The editor turns the digest off while the run is between its reads
-      // and its marker upsert.
       await Effect.runPromise(
         rsvpChangeService
           .setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, false)
@@ -669,8 +655,6 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     await run(db, layer, lookupOf({ ...ADDRESSES, usr_small_owner: "small@example.test" }).lookup, {
       maxEmails: 2,
     });
-    // The bootstrap wedding has three recipients waiting and the small one has
-    // one; a cap of two takes one from each.
     expect(recipients(sent)).toContain("small@example.test");
     expect(sent).toHaveLength(2);
   });

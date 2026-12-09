@@ -53,9 +53,6 @@ interface AuthProviderProps extends ParentProps {
 export function AuthProvider(props: AuthProviderProps) {
   const authFetch = createAuthFetch(props.config);
 
-  // The session probe runs on mount for every visitor, signed in or not. It is
-  // one request against the app's own API and it is the only way to know: the
-  // cookie is HttpOnly, so the browser cannot read it.
   const [session, { refetch, mutate }] = createResource<RpSession | null>(() =>
     fetchSession(props.config),
   );
@@ -66,15 +63,10 @@ export function AuthProvider(props: AuthProviderProps) {
 
   const logout = async (options?: SignOutOptions) => {
     await signOut(props.config, options);
-    // Mutate before refetching so the UI drops to signed-out immediately
-    // rather than holding the stale session for one round trip.
     mutate(null);
     await refetch();
   };
 
-  // Wrapped, not passed straight through: Solid's `refetch` takes an optional
-  // `info` argument and may return the value synchronously, so it does not fit
-  // the plain `() => Promise<…>` the consumers see.
   const refresh = async () => await refetch();
 
   return (

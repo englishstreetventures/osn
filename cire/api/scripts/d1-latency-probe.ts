@@ -1,44 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Times what the first D1 query of a request costs on the cire DEV tier, from
- * wherever this runs. `.github/workflows/cire-d1-latency-probe.yml` runs it on a
- * GitHub-hosted runner; it runs the same way from a laptop.
- *
- * Every request `cire-api` serves opens its D1 session `first-primary`
- * (`src/db/d1-session.ts`), so the first query of a request goes to the
- * primary, which is in Oceania. The probe times one route two ways:
- *
- * - control: `GET /api/claim/session` with no cookie. `sessionAuth` finds no
- *   token and answers 401 without touching D1.
- * - query: the same request with an unknown `cire_session` cookie. `sessionAuth`
- *   hashes it and runs one `SELECT` on `sessions`, finds nothing, and answers
- *   the same 401.
- *
- * Same route, same middleware, same status, same body: the only extra work is
- * that one `SELECT` (plus a SHA-256 of a short string). `tests/index.test.ts`
- * drives these exact requests through the Worker and asserts zero queries and
- * one, so a change to the route or the cookie name fails a test instead of
- * quietly turning the query arm into a second control.
- *
- * The target is `CIRE_API_ORIGIN`, the dev cire-api origin: the workflow
- * takes it from `dev-hosts`, which derives it from the dev Environment's
- * `DEV_DOMAIN`, and passes `DEV_DOMAIN` as well. The probe runs only against
- * a bare https origin whose host is `DEV_DOMAIN` or a name under it, written
- * without a trailing dot, and only when `DEV_DOMAIN` is itself a bare
- * lower-case domain that is no production zone and under none. A production
- * host can match neither, however it is spelt. Requests are spaced from the
- * `CLAIM_SESSION_RATE_LIMITER` budget in the top-level `[[unsafe.bindings]]`
- * of `wrangler.toml`, which the cire stack gives the dev Worker as well
- * (`cire/infra/tests/parity.test.ts` holds the two equal).
- *
- * Imports only Bun and web built-ins, and the user agent from
- * scripts/smoke-check.ts, which imports only node:fs and
- * shared/infra/src/production-sites.ts, which imports nothing; so CI runs it
- * with `bun --no-install`. Output goes to stdout and, on GitHub Actions, to
- * the step summary.
- *
- * @see wiki/shared/d1-read-replication.md — where the results are recorded.
- */
 
 import { CI_USER_AGENT } from "../../../scripts/smoke-check";
 
@@ -47,16 +7,9 @@ export const MAX_SAMPLES = 100;
 export const DEFAULT_SAMPLES = 50;
 /** Pairs sent before measuring and thrown away: a cold isolate builds the whole app graph. */
 export const WARM_UP_PAIRS = 3;
-/**
- * A cost below this cannot include a D1 round trip: the smallest ever measured
- * is 33.0 ms (p10, a Sydney client against the Oceania primary). A result under
- * it means the query arm never reached D1 — most likely the cookie was lost.
- */
 const FLOOR_MS = 5;
-/** Space requests at two thirds of the limiter's budget. */
 const PACING_HEADROOM = 1.5;
 const PROBE_PATH = "/api/claim/session";
-/** `GUEST_COOKIE_NAME` in `src/lib/cookie.ts`. */
 const SESSION_COOKIE = "cire_session";
 const LIMITER_BINDING = "CLAIM_SESSION_RATE_LIMITER";
 const IMDS_LOCATION_URL =
@@ -116,10 +69,6 @@ export interface ProbeRun {
   readonly runUrl: string | null;
 }
 
-/**
- * Only the shape this reads. Fields stay `unknown`: the file is hand-edited,
- * and the checks below are what narrow them.
- */
 type ProbeConfig = {
   readonly unsafe?: {
     readonly bindings?: readonly {
@@ -140,15 +89,12 @@ export const PRODUCTION_ZONES: readonly string[] = [
   "pulse.events",
 ];
 
-/** One DNS label, as `@shared/infra`'s `parseDevDomain` takes it. */
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-/** The longest DNS name, in characters. */
 const MAX_NAME = 253;
 
 const under = (name: string, zone: string): boolean => name === zone || name.endsWith(`.${zone}`);
 
-/** `raw` when it is a bare lower-case domain outside every production zone; throws otherwise. */
 function readDevDomain(raw: string | undefined): string {
   if (raw === undefined || raw.trim() === "") {
     throw new Error(
@@ -194,8 +140,6 @@ export function readDevTarget(
   if (url.origin !== origin.replace(/\/$/, "")) {
     throw new Error(`CIRE_API_ORIGIN must be a bare origin, got ${origin}`);
   }
-  // DNS reads `name.` as `name`, so a trailing dot would let any host past
-  // a comparison of labels.
   if (url.hostname.endsWith(".")) {
     throw new Error(
       `CIRE_API_ORIGIN host ${url.hostname} ends in a trailing dot; write it without`,
@@ -297,7 +241,6 @@ export function coloFromRay(ray: string | null): string | null {
 
 const ms = (value: number) => `${value.toFixed(1)} ms`;
 
-/** One colo by its code alone; several with how many requests each served. */
 const coloList = (colos: Readonly<Record<string, number>>) => {
   const entries = Object.entries(colos).toSorted(([, a], [, b]) => b - a);
   return entries.length === 1
@@ -360,7 +303,6 @@ export function renderReport(run: ProbeRun): string {
   ].join("\n");
 }
 
-/** Azure's instance metadata names the region; GitHub-hosted runners are Azure VMs. Best effort. */
 async function runnerRegion(): Promise<string | null> {
   if (process.env.GITHUB_ACTIONS !== "true") return null;
   try {
@@ -457,8 +399,6 @@ export async function measurePairs({
   for (let index = 0; index < total; index += 1) {
     const [first, second]: readonly [Arm, Arm] =
       index % 2 === 0 ? ["control", "query"] : ["query", "control"];
-    // Pairs must run one after another: overlapping requests would time each
-    // other, and would spend the limiter's budget all at once.
     // eslint-disable-next-line no-await-in-loop
     const { pair, seen } = await measurePair(first, second);
     if (index >= warmUp) {

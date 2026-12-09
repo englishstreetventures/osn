@@ -1,11 +1,3 @@
-/**
- * The Worker's module: its `fetch` and `scheduled` handlers, and
- * `BillingService`, the entrypoint products bind to
- * (`{ entrypoint: "BillingService" }`). Kept apart from `index.ts` because
- * `cloudflare:workers` exists only on workerd; tests call `service.ts`, which
- * this class only forwards to.
- */
-
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { serviceDepsFor, type Env } from "./index";

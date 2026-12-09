@@ -8,12 +8,6 @@ import { createBillingSqliteSchema } from "../../src/storage/sqlite-schema";
 import { storageContract, type Runner } from "../storage/contract";
 import { billingDdl } from "../support/ddl";
 
-/**
- * The storage contract on real D1 semantics (workerd through Miniflare): the
- * driver whose result shapes, batch transactions and foreign keys bun:sqlite
- * does not reproduce. One database for the file, emptied before each case.
- */
-
 const schema = createBillingSqliteSchema();
 let mf: Miniflare | undefined;
 let ready: Promise<D1Database> | undefined;
@@ -38,7 +32,6 @@ storageContract(
   "Miniflare D1",
   async () => {
     const d1 = await boot();
-    // Children before parents: D1 enforces the foreign keys.
     for (const table of [
       "billing_grants",
       "billing_subscriptions",

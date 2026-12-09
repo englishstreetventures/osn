@@ -8,17 +8,6 @@ import { ResponsiveDialogContent } from "../../src/components/ResponsiveDialogCo
 
 import "../../src/App.css";
 
-/**
- * The app's dialog is a sheet as wide as the phone below `md`, and a centred
- * card capped at 384px at `md` and up. The cap is the component's own because
- * a class cap at a call site also caps the sheet: `DialogContent`'s sheet
- * rules are zero-specificity, so any plain `max-w-*` beats them.
- *
- * No app dialog has a `Dialog.Trigger`, so focus going back to the control
- * that opened one is this component's job, and Kobalte's focus scope runs only
- * in a real browser.
- */
-
 afterEach(() => {
   cleanup();
 });
@@ -31,8 +20,6 @@ function renderDialog() {
       </ResponsiveDialogContent>
     </Dialog>
   ));
-  // The layout width, the box's own size, not a painted size any transform
-  // could change.
   return screen.getByRole("dialog").offsetWidth;
 }
 
@@ -47,7 +34,6 @@ describe("<ResponsiveDialogContent /> width", () => {
   });
 });
 
-/** A page with one button that opens a dialog, as the app's pages do: no `Dialog.Trigger`. */
 function renderOpener(
   options: { removeOpenerOnOpen?: boolean; onCloseAutoFocus?: (event: Event) => void } = {},
 ) {

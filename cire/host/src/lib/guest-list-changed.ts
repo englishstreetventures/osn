@@ -1,5 +1,3 @@
-// What this tab drops when it changes the guest list itself. Frontend code: no
-// Effect.
 import { invalidateRsvps } from "./rsvps-store";
 
 /**

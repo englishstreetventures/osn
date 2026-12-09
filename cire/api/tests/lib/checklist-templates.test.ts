@@ -5,9 +5,6 @@ import { STARTER_OFFSET_DAYS } from "../../src/lib/checklist-starter";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { MAX_TITLE_CHARS } from "../../src/schemas/tasks";
 
-// The template is content someone edits by hand. These are the edits that would
-// break a wedding's checklist without any other test noticing.
-
 describe.each(Object.entries(CHECKLIST_TEMPLATES))("the %s template", (_id, items) => {
   it("gives every item its own key, so none is skipped as already applied", () => {
     const keys = items.map((item) => item.key);

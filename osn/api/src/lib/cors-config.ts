@@ -1,33 +1,12 @@
-/**
- * CORS / Origin-guard allowlist derivation.
- *
- * Centralised so the fallback list and the non-local fail-closed invariant
- * can be unit-tested in isolation from module-scope bootstrap in
- * `src/index.ts`.
- */
-
-/**
- * Frontend dev ports used by the monorepo's apps. Used as the CORS fallback
- * when `OSN_CORS_ORIGIN` is unset in a non-secure (local) env, so handle
- * checks and passkey ceremonies work out-of-the-box. Kept separate from the
- * WebAuthn `OSN_ORIGIN` — that defaults to 5173 for the SDK's example app and
- * is a distinct concern.
- */
 const LOCAL_DEV_CORS_ORIGINS = [
-  "http://localhost:1420", // @pulse/web
-  "http://localhost:1422", // @musubi/social
-  "http://localhost:4321", // @cire/invites (guest "Link my Pulse account" island)
-  "http://localhost:4322", // @cire/host (OSN passkey sign-in)
+  "http://localhost:1420",
+  "http://localhost:1422",
+  "http://localhost:4321",
+  "http://localhost:4322",
 ] as const;
 
 type CorsEnv = Readonly<Record<string, string | undefined>>;
 
-/**
- * Strip trailing slash + lowercase scheme/host so an operator typo
- * (`HTTPS://Foo.com/`) still matches the browser-supplied Origin header
- * (`https://foo.com`). Origins have no path component, so lowercasing the
- * whole string is safe.
- */
 function normaliseOrigin(raw: string): string {
   const trimmed = raw.trim();
   const withoutSlash = trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;

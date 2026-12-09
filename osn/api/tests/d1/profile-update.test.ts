@@ -13,13 +13,6 @@ import { createAuthService } from "../../src/services/auth";
 import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 
-/**
- * A display-name change on real D1 (Miniflare), where the write and the read
- * of its outcome go out as one batch: the owner's change lands and is read
- * back in the same answer, and a profile of another account, or of an
- * account whose deletion is pending, is refused with nothing written.
- */
-
 setDefaultTimeout(30_000);
 
 let mf: Miniflare;
@@ -51,7 +44,6 @@ afterAll(async () => {
 
 const newId = (prefix: string) => `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
-/** An account with one profile named `displayName`. */
 async function account(handle: string, displayName: string) {
   const accountId = newId("acc_");
   await db.insert(accounts).values({

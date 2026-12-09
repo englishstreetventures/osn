@@ -1,15 +1,5 @@
 import { onCleanup, onMount } from "solid-js";
 
-// The signature Musubi backdrop: an animated network/constellation of dots — nodes
-// with thin lines drawn between near neighbours, evoking a social graph. It sits
-// behind all content (z-index:-1, pointer-events:none, low opacity) and spans
-// the full page height.
-//
-// Reduced motion / no-JS: renders a single still field (no rAF loop). Otherwise
-// nodes drift gently and the linking lines fade with distance. Node count is
-// capped relative to viewport area so large pages stay cheap; the loop is torn
-// down in onCleanup.
-
 interface Node {
   x: number;
   y: number;
@@ -18,9 +8,9 @@ interface Node {
   r: number;
 }
 
-const LINK_DIST = 132; // px — link nodes closer than this
-const MAX_NODES = 120; // hard cap regardless of area
-const AREA_PER_NODE = 18000; // one node per ~this many px² of viewport
+const LINK_DIST = 132;
+const MAX_NODES = 120;
+const AREA_PER_NODE = 18000;
 
 function prefersReducedMotion(): boolean {
   return (
@@ -45,8 +35,6 @@ export function ConstellationCanvas() {
     let raf = 0;
     const reduced = prefersReducedMotion();
 
-    // Resolve the accent colour once from the computed theme so the canvas stays
-    // in sync with the CSS tokens (avoids hard-coding the oklch values here).
     const styles = getComputedStyle(document.documentElement);
     const accent = styles.getPropertyValue("--color-accent").trim() || "oklch(0.7 0.14 250)";
     const line = styles.getPropertyValue("--color-border").trim() || "rgba(255,255,255,0.1)";
@@ -65,10 +53,6 @@ export function ConstellationCanvas() {
       }
     }
 
-    // Arrow consts (not hoisted `function` declarations) so TS keeps the
-    // non-null narrowing of `ctx` from the guard above inside these closures.
-    // Size the backing store to the VIEWPORT (the layer is `position: fixed`), so
-    // it stays a few MB regardless of page length. Cheap — no node rebuild.
     const fit = () => {
       cssW = document.documentElement.clientWidth;
       cssH = window.innerHeight;
@@ -80,7 +64,6 @@ export function ConstellationCanvas() {
     const draw = () => {
       ctx.clearRect(0, 0, cssW, cssH);
 
-      // Links first (under the nodes).
       for (let i = 0; i < nodes.length; i++) {
         const a = nodes[i];
         for (let j = i + 1; j < nodes.length; j++) {
@@ -101,7 +84,6 @@ export function ConstellationCanvas() {
         }
       }
 
-      // Nodes.
       ctx.globalAlpha = 0.85;
       ctx.fillStyle = accent;
       for (const n of nodes) {
@@ -127,15 +109,11 @@ export function ConstellationCanvas() {
     buildNodes();
 
     if (reduced) {
-      // Still field — render once, no animation loop.
       draw();
     } else {
       raf = requestAnimationFrame(step);
     }
 
-    // Always refit the canvas to the viewport (rotation, mobile URL bar), but
-    // only reshuffle the nodes on a real WIDTH change so the field doesn't jump
-    // mid-scroll when the URL bar toggles height.
     let lastW = cssW;
     let resizeTimer: number | undefined;
     const onResize = () => {
@@ -151,8 +129,6 @@ export function ConstellationCanvas() {
     };
     window.addEventListener("resize", onResize, { passive: true });
 
-    // Pause the loop while the tab is hidden (belt-and-suspenders on top of the
-    // browser's own background-rAF throttling); resume on return.
     const onVisibility = () => {
       if (reduced) return;
       if (document.hidden) {

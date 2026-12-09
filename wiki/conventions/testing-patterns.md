@@ -12,7 +12,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[realtime]]"
   - "[[tracing]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Testing Patterns
@@ -115,6 +115,8 @@ A script test that needs no install but waits out seconds is named out of `bun t
 6. Stops the run, naming each API that answers, if any API accepts a connection at the machine's first IPv4 address that is not loopback (`apisOnLoopbackAlone` in `tools/e2e/src/launcher.ts`). A machine with no such address skips the check and says so.
 7. Runs Playwright, serially and with no retries. CI's retry runs the launcher again, so a second run starts from step 1.
 8. Stops every process group, the Playwright runner's included, whether the run passed, failed or was interrupted. A `SIGINT` or `SIGTERM` sent to the launcher alone stops them too.
+
+Each server runs in a process group of its own and writes to its log file (`tools/e2e/src/processes.ts`): a pipe nobody reads fills up and blocks the server mid-request, and a group can be stopped whole, so no grandchild keeps a port. pulse-api starts after osn-api, because it registers its two service keys with osn-api once, at boot. The suite clock (`tools/e2e/src/clock.mjs`) wraps `Date` in a `Proxy` rather than a subclass, so a date made anywhere keeps the native prototype and `instanceof Date` holds.
 
 | App | Port | Started as |
 |---|---|---|
@@ -293,7 +295,7 @@ cire/api/
 cire/host/
   tests/
     test-support/mocks.ts          # shared Solid mocks for the organiser portal
-    components/Overview.test.tsx   # unit tier (happy-dom)
+    components/Overview.dom.test.tsx   # unit tier (happy-dom)
     components/ImportPanel.browser.test.tsx  # browser tier (real Chromium)
 scripts/
   tests/
@@ -307,17 +309,37 @@ tools/e2e/
 shared/ui/
   tests/
     test-support/browser-commands.ts # Vitest browser commands (emulateMedia)
-    ui/otp-input.test.tsx            # unit tier (happy-dom) -- DOM shape and class lists
+    ui/otp-input.dom.test.tsx            # unit tier (happy-dom) -- DOM shape and class lists
     modal.browser.test.tsx           # browser tier (real Chromium) -- top layer, focus trap, ::backdrop
 osn/auth-ui/
   tests/
-    SignIn.test.tsx                 # passkey-only sign-in view
-    Register.test.tsx               # registration view
-    RecoveryLoginForm.test.tsx      # lost-passkey recovery flow
-    StepUpDialog.test.tsx           # sudo-token ceremony for sensitive actions
-    SessionsView.test.tsx           # session list / revoke
-    PasskeysView.test.tsx           # passkey management
+    SignIn.dom.test.tsx                 # passkey-only sign-in view
+    Register.dom.test.tsx               # registration view
+    RecoveryLoginForm.dom.test.tsx      # lost-passkey recovery flow
+    StepUpDialog.dom.test.tsx           # sudo-token ceremony for sensitive actions
+    SessionsView.dom.test.tsx           # session list / revoke
+    PasskeysView.dom.test.tsx           # passkey management
 ```
+
+### Test environments
+
+A test file's name sets its Vitest environment. No file carries a
+`@vitest-environment` pragma: `landmines-style/no-comments` reports it
+([[code-comments]]).
+
+| Name | Environment | Project |
+|---|---|---|
+| `*.test.ts(x)` | the package's default, usually `node` | `unit` |
+| `*.dom.test.ts(x)` | `happy-dom` | `unit-dom` |
+| `*.jsdom.test.ts(x)` | `jsdom` | `unit-jsdom` |
+| `*.node.test.ts(x)` | `node`, in a package whose default is a DOM | `unit-node` |
+| `*.browser.test.ts(x)` | real Chromium | `browser` |
+
+Each package's `vitest.config.ts` declares the projects its files need, and every
+`unit*` project excludes the other suffixes, so a file lands in exactly one.
+Package scripts that filter projects use `--project 'unit*'`, so a new `unit-…`
+project runs without a script change. Check where a file lands with
+`bunx --bun vitest list --json`.
 
 ### Tests that read files outside their package
 
@@ -429,7 +451,7 @@ describe("events routes", () => {
 
 - **A test must fail for the reason it is named.** Before landing a test that asserts a side effect (a row written, a notice sent), break the code path and confirm the test goes red. `expect(true).toBe(true)` after an action asserts nothing. Ways that check is passed by a test which still cannot fail — a timestamp tie, a `waitFor`ed absence, a red-proof that ate its own fix, a route the app never mounted, a hand-written input where the driver's output belongs, and a helper that supplies the thing under test — are in [[#Assertions that cannot fail]].
 
-- **Wait on the event, never on a fixed sleep.** A test that sleeps 10 ms for a forked fiber fails whenever a loaded CI runner takes longer. Have the forked effect resolve a `Promise.withResolvers()` promise and await that; if the work never runs, the test fails on Vitest's timeout ("is a no-op reference outside a request" in `osn/api/tests/lib/background.test.ts`). Polling a spy, `vi.waitFor(() => expect(spy).toHaveBeenCalled())`, races its deadline the same way: have the spy's implementation resolve the promise, await it, then assert the call count once (`nextCall` in `osn/auth-ui/tests/RecoveryLoginForm.test.tsx`). Under fake timers `vi.waitFor` also moved the clock 50 ms before each look, so a test that relied on that time advances it itself. `landmines-testing/no-fixed-sleep` and `no-unsignaled-poll` report the inline forms of both. A sleep behind a helper, testing-library's `waitFor` on a spy, and any file that uses fake timers get past them, and the rule holds there all the same ([[house-lint-rules#Landmines]]).
+- **Wait on the event, never on a fixed sleep.** A test that sleeps 10 ms for a forked fiber fails whenever a loaded CI runner takes longer. Have the forked effect resolve a `Promise.withResolvers()` promise and await that; if the work never runs, the test fails on Vitest's timeout ("is a no-op reference outside a request" in `osn/api/tests/lib/background.test.ts`). Polling a spy, `vi.waitFor(() => expect(spy).toHaveBeenCalled())`, races its deadline the same way: have the spy's implementation resolve the promise, await it, then assert the call count once (`nextCall` in `osn/auth-ui/tests/RecoveryLoginForm.dom.test.tsx`). Under fake timers `vi.waitFor` also moved the clock 50 ms before each look, so a test that relied on that time advances it itself. `landmines-testing/no-fixed-sleep` and `no-unsignaled-poll` report the inline forms of both. A sleep behind a helper, testing-library's `waitFor` on a spy, and any file that uses fake timers get past them, and the rule holds there all the same ([[house-lint-rules#Landmines]]).
 
 - **Freeze the clock before the first read when asserting whole seconds.** Code that stamps a deadline in unix seconds, followed by a test that reads the real clock again to move time forward, gives a different answer whenever a second boundary falls between the two reads. Call `vi.useFakeTimers({ toFake: ["Date"] })` and `vi.setSystemTime(base)` before the code under test first reads the clock, then move by whole seconds ("a rotation late in the window" in `osn/api/tests/services/recovery-session.test.ts`). Fake only `Date`: faking every timer stalls Effect's scheduler.
 
@@ -438,6 +460,8 @@ describe("events routes", () => {
 - **Move a `TestClock` only once the sleep has started.** `TestClock.adjust` wakes only the sleeps already waiting. A sleep that starts after a promise settles has not started when the test adjusts at once, and then never wakes. Wait, by macrotask turns rather than by time, until the fiber has started the sleep, then adjust (`onTestClock` in `shared/realtime/tests/server/publish.test.ts`).
 
 - **Every Solid Vitest config names `shared/test-config/no-jest-dom.ts` in `setupFiles`.** `vite-plugin-solid` prepends `@testing-library/jest-dom/vitest` to `setupFiles` for every run, and only two things stop it — one of your own `setupFiles` paths matching the regex `/jest-dom/` (`getJestDomExport` in the plugin's `dist/esm/index.mjs`), or a browser-mode project, which it skips because Vitest's browser assertions carry the matchers already. That file is a marker whose whole job is to match the regex. It exports nothing and must stay that way; a package that wants real shared setup adds a second entry of its own. Since 2026-08 all 13 configs that import the plugin carry it, and `bun run check:jest-dom-markers` (the `Scripts` CI job) fails the build if one loses it. The guard is per **file**, not per project: `cire/host`'s browser project has no `setupFiles` and still takes the injection, which is harmless there because that package imports the matchers in eighteen files anyway.
+
+- **A Vitest config that names `exclude` spreads `configDefaults.exclude` into it.** Naming `exclude` replaces Vitest's default list rather than adding to it (`shared/coordination/vitest.config.ts`). A Solid package's config also keeps `vite-plugin-solid`: the plugin makes `solid-js` resolve to its browser build, where effects run; the node build never runs them (`shared/realtime/vitest.config.ts`).
 
 - **When tests need a wider type surface than the shipped source, give them `tests/tsconfig.json`.** It extends `../tsconfig.json`, widens what the tests need (`bun-types`, a later `lib`), and the package's `typecheck` script runs it, with `bun check`, after the main config. The package's own `tsconfig.json` then covers only shipped source, so the compiler rejects what the runtime lacks. Name it `tests/tsconfig.json`, not `tsconfig.test.json` beside the main one: the editor looks for a file named `tsconfig.json` in the nearest ancestor directory, so a sibling config leaves test files on the repo-root `tsconfig.json`, which has no JSX or DOM settings. `cire/api`, `cire/invites`, `cire/dietary`, `cire/theme`, `shared/color`, `shared/db-utils`, `shared/design-tokens` and `shared/ui` use it — [[cire-development#Type-check configs]].
 
@@ -606,7 +630,7 @@ A test that a focus move landed asserted
 on `<body>`, which contains the whole page, so the test stayed green. Assert the
 element itself — `expect(document.activeElement).toBe(target)` — or at least
 that it is not `document.body` before any `contains` check.
-`cire/host/tests/components/HostsPanel.test.tsx` ("moves focus to the offer…")
+`cire/host/tests/components/HostsPanel.dom.test.tsx` ("moves focus to the offer…")
 shows the form.
 
 ### A route the app never mounted
@@ -627,7 +651,7 @@ A test passed a literal error string containing an index name to the classifier 
 ### Two timers on the same beat
 
 `osn/auth-ui/src/TurnstileWidget.tsx` looks for the challenge script every 50 ms and gives up at a 15 s deadline, which clears the waiting look. Started together, a look and the deadline both fall due at 15,000 ms, so the look runs in the same advance and finds the load already failed: with the `clearTimeout(timer)` deleted, `vi.getTimerCount()` is still 0.
-*Instead:* start the loop off the deadline's beat, so a look is still waiting when the deadline fires, then assert no timer is left. "stops looking for the challenge once the load deadline passes, and leaves no timer running" in `osn/auth-ui/tests/TurnstileWidget.test.tsx` fires the script's `load` 25 ms in.
+*Instead:* start the loop off the deadline's beat, so a look is still waiting when the deadline fires, then assert no timer is left. "stops looking for the challenge once the load deadline passes, and leaves no timer running" in `osn/auth-ui/tests/TurnstileWidget.dom.test.tsx` fires the script's `load` 25 ms in.
 
 ### A fake that ignores its target
 
@@ -691,6 +715,8 @@ timed out and 92.6%, and the same run at three with a 60-second timeout had no
 timeouts, 123 survivors and 73.3%. Read the `# timeout` column before the score.
 Leave `tests/routes/tier-gate-pairing.test.ts` out of `STRYKER_TESTS`: it
 parses the source files, which Stryker has instrumented, and fails the dry run.
+
+**`cire/invites/stryker/vitest.config.ts` turns `server.fs.strict` off.** The sandbox is a copy of the repository whose `node_modules` links still point at the original checkout, so a `?raw` import of a workspace file resolves outside the sandbox and Vite refuses it with "Denied ID". The config also drops the browser project, so a mutant that only a browser test kills shows as a survivor.
 
 *Measured 2026-10-26 — `bun run --cwd cire/api test:mutation --changed` on the
 seating plans branch, at the default concurrency and again with the flags above.*
@@ -801,6 +827,11 @@ What the configs depend on, and what breaks without it:
 - **`@cire/host`'s script sets `TZ=Australia/Sydney`.** The vitest runner forces
   the `threads` pool, where a project's `env: { TZ }` cannot take effect, and the
   zone-dependent tests then fail the dry run.
+  The zone is non-UTC on purpose in the plain unit run too (`cire/host/vitest.config.ts`):
+  a test of the organiser's own zone must fail if the code falls back to UTC,
+  and under a UTC runner a `browserTimeZone` rewritten to return `"UTC"` passed
+  them all. `TZ` does not reach the browser project; a browser test that needs
+  a zone sets `contextOptions.timezoneId`.
 - **`@cire/api` needs `STRYKER_TESTS`.** The full suite takes over a minute and
   boots workerd; the command runner would run it once per mutant, several at a
   time. Keep `tests/db/` out of it: a Miniflare test that times out is counted as
@@ -842,7 +873,7 @@ afterEach(async () => {
 });
 ```
 
-`cire/host/tests/components/OrganiserApp.test.tsx` drains its profile-menu
+`cire/host/tests/components/OrganiserApp.dom.test.tsx` drains its profile-menu
 tests this way, written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier does it for every file, twice
 over, in the setup file its config names
 ([[browser-tests#Putting the page back]]). Prove a fix like this with
@@ -852,7 +883,7 @@ suite failed in file order and under two of three seeds.
 
 `landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path the overlay's writes take, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess; wait on a signal instead.
 
-*Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
+*Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.dom.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
 
 A closed overlay also stays mounted under happy-dom. Kobalte keeps a closing
 panel in the page until its exit animation ends, and solid-presence reads
@@ -911,18 +942,18 @@ run passed.
 
 *Measured 2026-11-05 — in `cire/invites`, a throwaway Vitest config adding a Vite plugin that delays `FaqSection.tsx`'s transform by 1.5 s, then `bunx vitest run --config <it> --no-fsModuleCache tests/designs/gala/InvitePage.test.tsx tests/designs/classic/InvitePage.test.tsx`, 10 runs each way: without the `beforeAll` both failed at 1010–1015 ms with `expected null to be truthy`; with it both passed in 11–39 ms*
 
-In `cire/host`, `ModuleSidebar.test.tsx` and the four browser test files that
+In `cire/host`, `ModuleSidebar.dom.test.tsx` and the four browser test files that
 open the phone menu (`ModuleSidebar.keyboard`, `.collapse` and `.contrast`, and
 `tests/styles/readable-gold`) warm `MenuSheet`, `ModuleShell.disclosure` warms
-`SeatingView`, and `InviteBuilder.test.tsx`
+`SeatingView`, and `InviteBuilder.dom.test.tsx`
 warms `@cire/waves/gilded` for its preview tests. Unwarmed, the first test to
 open the sheet or the preview failed with the error CI showed in every run
 with a 1.5 s transform, and in one run in three to six on a heavily loaded
 machine with the cache on.
 
-*Measured 2026-12-08 — in `cire/host`, a throwaway Vitest config adding a Vite plugin that delays one module's transform by 1.5 s, run with `--no-fsModuleCache`: without the `beforeAll`, `ModuleSidebar.test.tsx`'s first sheet test failed at 1013–1028 ms (`MenuSheet.tsx` delayed, 3 of 3 runs), `InviteBuilder.test.tsx`'s preview test at 1022–1024 ms (`gilded.ts` delayed, 3 of 3) and `ModuleSidebar.keyboard.browser.test.tsx`'s first sheet test at 1213–1230 ms (2 of 2); with it, all passed, the first two in 25–26 ms and 883–904 ms*
+*Measured 2026-12-08 — in `cire/host`, a throwaway Vitest config adding a Vite plugin that delays one module's transform by 1.5 s, run with `--no-fsModuleCache`: without the `beforeAll`, `ModuleSidebar.dom.test.tsx`'s first sheet test failed at 1013–1028 ms (`MenuSheet.tsx` delayed, 3 of 3 runs), `InviteBuilder.dom.test.tsx`'s preview test at 1022–1024 ms (`gilded.ts` delayed, 3 of 3) and `ModuleSidebar.keyboard.browser.test.tsx`'s first sheet test at 1213–1230 ms (2 of 2); with it, all passed, the first two in 25–26 ms and 883–904 ms*
 
-*Measured 2026-12-08 — `bun run --cwd cire/host test:run <file>` on a ten-core Mac running 300 `yes` processes, runs of the unwarmed and warmed file taken in turn: for `tests/components/ModuleSidebar.test.tsx`, the unwarmed file failed its first sheet test in 4 of 12 runs, the warmed one in 0 of 12; for `tests/components/InviteBuilder.test.tsx`, the unwarmed file failed its preview test in 1 of 6, the warmed one in 0 of 6. Run 50 times each under the same load, the warmed ModuleSidebar file passed 50 and the warmed InviteBuilder file 50 in a second set; a first set lost 4 runs to Vitest's 5-second test timeout, in 1 to 14 tests each, while other work on the machine slowed those runs to 106–299 s against a median of 75 s*
+*Measured 2026-12-08 — `bun run --cwd cire/host test:run <file>` on a ten-core Mac running 300 `yes` processes, runs of the unwarmed and warmed file taken in turn: for `tests/components/ModuleSidebar.dom.test.tsx`, the unwarmed file failed its first sheet test in 4 of 12 runs, the warmed one in 0 of 12; for `tests/components/InviteBuilder.dom.test.tsx`, the unwarmed file failed its preview test in 1 of 6, the warmed one in 0 of 6. Run 50 times each under the same load, the warmed ModuleSidebar file passed 50 and the warmed InviteBuilder file 50 in a second set; a first set lost 4 runs to Vitest's 5-second test timeout, in 1 to 14 tests each, while other work on the machine slowed those runs to 106–299 s against a median of 75 s*
 
 A test that watches the chunk arrive cannot warm it: the warm-up loads the
 module before the first frame the test measures. Import every chunk the
@@ -968,6 +999,8 @@ applySchema(sqlite);
 ```
 
 Adding a column is then a one-file change in `src/schema/`. The emitter carries column-level `.unique()` (via `col.isUnique`), partial-index `WHERE` clauses, and foreign-key `ON DELETE`/`ON UPDATE` actions — all three were silently dropped before 2026-08, so tests ran on a shape production D1 rejects. The emitted array is memoised and frozen: the schema is a static module import, so reflecting it per test database was pure recomputation.
+
+Each `applySchema` also runs `PRAGMA foreign_keys = ON`. SQLite leaves foreign keys off by default and D1 enforces them, so without it a test database accepts writes production refuses. The three emitters (`@osn/db/testing`, `@pulse/db/testing`, `@zap/db/testing`) change together.
 
 `osn/db/tests/ddl-lockstep.test.ts` diffs a normalised structural snapshot of the emitted schema against the full `osn/db/drizzle/*.sql` migration chain. It compares columns, types, defaults, nullability, indexes (**including column order within an index** — SQLite serves only a leading prefix), partial predicates, foreign keys and their referential actions, and the CHECK constraints, triggers and views of both surfaces as normalised SQL. It fails when a migration lands without a schema change, when a schema change lands without a migration, when the emitter loses a constraint, or when the migrations directory holds anything wrangler would not apply (a folder, a `meta/` journal) — the chain is replayed through `scripts/migration-files.ts`, in wrangler's order. `pulse/db` and `zap/db` have the same test; `cire/api/tests/db/ddl-lockstep.test.ts` covers cire's three-way mirror.
 
@@ -1042,6 +1075,8 @@ Never return an object that lists a few exports. The next export added to `lib/a
 | `isolated` | the files that call one of them | the default, a fresh module cache per file |
 
 A file that replaces a module cannot share the cache: `vi.mock` cannot apply to a module another file in the worker already loaded, and `vi.resetModules` clears the cache for every file after it. The split is read from the files, so a new test file lands in the right project with nobody editing a list.
+
+Both configs spread `configDefaults.exclude` into their own `exclude` list: naming `exclude` at all replaces Vitest's default list, and without the spread `node_modules` test files would run.
 
 `tests/setup/reset-between-files.ts` runs before every file and, after the file's last test, puts back the real clock, every spy and mock implementation, stubbed globals and environment variables, and `process.env` as it was before the file. It cannot reset what a module keeps in its own variables, such as an in-memory store: a test that needs that state empty resets it itself.
 
@@ -1130,6 +1165,8 @@ How the fast tier avoids these files differs by runner, and the difference is wo
 | `cire/api` | bare `bun test` | **No.** The `test` script passes `--path-ignore-patterns='tests/db/d1-integration.test.ts'`, which bun applies only to the files it discovers: `test:d1` names the file, so it still runs it, and a mutation run reaches it whenever `STRYKER_TESTS` lists it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
 
 See [[realtime]] for what `hub.test.ts` covers.
+
+A config that names `exclude` replaces Vitest's default list, so `osn/api`, `pulse/api` and `zap/api` spread `configDefaults.exclude` into theirs. A bare array drops `**/node_modules/**` and `**/.git/**`.
 
 ```bash
 bun run test:d1            # every D1/Miniflare package, serially
@@ -1366,7 +1403,7 @@ TypeScript 7 exports no in-process compiler API: `import ts from "typescript"` g
 | `typescript/async` (`await api.createSourceFile(…)`) | Works | Works |
 | `typescript/sync` (`api.readConfigFile(…)`) | Throws at `new API()`: it needs Node's child-process stream handles | Works |
 
-Create one `API` per file and close it in `afterAll`: each instance is a process. AST guards come from `typescript/ast/is` (`isCallExpression`, `isStringLiteralLikeNode`), and a node walks with `node.forEachChild(visit)`. To ask which files a program loads, run `node_modules/.bin/tsc -p <dir> --listFilesOnly` (add `--runExternalCode` for an Astro site). `cire/api/tests/routes/tier-gate-pairing.test.ts` (async, under Bun) and `cire/invites/tests/browser-floor.test.ts` (sync, under Vitest) are the two shapes.
+Create one `API` per file and close it in `afterAll`: each instance is a process. AST guards come from `typescript/ast/is` (`isCallExpression`, `isStringLiteralLikeNode`), and a node walks with `node.forEachChild(visit)`. To ask which files a program loads, run `node_modules/.bin/tsc -p <dir> --listFilesOnly` (add `--runExternalCode` for an Astro site). `cire/api/tests/routes/tier-gate-pairing.test.ts` (async, under Bun) and `cire/invites/tests/browser-floor.node.test.ts` (sync, under Vitest) are the two shapes.
 
 ## Running Tests
 

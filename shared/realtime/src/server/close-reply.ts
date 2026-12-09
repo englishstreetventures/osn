@@ -1,4 +1,3 @@
-/** Close codes the runtime keeps for itself: `close()` with one of them throws. */
 const RESERVED_CLOSE_CODES: ReadonlySet<number> = new Set([1004, 1005, 1006, 1015]);
 
 /**

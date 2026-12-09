@@ -1,26 +1,3 @@
-/**
- * Musubi's `/verify/:requestId` page as people see it: the real page under a
- * router at its own path, musubi's own stylesheet, in a real Chromium. Only
- * the link client and the captured secret are stand-ins.
- *
- * The page draws three things of its own around `ConfirmLinkPage`, and this
- * holds each against it:
- *
- * - a read that failed is a `Card` with `ConfirmLinkPage`'s fill and radius,
- *   in light and dark, and its Try again is 44px tall below `md` and
- *   `Button`'s own `lg` 40px from it, as wide as the card allows;
- * - a dead link, whether its id names no flow or it lost its secret, is
- *   `ConfirmLinkPage`'s own expired card;
- * - while the read runs, a placeholder holds the ready card's place, so the
- *   product's name above it does not move when the card arrives;
- * - Try again keeps the failed card up, shows the wait on its button, and
- *   says each try and each failure in the page's live region;
- * - nothing scrolls sideways on a 320px phone.
- *
- * Each case writes a screenshot to `__screenshots__/` beside this file
- * (gitignored).
- */
-
 import type { EmailLinkCandidates } from "@osn/client";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
@@ -64,7 +41,6 @@ afterEach(() => {
   document.documentElement.classList.remove("dark");
 });
 
-/** Resize, and wait until the frame has the new size before anything mounts. */
 async function atViewport({ width, height }: { width: number; height: number }) {
   const resized =
     innerWidth === width && innerHeight === height
@@ -80,7 +56,6 @@ function nextFrame() {
   return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-/** Settled promises, two frames and loaded faces: a box read before then is a different number. */
 async function painted() {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await nextFrame();
@@ -88,7 +63,6 @@ async function painted() {
   await document.fonts.ready;
 }
 
-/** A promise the test settles by hand. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -99,7 +73,6 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-/** The page at `path`, as the app routes it. */
 async function open(path: string) {
   const history = createMemoryHistory();
   history.set({ value: path });
@@ -111,7 +84,6 @@ async function open(path: string) {
   await painted();
 }
 
-/** The card a heading sits in: the child of `<main>` that holds it, never the name above it. */
 function cardOf(heading: string) {
   return screen
     .getByRole("heading", { level: 1, name: heading })
@@ -130,9 +102,7 @@ function look(card: HTMLElement) {
 const FAILED = "We couldn't open this link just now";
 const DEAD = "This link no longer works";
 
-/** What the link client throws when no answer came: status 0, as `reach` builds it. */
 const offline = () => Object.assign(new Error("PLANTED offline"), { status: 0 });
-/** `describeAuthError`'s sentence for it. */
 const CONNECTION = "We couldn't connect. Check your connection and try again.";
 
 describe("the emailed-link page's own states, on musubi's /verify route", () => {
@@ -141,7 +111,6 @@ describe("the emailed-link page's own states, on musubi's /verify route", () => 
       if (theme === "dark") document.documentElement.classList.add("dark");
       await atViewport(PHONE);
 
-      // A link that lost its secret: `ConfirmLinkPage`'s own expired card.
       link.secret = null;
       await open(SIGN_UP);
       const expired = look(cardOf(DEAD));
@@ -152,12 +121,10 @@ describe("the emailed-link page's own states, on musubi's /verify route", () => 
       await open(SIGN_UP);
       const card = cardOf(FAILED);
       expect(look(card)).toEqual(expired);
-      // In dark the card is a lighter surface than the page; in light both are white.
       const onPage = look(card).background === getComputedStyle(document.body).backgroundColor;
       expect(onPage).toBe(theme === "light");
       expect(getComputedStyle(card).textAlign).toBe("start");
 
-      // The line is the danger notice: red ink, the mark, and "Error" read aloud.
       const alert = screen.getByRole("alert");
       expect(alert.textContent).toBe(`Error: ${CONNECTION}`);
       expect(card.contains(alert)).toBe(true);
@@ -179,7 +146,6 @@ describe("the emailed-link page's own states, on musubi's /verify route", () => 
       const padding = Number.parseFloat(getComputedStyle(card).paddingLeft);
       const border = Number.parseFloat(getComputedStyle(card).borderLeftWidth);
       expect(box.width).toBe(card.getBoundingClientRect().width - 2 * (padding + border));
-      // The notice sits above the button, inside the card.
       expect(screen.getByRole("alert").getBoundingClientRect().bottom).toBeLessThanOrEqual(box.top);
       expect(document.documentElement.scrollWidth).toBe(viewport.width);
       expect(card.scrollWidth).toBe(card.clientWidth);
@@ -203,8 +169,6 @@ describe("the emailed-link page's own states, on musubi's /verify route", () => 
     await open(SIGN_UP);
     const cut = cardOf(DEAD);
     expect(look(cut)).toEqual(unknownLook);
-    // The same card, but a link that names no flow states no lockout rule:
-    // each flow's differs. A sign-up link's states sign-up's.
     expect(unknown.textContent).not.toContain("wrong number");
     expect(cut.textContent).toBe(
       `${unknown.textContent}A wrong number ends a link too. After 3 wrong numbers in a day, links to this address stop for up to a day.`,
@@ -212,10 +176,6 @@ describe("the emailed-link page's own states, on musubi's /verify route", () => 
     expect(link.candidates).not.toHaveBeenCalled();
   });
 
-  // The name sits where it did at every width. On a 390px phone and on
-  // desktop the column fits the screen, so the placeholder is also the card's
-  // height; at 320px the column is taller than a 640px screen either way and
-  // only the name's place is held.
   for (const [viewport, columnFits] of [
     [PHONE, false],
     [COMMON_PHONE, true],
@@ -255,7 +215,6 @@ describe("the emailed-link page's own states, on musubi's /verify route", () => 
     link.candidates.mockRejectedValueOnce(offline());
     await open(SIGN_UP);
     const live = document.querySelector("output") as HTMLOutputElement;
-    // The first failure is said by the card's own alert as it appears.
     expect(live.textContent).toBe("");
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -267,7 +226,6 @@ describe("the emailed-link page's own states, on musubi's /verify route", () => 
       await painted();
 
       const button = screen.getByRole("button", { name: "Checking…" }) as HTMLButtonElement;
-      // Busy, not disabled: it keeps focus and refuses a press.
       expect(button.getAttribute("aria-busy")).toBe("true");
       expect(button.disabled).toBe(false);
       expect(cardOf(FAILED).contains(button)).toBe(true);

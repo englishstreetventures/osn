@@ -5,9 +5,6 @@ import { Show } from "solid-js";
 import { Icon } from "../components/Icon";
 import type { EventItem } from "../lib/types";
 
-/** Gradient class for events without an image — keyed by category. */
-// Keyed by a value that is open at runtime (see the `??` fallback at the
-// read site), so the contract is an index signature, not a closed union.
 interface CategoryTable {
   readonly [category: string]: string;
 }
@@ -85,9 +82,6 @@ export function ExploreCard(props: {
 
   return (
     <div class="relative">
-      {/* Series banner — only shown for events that belong to a recurring
-          series. Clicking the card (not the banner) still routes to the
-          event detail page; the series link lives there. */}
       <Show when={props.series}>
         {(series) => (
           <div
@@ -115,7 +109,6 @@ export function ExploreCard(props: {
         onMouseEnter={props.onMouseEnter}
         onMouseLeave={props.onMouseLeave}
       >
-        {/* Media */}
         <div
           class={`relative overflow-hidden ${ph()}`}
           classList={{
@@ -148,7 +141,6 @@ export function ExploreCard(props: {
             />
           </Show>
 
-          {/* Date stamp */}
           <div class="date-stamp bg-card absolute top-3 left-3 w-11.5 rounded-lg border border-white/50 py-1 text-center shadow-sm">
             <div
               class="text-ui-xs font-semibold tracking-widest uppercase"
@@ -162,8 +154,6 @@ export function ExploreCard(props: {
             </div>
           </div>
 
-          {/* Status tags. Below `md` the media column is 112px, too narrow for
-              "Happening now" on one line, so the tag reads "Live" there. */}
           <Show when={e().status === "ongoing"}>
             <div
               class="text-ui-xs absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.25 rounded-full px-2 py-0.75 font-medium whitespace-nowrap text-white"
@@ -182,9 +172,7 @@ export function ExploreCard(props: {
           </Show>
         </div>
 
-        {/* Body */}
         <div class="relative flex min-w-0 flex-col gap-1.5 px-4 py-3.5 wrap-anywhere">
-          {/* Meta line */}
           <div
             class="text-ui-xs flex items-start gap-1.5 tracking-wider uppercase"
             style={{ "font-family": "var(--font-mono)", color: "var(--pulse-accent-strong)" }}
@@ -193,25 +181,21 @@ export function ExploreCard(props: {
               <Icon name="clock" size={11} />
             </span>
             <span class="min-w-0">
-              {/* A no-break space ties the dot to the day, so a line never starts with it. */}
               {dayLabel()}
               {"\u00A0"}· <span class="whitespace-nowrap">{time()}</span>
             </span>
           </div>
 
-          {/* Title */}
           <h3 class="text-ui-md m-0 line-clamp-2 leading-tight font-semibold tracking-tight">
             {e().title}
           </h3>
 
-          {/* Location */}
           <div class="text-muted-foreground text-ui-sm flex items-start gap-2">
             <span class="flex h-lh shrink-0 items-center">
               <Icon name="map-pin" size={12} />
             </span>
             <span class="min-w-0">
               <Show when={e().venue}>{e().venue}</Show>
-              {/* A no-break space ties the dot to the venue, so a line never starts with it. */}
               <Show when={e().venue && e().location}>
                 {"\u00A0"}
                 <span aria-hidden="true" class="text-foreground/20">
@@ -222,7 +206,6 @@ export function ExploreCard(props: {
             </span>
           </div>
 
-          {/* Host */}
           <Show when={e().createdByName}>
             {(name) => (
               <div class="text-muted-foreground text-ui-xs flex items-start gap-1.5">
@@ -239,7 +222,6 @@ export function ExploreCard(props: {
             )}
           </Show>
 
-          {/* Footer */}
           <div class="border-border mt-1.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 border-t border-dashed pt-2.5">
             <Show when={e().category}>
               <span class="text-muted-foreground text-ui-sm font-medium tracking-wider uppercase">

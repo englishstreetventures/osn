@@ -1,18 +1,3 @@
-/**
- * Each pack's unlock reveal, sampled on every frame in a real browser and held
- * to one timing model: the durations, delays, curves and keyframes the reveal
- * plays, written out below apart from the stylesheet that plays them. A frame
- * off that model — a step too fast or too slow, a different curve, a missing
- * stagger, the events painted before their step, a code form that fades
- * instead of closing at once — fails here, and jsdom can see none of it.
- *
- * Every value a frame may take is the model's value at that frame's time, give
- * or take one frame (`FRAME_MS`), so the check holds on a slow runner and still
- * fails a curve or a duration that is wrong.
- *
- * Writes every sampled frame, and the largest distance from the model per
- * element, to `e2e-artifacts/cire-invites/unlock-reveal/<pack>.json`.
- */
 import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 
@@ -20,23 +5,19 @@ import "../../src/styles/global.css";
 import { unlockRevealSequence as classicReveal } from "../../src/designs/classic/UnlockReveal.motion";
 import { unlockRevealSequence as galaReveal } from "../../src/designs/gala/UnlockReveal.motion";
 
-/** Typed accessor for the command registered in `vitest.config.ts`. */
 const emulate = (options: { reducedMotion?: "reduce" | "no-preference" }) =>
   (commands as unknown as { emulateMedia: (o: typeof options) => Promise<void> }).emulateMedia(
     options,
   );
 
-/** Relative to the package root, where `commands.writeFile` resolves. */
 const ARTIFACTS = "../../e2e-artifacts/cire-invites/unlock-reveal";
 
-/** One frame either way: what a sample may lead or trail the model by. */
 const FRAME_MS = 17;
 const OPACITY_SLACK = 0.02;
 const PX_SLACK = 0.5;
 
 type Curve = (x: number) => number;
 
-/** CSS `cubic-bezier()`, solved for x by bisection. */
 function bezier(x1: number, y1: number, x2: number, y2: number): Curve {
   const at = (a: number, b: number, s: number) =>
     3 * a * s * (1 - s) ** 2 + 3 * b * s ** 2 * (1 - s) + s ** 3;
@@ -55,20 +36,13 @@ function bezier(x1: number, y1: number, x2: number, y2: number): Curve {
 }
 
 const EASE_IN_OUT = bezier(0.42, 0, 0.58, 1);
-/** The house `--ease-out`, which every rise in both packs runs on. */
 const HOUSE_OUT = bezier(0.23, 1, 0.32, 1);
 
-/**
- * One element's motion. The curve eases the whole tween, and the opacity
- * values sit evenly along it: the shimmer's four values are one ease-in-out,
- * not four.
- */
 interface Tween {
   duration: number;
   delay?: number;
   ease: Curve;
   opacity: readonly number[];
-  /** `translateY` from and to, in px. */
   y?: readonly [number, number];
 }
 
@@ -77,7 +51,6 @@ interface PackModel {
   shimmer: Tween;
   section: Tween;
   card: (index: number) => Tween;
-  /** Between the welcome's start and the events' step. */
   beatMs: number;
 }
 
@@ -127,7 +100,6 @@ function yAt(tween: Tween, elapsed: number): number {
   return from + (to - from) * progress(tween, elapsed);
 }
 
-/** The model's range over one frame either side of `elapsed`. */
 function rangeOf(value: (elapsed: number) => number, elapsed: number): [number, number] {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
@@ -139,7 +111,6 @@ function rangeOf(value: (elapsed: number) => number, elapsed: number): [number, 
   return [min, max];
 }
 
-/** `translateY` read back from a computed `transform`. */
 function translateY(transform: string): number {
   if (transform === "none") return 0;
   const values = transform
@@ -153,7 +124,6 @@ interface Sample {
   opacity: number;
   y: number;
   display: string;
-  /** The earliest start time among the element's animations, once one has started. */
   start: number | null;
 }
 
@@ -178,7 +148,6 @@ function sample(el: HTMLElement): Sample {
 
 const CARD_COUNT = 3;
 
-/** The code form and the three parts the reveal moves, laid out as the island renders them. */
 function mount() {
   const root = document.createElement("div");
   root.innerHTML = `
@@ -194,7 +163,6 @@ function mount() {
   const heading = welcome.querySelector("h2")!;
   const section = part("section");
   const cards = [...section.querySelectorAll<HTMLElement>("[data-event-card]")];
-  // What the island does on `onFormHidden`: `revealed` swaps the two displays.
   const onFormHidden = () => {
     form.style.display = "none";
     welcome.style.display = "";
@@ -233,7 +201,6 @@ describe.each(PACKS)("the %s unlock reveal", (pack, reveal) => {
     const run = reveal(m.welcome, m.section, { onFormHidden: m.onFormHidden }).finally(() => {
       settled = true;
     });
-    // Until the sequence is done and nothing it started is still running.
     const deadline = performance.now() + 6000;
     while (performance.now() < deadline) {
       const t = await nextFrame();
@@ -244,7 +211,6 @@ describe.each(PACKS)("the %s unlock reveal", (pack, reveal) => {
     await run;
     for (let i = 0; i < 3; i++) record(await nextFrame());
 
-    // When each element's step began, on the document timeline.
     const starts: Record<string, number | null> = {};
     for (const name of Object.keys(m.els)) {
       starts[name] = frames.find((f) => f.els[name]!.start !== null)?.els[name]!.start ?? null;
@@ -257,8 +223,6 @@ describe.each(PACKS)("the %s unlock reveal", (pack, reveal) => {
     };
     for (let i = 0; i < CARD_COUNT; i++) tweens[`card${i}`] = model.card(i);
 
-    // Every frame off the model, collected rather than thrown at the first, so
-    // the artifact and the failure both show the whole run.
     const misses: string[] = [];
     const worst: Record<string, { opacity: number; y: number }> = {};
     for (const [name, tween] of Object.entries(tweens)) {
@@ -271,9 +235,6 @@ describe.each(PACKS)("the %s unlock reveal", (pack, reveal) => {
       worst[name] = { opacity: 0, y: 0 };
       for (const frame of frames) {
         const s = frame.els[name]!;
-        // The frames its step has started in, through its end. A frame whose
-        // animation is still pending is the browser's to place, so it is left
-        // to the checks below.
         if (s.start === null || frame.t > end) continue;
         const elapsed = frame.t - start;
         const [oMin, oMax] = rangeOf((e) => opacityAt(tween, e), elapsed);
@@ -297,10 +258,6 @@ describe.each(PACKS)("the %s unlock reveal", (pack, reveal) => {
     );
     expect(misses).toEqual([]);
 
-    // The code form holds a live field and button, so it closes at once: out
-    // of the layout by the first frame after the reveal starts, and never
-    // faded or moved while it is in it. The welcome rises only once the form
-    // is gone.
     const [before, first] = frames;
     expect(before!.els.form!.display).not.toBe("none");
     expect(first!.els.form!.display).toBe("none");
@@ -311,12 +268,6 @@ describe.each(PACKS)("the %s unlock reveal", (pack, reveal) => {
     );
     expect(risingOverForm.map((f) => f.t)).toEqual([]);
 
-    // Each step follows the last: the events the beat after the welcome,
-    // every card with the section. The gap before the events is a script
-    // timer and a promise hop, which a loaded runner can stretch, so its upper
-    // bound fails only a doubled beat; the lower bound fails a dropped one.
-    // The heading and the cards start in the same task as their step, so they
-    // share its start time on any machine.
     const at = (name: string) => starts[name]!;
     expect(Math.abs(at("heading") - at("welcome"))).toBeLessThanOrEqual(FRAME_MS);
     expect(at("section") - at("welcome")).toBeGreaterThan(model.beatMs - FRAME_MS);
@@ -325,14 +276,11 @@ describe.each(PACKS)("the %s unlock reveal", (pack, reveal) => {
       expect(Math.abs(at(`card${i}`) - at("section"))).toBeLessThanOrEqual(FRAME_MS);
     }
 
-    // Nothing in the events paints before their step: the section holds at 0,
-    // so no card shows either, until the section's first frame.
     for (const frame of frames) {
       if (frame.els.section!.start !== null) break;
       expect(frame.els.section!.opacity, `the events showed at ${frame.t}`).toBe(0);
     }
 
-    // The end state, with nothing left running.
     const last = frames.at(-1)!.els;
     expect(last.form!.display).toBe("none");
     expect(last.welcome!).toMatchObject({ opacity: 1, y: 0 });

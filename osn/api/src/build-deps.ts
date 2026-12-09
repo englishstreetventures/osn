@@ -70,103 +70,45 @@ export type EnvVars = {
   readonly OSN_RP_NAME?: string;
   readonly OSN_ORIGIN?: string;
   readonly OSN_ISSUER_URL?: string;
-  // Read by `resolveCorsOrigins`, which this function hands the whole env to.
   readonly OSN_CORS_ORIGIN?: string;
   readonly OSN_COOKIE_DOMAIN?: string;
   readonly OSN_ACCESS_TOKEN_TTL?: string;
   readonly OSN_REFRESH_TOKEN_TTL?: string;
   readonly OSN_AUTHORIZE_UI_URL?: string;
-  // Sign-up accepts a browser Email Verification API token when truthy; off
-  // when unset. Read by `emailVerificationConfig` below and nowhere else.
   readonly OSN_EMAIL_VERIFICATION_API?: string;
-  // Local E2E only: a loopback stand-in every verifier request goes to.
   readonly OSN_EMAIL_VERIFICATION_EMULATOR_URL?: string;
   readonly TRUSTED_PROXY_COUNT?: string;
   readonly OSN_JWT_PRIVATE_KEY?: string;
   readonly OSN_JWT_PUBLIC_KEY?: string;
   readonly OSN_SESSION_IP_PEPPER?: string;
   readonly OSN_TOTP_ENCRYPTION_KEY?: string;
-  // The OUTGOING key during a rotation. Optional in every tier.
   readonly OSN_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   readonly OSN_PAIRWISE_SALT?: string;
   readonly INTERNAL_SERVICE_SECRET?: string;
-  // Keys the MAC on osn-api's ARC key ids, held for that alone. Required on
-  // every deployed tier, at least 32 characters and never equal to
-  // INTERNAL_SERVICE_SECRET; read by `deletionAppsConfig`
-  // (services/deletion-apps.ts).
   readonly OSN_ARC_KID_SECRET?: string;
-  // The bearer of the operator's change-notice run. Unset, or under 32
-  // characters, the route answers 501: no notice can be sent.
   readonly OSN_CHANGE_NOTICE_SECRET?: string;
-  // The bearer of the operator's replay of deletion records after a restore.
-  // Unset, or under 32 characters, the route answers 501.
   readonly OSN_DELETION_REPLAY_SECRET?: string;
   readonly TURNSTILE_SECRET_KEY?: string;
-  // Read by the dev sign-in gate below. Unset ⇒ the routes are never mounted.
   readonly DEV_LOGIN_SECRET?: string;
   readonly DEV_LOGIN_RETURN_ORIGINS?: string;
-  // The back-channel to cire-api's organiser sessions. Any of the three unset
-  // or unusable ⇒ sign out everywhere else and cire's connection revoke skip
-  // it, with a warning.
   readonly CIRE_INTERNAL_REVOKE_SECRET?: string;
   readonly CIRE_OIDC_CLIENT_ID?: string;
-  // Where the account deletion reaches each app, and which apps this tier does
-  // not run. Read by `deletionAppsConfig` (services/deletion-apps.ts), which
-  // refuses the boot on a name that is no app.
   readonly PULSE_API_URL?: string;
   readonly ZAP_API_URL?: string;
-  // cire-api's origin: where the deletion reaches cire, and where the
-  // organiser-session revoke above is sent.
   readonly CIRE_API_URL?: string;
-  // cire's organiser portal origin: the one place Musubi may send a person
-  // back to after confirming a cire step-up request, and an origin cire's
-  // stored manage-your-data link may sit on (`clientAppOrigins`,
-  // services/auth/client-links.ts). Read by `appStepUpReturnConfig`
-  // (services/auth/app-step-up.ts), which refuses the boot on a value that is
-  // not https (or loopback http on a local run).
   readonly CIRE_ORGANISER_ORIGIN?: string;
   readonly OSN_DELETION_ABSENT_APPS?: string;
 };
 
 const isNonLocal = (env: EnvVars): boolean => !!env.OSN_ENV && env.OSN_ENV !== "local";
 
-/**
- * Which tiers serve the OpenAPI docs (`/openapi` + `/openapi/json`): `local`
- * and `dev` only. See `AppDeps.includeOpenapiPlugin` for why the deployed
- * public tiers don't.
- *
- * Derived here rather than passed in by the caller because this function
- * already takes the tier the honest way on both runtimes — the Workers entries
- * hand it the request-scoped `env` binding, and `process.env` is empty during
- * module evaluation on workerd, so any decision made at import time would pin
- * every deployed tier to `local`. The generator passes `{}`, reads as `local`,
- * and keeps its document.
- *
- * Fails closed on a tier string neither parser recognises: `isNonLocal` treats
- * anything that isn't exactly `local` as deployed, while
- * `parseDeploymentEnvironment` only answers `dev` for `dev`/`development`. A
- * typo is therefore off, not on.
- */
 const servesOpenapiDocs = (env: EnvVars): boolean =>
   !isNonLocal(env) || parseDeploymentEnvironment(env.OSN_ENV) === "dev";
 
-/**
- * Which tiers may mount the passkey-less dev sign-in. An explicit allowlist of
- * raw `OSN_ENV` values rather than a reuse of `servesOpenapiDocs`: the two
- * gates happen to cover the same tiers today, and a later change to what the
- * docs gate allows must not quietly widen a credential bypass. Anything not on
- * this list — a typo, a new tier name, `staging`, `production` — is off.
- *
- * An unset `OSN_ENV` is off too, although `isNonLocal` reads it as local: a
- * Worker that lost its tier var must not gain a passkey-less sign-in. The Bun
- * devloop names `local` for itself (`src/local.ts`, `--devloop`). See
- * `routes/auth/dev-login.ts` for why the route exists at all.
- */
 const DEV_LOGIN_TIERS = new Set<string>(["local", "dev", "development"]);
 const servesDevLogin = (env: EnvVars): boolean =>
   env.OSN_ENV !== undefined && DEV_LOGIN_TIERS.has(env.OSN_ENV);
 
-/** Truthy strings that turn an on/off variable on. Anything else, unset included, is off. */
 const isOn = (raw: string | undefined): boolean =>
   raw !== undefined && ["true", "1", "yes", "on"].includes(raw.trim().toLowerCase());
 
@@ -213,37 +155,17 @@ export function emailVerificationConfig(env: EnvVars): AuthConfig["emailVerifica
   };
 }
 
-/**
- * `DEV_LOGIN_RETURN_ORIGINS` — comma-separated origins a dev-login `return_to`
- * may point at. Unset or empty ⇒ no redirect target is ever accepted, so the
- * open-redirect surface is closed by default and each origin is an explicit
- * operator decision.
- */
 const parseDevLoginReturnOrigins = (raw: string | undefined): readonly string[] =>
   (raw ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 
-// ---------------------------------------------------------------------------
-// JWT key pair — ES256 (ECDSA P-256)
-//
-// In production, OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY must be set to
-// base64-encoded JWK JSON. Generate once with:
-//   node -e "const {subtle}=globalThis.crypto; subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']).then(async k=>{const {exportJWK}=await import('jose');console.log('private:',btoa(JSON.stringify(await exportJWK(k.privateKey))));console.log('public:',btoa(JSON.stringify(await exportJWK(k.publicKey))))})"
-//
-// In local dev without these vars, an ephemeral key pair is generated (tokens
-// are invalidated on restart — acceptable for local development).
-// ---------------------------------------------------------------------------
-
 export async function loadJwtKeyPair(env: EnvVars) {
   const { exportJWK } = await import("jose");
   const rawPriv = env.OSN_JWT_PRIVATE_KEY;
   const rawPub = env.OSN_JWT_PUBLIC_KEY;
 
-  // Use OSN_ENV (the project's canonical env discriminator) rather than
-  // NODE_ENV. A staging deploy with NODE_ENV=development would silently fall
-  // through to an ephemeral key pair and issue tokens that can't survive restarts.
   if (isNonLocal(env) && (!rawPriv || !rawPub)) {
     throw new Error(
       "OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY must be set in non-local environments",
@@ -251,13 +173,7 @@ export async function loadJwtKeyPair(env: EnvVars) {
   }
 
   if (rawPriv && rawPub) {
-    // `importKeyFromJwk` parses a JSON string itself and validates the result
-    // as an ES256 JWK, so the base64 payload goes in unparsed — the shape check
-    // belongs to the importer, not to this loader.
     const privateKey = await importKeyFromJwk(atob(rawPriv));
-    // A JWK without the private scalar (e.g. the PUBLIC key pasted into
-    // the private slot) imports fine but with verify-only usages — every token
-    // mint would then fail at request time. Catch the misconfiguration at boot.
     if (!privateKey.usages.includes("sign")) {
       throw new Error(
         'OSN_JWT_PRIVATE_KEY does not import as a signing key (missing "sign" usage — is it the public JWK?)',
@@ -269,26 +185,11 @@ export async function loadJwtKeyPair(env: EnvVars) {
     return { privateKey, publicKey, kid, jwtPublicKeyJwk };
   }
 
-  // Ephemeral dev pair — warn via Effect logger after observability is ready.
   const { privateKey, publicKey } = await generateArcKeyPair();
   const kid = await thumbprintKid(publicKey);
   const jwtPublicKeyJwk = await exportJWK(publicKey);
   return { privateKey, publicKey, kid, jwtPublicKeyJwk, ephemeral: true };
 }
-
-// ---------------------------------------------------------------------------
-// Client-IP trust policy
-//
-// Controls how the rate limiter (and session-IP persistence) derives the
-// caller's keying IP. `x-forwarded-for` is only trusted when this service
-// actually sits behind a known number of reverse proxies — otherwise a
-// client can forge the header and either evade or amplify per-IP limits.
-//
-//   TRUSTED_PROXY_COUNT  Integer ≥ 0. Number of trusted reverse proxies in
-//                        front of @osn/api. The keying IP is taken N entries
-//                        from the RIGHT of `x-forwarded-for` (spoofing-safe).
-//                        Default 0 → direct mode.
-// ---------------------------------------------------------------------------
 
 const DEFAULT_REFRESH_TOKEN_TTL_SEC = 2_592_000;
 
@@ -413,13 +314,6 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     deletionRecordBucket = null,
   } = parts;
 
-  // Build the application layer graph ONCE into a long-lived runtime and thread
-  // it through every route factory. Rebuilding the graph per request would
-  // restart the full observability layer (and, on Bun, reopen the bun:sqlite
-  // connection) every call. A single shared runtime collapses that to a
-  // one-time boot cost. On Workers this runtime is cached per isolate, not per
-  // request. Built first so every log line below, at boot or later from a store
-  // callback, runs through it rather than providing a layer per call.
   const appRuntime = ManagedRuntime.make(Layer.merge(dbAndEmailLayer, observabilityLayer));
 
   const jwt = await loadJwtKeyPair(env);
@@ -433,10 +327,6 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
 
   const envNonLocal = isNonLocal(env);
 
-  // The server pepper keys the IP hash on each security event, the digests in
-  // services/auth/server-mac.ts and the handle-hold digest (`sessionIpPepper`
-  // in services/auth/config.ts). Fail loudly if it's missing in a non-local
-  // deployment.
   const sessionIpPepper = env.OSN_SESSION_IP_PEPPER;
   if (envNonLocal && (!sessionIpPepper || sessionIpPepper.length < 32)) {
     throw new Error(
@@ -444,47 +334,22 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     );
   }
 
-  // Default issuer URL: workerd has no `PORT`; the Bun path used `:${port}`.
-  // Non-local always sets OSN_ISSUER_URL explicitly, so the localhost default
-  // only ever applies to local dev (Bun :4000 / `wrangler dev` :8787).
   const issuerUrl = env.OSN_ISSUER_URL || "http://localhost:4000";
 
-  // Mirror the CORS boot assertion (`assertCorsOriginsConfigured`) for
-  // the WebAuthn origin. A non-local deploy that forgets OSN_ORIGIN would
-  // otherwise silently fall back to the localhost dev origin below and every
-  // real passkey ceremony would fail closed — login broken, no boot-time
-  // signal. Fail loudly at startup instead.
   if (envNonLocal && !env.OSN_ORIGIN) {
     throw new Error("OSN_ORIGIN must be set in non-local environments (WebAuthn origin allowlist)");
   }
 
-  // The HMAC key behind every pairwise `sub` an OIDC relying party has ever
-  // seen. Rotating it re-identifies every user at every client — their accounts
-  // over there simply stop resolving — so it is set once and kept, and a
-  // non-local deploy that forgets it must fail at boot rather than mint
-  // subjects under a default nobody can reproduce later.
   const pairwiseSalt = env.OSN_PAIRWISE_SALT;
   if (envNonLocal && (!pairwiseSalt || pairwiseSalt.length < 32)) {
     throw new Error("OSN_PAIRWISE_SALT must be set to at least 32 bytes in non-local environments");
   }
 
-  // The AES-GCM key TOTP shared secrets are encrypted under at rest. Same
-  // posture as the JWT signing pair: required in a deployed tier, ephemeral in
-  // local dev so the devloop needs no provisioned secret. An ephemeral key
-  // means credentials enrolled locally stop decrypting after a restart, which
-  // is the bargain local dev already makes with its ephemeral signing key.
-  //
-  // A malformed value throws in EVERY tier — `importTotpEncryptionKey` checks
-  // the decoded length — so a mistyped key is loud where it is set rather than
-  // quiet until somebody enrols.
   if (envNonLocal && !env.OSN_TOTP_ENCRYPTION_KEY) {
     throw new Error(
       "OSN_TOTP_ENCRYPTION_KEY must be set to 32 base64-encoded random bytes in non-local environments",
     );
   }
-  // The decoded length goes to the operator's log rather than into the thrown
-  // message: that message becomes the body of an unauthenticated 503, and the
-  // length is a property of the secret's value.
   const reportTotpKeyLength = (envName: string) => (decodedBytes: number) => {
     void appRuntime.runPromise(
       Effect.logError(`${envName} decodes to the wrong length`).pipe(
@@ -498,13 +363,6 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
       })
     : await generateEphemeralTotpEncryptionKey();
 
-  // The outgoing key during a rotation: OPTIONAL in every tier, including
-  // deployed ones, because most of the time no rotation is in flight. What it
-  // is not is lenient — a malformed value throws here exactly as the current
-  // key does. Ignoring it instead would let a rotation look staged while every
-  // credential not yet re-encrypted quietly stopped verifying; a boot failure
-  // is loud, is seen on the deploy that caused it, and is undone by removing
-  // the secret. See `lib/totp-secret-crypto.ts` for how the two are ordered.
   const totpPreviousEncryptionKey = env.OSN_TOTP_ENCRYPTION_KEY_PREVIOUS
     ? await importTotpEncryptionKey(env.OSN_TOTP_ENCRYPTION_KEY_PREVIOUS, {
         envName: "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
@@ -532,20 +390,12 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     sessionIpPepper,
     totpEncryptionKeys,
     pairwiseSalt,
-    // Where a `/authorize` request that needs the user is sent. Unset falls
-    // back to `/authorize` on the first configured origin, which is right for
-    // local dev and wrong the moment the consent screen lives anywhere else.
     authorizeUiUrl: env.OSN_AUTHORIZE_UI_URL,
     emailVerification: emailVerificationConfig(env),
     appStepUpReturn,
-    // A stored manage-your-data link may also sit on cire's portal origin, for
-    // cire's client only (services/auth/client-links.ts).
     clientAppOrigins: clientAppOrigins(env.CIRE_OIDC_CLIENT_ID, appStepUpReturn),
   };
 
-  // Every failed store call, once, after any retry: the store's name, the
-  // operation and the failure's kind, never a key, a value or the error's
-  // message. Logged through the shared runtime.
   const reportCoordinationError: CoordinationErrorReporter = (store, op, detail) => {
     void appRuntime.runPromise(
       Effect.logError("coordination store call failed").pipe(
@@ -561,49 +411,22 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
   };
   const stores = coordination(reportCoordinationError);
 
-  // The 60s-window per-IP auth limiters move onto the Cloudflare Workers native
-  // Rate Limiting binding when it's present, keyed `"<endpoint>:" + ip` so
-  // endpoints sharing a budget tier don't share a bucket. A budget whose window
-  // is longer than a minute stays on the coordination bundle — the native
-  // binding only supports period 10 or 60s — and so does a 60s slot whose tier
-  // binding is missing. Absent the bindings (Bun) every limiter stays there.
   const authRateLimiters = rateLimitBindings
     ? selectAuthRateLimiters(rateLimitBindings, stores.authRateLimiters)
     : stores.authRateLimiters;
-  // The same for the one-minute graph, organisation, recommendation and
-  // profile limiters, so a keystroke-rate endpoint never costs a store call.
   const minuteLimiters = rateLimitBindings ? selectOsnLimiters(rateLimitBindings, stores) : stores;
 
-  // Client-IP trust policy. Behind Cloudflare (the non-local
-  // Workers runtime — osn-api serves id.musubi.social), trust
-  // `cf-connecting-ip` EXCLUSIVELY: `getClientIp({ trustCloudflare: true })`
-  // never falls back to the spoofable `x-forwarded-for`, closing the per-IP
-  // rate-limit bypass where an attacker forges XFF to rotate past the auth
-  // limits. `TRUSTED_PROXY_COUNT` is the legacy XFF path, used ONLY when not
-  // behind Cloudflare (e.g. local Bun dev keeps socket-peer keying with
-  // trustedProxyCount = 0). Unresolved IPs still deny (429) — never bucket-share
-  // — at the call sites via `isUnresolvedIp`.
   const trustedProxyCount = trustCloudflare ? 0 : parseTrustedProxyCount(env.TRUSTED_PROXY_COUNT);
-  // The trusted-proxy startup warning only applies to the XFF/proxy path; under
-  // Cloudflare attribution the proxy count is irrelevant, so never warn there.
   const trustedProxyCountUnconfigured = !trustCloudflare && env.TRUSTED_PROXY_COUNT === undefined;
   const clientIpConfig = trustCloudflare
     ? ({ trustCloudflare: true } as const)
     : ({ trustedProxyCount } as const);
 
-  // Cookie session config — Secure flag + __Host- prefix in non-local envs.
-  // `OSN_COOKIE_DOMAIN` widens ONLY the JS-readable session marker (never the
-  // session cookie itself) to the registrable domain, so an app on
-  // `musubi.social` can see the marker set by `id.musubi.social`.
   const cookieConfig: CookieSessionConfig = {
     secure: envNonLocal,
     markerDomain: env.OSN_COOKIE_DOMAIN,
   };
 
-  // Restrict CORS to the known app origin. The fail-closed invariant
-  // lives in `./lib/cors-config`. `cookieConfig.secure` is the single
-  // non-local predicate — a deploy that forgets both `OSN_ENV` and
-  // `OSN_CORS_ORIGIN` still fails closed at `assertCorsOriginsConfigured`.
   const corsOrigins = resolveCorsOrigins(env, cookieConfig.secure);
   assertCorsOriginsConfigured(corsOrigins, cookieConfig.secure);
   const originGuard = createOriginGuard({ allowedOrigins: new Set(corsOrigins) });
@@ -649,29 +472,12 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     healthProbe: stores.healthProbe,
     healthProbeLimiter: minuteLimiters.healthProbeLimiter,
     clientIpConfig,
-    // Gates the S2S service-registration endpoints. On workerd this is a
-    // wrangler secret, surfaced via the `env` binding; on Bun it's process.env.
     internalServiceSecret: env.INTERNAL_SERVICE_SECRET,
-    // The operator's change-notice run: its own secret, held by this Worker and
-    // the production Environment alone, and the registry of notices it may send.
     changeNoticeSecret: env.OSN_CHANGE_NOTICE_SECRET,
     changeNotices,
-    // The operator's replay of deletion records after a database restore: its
-    // own secret, held by this Worker and the production Environment alone.
     deletionReplaySecret: env.OSN_DELETION_REPLAY_SECRET,
     deletionRecordBucket,
-    // Turnstile bot protection (KEY-OPTIONAL). `TURNSTILE_SECRET_KEY` is a
-    // wrangler secret (`env` on workerd, process.env on Bun). Unset ⇒ `null` ⇒
-    // the register / passkey-login gates are skipped (flow unchanged). Set ⇒ a
-    // fail-closed verifier enforces siteverify on those endpoints. The secret is
-    // read here and never logged or placed in any other dep.
     turnstileVerifier: createTurnstileVerifier(env.TURNSTILE_SECRET_KEY),
-    // Passkey-less dev sign-in (KEY-OPTIONAL, tier-gated). Both gates must
-    // hold or this is `null` and the routes are never mounted — a 404, not a
-    // 401 that admits the surface exists. `return_to` origins come from their
-    // own var: the portals that want a redirect are not the origins that make
-    // credentialed fetches here, and reusing `OSN_CORS_ORIGIN` would mean
-    // widening the CSRF origin guard to add a redirect target.
     devLogin:
       servesDevLogin(env) && env.DEV_LOGIN_SECRET
         ? {
@@ -679,20 +485,9 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
             allowedReturnOrigins: parseDevLoginReturnOrigins(env.DEV_LOGIN_RETURN_ORIGINS),
           }
         : null,
-    // KEY-OPTIONAL in every tier: cire-api holds the same secret, and until
-    // both sides hold it the revoke is skipped (osn-api unset) or refused (cire
-    // unset), each logged. The secret is never a reason to refuse the boot; a
-    // `CIRE_API_URL` the deletion cannot use is (below).
     cireOrganiserRevoke: cireOrganiserRevokeConfig(env),
-    // Throws on a deployed tier without an OSN_ARC_KID_SECRET of at least 32
-    // characters, on one equal to INTERNAL_SERVICE_SECRET, or on a name in
-    // OSN_DELETION_ABSENT_APPS that is no app: the Worker answers 503.
     deletionApps: deletionAppsConfig(env),
     deletionRecords,
-    // AOT and the observability plugin co-vary by runtime: both ON for Bun,
-    // both OFF for workerd (AOT's `new Function` is forbidden there). The
-    // `includeObservabilityPlugin` flag is the single Bun-vs-Workers
-    // discriminator the caller already supplies.
     aot: includeObservabilityPlugin,
   };
 

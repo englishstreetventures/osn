@@ -30,11 +30,6 @@ import {
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const packageDir = fileURLToPath(new URL("../", import.meta.url));
 
-/**
- * Each dev surface of the zap stack and the logical id of the Worker it
- * deploys: the smoke check's snapshot, compare and rollback act on that
- * surface's dev target.
- */
 const SURFACE_WORKERS = [["zap_api", "ZapApi"]] as const satisfies readonly (readonly [
   SurfaceKey,
   string,
@@ -52,19 +47,14 @@ describe("the zap stack, evaluated offline", () => {
   test("K1: zap-api and its database take their dev names, and zap-api its host under DEV_DOMAIN", async () => {
     const resources = resourcesOf(dev);
     expect(dev.fetches).toEqual([]);
-    // Logical ids key the state rows, so they never change once deployed.
     expect(Object.keys(resources).toSorted()).toEqual(["ZapApi", "ZapDb", "ZapDeletionRecords"]);
     expect(resources.ZapApi?.Props.name).toBe("zap-api-dev");
-    // The script the secret inventory checks on dev.
     expect(resources.ZapApi?.Props.name).toBe(tierSecrets("zap-api", "dev").scriptName);
     expect(resources.ZapDb?.Props.name).toBe("zap-db-dev");
     expect(resources.ZapDeletionRecords?.Props.name).toBe("zap-deletion-records-dev");
     expect(resources.ZapApi?.Props.domain).toBe(`zap.cire.${DEV_DOMAIN}`);
 
     const env = resources.ZapApi?.Props.env ?? {};
-    // OSN_ENV marks a deployed tier, so zap-api runs its fail-closed checks
-    // on the JWKS URL, the issuer and the CORS list; ZAP_CORS_ORIGIN names
-    // the one browser origin on dev that calls it.
     expect({
       OSN_ENV: env.OSN_ENV,
       OSN_JWKS_URL: env.OSN_JWKS_URL,
@@ -78,11 +68,8 @@ describe("the zap stack, evaluated offline", () => {
       OSN_API_URL: `https://id.musubi.${DEV_DOMAIN}`,
       ZAP_CORS_ORIGIN: `https://musubi.${DEV_DOMAIN}`,
     });
-    // The D1 binding is the database this stack declares, so zap-api reaches
-    // the dev database and nothing else.
     expect(env.DB).toBe(resources.ZapDb);
 
-    // An investigation stage derives every name and host from its own name.
     const investigation = resourcesOf(await evaluateZap({ stage: "probe", env: stackEnv() }));
     expect(investigation.ZapApi?.Props.name).toBe("zap-api-probe");
     expect(investigation.ZapDb?.Props.name).toBe("zap-db-probe");
@@ -142,7 +129,6 @@ describe("the zap stack, evaluated offline", () => {
 
   test("K6: zap-db-dev takes production's read replication in oc, migrated from the flattened chain, with nothing imported", () => {
     const props = resourcesOf(dev).ZapDb?.Props;
-    // Production's zap-db-prod: read replication disabled, region OC, the default jurisdiction.
     expect(props?.readReplication).toEqual({ mode: "disabled" });
     expect(props?.jurisdiction).toBe("default");
     expect(props?.primaryLocationHint).toBe("oc");
@@ -239,7 +225,6 @@ describe("the zap stack on production", () => {
       name: adopted?.name,
       crons: adopted?.crons,
     });
-    // Every declared name, and besides them only those the provider adds.
     const declaredNames = Object.keys(props?.env ?? {}).toSorted();
     expect(adopted?.envNames.filter((name) => declaredNames.includes(name))).toEqual(declaredNames);
     expect(
@@ -255,13 +240,11 @@ describe("the zap stack on production", () => {
         migrations: ZAP_DB_PRODUCTION_MIGRATIONS,
       },
     });
-    // The live read counts the ledger against the files the stack hands Alchemy.
     expect(
       migrationFiles(ZAP_DB_PRODUCTION_MIGRATIONS)
         .map((file) => file.name)
         .toSorted(),
     ).toEqual(readdirSync(join(production.generatedDir, "migrations", "zap-db")).toSorted());
-    // The stack job's migrate step deploys this database alone.
     expect(
       (
         JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
@@ -277,9 +260,6 @@ describe("the zap stack on production", () => {
     );
   });
 
-  // Where zap-api records each account erasure it accepts, outside zap-db. It
-  // holds the ids of people who asked to be erased: private, bound to zap-api
-  // alone, and each record deleted 31 days after it is written.
   test("KD1: the deletion-record bucket is private, expires its records at 31 days, and is bound to zap-api alone as DELETION_RECORDS, on dev and production", () => {
     for (const [evaluation, name] of [
       [dev, "zap-deletion-records-dev"],

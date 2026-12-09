@@ -5,11 +5,11 @@ import { chats } from "./chats";
 export const chatMembers = sqliteTable(
   "chat_members",
   {
-    id: text("id").primaryKey(), // "cmem_" prefix
+    id: text("id").primaryKey(),
     chatId: text("chat_id")
       .notNull()
       .references(() => chats.id),
-    profileId: text("profile_id").notNull(), // references osn-db users (cross-DB, no FK)
+    profileId: text("profile_id").notNull(),
     role: text("role", { enum: ["admin", "member"] })
       .notNull()
       .default("member"),

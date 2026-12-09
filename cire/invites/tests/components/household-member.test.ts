@@ -85,7 +85,6 @@ describe("the member step", () => {
 });
 
 describe("Not you?", () => {
-  /** Answers the member DELETE and the musubi sign-out with the given statuses. */
   function answering(memberStatus: number, signout: number) {
     const calls: string[] = [];
     vi.stubGlobal(

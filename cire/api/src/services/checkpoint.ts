@@ -1,21 +1,3 @@
-/**
- * Change-history checkpointing (guest+event editor E3, [[guest-event-editor]]
- * §4). Two operations run at apply time, BEFORE the change mutates the DB:
- *
- *  1. {@link captureBeforeImage} — serialise the wedding's CURRENT state to the
- *     snapshot CSVs (`state-export.ts` at `"snapshot"` fidelity, so the CSVs
- *     carry `Family Code`/`Family ID`/`Guest ID`/`Event ID` and a row for every
- *     guest-less household), and store them in R2 as this change's
- *     before-image. Revert reconciles the halves the change saved back to these
- *     CSVs: rows that still exist are matched by id and keep it, and a row that
- *     has to be re-created gets a new id but keeps its claim code.
- *
- *  2. {@link pruneBeforeImages} — cap retained before-images at the most recent
- *     10 changes per wedding. Older changes keep their history ROW (the list
- *     stays complete) but lose their R2 before-image and thus their
- *     revertability (E6 surfaces this in the UI). Reuses the shared
- *     best-effort R2 reaper (`r2-cleanup.ts`).
- */
 import { imports } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
@@ -34,10 +16,6 @@ import { stateExportService } from "./state-export";
  *  tier cap. The history rows all survive; only stale R2 before-images age out. */
 export const BEFORE_IMAGE_RETENTION = 10;
 
-/**
- * The change's preview reached {@link PREVIEW_EXPIRES_AFTER_MS} before its
- * before-image was stored. Nothing was stored.
- */
 class PreviewExpired extends Data.TaggedError("PreviewExpired") {}
 
 /**
@@ -61,9 +39,6 @@ export function captureBeforeImage(
   DbService | R2Service
 > {
   return Effect.gen(function* () {
-    // `Family Code` (codes restored, not re-minted), `Family ID`/`Guest ID`/
-    // `Event ID` (rows still present match by id, so a rename since is undone in
-    // place), and household-only rows so a guest-less household survives.
     const eventsCsv = yield* stateExportService.eventsCsv(weddingId, "snapshot");
     const guestsCsv = yield* stateExportService.guestsCsv(weddingId, "snapshot");
     if (Date.now() - previewedAt >= PREVIEW_EXPIRES_AFTER_MS) {
@@ -92,9 +67,6 @@ export function pruneBeforeImages(
   return Effect.gen(function* () {
     const db = yield* DbService;
 
-    // Every change with a before-image, newest first. The composite
-    // (wedding_id, uploaded_at) index serves the scope + order; `isNotNull`
-    // is a residual filter.
     const withImage = yield* dbQuery(() =>
       db
         .select({
@@ -112,10 +84,8 @@ export function pruneBeforeImages(
     if (stale.length === 0) return;
 
     const keys = stale.flatMap((r) => [r.beforeEventsR2Key, r.beforeGuestsR2Key]);
-    // Best-effort reap first (keys collected above are unrecoverable once NULLed).
     yield* reapR2Objects(bucket, "sheets", keys);
 
-    // NULL the before-keys so the rows read as non-revertable (row itself stays).
     yield* dbQuery(() =>
       db
         .update(imports)

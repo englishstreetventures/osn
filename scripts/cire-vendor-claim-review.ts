@@ -166,7 +166,6 @@ export function domainOf(value: string | null): string | null {
   return host.length > 0 ? host : null;
 }
 
-/** A DB value as the operator should read it: quoted, with control characters escaped. */
 const shown = (value: string | null): string => JSON.stringify(value);
 
 export const rejectSql = (listingId: string, orgId: string): string =>

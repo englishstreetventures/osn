@@ -18,7 +18,7 @@ const TONE = {
  * every control that copies to the clipboard, in every product. It is
  * lucide's `copy` (lucide-solid 1.66.0), the shape the cire host portal draws
  * through lucide itself, at the same 1.75 stroke; `cire/host`'s
- * `tests/components/copy-glyph.test.tsx` holds the two equal.
+ * `tests/components/copy-glyph.dom.test.tsx` holds the two equal.
  *
  * 14px, the size every product draws a glyph beside its words at. The
  * `width` and `height` attributes hold that size even where no stylesheet

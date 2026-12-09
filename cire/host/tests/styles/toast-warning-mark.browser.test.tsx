@@ -6,18 +6,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The warning toast's mark as the portal paints it, in both themes: its
- * triangle in `--warn-mark` and its "!" painted in `--warn-mark-ink`, read from
- * the pixels, since the "!" sits over a hole a token check cannot see. A
- * misspelt selector, a dropped `ink` on the warning mark or a lost line of the
- * portal's toast mapping all leave the token tests green and fail here.
- *
- * The triangle owes 3:1 on the toast's surface (a mark, WCAG 1.4.11) and the
- * "!" 4.5:1 on the triangle, as `tests/styles/tokens.test.ts` holds for the
- * tokens. The close button's box is held to the 24px minimum target here too.
- */
-
 const THEMES = ["light", "dark"] as const;
 
 afterEach(() => {
@@ -26,7 +14,6 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-/** Paint `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -39,19 +26,12 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** The largest gap between two `rgb(…)` strings in any one channel. */
 function channelGap(a: string, b: string): number {
   const channels = (c: string) => c.match(/\d+/g)!.map(Number);
   const [x, y] = [channels(a), channels(b)];
   return Math.max(...x.map((v, i) => Math.abs(v - y[i])));
 }
 
-/**
- * The pixels the mark paints at points of its 24-unit viewBox, read from a
- * screenshot of it drawn 240px square, so each point sits well inside a stroke
- * rather than on an antialiased edge. Its one-line slot grows with it, so the
- * toast's own surface still lies behind it.
- */
 async function markPixels(
   mark: SVGSVGElement,
   points: readonly (readonly [number, number])[],
@@ -75,8 +55,6 @@ async function markPixels(
 describe("the warning toast's mark in the portal", () => {
   for (const theme of THEMES) {
     it(`paints the triangle in --warn-mark and its "!" in --warn-mark-ink, ${theme}`, async () => {
-      // Dark is set explicitly: with no attribute the system's light
-      // preference would apply the light ramp.
       document.documentElement.dataset.theme = theme;
       render(() => <Toaster />);
       toast.warning("Two events share a name", {
@@ -106,7 +84,6 @@ describe("the warning toast's mark in the portal", () => {
       const ink = composite([root.getPropertyValue("--warn-mark-ink")]);
       const surface = composite([root.getPropertyValue("--surface-raised")]);
 
-      // The "!"'s stem (12, 11.5), and the triangle clear of the "!" (8, 19).
       const mark = item.querySelector<SVGSVGElement>(".ui-toast__glyph svg")!;
       const [bang, body] = await markPixels(mark, [
         [12, 11.5],

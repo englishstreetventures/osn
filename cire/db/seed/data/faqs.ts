@@ -1,11 +1,3 @@
-// The sample wedding's FAQ section. Consumed only by cire/db/seed/generate.ts.
-//
-// Three entries so the dev tier shows the section under the events on a claimed
-// invite, and the builder's list has something to reorder. The section's switch
-// is left at its column default (on).
-//
-// `sortOrder` is dense from 0, which is what the reorder endpoint writes.
-
 export type SeedFaq = {
   readonly id: string;
   readonly question: string;

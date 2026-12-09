@@ -3,12 +3,6 @@ import { describe, it, expect } from "vitest";
 import { renderTemplate } from "../src/templates";
 import type { WeddingOwnerChangeData } from "../src/templates";
 
-/**
- * The owner notices must name who acted in every copy, and the delete notice
- * must say how long the wedding can be restored — the two facts each email
- * exists to carry.
- */
-
 const change: WeddingOwnerChangeData = {
   weddingName: "Ama & Jonah",
   actorName: "Ama Mensah (@ama)",

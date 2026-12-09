@@ -60,10 +60,6 @@ describe("seed idempotency", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// buildSeedRsvps
-// ---------------------------------------------------------------------------
-
 describe("buildSeedRsvps", () => {
   it("no duplicate (eventId, profileId) pairs", () => {
     const pairs = new Set<string>();
@@ -91,10 +87,6 @@ describe("RSVP seed idempotency", () => {
     expect(rows).toHaveLength(85);
   });
 });
-
-// ---------------------------------------------------------------------------
-// buildSeedSeries + buildSeedSeriesInstances
-// ---------------------------------------------------------------------------
 
 describe("series seed idempotency", () => {
   it("inserting series + instances twice does not duplicate rows", async () => {

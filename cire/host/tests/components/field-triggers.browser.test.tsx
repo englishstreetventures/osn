@@ -8,14 +8,6 @@ import DatePicker from "../../src/components/DatePicker";
 
 import "../../src/styles/global.css";
 
-/**
- * The two field-shaped triggers that are not an `Input` or a `Select` — the
- * date picker's and the dietary picker's — stand beside form fields, so each is
- * the form field's 34px (`DESIGN.md` §4, "One form-field height"). The form-field
- * guard reads only `Input` and `Select` tags, so this measures the two in a real
- * engine, beside a `size="form"` field.
- */
-
 afterEach(cleanup);
 
 describe("field-shaped triggers", () => {
@@ -37,10 +29,6 @@ describe("field-shaped triggers", () => {
   });
 
   it("draw the form field's own box: the date picker's trigger and its read-only box", async () => {
-    // The trigger and the read-only box are the shared control at `form`, so
-    // their edge, fill, ink, corner and focus are a form field's: the strong
-    // hairline rather than the 1.27:1 hairline, the value in full ink, and the
-    // house focus colour, never a faded gold ring.
     await page.viewport(1280, 800);
     render(() => (
       <div class="bg-bg text-text flex items-end gap-3 p-4">
@@ -91,7 +79,6 @@ describe("field-shaped triggers", () => {
   });
 
   it("sit level with a form field: the dietary picker's trigger", async () => {
-    // The popover form is drawn from 48rem; narrower, the pills sit inline.
     await page.viewport(1280, 800);
     render(() => (
       <div class="bg-bg text-text flex items-end gap-3 p-4">

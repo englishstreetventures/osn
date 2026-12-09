@@ -1,13 +1,3 @@
-/**
- * cire's mapping of the `--ui-*` contract, as inline custom properties.
- *
- * A wrapper element that takes `cireStyle(theme)` as its `style` gives every
- * `ui-*` utility inside it cire's values, which is how a `@cire/ui` story and
- * the design-system theming story show cire without importing an app
- * stylesheet (`wiki/conventions/component-lab.md` §Stories for auth and cire
- * components). Not a story file, so the registry does not read its exports.
- */
-
 import type { JSX } from "solid-js";
 
 import type {
@@ -20,17 +10,6 @@ import type {
 
 export type CireTheme = "dark" | "light";
 
-/**
- * cire's colour ramps, resolved by hand.
- *
- * Copied from `cire/host/src/styles/global.css` — the `:root` ramp for dark and
- * the `:root[data-theme="light"]` ramp for light, followed through the
- * `--ui-*: var(--…)` block at the bottom of that file. Every colour is the
- * literal that block resolves to; nothing here is invented. The fonts are
- * left out: cire's faces are self-hosted by its Astro pipeline and are not
- * loaded in the lab, so a mapping to them would render the platform fallback
- * while claiming to be cire.
- */
 const CIRE_COLOR = {
   dark: {
     "--ui-ground": "oklch(16.8% 0.026 148)",
@@ -41,7 +20,6 @@ const CIRE_COLOR = {
     "--ui-surface-sunk": "oklch(14.4% 0.022 148)",
     "--ui-hairline": "oklch(85% 0.06 145 / 0.11)",
     "--ui-hairline-strong": "oklch(85% 0.06 145 / 0.44)",
-    // cire maps no choice edge: it falls back to the boundary.
     "--ui-choice-edge": "oklch(85% 0.06 145 / 0.44)",
     "--ui-ink": "oklch(94.6% 0.011 90)",
     "--ui-ink-secondary": "oklch(94.6% 0.011 90 / 0.58)",
@@ -66,7 +44,6 @@ const CIRE_COLOR = {
     "--ui-surface-sunk": "oklch(85.8% 0.013 92)",
     "--ui-hairline": "oklch(44% 0.022 340 / 0.18)",
     "--ui-hairline-strong": "oklch(44% 0.022 340 / 0.74)",
-    // cire maps no choice edge: it falls back to the boundary.
     "--ui-choice-edge": "oklch(44% 0.022 340 / 0.74)",
     "--ui-ink": "oklch(27% 0.018 340)",
     "--ui-ink-secondary": "oklch(44% 0.022 340)",
@@ -84,12 +61,6 @@ const CIRE_COLOR = {
   },
 } as const satisfies Record<CireTheme, Record<ColorToken, string>>;
 
-/**
- * cire's radius roles, the same in both themes (englishstreetventures/osn#1821):
- * pill buttons, 14px text fields, 16px cards, and the 2, 6 and 10px steps for
- * the small marks — a checkbox or a tooltip stays small-cornered, and so does
- * a menu row.
- */
 const CIRE_RADIUS = {
   "--ui-radius-hair": "2px",
   "--ui-radius-sm": "6px",
@@ -97,13 +68,8 @@ const CIRE_RADIUS = {
   "--ui-radius-lg": "16px",
   "--ui-radius-pill": "999px",
   "--ui-radius-control": "999px",
-  /* Apart from `control`: a pill text field reads as a search box. */
   "--ui-radius-field": "14px",
-  /* A sheet's grip is measured against the screen edge it is pulled from, not
-     against a card's corner. */
   "--ui-radius-sheet": "28px",
-  /* cire maps no menu-row corner, so its menu rows take its 6px `sm`; without
-     `initial` a cire subtree would draw them at the lab's own mapping. */
   "--ui-radius-menu-row": "initial",
 } as const satisfies Record<RadiusToken, string>;
 
@@ -134,12 +100,6 @@ const CIRE_LEADING = {
   "--ui-leading-relaxed": "1.75",
 } as const satisfies Record<`--ui-leading-${LeadingStep}`, string>;
 
-/**
- * The contract tokens cire leaves unmapped, each lent `initial`, the
- * guaranteed-invalid value, so it takes its fallback (a 600 title, overlays in
- * from 96% and out to 98%) as in cire's apps. Without them a cire subtree
- * would inherit what the lab's own stylesheet maps on `:root`: Musubi's.
- */
 const CIRE_UNMAPPED = {
   "--ui-weight-title": "initial",
   "--ui-scale-enter": "initial",

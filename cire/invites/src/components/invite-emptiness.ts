@@ -1,27 +1,3 @@
-/**
- * Which of the guest invite's conditional segments render. A segment is HIDDEN
- * when every field that could give it content is absent. "Absent" means null,
- * undefined, empty-string, OR whitespace-only — an organiser who types only
- * spaces into a field hasn't actually filled it.
- *
- * The hero, Our Story, the FAQ and the closing section also have a visibility
- * switch (`VISIBILITY_SECTIONS` in `@cire/theme`). `heroState` / `storyState` /
- * `faqState` / `footerState` combine the switch with the emptiness check: a
- * section renders only when its state is `shown` — switched on AND it has
- * content.
- *
- * These are the single source of truth for which invite segments render on the
- * guest site (InviteHeader hero + story, the packs' FAQ section, InviteClosing,
- * DetailsPanel's venue, run of show, guest policy, about, dress code,
- * inspiration and getting there). The organiser builder mirrors the hero,
- * story, closing and FAQ predicates and their four state functions in
- * `cire/host/src/lib/invite-emptiness.ts`, so its badges always match what a
- * guest actually sees; the organiser's events tab mirrors `hasRunOfShow` and
- * `hasGuestPolicy` there too. Keep the two copies in lockstep. The other
- * per-event predicates have no organiser twin. The switch vocabulary and
- * `sectionState` itself are shared through `@cire/theme`.
- */
-
 import { sectionState, type SectionState } from "@cire/theme";
 
 import { isRunOfShowItem, resolveMapsUrl } from "./event-details";

@@ -1,5 +1,11 @@
 # @cire/build-tools
 
+## 0.1.14
+
+### Patch Changes
+
+- 7434743: Delete prose comments, as `landmines-style/no-comments` requires. One-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and the `@license` header stay. No code changes.
+
 ## 0.1.13
 
 ### Patch Changes

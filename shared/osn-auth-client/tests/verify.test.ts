@@ -77,8 +77,6 @@ describe("extractClaims", () => {
   });
 
   it("returns null for expired token", async () => {
-    // Expire well outside the 30s clockTolerance (X2) so the token is
-    // unambiguously expired rather than merely within the skew window.
     const past = Math.floor(Date.now() / 1000) - 120;
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid })
@@ -94,9 +92,6 @@ describe("extractClaims", () => {
   });
 
   it("returns null for a token with no exp claim", async () => {
-    // jose validates `exp` only when it is present, so without
-    // `requiredClaims` this token would verify forever. The issuer never mints
-    // one — which is exactly why nothing else would catch it.
     const token = await new SignJWT({ email: "alice@example.com", handle: "alice" })
       .setProtectedHeader({ alg: "ES256", kid })
       .setSubject("usr_alice")
@@ -114,10 +109,6 @@ describe("extractClaims", () => {
   });
 });
 
-// Negative/rotation paths. These drive the real JWKS-fetch path (no
-// testKey) so we can assert how many upstream fetches each scenario costs —
-// pinning the fix that stops a repeated bad token from forcing a refetch on
-// every attempt.
 describe("extractClaims — negative + rotation paths", () => {
   const JWKS_URL = "http://issuer/.well-known/jwks.json";
 
@@ -125,7 +116,6 @@ describe("extractClaims — negative + rotation paths", () => {
   let keyB: { signKey: CryptoKey; jwk: Record<string, unknown> };
   const kidA = "kid-a";
 
-  /** Current JWKS payload served by the stub; tests mutate this. */
   let servedKeys: Record<string, unknown>[] = [];
   let fetchCount = 0;
 
@@ -137,7 +127,7 @@ describe("extractClaims — negative + rotation paths", () => {
 
   beforeAll(async () => {
     keyA = await makeKey(kidA);
-    keyB = await makeKey(kidA); // same kid, rotated material
+    keyB = await makeKey(kidA);
     (globalThis as typeof globalThis & { fetch: typeof fetch }).fetch = (async (
       _input: Parameters<typeof fetch>[0],
     ) => {
@@ -163,7 +153,7 @@ describe("extractClaims — negative + rotation paths", () => {
       .sign(secret);
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL);
     expect(result).toBeNull();
-    expect(fetchCount).toBe(0); // gated before any fetch
+    expect(fetchCount).toBe(0);
   });
 
   it("rejects a kid-less token", async () => {
@@ -186,20 +176,15 @@ describe("extractClaims — negative + rotation paths", () => {
       .setExpirationTime("5m")
       .sign(junkKidKey.signKey);
 
-    // First attempt: one resolve fetch, and crucially NOT a second forced
-    // refresh (refresh bypasses the negative cache, so falling through to it
-    // would re-open the junk-kid amplification hole).
     expect(await extractClaims(`Bearer ${token}`, JWKS_URL)).toBeNull();
     expect(fetchCount).toBe(1);
 
-    // Repeat attempts within NEGATIVE_TTL_MS cost zero upstream fetches.
     expect(await extractClaims(`Bearer ${token}`, JWKS_URL)).toBeNull();
     expect(await extractClaims(`Bearer ${token}`, JWKS_URL)).toBeNull();
     expect(fetchCount).toBe(1);
   });
 
   it("expired token → null with NO refresh fetch", async () => {
-    // Expire outside the 30s clockTolerance (X2) so it's genuinely expired.
     const past = Math.floor(Date.now() / 1000) - 120;
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
@@ -210,7 +195,6 @@ describe("extractClaims — negative + rotation paths", () => {
 
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL);
     expect(result).toBeNull();
-    // One fetch to resolve the key, and crucially NOT a second forced refresh.
     expect(fetchCount).toBe(1);
   });
 
@@ -225,11 +209,10 @@ describe("extractClaims — negative + rotation paths", () => {
 
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL, { audience: "osn-access" });
     expect(result).toBeNull();
-    expect(fetchCount).toBe(1); // resolve only, no rotation retry
+    expect(fetchCount).toBe(1);
   });
 
   it("key rotation: stale cached key, rotated JWKS on refresh → claims resolve", async () => {
-    // Prime the cache with keyA by verifying a keyA-signed token.
     const tokenA = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -240,7 +223,6 @@ describe("extractClaims — negative + rotation paths", () => {
     expect(primed?.profileId).toBe("usr_a");
     expect(fetchCount).toBe(1);
 
-    // Issuer rotates: same kid now serves keyB material; mint with keyB.
     servedKeys = [keyB.jwk];
     const tokenB = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
@@ -251,12 +233,10 @@ describe("extractClaims — negative + rotation paths", () => {
 
     fetchCount = 0;
     const rotated = await extractClaims(`Bearer ${tokenB}`, JWKS_URL);
-    // Cached keyA fails signature → one forced refresh picks up keyB.
     expect(rotated?.profileId).toBe("usr_b");
     expect(fetchCount).toBe(1);
   });
 
-  // Issuer enforcement matrix.
   const ISS = "https://osn-api.example.com";
 
   it("issuer set + mismatched iss → null, terminal (NO refresh fetch)", async () => {
@@ -270,17 +250,9 @@ describe("extractClaims — negative + rotation paths", () => {
 
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL, { issuer: ISS });
     expect(result).toBeNull();
-    // Issuer mismatch is terminal — a fresh key cannot change `iss`.
-    expect(fetchCount).toBe(1); // resolve only, no rotation retry
+    expect(fetchCount).toBe(1);
   });
 
-  // The third state, and the one that matters most: an expected issuer that is
-  // present but EMPTY. That is what an unset `OSN_ISSUER_URL` var reaching the
-  // verifier looks like, and treating it as "no check" would let a
-  // half-configured deployment accept tokens from any OSN install while
-  // looking configured. It fails closed instead.
-  // The comparison is normalised on both sides, so an operator's stray slash
-  // in one of six hand-maintained wrangler blocks is not a silent outage.
   it("tolerates a trailing slash on either side of the issuer", async () => {
     const withSlash = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
@@ -290,11 +262,9 @@ describe("extractClaims — negative + rotation paths", () => {
       .setExpirationTime("5m")
       .sign(keyA.signKey);
 
-    // Slash on the token only.
     expect((await extractClaims(`Bearer ${withSlash}`, JWKS_URL, { issuer: ISS }))?.profileId).toBe(
       "usr_a",
     );
-    // Slash on the expected value only.
     const plain = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -307,8 +277,6 @@ describe("extractClaims — negative + rotation paths", () => {
     ).toBe("usr_a");
   });
 
-  // Normalising a slash must not soften the check itself: a token with no
-  // `iss` at all is rejected whenever one is expected.
   it("issuer set + token carrying no iss → null", async () => {
     const noIssuer = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
@@ -332,14 +300,10 @@ describe("extractClaims — negative + rotation paths", () => {
     const before = fetchCount;
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL, { issuer: "" });
     expect(result).toBeNull();
-    // Rejected on the config, before any JWKS fetch — a misconfigured
-    // verifier should not also stampede the issuer.
     expect(fetchCount).toBe(before);
   });
 
   it("issuer explicitly undefined → treated as unset, not as empty", async () => {
-    // A caller that spreads its config passes the key present-but-undefined.
-    // That is still the honest "not asking for this check", unlike "".
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -353,7 +317,6 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("issuer UNSET → any iss accepted (rollout safety: pre-O1 tokens verify)", async () => {
-    // Token with an arbitrary iss, verified WITHOUT an expected issuer.
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -365,7 +328,6 @@ describe("extractClaims — negative + rotation paths", () => {
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL);
     expect(result?.profileId).toBe("usr_a");
 
-    // And a token with NO iss claim at all still verifies when issuer unset.
     const noIss = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_b")
@@ -376,14 +338,13 @@ describe("extractClaims — negative + rotation paths", () => {
     expect(result2?.profileId).toBe("usr_b");
   });
 
-  // Clock-skew tolerance (±30s).
   it("token expired 10s ago → still accepted (within 30s clockTolerance)", async () => {
     const now = Math.floor(Date.now() / 1000);
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
       .setIssuedAt(now - 70)
-      .setExpirationTime(now - 10) // 10s in the past, inside the 30s skew
+      .setExpirationTime(now - 10)
       .sign(keyA.signKey);
 
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL);
@@ -395,7 +356,7 @@ describe("extractClaims — negative + rotation paths", () => {
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
-      .setNotBefore(now + 10) // not-yet-valid, but inside the 30s skew
+      .setNotBefore(now + 10)
       .setIssuedAt(now + 10)
       .setExpirationTime(now + 300)
       .sign(keyA.signKey);
@@ -410,7 +371,7 @@ describe("extractClaims — negative + rotation paths", () => {
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
       .setIssuedAt(now - 120)
-      .setExpirationTime(now - 60) // 60s past, beyond the 30s skew
+      .setExpirationTime(now - 60)
       .sign(keyA.signKey);
 
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL);

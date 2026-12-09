@@ -8,9 +8,6 @@ import { applySchema } from "../src/testing";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");
-  // Derived from the live Drizzle schema, never a hand-written mirror: the
-  // uniqueness tests below must fail when a `.unique()` is dropped from
-  // src/schema, which a local CREATE TABLE string can never detect.
   applySchema(sqlite);
   return drizzle({ client: sqlite });
 }
@@ -120,10 +117,6 @@ describe("passkeys schema", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// service_accounts schema
-// ---------------------------------------------------------------------------
-
 describe("service_accounts schema", () => {
   it("enforces primary key uniqueness on service_id", async () => {
     const db = createTestDb();
@@ -137,10 +130,6 @@ describe("service_accounts schema", () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// service_account_keys schema
-// ---------------------------------------------------------------------------
 
 describe("service_account_keys schema", () => {
   async function insertServiceAccount(db: ReturnType<typeof createTestDb>, serviceId: string) {

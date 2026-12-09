@@ -1,10 +1,5 @@
 import type { FamilyMember } from "./types";
 
-// Plus-ones on the invite: who is one. Read on every invite page — the
-// greeting, completeness and the account link ask it — so this module stays
-// small; what only the plus-one prompt needs is in `plus-one-updates.ts`,
-// which loads with the prompt.
-
 /** Whether this member is someone a guest brought, rather than one the couple
  *  invited. An API that predates the field sends no `plusOneOf`: an ordinary
  *  member. */

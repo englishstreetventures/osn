@@ -1,30 +1,3 @@
-/**
- * Security response headers for the guest site's SSR responses.
- *
- * WHY THIS LIVES IN MIDDLEWARE (not `public/_headers`):
- * `cire/invites` is an SSR **Worker** (`@astrojs/cloudflare`, `output: "server"`),
- * deployed as `cire-invites`. Cloudflare Workers Static Assets DOES honour a
- * `_headers` file — but ONLY for responses served by the **static-asset layer**
- * (the prerendered `/privacy` + `/terms` pages, the `/_astro/*` bundles and
- * the other files in `public/`, such as `/robots.txt` and `/favicon.ico`).
- * The dynamic guest routes (including `/<slug>` and `/cire/invite`) are
- * produced by the **Worker script** (`dist/server/entry.mjs`), which the asset
- * `_headers` layer never touches. So before this module the security headers
- * were MISSING on exactly the most sensitive pages — the guest invites. The
- * Astro `onRequest` middleware (`src/middleware.ts`) attaches these headers to
- * every SSR HTML response; `public/_headers` is kept in sync to cover the
- * static-asset paths (and to document intent). That file is written for
- * production and the build points its copy at this build's cire-api
- * (`lib/tier-headers.ts`), the same origin {@link API_ORIGIN} names here.
- *
- * NB: Astro middleware does NOT run for prerendered routes at request time
- * (they are served straight from the asset layer), which is exactly why we keep
- * `public/_headers` for those.
- *
- * The CSP allowlist is derived from an audit of every external origin the guest
- * site actually loads — see `CSP_DIRECTIVES` below for the per-origin rationale.
- */
-
 import { ORIGIN_TRIAL_TOKENS, originTrialHeader } from "@cire/build-tools/origin-trial";
 
 import { apiPreconnectHref } from "./api-origin";
@@ -45,29 +18,15 @@ import { API_URL } from "./invite";
  */
 export const API_ORIGIN = apiPreconnectHref(API_URL) ?? API_URL;
 
-/**
- * Third-party origins the guest site genuinely talks to, grouped by purpose.
- * Everything here is an explicit allowlist, with no wildcard. The first-party
- * cire-api origin is not listed: it differs per build, so {@link cspDirectives}
- * takes it as an argument.
- */
 const ORIGINS = {
-  // No OSN issuer origin here on purpose. The "Link my Pulse account" flow
-  // signs in by TOP-LEVEL redirect to musubi and cire-api does the code
-  // exchange, so the guest site never fetches a second origin. A top-level
-  // navigation is not a `connect-src` subject, so nothing needs to be
-  // allowlisted for it.
-  // Pinterest moodboard widget (PinterestBoard.tsx / pinterest.ts).
-  pinterestScript: "https://assets.pinterest.com", // pinit_main.js
-  pinterestConnect: "https://widgets.pinterest.com", // pidgets data fetch
-  pinterestImg: "https://i.pinimg.com", // pin thumbnails
-  pinterestFrame: "https://assets.pinterest.com", // rendered board iframe
-  // Google Maps Embed (MapPreview.tsx -> resolveMapsEmbedUrl).
-  googleMapsFrame: "https://www.google.com", // /maps/embed iframe host
-  googleMapsImg: "https://maps.gstatic.com", // map tiles / static assets
-  googleMapsImg2: "https://maps.googleapis.com", // map tile requests
-  // Cloudflare Turnstile (guest claim flow — LoginSection -> TurnstileWidget).
-  turnstile: "https://challenges.cloudflare.com", // api.js + challenge iframe
+  pinterestScript: "https://assets.pinterest.com",
+  pinterestConnect: "https://widgets.pinterest.com",
+  pinterestImg: "https://i.pinimg.com",
+  pinterestFrame: "https://assets.pinterest.com",
+  googleMapsFrame: "https://www.google.com",
+  googleMapsImg: "https://maps.gstatic.com",
+  googleMapsImg2: "https://maps.googleapis.com",
+  turnstile: "https://challenges.cloudflare.com",
 } as const;
 
 /**
@@ -89,7 +48,6 @@ export function cspReportEndpoint(apiOrigin: string = API_ORIGIN): string {
 /** This build's collector. */
 export const CSP_REPORT_ENDPOINT = cspReportEndpoint();
 
-/** The `report-to` group name, shared by the CSP directive + the header. */
 const REPORTING_ENDPOINT_NAME = "csp-endpoint" as const;
 
 /**
@@ -122,21 +80,10 @@ const REPORTING_ENDPOINT_NAME = "csp-endpoint" as const;
 export function cspDirectives(apiOrigin: string = API_ORIGIN) {
   return {
     "default-src": ["'self'"],
-    // Astro island hydration inline scripts need 'unsafe-inline'; hosts are
-    // still tightly allowlisted (no wildcard).
     "script-src": ["'self'", "'unsafe-inline'", ORIGINS.pinterestScript, ORIGINS.turnstile],
-    // Astro/Tailwind inline styles. Fonts are self-hosted — the
-    // @font-face rules load from 'self', no third-party stylesheet host needed.
     "style-src": ["'self'", "'unsafe-inline'"],
-    // Inline element style attributes (the invite theme vars). Low-risk.
     "style-src-attr": ["'unsafe-inline'"],
-    // Self-hosted fontsource woff2 files — served from 'self'.
     "font-src": ["'self'"],
-    // First-party invite/event image bytes (served from cire-api), Pinterest pin
-    // thumbnails, Google Maps tiles, plus data: (inline SVG/blur placeholders)
-    // and blob: — the envelope card's copy of the hero image (`@cire/envelope`
-    // `src/hero.ts`), which the opening's canvas may draw because it is
-    // same-origin; `scene/card.ts` points the hero's clone at it.
     "img-src": [
       "'self'",
       "data:",
@@ -146,25 +93,12 @@ export function cspDirectives(apiOrigin: string = API_ORIGIN) {
       ORIGINS.googleMapsImg,
       ORIGINS.googleMapsImg2,
     ],
-    // Runtime fetches: cire-api (claim, the invite JSON retry, account-link,
-    // including the session probe behind the Pulse account-link panel) and the
-    // Pinterest pidgets data endpoint the widget calls.
     "connect-src": ["'self'", apiOrigin, ORIGINS.pinterestConnect],
-    // Embedded iframes: the Google Maps embed, the Pinterest board widget, and
-    // the Turnstile challenge.
     "frame-src": ["'self'", ORIGINS.googleMapsFrame, ORIGINS.pinterestFrame, ORIGINS.turnstile],
-    // Clickjacking defence (header-only directive — ignored in <meta>).
     "frame-ancestors": ["'none'"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'"],
-    // Reporting: where the browser sends CSP violation reports (works in
-    // Report-Only too — that is the point). `report-uri` is the legacy, broadly
-    // supported directive (a URL); `report-to` is the modern Reporting API
-    // directive (a GROUP NAME resolved by the `Reporting-Endpoints` header, set
-    // alongside this CSP — see `securityHeaders`). We ship BOTH for coverage
-    // across browser versions. Both target the first-party cire-api collector
-    // (`cspReportEndpoint`) — no third-party service.
     "report-uri": [cspReportEndpoint(apiOrigin)],
     "report-to": [REPORTING_ENDPOINT_NAME],
   } as const satisfies Record<string, readonly string[]>;
@@ -180,15 +114,6 @@ export function buildCsp(directives: Record<string, readonly string[]> = CSP_DIR
     .join("; ");
 }
 
-/**
- * CSP rollout mode. While `false` (the default) the policy ships as
- * `Content-Security-Policy-Report-Only`: the browser reports what WOULD be
- * blocked but blocks NOTHING, so a missing allowlist entry can never break the
- * live invite. After a real-browser smoke test on the deployed site confirms
- * zero violations (load an invite + fonts + hero image, open a Pinterest
- * moodboard, the Maps embed, and submit a claim with DevTools open), flip this
- * to `true` to enforce. That one-line change is the entire enforce step.
- */
 const CSP_ENFORCE = false;
 
 /** The CSP header name for the current rollout mode. */
@@ -230,19 +155,12 @@ export function reportingEndpointsHeader(apiOrigin: string = API_ORIGIN): string
 export function securityHeaders(apiOrigin: string = API_ORIGIN) {
   return {
     [cspHeaderName()]: buildCsp(cspDirectives(apiOrigin)),
-    // Resolves the CSP `report-to csp-endpoint` group to the first-party
-    // collector. Harmless when only `report-uri` is honoured by the browser.
     "Reporting-Endpoints": reportingEndpointsHeader(apiOrigin),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Frame-Options": "DENY",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "X-Robots-Tag": "noindex, nofollow",
-    // The Chrome origin trial the guest site uses: HTML-in-Canvas for the
-    // envelope opening. SSR-only like `X-Robots-Tag`, so the prerendered legal
-    // pages do not enable it. One token is valid on cireweddings.com, the other
-    // on the dev zone; Chrome uses the one whose origin matches the page and
-    // ignores the other, so every tier sends the same header.
     "Origin-Trial": originTrialHeader(
       ORIGIN_TRIAL_TOKENS.htmlInCanvas,
       ORIGIN_TRIAL_TOKENS.htmlInCanvasDev,
@@ -250,11 +168,6 @@ export function securityHeaders(apiOrigin: string = API_ORIGIN) {
   } satisfies Record<string, string>;
 }
 
-/**
- * The header set, built once at module load. Every input is a module constant,
- * so rebuilding it — CSP string included — on each response would produce the
- * same entries every time.
- */
 const SECURITY_HEADER_ENTRIES = Object.entries(securityHeaders());
 
 /**

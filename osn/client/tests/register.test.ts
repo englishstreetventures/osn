@@ -157,13 +157,6 @@ describe("createRegistrationClient", () => {
       });
     });
 
-    /**
-     * The refresh token exists ONLY as the `Set-Cookie` on the completing
-     * answer. The issuer is a different origin from every app that calls it,
-     * and a cross-origin fetch on the default `same-origin` credentials mode
-     * discards `Set-Cookie` outright, so without this the new account would
-     * end with an in-memory access token and no session.
-     */
     it("sends credentials so the refresh cookie survives the cross-origin hop", async () => {
       const { calls } = stubFetch(() => jsonResponse(complete, { status: 201 }));
       await client.registrationStatus(ids);
@@ -216,17 +209,6 @@ describe("createRegistrationClient", () => {
       });
     });
 
-    /**
-     * Enrollment shares `postJson` with registration, so it inherits
-     * `credentials: "include"` — and it needs it for its own reason. The bearer
-     * token names the *account*; the cookie names *which session is the
-     * caller's own*, which is how `/passkey/register/complete` knows to spare
-     * that one when it revokes the rest. Without the cookie the server
-     * falls back to the access token's `osn_sid` binding rather than failing,
-     * so a regression here is silent — no test elsewhere would go red. Pinning
-     * it at both cookie-dependent routes makes the header a property of the
-     * transport instead of one test's happy path.
-     */
     it("sends credentials on both enrollment legs, not just registration", async () => {
       const begin = stubFetch(() => jsonResponse({ challenge: "ch_123" }));
       await client.passkeyRegisterBegin({ profileId: "usr_abc", accessToken: "acc_999" });

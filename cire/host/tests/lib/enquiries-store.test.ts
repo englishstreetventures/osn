@@ -42,7 +42,6 @@ const page = (enquiries: EnquiryListItem[], nextCursor: string | null = null): E
   nextCursor,
 });
 
-/** A fetch the test settles by hand. */
 function held<T>() {
   let resolve!: (value: T) => void;
   let reject!: (err: unknown) => void;
@@ -88,27 +87,12 @@ describe("enquiries-store", () => {
     expect(rows.map((r) => r.id)).toContain("enq_2");
   });
 
-  /**
-   * #606: `null` means "not loaded", not "no rows". The simplest reachable
-   * path has nothing to do with invalidation — `EnquireDialog` calls
-   * `upsertCachedEnquiry` from `DirectoryBrowseView`/`VendorsView`, neither of
-   * which ever loads the enquiries cache, so this hits a stone-cold cache. A
-   * `peek ?? []` here used to collapse the (unfetched) inbox to a single row
-   * and flip `hasCachedEnquiries` to true, permanently suppressing the
-   * refetch that would have restored the rest.
-   */
   it("upsertCachedEnquiry is a no-op against a cold cache (the EnquireDialog path)", () => {
     upsertCachedEnquiry("wed_1", item({ id: "enq_1" }));
     expect(hasCachedEnquiries("wed_1")).toBe(false);
     expect(enquiriesAccessor("wed_1")()).toBeNull();
   });
 
-  /**
-   * The second reachable path, introduced by PR #864: invalidate no longer
-   * nulls the signal, but the FAILURE branch of `ensureEnquiriesLoaded` still
-   * does — so a refused refetch followed by an upsert reaches the same
-   * "null cache" state as the cold-start path above.
-   */
   it("upsertCachedEnquiry is a no-op after a refused refetch has nulled the signal", async () => {
     setCachedEnquiries("wed_1", [item({ id: "enq_1" })]);
     invalidateEnquiries("wed_1");
@@ -145,23 +129,9 @@ describe("enquiries-store", () => {
     expect(hasCachedEnquiries("wed_1")).toBe(true);
   });
 
-  /**
-   * The regression test for the actual bug: `entryFor` mints the signal once
-   * and a mounted inbox captures that accessor at mount. Deleting the map
-   * entry on invalidate would leave that accessor pointed at a signal nothing
-   * writes to again — a dead view showing stale rows forever. The fix writes
-   * THROUGH the signal, so an accessor captured before invalidate still
-   * observes it.
-   *
-   * What changed since: invalidate used to null that signal outright, which
-   * flashed the inbox empty on every mutation while the background refetch
-   * ran. It now leaves the rows in place and marks the wedding `stale`
-   * instead — a mounted inbox keeps rendering the last-known rows across the
-   * invalidate.
-   */
   it("a mounted consumer's captured accessor keeps the previous rows after invalidate", () => {
     setCachedEnquiries("wed_1", [item()]);
-    const mounted = enquiriesAccessor("wed_1"); // captured once, as a real mount would
+    const mounted = enquiriesAccessor("wed_1");
     expect(mounted()).toHaveLength(1);
     invalidateEnquiries("wed_1");
     expect(mounted()).toHaveLength(1);
@@ -186,11 +156,6 @@ describe("enquiries-store", () => {
     expect(hasCachedEnquiries("wed_1")).toBe(false);
   });
 
-  /**
-   * A fetch already in flight when the invalidate runs was issued against
-   * PRE-mutation state. Clearing the signal alone would not stop its `.then`
-   * writing those stale rows in afterwards — the generation bump does.
-   */
   it("does not adopt a fetch that was in flight when the cache was invalidated", async () => {
     let resolveStale!: (p: EnquiryPage) => void;
     const stale = new Promise<EnquiryPage>((r) => {
@@ -217,13 +182,6 @@ describe("enquiries-store", () => {
     expect(peekCachedEnquiries("wed_1")?.map((r) => r.id)).toContain("enq_2");
   });
 
-  /**
-   * The `.finally` that clears the in-flight slot is reached on a rejection
-   * too — a rejected fetcher never runs the `.then`, so this is the only path
-   * that exercises the guarded clear on a failed load. If the slot were left
-   * populated, every later `ensureEnquiriesLoaded` would await a dead promise
-   * forever instead of refetching.
-   */
   it("rejects every waiter on failure, caches nothing, and retries next call", async () => {
     let calls = 0;
     const failing = async () => {
@@ -236,10 +194,9 @@ describe("enquiries-store", () => {
     ]);
     expect(a.status).toBe("rejected");
     expect(b.status).toBe("rejected");
-    expect(calls).toBe(1); // deduped even in failure
-    expect(hasCachedEnquiries("wed_1")).toBe(false); // nothing poisoned the cache
+    expect(calls).toBe(1);
+    expect(hasCachedEnquiries("wed_1")).toBe(false);
 
-    // The in-flight slot was cleared — a later call re-invokes the fetcher.
     let recoveringCalls = 0;
     await ensureEnquiriesLoaded("wed_1", async () => {
       recoveringCalls++;
@@ -248,14 +205,6 @@ describe("enquiries-store", () => {
     expect(recoveringCalls).toBe(1);
   });
 
-  /**
-   * Security property, not an optimisation: the refetch after invalidate is
-   * also the re-authorization check. A demoted organiser must not keep
-   * reading the last-known inbox behind an error banner just because the
-   * stale-while-revalidate contract kept the old rows on screen — a
-   * refused/failed refetch has to blank the signal and rethrow so the caller
-   * sees the failure too.
-   */
   it("ensureEnquiriesLoaded blanks the signal and rethrows when the refetch is refused", async () => {
     setCachedEnquiries("wed_1", [item({ id: "enq_1" })]);
     invalidateEnquiries("wed_1");
@@ -270,21 +219,11 @@ describe("enquiries-store", () => {
 
   it("__resetEnquiriesCache clears the stale flag along with the cache", async () => {
     setCachedEnquiries("wed_1", [item({ id: "enq_1" })]);
-    invalidateEnquiries("wed_1"); // marks wed_1 stale
+    invalidateEnquiries("wed_1");
     __resetEnquiriesCache();
-    // A stale flag surviving the reset would make every future write via
-    // `setCachedEnquiries` (not `ensureEnquiriesLoaded`) look like a stale
-    // hit forever, since only `ensureEnquiriesLoaded`'s success path clears it.
     setCachedEnquiries("wed_1", [item({ id: "enq_2" })]);
     expect(hasCachedEnquiries("wed_1")).toBe(true);
   });
-  /**
-   * A load that resolves after a NEWER invalidate has landed must do nothing at
-   * all: it neither writes its enquiry rows nor clears the stale mark. Both halves
-   * matter — writing would restore state the organiser has already mutated
-   * past, and clearing would let the next `ensureEnquiriesLoaded` short-circuit on
-   * rows no in-generation load ever confirmed.
-   */
   it("a generation-stale success writes no rows and leaves the wedding stale", async () => {
     await ensureEnquiriesLoaded("wed_1", async () => page([item({ id: "seed" })]));
     invalidateEnquiries("wed_1");
@@ -298,7 +237,7 @@ describe("enquiries-store", () => {
       return page([item({ id: "abandoned" })]);
     });
 
-    invalidateEnquiries("wed_1"); // a second invalidate, while that load is still in flight
+    invalidateEnquiries("wed_1");
     release();
     await expect(pending).resolves.toBe(false);
 
@@ -308,7 +247,6 @@ describe("enquiries-store", () => {
 });
 
 describe("enquiries-store paging", () => {
-  /** Page one loaded: rows at seconds 300 and 200, with a cursor after the second. */
   async function loadPageOne() {
     await ensureEnquiriesLoaded("wed_1", async () =>
       page(
@@ -342,8 +280,6 @@ describe("enquiries-store paging", () => {
 
   it("keeps one copy of an enquiry both hold, the page's, in its place in the order", async () => {
     await loadPageOne();
-    // An enquiry an organiser re-opened on a cold row sits in the cache at its
-    // own time; the next page brings the server's copy of it.
     upsertCachedEnquiry("wed_1", item({ id: "enq_old", lastMessageAt: 50_000, status: "open" }));
     await loadMoreEnquiries("wed_1", async () =>
       page([
@@ -358,7 +294,6 @@ describe("enquiries-store paging", () => {
 
   it("sorts a cached row older than the new page below that page's rows", async () => {
     await loadPageOne();
-    // A row the cache holds although its page is not loaded yet.
     upsertCachedEnquiry("wed_1", item({ id: "enq_old", lastMessageAt: 50_000 }));
     await loadMoreEnquiries("wed_1", async () =>
       page([item({ id: "enq_a", lastMessageAt: 100_000 })], "100.enq_a"),
@@ -417,20 +352,15 @@ describe("enquiries-store paging", () => {
       calls++;
       return page([]);
     };
-    // Nothing loaded.
     expect(await loadMoreEnquiries("wed_1", fetcher)).toBe(false);
-    // Loaded, last page.
     await ensureEnquiriesLoaded("wed_1", async () => page([item()]));
     expect(await loadMoreEnquiries("wed_1", fetcher)).toBe(false);
-    // Closed.
     await ensureEnquiriesLoaded("wed_2", async () => page([item()], "1.enq_1"));
     closeWeddingScope("wed_2");
     expect(await loadMoreEnquiries("wed_2", fetcher)).toBe(false);
     expect(calls).toBe(0);
   });
 
-  // A page from the old cursor, landing after a fresh page one, would sit
-  // below it with the rows between them missing.
   it("fetches nothing while page one is stale", async () => {
     await loadPageOne();
     invalidateEnquiries("wed_1");
@@ -474,8 +404,6 @@ describe("enquiries-store paging", () => {
     expect(peekCachedEnquiries("wed_1")?.map((e) => e.id)).toEqual(["enq_c", "enq_b"]);
   });
 
-  // The next page is a server check like the reload: an organiser who has lost
-  // access must not keep reading the pages already loaded behind an error.
   it("blanks the rows and the cursor and rethrows when the next page is refused", async () => {
     await loadPageOne();
     const refusal = new Error("403");

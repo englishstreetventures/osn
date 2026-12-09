@@ -1,3 +1,4 @@
+import { notAHost } from "@shared/infra";
 import { Data } from "effect";
 
 import { cireManageDataUrl } from "./manage-data-links";
@@ -8,22 +9,10 @@ export class SeedInputError extends Data.TaggedError("SeedInputError")<{
   readonly message: string;
 }> {}
 
-/**
- * The unix second every seeded row records. Fixed, so the file is
- * byte-identical across runs and a second deploy re-imports nothing.
- * 2025-10-17T00:00:00Z.
- */
 const SEEDED_AT = 1760659200;
 
-/** The sector cire's OIDC client derives pairwise subjects in, on every tier. */
-const CIRE_SECTOR = "cireweddings.com"; // not a host: the pairwise sector identifier
+const CIRE_SECTOR = notAHost("cireweddings.com");
 
-/**
- * Every scope cire-api's ARC tokens request of osn-api: the `ARC_*_SCOPE`
- * constants of `cire/api/src/services/osn-bridge.ts`. osn-api refuses a
- * token scope missing from the service account's `allowed_scopes`
- * (`shared/crypto/src/arc.ts`).
- */
 const CIRE_API_ARC_SCOPES = [
   "graph:read",
   "graph:resolve-account",
@@ -35,7 +24,6 @@ const CIRE_API_ARC_SCOPES = [
 const ORIGIN = /^https:\/\/[a-z0-9.-]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX = /^[0-9a-f]{64}$/;
-/** One P-256 coordinate: 32 bytes, base64url without padding. */
 const COORDINATE = /^[A-Za-z0-9_-]{43}$/;
 
 interface JwkFields {
@@ -52,18 +40,11 @@ const refuseKey = (reason: string): SeedInputError =>
     message: `CIRE_API_ARC_PUBLIC_JWK ${reason}; it must be the public half of an ES256 JWK (kty EC, crv P-256, with x and y, without d).`,
   });
 
-/**
- * cire-api's ARC public key as osn-api stores it in
- * `service_account_keys.public_key_jwk`: `kty`, `crv`, `x` and `y`, in that
- * order. A key carrying `d` is refused, so a private key never reaches the
- * seed.
- */
 function arcPublicKeyColumn(publicJwk: string): string {
   let parsed: JwkFields | null;
   try {
     parsed = JSON.parse(publicJwk) as JwkFields | null;
   } catch {
-    // JSON.parse's message can quote the input, so it is never passed on.
     throw refuseKey("is not JSON");
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {

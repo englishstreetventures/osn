@@ -11,7 +11,6 @@ function createTestLayer() {
   return createOsnAuthLive(config).pipe(Layer.provide(createEphemeralStorage()));
 }
 
-/** Build a fake JWT whose payload contains the given `sub` claim. */
 function fakeJwt(sub: string): string {
   const header = btoa(JSON.stringify({ alg: "ES256", typ: "JWT" }));
   const payload = btoa(JSON.stringify({ sub, iat: Date.now() }));
@@ -30,10 +29,6 @@ function seedSession(profileId = "usr_aaaaaaaaaaaa") {
 }
 
 afterEach(() => vi.unstubAllGlobals());
-
-// ---------------------------------------------------------------------------
-// listProfiles
-// ---------------------------------------------------------------------------
 
 it.effect("listProfiles calls GET /profiles/list with Bearer auth and returns the profiles", () =>
   Effect.gen(function* () {
@@ -74,7 +69,6 @@ it.effect("listProfiles calls GET /profiles/list with Bearer auth and returns th
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-/** A `GET /profiles/list` answer with the given body, one profile listed. */
 function stubListAnswer(extra: Record<string, unknown>) {
   vi.stubGlobal(
     "fetch",
@@ -97,8 +91,6 @@ function stubListAnswer(extra: Record<string, unknown>) {
   );
 }
 
-// An osn-api that predates the cap answers without it: the list still loads,
-// and the cap is unknown rather than a reason to fail the list.
 it.effect("listProfiles reads an answer with no cap as an unknown cap", () =>
   Effect.gen(function* () {
     stubListAnswer({});
@@ -129,10 +121,6 @@ it.effect("listProfiles fails with ProfileManagementError when no session exists
     expect(error._tag).toBe("ProfileManagementError");
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// switchProfile
-// ---------------------------------------------------------------------------
 
 it.effect("switchProfile updates the active profile and caches the new access token", () =>
   Effect.gen(function* () {
@@ -167,19 +155,13 @@ it.effect("switchProfile updates the active profile and caches the new access to
     expect(profile.id).toBe(newProfileId);
     expect(profile.handle).toBe("alt");
 
-    // Active profile should be updated
     const active = yield* auth.getActiveProfile();
     expect(active).toBe(newProfileId);
 
-    // getSession should return the switched profile's session
     const currentSession = yield* auth.getSession();
     expect(currentSession?.accessToken).toBe(newAccessToken);
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// createProfile
-// ---------------------------------------------------------------------------
 
 it.effect("createProfile calls POST /profiles/create and returns the new profile", () =>
   Effect.gen(function* () {
@@ -242,15 +224,10 @@ it.effect("createProfile omits display_name when not provided", () =>
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// ---------------------------------------------------------------------------
-// deleteProfile
-// ---------------------------------------------------------------------------
-
 it.effect("deleteProfile switches active profile when deleting the current one", () =>
   Effect.gen(function* () {
     vi.stubGlobal("fetch", vi.fn());
 
-    // Mock: switchProfile to a second profile
     vi.mocked(fetch).mockResolvedValueOnce({
       ok: true,
       json: () =>
@@ -267,8 +244,6 @@ it.effect("deleteProfile switches active profile when deleting the current one",
         }),
     } as Response);
 
-    // Mock: deleteProfile. The account's default is a third profile this
-    // page holds no token for.
     vi.mocked(fetch).mockResolvedValueOnce({
       ok: true,
       json: () => Promise.resolve({ deleted: true, default_profile_id: "usr_cccccccccccc" }),
@@ -277,23 +252,15 @@ it.effect("deleteProfile switches active profile when deleting the current one",
     const auth = yield* OsnAuth;
     yield* seedSession("usr_aaaaaaaaaaaa");
 
-    // Switch to second profile
     yield* auth.switchProfile("usr_bbbbbbbbbbbb");
     expect(yield* auth.getActiveProfile()).toBe("usr_bbbbbbbbbbbb");
 
-    // Delete the active (second) profile
     yield* auth.deleteProfile("usr_bbbbbbbbbbbb");
 
-    // Falls back to the profile it holds a token for, not the default: no
-    // grant is needed to go on
     const active = yield* auth.getActiveProfile();
     expect(active).toBe("usr_aaaaaaaaaaaa");
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// logout clears everything
-// ---------------------------------------------------------------------------
 
 it.effect("logout clears the session and the stored account", () =>
   Effect.gen(function* () {
@@ -312,10 +279,6 @@ it.effect("logout clears the session and the stored account", () =>
     Effect.provide(createOsnAuthLive(config).pipe(Layer.provideMerge(createEphemeralStorage()))),
   ),
 );
-
-// ---------------------------------------------------------------------------
-// The public error on a failed profile call
-// ---------------------------------------------------------------------------
 
 it.effect("P4: a refused createProfile carries the response's status and the server's code", () =>
   Effect.gen(function* () {
@@ -427,10 +390,6 @@ it.effect("P4: a success body of the wrong shape fails its schema, with no statu
     }
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// Profile methods send through authFetch (F34)
-// ---------------------------------------------------------------------------
 
 function seedExpiredSession(profileId = "usr_aaaaaaaaaaaa") {
   return Effect.flatMap(OsnAuth, (auth) =>

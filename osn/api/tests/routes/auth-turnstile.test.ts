@@ -6,25 +6,11 @@ import { createAuthRoutes } from "../../src/routes/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
 
-/**
- * Turnstile bot-protection gate on `/register/begin`, `/login/passkey/begin`
- * and `/login/recovery/email/begin`.
- *
- * These tests drive the RAW `createAuthRoutes` factory (not the XFF test
- * wrapper) so they can inject the 8th `turnstileVerifier` argument directly.
- * Per-IP keying isn't under test here, so each request carries an
- * `x-forwarded-for`; the routes run in direct mode (no `clientIpConfig`), which
- * trusts the socket peer — absent a Bun server that resolves to UNRESOLVED and
- * the rate-limit gate denies BEFORE the Turnstile gate. To exercise the
- * Turnstile branch we pass `{ trustedProxyCount: 1 }` so XFF keys the limiter.
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/** A stub verifier whose verdict + last-seen args are inspectable. */
 function stubVerifier(ok: boolean): TurnstileVerifier & {
   calls: Array<{ token: string | null | undefined; remoteip?: string | null }>;
 } {
@@ -33,7 +19,6 @@ function stubVerifier(ok: boolean): TurnstileVerifier & {
     calls,
     async verify(token, remoteip) {
       calls.push({ token, remoteip });
-      // Mirror the real fail-closed behaviour for a blank token.
       if (!token || token.trim() === "")
         return { ok: false, errorCodes: ["missing-input-response"] };
       return { ok, errorCodes: ok ? [] : ["invalid-input-response"] };
@@ -84,7 +69,6 @@ describe("Turnstile gate — UNCONFIGURED (verifier null) is a clean no-op", () 
         body: JSON.stringify({ identifier: "ghost@example.com" }),
       }),
     );
-    // 200 (challenge issued) — never 400 from a Turnstile gate that's off.
     expect(res.status).toBe(200);
   });
 
@@ -97,7 +81,6 @@ describe("Turnstile gate — UNCONFIGURED (verifier null) is a clean no-op", () 
         body: JSON.stringify({ identifier: "ghost@example.com" }),
       }),
     );
-    // 202 (the uniform accepted answer) — never 400 from a gate that's off.
     expect(res.status).toBe(202);
   });
 });
@@ -125,7 +108,6 @@ describe("Turnstile gate — CONFIGURED enforces siteverify (fail-closed)", () =
     expect(res.status).toBe(200);
     expect(verifier.calls).toHaveLength(1);
     expect(verifier.calls[0]!.token).toBe("good");
-    // remoteip is sourced from cf-connecting-ip; absent here ⇒ null.
     expect(verifier.calls[0]!.remoteip).toBeNull();
   });
 
@@ -195,11 +177,6 @@ describe("Turnstile gate — CONFIGURED enforces siteverify (fail-closed)", () =
   });
 
   it("/login/passkey/begin EXEMPTS the no-identifier conditional-UI path (no token required)", async () => {
-    // The silent discoverable-credential / passkey-autofill ceremony carries no
-    // identifier and no Turnstile token by design. It MUST proceed even when
-    // Turnstile is configured — otherwise fail-closed breaks passkey autofill
-    // sign-in. The gate must be skipped (verifier never consulted), so the
-    // response is NOT `turnstile_failed`.
     const app = buildApp(verifier);
     const res = await app.handle(
       new Request("http://localhost/login/passkey/begin", {
@@ -226,10 +203,6 @@ describe("Turnstile gate — CONFIGURED enforces siteverify (fail-closed)", () =
     expect(verifier.calls).toHaveLength(1);
   });
 
-  // `/login/recovery/email/begin` is the endpoint this gate exists for more
-  // than either of the two above: unauthenticated, and it puts mail in a third
-  // party's inbox on the strength of a submitted address. Same five cases.
-
   it("/login/recovery/email/begin passes when the token verifies", async () => {
     const app = buildApp(verifier);
     const res = await app.handle(
@@ -246,10 +219,6 @@ describe("Turnstile gate — CONFIGURED enforces siteverify (fail-closed)", () =
   });
 
   it("/login/recovery/email/begin rejects when the token is missing", async () => {
-    // Fail-closed, and BEFORE the service runs: no mail, and no database read
-    // that could be timed.
-    // Goes red on: dropping the `turnstileGate` call from the route (the
-    // request then answers the uniform 202).
     const app = buildApp(verifier);
     const res = await app.handle(
       new Request("http://localhost/login/recovery/email/begin", {

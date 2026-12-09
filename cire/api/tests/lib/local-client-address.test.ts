@@ -2,9 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import { localClientAddress } from "../../src/lib/local-client-address";
 
-// The local server's stand-in for the edge's `cf-connecting-ip`, which every
-// per-address rate limiter keys on. A caller must not choose its own key,
-// except where the E2E stack asks for it.
 describe("localClientAddress", () => {
   it("gives the socket peer when the request carries no address", () => {
     const headers = localClientAddress(new Headers(), "10.0.0.7", false);

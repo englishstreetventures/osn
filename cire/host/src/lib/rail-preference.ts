@@ -33,7 +33,5 @@ export function writeRailCollapsed(collapsed: boolean): void {
   try {
     if (collapsed) globalThis.localStorage.setItem(RAIL_PREFERENCE_KEY, COLLAPSED);
     else globalThis.localStorage.removeItem(RAIL_PREFERENCE_KEY);
-  } catch {
-    // Storage blocked or full: the rail opens expanded next time.
-  }
+  } catch {}
 }

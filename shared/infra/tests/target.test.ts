@@ -30,7 +30,6 @@ function thrownMessage(run: () => unknown): string {
   throw new Error("expected a throw");
 }
 
-/** The message `run` throws, checked to carry no credential's value: messages name variables only. */
 function messageOf(run: () => unknown): string {
   const message = thrownMessage(run);
   expect(message).not.toContain(ACCOUNT_ID);
@@ -66,7 +65,6 @@ describe("assertDeployTarget", () => {
         for (const blank of [undefined, "", "  "]) {
           const env = { ...ok, OSN_DEPLOY_TIER: tier, [name]: blank };
           expect(() => assertDeployTarget(stage, env)).toThrow(DeployTargetError);
-          // The message opens by naming the variable that is missing, not just any credential.
           expect(messageOf(() => assertDeployTarget(stage, env))).toMatch(
             new RegExp(`^${name} is unset`),
           );
@@ -98,7 +96,6 @@ describe("refuseProductionTier", () => {
   });
 });
 
-/** Every `.env` file name Bun knows; the probe below finds which of them it loads. */
 const DOT_ENV_CANDIDATES: readonly string[] = [
   ".env",
   ".env.local",
@@ -110,10 +107,6 @@ const DOT_ENV_CANDIDATES: readonly string[] = [
   ".env.test.local",
 ];
 
-/**
- * The `.env` files the installed Bun loads from its working directory with
- * NODE_ENV unset (as `bunx --bun alchemy` may start) or set to each mode.
- */
 function filesBunLoads(): readonly string[] {
   const dir = mkdtempSync(join(tmpdir(), "stack-"));
   DOT_ENV_CANDIDATES.forEach((name, index) => {

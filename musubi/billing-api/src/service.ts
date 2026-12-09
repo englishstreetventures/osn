@@ -1,13 +1,3 @@
-/**
- * The calls a product makes over the service binding, as plain functions.
- * `BillingService` in `entry.ts` is a thin shell over these.
- *
- * Every call decodes its customer reference first, so a malformed one is
- * refused before any read or write. Every call answers a result instead of
- * throwing: `{ ok: true, ... }`, or `{ ok: false, error }` naming why. A
- * product treats `unavailable` (the database or Stripe failed) as "no".
- */
-
 import type {
   AccessBusy,
   AccessHookError,
@@ -71,7 +61,6 @@ export interface PortalRequest {
   readonly returnUrl: string;
 }
 
-/** A refusal the Worker makes itself, before the package is called. */
 class Refused extends Data.TaggedError("Refused")<{ readonly reason: CallRefusal }> {}
 
 type Failure =
@@ -120,7 +109,6 @@ const reasonOf = (failure: Failure): CallRefusal => {
   }
 };
 
-/** What a buyer's own state explains; every other refusal is a fault worth an error line. */
 const EXPECTED: ReadonlySet<CallRefusal> = new Set([
   "already_subscribed",
   "checkout_in_flight",
@@ -139,7 +127,6 @@ const refuse = (method: BindingMethod, failure: Failure): Effect.Effect<Refusal>
   );
 };
 
-/** One call over the binding: its span, its metric, and every failure turned into a refusal. */
 const call = <A extends object>(
   method: BindingMethod,
   body: Effect.Effect<A, Failure>,
@@ -158,7 +145,6 @@ const call = <A extends object>(
     Effect.withSpan(`billing_api.${method}`),
   );
 
-/** The reference, unchanged, once it decodes; RPC arguments are untyped at run time. */
 const decodeRef = (ref: unknown): Effect.Effect<string, InvalidCustomerRef> =>
   Effect.try({
     try: () => {
@@ -231,8 +217,6 @@ export const checkout = (
         if (!deps.checkoutEnabled) {
           return yield* Effect.fail(new Refused({ reason: "checkout_disabled" }));
         }
-        // The package writes a customer row before it can refuse a currency,
-        // so the Worker refuses every currency but its own first.
         const currency = typeof input.currency === "string" ? input.currency.toUpperCase() : "";
         if (!isCurrency(currency)) {
           return yield* Effect.fail(new Refused({ reason: "currency_refused" }));

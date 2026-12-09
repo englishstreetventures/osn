@@ -7,15 +7,6 @@ describe("storedNow", () => {
     vi.useRealTimers();
   });
 
-  // Asserted against a frozen clock, not with `% 1000`. A modulo check only
-  // says the milliseconds are zero, which a helper truncating to the hour — or
-  // returning a fixed constant — also satisfies. Those failures are worse than
-  // the one this exists to fix: a stale timestamp puts a `createdAt` cursor on
-  // the wrong side of real messages, not 999ms out.
-  // Every fixture here is deliberately off the hour and off the minute. At
-  // "10:00:00.750" a helper that floors to the second and one that floors to
-  // the hour give the same answer, so the assertion would prove nothing about
-  // which this is — an hour-truncating helper passes a fixture on the hour.
   it("truncates to the second the database actually stores", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2030-06-01T10:17:33.750Z"));

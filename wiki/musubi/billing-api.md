@@ -23,7 +23,7 @@ related:
   - "[[cire-vendor-billing]]"
   - "[[backup-dr]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # The billing Worker
@@ -40,6 +40,8 @@ table; they ask the Worker over a Cloudflare service binding.
 | Database | `billing-db-dev`, `billing-db-prod` on production; logical id `BillingDb`, the four `billing_*` tables |
 | Stack | `musubi/infra`, logical id `BillingApi` on every stage |
 | Entry | [`src/entry.ts`](../../musubi/billing-api/src/entry.ts): the handler and `BillingService` |
+
+`src/entry.ts` stays apart from `src/index.ts` because it imports `cloudflare:workers`, which exists only on workerd. Tests import `index.ts` and `service.ts`; the `BillingService` class only forwards to `service.ts`. `BillingService` is the entrypoint name every product binds to.
 
 ## The calls
 
@@ -140,6 +142,8 @@ read -s -x -P "Stripe key: " STRIPE_SECRET_KEY; and bun run --cwd shared/billing
 ```
 
 Without `--apply` it is a dry run and changes nothing; the owner runs it.
+
+Plan amounts reach Stripe only through this sync. At run time Stripe holds the truth, and `checkout` names a price by its lookup key. A changed amount takes a new versioned lookup key (`_v2`, as `src/plans.ts` asks). A plan id names its Stripe product, `billing_<id>`, so a plan id never changes once synced.
 
 ## The public route
 

@@ -43,23 +43,11 @@ import { createWeddingSignals, type WeddingSignals } from "../services/realtime"
 
 const PREFIX = "/api/organiser";
 
-/**
- * The 409 for a write the wedding's people limit refused: the count the write
- * saw, the tier's limit, and the tier that would have let it through (`null`
- * when none would) — what the portal words the refusal and its upgrade offer
- * from.
- */
 const peopleLimitRefusal = (err: PeopleLimitReached) => ({
   error: "people_limit_reached" as const,
   ...err.peopleLimit,
 });
 
-/**
- * A person on the co-host panel. `handle` and `displayName` are absent — not
- * null — when the OSN display lookup couldn't resolve them, and the portal
- * falls back to the profile id. `avatarUrl` is the profile's photo, an https
- * URL, absent when there is none; the portal draws a default empty avatar then.
- */
 interface HostPersonDto {
   osnProfileId: string;
   handle?: string;
@@ -67,45 +55,24 @@ interface HostPersonDto {
   avatarUrl?: string;
 }
 
-/** A seat — an owner's or a co-host's: a {@link HostPersonDto} plus their role
- *  and the seat's attribution. */
 interface HostSeatDto extends HostPersonDto {
-  /** The seat's own id (`wedding_hosts.id`): what a checklist task's
-   *  `assigneeHostIds` name, so the portal can show who holds a task. */
   hostId: string;
   role: WeddingRole;
   createdAt: number;
-  /** Absent when the account that created the seat was erased. */
   addedByOsnProfileId?: string;
   addedByHandle?: string;
-  /** How far into the run sheet the seat sees. On a helper's seat only: it is
-   *  a helper's setting, and no other role's (see {@link helperScope}). */
   runSheetScope?: RunSheetScope;
-  /** On the owner seat whose holder connected the Stripe account money gifts
-   *  are paid into, for an owner reading the list only. Absent otherwise. */
   payoutHolder?: true;
 }
 
-/**
- * The run-sheet scope to show for a seat: its stored value on a helper's seat,
- * and nothing on any other. An owner, editor or viewer sees the whole run sheet
- * whatever the column holds, so a value there is not a setting and would read
- * as one.
- */
 const helperScope = (seat: {
   role: WeddingRole;
   runSheetScope: RunSheetScope;
 }): { runSheetScope?: RunSheetScope } =>
   seat.role === "helper" ? { runSheetScope: seat.runSheetScope } : {};
 
-/**
- * The 409 for a write that would take the owner seat of the person holding the
- * wedding's payout account: they hand money gifts over first, or another owner
- * replaces the account.
- */
 const HOLDS_PAYOUT_ACCOUNT = { error: "holds_payout_account" } as const;
 
-/** The metric label for a role change the service refused or failed. */
 function roleChangeFailure(
   err: HostNotFound | LastOwner | HoldsPayoutAccount | PeopleLimitReached | HostWriteError,
 ): HostRoleChangeResult {
@@ -123,24 +90,16 @@ function roleChangeFailure(
   }
 }
 
-/** Transport failure resolving the OSN handle over ARC (osn-api down / 5xx). */
 class OsnHandleLookupError extends Data.TaggedError("OsnHandleLookupError")<{
   reason: string;
 }> {}
 
-/** osn-api could not say whether the candidate and the adding owner have a
- *  block (down, an error status, a timeout, an unreadable answer). */
 class OsnBlockCheckError extends Data.TaggedError("OsnBlockCheckError")<{
   reason: string;
 }> {}
 
-/** The add's refusal for a handle that names no one it can seat. */
 const NO_SUCH_HANDLE = { error: "No OSN account with that handle" } as const;
 
-/**
- * Tell the owners an owner was removed or demoted, once the write has
- * committed. A no-op when notices are not configured.
- */
 const notifyOwnerChange = (
   db: Db,
   request: Request,
@@ -178,19 +137,10 @@ export const createOrganiserHostsReadRoutes = (
         return runCire(
           hostsService.list(weddingId).pipe(
             Effect.provideService(DbService, db),
-            // Resolve profileId → handle/displayName live over the batch graph
-            // endpoint. FAIL-SOFT: the resolver swallows transport failures and
-            // returns an empty map, so a missing/unreachable ARC bridge simply
-            // leaves the profile id as the on-screen fallback (no 500). The
-            // `Effect.tryPromise` catch is a belt-and-braces guard for the same.
             Effect.flatMap(({ hosts, total, peopleLimit }) =>
               Effect.gen(function* () {
                 const displays = resolveOsnProfileDisplays
                   ? yield* Effect.tryPromise({
-                      // Resolve the ADDERS' handles too, so the panel can name
-                      // who created each seat rather than printing a profile id.
-                      // A seat whose adder's account was erased names no one,
-                      // and nothing is asked about it.
                       try: () =>
                         resolveOsnProfileDisplays([
                           ...new Set(
@@ -213,31 +163,20 @@ export const createOrganiserHostsReadRoutes = (
                       osnProfileId: h.osnProfileId,
                       role: h.role,
                       createdAt: h.createdAt.getTime(),
-                      // Attribution: any of a wedding's equal owners may seat
-                      // someone, so each owner needs to see which seats another
-                      // owner created. Same handle-then-id fallback as below.
-                      // Left out when its adder's account was erased.
                       addedByOsnProfileId:
                         h.addedByOsnProfileId === DELETED_PROFILE
                           ? undefined
                           : h.addedByOsnProfileId,
                       ...helperScope(h),
                     };
-                    // Handle is the display value; profileId stays as the
-                    // last-resort fallback when the lookup couldn't resolve it.
                     if (display) row.handle = display.handle;
                     if (display?.displayName) row.displayName = display.displayName;
                     if (display?.avatarUrl) row.avatarUrl = display.avatarUrl;
                     if (addedBy) row.addedByHandle = addedBy.handle;
-                    // Whose bank the gifts reach is an owner's to know, as on
-                    // the registry settings.
                     if (weddingIsOwner && h.payoutHolder) row.payoutHolder = true;
                     return row;
                   }),
-                  // True row count, so a truncated list can never look complete.
                   total,
-                  // Shown to every member as "4 of 6 people"; an owner at the
-                  // limit is offered `peopleLimit.tier` instead of the add form.
                   peopleLimit,
                 };
               }),
@@ -304,7 +243,6 @@ export const createOrganiserHostsWriteRoutes = (
 ) =>
   new Elysia({ prefix: PREFIX })
     .use(osnAuth(osnAuthOptions))
-    // ADD / REMOVE / ROLE CHANGE / RUN-SHEET SCOPE — owners only.
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingOwner(db))
@@ -312,15 +250,11 @@ export const createOrganiserHostsWriteRoutes = (
         .post(
           "/hosts",
           async ({ request, weddingId, osnProfileId, set }) => {
-            // The caller is an owner, who may grant any role; their id is the
-            // audit trail (`added_by`).
             if (!weddingId || !osnProfileId) {
               set.status = 500;
               return { error: "Internal error" };
             }
             if (!resolveOsnProfileByHandle || !osnBlockCheck) {
-              // No ARC key configured — adding hosts by handle is disabled, not
-              // broken. Without the block check no one is seated at all.
               metricHostAdded("disabled");
               set.status = 503;
               return { error: "Adding hosts is not available" };
@@ -346,17 +280,12 @@ export const createOrganiserHostsWriteRoutes = (
                   return NO_SUCH_HANDLE;
                 }
 
-                // An owner adding themselves is answered `already_host` by the
-                // write; a profile can hold no block against itself.
                 if (resolution.profileId !== addedByProfileId) {
                   const blocked = yield* Effect.tryPromise({
                     try: () => checkBlock(resolution.profileId, addedByProfileId),
                     catch: (cause) => new OsnBlockCheckError({ reason: String(cause) }),
                   }).pipe(Effect.withSpan("cire.host.block_check"));
                   if (blocked) {
-                    // A seated candidate is answered as any re-add is, so the
-                    // refusal says nothing a list of the seats does not. A
-                    // wedding deleted since the gate reads as no seat.
                     const seat = yield* hostsService.authorize(
                       scopedWeddingId,
                       resolution.profileId,
@@ -396,7 +325,6 @@ export const createOrganiserHostsWriteRoutes = (
 
                 yield* Effect.sync(() => metricHostAdded("ok", host.role));
                 yield* signals.membersChanged(scopedWeddingId, request);
-                // A new owner holds every owner power; the other owners hear of it.
                 if (host.role === "owner") {
                   yield* notifyOwnerChange(db, request, ownerNotices, {
                     weddingId: scopedWeddingId,
@@ -426,11 +354,6 @@ export const createOrganiserHostsWriteRoutes = (
                     }),
                   HostConflict: (err) =>
                     Effect.sync(() => {
-                      // Every refusal is a 409 naming its reason, so the portal
-                      // can say which happened: `already_host`, or
-                      // `host_cap_reached` — the cap keeps every seat on the
-                      // list, where an owner can see it and remove it. Counted
-                      // where the service failed, with the role.
                       set.status = 409;
                       return { error: err.reason };
                     }),
@@ -449,9 +372,6 @@ export const createOrganiserHostsWriteRoutes = (
                         }),
                       ),
                     ),
-                  // Fail closed: no answer is not a "no block". Same 502 and
-                  // body as a failed handle lookup, which the portal words as
-                  // "try again".
                   OsnBlockCheckError: (err) =>
                     Effect.logError("osn block check failed", { reason: err.reason }).pipe(
                       Effect.flatMap(() =>
@@ -477,19 +397,8 @@ export const createOrganiserHostsWriteRoutes = (
               ),
             );
           },
-          // Sentinel parse hook: stops Elysia consuming the body so the handler
-          // parses it by hand — malformed JSON degrades to the schema's 400.
           { parse: () => ({}) },
         )
-        // Set any seat's role to any assignable one, an owner's included — the
-        // caller's own is how an owner steps down, which is allowed while
-        // another owner remains. 404 when the profile holds no seat on this
-        // wedding; 409 `last_owner` when the change would leave it with no
-        // owner; 409 `holds_payout_account` when it moves the holder of the
-        // wedding's payout account below owner; 409 `people_limit_reached` when
-        // moving ANOTHER owner below owner would pass the tier's people limit.
-        // A role change never adds a seat, so the host cap has nothing to say
-        // about it.
         .put(
           "/hosts/:osnProfileId/role",
           async ({ request, weddingId, osnProfileId, params, set }) => {
@@ -515,11 +424,6 @@ export const createOrganiserHostsWriteRoutes = (
                     ),
                   );
                 yield* Effect.sync(() => metricHostRoleChanged("ok", host.role));
-                // Every open tab hears of a real change. The member's own
-                // sockets close for good only if the new role may not listen;
-                // every role reads the run sheet today, so a move to helper
-                // keeps their tab listening while its re-read drops the
-                // dashboard.
                 if (host.previousRole !== host.role) {
                   yield* signals.membersChanged(
                     weddingId,
@@ -529,9 +433,6 @@ export const createOrganiserHostsWriteRoutes = (
                       : [host.osnProfileId],
                   );
                 }
-                // An owner moved below owner, the caller's own step-down
-                // included, or a seat moved up to owner: every owner hears of
-                // it, and a demoted owner does too.
                 if (host.previousRole === "owner" && host.role !== "owner") {
                   yield* notifyOwnerChange(db, request, ownerNotices, {
                     weddingId,
@@ -554,9 +455,6 @@ export const createOrganiserHostsWriteRoutes = (
                     osnProfileId: host.osnProfileId,
                     role: host.role,
                     createdAt: host.createdAt.getTime(),
-                    // The change reset the scope unless a helper stayed one,
-                    // and only the stored role says which. The panel shows the
-                    // seat's scope from here, not from the list it read.
                     ...helperScope(host),
                   },
                   peopleLimit: host.peopleLimit,
@@ -605,15 +503,8 @@ export const createOrganiserHostsWriteRoutes = (
               ),
             );
           },
-          // Sentinel parse hook: stops Elysia consuming the body so the handler
-          // parses it by hand — malformed JSON degrades to the schema's 400.
           { parse: () => ({}) },
         )
-        // Open a helper's run sheet to every task and who holds it (`full`), or
-        // narrow it back to their own tasks (`own`). 404 when the profile holds
-        // no seat on this wedding; 409 `not_a_helper` when the seat holds any
-        // other role, for which the scope means nothing. The helper's next read
-        // of the run sheet is scoped by what this wrote.
         .put(
           "/hosts/:osnProfileId/run-sheet-scope",
           async ({ request, weddingId, osnProfileId, params, set }) => {
@@ -646,8 +537,6 @@ export const createOrganiserHostsWriteRoutes = (
                     ),
                   );
                 yield* Effect.sync(() => metricHostRunSheetScopeChanged("ok", host.runSheetScope));
-                // The helper's open tab, and every co-host panel, re-read. Nobody
-                // is closed: narrowed or widened, the helper still listens.
                 if (host.changed) yield* signals.membersChanged(weddingId, request);
                 return {
                   host: {
@@ -690,27 +579,19 @@ export const createOrganiserHostsWriteRoutes = (
               ),
             );
           },
-          // Sentinel parse hook: stops Elysia consuming the body so the handler
-          // parses it by hand — malformed JSON degrades to the schema's 400.
           { parse: () => ({}) },
         )
-        // Remove any seat — a co-host's, another owner's, or the caller's own.
-        // 409 `last_owner` when it is the wedding's only owner; 409
-        // `holds_payout_account` when its owner holds the payout account.
         .delete("/hosts/:osnProfileId", ({ request, weddingId, osnProfileId, params, set }) => {
           if (!weddingId || !osnProfileId) {
             set.status = 500;
             return { error: "Internal error" };
           }
           return runCire(
-            // The panel shows the new people count from this answer.
             hostsService
               .remove({ weddingId, osnProfileId: params.osnProfileId, withPeopleLimit: true })
               .pipe(
                 Effect.provideService(DbService, db),
                 Effect.tap(() => Effect.sync(() => metricHostRemoved("ok", "owner"))),
-                // Only when a seat went: removing a profile that holds none
-                // changes nobody's access.
                 Effect.tap(({ removed }) =>
                   removed
                     ? signals.membersChanged(weddingId, request, [params.osnProfileId])
@@ -762,12 +643,6 @@ export const createOrganiserHostsWriteRoutes = (
           );
         }),
     )
-    // LEAVE — any seat holder, `helper` included, for their own seat only. A
-    // second `.group` on the same path, because a gate is applied per group,
-    // and this is a second gate. The static `/hosts/me` path is
-    // matched ahead of the owner group's `/hosts/:osnProfileId`, and each
-    // group's gate runs only for its own routes, so the owner gate never sees
-    // this request.
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingSeat(db))
@@ -777,11 +652,6 @@ export const createOrganiserHostsWriteRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          // The same guarded removal as an owner's: an owner may leave while
-          // another owner remains, and the last owner is refused 409
-          // `last_owner` — promote someone first, or delete the wedding. An
-          // owner holding the payout account is refused 409
-          // `holds_payout_account` — hand money gifts over first.
           return runCire(
             hostsService.remove({ weddingId, osnProfileId }).pipe(
               Effect.provideService(DbService, db),

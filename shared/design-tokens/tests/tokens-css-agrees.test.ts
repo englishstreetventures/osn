@@ -1,14 +1,3 @@
-/**
- * The token list in `index.ts` and the aliases in `tokens.css` are two
- * statements of the same contract, and the drift they can develop is the exact
- * drift this package exists to prevent elsewhere: a token added to one and not
- * the other. An app would map a name no utility reads, or a utility would read
- * a name no conformance test asserts — both silent.
- *
- * So the duplication is deliberate (a regex over CSS would happily find a token
- * in a comment) and guarded.
- */
-
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -23,18 +12,8 @@ import {
 
 const RAW = readFileSync(fileURLToPath(new URL("../src/tokens.css", import.meta.url)), "utf8");
 
-/**
- * The stylesheet with its comments removed.
- *
- * Every assertion below is about what the file *declares*, and this file's
- * docblocks quote the very things they warn against — an example `@import
- * "tailwindcss"` showing a consumer's setup, a `var(--ui-focus-width)` showing
- * how a scalar token is read. Two of these tests failed on that prose before
- * the strip existed, which is a fair warning about matching CSS with a regex.
- */
 const CSS = RAW.replace(/\/\*[\s\S]*?\*\//g, "");
 
-/** `--color-ui-x: var(--ui-x, …)` → `--ui-x`, taken only from inside `@theme`. */
 function aliasedTokens(): Set<string> {
   const open = CSS.indexOf("@theme");
   expect(open).toBeGreaterThan(-1);
@@ -60,8 +39,6 @@ describe("tokens.css agrees with the exported token list", () => {
   });
 
   it("aliases every weight token the contract declares", () => {
-    // The weight roles are read through a Tailwind utility, so a name listed
-    // here and not aliased there is a token an app maps and nothing reads.
     const aliased = aliasedTokens();
     const missing = CONTRACT_SCALAR_TOKENS.fontWeight.filter((t) => !aliased.has(t));
     expect(missing).toEqual([]);
@@ -73,9 +50,6 @@ describe("tokens.css agrees with the exported token list", () => {
       ...CONTRACT_SCALAR_TOKENS.radius,
       ...CONTRACT_SCALAR_TOKENS.fontFamily,
       ...CONTRACT_SCALAR_TOKENS.fontWeight,
-      // The scale namespaces. `measure` breaks the `--ui-<key>-<step>` pattern
-      // because Tailwind's namespace is `--container-*` while the role is a
-      // measure; the contract is named for the role, the alias for Tailwind.
       ...Object.keys(CONTRACT_SCALES.text).map((s) => `--ui-text-${s}`),
       ...Object.keys(CONTRACT_SCALES.tracking).map((s) => `--ui-tracking-${s}`),
       ...Object.keys(CONTRACT_SCALES.leading).map((s) => `--ui-leading-${s}`),
@@ -86,9 +60,6 @@ describe("tokens.css agrees with the exported token list", () => {
   });
 
   it("gives every alias a fallback, so an unmapped app still renders", () => {
-    // `var(--ui-x)` with no fallback resolves to nothing and the declaration
-    // is dropped — an unmapped app would render transparent text rather than
-    // legible-but-neutral text.
     const open = CSS.indexOf("@theme");
     const bare = [...CSS.slice(open).matchAll(/var\(\s*(--ui-[\w-]+)\s*\)/g)].map((m) => m[1]);
     expect(bare).toEqual([]);
@@ -105,12 +76,8 @@ describe("tokens.css agrees with the exported token list", () => {
   });
 
   it("lists every scalar token the root block declares", () => {
-    // The other direction from the case above. A token given a value in
-    // `@layer base` and left out of the list is one the lab's motion grid,
-    // which reads the list, never shows.
     const open = CSS.indexOf("@layer base");
     expect(open).toBeGreaterThan(-1);
-    // From the layer's brace to the first close, which ends the `:root` rule.
     const block = CSS.slice(CSS.indexOf("{", open), CSS.indexOf("}", open));
     const declared = [...block.matchAll(/(--ui-[\w-]+)\s*:/g)].map((m) => m[1]);
     const listed = new Set<string>([
@@ -123,20 +90,16 @@ describe("tokens.css agrees with the exported token list", () => {
   });
 
   it("ships the two directives consumers would otherwise each declare", () => {
-    // Proven to propagate through a bare package specifier in englishstreetventures/osn#1041.
     expect(CSS).toMatch(/@custom-variant base \(:where\(&\)\);/);
     expect(CSS).toMatch(/@source "\.\.\/\.\.\/ui\/src";/);
     expect(CSS).toMatch(/@source "\.\.\/\.\.\/\.\.\/osn\/auth-ui\/src";/);
   });
 
   it("never imports tailwindcss itself", () => {
-    // Doing so would emit preflight a second time in every consuming app.
     expect(CSS).not.toMatch(/@import\s+["']tailwindcss["']/);
   });
 
   it("sets no `--default-*` key", () => {
-    // `cire/host` sets `--default-font-family`; a package setting the same key
-    // would fight it, and which one won would depend on import order.
     expect(CSS).not.toMatch(/--default-[\w-]+\s*:/);
   });
 
@@ -145,18 +108,11 @@ describe("tokens.css agrees with the exported token list", () => {
   });
 
   it("choice edge falls back to the control boundary", () => {
-    // An app that maps only `--ui-hairline-strong` must see its radios,
-    // boxes and switch tracks keep the edge its fields draw: a new role must
-    // not change the look of an app that never asked for it.
     const declared = CSS.match(/--color-ui-choice-edge:\s*([^;]+);/)?.[1].trim();
     expect(declared).toBe("var(--ui-choice-edge, var(--ui-hairline-strong, #a1a1aa))");
   });
 
   it("field falls back through control, not past it", () => {
-    // An app that maps only `--ui-radius-control` must see its text fields
-    // follow its buttons, and a subtree that scopes only `control` must reach
-    // `field` too. Skipping `control` in the chain would drop such an app's
-    // inputs to `md` — a corner change nobody asked for.
     const declared = CSS.match(/--radius-ui-field:\s*([^;]+);/)?.[1].trim();
     expect(declared).toBe(
       "var(--ui-radius-field, var(--ui-radius-control, var(--ui-radius-md, 6px)))",
