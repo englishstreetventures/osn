@@ -521,8 +521,7 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
     expect(everyRow(h.db)).toEqual(before);
   });
 
-  it("answers 409 window_too_large with the window's size, writing nothing but the holds", async () => {
-    const h = await setup();
+  const overfill = async (h: Awaited<ReturnType<typeof setup>>) => {
     for (let i = 0; i < REPLAY_MAX_RECORDS - RECORDS.length + 1; i += 1) {
       const record: DeletionRecord = {
         v: 1,
@@ -534,6 +533,11 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
       // oxlint-disable-next-line no-await-in-loop -- seeding
       await h.raw.put(recordKey(record), JSON.stringify(record));
     }
+  };
+
+  it("answers 409 window_too_large with the window's size, writing nothing but the holds", async () => {
+    const h = await setup();
+    await overfill(h);
     const before = { ...everyRow(h.db), wedding_replay_holds: [] };
     let answer: Answer | undefined;
     const logs = await captureLogs(async () => {
@@ -555,6 +559,27 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
     expect(await call(h, replayBody({ cursor: elsewhere }))).toEqual({
       status: 409,
       body: { error: "window_changed" },
+    });
+  });
+
+  it("answers 409 sweeps_not_stopped before window_too_large, holding nothing", async () => {
+    const h = await setup({ noStop: true });
+    await overfill(h);
+    const before = everyRow(h.db);
+    expect(await call(h, replayBody())).toEqual({
+      status: 409,
+      body: { error: "sweeps_not_stopped" },
+    });
+    expect(everyRow(h.db)).toEqual(before);
+  });
+
+  it("answers 409 window_too_large before window_changed", async () => {
+    const h = await setup();
+    await overfill(h);
+    const elsewhere = `${String(at(50))}-wedding_deleted-${"c".repeat(32)}`;
+    expect(await call(h, replayBody({ cursor: elsewhere }))).toEqual({
+      status: 409,
+      body: { error: "window_too_large", records: REPLAY_MAX_RECORDS + 1 },
     });
   });
 
