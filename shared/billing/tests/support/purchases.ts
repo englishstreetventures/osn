@@ -11,15 +11,13 @@ export const sellingHarness = (options: Parameters<typeof createHarness>[0] = {}
 /** A `purchase` input for Cire's Gold upgrade under `upg_1`, with any field replaced. */
 export const buy = (
   over: Partial<{
-    consumer: string;
     reference: string;
-    productId: "wedding_gold" | "wedding_crimson" | "badge";
+    productId: "wedding_gold" | "wedding_crimson";
     successUrl: string;
     cancelUrl: string;
     replaces: string;
   }> = {},
 ) => ({
-  consumer: "cire",
   reference: "upg_1",
   productId: "wedding_gold" as const,
   successUrl: `${HOST_ORIGIN}/upgrade/done`,
@@ -27,7 +25,7 @@ export const buy = (
   ...over,
 });
 
-export const ref = (reference = "upg_1") => ({ consumer: "cire", reference });
+export const ref = (reference = "upg_1") => ({ reference });
 
 export const isCreate = (call: StripeCall) =>
   call.method === "POST" && call.path === "/v1/checkout/sessions";
@@ -68,7 +66,7 @@ export const paidPurchase = async (
   reference = "upg_1",
   productId: "wedding_gold" | "wedding_crimson" = "wedding_gold",
 ): Promise<PurchaseRecord> => {
-  await run(h.billing.purchase(buy({ reference, productId })));
+  await run(h.cire.purchase(buy({ reference, productId })));
   const row = (await find(h, reference))!;
   const session = h.stripe.pay(row.providerSessionId!, { amountTax: 718 });
   return (await run(

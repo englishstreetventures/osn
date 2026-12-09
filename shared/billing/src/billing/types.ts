@@ -213,9 +213,11 @@ export interface BillingHooks<FeatureId extends string, PlanId extends string> {
   ) => Effect.Effect<void, unknown>;
   /**
    * Hands each purchase change to its consumer once the change has committed.
-   * Required when products are configured. A failure or a timeout never fails
-   * the caller: the change waits for the cron's re-send, so the hook must
-   * accept a change it has seen before.
+   * One call carries one consumer's changes, so a hook that forwards a batch
+   * whole never hands one consumer another's. Required when products are
+   * configured. A failure or a timeout never fails the caller: the change
+   * waits for the cron's re-send, so the hook must accept a change it has
+   * seen before.
    */
   readonly onPurchaseChanges?: (
     changes: readonly PurchaseChange[],
@@ -342,8 +344,6 @@ export type PortalError =
   | BillingProviderError;
 
 export interface PurchaseInput<ProductId extends string> {
-  /** The product's `consumer`; another consumer's purchases are invisible to the call. */
-  readonly consumer: string;
   /** The consumer's own id for this purchase, unique per consumer. Never reused once spent. */
   readonly reference: string;
   readonly productId: ProductId;
@@ -358,7 +358,6 @@ export interface PurchaseInput<ProductId extends string> {
 }
 
 export interface PurchaseRef {
-  readonly consumer: string;
   readonly reference: string;
 }
 
@@ -400,10 +399,77 @@ export type ApplyError = AccessBusy | AccessHookError | BillingStorageError;
 
 export type ForgetError = ApplyError | BillingProviderError;
 
+/**
+ * One consumer's purchase calls, from `Billing.forConsumer`. Each reads and
+ * writes that consumer's purchases only; another consumer's reference does
+ * not exist to them.
+ */
+export interface PurchaseCalls<ProductId extends string = string> {
+  /**
+   * Opens, or answers again, the Checkout page for one purchase. One page per
+   * reference: a retry answers the open page, and a reference whose page
+   * closed is spent.
+   */
+  purchase(input: PurchaseInput<ProductId>): Effect.Effect<PurchaseStarted, PurchaseError>;
+  /** Database only. */
+  purchaseStatus(
+    input: PurchaseRef,
+  ): Effect.Effect<PurchaseView<ProductId>, PurchaseNotFound | BillingStorageError>;
+  /**
+   * The consumer has delivered what was paid for: `paid` becomes `completed`,
+   * after which it can no longer be refunded through billing. A repeat
+   * changes nothing. Notifies no one.
+   */
+  completePurchase(
+    input: PurchaseRef,
+  ): Effect.Effect<
+    { readonly status: "completed" },
+    PurchaseNotFound | PurchaseStateRefused | BillingStorageError
+  >;
+  /**
+   * Refunds a `paid` purchase in full, once. Answers where the refund stands;
+   * a Stripe failure leaves it `refunding` for the cron, never an error. A
+   * repeat makes no Stripe call.
+   */
+  refundPurchase(
+    input: PurchaseRef,
+  ): Effect.Effect<
+    { readonly status: RefundAnswer },
+    PurchaseNotFound | PurchaseStateRefused | BillingStorageError
+  >;
+  /**
+   * Records that the consumer has acted on a waiting status (`paid`,
+   * `refunded`, `refund_failed`, `refunded_by_person`), which stops its
+   * re-send. `acknowledged` is false when the purchase has moved on.
+   */
+  acknowledgePurchase(
+    input: PurchaseRef & { readonly status: PurchaseStatus },
+  ): Effect.Effect<
+    { readonly status: PurchaseStatus; readonly acknowledged: boolean },
+    PurchaseNotFound | AcknowledgementRefused | BillingStorageError
+  >;
+  /**
+   * Erasure. Deletes the purchase's row: its reference, Stripe ids and
+   * amounts. True when the reference held a purchase and now holds none;
+   * false when it held none. Refuses an `open` or `refunding` purchase with
+   * `PurchaseStateRefused`, since money may still move on it: an open page
+   * closes by its expiry, and the cron settles a refund.
+   */
+  forgetPurchase(
+    input: PurchaseRef,
+  ): Effect.Effect<boolean, PurchaseStateRefused | BillingStorageError>;
+}
+
+/** The ids of the products one consumer buys. */
+export type ProductIdFor<Product extends AnyProduct, Consumer extends string> = Extract<
+  Product,
+  { readonly consumer: Consumer }
+>["id"];
+
 export interface Billing<
   PlanId extends string,
   FeatureId extends string,
-  ProductId extends string = never,
+  Product extends AnyProduct = never,
 > {
   checkout(
     input: CheckoutInput<PlanId>,
@@ -463,46 +529,11 @@ export interface Billing<
    */
   forgetCustomer(input: { readonly customerRef: string }): Effect.Effect<boolean, ForgetError>;
   /**
-   * Opens, or answers again, the Checkout page for one purchase. One page per
-   * reference: a retry answers the open page, and a reference whose page
-   * closed is spent.
+   * The purchase calls of one consumer, typed to the consumers the configured
+   * products name. The consumer is fixed here, never taken from a call's
+   * input; a host serving several consumers picks it from who is calling.
    */
-  purchase(input: PurchaseInput<ProductId>): Effect.Effect<PurchaseStarted, PurchaseError>;
-  /** Database only. */
-  purchaseStatus(
-    input: PurchaseRef,
-  ): Effect.Effect<PurchaseView<ProductId>, PurchaseNotFound | BillingStorageError>;
-  /**
-   * The consumer has delivered what was paid for: `paid` becomes `completed`,
-   * after which it can no longer be refunded through billing. A repeat
-   * changes nothing. Notifies no one.
-   */
-  completePurchase(
-    input: PurchaseRef,
-  ): Effect.Effect<
-    { readonly status: "completed" },
-    PurchaseNotFound | PurchaseStateRefused | BillingStorageError
-  >;
-  /**
-   * Refunds a `paid` purchase in full, once. Answers where the refund stands;
-   * a Stripe failure leaves it `refunding` for the cron, never an error. A
-   * repeat makes no Stripe call.
-   */
-  refundPurchase(
-    input: PurchaseRef,
-  ): Effect.Effect<
-    { readonly status: RefundAnswer },
-    PurchaseNotFound | PurchaseStateRefused | BillingStorageError
-  >;
-  /**
-   * Records that the consumer has acted on a waiting status (`paid`,
-   * `refunded`, `refund_failed`, `refunded_by_person`), which stops its
-   * re-send. `acknowledged` is false when the purchase has moved on.
-   */
-  acknowledgePurchase(
-    input: PurchaseRef & { readonly status: PurchaseStatus },
-  ): Effect.Effect<
-    { readonly status: PurchaseStatus; readonly acknowledged: boolean },
-    PurchaseNotFound | AcknowledgementRefused | BillingStorageError
-  >;
+  forConsumer<Consumer extends Product["consumer"]>(
+    consumer: Consumer,
+  ): PurchaseCalls<ProductIdFor<Product, Consumer>>;
 }

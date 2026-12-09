@@ -4,7 +4,7 @@ import { UnknownFeature } from "../errors";
 import { metricAccessChecked } from "../metrics";
 import { assertDistinctPlans, type AnyPlan, type FeatureIdOf, type PlanIdOf } from "../plans";
 import { decideFeature } from "../policy";
-import { assertDistinctCatalogue, type AnyProduct, type ProductIdOf } from "../products";
+import { assertDistinctCatalogue, type AnyProduct } from "../products";
 import { applyAccess, decideStatus, forgetCustomer, readState } from "./access";
 import { createCatalogue, createCheckout } from "./checkout";
 import { createContext, type BillingContext } from "./context";
@@ -24,7 +24,7 @@ export function createBilling<
   const Products extends readonly AnyProduct[] = readonly [],
 >(
   options: BillingOptions<Plans, Products>,
-): Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, ProductIdOf<Products>> {
+): Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, Products[number]> {
   const products: readonly AnyProduct[] = options.products ?? [];
   assertDistinctPlans(options.plans);
   assertDistinctCatalogue(options.plans, products);
@@ -44,15 +44,14 @@ export function createBilling<
   });
   const catalogue = createCatalogue(ctx);
   const { checkout, portal } = createCheckout(ctx, catalogue);
-  const { purchase, purchaseStatus, completePurchase, refundPurchase, acknowledgePurchase } =
-    createPurchases(ctx);
+  const forConsumer = createPurchases(ctx);
 
   const knownFeature = (featureId: string) =>
     ctx.featureIds.includes(featureId)
       ? Effect.void
       : Effect.fail(new UnknownFeature({ featureId }));
 
-  const billing: Billing<string, string, string> = {
+  const billing: Billing<string, string, AnyProduct> = {
     checkout,
     portal,
     catalogue,
@@ -126,11 +125,7 @@ export function createBilling<
 
     forgetCustomer: (input) => forgetCustomer(ctx, input.customerRef),
 
-    purchase,
-    purchaseStatus,
-    completePurchase,
-    refundPurchase,
-    acknowledgePurchase,
+    forConsumer,
   };
-  return billing as Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, ProductIdOf<Products>>;
+  return billing as Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, Products[number]>;
 }

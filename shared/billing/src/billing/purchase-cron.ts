@@ -207,8 +207,8 @@ export const reconcilePurchases = (
         );
       }
     }
-    const accepted = yield* notify(sell, resend, "resend");
-    if (accepted) report.resent += resend.length;
-    else report.failed += resend.length;
+    const sent = yield* notify(sell, resend, "resend");
+    report.resent += sent;
+    report.failed += resend.length - sent;
     return report satisfies PurchaseReconcileReport;
   }).pipe(Effect.withSpan("billing.reconcile_purchases"));

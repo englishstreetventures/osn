@@ -15,6 +15,7 @@ import type {
   PurchaseReconcileReport,
   PurchaseRef,
   PurchaseStarted,
+  ProductIdFor,
   PurchaseView,
   ReapplyReport,
   ReconcileReport,
@@ -24,15 +25,27 @@ import type {
 } from "./billing/types";
 import type { AnyPlan, FeatureIdOf, PlanIdOf } from "./plans";
 import type { FeatureAccess } from "./policy";
-import type { AnyProduct, ProductIdOf, PurchaseStatus } from "./products";
+import type { AnyProduct, PurchaseStatus } from "./products";
 
 export type Runner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+
+/** {@link import("./billing/types").PurchaseCalls}, method for method, as Promises. */
+export interface PromisePurchaseCalls<ProductId extends string = string> {
+  purchase(input: PurchaseInput<ProductId>): Promise<PurchaseStarted>;
+  purchaseStatus(input: PurchaseRef): Promise<PurchaseView<ProductId>>;
+  completePurchase(input: PurchaseRef): Promise<{ readonly status: "completed" }>;
+  refundPurchase(input: PurchaseRef): Promise<{ readonly status: RefundAnswer }>;
+  acknowledgePurchase(
+    input: PurchaseRef & { readonly status: PurchaseStatus },
+  ): Promise<{ readonly status: PurchaseStatus; readonly acknowledged: boolean }>;
+  forgetPurchase(input: PurchaseRef): Promise<boolean>;
+}
 
 /** {@link import("./billing/types").Billing}, method for method, as Promises. */
 export interface PromiseBilling<
   PlanId extends string,
   FeatureId extends string,
-  ProductId extends string = never,
+  Product extends AnyProduct = never,
 > {
   checkout(
     input: CheckoutInput<PlanId>,
@@ -55,13 +68,9 @@ export interface PromiseBilling<
   reapplyAll(input: { readonly customerRefs: readonly string[] }): Promise<ReapplyReport>;
   pruneWebhookEvents(input: { readonly before: Date; readonly limit: number }): Promise<number>;
   forgetCustomer(input: { readonly customerRef: string }): Promise<boolean>;
-  purchase(input: PurchaseInput<ProductId>): Promise<PurchaseStarted>;
-  purchaseStatus(input: PurchaseRef): Promise<PurchaseView<ProductId>>;
-  completePurchase(input: PurchaseRef): Promise<{ readonly status: "completed" }>;
-  refundPurchase(input: PurchaseRef): Promise<{ readonly status: RefundAnswer }>;
-  acknowledgePurchase(
-    input: PurchaseRef & { readonly status: PurchaseStatus },
-  ): Promise<{ readonly status: PurchaseStatus; readonly acknowledged: boolean }>;
+  forConsumer<Consumer extends Product["consumer"]>(
+    consumer: Consumer,
+  ): PromisePurchaseCalls<ProductIdFor<Product, Consumer>>;
   reconcilePurchases(input: {
     readonly checkLimit: number;
     readonly resendLimit: number;
@@ -91,7 +100,7 @@ export function createBilling<
   const Products extends readonly AnyProduct[] = readonly [],
 >(
   options: PromiseBillingOptions<Plans, Products>,
-): PromiseBilling<PlanIdOf<Plans>, FeatureIdOf<Plans>, ProductIdOf<Products>> {
+): PromiseBilling<PlanIdOf<Plans>, FeatureIdOf<Plans>, Products[number]> {
   const { run, hooks, ...rest } = options;
   const onAccess = hooks?.onAccess;
   const onPurchaseChanges = hooks?.onPurchaseChanges;
@@ -125,11 +134,17 @@ export function createBilling<
     reapplyAll: (input) => run(billing.reapplyAll(input)),
     pruneWebhookEvents: (input) => run(billing.pruneWebhookEvents(input)),
     forgetCustomer: (input) => run(billing.forgetCustomer(input)),
-    purchase: (input) => run(billing.purchase(input)),
-    purchaseStatus: (input) => run(billing.purchaseStatus(input)),
-    completePurchase: (input) => run(billing.completePurchase(input)),
-    refundPurchase: (input) => run(billing.refundPurchase(input)),
-    acknowledgePurchase: (input) => run(billing.acknowledgePurchase(input)),
+    forConsumer: (consumer) => {
+      const calls = billing.forConsumer(consumer);
+      return {
+        purchase: (input) => run(calls.purchase(input)),
+        purchaseStatus: (input) => run(calls.purchaseStatus(input)),
+        completePurchase: (input) => run(calls.completePurchase(input)),
+        refundPurchase: (input) => run(calls.refundPurchase(input)),
+        acknowledgePurchase: (input) => run(calls.acknowledgePurchase(input)),
+        forgetPurchase: (input) => run(calls.forgetPurchase(input)),
+      };
+    },
     reconcilePurchases: (input) => run(billing.reconcilePurchases(input)),
   };
 }

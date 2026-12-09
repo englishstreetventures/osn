@@ -45,7 +45,7 @@ const deliverLogged = async (h: Harness, event: Parameters<typeof signedEvent>[0
 };
 
 const started = async (h: Harness, reference = "upg_1") => {
-  await run(h.billing.purchase(buy({ reference })));
+  await run(h.cire.purchase(buy({ reference })));
   return (await find(h, reference))!;
 };
 
@@ -237,7 +237,7 @@ describe("a completed payment page", () => {
       h.purchases.findPurchaseByPaymentIntent(String(session.payment_intent)),
     ))!;
     expect(found.id).toBe(row.id);
-    const view = await run(h.billing.purchaseStatus(ref()));
+    const view = await run(h.cire.purchaseStatus(ref()));
     expect([view.status, view.amountTotal, view.amountRefundedByPerson]).toEqual([
       "refunded_by_person",
       7900,
@@ -324,7 +324,7 @@ describe("an expired payment page", () => {
 const pendingRefund = async (h: Harness) => {
   const paid = await paidPurchase(h);
   h.stripe.refundStatuses.push("pending");
-  await run(h.billing.refundPurchase(ref()));
+  await run(h.cire.refundPurchase(ref()));
   return { paid, refund: h.stripe.refunds[0]! };
 };
 
@@ -345,7 +345,7 @@ describe("refund.failed", () => {
   it("moves a refunded purchase to refund_failed when the bank returned its refund", async () => {
     const h = await sellingHarness();
     await paidPurchase(h);
-    await run(h.billing.refundPurchase(ref()));
+    await run(h.cire.refundPurchase(ref()));
     const returned = h.stripe.setRefundStatus(String(h.stripe.refunds[0]!.id), "failed");
     await deliver(h, refundFailed("evt_1", returned));
     expect([(await find(h))!.status, h.changes]).toEqual([
@@ -416,7 +416,7 @@ describe("charge.refunded", () => {
   it("settles a completed purchase a person refunded in full as refunded_by_person", async () => {
     const h = await sellingHarness();
     expect(
-      await fullPersonRefund(h, async () => void (await run(h.billing.completePurchase(ref())))),
+      await fullPersonRefund(h, async () => void (await run(h.cire.completePurchase(ref())))),
     ).toEqual(["refunded_by_person", 7900, change("refunded_by_person")]);
   });
 
@@ -425,7 +425,7 @@ describe("charge.refunded", () => {
     expect(
       await fullPersonRefund(h, async () => {
         h.stripe.refundStatuses.push("pending");
-        await run(h.billing.refundPurchase(ref()));
+        await run(h.cire.refundPurchase(ref()));
       }),
     ).toEqual(["refunded_by_person", 7900, change("refunded_by_person")]);
   });
@@ -435,7 +435,7 @@ describe("charge.refunded", () => {
     expect(
       await fullPersonRefund(h, async () => {
         h.stripe.refundStatuses.push("failed");
-        await run(h.billing.refundPurchase(ref()));
+        await run(h.cire.refundPurchase(ref()));
       }),
     ).toEqual(["refunded_by_person", 7900, change("refunded_by_person")]);
   });

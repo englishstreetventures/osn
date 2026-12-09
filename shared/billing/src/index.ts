@@ -25,6 +25,8 @@ export {
   type GrantStatus,
   type PaidPeriodStatus,
   type PortalError,
+  type ProductIdFor,
+  type PurchaseCalls,
   type PurchaseChange,
   type PurchaseError,
   type PurchaseHookContext,

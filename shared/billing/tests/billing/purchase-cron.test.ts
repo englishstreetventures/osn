@@ -3,8 +3,8 @@ import { inspect } from "node:util";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { BILLING_METRICS, type PurchaseStorage } from "../../src";
-import { createHarness, DAY, HOUR, run } from "../support/billing";
+import { BILLING_METRICS, type PurchaseChange, type PurchaseStorage } from "../../src";
+import { APP_ORIGIN, createHarness, DAY, HOUR, run } from "../support/billing";
 import { counterDelta } from "../support/metrics";
 import {
   buy,
@@ -42,7 +42,7 @@ const reconcileLogged = async (h: Harness, limits = LIMITS) => {
 const change = (status: string, reference = "upg_1") => ({ consumer: "cire", reference, status });
 
 const started = async (h: Harness, reference = "upg_1") => {
-  await run(h.billing.purchase(buy({ reference })));
+  await run(h.cire.purchase(buy({ reference })));
   return (await find(h, reference))!;
 };
 
@@ -67,7 +67,7 @@ const loseFirstRefundAnswer = (h: Harness) => {
 const refundingAfterFailedCreate = async (h: Harness, reference = "upg_1") => {
   const paid = await paidPurchase(h, reference);
   failRefundCreates(h);
-  await run(h.billing.refundPurchase(ref(reference)));
+  await run(h.cire.refundPurchase(ref(reference)));
   h.stripe.setIntercept(() => undefined);
   return paid;
 };
@@ -76,7 +76,7 @@ const refundingWithLostAnswer = async (h: Harness, status?: string) => {
   const paid = await paidPurchase(h);
   if (status !== undefined) h.stripe.refundStatuses.push(status);
   loseFirstRefundAnswer(h);
-  await run(h.billing.refundPurchase(ref()));
+  await run(h.cire.refundPurchase(ref()));
   h.stripe.setIntercept(() => undefined);
   return paid;
 };
@@ -125,7 +125,7 @@ describe("reconcilePurchases re-sends", () => {
       await started(h, reference);
       await moveTo(h, reference, path);
     }
-    await run(h.billing.acknowledgePurchase({ ...ref("upg_acked"), status: "paid" }));
+    await run(h.cire.acknowledgePurchase({ ...ref("upg_acked"), status: "paid" }));
     h.advance(15 * MINUTE);
     const report = await reconcile(h);
     expect(h.changes.toSorted((a, b) => a.reference.localeCompare(b.reference))).toEqual([
@@ -206,6 +206,35 @@ describe("reconcilePurchases re-sends", () => {
     expect(late.logged).toContain("Error");
   });
 
+  it("hands each consumer its own changes, one hook call a consumer", async () => {
+    const batches: (readonly PurchaseChange[])[] = [];
+    const h = await sellingHarness({
+      hooks: {
+        onAccess: () => Effect.void,
+        onPurchaseChanges: (batch) => Effect.sync(() => void batches.push(batch)),
+      },
+    });
+    for (const reference of ["upg_1", "upg_2"]) await paidPurchase(h, reference);
+    await run(
+      h.other.purchase({
+        reference: "bdg_1",
+        productId: "badge",
+        successUrl: `${APP_ORIGIN}/done`,
+        cancelUrl: `${APP_ORIGIN}/back`,
+      }),
+    );
+    const badge = (await find(h, "bdg_1", "other"))!;
+    await run(
+      h.purchases.transitionPurchase({ id: badge.id, from: ["open"], to: "paid", now: h.now() }),
+    );
+    h.advance(15 * MINUTE);
+    const report = await reconcile(h);
+    expect(report.resent).toBe(3);
+    expect(
+      batches.map((batch) => batch.map((c) => `${c.consumer} ${c.reference}`)).toSorted(),
+    ).toEqual([["cire upg_1", "cire upg_2"], ["other bdg_1"]]);
+  });
+
   it("keeps the stamp and counts the purchase failed when the hook fails", async () => {
     const h = await sellingHarness({
       hooks: { onAccess: () => Effect.void, onPurchaseChanges: () => Effect.fail("queue down") },
@@ -222,7 +251,7 @@ describe("reconcilePurchases re-sends", () => {
     const h = await sellingHarness();
     await started(h);
     await moveTo(h, "upg_1", ["paid", "refunding", "refund_failed"]);
-    await run(h.billing.acknowledgePurchase({ ...ref(), status: "refund_failed" }));
+    await run(h.cire.acknowledgePurchase({ ...ref(), status: "refund_failed" }));
     h.advance(15 * MINUTE);
     expect((await reconcile(h)).resent).toBe(0);
     await moveTo(h, "upg_1", ["refunded", "refund_failed"]);
@@ -241,7 +270,7 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
         ? Response.json({ error: { type: "api_error" } }, { status: 500 })
         : undefined,
     );
-    await run(Effect.flip(h.billing.purchase(buy({ reference: "upg_none" }))));
+    await run(Effect.flip(h.cire.purchase(buy({ reference: "upg_none" }))));
     h.stripe.setIntercept(() => undefined);
     h.stripe.sessions.get(expiring.providerSessionId!)!.status = "expired";
     const session = h.stripe.pay(paying.providerSessionId!, { amountTax: 718 });
@@ -366,7 +395,7 @@ describe("reconcilePurchases retries a refund", () => {
     const h = await sellingHarness();
     await paidPurchase(h);
     h.stripe.refundStatuses.push("pending");
-    await run(h.billing.refundPurchase(ref()));
+    await run(h.cire.refundPurchase(ref()));
     h.stripe.setRefundStatus(String(h.stripe.refunds[0]!.id), "succeeded");
     h.advance(HOUR);
     await reconcile(h);
@@ -405,7 +434,7 @@ describe("reconcilePurchases gives up on a refund", () => {
     const h = await sellingHarness();
     await paidPurchase(h);
     h.stripe.refundStatuses.push("pending");
-    await run(h.billing.refundPurchase(ref()));
+    await run(h.cire.refundPurchase(ref()));
     const asked = (await find(h))!.refundRequestedAt!;
     h.setNow(new Date(asked.getTime() + 13 * DAY));
     await reconcile(h);
@@ -421,7 +450,7 @@ describe("reconcilePurchases gives up on a refund", () => {
     const h = await sellingHarness();
     await paidPurchase(h);
     h.stripe.refundStatuses.push("pending");
-    await run(h.billing.refundPurchase(ref()));
+    await run(h.cire.refundPurchase(ref()));
     const asked = (await find(h))!.refundRequestedAt!;
     h.setNow(new Date(asked.getTime() + 13 * DAY));
     await reconcile(h);
@@ -438,14 +467,14 @@ describe("reconcilePurchases gives up on a refund", () => {
     for (const reference of ["upg_1", "upg_2"]) {
       await paidPurchase(h, reference);
       h.stripe.refundStatuses.push("pending");
-      await run(h.billing.refundPurchase(ref(reference)));
+      await run(h.cire.refundPurchase(ref(reference)));
       h.advance(1);
     }
     const asked = (await find(h, "upg_1"))!.refundRequestedAt!;
     h.setNow(new Date(asked.getTime() + 13 * DAY + 1));
     await reconcile(h);
     for (const reference of ["upg_1", "upg_2"]) {
-      await run(h.billing.acknowledgePurchase({ ...ref(reference), status: "refund_failed" }));
+      await run(h.cire.acknowledgePurchase({ ...ref(reference), status: "refund_failed" }));
     }
     h.setNow(new Date(asked.getTime() + 30 * DAY));
     const { logged } = await reconcileLogged(h);

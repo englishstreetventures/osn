@@ -69,11 +69,12 @@ describe("the Promise facade", () => {
       run: Effect.runPromise,
       hooks: { onPurchaseChanges: async (changes) => void told.push(...changes) },
     });
-    const upgrade = { consumer: "cire", reference: "upg_1" };
-    await expect(billing.purchaseStatus(upgrade)).rejects.toMatchObject({
+    const cire = billing.forConsumer("cire");
+    const upgrade = { reference: "upg_1" };
+    await expect(cire.purchaseStatus(upgrade)).rejects.toMatchObject({
       _tag: "PurchaseNotFound",
     });
-    const started = await billing.purchase({
+    const started = await cire.purchase({
       ...upgrade,
       productId: "wedding_gold",
       successUrl: `${HOST_ORIGIN}/done`,
@@ -82,7 +83,12 @@ describe("the Promise facade", () => {
     for (const session of stripe.sessions.values()) session.status = "expired";
     clock = started.expiresAt;
     const report = await billing.reconcilePurchases({ checkLimit: 5, resendLimit: 5 });
-    expect([report.expired, told]).toEqual([1, [{ ...upgrade, status: "expired" }]]);
-    expect((await billing.purchaseStatus(upgrade)).status).toBe("expired");
+    expect([report.expired, told]).toEqual([
+      1,
+      [{ consumer: "cire", ...upgrade, status: "expired" }],
+    ]);
+    expect((await cire.purchaseStatus(upgrade)).status).toBe("expired");
+    expect(await cire.forgetPurchase(upgrade)).toBe(true);
+    await expect(cire.purchaseStatus(upgrade)).rejects.toMatchObject({ _tag: "PurchaseNotFound" });
   });
 });

@@ -28,6 +28,7 @@ import type { ProviderRefund, RefundStatus } from "../provider/port";
 import type { PurchaseColumns, PurchaseRecord, PurchaseStorage } from "../storage/port";
 import { after, originOf, type BillingContext, type PurchaseChangesHook } from "./context";
 import type {
+  PurchaseCalls,
   PurchaseError,
   PurchaseInput,
   PurchaseRef,
@@ -97,19 +98,13 @@ export const move = (
       ),
     );
 
-/**
- * Hands the rows' statuses to `onPurchaseChanges` in one call. Never fails:
- * a failure or timeout is logged by purchase id and counted, and the row's
- * stamp lets the cron send a waiting status again. True when it was sent.
- */
-export const notify = (
+const notifyConsumer = (
   ctx: SellingContext,
   rows: readonly PurchaseRecord[],
   source: NotifySource,
-  timeoutMs: number = ctx.tuning.purchaseHookTimeoutMs,
+  timeoutMs: number,
 ): Effect.Effect<boolean> =>
   Effect.suspend(() => {
-    if (rows.length === 0) return Effect.succeed(true);
     const controller = new AbortController();
     const changes = rows.map((row) => ({
       consumer: row.consumer,
@@ -141,6 +136,32 @@ export const notify = (
       Effect.map((outcome) => outcome === "sent"),
       Effect.withSpan("billing.purchase_changes"),
     );
+  });
+
+/**
+ * Hands the rows' statuses to `onPurchaseChanges`, one call per consumer, so
+ * no call carries two consumers' changes. Never fails: a failure or timeout
+ * is logged by purchase id and counted, and the row's stamp lets the cron
+ * send a waiting status again. Answers how many rows were sent.
+ */
+export const notify = (
+  ctx: SellingContext,
+  rows: readonly PurchaseRecord[],
+  source: NotifySource,
+  timeoutMs: number = ctx.tuning.purchaseHookTimeoutMs,
+): Effect.Effect<number> =>
+  Effect.gen(function* () {
+    const byConsumer = new Map<string, PurchaseRecord[]>();
+    for (const row of rows) {
+      const group = byConsumer.get(row.consumer);
+      if (group === undefined) byConsumer.set(row.consumer, [row]);
+      else group.push(row);
+    }
+    let sent = 0;
+    for (const group of byConsumer.values()) {
+      if (yield* notifyConsumer(ctx, group, source, timeoutMs)) sent += group.length;
+    }
+    return sent;
   });
 
 const viewOf = (row: PurchaseRecord, now: Date): PurchaseView => ({
@@ -328,6 +349,8 @@ const REFUND_ANSWERS: ReadonlySet<string> = new Set([
 ]);
 const isRefundAnswer = (status: string): status is RefundAnswer => REFUND_ANSWERS.has(status);
 
+const MONEY_MOVING: ReadonlySet<PurchaseStatus> = new Set(["open", "refunding"]);
+
 const purchaseOutcome = (error: PurchaseError): PurchaseOutcome => {
   switch (error._tag) {
     case "UnknownProduct": {
@@ -492,145 +515,165 @@ export function createPurchases(ctx: BillingContext) {
       }
     });
 
-  const purchase = (input: PurchaseInput<string>): Effect.Effect<PurchaseStarted, PurchaseError> =>
-    Effect.gen(function* () {
-      const product = ctx.productById.get(input.productId);
-      if (sell === null || product === undefined || product.consumer !== input.consumer) {
-        return yield* Effect.fail(new UnknownProduct({ productId: input.productId }));
-      }
-      yield* allowedReturn(product, "successUrl", input.successUrl);
-      yield* allowedReturn(product, "cancelUrl", input.cancelUrl);
-      if (input.replaces === input.reference) return yield* Effect.fail(new ReferenceUsed());
-      const hash = yield* returnHashOf(input.successUrl, input.cancelUrl);
-      const ref = { consumer: input.consumer, reference: input.reference };
+  const forConsumer = (consumer: string): PurchaseCalls => {
+    const keyOf = (input: PurchaseRef) => ({ consumer, reference: input.reference });
 
-      let row = yield* sell.purchases.findPurchase(ref);
-      let ours = false;
-      if (row === null) {
-        const price = yield* priceFor(sell, product);
-        if (input.replaces !== undefined) {
-          yield* closeReplaced(sell, input.consumer, input.replaces);
+    const purchase = (
+      input: PurchaseInput<string>,
+    ): Effect.Effect<PurchaseStarted, PurchaseError> =>
+      Effect.gen(function* () {
+        const product = ctx.productById.get(input.productId);
+        if (sell === null || product === undefined || product.consumer !== consumer) {
+          return yield* Effect.fail(new UnknownProduct({ productId: input.productId }));
         }
-        const id = newPurchaseId();
-        const now = sell.now();
-        row = yield* sell.purchases.insertPurchase({
-          id,
-          ...ref,
-          productId: product.id,
-          currency: product.price.currency,
-          priceId: price.id,
-          returnHash: hash,
-          automaticTax: product.tax.automatic,
-          expiresAt: wholeSeconds(now.getTime() + sell.tuning.purchaseSessionMs),
-          now,
+        yield* allowedReturn(product, "successUrl", input.successUrl);
+        yield* allowedReturn(product, "cancelUrl", input.cancelUrl);
+        if (input.replaces === input.reference) return yield* Effect.fail(new ReferenceUsed());
+        const hash = yield* returnHashOf(input.successUrl, input.cancelUrl);
+        const ref = keyOf(input);
+
+        let row = yield* sell.purchases.findPurchase(ref);
+        let ours = false;
+        if (row === null) {
+          const price = yield* priceFor(sell, product);
+          if (input.replaces !== undefined) {
+            yield* closeReplaced(sell, consumer, input.replaces);
+          }
+          const id = newPurchaseId();
+          const now = sell.now();
+          row = yield* sell.purchases.insertPurchase({
+            id,
+            ...ref,
+            productId: product.id,
+            currency: product.price.currency,
+            priceId: price.id,
+            returnHash: hash,
+            automaticTax: product.tax.automatic,
+            expiresAt: wholeSeconds(now.getTime() + sell.tuning.purchaseSessionMs),
+            now,
+          });
+          ours = row.id === id;
+          if (ours) metricPurchaseTransition(null, "open", "purchase");
+        }
+        if (!ours) {
+          if (row.productId !== product.id) return yield* Effect.fail(new ReferenceUsed());
+          const answer = yield* answerExisting(sell, row, hash);
+          if (answer !== "create") return answer;
+        }
+        return yield* createFor(sell, row, input, hash);
+      }).pipe(
+        Effect.tap((started) =>
+          Effect.sync(() => metricPurchaseStarted(started.reused ? "reused" : "created")),
+        ),
+        Effect.tapError((error) =>
+          Effect.sync(() => metricPurchaseStarted(purchaseOutcome(error))),
+        ),
+        Effect.withSpan("billing.purchase"),
+      );
+
+    const rowFor = (input: PurchaseRef) =>
+      Effect.gen(function* () {
+        const row = sell === null ? null : yield* sell.purchases.findPurchase(keyOf(input));
+        if (sell === null || row === null) return yield* Effect.fail(new PurchaseNotFound());
+        return { s: sell, row };
+      });
+
+    const purchaseStatus = (input: PurchaseRef) =>
+      rowFor(input).pipe(
+        Effect.map(({ s, row }) => viewOf(row, s.now())),
+        Effect.withSpan("billing.purchase_status"),
+      );
+
+    const completePurchase = (input: PurchaseRef) =>
+      Effect.gen(function* () {
+        const { s, row } = yield* rowFor(input);
+        const done = { status: "completed" as const };
+        if (row.status === "completed") return done;
+        if (row.status !== "paid") {
+          return yield* Effect.fail(new PurchaseStateRefused({ status: row.status }));
+        }
+        const moved = yield* move(s, row, "completed", "complete", {
+          set: { acknowledgedStatus: "paid" },
         });
-        ours = row.id === id;
-        if (ours) metricPurchaseTransition(null, "open", "purchase");
-      }
-      if (!ours) {
-        if (row.productId !== product.id) return yield* Effect.fail(new ReferenceUsed());
-        const answer = yield* answerExisting(sell, row, hash);
-        if (answer !== "create") return answer;
-      }
-      return yield* createFor(sell, row, input, hash);
-    }).pipe(
-      Effect.tap((started) =>
-        Effect.sync(() => metricPurchaseStarted(started.reused ? "reused" : "created")),
-      ),
-      Effect.tapError((error) => Effect.sync(() => metricPurchaseStarted(purchaseOutcome(error)))),
-      Effect.withSpan("billing.purchase"),
-    );
-
-  const purchaseStatus = (input: PurchaseRef) =>
-    Effect.gen(function* () {
-      if (sell === null) return yield* Effect.fail(new PurchaseNotFound());
-      const row = yield* sell.purchases.findPurchase({
-        consumer: input.consumer,
-        reference: input.reference,
-      });
-      if (row === null) return yield* Effect.fail(new PurchaseNotFound());
-      return viewOf(row, sell.now());
-    }).pipe(Effect.withSpan("billing.purchase_status"));
-
-  const rowFor = (input: PurchaseRef) =>
-    Effect.gen(function* () {
-      const row =
-        sell === null
-          ? null
-          : yield* sell.purchases.findPurchase({
-              consumer: input.consumer,
-              reference: input.reference,
-            });
-      if (sell === null || row === null) return yield* Effect.fail(new PurchaseNotFound());
-      return { s: sell, row };
-    });
-
-  const completePurchase = (input: PurchaseRef) =>
-    Effect.gen(function* () {
-      const { s, row } = yield* rowFor(input);
-      const done = { status: "completed" as const };
-      if (row.status === "completed") return done;
-      if (row.status !== "paid") {
-        return yield* Effect.fail(new PurchaseStateRefused({ status: row.status }));
-      }
-      const moved = yield* move(s, row, "completed", "complete", {
-        set: { acknowledgedStatus: "paid" },
-      });
-      if (moved !== null) return done;
-      const fresh = (yield* s.purchases.findPurchaseById(row.id)) ?? row;
-      if (fresh.status === "completed") return done;
-      return yield* Effect.fail(new PurchaseStateRefused({ status: fresh.status }));
-    }).pipe(Effect.withSpan("billing.complete_purchase"));
-
-  const refundPurchase = (input: PurchaseRef) =>
-    Effect.gen(function* () {
-      const { s, row } = yield* rowFor(input);
-      const settledAnswer = (status: PurchaseStatus) =>
-        isRefundAnswer(status) && status !== "refunded_by_person" ? { status } : null;
-      const already = settledAnswer(row.status);
-      if (already !== null) return already;
-      if (row.status !== "paid") {
-        return yield* Effect.fail(new PurchaseStateRefused({ status: row.status }));
-      }
-      const now = s.now();
-      const refunding = yield* move(s, row, "refunding", "refund", {
-        set: {
-          acknowledgedStatus: "paid",
-          refundRequestedAt: now,
-          nextCheckAt: after(now, s.tuning.refundRetryMs),
-        },
-      });
-      if (refunding === null) {
+        if (moved !== null) return done;
         const fresh = (yield* s.purchases.findPurchaseById(row.id)) ?? row;
-        const answer = settledAnswer(fresh.status);
-        if (answer !== null) return answer;
+        if (fresh.status === "completed") return done;
         return yield* Effect.fail(new PurchaseStateRefused({ status: fresh.status }));
-      }
-      const settled = yield* createRefundFor(s, refunding, "refund");
-      if (settled !== null) yield* notify(s, [settled], "transition");
-      const status =
-        settled?.status ?? (yield* s.purchases.findPurchaseById(row.id))?.status ?? "refunding";
-      return { status: isRefundAnswer(status) ? status : ("refunding" as const) };
-    }).pipe(Effect.withSpan("billing.refund_purchase"));
+      }).pipe(Effect.withSpan("billing.complete_purchase"));
 
-  const acknowledgePurchase = (input: PurchaseRef & { readonly status: PurchaseStatus }) =>
-    Effect.gen(function* () {
-      if (!isWaitingStatus(input.status)) {
-        return yield* Effect.fail(new AcknowledgementRefused({ status: input.status }));
-      }
-      if (sell === null) return yield* Effect.fail(new PurchaseNotFound());
-      const landed = yield* sell.purchases.acknowledgePurchase({
-        consumer: input.consumer,
-        reference: input.reference,
-        status: input.status,
-      });
-      if (landed) return { status: input.status, acknowledged: true };
-      const { row } = yield* rowFor(input);
-      return {
-        status: row.status,
-        acknowledged: row.status === input.status && row.acknowledgedStatus === input.status,
-      };
-    }).pipe(Effect.withSpan("billing.acknowledge_purchase"));
+    const refundPurchase = (input: PurchaseRef) =>
+      Effect.gen(function* () {
+        const { s, row } = yield* rowFor(input);
+        const settledAnswer = (status: PurchaseStatus) =>
+          isRefundAnswer(status) && status !== "refunded_by_person" ? { status } : null;
+        const already = settledAnswer(row.status);
+        if (already !== null) return already;
+        if (row.status !== "paid") {
+          return yield* Effect.fail(new PurchaseStateRefused({ status: row.status }));
+        }
+        const now = s.now();
+        const refunding = yield* move(s, row, "refunding", "refund", {
+          set: {
+            acknowledgedStatus: "paid",
+            refundRequestedAt: now,
+            nextCheckAt: after(now, s.tuning.refundRetryMs),
+          },
+        });
+        if (refunding === null) {
+          const fresh = (yield* s.purchases.findPurchaseById(row.id)) ?? row;
+          const answer = settledAnswer(fresh.status);
+          if (answer !== null) return answer;
+          return yield* Effect.fail(new PurchaseStateRefused({ status: fresh.status }));
+        }
+        const settled = yield* createRefundFor(s, refunding, "refund");
+        if (settled !== null) yield* notify(s, [settled], "transition");
+        const status =
+          settled?.status ?? (yield* s.purchases.findPurchaseById(row.id))?.status ?? "refunding";
+        return { status: isRefundAnswer(status) ? status : ("refunding" as const) };
+      }).pipe(Effect.withSpan("billing.refund_purchase"));
 
-  return { purchase, purchaseStatus, completePurchase, refundPurchase, acknowledgePurchase };
+    const acknowledgePurchase = (input: PurchaseRef & { readonly status: PurchaseStatus }) =>
+      Effect.gen(function* () {
+        if (!isWaitingStatus(input.status)) {
+          return yield* Effect.fail(new AcknowledgementRefused({ status: input.status }));
+        }
+        if (sell === null) return yield* Effect.fail(new PurchaseNotFound());
+        const landed = yield* sell.purchases.acknowledgePurchase({
+          ...keyOf(input),
+          status: input.status,
+        });
+        if (landed) return { status: input.status, acknowledged: true };
+        const { row } = yield* rowFor(input);
+        return {
+          status: row.status,
+          acknowledged: row.status === input.status && row.acknowledgedStatus === input.status,
+        };
+      }).pipe(Effect.withSpan("billing.acknowledge_purchase"));
+
+    const forgetPurchase = (input: PurchaseRef) =>
+      Effect.gen(function* () {
+        if (sell === null) return false;
+        const key = keyOf(input);
+        let refused: PurchaseStatus = "open";
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          if (yield* sell.purchases.forgetPurchase(key)) return true;
+          const row = yield* sell.purchases.findPurchase(key);
+          if (row === null) return false;
+          refused = row.status;
+          if (MONEY_MOVING.has(row.status)) break;
+        }
+        return yield* Effect.fail(new PurchaseStateRefused({ status: refused }));
+      }).pipe(Effect.withSpan("billing.forget_purchase"));
+
+    return {
+      purchase,
+      purchaseStatus,
+      completePurchase,
+      refundPurchase,
+      acknowledgePurchase,
+      forgetPurchase,
+    };
+  };
+
+  return forConsumer;
 }

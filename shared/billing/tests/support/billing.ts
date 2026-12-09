@@ -184,6 +184,8 @@ export async function createHarness(options: HarnessOptions = {}) {
   const billing = build();
   return {
     billing,
+    cire: billing.forConsumer("cire"),
+    other: billing.forConsumer("other"),
     rebuild: build,
     changes,
     purchases: storage.purchases!,
