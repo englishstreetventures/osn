@@ -26,6 +26,11 @@ colours in §Colour, each held to the uses named there.
 modern-minimal (utility app · left-rail workbench on desktop · bottom-tab
 shell on mobile)
 
+No glass (translucent) surfaces yet: with near-monochrome screens and little
+imagery behind an overlay, glass shows nothing. Propose it, with a tappable
+prototype, once screens carry colour, imagery or richer icons behind overlays
+(englishstreetventures/osn#2268). Pulse takes glass first.
+
 ## Colour
 
 ### Ink hierarchy
