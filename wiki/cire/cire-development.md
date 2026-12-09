@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-08
 ---
 
 # Cire development guide
@@ -871,8 +871,7 @@ also checks each token's Chrome signature, origin and feature, and that none is
 third-party. Register the origin again for the feature on the Chrome
 origin-trials site (Match subdomains on, third-party off), replace the string in
 `origin-trial.ts` (and, for a WebMCP token, its line in the host `_headers`), and
-move the expiry date in that test, in the table above and
-in the `Lapses` comment beside the string. A trial can also end before its token
+move the expiry date in that test and in the table above. A trial can also end before its token
 does, so a page tests for a feature before it uses it. The envelope does:
 `"requestPaint" in HTMLCanvasElement.prototype`
 (`cire/envelope/src/boot.ts`). The WebMCP code must do the same.

@@ -9,7 +9,7 @@ related:
   - "[[index]]"
   - "[[decisions/deferred-decisions]]"
   - "[[code-comments]]"
-last-reviewed: 2026-10-27
+last-reviewed: 2026-12-08
 ---
 
 # Decision records
@@ -34,13 +34,13 @@ Obsidian and nowhere else, and an editor cannot follow one.
 
 ## What does not
 
-- **A comment stating a current guarantee.** "This binds the id list once, so it
-  stays under D1's 100-parameter cap" is what the code does; it belongs beside
-  the code and stays there. Moving it to the wiki puts it where nobody editing
-  the line will read it.
+- **A current guarantee of one call site.** "This binds the id list once, so it
+  stays under D1's 100-parameter cap" belongs in a test that fails past the cap,
+  or a `// WARNING:` line when only a reader can be stopped
+  ([[code-comments]]).
 - **A deferral.** Work you are choosing not to do now is a GitHub issue, and the
-  code carries the link and nothing more. See **Deferrals** under Standing
-  rules in `AGENTS.md`.
+  code carries one `// DEFER:` line. See **Deferrals** under Standing rules in
+  `AGENTS.md`.
 - **An open question.** Something not yet decided goes in [[decisions/deferred-decisions]],
   which has a "Revisit When" column for exactly that.
 - **A changelog.** How the code got here is in `git log`. A page here states the

@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-08
 ---
 
 # Component Lab
@@ -297,8 +297,8 @@ uses and which the lab's config used to leave out. The plugin prepends a
 `setupFiles` entry already has `jest-dom` in its path; `shared/test-config/no-jest-dom.ts`
 is that entry — the same marker every other Solid package uses, see
 [[testing-patterns]]. The DOM itself is per-file: the config's `environment`
-stays `node`, and `stories.test.tsx` asks for `happy-dom` with a first-line
-`// @vitest-environment happy-dom` pragma, so the pure-helper tests keep paying
+stays `node`, and `stories.dom.test.tsx` runs under `happy-dom` by its name
+([[testing-patterns#Test environments]]), so the pure-helper tests keep paying
 nothing for a DOM they never touch.
 
 ## HTML in canvas
