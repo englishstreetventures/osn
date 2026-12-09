@@ -19,8 +19,6 @@ const touch = (...names: string[]) => {
   for (const name of names) writeFileSync(join(dir, name), "SELECT 1;");
 };
 
-// ── listMigrations ───────────────────────────────────────────────────────────
-
 test("listMigrations orders by the leading number, as wrangler does, not by text", () => {
   touch("10_ten.sql", "9_nine.sql", "0100_hundred.sql");
   expect(listMigrations(dir)).toEqual(["9_nine.sql", "10_ten.sql", "0100_hundred.sql"]);
@@ -72,8 +70,6 @@ test("listMigrations with `newLast` refuses a name the directory does not hold",
     /20261021000001_gone\.sql/,
   );
 });
-
-// ── migrationStatements ──────────────────────────────────────────────────────
 
 test("migrationStatements splits on breakpoints and drops comment lines", () => {
   expect(

@@ -4,19 +4,6 @@ import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * A three-decimal amount gets through the Budget tab's forms in a real browser.
- *
- * Chromium checks a number input against its `step` before it submits the form,
- * so a hundredths step makes a valid KWD amount such as `1.234` invalid and the
- * handler never runs. happy-dom does its own, floating-point version of that
- * check, which is why the unit tier submits these forms directly and only
- * asserts the attribute. This clicks the real buttons.
- *
- * The factories are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/api", async (importOriginal) => ({

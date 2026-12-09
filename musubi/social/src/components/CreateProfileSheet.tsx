@@ -56,7 +56,6 @@ export function CreateProfileSheet() {
         }}
       >
         <AuthHeader host="dialog" title="Create a new profile" />
-        {/* The form draws its own padded body and its footer. */}
         <CreateProfileForm
           checkHandle={registrationClient.checkHandle}
           onSuccess={closeCreateProfile}

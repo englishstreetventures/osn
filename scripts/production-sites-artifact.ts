@@ -1,31 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Check the `production-sites` artifact, then put its site builds in place.
- *
- * The `sites` job of .github/workflows/production-release.yml builds each
- * production site with no secret and uploads the builds. Every job that
- * downloads them holds a production credential, so each one downloads to a
- * directory outside the checkout and runs this, in a step that holds no
- * secret, before any later step:
- *
- *   bun run scripts/production-sites-artifact.ts <download directory>
- *
- * It refuses the artifact, copying nothing, unless every entry in it is
- * `production-sites.txt`, a directory on the way to a build directory, or a
- * file or directory inside one: the guest site's Worker build
- * (`PREBUILT_WORKER_BUILDS`) and the `SITE_BUILDS` directories of the sites
- * PRODUCTION_SITE_MODES does not turn off, the ones the `sites` job uploads.
- * The guest site's server modules run on Cloudflare, never in a job: the
- * cire stack uploads them byte for byte. A symbolic link anywhere, or anything that is
- * neither a file nor a directory, is refused too. So whatever the build
- * steps wrote into the artifact, only files the sites serve reach the
- * checkout, never a script, a package or a workflow a later step runs.
- * Then it replaces each site build the artifact holds with its copy.
- *
- * Imports only production-sites.ts, which imports nothing.
- *
- * Exit codes: 0 placed; 1 refused, nothing copied; 2 a usage error.
- */
 
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -61,7 +34,6 @@ export function artifactProblems(
 ): string[] {
   const problems: string[] = [];
   for (const { path, kind } of entries) {
-    // An empty part is a leading, doubled or trailing `/`: an absolute path among them.
     if (path.split("/").some((part) => part === "" || part === "." || part === "..")) {
       problems.push(`${path} is not a plain relative path`);
       continue;
@@ -85,7 +57,6 @@ export function artifactProblems(
   return problems;
 }
 
-/** Every entry under `root`, read without following a link. */
 function walk(root: string, at = "", entries: ArtifactEntry[] = []): ArtifactEntry[] {
   for (const name of readdirSync(join(root, at))) {
     const path = at === "" ? name : `${at}/${name}`;

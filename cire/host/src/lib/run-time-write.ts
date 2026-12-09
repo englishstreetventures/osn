@@ -1,5 +1,3 @@
-// Setting a checklist task's time on the day from its row. Frontend code: no
-// Effect.
 import { apiUrl, isAuthExpired, weddingPath } from "./api";
 import {
   beginTaskWrite,
@@ -37,7 +35,6 @@ type RunTimeSaveResult = { ok: true; task: TaskRow } | { ok: false; reason: RunT
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** What a 422's `error` code says went wrong. */
 function refusalOf(error: unknown): RunTimeRefusal {
   switch (error) {
     case "event_not_in_wedding":

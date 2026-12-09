@@ -1,10 +1,3 @@
-// tools/bend/install-bend.sh, one test per way it can fail. The `bend-proofs` CI
-// job runs the bend binary it unpacks, from a tarball the workflow restores
-// from GitHub's cache or downloads, so a tarball that is not the pinned
-// release must stop the job before anything is unpacked, whichever way it
-// came. Each test runs the whole script with a stub `curl` on its PATH that
-// serves a world's `served` file, or fails as a 504 does when there is none.
-
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -34,7 +27,6 @@ afterAll(() => {
 
 const sha256 = (bytes: Buffer) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
-/** A real tarball laid out as a Bend release: bend/bin/bend, bend/bend2/, bend/guide/. */
 function tarball(binary: string): Buffer {
   const at = mkdtempSync(join(scratch, "tar-"));
   for (const dir of ["bend/bin", "bend/bend2", "bend/guide"])
@@ -50,7 +42,6 @@ function tarball(binary: string): Buffer {
 
 const GENUINE_BINARY = "#!/bin/sh\necho the pinned bend\n";
 const GENUINE = tarball(GENUINE_BINARY);
-// A valid tarball whose bend is another program: tar would unpack it.
 const SWAPPED = tarball("#!/bin/sh\necho ALL PROOFS CHECK\n");
 const PINNED = sha256(GENUINE);
 
@@ -91,7 +82,6 @@ function world(): World {
 interface Run {
   readonly status: number | null;
   readonly output: string;
-  /** Each curl call's arguments, one string per call. */
   readonly curl: readonly string[];
 }
 

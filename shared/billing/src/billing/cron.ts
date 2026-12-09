@@ -1,17 +1,3 @@
-/**
- * The scheduled half. Run `reconcile` first, then `sweepAccess`, so a lost
- * renewal webhook is repaired before anyone is lapsed for it.
- *
- * Costs per item, for sizing `limit` against a Worker's per-invocation budget
- * (Free plan: 50 D1 queries, 50 external subrequests):
- *  - reconcile: one selection query per run, then per row 1–2 Stripe calls (the
- *    subscription; its latest invoice when the period is unconfirmed) and at
- *    most 9 queries, plus the hook's own; a busy lease adds the refused lease
- *    and at most 7 polls, and a write landing mid-decision 5 more.
- *  - sweepAccess: 4 queries, plus the hook's own; it never waits on a lease.
- *  - pruneWebhookEvents: 1 query, writing up to 3 rows per claim deleted.
- */
-
 import { Effect } from "effect";
 
 import { metricReconcile } from "../metrics";
@@ -27,8 +13,6 @@ const refresh = (ctx: BillingContext, row: SubscriptionRecord) =>
     const sub = yield* ctx.provider.retrieveSubscription(row.providerSubscriptionId);
     const now = ctx.now();
     if (sub === null) {
-      // Gone at the provider (a reset test account): it is over, and is not
-      // fetched again.
       yield* Effect.logWarning("billing: subscription missing at the provider; marked canceled");
       yield* ctx.storage.upsertSubscription({ ...row, status: "canceled", fetchStartedAt }, now);
       yield* applyAccess(ctx, row.customerRef, "reconcile", "write");
@@ -84,8 +68,6 @@ export const reconcile = (ctx: BillingContext, limit: number) =>
     });
     const report = { selected: rows.length, refreshed: 0, missing: 0, failed: 0 };
     for (const row of rows) {
-      // Recorded before the call, so an invocation killed mid-way does not
-      // leave the same rows at the head of the next run.
       yield* ctx.storage.markReconciled(row.providerSubscriptionId, now);
       const outcome = yield* Effect.exit(refresh(ctx, row));
       if (outcome._tag === "Success") {
@@ -108,8 +90,6 @@ export const sweepAccess = (ctx: BillingContext, limit: number) =>
     const now = ctx.now();
     const refs = yield* ctx.storage.listDueCustomers(now, limit);
     const report = { visited: refs.length, applied: 0, busy: 0, failed: 0 };
-    // A row whose hook fails goes behind the rows not yet tried, so a few
-    // failing customers cannot fill every run.
     const retryAt = after(now, ctx.tuning.sweepRetryMs);
     for (const ref of refs) {
       const outcome = yield* Effect.result(applyAccess(ctx, ref, "sweep", "never", retryAt));

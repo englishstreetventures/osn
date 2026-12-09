@@ -1,11 +1,3 @@
-// scripts/guest-route-parity-reference.js, one test per way it can go wrong
-// (NEW-FEAT.md PF18, PF19, PF32, PF42, PF43). Where it sends each call the
-// Worker makes is logic, tested under Bun: which origin goes where and which
-// headers are added. Its command line runs on Node, as the comparison starts
-// it, from an empty directory, so no wrangler is in reach. What depends on the
-// runtime — Miniflare's own Request class, Node's fetch and a streamed body —
-// runs for real in guest-route-parity-wrangler.e2e.ts.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -117,17 +109,13 @@ describe("the reference's outbound calls", () => {
 
 const CHILD = join(import.meta.dir, "..", "guest-route-parity-reference.js");
 
-/** A directory of this file's own: the child finds no wrangler from it. */
 const empty = realpathSync(mkdtempSync(join(tmpdir(), "guest-route-parity-reference-")));
-// Node itself stops (exit 9) on an `--env-file` path that does not exist,
-// even one after the script's name, so the env file the run passes is real.
 writeFileSync(join(empty, "empty.env"), "");
 
 afterAll(() => {
   rmSync(empty, { recursive: true, force: true });
 });
 
-/** The child run on Node from the empty directory, as `script`, with `args` and `env`. */
 function child(
   script: string,
   args: readonly string[],
@@ -142,7 +130,6 @@ function child(
   return { status: result.status, stderr: result.stderr };
 }
 
-/** Every argument the comparison passes. */
 const ARGS = [
   "--port",
   "4000",
@@ -157,11 +144,8 @@ const ARGS = [
 ];
 
 describe("the reference's command line", () => {
-  /** How long the warm-up's Node start took, in ms, for the failure messages. */
   let nodeWarmUpMs = 0;
 
-  // Node's first start on a runner is paid here, under a limit of its own, so
-  // each case's 5 s, bun's default, times a warm start.
   beforeAll(async () => {
     nodeWarmUpMs = await warmUpNode();
   }, NODE_WARM_UP_LIMIT_MS);
@@ -185,7 +169,6 @@ describe("the reference's command line", () => {
   test("PF43: Node started on a symlink to the child runs it", () => {
     const link = join(empty, "linked-reference.js");
     symlinkSync(CHILD, link);
-    // No arguments: the child's own usage error shows its main ran.
     const { status, stderr } = child(link, []);
     expect(status, warmUp(stderr)).toBe(2);
     expect(stderr).toContain("usage:");

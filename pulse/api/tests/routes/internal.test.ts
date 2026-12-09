@@ -13,18 +13,8 @@ import {
 } from "../helpers/db";
 import { appHolds, HOLDS, osnArc, SERVICE_SECRET } from "../helpers/osn-arc";
 
-/**
- * Route-level coverage for the `/internal` group, every route of which only
- * osn-api calls, verified against the keys osn-api publishes: the deletion
- * preview, the session end, the erasure and the export. Each refuses a call
- * with no token, another service's token, a token for another audience, and a
- * token without its own scope.
- */
-
 let arc: Awaited<ReturnType<typeof osnArc>>;
 
-// Pulse holds `INTERNAL_SERVICE_SECRET` when deployed, so every test runs with
-// it set: a kid check that read it would admit or refuse differently here.
 beforeEach(async () => {
   vi.stubEnv("INTERNAL_SERVICE_SECRET", SERVICE_SECRET);
   arc = await osnArc();
@@ -132,8 +122,6 @@ describe("internal routes — refusals", () => {
     expect(res.status).toBe(200);
   });
 
-  // osn-api's kids under the kid secret Pulse holds: one MAC, or two as an
-  // earlier osn-api wrote them, the first under the kid secret.
   it.each([
     ["a kid of one MAC", false],
     ["a 4-part kid an earlier osn-api minted", true],
@@ -323,7 +311,6 @@ describe("internal routes — ARC-gated account-export", () => {
     await Effect.runPromise(
       seedCloseFriend("usr_export", "usr_friend").pipe(Effect.provide(layer)),
     );
-    // The account's enrolment notice, and another account's, which stays out.
     await Effect.runPromise(
       Effect.gen(function* () {
         const { db } = yield* Db;
@@ -372,7 +359,6 @@ describe("internal routes — ARC-gated account-export", () => {
     const cf = lines.find((l) => l.section === "pulse.close_friends");
     expect(cf.record.friendId).toBe("usr_friend");
 
-    // What Pulse last asked osn-api to record about the account, without its id.
     expect(lines.filter((l) => l.section === "pulse.enrolment")).toEqual([
       {
         section: "pulse.enrolment",

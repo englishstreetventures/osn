@@ -57,15 +57,6 @@ const withDb = effWith(TestDbLayer);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const YEAR_MS = 365 * DAY_MS;
 
-/**
- * In-memory delete-only R2 stub recording every key passed to `.delete()`.
- * Supports BOTH the single-key and the array (multi-key) delete form so the
- * reaper's array-first/per-key-fallback path is exercised. `failKeys` forces a
- * throw for the named keys (best-effort path); `rejectArray` simulates a
- * binding that throws synchronously on the array form (falls back to
- * per-key); `rejectArrayAsync` simulates a binding whose array form rejects
- * asynchronously (a real delete failure — no per-key fallback).
- */
 function createDeleteStub(
   opts: { failKeys?: Set<string>; rejectArray?: boolean; rejectArrayAsync?: boolean } = {},
 ): DeletableBucket & {
@@ -92,23 +83,12 @@ function createDeleteStub(
   };
 }
 
-/**
- * Build a self-contained wedding with one family, one guest, and one RSVP
- * (carrying dietary + consent), plus a set of events. Returns the ids so a test
- * can assert on what survives the sweep. Scoped to its own wedding so it never
- * collides with the bootstrap seed.
- */
 function makeWedding(opts: {
-  /** ISO days; an object entry marks that one event open-ended (endAt ""). */
   eventDates: (string | { date: string; openEnded: boolean })[];
   withImport?: boolean;
-  /** Give the import an applied change's before-image keys as well. */
   withBeforeImage?: boolean;
-  /** Add a `wedding_invite_customisations` row with hero/story image keys. */
   withInviteImages?: boolean;
-  /** Give the FIRST event an `event_image_key`. */
   withEventImage?: boolean;
-  /** Store the "" no-stated-end sentinel instead of a real endAt on every event. */
   openEnded?: boolean;
 }): Effect.Effect<
   {
@@ -123,7 +103,6 @@ function makeWedding(opts: {
   DbService
 > {
   return Effect.gen(function* () {
-    // The test layer is bun:sqlite — synchronous; call `.run()` directly.
     const db = yield* DbService;
     const now = new Date();
     const weddingId = `wed_${crypto.randomUUID()}`;
@@ -198,7 +177,6 @@ function makeWedding(opts: {
         .run();
     }
 
-    // RSVP carries the special-category dietary free-text + consent records.
     const firstEventId = opts.eventDates.length > 0 ? `${weddingId}-ev-0` : undefined;
     if (firstEventId) {
       db.insert(rsvps)
@@ -213,9 +191,6 @@ function makeWedding(opts: {
           createdAt: now,
         })
         .run();
-      // Invitation links — the sweep deletes these explicitly too (its contract
-      // is to not depend on FK cascade), so seed one per event to exercise the
-      // guest_events delete with real rows.
       for (let i = 0; i < opts.eventDates.length; i++) {
         db.insert(guestEvents)
           .values({ guestId, eventId: `${weddingId}-ev-${i}` })
@@ -257,7 +232,6 @@ function makeWedding(opts: {
   });
 }
 
-/** A seeded database the test holds the concrete handle of — `failStatements` needs it. */
 function freshDb(): TestDb {
   const db = createDb(":memory:");
   seedDb(db);
@@ -269,7 +243,6 @@ const runOn = <A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>): Promis
 
 const GIFT_STAMP = new Date("2025-05-11T00:00:00.000Z");
 
-/** One settled money gift from `familyId`. */
 function addGift(
   weddingId: string,
   familyId: string,
@@ -295,7 +268,6 @@ function addGift(
   });
 }
 
-/** {@link makeWedding} with a published registry and one settled gift. */
 function makeGiftedWedding(
   eventDate: string,
   opts: { withImport?: boolean; amountMinor?: number } = {},
@@ -316,21 +288,14 @@ function makeGiftedWedding(
   });
 }
 
-/** An event's Start and End, stored exactly as given. */
 interface StoredTimes {
   startAt: string;
   endAt: string;
 }
 
-/**
- * A wedding with one household and one guest, whose events hold `times` as
- * given — including values neither write door accepts, which a stored row or a
- * revert can still hold. {@link makeWedding} stores dated events only.
- */
 function makeWeddingWithTimes(
   db: TestDb,
   times: readonly StoredTimes[],
-  /** When the wedding was created; now by default. */
   createdAt: Date = new Date(),
 ): { weddingId: string; familyId: string; guestId: string } {
   const now = new Date();
@@ -381,15 +346,12 @@ function makeWeddingWithTimes(
   return { weddingId, familyId, guestId };
 }
 
-/** Each captured line saying the sweep kept weddings it cannot date. */
 const undatedLines = (logs: string): string[] =>
   logs.split("\n").filter((line) => line.includes("kept weddings it cannot date"));
 
-/** Each captured line saying the sweep deleted weddings it cannot date, by their creation. */
 const createdBoundLines = (logs: string): string[] =>
   logs.split("\n").filter((line) => line.includes("three years after they were created"));
 
-/** Each captured line saying the sweep deleted weddings with no events, by their creation. */
 const noEventLines = (logs: string): string[] =>
   logs.split("\n").filter((line) => line.includes("deleted weddings that have no events"));
 
@@ -422,7 +384,6 @@ const written = (result: GiftSummaryWrittenResult) =>
 const unmailed = (reason: GiftSummaryUnmailedReason) =>
   counterValue(CIRE_METRICS.giftSummaryUnmailed, { reason });
 
-/** Each captured line saying the notices were not delivered, annotations and all. */
 const undelivered = (logs: string): string[] =>
   logs.split("\n").filter((line) => line.includes("gift summary notices not delivered"));
 
@@ -435,10 +396,6 @@ describe("RETENTION_AFTER_FINAL_EVENT_MS", () => {
 });
 
 describe("retentionService.sweepExpiredGuestData", () => {
-  // The sweep deletes guest data itself rather than leaning on the cascade, so
-  // a database with foreign keys off still loses every seat — a seat says who
-  // sat beside whom. The tables are the wedding's shell, like its events, and
-  // stay.
   it("deletes the swept households' seats without the cascade, and keeps the tables", async () => {
     const db = freshDb();
     const { weddingId, guestId } = await runOn(
@@ -446,7 +403,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
       makeWedding({ eventDates: ["2025-04-01", "2025-05-10"] }),
     );
     const now = new Date();
-    /** A selected plan at the event, one table, and the guest seated there. */
     const seatOne = (wedding: string, eventId: string, guest: string, key: string) => {
       db.insert(seatingPlans)
         .values({
@@ -482,13 +438,10 @@ describe("retentionService.sweepExpiredGuestData", () => {
         .run();
     };
     seatOne(weddingId, `${weddingId}-ev-0`, guestId, "kept");
-    // A wedding whose events are still ahead keeps its seats.
     const live = await runOn(db, makeWedding({ eventDates: ["2027-01-10"] }));
     seatOne(live.weddingId, `${live.weddingId}-ev-0`, live.guestId, "live");
     db.$client.exec("PRAGMA foreign_keys = OFF;");
 
-    // Exactly one guest: the guests delete is still found among the batch's
-    // results with a seat delete ahead of it.
     expect(await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT))).toBe(1);
     expect(
       db.select({ tableId: seatingAssignments.tableId }).from(seatingAssignments).all(),
@@ -501,7 +454,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
         .map((t) => t.id)
         .toSorted(),
     ).toEqual(["stb_kept", "stb_live"]);
-    // The plans stay with the tables, as part of the wedding's shell.
     expect(
       db
         .select({ id: seatingPlans.id })
@@ -512,9 +464,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     ).toEqual(["spl_kept", "spl_live"]);
   });
 
-  // A suppression row hangs off the wedding, not a household, so a wedding
-  // whose households are all gone still holds one. Both must go at the year;
-  // a wedding still ahead keeps its own.
   it("deletes an expired wedding's email suppressions, households or not, and keeps a live wedding's", async () => {
     const db = freshDb();
     const now = new Date();
@@ -555,16 +504,11 @@ describe("retentionService.sweepExpiredGuestData", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date("2026-06-17T04:00:00.000Z");
-        // Final event ~13 months ago.
         const { weddingId, familyId, guestId, rsvpId } = yield* makeWedding({
           eventDates: ["2025-04-01", "2025-05-10"],
         });
 
         const deleted = yield* retentionService.sweepExpiredGuestData(now);
-        // EXACT count — the sweep reads the guests-delete result by position in
-        // the batch result array (rsvps, guest_events, guests, …), so an
-        // off-by-one there would report an rsvp/link count instead. One guest
-        // was seeded; the metric subject must be exactly 1.
         expect(deleted).toBe(1);
 
         const guestRows = yield* dbQuery(() =>
@@ -575,18 +519,14 @@ describe("retentionService.sweepExpiredGuestData", () => {
           db.select().from(rsvps).where(eq(rsvps.id, rsvpId)).all(),
         );
         expect(rsvpRows.length).toBe(0);
-        // The invitation links go via the sweep's own explicit delete, not FK
-        // cascade (two were seeded — one per event).
         const linkRows = yield* dbQuery(() =>
           db.select().from(guestEvents).where(eq(guestEvents.guestId, guestId)).all(),
         );
         expect(linkRows.length).toBe(0);
-        // The family row (a guest-PII container) goes too.
         const famRows = yield* dbQuery(() =>
           db.select().from(families).where(eq(families.id, familyId)).all(),
         );
         expect(famRows.length).toBe(0);
-        // The wedding + its events shell is intentionally kept.
         const evRows = yield* dbQuery(() =>
           db.select().from(events).where(eq(events.weddingId, weddingId)).all(),
         );
@@ -606,11 +546,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
         const db = yield* DbService;
         const now = new Date("2026-06-17T04:00:00.000Z");
         const { familyId, guestId } = yield* makeWedding({ eventDates: ["2025-04-01"] });
-        // A plus-one inserted AFTER their inviter, so the guests delete meets
-        // the inviter first and the foreign key's cascade takes the plus-one.
-        // The count of rows the cascade reports differs by driver (bun:sqlite
-        // reports 1 on Bun 1.4.4, D1 reports 2), so the exact count is asserted
-        // on the real D1 tier in d1-integration.test.ts.
         const at = new Date();
         yield* dbQuery(() =>
           db
@@ -642,9 +577,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     const day = 24 * 60 * 60 * 1000;
     const start = Date.parse("2023-01-01T00:00:00.000Z");
 
-    // One more expired wedding than one run will take, each a day later than
-    // the last, and inserted newest-first so row order cannot stand in for the
-    // ORDER BY.
     const seeded = await runOn(
       db,
       Effect.gen(function* () {
@@ -658,13 +590,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     );
     const newest = seeded[0]!;
     const oldest = seeded[seeded.length - 1]!;
-    // No event of this wedding can be dated, so it has no final event to sort
-    // by. It must not take a due wedding's place under the cap, and the count
-    // must still include it while the due weddings fill every place.
     makeWeddingWithTimes(db, [{ startAt: "TBD by the couple", endAt: "" }]);
-    // No event of this one can be dated either, but it was created more than
-    // three years before the run, so it is due — after every wedding the year
-    // rule makes due.
     const byCreation = makeWeddingWithTimes(
       db,
       [{ startAt: "TBD by the couple", endAt: "" }],
@@ -677,25 +603,18 @@ describe("retentionService.sweepExpiredGuestData", () => {
     });
     expect(firstRun).toBe(MAX_WEDDINGS_PER_SWEEP);
     expect(undatedLines(logs)).toEqual([expect.stringContaining('"weddings":1')]);
-    // Every wedding this run deleted was due by the year rule.
     expect(createdBoundLines(logs)).toEqual([]);
-    // The one wedding the cap left behind is the most recent, not an
-    // arbitrary one.
     expect({
       newest: guestCount(db, newest.guestId),
       oldest: guestCount(db, oldest.guestId),
       byCreation: guestCount(db, byCreation.guestId),
     }).toEqual({ newest: 1, oldest: 0, byCreation: 1 });
 
-    // The swept weddings keep their events, but hold nothing left to delete,
-    // so they no longer fill the cohort: the next run reaches the newest.
     expect(await runOn(db, retentionService.sweepExpiredGuestData(now))).toBe(2);
     expect(guestCount(db, newest.guestId)).toBe(0);
     expect(guestCount(db, byCreation.guestId)).toBe(0);
   });
 
-  // A wedding with no events is due by its creation too, and takes its place
-  // in the same order as one with an event the sweep cannot read.
   const TBD_EVENT: readonly StoredTimes[] = [{ startAt: "TBD by the couple", endAt: "" }];
   it.each([
     {
@@ -713,8 +632,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
       const now = new Date("2026-06-17T04:00:00.000Z");
       const day = 24 * 60 * 60 * 1000;
       const start = Date.parse("2023-01-01T00:00:00.000Z");
-      // One place fewer than the cap for the year rule's weddings, so a single
-      // place is left for the two weddings due by their creation.
       const dated = await runOn(
         db,
         Effect.gen(function* () {
@@ -726,8 +643,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
           return out;
         }),
       );
-      // The newer one is inserted first, so row order cannot stand in for the
-      // ORDER BY.
       const newer = makeWeddingWithTimes(db, newerTimes, new Date("2022-01-01T00:00:00.000Z"));
       const older = makeWeddingWithTimes(db, olderTimes, new Date("2021-01-01T00:00:00.000Z"));
 
@@ -747,8 +662,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     const db = freshDb();
     await runOn(db, makeWedding({ eventDates: ["2025-04-01"] }));
     const before = await counterValue(CIRE_METRICS.guestDataSwept, { result: "error" });
-    // A failed read surfaces as a defect, not a typed failure; it must still
-    // be counted and logged here rather than only in the runtime's record.
     const fault = failStatements(db, (sql) => sql.includes('from "weddings" left join "events"'));
 
     let failed = false;
@@ -765,14 +678,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     expect(await counterValue(CIRE_METRICS.guestDataSwept, { result: "error" })).toBe(before + 1);
   });
 
-  // The sweep compares stored Starts and Ends as text against a `YYYY-MM-DD`
-  // cutoff, which is exact only for a value that begins with its date. A
-  // stored row can hold any text, and a revert can restore one. Each row below
-  // seeds one wedding with a dated event
-  // long past and one event the sweep cannot date, on a day with nothing else
-  // due: the wedding is kept, counted in one warning line, and neither its id
-  // nor the stored value reaches the log. The values are distinctive so the
-  // log check cannot pass or fail on unrelated text.
   const PAST = { startAt: "2025-03-01T10:00:00+11:00", endAt: "2025-03-01T12:00:00+11:00" };
   it.each([
     {
@@ -815,9 +720,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
   });
 
   it("keeps and counts a young wedding it cannot date even when a readable event is still ahead", async () => {
-    // The readable event does not decide when its guest data goes: the event
-    // it cannot date puts it on the three years from its creation, so it is
-    // kept for that, and counted with the rest.
     const db = freshDb();
     const { guestId } = makeWeddingWithTimes(db, [
       { startAt: "2027-01-10T10:00:00+11:00", endAt: "" },
@@ -833,7 +735,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
   });
 
   it("does not count a wedding it cannot date that holds no guest data", async () => {
-    // Nothing is left to delete, so nothing is being kept.
     const db = freshDb();
     const { familyId } = makeWeddingWithTimes(db, [{ startAt: "TBD by the couple", endAt: "" }]);
     db.delete(families).where(eq(families.id, familyId)).run();
@@ -845,28 +746,18 @@ describe("retentionService.sweepExpiredGuestData", () => {
     expect(undatedLines(logs)).toEqual([]);
   });
 
-  // A wedding with an event the sweep cannot date has no final event to count a
-  // year from. Its guest data goes three years after the wedding was created
-  // instead, whatever its readable dates say.
   it("deletes a wedding it cannot date three years after it was created, and keeps and counts younger ones", async () => {
     const db = freshDb();
-    // Swept on 2026-06-17: three years and a day.
     const createdAt = new Date("2023-06-16T04:00:00.000Z");
     const old = makeWeddingWithTimes(db, [{ startAt: "TBD by the couple", endAt: "" }], createdAt);
     const youngAt = [
-      // Two years and eleven months.
       new Date("2023-07-17T04:00:00.000Z"),
-      // An hour short of three calendar years, though more than 1,095 days:
-      // the years are calendar years, so the anniversary is never early.
       new Date("2023-06-17T05:00:00.000Z"),
-      // Three calendar years to the second: kept until the next run.
       new Date("2023-06-17T04:00:00.000Z"),
     ];
     const young = youngAt.map((at) =>
       makeWeddingWithTimes(db, [{ startAt: "TBD by the couple", endAt: "" }], at),
     );
-    // Due by the year rule in the same run, so the line below counts only the
-    // weddings deleted by their creation, not every wedding the run deleted.
     const dated = await runOn(db, makeWedding({ eventDates: ["2025-03-01"] }));
 
     const logs = await captureLogs(() =>
@@ -876,12 +767,9 @@ describe("retentionService.sweepExpiredGuestData", () => {
     expect(guestCount(db, old.guestId)).toBe(0);
     expect(guestCount(db, dated.guestId)).toBe(0);
     expect(young.map((w) => guestCount(db, w.guestId))).toEqual([1, 1, 1]);
-    // The kept count is the young ones alone; the deleted one has its own line.
     expect(undatedLines(logs)).toEqual([expect.stringContaining('"weddings":3')]);
     expect(createdBoundLines(logs)).toEqual([expect.stringContaining('"weddings":1')]);
-    // Every wedding here has an event, so none is counted as having none.
     expect(noEventLines(logs)).toEqual([]);
-    // Counts only: no id, no stored value, no creation date in any form.
     for (const secret of [
       old.weddingId,
       ...young.map((w) => w.weddingId),
@@ -893,10 +781,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     }
   });
 
-  // The owner's rule: one event the sweep cannot date puts the whole wedding on
-  // the three years from its creation, whatever its readable events say. A
-  // wedding planned more than three years ahead can therefore lose its guest
-  // data before its readable event, which the owner accepted.
   it.each([
     {
       shape: "a readable event a year and more past",
@@ -930,8 +814,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
   );
 
   it("keeps a wedding created four years before the run whose dates all read, its final event two months past", async () => {
-    // The three years from creation applies only to a wedding with an event the
-    // sweep cannot date; this one is on the year rule alone.
     const db = freshDb();
     const { guestId } = makeWeddingWithTimes(
       db,
@@ -948,8 +830,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     expect(createdBoundLines(logs)).toEqual([]);
   });
 
-  // `created_at` holds epoch seconds. A value that does not read as seconds
-  // says nothing about when the wedding was created, so it keeps the wedding.
   it.each([
     { shape: "milliseconds", stored: Date.parse("2022-01-01T00:00:00.000Z") },
     { shape: "text", stored: "2022-01-01" },
@@ -972,25 +852,15 @@ describe("retentionService.sweepExpiredGuestData", () => {
     },
   );
 
-  // A wedding with no events has no date to count a year from, so it is
-  // treated as one the sweep cannot date: its guest data goes three calendar
-  // years after it was created. A wedding being set up has no events either,
-  // so a young one is kept, and is not counted: nothing about it is wrong.
   it("deletes a wedding with no events three years after it was created, and keeps younger ones", async () => {
     const db = freshDb();
-    // Swept on 2026-06-17: three years and a day.
     const createdAt = new Date("2023-06-16T04:00:00.000Z");
     const old = makeWeddingWithTimes(db, [], createdAt);
     const young = [
-      // Two years and eleven months.
       new Date("2023-07-17T04:00:00.000Z"),
-      // An hour short of three calendar years, though more than 1,095 days.
       new Date("2023-06-17T05:00:00.000Z"),
-      // Three calendar years to the second: kept until the next run.
       new Date("2023-06-17T04:00:00.000Z"),
     ].map((at) => makeWeddingWithTimes(db, [], at));
-    // Due by its creation in the same run for an event the sweep cannot read,
-    // so each line below counts only its own kind.
     const undatable = makeWeddingWithTimes(
       db,
       [{ startAt: "TBD by the couple", endAt: "" }],
@@ -1005,13 +875,10 @@ describe("retentionService.sweepExpiredGuestData", () => {
     expect(familyCount(db, old.weddingId)).toBe(0);
     expect(guestCount(db, undatable.guestId)).toBe(0);
     expect(young.map((w) => guestCount(db, w.guestId))).toEqual([1, 1, 1]);
-    // The wedding itself is kept, as for every swept wedding.
     expect(db.select().from(weddings).where(eq(weddings.id, old.weddingId)).all()).toHaveLength(1);
     expect(noEventLines(logs)).toEqual([expect.stringContaining('"weddings":1')]);
     expect(createdBoundLines(logs)).toEqual([expect.stringContaining('"weddings":1')]);
-    // The young ones are not counted as kept.
     expect(undatedLines(logs)).toEqual([]);
-    // Counts only: no id and no creation date in any form.
     for (const secret of [
       old.weddingId,
       ...young.map((w) => w.weddingId),
@@ -1081,7 +948,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
   );
 
   it("does not take a wedding with no events that holds no guest data", async () => {
-    // Nothing is left to delete, so it is neither deleted nor kept.
     const db = freshDb();
     const { familyId } = makeWeddingWithTimes(db, [], new Date(SWEEP_AT.getTime() - 4 * YEAR_MS));
     db.delete(families).where(eq(families.id, familyId)).run();
@@ -1110,13 +976,10 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
     expect(guestCount(db, noEvents.guestId)).toBe(1);
     expect(guestCount(db, undatable.guestId)).toBe(1);
-    // The one it cannot date, and not the one with no events.
     expect(undatedLines(logs)).toEqual([expect.stringContaining('"weddings":1')]);
     expect(noEventLines(logs)).toEqual([]);
   });
 
-  // With no events, the creation time is all the sweep has. One it cannot read
-  // keeps the wedding, and the wedding is counted, so the keep is seen.
   it.each([
     { shape: "milliseconds", stored: Date.parse("2022-01-01T00:00:00.000Z") },
     { shape: "text", stored: "2022-01-01" },
@@ -1137,9 +1000,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     },
   );
 
-  // A wedding more than three years old whose events are all removed has no
-  // events from then on: the next run deletes its guest data, whatever its
-  // removed events said.
   it("deletes the guest data of a wedding more than three years old at the first run after its last event is removed", async () => {
     const db = freshDb();
     const wedding = makeWeddingWithTimes(
@@ -1148,7 +1008,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
       new Date(SWEEP_AT.getTime() - 4 * YEAR_MS),
     );
 
-    // Its event is three months past, so the year rule keeps it.
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
     expect(guestCount(db, wedding.guestId)).toBe(1);
 
@@ -1183,7 +1042,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date("2026-06-17T04:00:00.000Z");
-        // Final event 2 months ago.
         const { guestId, rsvpId } = yield* makeWedding({
           eventDates: ["2026-03-01", "2026-04-15"],
         });
@@ -1207,8 +1065,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date("2026-06-17T04:00:00.000Z");
-        // Final event 2 months ago, but every endAt is the "" sentinel — a naive
-        // max(end_at) would aggregate to "" < cutoff and sweep it immediately.
         const { guestId, rsvpId } = yield* makeWedding({
           eventDates: ["2026-03-01", "2026-04-15"],
           openEnded: true,
@@ -1233,11 +1089,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date("2026-06-17T04:00:00.000Z");
-        // A wrong implementation that aggregates end_at and start_at separately
-        // (max(max(end_at), max(start_at))) or drops ''-end rows passes the
-        // all-dated and all-open-ended tests but diverges here: the dated event
-        // ended >1 year ago, and only the open-ended event's RECENT start keeps
-        // the wedding alive.
         const { guestId, rsvpId } = yield* makeWedding({
           eventDates: ["2025-04-01", { date: "2026-04-15", openEnded: true }],
         });
@@ -1323,7 +1174,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        // now is well past a 2024 event → expired.
         const now = new Date("2026-06-17T04:00:00.000Z");
         const { guestId } = yield* makeWedding({ eventDates: ["2025-06-16"] });
 
@@ -1346,7 +1196,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
           eventDates: ["2024-06-01"],
           withImport: true,
         });
-        // Sanity: the fixture produced both the events + guests sheet keys.
         expect(sheetKeys.length).toBe(2);
 
         const sheets = createDeleteStub();
@@ -1364,9 +1213,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date("2026-06-17T04:00:00.000Z");
-        // Expired wedding WITH invite + event images. The sweep keeps the
-        // wedding/events shell + the customisation row, so its images must NOT
-        // be deleted (the invite stays live) — even though sheets are reaped.
         const { weddingId, assetKeys, sheetKeys } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1378,9 +1224,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
         const sheets = createDeleteStub();
         yield* retentionService.sweepExpiredGuestData(now, { sheets });
 
-        // Sheets reaped…
         for (const k of sheetKeys) expect(sheets.deleted.has(k)).toBe(true);
-        // …but the customisation row + its image keys survive in D1.
         const cust = yield* dbQuery(() =>
           db
             .select()
@@ -1390,7 +1234,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
         );
         expect(cust.length).toBe(1);
         expect(cust[0]?.heroImageKey).not.toBeNull();
-        // And the event row keeps its image key.
         const evs = yield* dbQuery(() =>
           db.select().from(events).where(eq(events.weddingId, weddingId)).all(),
         );
@@ -1408,7 +1251,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
           eventDates: ["2024-06-01"],
           withImport: true,
         });
-        // rejectArray ⇒ the array-delete throws; the reaper must retry per-key.
         const sheets = createDeleteStub({ rejectArray: true });
         yield* retentionService.sweepExpiredGuestData(now, { sheets });
         for (const k of sheetKeys) expect(sheets.deleted.has(k)).toBe(true);
@@ -1426,11 +1268,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
           eventDates: ["2024-06-01"],
           withImport: true,
         });
-        // rejectArrayAsync ⇒ the array delete rejects after being called — a
-        // real delete failure, not a feature gap, so there is no per-key retry.
         const sheets = createDeleteStub({ rejectArrayAsync: true });
 
-        // The sweep still resolves (best-effort) and the D1 rows are gone.
         const deleted = yield* retentionService.sweepExpiredGuestData(now, { sheets });
         expect(deleted).toBeGreaterThanOrEqual(1);
         expect(
@@ -1442,7 +1281,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
             db.select().from(imports).where(eq(imports.weddingId, weddingId)).all(),
           )).length,
         ).toBe(0);
-        // No per-key fallback ran, so nothing was recorded as deleted.
         for (const k of sheetKeys) expect(sheets.deleted.has(k)).toBe(false);
         expect(sheets.deleted.size).toBe(0);
       }),
@@ -1459,11 +1297,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
           eventDates: ["2024-06-01"],
           withImport: true,
         });
-        // Force the (array) delete to throw for this bucket; per-key retry also
-        // throws for the failing keys ⇒ the chunk is logged + counted, not raised.
         const sheets = createDeleteStub({ failKeys: new Set(sheetKeys), rejectArray: true });
 
-        // The sweep still resolves (no rejection) and the D1 rows are gone.
         const deleted = yield* retentionService.sweepExpiredGuestData(now, { sheets });
         expect(deleted).toBeGreaterThanOrEqual(1);
         expect(
@@ -1475,7 +1310,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
             db.select().from(imports).where(eq(imports.weddingId, weddingId)).all(),
           )).length,
         ).toBe(0);
-        // The failing keys were never recorded as deleted.
         for (const k of sheetKeys) expect(sheets.deleted.has(k)).toBe(false);
       }),
     ),
@@ -1506,7 +1340,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const now = new Date("2026-06-17T04:00:00.000Z");
-        // Final event 2 months ago ⇒ NOT expired.
         const { sheetKeys } = yield* makeWedding({
           eventDates: ["2026-04-15"],
           withImport: true,
@@ -1531,19 +1364,14 @@ describe("retentionService.sweepExpiredGuestData", () => {
           withImport: true,
         });
 
-        // If the keys were collected only AFTER the row deletes, the `imports`
-        // rows would already be gone and nothing would be handed to the reaper —
-        // so correct ordering is proven by the reaper still receiving every key.
         const sheets = createDeleteStub();
         yield* retentionService.sweepExpiredGuestData(now, { sheets });
 
-        // The `imports` rows are gone…
         expect(
           (yield* dbQuery(() =>
             db.select().from(imports).where(eq(imports.weddingId, weddingId)).all(),
           )).length,
         ).toBe(0);
-        // …yet every sheet key they referenced was reaped (proving pre-delete collect).
         for (const k of sheetKeys) expect(sheets.deleted.has(k)).toBe(true);
         expect(sheets.deleted.size).toBe(sheetKeys.length);
       }),
@@ -1552,13 +1380,6 @@ describe("retentionService.sweepExpiredGuestData", () => {
 });
 
 describe("the parting gift summary", () => {
-  /**
-   * Gifts are guest data: claims and contributions hang off `families`, so the
-   * sweep's family delete cascades them away. The window is deliberate — cire
-   * holds no funds and has no record-keeping duty of its own — but the couple
-   * should not find the record simply gone, so a summary lands on the settings
-   * row the sweep keeps. `wiki/compliance/retention.md`.
-   */
   it(
     "counts what arrived, and leaves it where the sweep cannot reach",
     withDb(
@@ -1585,8 +1406,6 @@ describe("the parting gift summary", () => {
             updatedAt: stamp,
           })
           .run();
-        // One claim row per (item, family) is the unique constraint, so the
-        // three states go on three items.
         for (const [index, [status, quantity]] of (
           [
             ["reserved", 1],
@@ -1646,9 +1465,6 @@ describe("the parting gift summary", () => {
         gift("succeeded", 12_500, "AUD");
         gift("succeeded", 5_000, "AUD");
         gift("succeeded", 3_000, "JPY", new Date("2025-05-20T00:00:00.000Z"));
-        // Latest of all of them AND unsettled: it must move neither the totals
-        // nor the range, which is what proves the range is taken from the same
-        // rows as the counts.
         gift("pending", 99_999, "AUD", new Date("2026-01-05T00:00:00.000Z"));
 
         const writtenBefore = yield* Effect.promise(() => written("ok"));
@@ -1667,23 +1483,14 @@ describe("the parting gift summary", () => {
           contributions: GiftSummary["contributions"];
         };
         expect(summary.sweptOn).toBe("2026-06-17");
-        // The span the counted gifts actually arrived over — epoch seconds out
-        // of `min()`/`max()`, rendered as ISO days. The released claim and the
-        // unsettled charge fall outside it for the same reason they fall
-        // outside the totals.
         expect(summary.firstGiftOn).toBe("2025-05-11");
         expect(summary.lastGiftOn).toBe("2025-05-20");
-        // A released claim is what they did NOT receive; counting it would
-        // overstate the record.
         expect(summary.claims).toEqual({ reserved: 1, purchased: 2 });
-        // Only money that actually moved, summed per currency — never converted.
         expect(summary.contributions.count).toBe(3);
         expect(summary.contributions.totals).toEqual([
           { currency: "AUD", amountMinor: 17_500, count: 2 },
           { currency: "JPY", amountMinor: 3_000, count: 1 },
         ]);
-        // Each money gift, as given and on its day — and the unsettled one is
-        // not among them. Two arrived on the same day, so compared as a set.
         expect(summary.contributions.gifts).toHaveLength(3);
         for (const listed of [
           { on: "2025-05-11", amountMinor: 12_500, currency: "AUD" },
@@ -1693,13 +1500,10 @@ describe("the parting gift summary", () => {
           expect(summary.contributions.gifts).toContainEqual(listed);
         }
         expect(summary.contributions.gifts.at(-1)?.on).toBe("2025-05-20");
-        // NO NAMES. Who gave and what they wrote are what the sweep deletes,
-        // and the summary must not be that deletion undone in the row next door.
         const raw = row?.giftSummaryJson ?? "";
         expect(raw).not.toContain("Ashworth");
         expect(raw).not.toContain("Enjoy Japan");
         expect(raw).not.toContain(familyId);
-        // And the gifts themselves went with the households.
         const contributionsLeft = yield* dbQuery(() =>
           db
             .select()
@@ -1731,15 +1535,10 @@ describe("the parting gift summary", () => {
     expect(summary.contributions.totals).toEqual([
       { currency: "AUD", amountMinor: 5_000, count: 2 },
     ]);
-    // The listed gifts carry the same code as the total they add to.
     expect(summary.contributions.gifts.map((gift) => gift.currency)).toEqual(["AUD", "AUD"]);
   });
 
   it("dates a wedding with only claims, or only money gifts, by the gifts it had", async () => {
-    // The two kinds are counted by separate reads, each with its own min and
-    // max. A wedding with one kind only must take its range from that read
-    // alone; in the mixed wedding above, the claims fall on the first gift's
-    // day, so dropping their dates from the range would go unseen there.
     const db = freshDb();
     const claimsOnly = await runOn(db, makeWedding({ eventDates: ["2025-05-10"] }));
     const giftsOnly = await runOn(db, makeWedding({ eventDates: ["2025-05-10"] }));
@@ -1748,8 +1547,6 @@ describe("the parting gift summary", () => {
         .values({ weddingId, published: true, createdAt: GIFT_STAMP, updatedAt: GIFT_STAMP })
         .run();
     }
-    // The claims read groups by status, so the two reserved claims are what
-    // tell its own min from its max.
     for (const [index, [status, on]] of (
       [
         ["reserved", "2025-04-15"],
@@ -1784,9 +1581,6 @@ describe("the parting gift summary", () => {
         })
         .run();
     }
-    // The money read groups by currency, in code order, so the AUD group with
-    // the latest gift is read before the JPY one: the range must be the widest
-    // of the groups, not the last one read.
     for (const [currency, on] of [
       ["AUD", "2025-05-20"],
       ["AUD", "2025-02-10"],
@@ -1844,8 +1638,6 @@ describe("the parting gift summary", () => {
         const notify = (notices: readonly GiftSummaryNotice[]) =>
           Effect.gen(function* () {
             seen.push([...notices]);
-            // The email says the detail is gone, so it must not be sent while
-            // it is still there. Counted at the moment of the call, not after.
             const left = yield* dbQuery(() =>
               db
                 .select()
@@ -1865,7 +1657,6 @@ describe("the parting gift summary", () => {
         expect(notice?.ownerOsnProfileIds).toEqual(["usr_test"]);
         expect(notice?.retainedFrom).toEqual({ rule: "final-event", on: "2025-05-10" });
         expect(notice?.summary.contributions.count).toBe(1);
-        // The notice carries aggregates only, same as the stored summary.
         const asText = JSON.stringify(notice);
         expect(asText).not.toContain("Ashworth");
         expect(asText).not.toContain("Enjoy Japan");
@@ -1911,9 +1702,7 @@ describe("the parting gift summary", () => {
           Effect.sync(() => void seen.push([...notices])),
         );
 
-        // Nobody is mailed about a wedding its owners deleted...
         expect(seen.flat()).toEqual([]);
-        // ...and the summary is still written, so a restore finds it.
         const [settings] = yield* dbQuery(() =>
           db
             .select({ summary: registrySettings.giftSummaryJson })
@@ -2000,7 +1789,6 @@ describe("the parting gift summary", () => {
           }),
         );
 
-        // No gifts, no summary, nothing to tell them about.
         expect(calls).toBe(0);
       }),
     ),
@@ -2034,9 +1822,6 @@ describe("the parting gift summary", () => {
           })
           .run();
 
-        // The notifier's error channel is `never` by contract, so the only
-        // shape a broken one can take is a defect. The sweep has already
-        // committed its deletes by then and must not fail on the courtesy.
         let deleted: number | undefined;
         const logs = yield* Effect.promise(() =>
           captureLogs(async () => {
@@ -2051,8 +1836,6 @@ describe("the parting gift summary", () => {
         );
 
         expect(deleted).toBe(1);
-        // Told apart from a hang, so a notifier that breaks every run is not
-        // read as a mail host that is down.
         expect(undelivered(logs)).toEqual([expect.stringContaining('"reason":"defect"')]);
         const guestsLeft = yield* dbQuery(() =>
           db.select().from(guests).where(eq(guests.id, guestId)).all(),
@@ -2061,15 +1844,12 @@ describe("the parting gift summary", () => {
         const row = yield* dbQuery(() =>
           db.select().from(registrySettings).where(eq(registrySettings.weddingId, weddingId)).get(),
         );
-        // The stored summary is the durable half and survives regardless.
         expect(row?.giftSummaryJson).not.toBeNull();
       }),
     ),
   );
 
   it("stops waiting on a notifier that hangs after 30 seconds, and returns what it deleted", async () => {
-    // A hang, not a failure, is what would stop the sweep: the notifier's error
-    // channel is `never`. On the test clock the 30 seconds pass at once.
     const db = freshDb();
     const wedding = await runOn(db, makeGiftedWedding("2025-05-10"));
 
@@ -2084,15 +1864,12 @@ describe("the parting gift summary", () => {
             ),
           );
           yield* Deferred.await(reached);
-          // Let the timeout's timer reach the test clock before moving it.
           yield* TestClock.withLive(Effect.sleep("20 millis"));
 
           yield* TestClock.adjust("29 seconds");
           expect(sweep.pollUnsafe()).toBeUndefined();
 
           yield* TestClock.adjust("1 second");
-          // Polled rather than joined: without the bound the sweep never ends,
-          // and a join would wait for it.
           const exit = sweep.pollUnsafe();
           expect(exit).toBeDefined();
           return yield* Fiber.join(sweep);
@@ -2123,16 +1900,12 @@ describe("the parting gift summary", () => {
         const row = yield* dbQuery(() =>
           db.select().from(registrySettings).where(eq(registrySettings.weddingId, weddingId)).get(),
         );
-        // An empty summary is noise on a page; its absence says the same thing
-        // more quietly.
         expect(row?.giftSummaryJson).toBeNull();
       }),
     ),
   );
 
   it("reads the final events once, in the cohort query, and still dates each notice by its own wedding", async () => {
-    // Not `withDb`: counting statements needs the concrete bun:sqlite handle,
-    // which the service `Db` type does not expose.
     const db = createDb(":memory:");
     seedDb(db);
     const now = new Date("2026-06-17T04:00:00.000Z");
@@ -2142,19 +1915,14 @@ describe("the parting gift summary", () => {
     const { statements, closedId, openEndedId, undatableId, noEventsId } = await Effect.runPromise(
       Effect.gen(function* () {
         const closed = yield* makeWedding({ eventDates: ["2025-03-01", "2025-05-10"] });
-        // The last event has no stated end, so its start is its effective end.
         const openEnded = yield* makeWedding({
           eventDates: ["2025-02-01", { date: "2025-04-20", openEnded: true }],
         });
-        // No event it can date, created more than three years before the run:
-        // due by its creation, in the same read and the same statements.
         const undatable = makeWeddingWithTimes(
           db,
           [{ startAt: "TBD by the couple", endAt: "" }],
           new Date("2023-01-15T00:00:00.000Z"),
         );
-        // No events at all, created more than three years before the run:
-        // due by its creation as well, in the same read and statements.
         const noEvents = makeWeddingWithTimes(db, [], new Date("2023-02-20T00:00:00.000Z"));
         for (const { weddingId, familyId } of [closed, openEnded, undatable, noEvents]) {
           db.insert(registrySettings)
@@ -2176,8 +1944,6 @@ describe("the parting gift summary", () => {
             .run();
         }
 
-        // Installed after the seeding above, so only the sweep's statements
-        // are recorded; the notifier runs no query of its own.
         const recorded = recordStatements(db);
         yield* retentionService.sweepExpiredGuestData(now, {}, (notices) =>
           Effect.sync(() => {
@@ -2194,13 +1960,7 @@ describe("the parting gift summary", () => {
       }).pipe(Effect.provideService(DbService, db)),
     );
 
-    // Every statement the sweep runs, counted on the code before the bound by
-    // creation: both bounds by creation ride on the same read and the same
-    // batched writes, so the daily cron's query budget does not move.
     expect(statements).toHaveLength(16);
-    // Any read naming the table counts, a join as much as a FROM. The seat
-    // delete names `events` too — it reaches the seats through their events —
-    // but as the scope of a write, so it is counted on its own.
     const eventReads = statements.filter(
       (s) => s.sql.startsWith("select") && s.sql.includes('"events"'),
     );
@@ -2222,11 +1982,9 @@ describe("the parting gift summary", () => {
   it("stores no summary while the delete does not commit, and counts each gift once when it does", async () => {
     const db = freshDb();
     const sheets = createDeleteStub();
-    // Inside the 30-day hold-back, so nothing is deleted without its record.
     const wedding = await runOn(db, makeGiftedWedding("2025-06-01", { withImport: true }));
     const writeFailed = await written("write_failed");
     const sweepErrors = await counterValue(CIRE_METRICS.guestDataSwept, { result: "error" });
-    // The families delete is in the same batch as the summary, ahead of it.
     const fault = failStatements(db, (sql) => sql.startsWith('delete from "families"'));
 
     let failed = false;
@@ -2246,14 +2004,11 @@ describe("the parting gift summary", () => {
     expect(await counterValue(CIRE_METRICS.guestDataSwept, { result: "error" })).toBe(
       sweepErrors + 1,
     );
-    // No summary, and the gift it would have counted is still there to count,
-    // with its import rows and the sheets they name.
     expect(storedSummary(db, wedding.weddingId)).toBeNull();
     expect(contributionCount(db, wedding.weddingId)).toBe(1);
     expect(importsLeft(db, wedding.weddingId)).toBeGreaterThan(0);
     expect(wedding.sheetKeys.filter((key) => sheets.deleted.has(key))).toEqual([]);
 
-    // The database recovers: the next run counts the same gift once, not twice.
     fault.restore();
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT, { sheets }));
     const summary = JSON.parse(storedSummary(db, wedding.weddingId) ?? "{}");
@@ -2269,7 +2024,6 @@ describe("the parting gift summary", () => {
 
   it("holds back the whole cohort when its gifts cannot be read", async () => {
     const db = freshDb();
-    // Both inside the 30-day hold-back: due on 2026-06-01 and 2026-06-05.
     const gifted = await runOn(db, makeGiftedWedding("2025-06-01", { withImport: true }));
     const plain = await runOn(db, makeWedding({ eventDates: ["2025-06-05"] }));
     const before = await written("read_failed");
@@ -2282,12 +2036,9 @@ describe("the parting gift summary", () => {
 
     expect(fault.failed()).toBe(1);
     expect(logs).toContain("gift summaries not written");
-    // One read covers the cohort, so a failed one cannot say which weddings had
-    // gifts: none is deleted, the one that never had a gift included.
     expect(await written("read_failed")).toBe(before + 2);
     expect(guestCount(db, gifted.guestId)).toBe(1);
     expect(guestCount(db, plain.guestId)).toBe(1);
-    // Nothing was deleted, so no sheet is reaped either.
     expect(sheets.deleted.size).toBe(0);
   });
 
@@ -2310,7 +2061,6 @@ describe("the parting gift summary", () => {
     );
 
     expect(fault.failed()).toBe(1);
-    // The summary is stored, so the line must not say it was lost.
     expect(logs).toContain("owners not read");
     expect(logs).not.toContain("gift summaries not written");
     expect(await unmailed("owners_unread")).toBe(before + 1);
@@ -2324,9 +2074,6 @@ describe("the parting gift summary", () => {
     const wedding = await runOn(db, makeGiftedWedding("2025-05-10", { amountMinor: 12_500 }));
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
 
-    // A household that arrives after the sweep — a re-import, or the host's
-    // own preview household — brings the wedding back into the cohort, and
-    // gives again.
     const later = new Date("2026-06-18T00:00:00.000Z");
     const familyId = crypto.randomUUID();
     db.insert(families)
@@ -2384,7 +2131,6 @@ describe("the parting gift summary", () => {
       ),
     );
 
-    // The record is everything ever swept, not only the latest rows.
     const summary = JSON.parse(storedSummary(db, wedding.weddingId) ?? "{}");
     expect(summary).toEqual({
       sweptOn: "2026-06-20",
@@ -2397,7 +2143,6 @@ describe("the parting gift summary", () => {
           { currency: "AUD", amountMinor: 17_500, count: 2 },
           { currency: "JPY", amountMinor: 3_000, count: 1 },
         ],
-        // The earlier sweep's gift first, then the new ones, oldest first.
         gifts: [
           { on: "2025-05-11", amountMinor: 12_500, currency: "AUD" },
           { on: "2026-06-18", amountMinor: 5_000, currency: "AUD" },
@@ -2438,7 +2183,6 @@ describe("the parting gift summary", () => {
       ),
     );
 
-    // The household is swept; the record and the couple's inbox are left alone.
     expect(db.select().from(families).where(eq(families.id, familyId)).all()).toHaveLength(0);
     expect(storedSummary(db, wedding.weddingId)).toBe(first);
     expect(seen).toEqual([]);
@@ -2462,7 +2206,6 @@ describe("the parting gift summary", () => {
       ),
     );
 
-    // Holding it back would wait for a row nothing creates.
     expect(guestCount(db, wedding.guestId)).toBe(0);
     expect(logs).toContain("no registry row to land on");
     expect(seen).toEqual([]);
@@ -2471,7 +2214,6 @@ describe("the parting gift summary", () => {
 });
 
 describe("each money gift, listed in the kept summary", () => {
-  /** `n` settled gifts on `weddingId`, one a minute from `start`, in chunks. */
   function addGifts(db: TestDb, weddingId: string, familyId: string, n: number, start: Date) {
     const rows = Array.from({ length: n }, (_, i) => {
       const at = new Date(start.getTime() + i * 60_000);
@@ -2488,7 +2230,6 @@ describe("each money gift, listed in the kept summary", () => {
         updatedAt: at,
       };
     });
-    // bun:sqlite binds at most 999 parameters a statement; 50 rows is 500.
     for (let i = 0; i < rows.length; i += 50) {
       db.insert(registryContributions)
         .values(rows.slice(i, i + 50))
@@ -2496,7 +2237,6 @@ describe("each money gift, listed in the kept summary", () => {
     }
   }
 
-  /** A wedding with a published registry and `n` gifts, its last event on `eventDate`. */
   async function weddingWithGifts(db: TestDb, eventDate: string, n: number) {
     const wedding = await runOn(db, makeWedding({ eventDates: [eventDate] }));
     db.insert(registrySettings)
@@ -2525,13 +2265,11 @@ describe("each money gift, listed in the kept summary", () => {
 
     const summary = kept(db, wedding.weddingId);
     expect(summary?.contributions.count).toBe(n);
-    // 1,000 + 1,001 + … + 1,204.
     const total = n * 1_000 + (n * (n - 1)) / 2;
     expect(summary?.contributions.totals).toEqual([
       { currency: "AUD", amountMinor: total, count: n },
     ]);
     expect(summary?.contributions.gifts).toHaveLength(GIFT_SUMMARY_MAX_LISTED);
-    // Oldest first, and the oldest are the ones kept.
     expect(summary?.contributions.gifts[0]).toEqual({
       on: "2025-05-11",
       amountMinor: 1_000,
@@ -2543,10 +2281,6 @@ describe("each money gift, listed in the kept summary", () => {
   });
 
   it("leaves a wedding past the run's budget for the next run, and takes the giftless ones behind it", async () => {
-    // Enough full lists to fill the budget, then one more, then a wedding
-    // with no money gift. All a year past their last event and inside the
-    // hold-back (swept 2026-06-17: due after 2025-05-18, before 2025-06-17),
-    // oldest first.
     const db = freshDb();
     const full = MAX_LISTED_GIFTS_PER_SWEEP / GIFT_SUMMARY_MAX_LISTED;
     const fitting = [];
@@ -2556,8 +2290,6 @@ describe("each money gift, listed in the kept summary", () => {
       );
     }
     const over = await weddingWithGifts(db, "2025-06-01", GIFT_SUMMARY_MAX_LISTED);
-    // A claim as well: the claims read must hold it back too, or a summary of
-    // its claims alone would be stored while its rows stay to be counted again.
     const itemId = `reg_${crypto.randomUUID()}`;
     db.insert(registryItems)
       .values({
@@ -2595,16 +2327,13 @@ describe("each money gift, listed in the kept summary", () => {
         GIFT_SUMMARY_MAX_LISTED,
       );
     }
-    // Waiting, untouched: its households and gifts are still there to count.
     expect(guestCount(db, over.guestId)).toBe(1);
     expect(storedSummary(db, over.weddingId)).toBeNull();
     expect(contributionCount(db, over.weddingId)).toBe(GIFT_SUMMARY_MAX_LISTED);
     expect(logs).toContain("deferred to the next run");
     expect(logs).not.toContain(over.weddingId);
-    // A wedding with nothing to list never waits behind one that has a lot.
     expect(guestCount(db, giftless.guestId)).toBe(0);
 
-    // The next run, it leads the cohort and is taken.
     await runOn(db, retentionService.sweepExpiredGuestData(new Date("2026-06-18T04:00:00.000Z")));
     expect(guestCount(db, over.guestId)).toBe(0);
     expect(kept(db, over.weddingId)?.contributions.count).toBe(GIFT_SUMMARY_MAX_LISTED);
@@ -2612,10 +2341,6 @@ describe("each money gift, listed in the kept summary", () => {
   });
 
   it("never makes a wedding past the hold-back ceiling wait, and lists only what the budget has room for", async () => {
-    // Every one of these is more than 30 days past its retention date, so the
-    // privacy notice's year outranks the budget: all are taken, with records.
-    // But the list is cut to what the budget can afford, so a backlog of
-    // overdue weddings cannot take the cron past its CPU or its batch.
     const db = freshDb();
     const full = MAX_LISTED_GIFTS_PER_SWEEP / GIFT_SUMMARY_MAX_LISTED;
     const fitting = [];
@@ -2628,12 +2353,9 @@ describe("each money gift, listed in the kept summary", () => {
         ),
       );
     }
-    // Leaves room for 50 more: the next overdue wedding lists 50 of its 200.
     const nearlyFull = await weddingWithGifts(db, "2025-04-10", GIFT_SUMMARY_MAX_LISTED - 50);
     const partial = await weddingWithGifts(db, "2025-04-11", GIFT_SUMMARY_MAX_LISTED);
     const none = await weddingWithGifts(db, "2025-04-12", GIFT_SUMMARY_MAX_LISTED);
-    // Inside the hold-back, behind a run that has spent its budget: with
-    // nothing to list it still has no reason to wait.
     const giftless = await runOn(db, makeWedding({ eventDates: ["2025-06-02"] }));
 
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
@@ -2646,7 +2368,6 @@ describe("each money gift, listed in the kept summary", () => {
         GIFT_SUMMARY_MAX_LISTED,
       );
     }
-    // The oldest 50 listed; every gift still counted and totalled.
     const cut = kept(db, partial.weddingId);
     expect(cut?.contributions.count).toBe(GIFT_SUMMARY_MAX_LISTED);
     expect(cut?.contributions.gifts).toHaveLength(50);
@@ -2658,7 +2379,6 @@ describe("each money gift, listed in the kept summary", () => {
     expect(unlisted?.contributions.totals[0]?.count).toBe(GIFT_SUMMARY_MAX_LISTED);
   });
 
-  /** A household that arrives after the sweep, bringing the wedding back. */
   function returningHousehold(db: TestDb, weddingId: string, at: Date): string {
     const familyId = crypto.randomUUID();
     db.insert(families)
@@ -2674,7 +2394,6 @@ describe("each money gift, listed in the kept summary", () => {
     return familyId;
   }
 
-  /** Put `summary` on a wedding's settings row, as an earlier sweep would. */
   function keep(db: TestDb, weddingId: string, summary: unknown) {
     db.update(registrySettings)
       .set({ giftSummaryJson: JSON.stringify(summary), giftSummaryAt: GIFT_STAMP })
@@ -2682,7 +2401,6 @@ describe("each money gift, listed in the kept summary", () => {
       .run();
   }
 
-  /** A stored summary listing `n` gifts of 1,000 + i, all on 2025-05-11. */
   const storedList = (n: number): GiftSummary => ({
     sweptOn: "2026-06-01",
     firstGiftOn: "2025-05-11",
@@ -2700,9 +2418,6 @@ describe("each money gift, listed in the kept summary", () => {
   });
 
   it("adds new gifts to a summary kept before gifts were listed, and leaves its counts unknown", async () => {
-    // A summary stored before this record listed gifts has totals with no
-    // count. A count added to one would sit beside a total of more gifts than
-    // it says, so the merged total keeps no count; a new currency keeps its own.
     const db = freshDb();
     const wedding = await weddingWithGifts(db, "2025-06-01", 3);
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
@@ -2733,7 +2448,6 @@ describe("each money gift, listed in the kept summary", () => {
       { currency: "AUD", amountMinor: 3_103 },
       { currency: "JPY", amountMinor: 300, count: 1 },
     ]);
-    // Only the new gifts can be listed; the three before are counted, unlisted.
     expect(summary?.contributions.gifts).toEqual([
       { on: "2026-06-18", amountMinor: 100, currency: "AUD" },
       { on: "2026-06-18", amountMinor: 300, currency: "JPY" },
@@ -2741,8 +2455,6 @@ describe("each money gift, listed in the kept summary", () => {
   });
 
   it("merges a stored aud total with a new AUD gift into one summary line", async () => {
-    // A stored summary is text, so it keeps whatever case its rows had; the
-    // merge must still read aud and AUD as one currency.
     const db = freshDb();
     const wedding = await weddingWithGifts(db, "2025-06-01", 0);
     keep(db, wedding.weddingId, {
@@ -2790,8 +2502,6 @@ describe("each money gift, listed in the kept summary", () => {
   });
 
   it("counts a returning wedding's stored list against the run's budget", async () => {
-    // Its record is rewritten — stored list and new gift together — so the
-    // stored gifts are encoded and mailed this run, and they count.
     const db = freshDb();
     const room = MAX_LISTED_GIFTS_PER_SWEEP - 100;
     for (let i = 0; i < room / GIFT_SUMMARY_MAX_LISTED; i++) {
@@ -2803,14 +2513,11 @@ describe("each money gift, listed in the kept summary", () => {
 
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
 
-    // 151 listed would pass the budget with the rest already in: it waits.
     expect(guestCount(db, returning.guestId)).toBe(1);
     expect(kept(db, returning.weddingId)?.contributions.gifts).toHaveLength(150);
   });
 
   it("spends none of the budget on a returning wedding with nothing new", async () => {
-    // Nothing new means no summary rewritten and nothing mailed, so its stored
-    // list costs this run nothing and holds nobody back.
     const db = freshDb();
     const idle = await weddingWithGifts(db, "2025-05-19", 0);
     keep(db, idle.weddingId, storedList(GIFT_SUMMARY_MAX_LISTED));
@@ -2823,14 +2530,11 @@ describe("each money gift, listed in the kept summary", () => {
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
 
     for (const wedding of others) expect(guestCount(db, wedding.guestId)).toBe(0);
-    // Swept, and its record left exactly as it was.
     expect(guestCount(db, idle.guestId)).toBe(0);
     expect(kept(db, idle.weddingId)).toEqual(storedList(GIFT_SUMMARY_MAX_LISTED));
   });
 
   it("lists a negative amount as nothing, and totals what it lists", async () => {
-    // The amount column has no CHECK; a negative row must not subtract from
-    // what the couple were given, in the list or in the total.
     const db = freshDb();
     const wedding = await weddingWithGifts(db, "2025-06-01", 1);
     await runOn(
@@ -2871,21 +2575,16 @@ describe("packGiftSummaries", () => {
   });
 
   it("keeps a run at the budget to a handful of statements, each under the chunk size", () => {
-    // The worst run the budget allows: every listed gift a nine-digit amount,
-    // packed into full lists, and the rest of the wedding cap with records but
-    // no gifts listed.
     const summaries = new Map<string, GiftSummary>();
     const full = MAX_LISTED_GIFTS_PER_SWEEP / GIFT_SUMMARY_MAX_LISTED;
     for (let i = 0; i < MAX_WEDDINGS_PER_SWEEP; i++) {
       summaries.set(crypto.randomUUID(), summary(i < full ? GIFT_SUMMARY_MAX_LISTED : 0));
     }
     const packs = packGiftSummaries(summaries);
-    // Far under the 50 statements a D1 batch takes, with the deletes beside it.
     expect(packs.length).toBeLessThanOrEqual(6);
     for (const pack of packs) {
       expect(pack.payload.length).toBeLessThanOrEqual(GIFT_SUMMARY_STORE_CHUNK_CHARS);
     }
-    // Every wedding exactly once, and each payload says which.
     const ids = packs.flatMap((pack) => pack.weddingIds);
     expect(ids.toSorted()).toEqual([...summaries.keys()].toSorted());
     for (const pack of packs) {
@@ -2914,9 +2613,6 @@ describe("the gift summary hold-back ceiling", () => {
   });
 
   it("deletes a wedding more than 30 days past due without its record, and holds back one on the 30th day", async () => {
-    // Swept on 2026-06-17: the retention date of a wedding whose last event
-    // was 2025-05-18 is 2026-05-18, 30 days back — still held. One a day
-    // older is past the ceiling.
     const db = freshDb();
     const onCeiling = await runOn(db, makeGiftedWedding("2025-05-18"));
     const pastCeiling = await runOn(db, makeGiftedWedding("2025-05-17"));
@@ -2931,7 +2627,6 @@ describe("the gift summary hold-back ceiling", () => {
     expect(guestCount(db, pastCeiling.guestId)).toBe(0);
     expect(storedSummary(db, pastCeiling.weddingId)).toBeNull();
     expect(logs).toContain("deleted past the 30-day hold-back");
-    // The count only: no wedding id reaches the line.
     expect(logs).not.toContain(pastCeiling.weddingId);
     expect(await written("abandoned")).toBe(before + 1);
   });
@@ -2939,22 +2634,16 @@ describe("the gift summary hold-back ceiling", () => {
   it.each([
     {
       shape: "no event it can date",
-      // Its retention date is three years after it was created: 2023-06-17
-      // for a run on 2026-06-17. On the 30th day past that it is still held
-      // for its record; a day later it is not.
       onCeiling: { createdAt: "2023-05-18T04:00:00.000Z", dated: [], undated: true },
       pastCeiling: { createdAt: "2023-05-17T04:00:00.000Z", dated: [], undated: true },
     },
     {
       shape: "a readable event three months past",
-      // The readable event does not move its retention date, which is still
-      // three years after its creation: the 30 days count from there alone.
       onCeiling: { createdAt: "2023-05-18T04:00:00.000Z", dated: ["2026-03-14"], undated: true },
       pastCeiling: { createdAt: "2023-05-17T04:00:00.000Z", dated: ["2026-03-14"], undated: true },
     },
     {
       shape: "no events at all",
-      // Treated as a wedding it cannot date, so the same dates hold.
       onCeiling: { createdAt: "2023-05-18T04:00:00.000Z", dated: [], undated: false },
       pastCeiling: { createdAt: "2023-05-17T04:00:00.000Z", dated: [], undated: false },
     },
@@ -2969,7 +2658,6 @@ describe("the gift summary hold-back ceiling", () => {
       }: {
         createdAt: string;
         dated: readonly string[];
-        /** Give it an event whose Start the sweep cannot read. */
         undated: boolean;
       }) => {
         const wedding = makeWeddingWithTimes(
@@ -3017,7 +2705,6 @@ describe("the gift summary hold-back ceiling", () => {
     const abandoned = await written("abandoned");
     const writeFailed = await written("write_failed");
     let updates = 0;
-    // Only the first batch writes a summary; the retry without it must commit.
     failStatements(db, (sql) => sql.startsWith('update "registry_settings"') && ++updates === 1);
 
     let ok = false;
@@ -3040,18 +2727,12 @@ describe("the gift summary hold-back ceiling", () => {
 
   it("mails nothing about summaries a failed batch did not store, and returns what the retry deleted", async () => {
     const db = freshDb();
-    // Past the ceiling, so the retry deletes them without their summaries;
-    // only the one with gifts had a summary to lose...
     const past = await runOn(db, makeGiftedWedding("2025-05-01"));
     const pastGiftless = await runOn(db, makeWedding({ eventDates: ["2025-05-02"] }));
-    // ...and inside the hold-back, so it waits for the next run.
     const held = await runOn(db, makeGiftedWedding("2025-06-01"));
     const abandoned = await written("abandoned");
     let suppressionDeletes = 0;
     let ownerReads = 0;
-    // The first statement of the first batch, the one carrying both summaries.
-    // A D1 batch that fails commits nothing; failing its first statement is how
-    // bun:sqlite, which runs them one by one, ends in the same place.
     const fault = failStatements(db, (sql) => {
       if (sql.includes('join "wedding_hosts"')) ownerReads += 1;
       return sql.startsWith('delete from "email_suppressions"') && ++suppressionDeletes === 1;
@@ -3073,8 +2754,6 @@ describe("the gift summary hold-back ceiling", () => {
     expect(fault.failed()).toBe(1);
     expect(deleted).toBe(2);
     expect(await written("abandoned")).toBe(abandoned + 1);
-    // The email says "this is the record we kept"; with no record kept, none
-    // goes, and nobody is even looked up to send it to.
     expect(calls).toBe(0);
     expect(ownerReads).toBe(0);
     expect(storedSummary(db, past.weddingId)).toBeNull();
@@ -3091,7 +2770,6 @@ describe("the retention cohort", () => {
     const db = freshDb();
     const sheets = createDeleteStub();
     const wedding = await runOn(db, makeWedding({ eventDates: ["2025-04-01"], withImport: true }));
-    // No household left, but its uploaded sheets still carry guest data.
     db.delete(guests).where(eq(guests.familyId, wedding.familyId)).run();
     db.delete(families).where(eq(families.id, wedding.familyId)).run();
 
@@ -3102,16 +2780,11 @@ describe("the retention cohort", () => {
   });
 });
 
-// The day a wedding's three years from creation run out, worked out once and
-// shared by the sweep and the organiser portal's warning: the sweep never takes
-// a wedding before it, and takes it at every run after.
 describe("the three-year bound from creation", () => {
   it("takes no wedding created on the 1 March three years before a 29 February run, until its anniversary", async () => {
     const db = freshDb();
     const undated = [{ startAt: "TBD by the couple", endAt: "" }];
-    // Its anniversary is 1 March 2028: a run at 04:00 on 29 February is early.
     const firstOfMarch = makeWeddingWithTimes(db, undated, new Date("2025-03-01T01:00:00.000Z"));
-    // Its anniversary, 28 February 2028, has passed.
     const lastOfFebruary = makeWeddingWithTimes(db, undated, new Date("2025-02-28T23:00:00.000Z"));
 
     await runOn(db, retentionService.sweepExpiredGuestData(new Date("2028-02-29T04:00:00.000Z")));
@@ -3137,8 +2810,6 @@ describe("the three-year bound from creation", () => {
       ]) {
         const createdAt = Math.floor((day + offset) / 1000);
         const bound = creationBoundAt(createdAt).getTime();
-        // Two days either side of the anniversary, at midnight, the cron's
-        // hour and the last minute of the day.
         const anniversary = new Date(day);
         anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 3);
         for (let d = -2; d <= 2; d++) {
@@ -3164,7 +2835,6 @@ describe("the three-year bound from creation", () => {
 describe("the organiser portal's warning of the three-year bound", () => {
   const AT = SWEEP_AT;
   const undated = [{ startAt: "TBD by the couple", endAt: "" }];
-  /** The created_at whose bound falls `days` days after the run. */
   const boundIn = (days: number) => {
     const created = new Date(AT.getTime() + days * DAY_MS);
     created.setUTCFullYear(created.getUTCFullYear() - 3);
@@ -3188,7 +2858,6 @@ describe("the organiser portal's warning of the three-year bound", () => {
     });
   });
 
-  // The owner's 90 days (englishstreetventures/osn#2416), to the second.
   it("warns a second inside 90 days of the bound, and not at 90 days", async () => {
     const db = freshDb();
     const createdForBoundAt = (ms: number) => {
@@ -3219,8 +2888,6 @@ describe("the organiser portal's warning of the three-year bound", () => {
     const passedEmpty = makeWeddingWithTimes(db, [], boundIn(-1));
     const near = makeWeddingWithTimes(db, undated, boundIn(30));
     const nearEmpty = makeWeddingWithTimes(db, [], boundIn(30));
-    // Its last event is two months past, so the year rule keeps it; the
-    // three years from its creation do not apply to a wedding whose dates read.
     const dated = makeWeddingWithTimes(
       db,
       [{ startAt: "2026-04-15T10:00:00+10:00", endAt: "2026-04-15T12:00:00+10:00" }],
@@ -3246,7 +2913,6 @@ describe("the organiser portal's warning of the three-year bound", () => {
     ).toEqual([0, 0, 1, 1, 1]);
   });
 
-  // The sweep keeps such a wedding, so the portal has nothing to warn of.
   it.each([
     { shape: "milliseconds", stored: Date.parse("2022-01-01T00:00:00.000Z") },
     { shape: "text", stored: "2022-01-01" },
@@ -3322,8 +2988,6 @@ describe("the organiser portal's warning of the three-year bound", () => {
     expect(statements).toHaveLength(0);
   });
 
-  // The cycle the warning exists for: past its three years, a wedding that
-  // still cannot be dated loses each household added to it at the next run.
   it("deletes a household added after the sweep at the next day's run", async () => {
     const db = freshDb();
     const wedding = makeWeddingWithTimes(

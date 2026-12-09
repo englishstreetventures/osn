@@ -3,15 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Data proof for migration 0091, which creates `task_assignees` and copies
-// 0087's single assignee onto it: one holder row for every task whose
-// `assigned_host_id` names a seat of the task's own wedding. The column and its
-// values stay, because the Worker before 0091 still reads them. The D1 replay
-// of the same file is in d1-integration.test.ts.
-//
-// 0091 is in the long-lived chain, the one dev and production ran, so the
-// chain before it is that directory: the previous baseline and everything
-// after it, in name order, as wrangler and Alchemy ran them.
 const MIGRATIONS_DIR = join(
   import.meta.dir,
   "..",
@@ -27,11 +18,6 @@ function apply(db: Database, file: string): void {
   db.exec(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
 }
 
-/**
- * 0091 as wrangler sends it, one statement at a time, so a statement SQLite
- * refuses throws here: `exec` over the whole file can stop at a failed
- * statement without throwing.
- */
 function apply0091(db: Database): void {
   const statements = readFileSync(join(MIGRATIONS_DIR, MIG_0091), "utf8")
     .split("--> statement-breakpoint")
@@ -57,12 +43,6 @@ function databaseBefore0091(): Database {
   return db;
 }
 
-/**
- * Two weddings as the chain before 0091 leaves them. On `wed_a`, `tsk_ed` is held by the
- * editor, `tsk_own` by the owner and `tsk_none` by nobody; `tsk_stray` names
- * `wed_b`'s seat, which 0087's single-column key allowed although no API path
- * wrote it. On `wed_b`, `tsk_b` is held by its owner.
- */
 function seeded(): Database {
   const db = databaseBefore0091();
   db.exec(`

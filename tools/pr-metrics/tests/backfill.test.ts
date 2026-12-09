@@ -1,15 +1,3 @@
-// `backfill.ts` recards merged pull requests in bulk and had no test at all.
-// It is the tool nobody watches: a wrong argv or a renamed `--json` field only
-// surfaces when someone runs it over hundreds of PRs and gets numbers that
-// cannot be checked by hand.
-//
-// The seam is a stubbed `gh` on `PATH`. `sh()` spawns a bare `"gh"` with no
-// `env`, so the child inherits the backfill process's environment and a
-// directory PREPENDED to `PATH` resolves the stub. Prepended, never replaced:
-// `repoProjectPaths()` and `repoRoot()` spawn `git`, and `transcriptFiles`
-// spawns `sh -c ls`, so a replaced `PATH` loses them and every transcript
-// silently vanishes.
-
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -29,8 +17,6 @@ test("numstatFromApi reshapes the GitHub API's file list into numstat lines", ()
     "10\t3\tosn/api/src/auth.ts\n5\t0\twiki/notes.md\n1\t1\tbun.lock",
   );
 
-  // The lines exist to be understood by `parseNumstat`, so assert that rather
-  // than only the string: a tab swapped for a space would still look right.
   const diff = parseNumstat(numstatFromApi(files), 2);
 
   expect(diff.commits).toBe(2);
@@ -38,10 +24,6 @@ test("numstatFromApi reshapes the GitHub API's file list into numstat lines", ()
   expect(diff.loc.docs).toEqual({ added: 5, deleted: 0 });
 });
 
-// Git permits tabs and newlines in path names and the files API returns the
-// path verbatim, so a merged PR adding such a file could inject an extra record
-// into the numstat that `parseNumstat` then counts as a real file — its own
-// bucket, its own counts, its own entry in `card.diff.packages`.
 test("numstatFromApi drops a filename carrying the delimiters it formats with", () => {
   const files: ChangedFile[] = [
     { filename: "osn/api/src/real.ts", additions: 1, deletions: 0 },
@@ -55,9 +37,6 @@ test("numstatFromApi drops a filename carrying the delimiters it formats with", 
   expect(parseNumstat(numstatFromApi(files), 1).files.source).toBe(1);
 });
 
-/** Every temp directory this file makes, removed even when a fixture throws
- * partway through — `fixture()` does ~20 awaits after `mkdtemp` and each one
- * can reject, leaving a directory behind with an executable `gh` in it. */
 const tempDirs: string[] = [];
 
 afterEach(async () => {
@@ -67,17 +46,10 @@ afterEach(async () => {
 const BACKFILL = new URL("../backfill.ts", import.meta.url).pathname;
 const CARD = new URL("../index.ts", import.meta.url).pathname;
 
-/** The branch carries a trailing dash on purpose: it is legal in git
- * (`git check-ref-format --branch 'feat/foo-'` passes) and it is exactly where
- * `backfill`'s inline slug used to diverge from `branchSlug`. */
 const BRANCH = "feat/backfill-fixture-";
 const SLUG = "feat-backfill-fixture";
 const PR = 4242;
 
-/** Claude Code names a project directory after the session's cwd with `/` and
- * `.` flattened to `-`, and the collector trusts a `TASK-BRANCH:` marker only
- * from a directory this repository owns. `git` resolves symlinks, so the name
- * has to come from git rather than from `mkdtemp`. */
 async function projectDirFor(repo: string): Promise<string> {
   const proc = Bun.spawn(["git", "rev-parse", "--show-toplevel"], { cwd: repo, stdout: "pipe" });
   const top = (await new Response(proc.stdout).text()).trim();
@@ -86,21 +58,9 @@ async function projectDirFor(repo: string): Promise<string> {
   return top.replaceAll(/[/.]/g, "-");
 }
 
-/**
- * A throwaway git repository, a sessions tree whose project directory this
- * repo owns, and a stubbed `gh`.
- *
- * A git repository and not a plain temp dir, deliberately: from a non-git
- * directory both `git` calls in `repoProjectPaths()` fail, it returns `[]`, and
- * `ownedByRepo` then answers `true` for everything — the test would pass
- * without ever exercising ownership.
- */
 async function fixture(options: { withTranscript: boolean; withBranch?: boolean }) {
   const dir = await mkdtemp(join(tmpdir(), "pr-metrics-backfill-"));
   tempDirs.push(dir);
-  // Identity through the environment and signing through `-c` rather than three
-  // `git config` spawns: `fixture()` is the largest line item in this file's
-  // runtime and every spawn here is paid five times.
   const git = async (...args: string[]) => {
     const proc = Bun.spawn(["git", "-c", "commit.gpgsign=false", ...args], {
       cwd: dir,
@@ -122,9 +82,6 @@ async function fixture(options: { withTranscript: boolean; withBranch?: boolean 
   await git("add", ".");
   await git("commit", "-qm", "seed");
 
-  // Only the test that also runs `card` needs a real branch: `index.ts` resolves
-  // `git diff --numstat main...HEAD` against it, while `backfill.ts` takes every
-  // branch name from the stubbed `gh` JSON and never touches a local ref.
   if (options.withBranch) {
     await git("checkout", "-qb", BRANCH);
     await mkdir(join(dir, "osn", "api", "src"), { recursive: true });
@@ -139,7 +96,6 @@ async function fixture(options: { withTranscript: boolean; withBranch?: boolean 
   await mkdir(subagents, { recursive: true });
 
   if (options.withTranscript) {
-    // The orchestrator session runs on `main` and dispatches with the marker.
     await writeFile(
       join(project, "sess-1.jsonl"),
       `${JSON.stringify({
@@ -165,7 +121,6 @@ async function fixture(options: { withTranscript: boolean; withBranch?: boolean 
       join(subagents, "agent-worker.meta.json"),
       JSON.stringify({ agentType: "implementer", toolUseId: "toolu_dispatch", spawnDepth: 1 }),
     );
-    // Stamped `main` — inherited from the parent session, wrong by construction.
     await writeFile(
       join(subagents, "agent-worker.jsonl"),
       [400, 600]
@@ -185,12 +140,6 @@ async function fixture(options: { withTranscript: boolean; withBranch?: boolean 
     );
   }
 
-  // A SECOND project directory, with a name this repository does not own,
-  // carrying the same marker for the same branch. `repoPaths` is what stops
-  // another checkout's transcript — MCP server names, private skill names —
-  // being attributed to a card this repo commits publicly, and a positive-only
-  // fixture cannot tell a working scope check from one that admits everything.
-  // Its 9999 tokens must not appear in any assertion below.
   const foreign = join(sessions, "-Users-ac--work-otherproj-main", "sess-1", "subagents");
   await mkdir(foreign, { recursive: true });
   await writeFile(
@@ -228,9 +177,6 @@ async function fixture(options: { withTranscript: boolean; withBranch?: boolean 
     })}\n`,
   );
 
-  // The stub. Executable with a shebang, or Bun skips it and silently resolves
-  // the REAL `gh` further down PATH — verified on Bun 1.4.0 — which would send
-  // the test to the network with the developer's credentials.
   const binDir = join(dir, "bin");
   await mkdir(binDir, { recursive: true });
   const log = join(dir, "gh-calls.log");
@@ -252,8 +198,6 @@ esac
   );
   await chmod(join(binDir, "gh"), 0o755);
 
-  // Assert the mode rather than trusting the `chmod` above. A comment saying
-  // why something is safe is intent; this is the control.
   expect((await stat(join(binDir, "gh"))).mode & 0o111).toBeGreaterThan(0);
 
   return { dir, sessions, binDir, log, git };
@@ -266,14 +210,6 @@ async function runBackfill(f: Awaited<ReturnType<typeof fixture>>, extra: string
       cwd: f.dir,
       stdout: "pipe",
       stderr: "pipe",
-      // Prepend, never replace: `git` and `sh` are still needed.
-      //
-      // The tokens are blanked as a SECOND line of defence. Shadowing on PATH
-      // is the happy path, but it fails on any exec error — a `noexec` TMPDIR,
-      // a filesystem that drops the execute bit, an MDM policy — and the real
-      // `gh` then resolves further down. With no credentials that fall-through
-      // exits non-zero and the test fails loudly offline, instead of quietly
-      // going online with the developer's account.
       env: {
         ...process.env,
         PATH: `${f.binDir}:${process.env.PATH}`,
@@ -282,10 +218,6 @@ async function runBackfill(f: Awaited<ReturnType<typeof fixture>>, extra: string
         GH_ENTERPRISE_TOKEN: "",
         GH_CONFIG_DIR: join(f.dir, "gh-config"),
         GH_NO_UPDATE_NOTIFIER: "1",
-        // The stub reads its log path from here rather than having it
-        // interpolated into its own source: `JSON.stringify` escapes `"` and
-        // `\` but leaves `$` and backticks live inside a double-quoted shell
-        // word, and this path descends from `TMPDIR`.
         GH_CALL_LOG: f.log,
       },
     },
@@ -306,41 +238,26 @@ test("backfill cards a marked subagent, and agrees with `card` on both figure an
 
     expect(run.exitCode).toBe(0);
 
-    // The stub was actually reached — without this the test passes just as well
-    // against the real `gh` failing on a PR number no repository has.
     const calls = await readFile(f.log, "utf8");
     expect(calls).toContain("pr list");
     expect(calls).toContain(`repos/englishstreetventures/osn/pulls/${PR}/files`);
-    // One batched GraphQL document, not a REST call per pull request.
     expect(calls).toContain("api graphql");
     expect(calls).not.toContain("--jq .commits");
 
-    // The filename `branchSlug` would produce, not the inline slug: a trailing
-    // dash is where the two used to differ.
     const backfilled = JSON.parse(await readFile(join(f.dir, "cards", `${SLUG}.json`), "utf8")) as {
       spend: { usd_equivalent: number; by_actor: Record<string, { tokens: { output: number } }> };
       issue: { number: number | null; labels: string[] };
       complexity: { declared: number | null; method: string };
     };
 
-    // Assert the marker path FIRST. Equality alone can pass vacuously: if
-    // ownership were broken for both tools they would agree on a number that
-    // never included the subagent at all.
-    // 1000, never 10999: the foreign project's marked transcript names this
-    // same branch and must be rejected on ownership alone.
     expect(backfilled.spend.by_actor.subagent?.tokens.output).toBe(1000);
     expect(backfilled.spend.by_actor.main?.tokens.output).toBe(0);
 
-    // This fixture's PR has no linked issue (`closingIssuesReferences: []`) —
-    // a rating must never be guessed for it.
     expect(backfilled.issue.number).toBeNull();
     expect(backfilled.issue.labels).toEqual([]);
     expect(backfilled.complexity.declared).toBeNull();
     expect(backfilled.complexity.method).toBe("none");
 
-    // Now the agreement the doc comment has only ever asserted in prose. Read
-    // the JSON: both tools print `toFixed(2)`, so comparing stdout compares
-    // two-decimal roundings.
     const live = Bun.spawn(
       [
         "bun",
@@ -369,9 +286,6 @@ test("backfill cards a marked subagent, and agrees with `card` on both figure an
   }
 });
 
-// `wiki/conventions/session-metrics.md` §Backfilling states this rule and
-// nothing tested it: a zero-cost card is indistinguishable from a genuinely
-// cheap one once it is in the datalake, and it drags every average it touches.
 test("a merged PR with no local transcript is skipped, not written as a zero card", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -380,13 +294,8 @@ test("a merged PR with no local transcript is skipped, not written as a zero car
     expect(stdout).toContain("wrote 0 card(s)");
     expect(stdout).toContain(String(PR));
 
-    // Every test that spawns backfill proves the stub answered, not the real
-    // `gh` — otherwise this one would fail on the assertions above only after
-    // an authenticated call had already gone out.
     expect(await readFile(f.log, "utf8")).toContain("pr list");
 
-    // `mkdirSync` sits inside the write branch, so on a skip the directory is
-    // never created — assert absence, not emptiness.
     expect(await Bun.file(join(f.dir, "cards", `${SLUG}.json`)).exists()).toBe(false);
     const dir = Bun.spawnSync(["test", "-d", join(f.dir, "cards")]);
     expect(dir.exitCode).not.toBe(0);
@@ -404,8 +313,6 @@ test("--dry-run reports what it would write and writes nothing", async () => {
     expect(stdout).toContain(`#${PR}`);
     expect(await Bun.file(join(f.dir, "cards", `${SLUG}.json`)).exists()).toBe(false);
 
-    // The three `gh` calls run BEFORE the dry-run branch, so the stub is still
-    // exercised — a dry run is not an offline run.
     const calls = await readFile(f.log, "utf8");
     expect(calls).toContain("pr list");
     expect(calls).toContain("api graphql");
@@ -414,15 +321,9 @@ test("--dry-run reports what it would write and writes nothing", async () => {
   }
 });
 
-// `branchSlug` is not injective: `feat/x-`, `feat-x` and `feat/x` all slug to
-// `feat-x`. `card` writes one file per run so it cannot notice; `backfill`
-// writes many in one pass and can. A silently overwritten card is
-// indistinguishable from a PR that was never backfilled, which is the same
-// failure the file already refuses for zero-cost cards.
 test("backfill warns rather than silently overwriting when two branches share a slug", async () => {
   const f = await fixture({ withTranscript: true });
   try {
-    // A second merged PR whose different branch name slugs to the same file.
     await writeFile(
       join(f.binDir, "gh"),
       `#!/bin/sh
@@ -441,8 +342,6 @@ esac
     );
     await chmod(join(f.binDir, "gh"), 0o755);
 
-    // Both branches need transcripts, or the second is skipped before the
-    // collision can happen.
     const project = join(f.sessions, await projectDirFor(f.dir));
     await writeFile(
       join(project, "sess-2.jsonl"),
@@ -465,9 +364,6 @@ esac
   }
 });
 
-// `backfill.ts` guards `gh pr list` failing and exits 1 with a message naming
-// authentication. The stub always exited 0, so that path had never run — and it
-// is the path a developer hits first, on the day their `gh` token expires.
 test("a failing `gh pr list` exits non-zero and says so, rather than carding nothing quietly", async () => {
   const f = await fixture({ withTranscript: true });
   try {
@@ -485,12 +381,6 @@ exit 1
 
     expect(exitCode).toBe(1);
 
-    // The FIRST line, not a substring of the whole stream. Bun prints a source
-    // excerpt when a script throws, and that excerpt quotes the very
-    // `console.error` line this asserts on — so `toContain` over all of stderr
-    // passes just as happily on a crash as on the handled path, which is the
-    // opposite of what this test is for. A crash's first line is the excerpt's
-    // `110 | …`; the handled path's is the message itself.
     const firstLine = stderr.trim().split("\n")[0] ?? "";
 
     expect(firstLine).toContain("pr-metrics backfill:");
@@ -501,9 +391,6 @@ exit 1
   }
 });
 
-// The whole point of the batching: `gh` invocations must grow with the number of
-// pull requests once, not twice. Before this, a `--limit 100` run made 201 calls
-// and took about 150 s; the count is what stops that returning unnoticed.
 test("one gh call per carded PR for files, plus one batched query, and no per-PR commits call", async () => {
   const f = await fixture({ withTranscript: true });
   try {
@@ -511,8 +398,6 @@ test("one gh call per carded PR for files, plus one batched query, and no per-PR
 
     const calls = (await readFile(f.log, "utf8")).split("\n").filter(Boolean);
 
-    // One `repo view` per run, `pr list`, one `api graphql`, one `/files` for
-    // the single carded PR.
     expect(calls).toHaveLength(4);
     expect(calls.filter((c) => c.includes("repo view"))).toHaveLength(1);
     expect(calls.filter((c) => c.includes("api graphql"))).toHaveLength(1);
@@ -523,10 +408,6 @@ test("one gh call per carded PR for files, plus one batched query, and no per-PR
   }
 });
 
-// The bug this file exists to catch: `backfill` must read a rating off the
-// pull request's LINKED ISSUE, never the pull request's own labels (which
-// this repository never sets) — and the fetch has to work across two pull
-// requests sharing one batched `nodes(ids:)` document, not just one.
 test("backfill reads complexity off the linked issue's labels, in one batched nodes(ids:) call", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -583,7 +464,6 @@ esac
     const run = await runBackfill(f);
     expect(run.exitCode).toBe(0);
 
-    // One batched call for both issues' labels, not one per pull request.
     const calls = (await readFile(f.log, "utf8")).split("\n").filter(Boolean);
     expect(calls.filter((c) => c.includes("nodes(ids:"))).toHaveLength(1);
 
@@ -600,8 +480,6 @@ esac
     expect(cardA.complexity.declared).toBe(3);
     expect(cardA.complexity.method).toBe("unconfirmed");
 
-    // The linked issue has no `complexity:` label — a real, checked "none",
-    // not a skipped fetch: `issue.labels` still carries what was found.
     const cardB = JSON.parse(await readFile(join(f.dir, "cards", `${slugB}.json`), "utf8")) as {
       issue: { number: number | null; labels: string[] };
       complexity: { declared: number | null; method: string };
@@ -615,10 +493,6 @@ esac
   }
 });
 
-// `backfill.ts`'s own rule ("a card must never claim to have checked
-// something it did not") applies to a rating exactly as it does to spend: a
-// lookup that never resolved must not read the same as one that resolved and
-// found nothing.
 test("a failed label lookup is reported and left unrated, not written as a checked none", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -674,9 +548,6 @@ esac
   }
 });
 
-// The backfill is run again whenever the tool learns something new — a price
-// list, a label source. Rewriting every card it touches buries the handful that
-// changed under a hundred one-line timestamp diffs.
 test("a second backfill over unchanged inputs rewrites nothing", async () => {
   const f = await fixture({ withTranscript: true });
   try {
@@ -702,8 +573,6 @@ test("a second backfill over unchanged inputs rewrites nothing", async () => {
   }
 });
 
-// The review counts come from report files that are gone by merge time, so a
-// backfill that rebuilt the card without them would erase the only record.
 test("a backfill keeps the review counts the card on disk already holds", async () => {
   const f = await fixture({ withTranscript: true });
   try {
@@ -730,9 +599,6 @@ test("a backfill keeps the review counts the card on disk already holds", async 
   }
 });
 
-// `retro` commits the card before the branch's first push, when the pull
-// request has no number yet. The backfill that fills the number in must keep
-// what only that card recorded.
 test("a backfill keeps the review counts and rating of a card written before its pull request opened", async () => {
   const f = await fixture({ withTranscript: true });
   try {
@@ -766,12 +632,8 @@ test("a backfill keeps the review counts and rating of a card written before its
   }
 });
 
-// --- one branch name, several merged pull requests ---------------------------
-
 const LATER_PR = 5000;
 
-/** A stub `gh` listing the given merged pull requests, newest first as the
- * real listing is, all on `BRANCH` unless they say otherwise. */
 async function stubListing(
   f: Awaited<ReturnType<typeof fixture>>,
   pulls: { number: number; mergedAt: string }[],
@@ -810,8 +672,6 @@ esac
   await chmod(join(f.binDir, "gh"), 0o755);
 }
 
-/** A second session on `BRANCH`, two days after the first pull request merged:
- * 100 output tokens that belong to the later pull request alone. */
 async function laterSession(f: Awaited<ReturnType<typeof fixture>>) {
   const project = join(f.sessions, await projectDirFor(f.dir));
   await writeFile(
@@ -835,7 +695,6 @@ async function laterSession(f: Awaited<ReturnType<typeof fixture>>) {
   );
 }
 
-/** A card already on disk, as an earlier run or `retro` would have left it. */
 async function plantCard(
   f: Awaited<ReturnType<typeof fixture>>,
   file: string,
@@ -863,10 +722,6 @@ async function readCard(f: Awaited<ReturnType<typeof fixture>>, file: string) {
   return JSON.parse(await readFile(join(f.dir, "cards", file), "utf8")) as WrittenCard;
 }
 
-// A card that names no pull request is the one `retro` wrote before a push. On a
-// reused branch name, one written after the earlier pull request merged is the
-// later one's, so a backfill of the earlier one neither takes its review counts
-// nor writes over it.
 test("a card written before a later pull request on the same branch name opened is not the earlier one's", async () => {
   const f = await fixture({ withTranscript: true });
   try {
@@ -910,9 +765,6 @@ test("a card written before a later pull request on the same branch name opened 
   }
 });
 
-// The case the cards were wrong about: #984 and #1375 shared one branch name,
-// and a backfill over both wrote the later card over the earlier one, carrying
-// both pull requests' sessions.
 test("two merged pull requests on one branch name get two cards, each from its own records", async () => {
   const f = await fixture({ withTranscript: true });
   try {
@@ -940,7 +792,6 @@ test("two merged pull requests on one branch name get two cards, each from its o
     expect(second.window.first_ts).toBe("2026-09-11T09:00:00.000Z");
     expect(second.spend.tokens.output).toBe(100);
 
-    // A second pass finds both cards already right and touches neither.
     const again = await runBackfill(f);
     expect(again.stdout).toContain("wrote 0 card(s).");
     expect(again.stdout).toContain("left 2 card(s) untouched");
@@ -949,8 +800,6 @@ test("two merged pull requests on one branch name get two cards, each from its o
   }
 });
 
-// `--limit` reaches back only so far: the earlier pull request may be in no
-// listing, and its card on disk is then the only record that it exists.
 test("a card on disk for an earlier pull request outside the listing keeps its file", async () => {
   const f = await fixture({ withTranscript: true });
   try {
@@ -972,8 +821,6 @@ test("a card on disk for an earlier pull request outside the listing keeps its f
   }
 });
 
-// Once the earlier pull request's transcripts age out, its window is empty. A
-// zero card written over its measured one would read like a cheap pull request.
 test("a pull request whose window holds no records is held back, its card untouched", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -1016,9 +863,6 @@ test("an earlier pull request with no known merge time holds the later one back"
   }
 });
 
-// A slug neighbour's card left by an earlier run: `feat-backfill-fixture` is
-// another branch name that flattens to the same file. The in-run collision
-// check cannot see it, since this run never claimed the file.
 test("backfill never writes over another pull request's card left by an earlier run", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -1062,9 +906,6 @@ esac
   }
 });
 
-// --- the repository a linked issue belongs to --------------------------------
-
-/** A stub `gh` answering the given `case` arms, logging every call. */
 async function stubGh(f: Awaited<ReturnType<typeof fixture>>, arms: string) {
   await writeFile(
     join(f.binDir, "gh"),
@@ -1082,7 +923,6 @@ esac
   await chmod(join(f.binDir, "gh"), 0o755);
 }
 
-/** One main-thread session on `branch`, so the pull request has spend to card. */
 async function sessionOn(f: Awaited<ReturnType<typeof fixture>>, branch: string) {
   const project = join(f.sessions, await projectDirFor(f.dir));
   await mkdir(project, { recursive: true });
@@ -1124,9 +964,6 @@ function prListing(
 
 const RATED = '{"data":{"nodes":[{"labels":{"nodes":[{"name":"complexity:3"}]}}]}}';
 
-// GitHub redirects a renamed owner, so every `gh` call succeeds with the old
-// name — and then a typed-string comparison read every issue in this repository
-// as foreign and wrote `not-fetched` on every card.
 test("backfill reads an in-repo issue's rating when --repo names the repository by an old name", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -1149,7 +986,6 @@ test("backfill reads an in-repo issue's rating when --repo names the repository 
     expect(card.issue.number).toBe(970);
     expect(card.complexity).toEqual({ declared: 3, method: "confirmed", issues: 1 });
 
-    // Every later call uses the canonical name, not the redirected one.
     const calls = await readFile(f.log, "utf8");
     expect(calls).toContain("repos/englishstreetventures/osn/pulls/8001/files");
     expect(calls).not.toContain("repos/xchromo/osn/");
@@ -1215,8 +1051,6 @@ test("backfill names the body's first Closes issue and sums every one the merge 
   }
 });
 
-// A backfill that cannot read a label must not erase the rating a card already
-// holds: the card on disk is the record, and the next run may have the network.
 test("backfill never replaces a rating on disk with a lookup that failed", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -1256,11 +1090,6 @@ test("backfill never replaces a rating on disk with a lookup that failed", async
   }
 });
 
-// A card before version 3 rates one issue. Under version 3 `declared` is the sum over
-// every issue the pull request closes, so one issue's rating cannot be carried
-// into a rebuilt card for a pull request that closes several: it would count
-// four issues of work at one issue's rating. When this run cannot read the sum
-// either, the card on disk stays exactly as it was, on its old version.
 test("backfill leaves a one-issue card alone rather than relabel it as a batched sum", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -1298,11 +1127,6 @@ test("backfill leaves a one-issue card alone rather than relabel it as a batched
   }
 });
 
-// `wiki/conventions/session-metrics.md` §Backfilling: a pull request that links
-// no issue here takes its rating from the tracker issues GitHub registered as
-// closed — their `complexity:` pair and nothing else. The tracker's ids go in a
-// call of their own, so a tracker the token cannot read never costs a public
-// lookup, and its other labels are dropped as the answer arrives.
 const TRACKER = "englishstreetventures/osn-tracker";
 const TRACKER_FINDING =
   '{"data":{"nodes":[{"labels":{"nodes":[{"name":"severity:high"},{"name":"area:security"},{"name":"needs:decision"},{"name":"complexity:3"},{"name":"complexity:unconfirmed"}]}}]}}';
@@ -1328,7 +1152,6 @@ test("backfill rates a tracker-only pull request from the tracker and writes non
 
     const text = await readFile(join(f.dir, "cards", `${branchSlug(branch)}.json`), "utf8");
     const card = JSON.parse(text) as Card;
-    // The tracker issue's number is private, so it is not recorded at all.
     expect(card.issue.number).toBeNull();
     expect(card.issue.labels).toEqual([]);
     expect(card.complexity).toEqual({ declared: 3, method: "unconfirmed", issues: 1 });
@@ -1367,9 +1190,6 @@ test("backfill records not-fetched for a tracker issue the token cannot resolve"
   }
 });
 
-// Beside an issue here, the tracker issues a pull request closes are its own
-// review findings, filed and fixed on the branch: they add nothing to the sum,
-// so their ids are never sent.
 test("backfill never asks the tracker about a pull request that closes an issue here", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -1400,10 +1220,6 @@ test("backfill never asks the tracker about a pull request that closes an issue 
   }
 });
 
-// A card is public, and the rating on disk is kept only as a number. Its issue
-// block is kept only when this run links that issue to this repository: a
-// tracker number or tracker labels on a card written some other way never
-// survive a backfill.
 test("backfill keeps a rating on disk but not an issue this repository does not link", async () => {
   const f = await fixture({ withTranscript: false });
   try {
@@ -1489,8 +1305,6 @@ test("backfill strips a tracker issue's number and labels from a card it cannot 
   }
 });
 
-// The warning counts what the sum would cover — on a tracker-only pull request,
-// the tracker issues it closes, not the none it closes here.
 test("backfill leaves an issueless tracker-only card as it is and counts the issues the sum covers", async () => {
   const f = await fixture({ withTranscript: false });
   try {

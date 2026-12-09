@@ -8,7 +8,7 @@ related:
   - "[[access-control]]"
   - "[[billing-api]]"
   - "[[cire-vendor-billing]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -43,7 +43,7 @@ Global directory of vendors. One row per vendor business (not per wedding). A ve
 
 ### `directory_vendor_categories`
 
-The service categories a listing offers, many per listing: `(directory_vendor_id, category)` is the primary key, and `directory_vendor_id` cascades on delete. `category` is one of the keys in [`cire/api/src/lib/service-categories.ts`](../../cire/api/src/lib/service-categories.ts).
+The service categories a listing offers, many per listing: `(directory_vendor_id, category)` is the primary key, and `directory_vendor_id` cascades on delete. `category` is one of the keys in [`cire/api/src/lib/service-categories.ts`](../../cire/api/src/lib/service-categories.ts). The vendor portal keeps its own copy of the list in `cire/vendor/src/lib/service-categories.ts`; change the two together, by hand.
 
 ### `vendors`
 
@@ -239,7 +239,7 @@ The vendor self-service portal (`vendor.cireweddings.com`) is a static Astro + S
 | Org picker | `/` (authenticated, no listing) | `OrgPicker` island — lists the vendor's existing OSN orgs; on pick, transitions to the listing editor. **The portal does NOT create organisations** — an org is an OSN account-level entity created in the OSN app. A vendor with no org sees an `EmptyState` and must create one in musubi first. _Follow-up closed 2026-08-06:_ the empty state is now a **link** to `PUBLIC_OSN_ACCOUNT_URL`/settings/organisations, not two paragraphs of instructions with nothing to click. |
 | Listing editor | `/` (authenticated, listing found) | `ListingEditor` island — loads the vendor's directory listing via `GET /api/vendor/listing` and lets them update name, description, category, website URL; saves via `PUT /api/vendor/listing` |
 | Organisation billing | `/#/orgs/<id>/billing` (authenticated) | `BillingPanel`, the open organisation's Billing view beside its listing, picked from a strip: Vendor Pro's state, its plans and "Manage billing", and where Stripe sends the vendor back. See [[cire-vendor-billing#What the vendor sees]] |
-| Claim landing | `/claim` | `ClaimApp` island — renders a claim preview (listing name + organiser) from `GET /api/vendor/claim/preview?token=<raw>`; on "Accept" calls `POST /api/vendor/claim` with the raw token + selected org id; strips the token from the URL via `history.replaceState` immediately on mount (**token-strip**) |
+| Claim landing | `/claim` | `ClaimApp` island — renders a claim preview (listing name + organiser) from `GET /api/vendor/claim/preview?token=<raw>`; on "Accept" calls `POST /api/vendor/claim` with the raw token + selected org id; strips the token from the URL via `history.replaceState` immediately on mount (**token-strip**). Sign-in is a redirect to musubi and back, which unloads the page, so the token waits in `sessionStorage` until the claim lands, then goes |
 
 ### API surface
 
@@ -261,6 +261,10 @@ The deltas — narrower measure, no italic, a three-name haptics vocabulary,
 account management as a link out rather than an in-portal panel — are recorded
 in **`cire/vendor/DESIGN.md`**, which is deliberately a delta document: the
 system itself lives in `cire/host/DESIGN.md`.
+
+**The profile menu loads late.** `TopBar.tsx` imports `ProfileMenu` with `lazy()`: Kobalte's dropdown menu is about 28.6 KB gzip, and the island is `client:only`, so anything on its path holds back the first real frame. The organiser portal loads it eagerly, since it ships Kobalte already. A menu opened by code waits one frame (`ProfileMenu.tsx`): Kobalte installs its dismiss listeners on mount, and an open menu reads its own opening click as a click outside and closes.
+
+*Unverified — no command or date recorded for the 28.6 KB figure.*
 
 The ramps are **copied, not imported** (a cross-package CSS import would make
 Tailwind scan the other package's source). `cire/vendor/tests/styles/tokens.test.ts`

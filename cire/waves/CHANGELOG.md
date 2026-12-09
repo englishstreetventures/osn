@@ -1,5 +1,18 @@
 # @cire/waves
 
+## 0.1.6
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/color@0.3.10
+
+## 0.1.5
+
+### Patch Changes
+
+- 7434743: Delete prose comments, as `landmines-style/no-comments` requires. One-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and the `@license` header stay. No code changes.
+
 ## 0.1.4
 
 ### Patch Changes

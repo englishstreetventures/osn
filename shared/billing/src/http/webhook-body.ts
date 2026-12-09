@@ -1,11 +1,4 @@
 /**
- * Reading a webhook body safely, before anything has authenticated it.
- *
- * The signature is over the body, so the body must be in hand before it can be
- * checked, and until then its size is whatever the sender chose.
- */
-
-/**
  * The most a webhook event can be, in bytes.
  *
  * The endpoint is public and unauthenticated: the signature IS the
@@ -39,13 +32,9 @@ export async function readBoundedText(request: Request, max: number): Promise<st
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = "";
-  // Each chunk is counted before the next is pulled, so there is nothing here
-  // to run concurrently.
   for await (const chunk of body) {
     bytes += chunk.byteLength;
     if (bytes > max) return null;
-    // `stream: true` so a multi-byte character split across two chunks decodes
-    // as one character: the signature is over the exact text.
     text += decoder.decode(chunk, { stream: true });
   }
   return text + decoder.decode();

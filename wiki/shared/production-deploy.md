@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -223,6 +223,9 @@ node -e "const {subtle}=globalThis.crypto; subtle.generateKey({name:'ECDSA',name
 
 Store the `private:` value as `OSN_JWT_PRIVATE_KEY` and `public:` as `OSN_JWT_PUBLIC_KEY`
 (both base64-encoded JWK JSON). Treat the private key like any other secret.
+A public JWK pasted into the private slot imports without error but can only verify, so
+`buildAppDeps` (`osn/api/src/build-deps.ts`) fails the boot when the private key lacks
+the `sign` usage, rather than letting every token mint fail at request time.
 
 #### Rotate the signing key (dev only)
 
@@ -555,6 +558,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 | `PULSE_API_URL` / `ZAP_API_URL` / `CIRE_API_URL` | `[env.production.vars]` (dev: the musubi stack) | `ZAP_API_URL` set: `https://zap.cireweddings.com`; `CIRE_API_URL` set: `https://api.cireweddings.com`; `PULSE_API_URL` unset | Where the account deletion's preview, fan-out and session end, and the account export, reach each app (`services/deletion-apps.ts`). No fallback: a deployed tier with neither an app's URL nor its name in `OSN_DELETION_ABSENT_APPS` holds every deletion (409 `could_not_check`), and a URL that is not `https:` fails the Worker's boot (503). [[account-deletion#The app contract]] |
 | `OSN_DELETION_ABSENT_APPS` | `[env.production.vars]` (dev: the musubi stack) | Set: `pulse` | Apps this tier does not run, comma-separated: the deletion skips them. A name that is no app fails the boot (503), and so does an app both given a URL and listed. pulse-api has no Worker on any tier. `musubi/infra/tests/deletion-apps.test.ts` holds the stack's values to the tier's hosts. |
 | `OSN_DELETION_FANOUT_MAX_JOBS` | `[env.production.vars]` | Set: `50` | Deletion jobs one fan-out pass reaches, and accounts one hard-delete pass erases, from 1 to 200 (`index.ts` `scheduled`). Unset, as on dev, it is 4, inside Workers Free's 50 D1 queries a cron run ([[free-tier-limits]]). |
+| `OSN_BILLING_FORGET_MAX_PASSES` | `[env.production.vars]` | Set: `3` | Passes of the billing forget queue one cron run makes, from 1 to 3, each up to 8 `forget` calls to the billing Worker; another pass runs only while the last was full and the Worker answered `ok: true` for at least one (`index.ts` `scheduled`). Unset, as on dev, it is 1, inside Workers Free's 50 D1 queries a cron run ([[free-tier-limits]]). A value outside 1 to 3 is logged and one pass made. [[account-deletion#Organisation billing]] |
 | `CIRE_OIDC_CLIENT_ID` | `[env.production.vars]` | Set: `cid_cire` | cire's OIDC client id, which every cire organiser-session revoke needs: it finds the account's profiles that signed in to cire by their consent to this client. Ending them goes to `CIRE_API_URL` (row above), which with this must equal cire-api's own `CIRE_API_ORIGIN` / `CIRE_OIDC_CLIENT_ID`; `cire/infra/tests/cross-stack.test.ts` holds them equal. Nothing is sent while `CIRE_INTERNAL_REVOKE_SECRET` is unset or shorter than 32 characters: each sign out everywhere else, each revoke of cire's connection and each soft delete of an account logs `cire organiser sessions not revoked: back-channel unconfigured` instead. |
 | `CIRE_INTERNAL_REVOKE_SECRET` | `wrangler secret put` | Optional; set on production 2026-11-19 | The bearer cire-api's organiser-session revoke checks, at least 32 characters (osn-api treats a shorter one as unset). Same value on cire-api; how to set it is in the pre-deploy table at the top of this page. |
 | `OSN_ARC_KID_SECRET` | `wrangler secret put` (§5.11) | **Yes** | Keys the MAC on osn-api's outbound ARC key ids, held for that alone. osn-api answers 503 while it equals `INTERNAL_SERVICE_SECRET`, and on a deployed tier while it is unset or shorter than 32 characters. Same value on zap-api and cire-api; check it before the put, as §5.11 says. |
@@ -789,6 +793,8 @@ and [`scripts/production-operator.ts`](../../scripts/production-operator.ts):
   nothing and fails, pointing at the registration above. It sets one fixed value, so
   dispatching again is safe.
 
+Every action in `scripts/production-operator.ts` keeps three rules, because run logs on this repository are public. No path prints a token, a bearer, an account id, a row or a response body. No request follows a redirect, so a bearer reaches only the host the action names. The script runs under `bun --no-install`, so a package import fails rather than being fetched beside a production secret.
+
 The address is built in code, never typed at dispatch: the organiser portal's origin
 (`PRODUCTION_HOSTS.cireHost` in
 [`shared/infra/src/production-sites.ts`](../../shared/infra/src/production-sites.ts)) and
@@ -968,7 +974,7 @@ values, with the live endpoint and its ten events, is in
 
 Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the gate that sends an enquiry to a vendor without a subscription by email. cire-api holds no Stripe key for it; it asks the billing Worker over the `BILLING` service binding ([[billing-api]]). Production declares neither the binding nor the three flags, so production mounts no billing route and routes every enquiry as for a subscriber. The system, the order of the steps and what each waits on: [[cire-vendor-billing#Launch order]].
 
-**Before anything here:** the billing Worker exists in production ([[billing-api#Production]]), and [#2732](https://github.com/englishstreetventures/osn/issues/2732) has shipped, so deleting an organisation erases its billing. Production checkout stays off until it has.
+**Before anything here:** a musubi production release has deployed the billing Worker ([[billing-api#Production]]) and osn-api's `BILLING` binding to its `BillingErasure`, so deleting an organisation erases its billing ([[account-deletion#Organisation billing]]). Production checkout stays off until it has.
 
 **Then, each in its own release:**
 
@@ -1357,6 +1363,8 @@ surface's record job, which runs only when its stack job deployed, its compare s
 read every Worker, and its smoke check passed ([[infrastructure-as-code#The dev deploy]]). Every production surface has one,
 so the dev gate applies to all ten, zap-api included. Pulse landing deploys to dev
 only; the planner never offers it to production.
+
+`scripts/release-plan.ts` treats a Deployment record as a claim, since anyone who can write Deployments can create one and point its status at any job. A record counts only when the job it links succeeded at the record's commit, in a run of a deploying workflow on `main` of this repository. It lists a run's jobs with `filter=all`: by default GitHub lists only the latest attempt's jobs, and a record can link a job from an earlier attempt. Any GitHub API error fails the plan. A planner that shipped everything when it could not read the records would hide the fault behind an approval.
 
 ### 5.1 osn-api (Worker)
 
@@ -2281,6 +2289,15 @@ exactly the scopes its last call listed. On dev the musubi stack seeds this
 registration with all five, so nobody runs this there
 ([[infrastructure-as-code#Seeds and the ARC registration]]).
 
+`osn-bridge.ts` is the only cire-api file that calls osn-api server to server.
+It mints ARC tokens from `@shared/crypto/jwk`, never the `@shared/crypto` barrel,
+which pulls in `bun:sqlite` and does not bundle for Workers. A malformed
+`CIRE_API_ARC_PRIVATE_KEY` turns off the features that need it, as an absent one
+does, and never throws: a throw there fails every authed request. The organiser
+address lookup sends at most 100 ids a request, osn-api's cap (it answers 422
+above it), with only a few requests in flight at once, so a large retention run
+does not flood the API that serves sign-ins.
+
 #### Changing the scopes
 
 After a release that changes the `ARC_*_SCOPE` constants has deployed osn-api and
@@ -2391,7 +2408,7 @@ which writes every API Worker's origin and every non-off site's
 | osn-api | `https://id.musubi.social/health`, `/.well-known/jwks.json` and `/health/coordination` | the same paths | 200 `{"status":"ok"}`; 200 with an ES256 key on P-256; 200 `{"ok":true}`, a write, read and remove through the coordination store ([[coordination-store#The health probe]]). The last answers only the `INTERNAL_SERVICE_SECRET` bearer, which the check sends to it alone, from the job's Environment |
 | billing-api | `POST https://billing.musubi.social/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-api#The public route]]) |
 | cire-api | `https://api.cireweddings.com/api/auth/session` | the same path | 200 `{"signedIn":false}`. cire-api has no health route — its root and `/health` answer 404 |
-| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not |
+| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
 | cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is the path cire-api's enquiry emails link, which the single-page fallback serves. |
 | cire vendor | `https://vendor.cireweddings.com/` | `/` | 200 HTML. |

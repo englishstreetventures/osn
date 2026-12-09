@@ -14,21 +14,6 @@ import {
   storyState,
 } from "../../src/lib/invite-emptiness";
 
-/**
- * `invite-emptiness.ts` is a hand-maintained mirror of
- * `cire/invites/src/components/invite-emptiness.ts`, and nothing checked that the
- * two agree. The stakes are quiet but real: these predicates decide whether the
- * builder's section tabs say a section is shown or "hidden — empty", so a drift
- * doesn't break anything visibly — it just makes the builder lie about what a
- * guest will see, and the organiser finds out from the guest.
- *
- * The two packages share no code, so a literal import-and-compare is not
- * available. What is testable is the CONTRACT both copies claim to implement,
- * asserted here case-by-case: whitespace is not content, any one field keeps a
- * section alive, and only all-absent hides it. A change to either copy that
- * isn't mirrored will fail one of these.
- */
-
 const ABSENT = [null, undefined, "", "   ", "\t", "\n", " \n\t "] as const;
 
 describe("hasText", () => {
@@ -40,8 +25,6 @@ describe("hasText", () => {
     for (const value of ["a", " a ", "0", "—", "  hello  "]) expect(hasText(value)).toBe(true);
   });
 
-  // The mirror's own docstring calls this out: an organiser who types only
-  // spaces has not filled the field, and the guest site agrees.
   it("does not count a space-only string as content", () => {
     expect(hasText(" ")).toBe(false);
   });
@@ -88,9 +71,6 @@ describe("isStoryEmpty", () => {
     expect(isStoryEmpty(story({ imageUrl: "https://cdn.example/story.jpg" }))).toBe(false);
   });
 
-  // Both copies say so explicitly: the eyebrow is a label, not content. It is
-  // not a parameter here, which is the mechanical form of that promise — adding
-  // it to one copy and not the other would change this signature.
   it("takes no eyebrow — a label cannot keep the section alive", () => {
     expect(isStoryEmpty.length).toBe(1);
     expect(Object.keys(story())).toEqual(["heading", "body", "imageUrl"]);
@@ -109,19 +89,12 @@ describe("isFooterEmpty", () => {
     expect(isFooterEmpty(footer({ message: "  ", imageUrl: "  " }))).toBe(true);
   });
 
-  // The two are independent — a note with no image renders the note, and an
-  // image with no note renders the image.
   it("is kept alive by either half on its own", () => {
     expect(isFooterEmpty(footer({ message: "With love," }))).toBe(false);
     expect(isFooterEmpty(footer({ imageUrl: "https://cdn.example/motif.svg" }))).toBe(false);
   });
 });
 
-/**
- * The switch combined with the content check — what the builder's tab state,
- * reason line and preview show. The guest module's copy of these three functions is
- * held to the same four cases (`cire/invites/tests/components/invite-emptiness.test.ts`).
- */
 type StateFn = (visible: boolean | null | undefined, content: never) => string;
 
 function stateContract<F extends StateFn>(
@@ -201,9 +174,6 @@ describe("faqState", () => {
   );
 });
 
-// The per-event blocks of the guest's details sheet. The guest site's run of
-// show keeps only an item with a 24-hour time and a label, and its policy row
-// needs a preset it knows or a note.
 describe("hasRunOfShow", () => {
   it("is empty with no items, or none with both a time and a label", () => {
     expect(hasRunOfShow([])).toBe(false);
@@ -213,7 +183,6 @@ describe("hasRunOfShow", () => {
       expect(hasRunOfShow([{ time: "16:00", label: value as string }])).toBe(false);
       expect(hasRunOfShow([{ time: value as string, label: "Tea" }])).toBe(false);
     }
-    // Exactly `HH:MM` on a 24-hour clock, as the guest site reads it.
     for (const time of ["4pm", "24:00", "16:60", "x16:00", "16:000", "6:00"]) {
       expect(hasRunOfShow([{ time, label: "Tea" }])).toBe(false);
     }

@@ -1,42 +1,3 @@
-/**
- * The invite builder's narrow preview and its two waves (`@cire/waves`,
- * `cire/host/src/components/invite/NarrowPreview.tsx`), on a phone, 390×844.
- * Shots go to `screenshots/cire-invite-preview-wave/`.
- *
- * A place the `cire-soft-shapes` flow already stands, so it signs in no more
- * than it did: the organiser's builder, on Content.
- *
- * - **Gilded** (the default): the wave is held at three points of its run
- *   through the page's development hook (`window.__cireWaves.holdGilded`),
- *   since its hand-over is a View Transition whose animations run on the
- *   document timeline, which Playwright's clock does not hold. Each held frame
- *   is shot with animations allowed: disabling them would end the transition.
- *   Released, the frame shows the composed preview with focus on it (the
- *   region "Live preview"), the builder under it inert and the button reading
- *   "Back to editing"; Back is held once on its way out too, then runs to the
- *   end, and the builder is live again with focus back on the button.
- * - **Distortion** (`?preview-wave=distortion`): the form column is the wave's
- *   first view. Its controller is read through `window.__cireWaves.distortion`;
- *   with the page clock paused mid-run, the canvas is shown and the wave
- *   running. Run to the end, the preview view is live and the form inert; Back
- *   returns the page to where it was scrolled. Its run is a function of the
- *   frame's time from the first, so the paused clock jumps over the rest of a
- *   run rather than drawing every frame of it in software GL, which keeps the
- *   `cire-soft-shapes` flow inside its two minutes.
- * - Around Gilded: the frame lies under the bar and follows it as the page
- *   moves; the mask is centred on the button; Escape goes back; Back pressed
- *   while the gold still runs turns the wave; a section chosen, or a wide
- *   window, closes it at once; with either wave's module refused, the frame
- *   opens bare. Around Distortion: opening brings the column's top under the
- *   bar, Escape on the button goes back, and the page returns to where it was
- *   scrolled; a section chosen closes it at once; a wide window, or Codes,
- *   takes the column out of the wave and back.
- * - **Reduced motion**, once each: no transition and no canvas, a fade. The
- *   Gilded one opens from the keyboard, so focus lands with the house ring.
- *
- * Only what repeats run to run is checked; the held frames are pictures.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -53,7 +14,6 @@ const WAVE = "[data-distortion-wave]";
 const GILDED_MODULE = "**/cire/waves/src/gilded/gilded.ts*";
 const DISTORTION_MODULE = "**/cire/waves/src/distortion/DistortionWave.tsx*";
 
-/** The page's development hook, as `@cire/waves` writes it. */
 interface Hooks {
   holdGilded(p: number): Promise<void>;
   releaseGilded(): void;
@@ -67,14 +27,12 @@ interface Hooks {
 }
 type WithHooks = Window & { __cireWaves?: Partial<Hooks> };
 
-/** `astro dev` draws its own toolbar over the page; it is not the page. */
 const HIDE_DEV_TOOLBAR = "astro-dev-toolbar { display: none !important; }";
 
 async function hold(page: Page, p: number): Promise<void> {
   await page.evaluate((at) => (window as WithHooks).__cireWaves!.holdGilded!(at), p);
 }
 
-/** The Gilded transition is up and its mask cut on the front. */
 async function waveHeld(page: Page): Promise<void> {
   await page.waitForFunction(() =>
     document.documentElement.style.getPropertyValue("--cire-gilded-mask").startsWith("radial-"),
@@ -91,7 +49,6 @@ async function builderInert(page: Page): Promise<boolean> {
     .evaluate((el) => el.closest("section")?.hasAttribute("inert") ?? false);
 }
 
-/** The focused element's tag and name: its `aria-label`, or its words. */
 async function focused(page: Page): Promise<string> {
   return page.evaluate(() => {
     const el = document.activeElement;
@@ -101,23 +58,16 @@ async function focused(page: Page): Promise<string> {
   });
 }
 
-/** Whether the page carries the Gilded transition's class. */
 async function gildedClass(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.classList.contains("cire-gilded"));
 }
 
-/** Whether Distortion's view `which` is inert. */
 async function layerInert(page: Page, which: "content" | "revealed"): Promise<boolean> {
   return page
     .locator(`${WAVE} > [data-dw-layer="${which}"]`)
     .evaluate((el) => el.hasAttribute("inert"));
 }
 
-/**
- * Runs a Distortion wave the paused page clock has just started to its end:
- * one frame starts the run's clock, the jump draws the next past the run's
- * length, which ends it. Leaves the clock running again.
- */
 async function distortionToEnd(page: Page): Promise<void> {
   await page.clock.runFor(32);
   await page.clock.fastForward(6000);
@@ -129,17 +79,11 @@ async function distortionToEnd(page: Page): Promise<void> {
   );
 }
 
-/** Chooses a view or a section from the phone's place menu. */
 async function choosePlace(page: Page, name: RegExp): Promise<void> {
   await page.getByRole("button", { name: /Choose a view or section/ }).click();
   await page.getByRole("menuitemradio", { name }).click();
 }
 
-/**
- * The frame lies under the view bar, across it, down to the foot: the top of
- * the phone's bottom bar when that shows, which the frame stands on so the
- * modules stay in reach, or the window's foot when it does not.
- */
 async function frameUnderBar(page: Page): Promise<boolean> {
   return page.evaluate(() => {
     const frame = document.querySelector("[data-preview-frame]")?.getBoundingClientRect();
@@ -158,7 +102,6 @@ async function frameUnderBar(page: Page): Promise<boolean> {
   });
 }
 
-/** The held mask's circle sits on the middle of the Preview button. */
 async function maskOnButton(page: Page): Promise<boolean> {
   return page.evaluate(() => {
     const mask = document.documentElement.style.getPropertyValue("--cire-gilded-mask");
@@ -202,7 +145,6 @@ export async function builderPreviewWave(
   const frame = page.locator(FRAME);
   const gildedUrl = `${origin}/#/w/${wedding}/invite/content`;
   const distortionUrl = `${origin}/?preview-wave=distortion#/w/${wedding}/invite/content`;
-  // A query of their own, so each is a new document that has not loaded the module.
   const refusedUrl = `${origin}/?refused#/w/${wedding}/invite/content`;
   const refusedDistortionUrl = `${origin}/?preview-wave=distortion&refused#/w/${wedding}/invite/content`;
 
@@ -210,14 +152,12 @@ export async function builderPreviewWave(
     await page.setViewportSize(PHONE);
     await page.emulateMedia({ reducedMotion: "no-preference" });
 
-    // ── Gilded ───────────────────────────────────────────────────────────
     await flow.step("preview wave: open the builder on a phone", () =>
       openBuilder(page, gildedUrl),
     );
     flow.check("preview wave (gilded): no frame while closed", 0, await frame.count());
 
     await flow.step("preview wave: hold the Gilded wave and press Preview", async () => {
-      // The pointer on the button warms the wave's import, which brings the hook.
       await preview.hover();
       await page.waitForFunction(() => !!(window as WithHooks).__cireWaves?.holdGilded);
       await hold(page, HELD[0]);
@@ -290,7 +230,6 @@ export async function builderPreviewWave(
         await back.click();
         await waveHeld(page);
         await shot(page, `gilded-back-${HELD[1].toFixed(2)}`);
-        // The words change at the hand-over, not at the press.
         const words = await back.count();
         await page.evaluate(() => (window as WithHooks).__cireWaves!.releaseGilded!());
         await expect(frame).toHaveCount(0);
@@ -326,8 +265,6 @@ export async function builderPreviewWave(
         const barFoot = await page.evaluate(
           () => document.querySelector("[data-view-bar]")!.getBoundingClientRect().bottom,
         );
-        // Up when the page has scrolled, where the view bar is stuck under
-        // the top bar and only a move up can free it; down from the top.
         await page.evaluate(() => window.scrollBy(0, window.scrollY > 0 ? -120 : 120));
         await page.waitForFunction(
           (was) =>
@@ -353,15 +290,12 @@ export async function builderPreviewWave(
       "preview wave: Back pressed while the gold still runs turns the wave",
       async () => {
         await preview.click();
-        // The hand-over: the frame is live, the gold still fading on it.
         await expect(back).toBeVisible({ timeout: 10_000 });
-        // Held in its tail, so the press lands with the run still going.
         await hold(page, 0.7);
         const gold = await page
           .locator("canvas[data-gilded-fx]")
           .evaluate((el) => (el as HTMLElement).style.display);
         await back.click();
-        // The run in flight ended where it was going, and the wave back started.
         await waveHeld(page);
         await page.evaluate(() => (window as WithHooks).__cireWaves!.releaseGilded!());
         await expect(frame).toHaveCount(0);
@@ -471,11 +405,9 @@ export async function builderPreviewWave(
       await builderInert(page),
     );
 
-    // ── Distortion ───────────────────────────────────────────────────────
     await flow.step("preview wave: open the builder with Distortion", async () => {
       await openBuilder(page, distortionUrl);
       await expect(page.locator(WAVE)).toHaveCount(1);
-      // Prewarm takes both pictures at idle after mounting, as upstream does.
       await page.waitForFunction(
         () => {
           const d = (window as WithHooks).__cireWaves?.distortion?.();
@@ -490,12 +422,10 @@ export async function builderPreviewWave(
       1,
       await page.locator(`${WAVE} [data-dw-layer="content"] #invite-design`).count(),
     );
-    // Down the page, so opening has to bring the column's top under the bar.
     const scrolledBefore = await page.evaluate(() => {
       window.scrollTo(0, 400);
       return window.scrollY;
     });
-    // Only whether it moved goes on the record: how far is the page's height.
     flow.check(
       "preview wave (distortion): the page is scrolled down first",
       true,
@@ -505,7 +435,6 @@ export async function builderPreviewWave(
     await flow.step("preview wave: press Preview with the clock paused mid-run", async () => {
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
       await preview.click();
-      // A frame starts the run's clock; the jump draws the next at 1.5 s.
       await page.clock.runFor(32);
       await page.clock.fastForward(1468);
       await shot(page, "distortion-1.5s");
@@ -568,14 +497,12 @@ export async function builderPreviewWave(
     await flow.step(
       "preview wave: choosing a section closes Distortion's preview at once",
       async () => {
-        // Chosen while the wave still runs: it lasts about four seconds.
         await preview.click();
         await expect(back).toBeVisible();
         await choosePlace(page, /^Welcome/);
         await expect(preview).toBeVisible();
       },
     );
-    // At once: no wave runs back (that one would take about three seconds).
     flow.check(
       "preview wave (distortion): closed by a section, no wave runs back",
       false,
@@ -598,8 +525,6 @@ export async function builderPreviewWave(
       await page.locator("#invite-welcome").isVisible(),
     );
 
-    // The column moves out of the wave and back whenever the preview cannot
-    // open, and must come back whole and live each way.
     const column = page.locator("#invite-welcome");
     const outOfWave = () =>
       column.evaluate((el) => !el.closest("[data-distortion-wave]") && !el.closest("[inert]"));
@@ -651,10 +576,8 @@ export async function builderPreviewWave(
       await inWave(),
     );
 
-    // ── Reduced motion ───────────────────────────────────────────────────
     await page.emulateMedia({ reducedMotion: "reduce" });
     const faded = await flow.step("preview wave: Distortion under reduced motion", async () => {
-      // Paused, so the 300 ms crossfade is still running when it is read.
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
       await preview.click();
       const mode = (await page.evaluate(() => (window as WithHooks).__cireWaves!.distortion!()))

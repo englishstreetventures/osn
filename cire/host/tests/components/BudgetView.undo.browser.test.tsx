@@ -5,16 +5,6 @@ import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * A budget line's ✕, painted: the line and its payments leave at once, a toast
- * offers Undo, Undo puts both back where they stood, and only a toast that goes
- * without Undo sends the `DELETE`. A reload of the budget in the meantime must
- * not bring the line back.
- *
- * The factories below are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const { authFetch, redirectToLogin } = vi.hoisted(() => ({
   authFetch: vi.fn(),
   redirectToLogin: vi.fn(),
@@ -75,10 +65,6 @@ const snapshot = (): BudgetSnapshot => ({
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-/**
- * The server's budget: a `DELETE` takes a line off unless its id is in
- * `refuse`, or meets an expired session if it is in `expired`.
- */
 let server: BudgetSnapshot;
 let refuse: Set<string>;
 let expired: Set<string>;
@@ -148,9 +134,6 @@ describe("deleting a budget line", () => {
   it("Undo puts the line and its payments back where they stood, and nothing is deleted", async () => {
     mount();
     await screen.findByText("Ceremony hire");
-    // A move first: the row keeps its object across an order-only change, so
-    // the copy put back must be the budget's, not the row's.
-    // The screen reader\'s move button: the grip covers it from the pointer.
     fireEvent.click(screen.getByRole("button", { name: "Move Ceremony hire up" }));
     await waitFor(() => expect(names()).toEqual(["Ceremony hire", "Reception venue", "Marquee"]));
     expect(within(rowOf("Ceremony hire")).getByText("payments (1)")).toBeTruthy();
@@ -202,13 +185,10 @@ describe("deleting a budget line", () => {
 
     await deleteLine("Ceremony hire");
     await deleteLine("Marquee");
-    // The marquee's delete is refused, and the view reloads the budget while
-    // the hire's toast is still up: the server still holds both lines.
     expire("Marquee");
     expect(await screen.findByText("Couldn't delete that item.")).toBeTruthy();
     await waitFor(() => expect(names()).toEqual(["Reception venue", "Marquee"]));
     expect(deletes()).toEqual([`${ITEM_URL}c`]);
-    // The reload keeps the payments of a line that stays.
     expect(within(rowOf("Reception venue")).getByText("payments (1)")).toBeTruthy();
 
     expire("Ceremony hire");

@@ -1,13 +1,3 @@
-// The wedding's change head — the revision an editor draft is built on.
-//
-// The editors seed their draft once, when they load, and the save posts the
-// whole draft: a row it lacks reads as a removal. So the draft carries the head
-// revision read BEFORE its rows were loaded, and the API refuses the save once
-// the head has moved (a co-host saved, a change was reverted). Read it first
-// and load the rows after, never the other way round: rows loaded before the
-// head could miss a change the head already counts.
-//
-// Effect is deliberately NOT imported here — this is frontend code.
 import { apiUrl, redirectToLogin, weddingPath } from "./api";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;

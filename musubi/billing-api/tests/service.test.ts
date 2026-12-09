@@ -180,7 +180,6 @@ describe("checkout", () => {
       (call) =>
         new Promise<Response | undefined>((resolve) => {
           if (call.path !== "/v1/prices") resolve(undefined);
-          // Never answers: only the timeout ends the call.
         }),
     );
     expect(await checkout(deps, checkoutInput())).toEqual({ ok: false, error: "unavailable" });

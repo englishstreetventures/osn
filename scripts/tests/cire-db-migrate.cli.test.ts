@@ -1,14 +1,3 @@
-// The `import.meta.main` block of scripts/cire-db-migrate.ts, which cire/db's
-// `db:push` and `db:migrate:local` scripts run: what reaches `wrangler d1
-// migrations apply`, and with what exit code.
-//
-// Each test copies the script byte for byte into a temporary tree shaped like
-// this repository, so it finds a stand-in for cire/api's wrangler where it
-// looks for the real one. The stand-in logs every call and answers from files
-// the test writes. The archive and baseline in the tree are the real ones.
-// The real wrangler, against a local D1, is exercised by the cire/api D1 tier.
-// Every test builds its own tree, so they run concurrently.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   chmodSync,
@@ -38,7 +27,6 @@ const REAL_CIRE_DB = join(MIGRATIONS_DIR, "..");
 let root: string;
 
 beforeAll(() => {
-  // Real path, so it matches the working directory the stand-in reports.
   root = realpathSync(mkdtempSync(join(tmpdir(), "cire-db-migrate-cli-")));
 });
 
@@ -49,15 +37,10 @@ afterAll(() => {
 type Step = "schema" | "ledger" | "apply";
 type Answer = { readonly out?: string; readonly exit?: number; readonly kill?: boolean };
 
-/**
- * A tree holding the script, the real archive and baseline, and (unless
- * `wrangler` is false) a stand-in wrangler answering each step as given.
- */
 function tree(answers: Partial<Record<Step, Answer>>, wrangler = true): string {
   const dir = mkdtempSync(join(root, "tree-"));
   mkdirSync(join(dir, "scripts"));
   copyFileSync(SCRIPT, join(dir, "scripts", "cire-db-migrate.ts"));
-  // The script reads the migration directories through this module.
   copyFileSync(
     join(SCRIPT, "..", "migration-files.ts"),
     join(dir, "scripts", "migration-files.ts"),
@@ -100,7 +83,6 @@ exit "$(cat "$state/$step.exit" 2>/dev/null || echo 0)"
   return dir;
 }
 
-/** Each call the stand-in received: its working directory, then its arguments. */
 function calls(dir: string): Array<{ readonly cwd: string; readonly args: readonly string[] }> {
   const log = join(dir, "state", "calls.log");
   if (!existsSync(log)) return [];
@@ -134,7 +116,6 @@ async function run(
   return { exitCode, stdout, stderr };
 }
 
-/** `wrangler d1 execute --json` output holding `results`. */
 const rows = (...results: ReadonlyArray<Record<string, unknown>>) =>
   `${JSON.stringify([{ results, success: true, meta: {} }], null, 2)}\n`;
 

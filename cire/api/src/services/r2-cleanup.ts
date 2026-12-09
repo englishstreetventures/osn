@@ -27,7 +27,6 @@ export interface DeletableBucket {
   delete(keys: string | string[]): Promise<void> | void;
 }
 
-/** Max keys per R2 multi-delete request — R2's documented cap is 1000. */
 const CHUNK_SIZE = 1000;
 
 function chunk<T>(items: T[], size: number): T[][] {
@@ -91,9 +90,6 @@ export function reapR2Objects(
     );
     if (present.length === 0) return { reaped: 0, failed: 0 };
 
-    // No binding in this deployment (local dev / a misconfigured env): the rows
-    // are already gone, so the objects are orphaned regardless — log it and move
-    // on rather than failing the sweep.
     if (!bucket) {
       yield* Effect.logWarning("r2 cleanup skipped — bucket binding absent", {
         bucket: label,
@@ -110,33 +106,22 @@ export function reapR2Objects(
       const batch = chunks[i];
       const result = yield* Effect.tryPromise({
         try: async () => {
-          // Cloudflare R2's `delete` accepts `string[]` (one multi-key request);
-          // the in-memory test stub / any single-key binding may not. Attempt the
-          // array form first, fall back to per-key deletes only when the call
-          // throws synchronously — an async rejection is a real failure, not a
-          // feature gap, and must not be masked by a per-key retry.
           let pending: Promise<void> | undefined;
           try {
             pending = Promise.resolve(bucket.delete(batch));
           } catch {
-            // Binding rejected the array form synchronously — fall through to per-key.
             pending = undefined;
           }
           if (pending) {
             await pending;
             return;
           }
-          // The per-key deletes are independent of one another and the chunk
-          // is already bounded by CHUNK_SIZE, so they go out together rather
-          // than one round-trip at a time.
           await Promise.all(batch.map((key) => bucket.delete(key)));
         },
         catch: (cause) => cause,
       }).pipe(
         Effect.as("ok" as const),
         Effect.catch((cause) =>
-          // Best-effort: a failed chunk is logged (chunk index + size only, no
-          // keys/PII) and swallowed so the sweep continues.
           Effect.logError("r2 cleanup chunk failed", {
             bucket: label,
             chunk: i,

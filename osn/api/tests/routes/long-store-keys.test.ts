@@ -9,15 +9,6 @@ import { createFakeNamespace } from "../helpers/coordination-namespace";
 import { createTestLayer } from "../helpers/db";
 import { createAuthRoutes } from "../helpers/routes";
 
-/**
- * A few routes key a store entry by what the caller typed: passkey sign-in by
- * the identifier, registration by the address, the disown link by the
- * token's lookup id. The store refuses a key over 256 characters, and that
- * refusal is not an outage, so an over-long input must be answered as the bad
- * input it is — 400, or the disown route's uniform 202 — never as 503, and
- * must reach no store object.
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {

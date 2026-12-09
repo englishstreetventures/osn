@@ -1,12 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The RSVP editor's privacy link is built on `CIRE_MARKETING_URL`, which the
- * build bakes in from `PUBLIC_MARKETING_URL`. Read wrongly, a deployed portal
- * sends an organiser to a developer's machine instead of the privacy page. The
- * value is fixed when the module loads, so each case stubs the env and loads
- * it afresh.
- */
 describe("CIRE_MARKETING_URL", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

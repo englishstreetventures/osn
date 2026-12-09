@@ -5,14 +5,6 @@ import { join } from "node:path";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-// Data proof for migration 0088, which adds `registry_contributions.item_title`
-// and copies the current title of the listing each gift names onto it. A gift
-// to no listing, and one whose listing is already gone, stay NULL, and nothing
-// else about any gift changes.
-//
-// 0088 is in the long-lived chain, the one dev and production ran, so the
-// chain before it is that directory: the previous baseline and everything
-// after it, in name order, as wrangler and Alchemy ran them.
 const MIGRATIONS_DIR = join(
   import.meta.dir,
   "..",
@@ -78,7 +70,6 @@ type Row = {
 
 const COLUMNS = "id, item_id, status, amount_minor, message, updated_at";
 
-/** Every gift by id; `item_title` only once the migration has added it. */
 function gifts(db: Database, withTitle = true): Map<string, Row> {
   const rows = db
     .query(`SELECT ${COLUMNS}${withTitle ? ", item_title" : ""} FROM registry_contributions`)
@@ -101,7 +92,6 @@ describe("migration 0088 — a money gift keeps the name of what it was given to
     apply(db, MIG_0088);
     const after = gifts(db);
     expect(after.get("rct_general")?.item_title).toBeNull();
-    // SET NULL already cleared the id when the listing went; its name is lost.
     expect(after.get("rct_gone")?.item_id).toBeNull();
     expect(after.get("rct_gone")?.item_title).toBeNull();
   });

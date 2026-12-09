@@ -41,7 +41,6 @@ export const pulseStack = (input: {
       assertSiteBuiltFor({ ...site, directory: join(input.workingDir, site.directory) });
     }
 
-    // Logical ids key the state rows, so they never change: a renamed id is a new resource.
     const landing = yield* siteWorker("PulseLanding", declared.pulseLanding);
     assertStackRetained({ stage, storage: [], workers: [landing] });
     return { pulseLanding: hosts.pulseLanding };

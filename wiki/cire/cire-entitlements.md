@@ -390,7 +390,7 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
 - **Overview** shows no card for a locked module and makes no read for it:
   `/tasks`, `/budget` and `/vendors` answer 402 below their tier, and a refused
   tasks read would reject the whole snapshot and blank the guest and event
-  counts with it. `cire/host/tests/components/Overview.test.tsx` answers those
+  counts with it. `cire/host/tests/components/Overview.dom.test.tsx` answers those
   routes 402 and pins that an Ivory wedding's counts survive and none of them
   is requested.
 - **The command palette** offers no row for a locked module.

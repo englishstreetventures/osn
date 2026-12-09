@@ -1,44 +1,3 @@
-/**
- * Vendor billing's gate, end to end on the stack: cire-api enforces it
- * (`VENDOR_BILLING_ENFORCED`), asks the billing stand-in (`src/billing.ts`)
- * whether a listing's organisation holds `vendor_pro`, and sends an enquiry
- * to a vendor that does not as an email, telling the couple first that the
- * vendor will get their address.
- *
- * The listing is Lumen Photography (`CIRE_ORGANISER.vendorBilling`), claimed,
- * its organisation subscribed when the run starts. On Email Enquiry Wedding
- * the owner opens the composer: cire-api's read of the listing says the
- * vendor replies in Cire, and the composer says nothing of email. Then the
- * subscription ends, as a webhook would record it, before the owner sends.
- * cire-api refuses the send, 409 `replies_by_email`, writing no enquiry,
- * sending no mail and opening no chat; the composer keeps the words and
- * says, announced and under the message box above Send, that the vendor
- * replies by email and will receive the couple's address, and to send
- * again. No toast says it a second time. That composer is
- * `screenshots/cire-registry-money/enquire-replies-by-email.png`. The owner
- * sends again: the enquiry is stored routed by email, with no chat and the
- * message kept, and its one email reaches the listing's address with the
- * message, the wedding's name and the owner's address, replying to that
- * address. Its thread in the inbox says so and offers no reply box.
- *
- * While the vendor still does not subscribe, the owner opens the composer on
- * Told Enquiry Wedding: cire-api's read says the vendor replies by email,
- * and the composer says so as it opens, the line describing the message box
- * (`screenshots/cire-registry-money/enquire-replies-by-email-on-open.png`).
- * The first Send goes by email, with no refusal first, because the composer
- * sends what its read told the couple: a second email, naming that wedding.
- * The vendor subscribes again, and on Thread Enquiry Wedding the composer
- * says nothing of email, and the enquiry opens a thread: a chat in the Zap
- * stand-in holding the owner and the vendor's claimant and the message, and
- * a notice to the vendor that carries no address and no reply-to. Each
- * composer opens with Send off until a message is typed.
- *
- * cire-api asked billing about Lumen seven times, each with the reference
- * `<osn-api origin>:org_e2e_lumen_photo`: the three composer reads, the
- * refused send and the three sends. These steps join `cire-registry-money`'s
- * sign-in. Every id the run makes is compared, never recorded.
- */
-
 import type { Page } from "@playwright/test";
 
 import { billingRef, CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
@@ -54,7 +13,6 @@ const {
 } = CIRE_ORGANISER.vendorBilling;
 const REF = billingRef(listing.orgId);
 const LINE = "This vendor replies by email and will receive your email address.";
-/** What the line adds once cire-api has refused a send for want of it. */
 const SEND_AGAIN = "Send again to go ahead.";
 const OWNER_ADDRESS = CIRE_ORGANISER.email;
 
@@ -69,7 +27,6 @@ interface StandInChat {
   readonly messages: ReadonlyArray<{ readonly senderProfileId: string; readonly body: string }>;
 }
 
-/** Lumen's `check` calls the billing stand-in has served. */
 async function lumenChecks(): Promise<BillingCall[]> {
   const calls = (await (
     await fetch(`${ORIGINS.billing}/__e2e/billing/calls`)
@@ -90,13 +47,11 @@ async function chats(): Promise<StandInChat[]> {
   return (await (await fetch(`${ORIGINS.zap}/__e2e/zap/chats`)).json()) as StandInChat[];
 }
 
-/** Every message sent to the listing's address so far, without waiting for one. */
 async function lumenMail(): Promise<CapturedMail[]> {
   const url = `${ORIGINS.mail}/__e2e/mail?to=${encodeURIComponent(listing.email)}`;
   return (await (await fetch(url)).json()) as CapturedMail[];
 }
 
-/** The enquiry stored for `weddingId` and Lumen, as the flow checks it. */
 function storedEnquiry(weddingId: string) {
   return queryOne<{
     routing: string;
@@ -119,11 +74,6 @@ const reachUrl = (weddingId: string) =>
 const enquiriesUrl = (weddingId: string) =>
   `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/enquiries`;
 
-/**
- * Opens Lumen's composer from `weddingId`'s directory and answers what
- * cire-api's read of the listing said, whether the email line shows, and
- * whether Send is off while the message box is empty.
- */
 async function openComposer(page: Page, weddingId: string) {
   await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors/browse`);
   const enquire = page.getByRole("button", { name: `Enquire with ${listing.name}` });
@@ -148,11 +98,6 @@ async function openComposer(page: Page, weddingId: string) {
   };
 }
 
-/**
- * Presses Send and answers cire-api's status and error code. An earlier
- * send's "Enquiry sent" toast is first left to run out (4 s), so a check for
- * the toast after this send reads this send's toast and no other.
- */
 async function send(page: Page, weddingId: string) {
   await expect(page.getByText("Enquiry sent")).toHaveCount(0);
   const answered = page.waitForResponse(
@@ -203,7 +148,6 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
       return {
         ...answer,
         kept: await box.inputValue(),
-        // A toast saying it as well would make two.
         told: await page.getByText(SEND_AGAIN).count(),
         underTheBox: boxAt !== null && noticeAt !== null && noticeAt.y >= boxAt.y + boxAt.height,
         aboveSend: noticeAt !== null && sendAt !== null && noticeAt.y + noticeAt.height <= sendAt.y,
@@ -280,14 +224,12 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
     async () => {
       const composer = await openComposer(page, TOLD_WEDDING.weddingId);
       await expect(composer.dialog.getByText(LINE)).toBeVisible();
-      // The message box names the line as its description.
       const described = await composer.dialog
         .getByLabel("Your message", { exact: true })
         .evaluate((box, line) => {
           const ids = box.getAttribute("aria-describedby")?.split(" ") ?? [];
           return ids.some((id) => document.getElementById(id)?.textContent?.includes(line));
         }, LINE);
-      // The earlier send's toast runs out first, so the picture is this composer's.
       await expect(page.getByText("Enquiry sent")).toHaveCount(0);
       await shoot(page, "cire-registry-money", "enquire-replies-by-email-on-open.png");
       return { ...composer, described };
@@ -313,8 +255,6 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
       return answer;
     },
   );
-  // The composer sends what its read told the couple, so cire-api does not
-  // refuse this first Send.
   flow.check("cire-api opens it at the first Send", 201, toldSent.status);
   const toldRow = storedEnquiry(TOLD_WEDDING.weddingId);
   flow.check(

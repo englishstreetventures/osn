@@ -1,13 +1,3 @@
-/**
- * Sign-up's emailed link, over the routes: what a link can and cannot do, and
- * that a taken address answers exactly as a free one.
- *
- * Each case is a refusal the link flow must make: a `GET` never approves, a
- * wrong secret is counted and wiped, the confirming device gets no session,
- * only the tab holding the claim secret does, and every limit holds. The happy
- * path end to end is the E2E flow `musubi-passkey`.
- */
-
 import { makeLogEmailLive } from "@shared/email";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { Effect, Layer } from "effect";
@@ -53,7 +43,6 @@ function harness() {
   return { app, db, recorded: () => mail.recorded() };
 }
 
-/** A begun sign-up for a free address, and the link mailed for it. */
 async function begun(h: ReturnType<typeof harness>, email: string, handle: string) {
   const { body } = await beginThroughRoutes(h.app, { email, handle });
   const link = latestLinkTo(h.recorded(), email);
@@ -64,10 +53,6 @@ async function begun(h: ReturnType<typeof harness>, email: string, handle: strin
 const WRONG_SECRET = "0".repeat(64);
 const MINUTE = 60_000;
 
-/**
- * A poll's body with its number reduced to its shape: two requests draw their
- * numbers apart, so a decoy and a real request are compared on keys and form.
- */
 function pollShape(body: unknown): unknown {
   const { pairingCode, ...rest } = body as { pairingCode?: unknown };
   if (pairingCode === undefined) return rest;
@@ -112,8 +97,6 @@ describe("wrong secrets", () => {
     const sixth = await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, s.pairingCode);
     expect(await sixth.json()).toEqual({ status: "expired" });
 
-    // Nothing ends the request: it reads as one nobody acted on, and keeps
-    // its address until it expires or the tab starts again.
     const poll = await statusThroughRoutes(h.app, s.requestId, s.claimSecret);
     expect(await poll.json()).toEqual({ status: "pending", pairingCode: s.pairingCode });
     await beginThroughRoutes(h.app, { email, handle: "wipe" }, { "x-forwarded-for": "10.0.6.1" });
@@ -139,8 +122,6 @@ describe("wrong secrets", () => {
     for (let n = 0; n < MAX_OTP_ATTEMPTS + 1; n++) {
       await confirmThroughRoutes(h.app, s.requestId, WRONG_SECRET, "none");
     }
-    // A wrong secret's decline is refused like any guess past the count; the
-    // link's own decline goes through.
     const declined = await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, "none");
     expect(await declined.json()).toEqual({ status: "declined" });
     const again = await begun(h, email, "spentdecline");
@@ -389,7 +370,6 @@ describe("resend", () => {
     const links = linksTo(h.recorded(), email);
     expect(links).toHaveLength(3);
 
-    // Every link sent for the request still confirms it.
     const first = await confirmThroughRoutes(
       h.app,
       links[0]!.requestId,
@@ -414,12 +394,10 @@ describe("resend", () => {
   it("parks a second begin's sign-up on its Resend once the first has ended, and its link finishes it", async () => {
     const h = harness();
     const email = "parks-later@example.com";
-    // Two tabs, neither knowing of the other: no `previous`.
     const first = await begun(h, email, "parksfirst");
     const second = await beginThroughRoutes(h.app, { email, handle: "parkssecond" });
     expect(linksTo(h.recorded(), email)).toHaveLength(1);
 
-    // While the first is live, the second's Resend mails nothing.
     const whileHeld = await resendThroughRoutes(
       h.app,
       second.body.requestId,
@@ -428,7 +406,6 @@ describe("resend", () => {
     expect(await whileHeld.json()).toEqual({ status: "sent" });
     expect(linksTo(h.recorded(), email)).toHaveLength(1);
 
-    // The first link's reader says they did not ask, which ends the first.
     const declined = await confirmThroughRoutes(
       h.app,
       first.requestId,
@@ -471,8 +448,6 @@ describe("resend", () => {
     const done = await statusThroughRoutes(h.app, first.requestId, first.claimSecret);
     expect(done.status).toBe(201);
 
-    // The first sign-up ended by making the account, so the second's Resend
-    // parks its sign-up; the address has an account, so nothing goes.
     const resent = await resendThroughRoutes(h.app, second.body.requestId, second.body.claimSecret);
     expect(await resent.json()).toEqual({ status: "sent" });
     expect(linksTo(h.recorded(), email)).toHaveLength(1);
@@ -496,7 +471,6 @@ describe("resend", () => {
     const email = "address-cap@example.com";
     let current = await beginThroughRoutes(h.app, { email, handle: "addrcap" });
     for (let round = 0; round < 3; round++) {
-      // Each round from its own address, so the per-IP Resend limit stays out of it.
       const from = { "x-forwarded-for": `10.0.0.${round + 1}` };
       await resendThroughRoutes(h.app, current.body.requestId, current.body.claimSecret, from);
       await resendThroughRoutes(h.app, current.body.requestId, current.body.claimSecret, from);
@@ -506,9 +480,7 @@ describe("resend", () => {
         previous: { requestId: current.body.requestId, retireSecret: current.body.retireSecret },
       });
     }
-    // Four begins, each with its first link, and six Resends: ten mailed.
     expect(linksTo(h.recorded(), email)).toHaveLength(10);
-    // The seventh Resend in the hour mails nothing; the fourth begin's link stands.
     const answer = await resendThroughRoutes(
       h.app,
       current.body.requestId,
@@ -522,7 +494,6 @@ describe("resend", () => {
 
   it("counts Resends to every +tag variant of a local part against one cap, on any domain", async () => {
     const h = harness();
-    // Two Resends on each of three requests: the key's six for the hour.
     for (const tag of ["a", "b", "c"]) {
       const email = `capfold+${tag}@custom.example`;
       const s = await begun(h, email, `capfold${tag}`);
@@ -531,7 +502,6 @@ describe("resend", () => {
       await resendThroughRoutes(h.app, s.requestId, s.claimSecret, from);
       expect(linksTo(h.recorded(), email)).toHaveLength(3);
     }
-    // A fourth variant gets its begin's first link, and its Resend mails nothing.
     const email = "capfold+d@custom.example";
     const last = await begun(h, email, "capfoldd");
     const answer = await resendThroughRoutes(h.app, last.requestId, last.claimSecret, {
@@ -539,7 +509,6 @@ describe("resend", () => {
     });
     expect(await answer.json()).toEqual({ status: "sent" });
     expect(linksTo(h.recorded(), email)).toHaveLength(1);
-    // A different local part on the same domain keeps its own cap.
     const other = "capfold2@custom.example";
     const fresh = await begun(h, other, "capfold2");
     await resendThroughRoutes(h.app, fresh.requestId, fresh.claimSecret, {
@@ -550,7 +519,6 @@ describe("resend", () => {
 
   it("counts Resends to every form of one Gmail address against one cap", async () => {
     const h = harness();
-    // Two Resends on each of three requests: the key's six for the hour.
     const forms = ["gcap.fold@gmail.com", "gcapfold+z@googlemail.com", "gcapfold@gmail.com"];
     for (const [n, email] of forms.entries()) {
       const s = await begun(h, email, `gcapfold${n}`);
@@ -559,7 +527,6 @@ describe("resend", () => {
       await resendThroughRoutes(h.app, s.requestId, s.claimSecret, from);
       expect(linksTo(h.recorded(), email)).toHaveLength(3);
     }
-    // A fourth form gets its begin's first link, and its Resend mails nothing.
     const email = "g.capfold+w@gmail.com";
     const last = await begun(h, email, "gcapfold3");
     await resendThroughRoutes(h.app, last.requestId, last.claimSecret, {
@@ -589,9 +556,6 @@ describe("previous on begin", () => {
     const email = "previous@example.com";
     const first = await begun(h, email, "previous");
 
-    // A wrong retire secret, an unknown request and the claim secret in the
-    // retire secret's place each answer as a begin with no `previous` does:
-    // the address stays held and nothing is mailed.
     const tries = [
       { requestId: first.requestId, retireSecret: WRONG_SECRET },
       { requestId: "signup_0123456789ab", retireSecret: first.retireSecret },
@@ -612,8 +576,6 @@ describe("previous on begin", () => {
       expect(refused.res.status).toBe(bare.res.status);
       expect(Object.keys(refused.body).toSorted()).toEqual(Object.keys(bare.body).toSorted());
     }
-    // The right secret with a begin for another address: that begin goes on
-    // as any begin for a free address, and the first request is left alone.
     const elsewhere = "previous-elsewhere@example.com";
     await beginThroughRoutes(
       h.app,
@@ -655,8 +617,6 @@ describe("previous on begin", () => {
   });
 
   it("retires a request whose link was confirmed but never claimed, and the new begin mails at once", async () => {
-    // The tab that began closed after the link was confirmed on another
-    // device; a new tab of the same browser begins again for the address.
     const h = harness();
     const email = "confirmed-left@example.com";
     const first = await begun(h, email, "confirmedleft");
@@ -677,7 +637,6 @@ describe("previous on begin", () => {
     expect(links).toHaveLength(2);
     expect(links[1]!.requestId).toBe(again.body.requestId);
 
-    // The retired request makes no account for whoever holds its claim secret.
     const old = await statusThroughRoutes(h.app, first.requestId, first.claimSecret);
     expect(await old.json()).toEqual({ status: "expired" });
     await confirmThroughRoutes(
@@ -698,7 +657,6 @@ describe("the retire secret", () => {
     const s = await begun(h, email, "retireonly");
     await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, s.pairingCode);
 
-    /** One call made with the retire secret, and the same call with a wrong secret. */
     const both = async (call: (secret: string) => Promise<Response>) => {
       const read = async (res: Response) => ({
         status: res.status,
@@ -711,7 +669,6 @@ describe("the retire secret", () => {
       };
     };
 
-    // The poll that would make the account and hand out its session.
     const status = await both((secret) => statusThroughRoutes(h.app, s.requestId, secret));
     expect(status.retire).toEqual(status.wrong);
     expect(status.retire).toEqual({ status: 200, body: { status: "expired" }, cookies: [] });
@@ -731,7 +688,6 @@ describe("the retire secret", () => {
     expect(confirm.retire).toEqual(confirm.wrong);
     expect(confirm.retire.body).toEqual({ status: "expired" });
 
-    // None of it spent the request: its own claim secret still finishes it.
     const owner = await statusThroughRoutes(h.app, s.requestId, s.claimSecret);
     expect(owner.status).toBe(201);
   });
@@ -769,7 +725,6 @@ describe("the retire secret", () => {
     );
     expect(b.res.status).toBe(a.res.status);
     expect(Object.keys(b.body).toSorted()).toEqual(Object.keys(a.body).toSorted());
-    // Both retired: each one's poll now reads as an unknown request's.
     const aPoll = await statusThroughRoutes(h.app, free.requestId, free.claimSecret);
     const bPoll = await statusThroughRoutes(h.app, taken.body.requestId, taken.body.claimSecret);
     expect(await aPoll.json()).toEqual({ status: "expired" });
@@ -777,7 +732,6 @@ describe("the retire secret", () => {
   });
 });
 
-/** A candidate that is not `code`. */
 async function wrongPickFor(
   h: ReturnType<typeof harness>,
   s: { requestId: string; pairingCode: string; link: { linkSecret: string } },
@@ -815,7 +769,6 @@ describe("input the routes refuse", () => {
     expectRefused(await resendThroughRoutes(h.app, s.requestId, SHORT_SECRET));
     expect(linksTo(h.recorded(), "short-secret@example.com")).toHaveLength(1);
 
-    // Five more refused reads would have wiped the request had each counted.
     for (let n = 0; n < MAX_OTP_ATTEMPTS; n++) {
       expectRefused(await candidatesThroughRoutes(h.app, s.requestId, SHORT_SECRET));
     }
@@ -865,7 +818,6 @@ describe("input the routes refuse", () => {
       const { res } = await beginThroughRoutes(app, {
         email: "bad-previous@example.com",
         handle: "badprevious",
-        // Sent as the body would carry it, whatever its shape.
         previous: previous as { requestId: string; retireSecret: string },
         turnstileToken: "good",
       });
@@ -879,8 +831,6 @@ describe("input the routes refuse", () => {
     const h = harness();
     const s = await begun(h, "bad-pick@example.com", "badpick");
 
-    // Checked against the flow's format before any store call, and answered
-    // as every other refusal is.
     for (const pick of ["100", "7", "abc", "1.5", "NONE"]) {
       // eslint-disable-next-line no-await-in-loop -- each refusal is checked before the next
       const res = await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, pick);
@@ -962,13 +912,11 @@ describe("the number on the waiting screen", () => {
     expect(await res.json()).toEqual({ status: "expired" });
     const right = await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, s.pairingCode);
     expect(await right.json()).toEqual({ status: "expired" });
-    // The tab that began reads it as a request nobody acted on.
     expect(await (await statusThroughRoutes(h.app, s.requestId, s.claimSecret)).json()).toEqual({
       status: "pending",
       pairingCode: s.pairingCode,
     });
 
-    // The address is free again at once.
     const again = await begun(h, email, "wrongpick");
     expect(again.requestId).not.toBe(s.requestId);
   });
@@ -978,8 +926,6 @@ describe("the number on the waiting screen", () => {
     const email = "decline@example.com";
     const s = await begun(h, email, "decline");
 
-    // A decline whose answer was lost is sent again by the page's Try again,
-    // and must come back as the same answer.
     for (let n = 0; n < 2; n++) {
       const res = await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, "none");
       expect(res.status).toBe(200);
@@ -988,8 +934,6 @@ describe("the number on the waiting screen", () => {
 
     const right = await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, s.pairingCode);
     expect(await right.json()).toEqual({ status: "expired" });
-    // The tab that began reads it as a request nobody acted on, and its
-    // Resend mails nothing.
     expect(await (await statusThroughRoutes(h.app, s.requestId, s.claimSecret)).json()).toEqual({
       status: "pending",
       pairingCode: s.pairingCode,
@@ -1002,7 +946,6 @@ describe("the number on the waiting screen", () => {
     ).toEqual({ status: "expired" });
     expect(linksTo(h.recorded(), email)).toHaveLength(1);
 
-    // The address is free again at once.
     const again = await begun(h, email, "decline");
     expect(again.link.requestId).toBe(again.requestId);
     expect(again.requestId).not.toBe(s.requestId);
@@ -1106,10 +1049,8 @@ describe("the number on the waiting screen", () => {
       const s = await begun(h, struck, "splitstrike");
       await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, await wrongPickFor(h, s));
     }
-    // Another +tag variant of the same local part still gets its link.
     const variant = await begun(h, "splitstrike+y@custom.example", "splitstrike");
     expect(variant.link.requestId).toBe(variant.requestId);
-    // The struck address does not.
     const mailed = linksTo(h.recorded(), struck).length;
     await beginThroughRoutes(h.app, { email: struck, handle: "splitstrike" });
     expect(linksTo(h.recorded(), struck)).toHaveLength(mailed);
@@ -1152,7 +1093,6 @@ describe("the candidates read", () => {
       const res = await candidatesThroughRoutes(h.app, s.requestId, WRONG_SECRET);
       expect(await res.json()).toEqual({ status: "expired" });
     }
-    // Past the count no confirm is compared, the right one included.
     const right = await confirmThroughRoutes(h.app, s.requestId, s.link.linkSecret, s.pairingCode);
     expect(await right.json()).toEqual({ status: "expired" });
   });
@@ -1186,11 +1126,6 @@ describe("the candidates read", () => {
   });
 });
 
-/**
- * The tab that began is answered alike whatever the link's reader does: a
- * request its reader declined or mis-picked reads as a taken address's,
- * which is never mailed, until both expire.
- */
 describe("a request its reader ended", () => {
   const scenario = async (act: "decline" | "wrong pick") => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -1250,7 +1185,6 @@ describe("a request its reader ended", () => {
     expect(soon.free.resend.body).toEqual({ status: "sent" });
     expect(after.free.poll.body).toEqual({ status: "expired" });
     expect(after.free.resend.body).toEqual({ status: "expired" });
-    // Nothing went out after the reader acted.
     expect(h.recorded().length).toBe(mailed);
   };
 
@@ -1263,13 +1197,6 @@ describe("a request its reader ended", () => {
   });
 });
 
-/**
- * Every first sign-up link counts against the mailbox's window, whatever form
- * of the address was typed: `+tag` variants, and Gmail's dots and
- * googlemail.com, share one. The mailbox's first link of the hour always goes;
- * a begin past the window answers as a mailed one does, and nothing is sent.
- * A carried `previous` and a decline count as every first link does.
- */
 describe("the first-link window", () => {
   const ip = (n: number) => ({ "x-forwarded-for": `10.1.${Math.floor(n / 200)}.${n % 200}` });
   const MAX = REGISTRATION_FIRST_LINKS_MAX;
@@ -1283,7 +1210,6 @@ describe("the first-link window", () => {
     const mailed = forms.filter((email) => linksTo(h.recorded(), email).length > 0);
     expect(mailed).toHaveLength(MAX);
     expect(linksTo(h.recorded(), forms.at(-1)!)).toHaveLength(0);
-    // Another mailbox on the same domain has a window of its own.
     await begun(h, "other@x.example", "plusother");
   });
 

@@ -18,24 +18,18 @@ beforeAll(async () => {
   auth = createAuthService(config);
 });
 
-/** Register two users and return their IDs. */
 const setupTwoUsers = Effect.gen(function* () {
   const alice = yield* auth.registerProfile("alice@example.com", "alice", "Alice");
   const bob = yield* auth.registerProfile("bob@example.com", "bob", "Bob");
   return { alice, bob };
 });
 
-/** Register two users and connect them. */
 const setupConnected = Effect.gen(function* () {
   const { alice, bob } = yield* setupTwoUsers;
   yield* graph.sendConnectionRequest(alice.id, bob.id);
   yield* graph.acceptConnection(bob.id, alice.id);
   return { alice, bob };
 });
-
-// ---------------------------------------------------------------------------
-// Connection requests
-// ---------------------------------------------------------------------------
 
 describe("sendConnectionRequest", () => {
   it.effect("creates a pending request", () =>
@@ -181,8 +175,6 @@ describe("listConnections", () => {
 
   it.effect("returns empty when no connections", () =>
     Effect.gen(function* () {
-      // A pending request to alice and an accepted pair she is not in: a list
-      // that ignored the status or the profile would return one of them.
       const { alice, bob } = yield* setupTwoUsers;
       const carol = yield* auth.registerProfile("carol@example.com", "carol");
       yield* graph.sendConnectionRequest(bob.id, alice.id);
@@ -246,10 +238,6 @@ describe("listOutgoingRequests", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Blocks
-// ---------------------------------------------------------------------------
-
 describe("blockProfile", () => {
   it.effect("adds a block", () =>
     Effect.gen(function* () {
@@ -273,11 +261,10 @@ describe("blockProfile", () => {
   it.effect("eitherBlocked is true when either party blocks", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* setupTwoUsers;
-      yield* graph.blockProfile(bob.id, alice.id); // bob blocks alice
+      yield* graph.blockProfile(bob.id, alice.id);
       const either = yield* graph.eitherBlocked(alice.id, bob.id);
       expect(either).toBe(true);
 
-      // The other direction: the first profile blocks the second.
       const carol = yield* auth.registerProfile("carol@example.com", "carol");
       const dave = yield* auth.registerProfile("dave@example.com", "dave");
       yield* graph.blockProfile(carol.id, dave.id);
@@ -323,14 +310,7 @@ describe("unblockProfile", () => {
   );
 });
 
-/**
- * Each write names the row as its request read it, so a row another request
- * accepted, declined, removed or blocked in between is left as that request
- * left it, and this one is refused as it would be had it read afterwards. Each
- * case holds the write until the other request has landed.
- */
 describe("a write after a read changes only the row it read", () => {
-  /** The graph service on a database whose statements a test can hold. */
   function held() {
     const { db, sqlite, email } = createTestLayerWithSqlite();
     const queries = holdQueries(db);
@@ -342,11 +322,9 @@ describe("a write after a read changes only the row it read", () => {
     };
   }
 
-  /** The refusal's message, or `"ok"`. */
   const answer = (outcome: Result.Result<void, { readonly message?: string }>) =>
     outcome._tag === "Success" ? "ok" : (outcome.failure.message ?? "no message");
 
-  /** Runs `write` with its statement matching `pattern` held until `between` has run. */
   const across = <E extends { readonly message?: string }>(
     h: ReturnType<typeof held>,
     pattern: RegExp,

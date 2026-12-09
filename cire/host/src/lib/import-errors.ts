@@ -1,19 +1,3 @@
-/**
- * Turn a spreadsheet-import API failure into something an organiser can act on.
- *
- * The API works hard to locate a bad cell — it reports a `reason`, a 1-indexed
- * `row`/`column`, and which `sheet` the failure came from — and the panel used
- * to throw all of it away, rendering only the top-level `error`. The result was
- * a bare "Malformed spreadsheet" for fourteen genuinely different problems, with
- * no hint of which of two files to open, which row, or what to change.
- *
- * This module is the other half of that contract: every field the API sends is
- * spent on a sentence that says WHERE the problem is, WHAT is wrong, and HOW to
- * fix it. The wordings mirror the parser in `cire/api/src/services/spreadsheet.ts`
- * (`MalformedSpreadsheetReason` is a closed union there, so this switch is
- * exhaustive against it) — a new reason added there wants a case added here, and
- * falls back to the raw reason text until it gets one.
- */
 import { isPaidTier, TIER_LABEL } from "./tiers";
 
 /** The `sheet` discriminator the API stamps on a parse error. */
@@ -47,21 +31,10 @@ const SHEET_LABEL = {
   guests: "your guests sheet",
 } satisfies Record<SheetKind, string>;
 
-/**
- * Explicit two-value check rather than `SHEET_LABEL[sheet]`. The body is cast
- * from `res.json()`, so `sheet` is unvalidated at runtime — indexing a record
- * with it would happily return an inherited prototype key (`"constructor"`
- * yields a function, which `capitalise()` then throws on).
- */
 function sheetLabel(sheet: SheetKind | null | undefined): string | null {
   return sheet === "events" || sheet === "guests" ? SHEET_LABEL[sheet] : null;
 }
 
-/**
- * "Your events sheet, row 4, column 2" — as much of the location as the API
- * gave us, and `null` when it gave us none (a whole-file failure with only one
- * sheet in flight needs no prefix).
- */
 function locate(body: ImportErrorBody): string | null {
   const parts: string[] = [];
   const sheet = sheetLabel(body.sheet);
@@ -72,7 +45,6 @@ function locate(body: ImportErrorBody): string | null {
   return parts.join(", ");
 }
 
-/** Prefix `detail` with the location when there is one. */
 function at(body: ImportErrorBody, detail: string): string {
   const where = locate(body);
   return where ? `${where} — ${detail}` : detail;
@@ -83,11 +55,8 @@ function at(body: ImportErrorBody, detail: string): string {
 type CapacitySource = "import" | "editor";
 
 interface CapacityCopy {
-  /** The sentence's subject. */
   change: string;
-  /** How to make the change fit, lower-case. */
   trim: string;
-  /** What to do when the refusal came while the change was writing. */
   spent: string;
 }
 
@@ -132,11 +101,6 @@ function capacityDetail(body: ImportErrorBody, { change, trim }: CapacityCopy): 
   return `${past} ${capitalise(trim)}, or upgrade your plan.`;
 }
 
-/**
- * The per-reason guidance for a `Malformed spreadsheet` 422. Each case answers
- * "what do I actually change?", because the reason alone ("Start must be an
- * ISO-8601 timestamp") names a format an organiser has never heard of.
- */
 function malformedDetail(body: ImportErrorBody): string {
   const sheet = sheetLabel(body.sheet) ?? "that sheet";
   switch (body.reason) {
@@ -155,9 +119,6 @@ function malformedDetail(body: ImportErrorBody): string {
     case "empty guests sheet":
       return "That file is empty. Check you picked the right file — it needs at least the header row.";
 
-    // Required cells. The parser skips rows where EVERY cell is blank, so
-    // hitting this means the row has something in it — often an invisible
-    // leftover space — which is worth saying, since the row looks empty.
     case "Event Name is required":
     case "Start is required":
     case "Timezone is required":
@@ -168,7 +129,6 @@ function malformedDetail(body: ImportErrorBody): string {
         `${body.reason.replace(" is required", "")} can't be blank. If this looks like a leftover empty row, delete the whole row — a row is only skipped when every single cell in it is empty.`,
       );
 
-    // The address itself is never echoed back: the body carries only where.
     case "Guest Email is not a valid email address":
       return at(
         body,
@@ -182,8 +142,6 @@ function malformedDetail(body: ImportErrorBody): string {
         `${body.reason.startsWith("Start") ? "Start" : "End"} must look like 2026-11-14T15:00 — the date, then a T, then the local time. There's no UTC offset to work out: the Timezone column next to it says which clock that time is on. Watch out for spreadsheet apps: opening the file in Excel, Numbers or Sheets can silently rewrite that cell as something like 14/11/2026 15:00. Format the column as plain text before typing the value, or retype it after.`,
       );
 
-    // The zone is what turns a local time into a real moment, so it has to be an
-    // identifier the runtime knows — not an abbreviation, and not an offset.
     case "Timezone must be an IANA timezone name":
       return at(
         body,
@@ -198,8 +156,6 @@ function malformedDetail(body: ImportErrorBody): string {
       );
 
     default:
-      // Forward-compatible: a reason this build doesn't know about still shows
-      // the server's text and its location rather than collapsing to nothing.
       return at(body, body.reason ?? "that sheet couldn't be read.");
   }
 }
@@ -238,7 +194,6 @@ export function formatImportError(status: number, body: ImportErrorBody): string
       return capacityMessage(body, "import");
   }
 
-  // Non-parse failures that still deserve a plain-English line.
   if (status === 413) {
     return "That upload is too large — the limit is 1 MB per import. If your guest list is genuinely that big, split it into two uploads.";
   }

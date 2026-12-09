@@ -36,12 +36,8 @@ const pass = (
   weddingId: weddingId as string | undefined,
   weddingIsOwner: role === "owner",
   weddingRole: role as WeddingRole | undefined,
-  // The caller's own seat id — every member holds one, owners included. A
-  // route filtering to `own` compares assignments against it.
   weddingHostId: (hostId ?? undefined) as string | undefined,
   weddingRunSheetScope: scope as RunSheetScope | undefined,
-  // Read from the same wedding row, for a `weddingTier(db, min)` mounted
-  // after this gate.
   weddingTier: tier as Tier | undefined,
   weddingGateError: undefined as GateError | undefined,
 });

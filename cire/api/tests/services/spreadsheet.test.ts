@@ -97,9 +97,6 @@ describe("parseEventsCsv", () => {
     expect((error as MissingRequiredColumn).column).toBe("Start");
   });
 
-  // A column the sheet does not carry is a field the parse leaves out, so the
-  // apply leaves the stored value alone: an organiser's own sheet that never
-  // had a Description or Location column must not wipe what the editor set.
   it("leaves description and venueName out when the sheet has neither column", async () => {
     const csv = [
       "Event Name,Start,End,Timezone",
@@ -112,7 +109,6 @@ describe("parseEventsCsv", () => {
     expect(events[0]!.endAt).toBe("2026-09-18T22:00:00+10:00");
   });
 
-  // A column that is there but blank is a deliberate clear.
   it("reads a blank Description cell as '' and a blank or whitespace Location cell as null", async () => {
     const csv = [
       `${EVENTS_HEADER},Description`,
@@ -127,8 +123,6 @@ describe("parseEventsCsv", () => {
     }
   });
 
-  // Some spreadsheet tools drop a row's empty trailing cells, so a row can be
-  // shorter than the header. A column the row stops short of is blank.
   it("reads a row that stops short of the Location and Description columns as blank", async () => {
     const csv = [
       "Event Name,Start,Timezone,Location,Description",
@@ -138,8 +132,6 @@ describe("parseEventsCsv", () => {
     expect(event).toMatchObject({ venueName: null, description: "" });
   });
 
-  // The Location column is the venue's name. It no longer stands in for a
-  // blank Address: that stays blank.
   it("parses a Location cell into venueName and leaves a blank Address null", async () => {
     const csv = [
       `${EVENTS_HEADER},Description`,
@@ -151,8 +143,6 @@ describe("parseEventsCsv", () => {
     expect(events[0]!.description).toBe("Henna from 4.\nDinner at 7, music after.");
   });
 
-  // Start/End shape is load-bearing: retention compares the stored strings
-  // LEXICALLY against a YYYY-MM-DD cutoff (see parseWallTime in lib/event-time.ts).
   for (const bad of ["1st Nov 2026", "TBD", "18/09/2026 4pm"]) {
     it(`rejects a non-ISO Start cell (${JSON.stringify(bad)})`, async () => {
       const csv = [EVENTS_HEADER, `Mehndi,${bad},,Australia/Sydney,Home,,,,,`].join("\n");
@@ -179,7 +169,6 @@ describe("parseEventsCsv", () => {
       "Mehndi,2026-11-14T15:00,2026-11-14T22:00,Australia/Sydney,Home,,,,,",
     ].join("\n");
     const events = await Effect.runPromise(parseEventsCsv(csv));
-    // November in Sydney is AEDT (+11:00), derived from the Timezone column.
     expect(events[0]!.startAt).toBe("2026-11-14T15:00:00+11:00");
     expect(events[0]!.endAt).toBe("2026-11-14T22:00:00+11:00");
   });
@@ -191,14 +180,11 @@ describe("parseEventsCsv", () => {
       "Anniversary,2027-07-14T15:00,,Australia/Sydney,Home,,,,,",
     ].join("\n");
     const events = await Effect.runPromise(parseEventsCsv(csv));
-    expect(events[0]!.startAt).toBe("2026-11-14T15:00:00+11:00"); // AEDT
-    expect(events[1]!.startAt).toBe("2027-07-14T15:00:00+10:00"); // AEST
+    expect(events[0]!.startAt).toBe("2026-11-14T15:00:00+11:00");
+    expect(events[1]!.startAt).toBe("2027-07-14T15:00:00+10:00");
   });
 
   it("ignores an offset left in the cell — the Timezone column is authoritative", async () => {
-    // A stale template row: +10:00 is Sydney's WINTER offset, wrong for November.
-    // The wall clock is what the organiser meant, so 3pm stays 3pm and the
-    // offset is corrected rather than believed.
     const csv = [
       EVENTS_HEADER,
       "Mehndi,2026-11-14T15:00:00+10:00,,Australia/Sydney,Home,,,,,",
@@ -215,10 +201,6 @@ describe("parseEventsCsv", () => {
     expect(events[0]!.startAt).toBe("2026-11-14T15:00:30+11:00");
   });
 
-  // A raw offset is missing from this list on purpose: "+11:00" starts with a
-  // formula marker, so the injection guard rejects that row before the zone is
-  // ever looked at. It is still not a zone — see `isKnownTimeZone`, which drops
-  // the fixed-offset spellings `Intl` resolves.
   for (const bad of ["AEST", "Sydney", "Australia/Nowhere", "UTC+11"]) {
     it(`rejects a Timezone that isn't a real IANA zone (${JSON.stringify(bad)})`, async () => {
       const csv = [EVENTS_HEADER, `Mehndi,2026-11-14T15:00,,${bad},Home,,,,,`].join("\n");
@@ -308,8 +290,6 @@ describe("parseEventsCsv", () => {
   }
 
   it("round-trips the guests starter template", async () => {
-    // Byte-for-byte copy of `buildGuestsTemplateCsv()` from
-    // cire/host/src/lib/import-templates.ts, pinned exactly there.
     const template =
       "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Nickname,Guest Email,Ceremony,Reception\r\nfam-001,Nguyen,An,Nguyen,,,x,x\r\nfam-001,Nguyen,Binh,Nguyen,,,x,\r\nfam-002,Okafor,Chidi,Okafor,Chi,,,yes";
     const families = await Effect.runPromise(
@@ -324,8 +304,6 @@ describe("parseEventsCsv", () => {
     ]);
   });
 
-  // A row holding only an address, its names blank, is a guest row missing
-  // its first name — never a household with no guests.
   it("refuses a row whose only guest cell is an address", async () => {
     const csv = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Email",
@@ -335,8 +313,6 @@ describe("parseEventsCsv", () => {
     expect((error as MalformedSpreadsheet).reason).toBe("Guest First Name is required");
   });
 
-  // A cell of spaces, or a row that stops before the Guest Email column, is a
-  // blank cell: it clears the address, as an empty one does.
   it("reads a Guest Email cell of spaces, or one the row leaves out, as blank", async () => {
     const csv = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Email",
@@ -351,11 +327,6 @@ describe("parseEventsCsv", () => {
   });
 
   it("round-trips the organiser starter template (header parity + blank-End example)", async () => {
-    // Byte-for-byte copy of `buildEventsTemplateCsv()` output from
-    // cire/host/src/lib/import-templates.ts (pinned exactly there by
-    // import-templates.test.ts — if the template changes, that test fails and
-    // this copy must be updated in the same PR). Feeding it through the parser
-    // guarantees the shipped starter CSV can never fail its own import.
     const template = [
       "Event Name,Start,Timezone,End,Location,Address,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
       'Ceremony,2026-11-14T15:00,Australia/Sydney,2026-11-14T16:00,St Mary\'s Cathedral,"St Marys Rd, Sydney NSW 2000, Australia",The service begins at 3 pm sharp. Please be seated by 2:45.,Formal — suits and cocktail dresses,Blush:#f4c2c2|Sage:#b2ac88,https://pinterest.com/example/ceremony,https://maps.google.com/?q=St+Marys+Cathedral+Sydney,"15:00 Processional\n15:20 Vows\n15:45 Signing of the register",Street parking on St Marys Rd. St James station is a five-minute walk.,Children welcome,By invitation,',
@@ -364,7 +335,7 @@ describe("parseEventsCsv", () => {
     const events = await Effect.runPromise(parseEventsCsv(template));
     expect(events).toHaveLength(2);
     expect(events[0]!.endAt).toBe("2026-11-14T16:00:00+11:00");
-    expect(events[1]!.endAt).toBe(""); // the template's open-ended example row
+    expect(events[1]!.endAt).toBe("");
     expect(events[0]!.venueName).toBe("St Mary's Cathedral");
     expect(events[1]!.venueName).toBe("The Grounds of Alexandria");
     expect(events[0]!.address).toBe("St Marys Rd, Sydney NSW 2000, Australia");
@@ -441,7 +412,6 @@ describe("parseGuestsCsv", () => {
       ["Mehndi", "Wedding Ceremony"].toSorted(),
     );
     expect(families[1]!.guests[0]!.eventNames).toEqual(["Wedding Ceremony"]);
-    // No Nickname column ⇒ every guest's nickname is null.
     expect(families[0]!.guests[0]!.nickname).toBeNull();
     expect(families[1]!.guests[0]!.nickname).toBeNull();
   });
@@ -454,9 +424,7 @@ describe("parseGuestsCsv", () => {
     ].join("\n");
     const families = await Effect.runPromise(parseGuestsCsv(csv, events));
     expect(families[0]!.guests[0]!.nickname).toBe("Chi");
-    // A blank nickname cell is treated as absent (null), not an empty string.
     expect(families[1]!.guests[0]!.nickname).toBeNull();
-    // The nickname column is not mistaken for an event column.
     expect(families[0]!.guests[0]!.eventNames).not.toContain("Guest Nickname");
   });
 
@@ -498,8 +466,6 @@ describe("parseGuestsCsv", () => {
       "1,Testfamily,Fenn,Testfamily,yes,no",
     ].join("\n");
     const families = await Effect.runPromise(parseGuestsCsv(csv, events));
-    // Three rows, two unique families, but Testfamily appears twice — the parser
-    // groups by (case+whitespace-normalised) family name, so we expect 2.
     expect(families).toHaveLength(2);
     const sharma = families.find((f) => f.familyName === "Testfamily")!;
     expect(sharma.guests).toHaveLength(2);
@@ -590,15 +556,11 @@ describe("fidelity columns (honoured, not just ignored)", () => {
     expect(families[0]!.publicId).toBe("SUNSET-4210");
     expect(families[0]!.guests[0]!.id).toBe("gst_ada");
     expect(families[0]!.guests[1]!.id).toBe("gst_bo");
-    // Fidelity columns are NOT mistaken for event columns.
     expect(families[0]!.guests[0]!.eventNames).not.toContain("Family Code");
     expect(families[0]!.guests[0]!.eventNames).not.toContain("Guest ID");
   });
 
   it("does NOT honour a neutral fam-NNN Family ID absent a Family Code column (standard export)", async () => {
-    // The standard export writes fam-NNN grouping keys — NOT stable ids. Without
-    // the full-fidelity Family Code marker column, Family ID must stay ignored so
-    // the id-less name-matched path is byte-identical to today.
     const csv = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi",
       "fam-001,Testfamily,Ada,Testfamily,yes",
@@ -615,15 +577,8 @@ describe("fidelity columns (honoured, not just ignored)", () => {
     ].join("\n");
     const families = await Effect.runPromise(parseGuestsCsv(csv, events));
     expect(families[0]!.guests[0]!.id).toBe("gst_ada");
-    // But Family ID stays neutral (no Family Code column present).
     expect(families[0]!.id).toBeUndefined();
   });
-
-  // ── Collision contract (must NOT change) ─────────────────────────────
-  // When an event is NAMED after a reserved fidelity label, only the LAST header
-  // occurrence is fidelity metadata (the exporter appends it after the event
-  // columns); a SINGLE occurrence stays the event's attendance column — biased
-  // against silently dropping invitations.
 
   it("keeps a lone 'Guest ID' column as an event attendance column when an event is so named", async () => {
     const collidingEvents = [
@@ -635,11 +590,9 @@ describe("fidelity columns (honoured, not just ignored)", () => {
       "1,Testfamily,Ada,Testfamily,yes,yes",
     ].join("\n");
     const families = await Effect.runPromise(parseGuestsCsv(csv, collidingEvents));
-    // The single 'Guest ID' column is the event's attendance, NOT metadata.
     expect([...families[0]!.guests[0]!.eventNames].toSorted()).toEqual(
       ["Guest ID", "Wedding Ceremony"].toSorted(),
     );
-    // …and no guest id was read from it.
     expect(families[0]!.guests[0]!.id).toBeUndefined();
   });
 
@@ -648,27 +601,18 @@ describe("fidelity columns (honoured, not just ignored)", () => {
       { ...events[0]!, name: "Guest ID" },
       { ...events[1]!, name: "Wedding Ceremony" },
     ];
-    // First 'Guest ID' = the event attendance column; last = appended fidelity.
     const csv = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,Guest ID,Wedding Ceremony,Guest ID",
       "1,Testfamily,Ada,Testfamily,yes,yes,gst_ada",
     ].join("\n");
     const families = await Effect.runPromise(parseGuestsCsv(csv, collidingEvents));
-    // The attendance column (first occurrence) still counts as the invite.
     expect([...families[0]!.guests[0]!.eventNames].toSorted()).toEqual(
       ["Guest ID", "Wedding Ceremony"].toSorted(),
     );
-    // The LAST occurrence supplied the guest id.
     expect(families[0]!.guests[0]!.id).toBe("gst_ada");
   });
 });
 
-/**
- * A checkpoint before-image is read back with `{ snapshot: true }`. It is our own
- * output, never an upload, so it may hold what an upload may not: a household
- * with no guests (a row with every guest cell blank), a guest whose first name is
- * blank, and two households with the same name told apart by their `Family ID`.
- */
 describe("parseGuestsCsv — { snapshot: true } (checkpoint before-image)", () => {
   const events = [{ name: "Mehndi" }, { name: "Wedding Ceremony" }];
   const HEADER =
@@ -752,13 +696,6 @@ describe("parseGuestsCsv — { snapshot: true } (checkpoint before-image)", () =
   });
 });
 
-/**
- * Excel, Numbers and Google Sheets all write CSVs with a leading UTF-8 BOM. Left
- * in the stream it becomes part of the FIRST header cell, which then matches
- * nothing — and the organiser sees "Missing required column: Event Name" while
- * looking at a sheet whose first column is headed exactly that. The character is
- * invisible in every editor they'd check with, so the sheet has to be accepted.
- */
 describe("UTF-8 BOM tolerance", () => {
   const BOM = "\uFEFF";
 
@@ -794,21 +731,11 @@ describe("UTF-8 BOM tolerance", () => {
   });
 });
 
-/**
- * The typed error an exit failed with. v4's Cause is a list of reasons rather
- * than a tagged node, so the error is read out with `findErrorOption` instead
- * of matching a `Fail`; a success or a defect throws here rather than letting
- * the assertions below run against `undefined`.
- */
 function failureOf<E>(exit: Exit.Exit<unknown, E>): E {
   if (!Exit.isFailure(exit)) throw new Error("expected the effect to fail");
   return Option.getOrThrow(Cause.findErrorOption(exit.cause));
 }
 
-/**
- * Every parse rejection says WHICH sheet it came from — with two files in one
- * request, "Malformed spreadsheet" alone doesn't tell an organiser which to open.
- */
 describe("parse errors carry their sheet", () => {
   it("stamps sheet='events' on an events-sheet rejection", async () => {
     const exit = await Effect.runPromiseExit(parseEventsCsv("Event Name,Start\nx,not-a-date"));
@@ -837,8 +764,6 @@ describe("parse errors carry their sheet", () => {
     const exit = await Effect.runPromiseExit(parseGuestsCsv(csv, events));
     expect(exit._tag).toBe("Failure");
     const err = failureOf(exit) as UnmatchedEventColumn;
-    // withSheet rebuilds the error by copying fields explicitly; a dropped field
-    // here would leave the organiser's message with no location at all.
     expect(err.column).toBe("Sangeet");
     expect(err.sheet).toBe("guests");
   });
@@ -857,10 +782,6 @@ describe("parse errors carry their sheet", () => {
   });
 
   it("leaves the coordinates ABSENT on a whole-file failure (no Error.column bleed)", async () => {
-    // `atRow`/`atColumn` are optional. Were they named `row`/`column`, JSC would
-    // have pre-stamped its own numeric `column` on the Error instance and the
-    // 422 body would have reported the throw site's source column as the
-    // organiser's spreadsheet column.
     const exit = await Effect.runPromiseExit(parseEventsCsv(""));
     expect(exit._tag).toBe("Failure");
     const err = failureOf(exit) as MalformedSpreadsheet;
@@ -885,14 +806,11 @@ describe("formula-injection trim-resilience", () => {
   it("rejects ' =SUM(A1:A2)' (leading whitespace bypass) on the events sheet", async () => {
     const csv = [
       EVENTS_HEADER,
-      // Leading space is a known bypass — Excel/Sheets ignore it when
-      // interpreting the cell as a formula.
       ` =SUM(A1:A2),2026-09-18T16:00:00+10:00,2026-09-18T22:00:00+10:00,Australia/Sydney,,,,,,`,
     ].join("\n");
     const error = await Effect.runPromise(Effect.flip(parseEventsCsv(csv)));
     expect(error).toBeInstanceOf(FormulaInjectionDetected);
     const fi = error as FormulaInjectionDetected;
-    // Snippet starts with `=`, not the leading whitespace.
     expect(fi.snippet.startsWith("=")).toBe(true);
   });
 });
@@ -902,7 +820,6 @@ describe("CSV input caps", () => {
 
   it("rejects more than 5000 rows (MalformedSpreadsheet: too many rows)", async () => {
     const dataRows: string[] = [];
-    // 5001 data rows + header = 5002 rows total, well past the cap.
     for (let i = 0; i < 5001; i += 1) {
       dataRows.push(
         `Event${i},2026-09-18T16:00:00+10:00,2026-09-18T22:00:00+10:00,Australia/Sydney,,,,,,`,
@@ -925,8 +842,6 @@ describe("CSV input caps", () => {
     expect((error as MalformedSpreadsheet).reason).toBe("cell too large");
   });
 
-  // The raw cap is twice the stored one, because a download's formula guard
-  // can lengthen a value; the stored cap is checked once the guard is off.
   it("takes a raw cell of exactly twice MAX_CELL_LENGTH before any terminator, and refuses one more", () => {
     const atCap = "x".repeat(2 * MAX_CELL_LENGTH);
     for (const end of [",", "\r\n", "\n", ""]) {
@@ -936,8 +851,6 @@ describe("CSV input caps", () => {
   });
 
   it("rejects an unterminated quoted cell at EOF", async () => {
-    // Open quote that never closes — a lenient parser would silently consume
-    // the rest of the file as one giant cell.
     const csv = [
       EV_HEADER,
       `"Mehndi,2026-09-18T16:00:00+10:00,2026-09-18T22:00:00+10:00,Australia/Sydney,,,,,,`,
@@ -1036,8 +949,6 @@ describe("parseEventsCsv — { snapshot: true } (checkpoint before-image)", () =
     });
   });
 
-  // A before-image is written without the download's guard, so a `'` in it
-  // is part of the stored value.
   it("keeps a stored value's leading quote", async () => {
     const csv = [
       HEADER,
@@ -1048,9 +959,6 @@ describe("parseEventsCsv — { snapshot: true } (checkpoint before-image)", () =
     expect(event!.address).toBe("'-12 Smith Street");
   });
 
-  // A before-image is read by the same rule as an upload: a column it carries
-  // is restored, blank cells included, and one it lacks (a before-image older
-  // than the column) is left out, so the restore keeps what is stored.
   it("restores Description and Location when the before-image carries them, and only then", async () => {
     const withColumns = [
       "Event Name,Start,Timezone,Location,Address,Description,Event ID",
@@ -1111,7 +1019,6 @@ describe("parseEventsCsv — { snapshot: true } (checkpoint before-image)", () =
       "Mehndi,,Australia/Sydney,,ftp://maps.example",
     ].join("\n");
     const [event] = await Effect.runPromise(parseEventsCsv(csv, { snapshot: true }));
-    // No Event ID column: the event is id-less and matches by name.
     expect(event!.id).toBeUndefined();
     expect(event!.startAt).toBe("");
     expect(event!.mapsUrl).toBeNull();
@@ -1143,8 +1050,6 @@ describe("an upload takes the download's formula guard back off", () => {
     expect(event!.dressCodeDescription).toBe("Black tie\n- no white\n- no denim");
   });
 
-  // A download guards header cells too, so a guests sheet names an event
-  // `+1 Drinks` in its header as `'+1 Drinks`.
   it("matches a guarded attendance header to its event", async () => {
     const csv = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,'+1 Drinks",
@@ -1176,7 +1081,6 @@ describe("an upload takes the download's formula guard back off", () => {
     expect(error).toBeInstanceOf(FormulaInjectionDetected);
   });
 
-  // A before-image is written without the guard, so its reader keeps a `'`.
   it("leaves a checkpoint before-image's quotes alone", async () => {
     const csv = [
       "Family ID,Family Name,Guest First Name,Guest Last Name,+1 Drinks",
@@ -1187,8 +1091,6 @@ describe("an upload takes the download's formula guard back off", () => {
     expect(family!.guests[0]!.eventNames).toEqual(["+1 Drinks"]);
   });
 });
-
-// ── An event's run of show, getting-there notes and guest policy ────────────
 
 describe("parseEventsCsv — run of show, getting there and guest policy", () => {
   const HEADER =
@@ -1207,9 +1109,6 @@ describe("parseEventsCsv — run of show, getting there and guest policy", () =>
       (_, i) => `${String(i % 24).padStart(2, "0")}:${minutes} ${label(i)}`,
     ).join("\n");
 
-  // What a sheet carries is what the event gets. One item per line, the time
-  // first; an hour without its leading zero is the same clock; blank lines are
-  // nothing; the presets read whatever their case and spacing.
   it("reads every column, normalising each time to HH:MM and skipping blank lines", async () => {
     const [event] = await parse(
       row(
@@ -1231,8 +1130,6 @@ describe("parseEventsCsv — run of show, getting there and guest policy", () =>
     expect(other).toMatchObject({ childrenPolicy: "children_welcome", plusOnePolicy: "welcome" });
   });
 
-  // A column that is there but blank clears; "Not stated" is the same as blank,
-  // and so is a cell a short row leaves off.
   it("reads blank cells, Not stated, and cells a short row leaves off, as clears", async () => {
     const cleared = {
       runOfShow: [],
@@ -1249,7 +1146,6 @@ describe("parseEventsCsv — run of show, getting there and guest policy", () =>
     expect(short).toMatchObject(cleared);
   });
 
-  // A column the sheet does not carry says nothing about its field.
   it("leaves every field out when the sheet has none of the columns", async () => {
     const [event] = await parse(
       ["Event Name,Start,Timezone", "Kitchen Tea,2026-11-20T16:00,Australia/Sydney"].join("\n"),
@@ -1265,7 +1161,6 @@ describe("parseEventsCsv — run of show, getting there and guest policy", () =>
     }
   });
 
-  // A cell the parser cannot read is refused where it is, by row and column.
   const NO_TIME = "Run of Show lines must start with a 24-hour time (HH:MM)";
   const TWELVE_HOUR = "Run of Show times are 24-hour (16:00, not 4:00 pm)";
   it.each([
@@ -1300,7 +1195,6 @@ describe("parseEventsCsv — run of show, getting there and guest policy", () =>
     expect(error.atColumn).toBe(4);
   });
 
-  // An hour past 12 is on no 12-hour clock, so what follows it is the label.
   it("reads a label that starts with PM after an hour past 12", async () => {
     const [event] = await parse(
       row('"16:00 PM speech\n17:00 pmb drinks\n18:00 Doors open, bar from 7 pm",,,,'),
@@ -1332,10 +1226,6 @@ describe("parseEventsCsv — run of show, getting there and guest policy", () =>
     });
   });
 
-  // A before-image is the app's own output, read back by a revert. A cell it
-  // cannot read must not make the change unrevertable: a bad line is dropped,
-  // a stored label that starts with "PM" stays a label, and an unknown preset
-  // reads as not stated, as a non-http URL reads blank.
   it("reads a before-image leniently", async () => {
     const [event] = await Effect.runPromise(
       parseEventsCsv(

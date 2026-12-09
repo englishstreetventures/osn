@@ -1,25 +1,3 @@
-/**
- * Selects which auth rate limiters run on the Cloudflare Workers native Rate
- * Limiting binding and which stay on the fallback bundle the caller supplies.
- *
- * Only the **60-second-window, per-IP** auth limiters move onto the native
- * binding. They are the brute-force-facing pre-auth throttles where the native
- * binding's global+atomic edge enforcement is a strict win over the per-isolate
- * in-memory fallback, and where its per-colo accounting trade-off is acceptable
- * (a single attacker is pinned to one colo). The window/budget live in
- * `wrangler.toml` (`simple = { limit, period }`), keyed here by tier, and a
- * test holds those numbers to `AUTH_RATE_LIMITS`.
- *
- * The **1-hour-window** per-IP limiters stay on the fallback: the native
- * binding only supports `period` 10 or 60s. {@link HOUR_WINDOW_IP_AUTH_LIMITERS}
- * is the list, derived from the budget table, so a budget's window decides
- * where it runs.
- *
- * The native binding tiers are grouped by request budget so each endpoint keeps
- * its exact 60s budget; the per-endpoint namespace prefix in the key string
- * keeps two endpoints that share a tier from sharing a bucket.
- */
-
 import {
   createWorkersRateLimiter,
   type RateLimiterBackend,
@@ -70,11 +48,6 @@ export const USER_TIERS = ["RL_USER_20_60", "RL_USER_60_60"] as const satisfies 
 /** Every tier, in the order `wrangler.toml` declares them. */
 export const ALL_TIERS: readonly TierName[] = [...AUTH_IP_TIERS, ...USER_TIERS];
 
-/**
- * The tier binding a one-minute budget of `maxRequests` runs on, or
- * `undefined` when no tier has that limit. A test fails if any one-minute auth
- * budget has no tier, so the fallback here is never what production runs.
- */
 function authIpTierFor(maxRequests: number): TierName | undefined {
   const name = `RL_AUTH_IP_${maxRequests}_60`;
   return AUTH_IP_TIERS.find((tier) => tier === name);
@@ -136,10 +109,6 @@ export function readOsnRateLimitBindings(
   return any ? present : undefined;
 }
 
-/**
- * `AuthRateLimiters` with the `readonly` stripped — the bundle is assembled
- * slot by slot below before it is handed out as the immutable public type.
- */
 type MutableAuthRateLimiters = {
   -readonly [K in keyof AuthRateLimiters]: AuthRateLimiters[K];
 };
@@ -158,8 +127,6 @@ export function selectAuthRateLimiters(
   bindings: Partial<OsnRateLimitBindings>,
   fallback: AuthRateLimiters,
 ): AuthRateLimiters {
-  // Cache one wrapped backend per present tier so endpoints sharing a tier share
-  // the wrapper (they stay isolated via the per-endpoint key prefix below).
   const wrapped = new Map<TierName, RateLimiterBackend>();
   const backendFor = (tier: TierName): RateLimiterBackend | undefined => {
     const binding = bindings[tier];
@@ -178,7 +145,7 @@ export function selectAuthRateLimiters(
     { tier: TierName; ns: string },
   ][]) {
     const backend = backendFor(entry.tier);
-    if (!backend) continue; // tier binding absent ⇒ keep the fallback slot.
+    if (!backend) continue;
     out[endpoint] = {
       check: (ip: string) => backend.check(`${entry.ns}:${ip}`),
     };
@@ -276,8 +243,6 @@ export function selectOsnLimiters(
     },
     healthProbeLimiter: pick("healthCoordination", fallback.healthProbeLimiter),
     accountExportIpLimiter: pick("accountExportIp", fallback.accountExportIpLimiter),
-    // Deletion and restore are per account and an hour long, so they stay on
-    // the store.
     accountErasureRateLimiters: {
       ...fallback.accountErasureRateLimiters,
       accountDeletionStatus: pick(
@@ -285,7 +250,6 @@ export function selectOsnLimiters(
         fallback.accountErasureRateLimiters.accountDeletionStatus,
       ),
     },
-    // The key list's hour budget stays on the store; its minute one moves.
     arcJwksRateLimiters: {
       ...fallback.arcJwksRateLimiters,
       minute: pick("arcJwksIp", fallback.arcJwksRateLimiters.minute),

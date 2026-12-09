@@ -58,47 +58,24 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   const { authFetch } = useAuth();
   const [loading, setLoading] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
-  /**
-   * Whether this dialog has already tried.
-   *
-   * NOT derived from `loading`/`failed`, and the difference is not cosmetic: a
-   * failure resets both, so an effect gated on them alone sees "no catalogue,
-   * not loading" and fetches again — forever, at whatever rate the API can
-   * refuse. Plain state rather than a signal, because nothing renders from it
-   * and a signal here would be another dependency for the effect to re-run on.
-   */
   let attempted = false;
   const [submitting, setSubmitting] = createSignal(false);
-  /** The last press of "Continue to payment" failed for a reason a retry may
-   *  get past. */
   const [checkoutFailed, setCheckoutFailed] = createSignal(false);
   const catalogue = () => catalogueAccessor(props.weddingId)();
 
-  /** This dialog's entry, once prices are in. */
   const entry = (): CatalogueEntry | null =>
     catalogue()?.upgrades.find((e) => e.tier === props.tier) ?? null;
 
-  /**
-   * Whether the wedding is already on this tier or above, by the catalogue's
-   * own read of it. The nav row locks by the wedding list and this by the
-   * catalogue; they can disagree for one render after a purchase settles, and
-   * saying so beats offering a second sale.
-   */
   const held = (): boolean => {
     const current = catalogue()?.tier;
     return current != null && tierAtLeast(current, props.tier);
   };
 
-  /** "Upgrade from Gold" when the price is the move from a paid tier, so the
-   *  smaller figure reads as what it is rather than as Crimson's full price. */
   const eyebrow = (): string => {
     const from = entry()?.fromTier;
     return from && from !== "ivory" ? `Upgrade from ${TIER_LABEL[from]}` : "Upgrade";
   };
 
-  // Priced on open rather than on mount: every locked nav row renders one of
-  // these, and pricing them all up front would spend a request per row on a
-  // dialog nobody opened.
   createEffect(() => {
     if (!props.open || catalogue() !== null || attempted) return;
     attempted = true;
@@ -111,9 +88,6 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
           redirectToLogin();
           return;
         }
-        // One attempt per open. Reopening the dialog is the retry, which is
-        // both what an organiser would do anyway and the only retry that
-        // cannot become a loop.
         setFailed(true);
       })
       .finally(() => setLoading(false));
@@ -131,17 +105,12 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
     try {
       const { url } = await startUpgrade(authFetch, props.weddingId, props.tier, props.module);
       haptic("commit");
-      // Leaving the app entirely, so no toast: it would render for one frame
-      // and vanish with the page.
       navigateTo(url);
     } catch (err) {
       haptic("reject");
       if (err instanceof UpgradeApiError && err.status === 401) {
         redirectToLogin();
       } else if (err instanceof UpgradeApiError && err.code === "processing") {
-        // An earlier attempt is paid but not settled yet. Telling them to pay
-        // again is how somebody gets charged twice. Closed before the toast,
-        // so the toast is raised over a page that is no longer inert.
         props.onClose();
         toast.info("Your previous payment is still being confirmed. This can take a moment.");
       } else if (err instanceof UpgradeApiError && err.code === "already_held") {
@@ -195,9 +164,6 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
             )}
           </Match>
           <Match when={catalogue() !== null}>
-            {/* Catalogue loaded and this tier is not in it: no Stripe Price
-                configured in this deployment for the move from the
-                wedding's tier, or no upgrade routes at all. */}
             <p class="text-text-muted text-ui-sm">Upgrades are not available on this site yet.</p>
           </Match>
         </Switch>

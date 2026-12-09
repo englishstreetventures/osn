@@ -22,14 +22,6 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/**
- * Tests for POST /internal/accounts/emails — the organiser-address lookup
- * cire-api's retention sweep calls before it deletes a wedding's gift detail.
- *
- * The privacy tests matter more than the happy path here: the route hands out
- * email addresses, so the scope gate and the absence of an existence oracle
- * are the behaviour under test.
- */
 describe("internal account emails", () => {
   let layer: ReturnType<typeof createTestLayer>;
   let app: ReturnType<typeof createInternalAccountRoutes>;
@@ -38,12 +30,6 @@ describe("internal account emails", () => {
   const runWithLayer = <A>(eff: Effect.Effect<A, unknown, DbTag>): Promise<A> =>
     Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
 
-  /**
-   * Registers a service account holding `scopes` and returns a signed ARC token.
-   * The issuer is a parameter because the route pins it: a correctly
-   * scoped, correctly signed token from any service other than cire-api is
-   * still refused, so a test needs to be able to issue one.
-   */
   async function setupArcToken(scopes: string, serviceId = "cire-api"): Promise<string> {
     const kp = await generateArcKeyPair();
     const pubJwk = await exportKeyToJwk(kp.publicKey);
@@ -119,18 +105,11 @@ describe("internal account emails", () => {
   });
 
   it("returns 401 for a correctly scoped token issued by another service", async () => {
-    // PERMITTED_SCOPES is one flat allowlist governing what
-    // /graph/internal/register-service will grant to ANY service, so holding
-    // INTERNAL_SERVICE_SECRET is enough to register a key asking for
-    // account:email-read. The restriction to cire-api is enforced here instead,
-    // at the point of use, where the issuer is signature-verified.
     const user = await runWithLayer(auth.registerProfile("couple@example.com", "couple"));
     const token = await setupArcToken("account:email-read", "pulse-api");
 
     const res = await post(token, [user.id]);
     expect(res.status).toBe(401);
-    // Same body as a missing or wrong-scoped token: the refused service learns
-    // nothing from the difference.
     expect(await res.json()).toEqual({ error: "Unauthorized" });
   });
 
@@ -179,11 +158,6 @@ describe("internal account emails", () => {
   });
 });
 
-/**
- * POST /internal/app-enrollment/{join,leave}: an app's enrolment, and the
- * deletion job's purge mark a refused join puts back, are written only by
- * that app's own service, whose issuer the ARC signature proves.
- */
 describe("internal app enrolment writes", () => {
   let layer: ReturnType<typeof createTestLayer>;
   let app: ReturnType<typeof createInternalAccountRoutes>;

@@ -58,34 +58,13 @@ export type ExtractClaimsOptions = {
   issuer?: string;
 };
 
-/** Allowed clock skew (seconds) — matches the ARC / W6 issuer contract (X2). */
 const CLOCK_TOLERANCE_SECONDS = 30;
 
-/** Outcome of a single verify attempt against one key. */
 type VerifyOutcome =
-  /** Token verified — claims extracted. */
   | { kind: "ok"; claims: Claims }
-  /**
-   * The signature did not validate against this (possibly stale) key. This is
-   * the ONLY outcome that justifies a one-shot JWKS refresh.
-   */
   | { kind: "signature-mismatch" }
-  /**
-   * Terminal failure — expired, wrong audience, malformed claims, or any other
-   * reason a fresh key could not fix. No refresh.
-   */
   | { kind: "terminal" };
 
-/**
- * Drops one trailing `/`.
- *
- * `jose` compares `iss` byte for byte, so `https://id.musubi.social/` and
- * `https://id.musubi.social` are different issuers. Six `wrangler.toml` blocks
- * carry that value by hand, and a stray slash in any of them would 401 every
- * authenticated request with nothing else to show for it. Normalising both
- * sides removes the typo class — the same treatment CORS origins already get
- * in `zap/api/src/lib/cors-config.ts`.
- */
 function stripTrailingSlash(value: string): string {
   return value.endsWith("/") ? value.slice(0, -1) : value;
 }
@@ -101,28 +80,10 @@ async function verifyTokenWithKey(
       algorithms: ["ES256"],
       audience,
       clockTolerance: CLOCK_TOLERANCE_SECONDS,
-      // jose enforces `exp` only when the claim is there, so an access token
-      // minted without one would verify for as long as the signing key lives.
-      // The issuer always sets it (5-minute TTL), which makes requiring it
-      // free here and turns a missing `exp` into a terminal failure rather
-      // than a token that never ages out.
       requiredClaims: ["exp"],
     };
-    // Three states, not two. Omitting `issuer` entirely means the caller has
-    // not asked for the check — the rollout-safety posture the option shipped
-    // with. Supplying one enforces it. Supplying an EMPTY one is a
-    // misconfiguration, and the one case that must not resolve to "no check":
-    // an expected issuer read from an unset env var is exactly how a
-    // half-configured deployment would end up accepting tokens from any OSN
-    // install while looking configured. `extractClaims` rejects that before
-    // reaching here; this is the second half of the same guard.
     if (issuer === "") return { kind: "terminal" };
     const { payload } = await jwtVerify(token, key, verifyOptions);
-    // `iss` is compared here rather than handed to `jose`, so both sides can
-    // be normalised. One check, not two: a token carrying no `iss` — or a
-    // non-string one — reduces to `""`, which never equals an expected issuer,
-    // since the empty case is rejected above. Adding `iss` to `requiredClaims`
-    // as well would be a second mechanism for the same rejection.
     if (issuer !== undefined) {
       const claimed = typeof payload.iss === "string" ? payload.iss : "";
       if (stripTrailingSlash(claimed) !== stripTrailingSlash(issuer)) {
@@ -141,8 +102,6 @@ async function verifyTokenWithKey(
       },
     };
   } catch (err) {
-    // A signature failure is the only thing a key rotation could fix. Expiry,
-    // audience mismatch, claim-validation, and any other error are terminal.
     if (err instanceof errors.JWSSignatureVerificationFailed) {
       return { kind: "signature-mismatch" };
     }
@@ -160,14 +119,6 @@ export async function extractClaims(
   const audience = options?.audience;
   const issuer = options?.issuer;
 
-  // An issuer asked for but empty is a configuration failure, not a request
-  // for no check. Fail closed here rather than silently verifying nothing —
-  // see `verifyTokenWithKey`.
-  //
-  // `=== ""` rather than `"issuer" in options`: a caller that spreads its
-  // config passes the key explicitly set to `undefined`, which `in` treats as
-  // present. Only the empty string is the misconfiguration; `undefined` is
-  // still the honest "not asking for this check".
   if (options?.issuer === "") return null;
 
   let header: { kid?: string; alg?: string };
@@ -184,18 +135,11 @@ export async function extractClaims(
     return outcome.kind === "ok" ? outcome.claims : null;
   }
 
-  // Unknown kid / failed fetch is terminal — resolve already hit upstream (or
-  // the negative cache said not to bother). Falling through to a forced
-  // refresh here would bypass the negative cache and re-open the junk-kid
-  // amplification hole (P-C1).
   const key = await resolvePublicKeyForKid(kid, jwksUrl);
   if (!key) return null;
 
   const outcome = await verifyTokenWithKey(token, key, audience, issuer);
   if (outcome.kind === "ok") return outcome.claims;
-  // Only a signature mismatch against a successfully-resolved key warrants
-  // re-fetching the JWKS (possible rotation). Anything else — including an
-  // issuer mismatch — is terminal: a fresh key cannot change a token's `iss`.
   if (outcome.kind !== "signature-mismatch") return null;
 
   const freshKey = await refreshPublicKeyForKid(kid, jwksUrl);

@@ -2,16 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { Miniflare } from "miniflare";
 
-/**
- * TopicHub on real workerd. The hibernation API — tags, the auto-response,
- * `getWebSockets`, the close handshake — exists only in the runtime, so a
- * stand-in would test the stand-in. Same tier and build recipe as
- * `osn/api/tests/d1/waituntil.test.ts`.
- *
- * Every assertion waits for its event or fails at a deadline. An absence is
- * asserted only after a later event on the same socket has arrived.
- */
-
 const ORIGIN = "https://host.example.test";
 const HOOK_TIMEOUT_MS = 30_000;
 const TEST_TIMEOUT_MS = 15_000;
@@ -22,15 +12,12 @@ beforeAll(async () => {
     entrypoints: [`${import.meta.dirname}/fixtures/hub-worker.ts`],
     format: "esm",
     target: "node",
-    // Provided by workerd itself: there is nothing to bundle.
     external: ["cloudflare:workers"],
   });
   if (!built.success) throw new AggregateError(built.logs, "fixture build failed");
   mf = new Miniflare({
     modules: true,
     script: await built.outputs[0]!.text(),
-    // cire-api's date and flags (`cire/api/wrangler.toml`): before the
-    // runtime answers a close by itself, so the hub's own reply is exercised.
     compatibilityDate: "2025-03-01",
     compatibilityFlags: ["nodejs_compat", "nodejs_compat_populate_process_env"],
     durableObjects: {
@@ -49,10 +36,8 @@ afterAll(async () => {
   await mf?.dispose();
 });
 
-/** Lets wall-clock time pass. Used only to make a socket older, never to wait for an event. */
 const elapse = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Poll in short steps until `check` holds, or fail after `timeoutMs`. */
 async function until(check: () => boolean, what: string, timeoutMs = 5_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!check()) {
@@ -85,11 +70,6 @@ async function open(topic: string, subject: string, query = "", pinged = true): 
   ws.addEventListener("message", (event) => frames.push(String(event.data)));
   ws.addEventListener("close", (event) => closes.push(event.code));
   ws.accept();
-  // The real client pings on an interval. workerd withholds a socket's FIN
-  // after the close handshake until that socket has sent a frame, and Bun
-  // 1.4.4 waits for the FIN before it reports `close`. One ping, answered by
-  // the auto-response without waking the hub, gives this socket that frame.
-  // Revisit: englishstreetventures/osn#1745.
   if (pinged) {
     ws.send("ping");
     await until(() => frames.includes("pong"), "the pong to open()'s ping");
@@ -157,7 +137,6 @@ describe("TopicHub", () => {
         });
       }
 
-      // Anything wed_pub's publish sent to `other` would arrive before this.
       await publishTo("cire:wedding:wed_other");
       await framed(other, 1, "other");
       expect(other.frames).toHaveLength(1);
@@ -234,7 +213,7 @@ describe("TopicHub", () => {
     "revokes with 1008, and without the signal, a subject whose socket is past its maximum age",
     async () => {
       const old = await open("cire:wedding:wed_aged_revoke", "usr_old", "?hub=aged");
-      await elapse(400); // AgedHub's maxSocketAgeMs is 300
+      await elapse(400);
       const fresh = await open("cire:wedding:wed_aged_revoke", "usr_fresh", "?hub=aged");
 
       await publishTo("cire:wedding:wed_aged_revoke", "?hub=aged&revoke=usr_old");
@@ -271,7 +250,7 @@ describe("TopicHub", () => {
     "closes a socket older than its maximum age with 4001 instead of sending it the signal",
     async () => {
       const old = await open("cire:wedding:wed_aged", "usr_old", "?hub=aged");
-      await elapse(400); // AgedHub's maxSocketAgeMs is 300
+      await elapse(400);
       const fresh = await open("cire:wedding:wed_aged", "usr_fresh", "?hub=aged");
 
       expect(await publishTo("cire:wedding:wed_aged", "?hub=aged")).toEqual({ reached: 1 });
@@ -289,10 +268,6 @@ describe("TopicHub", () => {
     async () => {
       const first = await open("cire:wedding:wed_cap", "usr_1", "?hub=small");
       const second = await open("cire:wedding:wed_cap", "usr_2", "?hub=small");
-      // The newcomer is closed before its 101 is usable and never sends a frame,
-      // so no ping can make its close visible (see open(); revisit:
-      // englishstreetventures/osn#1745). The cap is checked
-      // through the socket count instead; the close code is not asserted here.
       const third = await open("cire:wedding:wed_cap", "usr_3", "?hub=small", false);
       expect(first.capacity).toBeNull();
       expect(third.capacity).toBe("topic");
@@ -312,7 +287,7 @@ describe("TopicHub", () => {
     async () => {
       const quiet = await open("cire:wedding:wed_stale", "usr_quiet", "?hub=stale");
       const pinging = await open("cire:wedding:wed_stale", "usr_pinging", "?hub=stale");
-      await elapse(1_200); // StaleHub's staleAfterMs is 1 000
+      await elapse(1_200);
       pinging.ws.send("ping");
       await framed(pinging, 1, "pinging");
       const newcomer = await open("cire:wedding:wed_stale", "usr_new", "?hub=stale");
@@ -333,7 +308,7 @@ describe("TopicHub", () => {
     "at the member cap, closes that member's least recently seen socket and keeps the newcomer",
     async () => {
       const one = await open("cire:wedding:wed_subject", "usr_many", "?hub=subject");
-      await elapse(5); // distinct accept times, so the order is not a tie
+      await elapse(5);
       const two = await open("cire:wedding:wed_subject", "usr_many", "?hub=subject");
       await elapse(5);
       const three = await open("cire:wedding:wed_subject", "usr_many", "?hub=subject");
@@ -379,7 +354,7 @@ describe("TopicHub", () => {
     "culls a member's own stale socket at their cap with 4002, leaving no cap hit",
     async () => {
       const quiet = await open("cire:wedding:wed_own_stale", "usr_member", "?hub=stale-subject");
-      await elapse(1_200); // StaleSubjectHub's staleAfterMs is 1 000
+      await elapse(1_200);
       const fresh = await open("cire:wedding:wed_own_stale", "usr_member", "?hub=stale-subject");
       expect(fresh.capacity).toBeNull();
       await closed(quiet, "quiet");
@@ -397,8 +372,6 @@ describe("TopicHub", () => {
     async () => {
       const a = await open("cire:wedding:wed_subject_ping", "usr_many", "?hub=subject");
       const b = await open("cire:wedding:wed_subject_ping", "usr_many", "?hub=subject");
-      // A clear gap before the ping, so its auto-response timestamp cannot tie
-      // with `b`'s accept time at millisecond resolution.
       await elapse(50);
       a.ws.send("ping");
       await framed(a, 1, "a");

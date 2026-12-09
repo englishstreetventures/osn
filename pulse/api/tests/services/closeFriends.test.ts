@@ -23,10 +23,6 @@ beforeEach(() => {
   vi.mocked(bridge.getConnectionIds).mockReturnValue(Effect.succeed(new Set()));
 });
 
-// ---------------------------------------------------------------------------
-// addCloseFriend
-// ---------------------------------------------------------------------------
-
 it.effect("addCloseFriend inserts a row when the friend is a connection", () =>
   Effect.gen(function* () {
     vi.mocked(bridge.getConnectionIds).mockReturnValue(Effect.succeed(new Set(["usr_bob"])));
@@ -46,10 +42,6 @@ it.effect("addCloseFriend is idempotent — duplicate add leaves a single row", 
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// ---------------------------------------------------------------------------
-// removeCloseFriend
-// ---------------------------------------------------------------------------
-
 it.effect("removeCloseFriend deletes an existing row", () =>
   Effect.gen(function* () {
     vi.mocked(bridge.getConnectionIds).mockReturnValue(Effect.succeed(new Set(["usr_bob"])));
@@ -59,10 +51,6 @@ it.effect("removeCloseFriend deletes an existing row", () =>
     expect(ids).toEqual([]);
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// listCloseFriendIds
-// ---------------------------------------------------------------------------
 
 it.effect("listCloseFriendIds returns only the caller's rows", () =>
   Effect.gen(function* () {

@@ -429,7 +429,7 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
 | The CSV ceiling | `cire/api/tests/services/seating-export.test.ts` |
 | Import warning across plans and explicit deletes | `cire/api/tests/services/import-seating.test.ts` |
 | Retention deletes seats without the cascade, keeps plans and tables | `cire/api/tests/services/retention.test.ts` |
-| The view's controls, plans, focus, review and both chart shapes against a fake API | `cire/host/tests/components/SeatingView.test.tsx` |
+| The view's controls, plans, focus, review and both chart shapes against a fake API | `cire/host/tests/components/SeatingView.dom.test.tsx` |
 | Real pointer drag, print, phone layout, a plan not in use, screenshots | `cire/host/tests/components/SeatingView.browser.test.tsx` |
 
 The flow writes its checks, requests and trace to `e2e-artifacts/`; the browser

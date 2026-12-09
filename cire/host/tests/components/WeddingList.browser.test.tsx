@@ -4,15 +4,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The wedding list, painted at a phone's width: a wedding's tile holds a long
- * name inside it, and a deleted wedding's row lays its name and Restore side
- * by side on the card's small step. A tile is a `Button`, whose base holds its
- * words to one line, and a card's base is a column, so both depend on a class
- * the call site adds, which only an engine resolves.
- */
-
-// The list reads nothing on render; a restore is the only call, and none is made.
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/api", async (importOriginal) => ({
@@ -65,9 +56,7 @@ describe("the wedding list at a phone's width", () => {
     render(() => <WeddingList weddings={WEDDINGS} onSelect={() => {}} onCreated={() => {}} />);
     const name = screen.getByText(LONG_NAME);
     const tile = name.closest("button")!;
-    // Nothing runs past the tile's edge, so nothing is cut off.
     expect(tile.scrollWidth).toBeLessThanOrEqual(tile.clientWidth);
-    // And the name takes more than one line to say.
     const line = Number.parseFloat(getComputedStyle(name).lineHeight);
     expect(name.getBoundingClientRect().height).toBeGreaterThan(line * 1.5);
   });
@@ -82,16 +71,10 @@ describe("the wedding list at a phone's width", () => {
     expect(style.flexDirection).toBe("row");
     expect(style.paddingTop).toBe("16px");
     expect(style.borderTopLeftRadius).toBe("16px");
-    // A row set on the page's own ground: no fill of its own.
     expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
   });
 });
 
-/*
- * A wedding tile's hover (DESIGN.md §4, One motion rule): the gold rule down
- * its left edge, the "Open dashboard" ink and the arrow's nudge come and go on
- * `--dur-fast` with `--ease-out`, as every hover does.
- */
 describe("a wedding tile's hover", () => {
   it("moves the rule, the ink and the arrow on --dur-fast with --ease-out", async () => {
     await page.viewport(1280, 900);
@@ -124,11 +107,6 @@ describe("a wedding tile's hover", () => {
   });
 });
 
-/*
- * The empty slot (DESIGN.md §4, One pill language): "Create a
- * wedding" stands in the grid's next cell as a dashed tile, the 14px field
- * corner, the size of a wedding's tile, not a pill under the grid.
- */
 describe("the empty slot", () => {
   it("is a dashed 14px tile in the grid, the size of a wedding's tile", async () => {
     await page.viewport(1280, 900);

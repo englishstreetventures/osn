@@ -20,7 +20,6 @@ export function PageErrorBoundary(props: { children?: JSX.Element }) {
   return (
     <ErrorBoundary
       fallback={(_error, reset) => {
-        // Owned by the fallback, so it ends when the page renders again.
         createEffect(
           on(
             () => location.pathname,

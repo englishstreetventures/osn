@@ -1,19 +1,3 @@
-/**
- * The `flow` fixture every E2E flow runs with.
- *
- * It puts each browser page on the suite's clock, records the flow's steps,
- * API requests and assertions, and at the end takes the final-state screenshot
- * and attaches the record the results reporter writes into `results.json`.
- * In each context it records, it stands in for cire's realtime hub, which the
- * stack does not run (`standInForCireHub`), and, in a flow that asks for it,
- * for Cloudflare Turnstile (`standInForTurnstile`); and it collects every
- * Content-Security-Policy message a page logs. Flows touch the stack only through
- * the browser, the API request context and the read-only helpers here, with two
- * exceptions: `refuseNextMailTo` writes to the mail stand-in, which is not part
- * of the stack, and `writeRow` writes one row to a stack database, for a state
- * no route or clock reaches.
- */
-
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -49,17 +33,10 @@ import { heldPasskey } from "../../src/passkey";
 import { requestLine, requestSet, type Assertion, type FlowRecord } from "../../src/record";
 import { RECORD_ATTACHMENT } from "../../src/reporter";
 
-/** The launcher's real start; the suite's clock reads `CLOCK_T0` at that instant. */
 const REAL_START = Number(process.env["E2E_CLOCK_R0"] ?? Date.now());
 /** Now on the suite's clock, in epoch ms, as the stack's servers read it. */
 export const suiteNow = (): number => CLOCK_T0 + (Date.now() - REAL_START);
 
-/**
- * Every push socket the organiser portal opens: cire-api's origin over `ws:`,
- * then `/realtime/<topic>`, as `weddingTopicUrl` in
- * `cire/host/src/lib/realtime.ts` builds it. A glob, so Playwright matches it
- * itself and opens every other socket (Vite's) on the network as before.
- */
 const CIRE_REALTIME_PATH = "/realtime/";
 const CIRE_REALTIME_SOCKETS = `${ORIGINS.cireApi.replace(/^http/, "ws")}${CIRE_REALTIME_PATH}**`;
 
@@ -86,12 +63,6 @@ export async function standInForCireHub(ctx: BrowserContext, seen: HubStandInLog
   });
 }
 
-/**
- * Hands each `securitypolicyviolation` event to `__e2eCspViolation`, with the
- * document it happened in. The event is the browser's own record of a
- * refusal, whichever script caused it, so a refusal a cross-origin script
- * meets on a Musubi page is filed under the Musubi page.
- */
 const CSP_VIOLATION_REPORTER = `document.addEventListener("securitypolicyviolation", function (e) {
   if (typeof window.__e2eCspViolation !== "function") return;
   window.__e2eCspViolation({
@@ -103,7 +74,6 @@ const CSP_VIOLATION_REPORTER = `document.addEventListener("securitypolicyviolati
   });
 });`;
 
-/** One `securitypolicyviolation` event, as the reporter hands it over. */
 interface CspViolation {
   readonly documentURI: string;
   readonly directive: string;
@@ -112,18 +82,8 @@ interface CspViolation {
   readonly disposition: string;
 }
 
-/** Where the Turnstile stand-in's widget frame loads from: Turnstile's own host. */
 const TURNSTILE_FRAME = `${TURNSTILE_ORIGIN}/e2e-stand-in/frame`;
 
-/**
- * Turnstile's `api.js`, standing in: `render` puts a frame from Turnstile's
- * host into the widget's element and hands back the token Cloudflare's test
- * sitekeys return, and `reset` hands back a fresh one, as Cloudflare's does
- * once a form has spent the last. Served at the real script URL, so the page loads it, and
- * the frame, through the same Content-Security-Policy the real one meets: a
- * policy that refused either would refuse it before the request left, and
- * this stand-in would never be asked.
- */
 const TURNSTILE_STAND_IN = `(function () {
   var widgets = {};
   var next = 0;
@@ -147,13 +107,6 @@ const TURNSTILE_STAND_IN = `(function () {
   };
 })();`;
 
-/**
- * Answers for Cloudflare Turnstile in `ctx`, which the stack cannot reach
- * offline, and counts what it served. Only Musubi's build carries a sitekey,
- * so only a flow that sets `turnstile: true` gets it: any `route` in a
- * context turns off that context's HTTP cache, which flows that count
- * downloads (the cire invite's hero image) rely on.
- */
 async function standInForTurnstile(ctx: BrowserContext, served: TurnstileLog): Promise<void> {
   await ctx.route(`${TURNSTILE_ORIGIN}/**`, async (route) => {
     const url = route.request().url();
@@ -172,7 +125,6 @@ async function standInForTurnstile(ctx: BrowserContext, served: TurnstileLog): P
   });
 }
 
-/** What the Turnstile stand-in has served in one flow, across its contexts. */
 interface TurnstileLog {
   script: number;
   frame: number;
@@ -254,9 +206,6 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
         const line = requestLine(request.method(), request.url(), response.status(), API_LABELS);
         if (line) lines.push(line);
       });
-      // Every refusal twice over: the browser's own violation event, filed
-      // under the document it happened in, and the console line the browser
-      // logs, filed under the page that logged it.
       await ctx.exposeBinding("__e2eCspViolation", (_source, report: CspViolation) => {
         csp.push({
           url: report.documentURI,
@@ -317,7 +266,6 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
     };
 
     await watch(context);
-    // Before the first navigation, so the page's scripts never see the real date.
     await page.clock.install({ time: suiteNow() });
     try {
       await use(flow);
@@ -550,7 +498,6 @@ export async function registerThroughApi(
   expect(status.status(), "register status").toBe(201);
   const made = (await status.json()) as { profileId: string; session: { access_token: string } };
 
-  // The first passkey, from a Musubi page, whose origin the ceremony is bound to.
   await addVirtualAuthenticator(page);
   await page.goto(`${ORIGINS.musubi}/privacy`);
   const enrolled = await page.evaluate(
@@ -626,18 +573,8 @@ export async function addVirtualAuthenticator(page: Page): Promise<{
   };
 }
 
-/**
- * How long `queryOne` and `writeRow` wait for a stack server's lock before
- * SQLite refuses them with `database is locked`. The stack's databases use the
- * rollback journal, so a server's commit locks out readers as well as writers.
- */
 const STACK_DB_BUSY_TIMEOUT_MS = 5000;
 
-/**
- * Opens a stack database that waits out a server's lock. The wait is SQLite's
- * own `busy_timeout`, set before any statement, so `tests/fixtures.test.ts`
- * checks under Bun the same wait Playwright's Node runner gets.
- */
 function openStackDb(dbPath: string, readOnly: boolean): DatabaseSync {
   const db = new DatabaseSync(dbPath, { readOnly });
   db.exec(`PRAGMA busy_timeout = ${STACK_DB_BUSY_TIMEOUT_MS}`);
@@ -973,16 +910,11 @@ export async function signInToCireHost(flow: Flow, page: Page, arriveAt?: string
 
   await flow.step("organiser: get an OSN session from /dev/login", async () => {
     const url = `${ORIGINS.osnApi}/dev/login/form`;
-    // The context's own request client: the session cookie lands in the jar
-    // the browser sends to osn-api's `/authorize`. The form posts the secret
-    // in its body, so it never reaches a URL.
     const response = await page.context().request.post(url, { form: { secret: DEV_LOGIN_SECRET } });
     flow.recordRequest("POST", url, response.status());
     expect(response.status(), "dev login").toBe(200);
   });
 
-  // The flows share one database, so the check is this sign-in's own row: one
-  // more for the dev profile than before it.
   const sessionsBefore = organiserSessions();
   const returnTo = await flow.step("organiser: sign in to the portal with musubi", async () => {
     let carried: string | null = null;
@@ -994,7 +926,6 @@ export async function signInToCireHost(flow: Flow, page: Page, arriveAt?: string
       carried = new URL(page.url()).searchParams.get("returnTo");
     }
     await page.getByRole("button", { name: "Continue with musubi" }).click();
-    // The portal lands on `/` and rewrites the empty hash to its wedding list.
     await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/weddings`);
     return carried;
   });
@@ -1070,10 +1001,6 @@ export async function signInToMusubiAsDevWithoutApp(flow: Flow, page: Page): Pro
     await page.route(empty, (route) =>
       route.fulfill({ contentType: "text/html", body: "<!doctype html><title>empty</title>" }),
     );
-    // A document Playwright answers has no address of its own, so Chromium
-    // treats it as public and refuses its calls to osn-api on loopback unless
-    // the origin holds local network access. Musubi's own pages come from
-    // loopback and need no grant.
     await page.context().grantPermissions(["local-network-access"], { origin: ORIGINS.musubi });
     await page.goto(empty);
     const token = await page.evaluate(async (api) => {
@@ -1091,7 +1018,6 @@ export async function signInToMusubiAsDevWithoutApp(flow: Flow, page: Page): Pro
   });
 }
 
-/** Leaves an OSN session for the dev profile in `page`'s context's jar. */
 async function devLogin(flow: Flow, page: Page): Promise<void> {
   await flow.step("owner: get an OSN session from /dev/login", async () => {
     const url = `${ORIGINS.osnApi}/dev/login/form`;
@@ -1101,7 +1027,6 @@ async function devLogin(flow: Flow, page: Page): Promise<void> {
   });
 }
 
-/** How many cire organiser sessions the dev profile holds. */
 function organiserSessions(): number {
   const row = queryOne<{ n: number }>(
     DB_FILES.cire,
@@ -1149,8 +1074,6 @@ export async function signInToPulse(
   }
 
   flow.check(`${who}: Musubi /authorize page not shown`, 0, authorizePages.length);
-  // The consent screen is the only thing that reads the context, so a
-  // first-party sign-in that never shows it makes no such read.
   flow.check(`${who}: /authorize/context reads`, 0, flow.count("GET osn-api /authorize/context "));
   const cookie = await cookieNamed(page.context(), ORIGINS.pulseApi, "pulse_web_session");
   flow.check(`${who}: pulse_web_session set by pulse-api`, true, cookie !== undefined);

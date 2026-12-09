@@ -40,7 +40,6 @@ describe("createRateLimiter", () => {
     expect(rl.check("ip1")).toBe(true);
     expect(rl.check("ip1")).toBe(false);
 
-    // Manually expire the entry by backdating the windowStart
     const entry = rl._store.get("ip1")!;
     entry.windowStart = Date.now() - 100;
 
@@ -50,17 +49,14 @@ describe("createRateLimiter", () => {
   it("sweeps expired entries when maxEntries is exceeded", () => {
     const rl = createRateLimiter({ maxRequests: 10, windowMs: 50, maxEntries: 2 });
 
-    // Fill past capacity (3 entries, maxEntries is 2)
     rl.check("ip1");
     rl.check("ip2");
     rl.check("ip3");
     expect(rl._store.size).toBe(3);
 
-    // Expire ip1 and ip2
     rl._store.get("ip1")!.windowStart = Date.now() - 100;
     rl._store.get("ip2")!.windowStart = Date.now() - 100;
 
-    // Next check triggers sweep (size 3 > maxEntries 2), evicting expired entries
     rl.check("ip4");
     expect(rl._store.has("ip1")).toBe(false);
     expect(rl._store.has("ip2")).toBe(false);
@@ -88,16 +84,12 @@ describe("getClientIp", () => {
 describe("getClientIp with a trust policy", () => {
   describe("trustedProxyCount (Nth-from-right)", () => {
     it("takes the right-most entry when trustedProxyCount is 1", () => {
-      // Client appended on the left; the single trusted proxy appends the
-      // real peer on the right. Spoofed left entries are ignored.
       expect(
         getClientIp({ "x-forwarded-for": "9.9.9.9, 203.0.113.7" }, { trustedProxyCount: 1 }),
       ).toBe("203.0.113.7");
     });
 
     it("ignores spoofed left-hand entries (spoofing resistance)", () => {
-      // Attacker prepends a fake IP; with one trusted proxy we still pick the
-      // proxy-observed right-most entry, not the forged left one.
       expect(
         getClientIp(
           { "x-forwarded-for": "1.1.1.1, 2.2.2.2, 198.51.100.5" },
@@ -116,8 +108,6 @@ describe("getClientIp with a trust policy", () => {
     });
 
     it("treats a single-entry chain as the client under one proxy", () => {
-      // The osn/api route tests send a single XFF entry; with
-      // trustedProxyCount:1 that entry is the resolved IP.
       expect(getClientIp({ "x-forwarded-for": "1.2.3.4" }, { trustedProxyCount: 1 })).toBe(
         "1.2.3.4",
       );
@@ -154,7 +144,6 @@ describe("getClientIp with a trust policy", () => {
     });
 
     it("prefers cf-connecting-ip and never falls back to x-forwarded-for", () => {
-      // Even with a populated XFF, a missing cf-connecting-ip fails closed.
       expect(
         getClientIp({ "x-forwarded-for": "1.2.3.4, 5.6.7.8" }, { trustCloudflare: true }),
       ).toBe(UNRESOLVED_IP);
@@ -182,8 +171,6 @@ describe("getClientIp with a trust policy", () => {
     });
 
     it("ignores x-forwarded-for in direct mode (not trusted)", () => {
-      // No trusted proxy → XFF is attacker-controlled and ignored; the
-      // socket peer is authoritative.
       expect(getClientIp({ "x-forwarded-for": "6.6.6.6" }, { socketIp: "192.0.2.10" })).toBe(
         "192.0.2.10",
       );

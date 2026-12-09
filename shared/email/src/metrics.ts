@@ -1,12 +1,3 @@
-/**
- * Email service metrics — transactional-email observability.
- *
- * Single source of truth for email metric names and typed recorders.
- * Every attribute is a bounded string-literal union; recipient address,
- * account ID, request ID are intentionally absent. Cardinality ceiling: one
- * series per template and outcome on the main counter (`EmailTemplate` × 4).
- */
-
 import {
   createCounter,
   createHistogram,
@@ -65,10 +56,6 @@ const dispatchStatusCounter = createCounter<DispatchStatusAttrs>({
   description: "Cloudflare Email API HTTP response class on email dispatch",
   unit: "{response}",
 });
-
-// ---------------------------------------------------------------------------
-// Public recording helpers — the ONLY way email code should emit metrics.
-// ---------------------------------------------------------------------------
 
 export const metricEmailSendAttempt = (template: EmailTemplate, outcome: EmailOutcome): void =>
   sendAttemptsCounter.inc({ template, outcome });

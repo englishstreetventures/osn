@@ -23,8 +23,6 @@ describe("R2Service (in-memory stub)", () => {
   });
 
   it("fails storeUpload with R2Error when one of the two puts rejects", async () => {
-    // Only one of the pair rejects — exercises the Promise.allSettled path
-    // that throws the first rejection rather than adopting Promise.all's.
     const partiallyFailing = {
       put: (key: string) =>
         key.endsWith("guests.csv") ? Promise.reject(new Error("put failed")) : Promise.resolve(),

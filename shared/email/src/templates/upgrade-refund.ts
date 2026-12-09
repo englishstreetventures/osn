@@ -1,16 +1,3 @@
-/**
- * Upgrade refund notice.
- *
- * Sent to a wedding's owners when cire refunds an upgrade payment it could not
- * grant: the money went back in full, and here is where to write. It names no
- * reason, since the reason can be another owner's act (a delete, a comp), and
- * it carries no guest data: the wedding's name, the tier, the amount and
- * cire's contact address.
- *
- * The template does no money maths: cire formats the amount, so there is one
- * place for a currency's minor unit to go wrong.
- */
-
 import type { RenderedEmail } from "./index";
 
 export interface UpgradeRefundData {

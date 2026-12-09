@@ -1,14 +1,6 @@
-/**
- * Tunable bounds and reserved names shared across the auth modules. Each
- * constant keeps the security rationale it shipped with — change values
- * here, not at call sites.
- */
-
 /** CDL request TTL in seconds. */
-export const CDL_TTL_SECONDS = 300; // 5 min
+export const CDL_TTL_SECONDS = 300;
 
-// Max OTP guesses against a single pending entry before it is wiped. An emailed
-// link's secret is counted against the same number.
 export const MAX_OTP_ATTEMPTS = 5;
 
 /**
@@ -76,27 +68,14 @@ export const REGISTRATION_LINK_LOCKOUT_MS = 24 * 60 * 60 * 1000;
  * validated transiently and NEVER persisted. See [[compliance/coppa]].
  */
 export const MIN_AGE_YEARS = 13;
-// Short TTL for WebAuthn challenge entries (passkey register / login /
-// step-up). 120s matches the previous inline `Date.now() + 120_000`.
 export const CHALLENGE_TTL_MS = 120_000;
 
-// How long a used discoverable passkey challenge's nonce stays claimed beyond
-// the challenge's own life. Wider than any clock difference between the
-// isolate that checks a challenge's expiry and the store that times the claim.
 export const CHALLENGE_CLAIM_MARGIN_MS = 60_000;
 
-// How long a used step-up token's id stays claimed beyond the last moment the
-// token verifies (its `exp` plus the verifier's clock tolerance). Wider than
-// any clock difference between the verifying isolate and the store that times
-// the claim.
 export const STEP_UP_CLAIM_MARGIN_MS = 60_000;
 
-// Per-account profile-switch rate limiting. Fixed window:
-// max 20 switches per hour per account. Enforced via an injectable
-// per-account cap limiter (`profileSwitchCap`) so the window is shared across
-// pods; the default is an in-memory fixed-window limiter with these bounds.
 export const PROFILE_SWITCH_MAX = 20;
-export const PROFILE_SWITCH_WINDOW_MS = 3_600_000; // 1 hour
+export const PROFILE_SWITCH_WINDOW_MS = 3_600_000;
 
 export const RESERVED_HANDLES = new Set([
   "me",
@@ -119,13 +98,7 @@ export const RESERVED_HANDLES = new Set([
   "status",
   "null",
   "undefined",
-  // The dev sign-in principal (`routes/auth/dev-login.ts`). Reserved so a real
-  // registration on the dev tier cannot take the handle first — its
-  // provisioning insert would then be skipped as a conflict and the sign-in
-  // would resolve nothing.
   "dev_bootstrap",
-  // Its organisation. Org creation consults this same set, so neither name can
-  // be squatted before provisioning runs.
   "dev_bootstrap_org",
 ]);
 
@@ -201,7 +174,7 @@ export const PENDING_DELETION_TOKEN_AUDIENCE = "osn-pending-deletion";
  * which that thing is plausible, and a 30-day session that can do nothing would
  * still consume a slot against {@link MAX_SESSIONS_PER_ACCOUNT}.
  */
-export const RECOVERY_SESSION_TTL_SEC = 900; // 15 min
+export const RECOVERY_SESSION_TTL_SEC = 900;
 /**
  * Rotation-reuse grace window (refresh-token concurrency tolerance).
  *
@@ -302,10 +275,6 @@ export const EMAIL_CHANGE_BEGIN_PER_ACCOUNT_MAX = 3;
  */
 export const EMAIL_CHANGE_ACK_HOLD_SECONDS = 7 * 24 * 60 * 60;
 
-// ---------------------------------------------------------------------------
-// Step-up and email change by emailed link
-// ---------------------------------------------------------------------------
-
 /**
  * Step-up links an account may be sent in 24 hours, first links and Resends
  * together. Whoever begins a step-up holds an access token, which may be
@@ -324,10 +293,6 @@ export const STEP_UP_LINKS_PER_ACCOUNT_CEILING = 10;
  */
 export const LINK_RESENDS_PER_MAILBOX_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const LINK_RESENDS_PER_MAILBOX_MAX = 3;
-
-// ---------------------------------------------------------------------------
-// Email account recovery (`POST /login/recovery/email/begin`, `…/:id/{status,resend}`)
-// ---------------------------------------------------------------------------
 
 /**
  * Recovery links an account may be sent from one client address in 24 hours,
@@ -404,10 +369,6 @@ export const RECOVERY_DISOWN_TTL_MS = RECOVERY_COOLDOWN_MS;
  */
 export const RECOVERY_DISOWN_SECRET_BYTES = 32;
 
-// ---------------------------------------------------------------------------
-// OIDC provider
-// ---------------------------------------------------------------------------
-
 /**
  * Authorization-code lifetime in seconds. The code travels one hop — a
  * redirect from the browser to the relying party, which exchanges it at once
@@ -446,19 +407,7 @@ export const OIDC_PARAM_MAX_LENGTH = 512;
  */
 export const OIDC_MAX_AGE_CEILING_SEC = 315_360_000;
 
-/**
- * Client identifiers no relying party may ever hold. Each value is
- * (or is reserved to become) a first-party JWT audience or an ARC S2S
- * audience; a client registered under one of these names would mint OIDC
- * access tokens whose `aud` collides with an internal verifier's pin.
- * Enforced at lookup time — a row seeded with one of these ids reads as
- * absent — and the future client-registration route must reject them at
- * write time using {@link isReservedOidcClientId}.
- */
 const RESERVED_OIDC_CLIENT_IDS: ReadonlySet<string> = new Set([
-  // Referenced, not re-spelt: a literal here could drift from the audience the
-  // signer actually mints, and the deny-list would then guard a name nothing
-  // uses while the real audience stayed claimable.
   ACCESS_TOKEN_AUDIENCE,
   RECOVERY_TOKEN_AUDIENCE,
   PENDING_DELETION_TOKEN_AUDIENCE,
@@ -515,10 +464,6 @@ export const RESERVED_OIDC_CLIENT_NAMES: readonly string[] = [
   "cire",
   "cireweddings",
 ];
-
-// ---------------------------------------------------------------------------
-// TOTP (RFC 6238)
-// ---------------------------------------------------------------------------
 
 /**
  * How long an unconfirmed enrolment secret stays in the ceremony store. Long

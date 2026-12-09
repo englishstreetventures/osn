@@ -1,17 +1,3 @@
-/**
- * The session of an account whose deletion is pending (`accounts.deleted_at`
- * set): every access token minted for it carries the `osn-pending-deletion`
- * audience, so it reaches the deletion status, the export, the restore and the
- * step-ups those need, and nothing else.
- *
- * Accounts are tombstoned here by writing `accounts.deleted_at` (and a
- * `deletion_jobs` row) directly, as the soft delete leaves them, so these tests
- * do not depend on the erasure service. Each refusal carries a control on the
- * same route, because a 401 is also what a broken harness returns.
- *
- * See `wiki/osn/sessions.md`.
- */
-
 import { passkeys, accounts } from "@osn/db/schema";
 import { base32Decode, deriveTotpCode } from "@shared/crypto/totp";
 import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
@@ -21,9 +7,6 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 
-// No route test can produce a real WebAuthn attestation or assertion, so only
-// the two verifiers are stubbed: `generate*Options` still plant real
-// challenges, and everything around the verifiers runs for real.
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   return {
@@ -42,7 +25,6 @@ vi.mock("@simplewebauthn/server", async (importOriginal) => {
         credentialDeviceType: "singleDevice",
       },
     })),
-    // A counterless authenticator: every assertion carries 0.
     verifyAuthenticationResponse: vi.fn(async () => ({
       verified: true,
       authenticationInfo: { newCounter: 0 },
@@ -80,10 +62,8 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/** The route factories' default: no TLS locally, so no `__Host-` prefix. */
 const COOKIE_CONFIG = { secure: false } as const;
 
-/** The export and erasure routes trust one XFF hop here; this is that hop. */
 const IP_HEADERS = { "x-forwarded-for": "1.2.3.4" };
 
 const STEP_SECONDS = 30;
@@ -106,7 +86,6 @@ const fakeAssertion = (credentialId: string) => ({
   clientExtensionResults: {},
 });
 
-/** An assertion whose `clientDataJSON` carries `challenge`, from the account `userId` names. */
 const discoverableAssertion = (credentialId: string, challenge: string, userId: string) => ({
   id: credentialId,
   rawId: credentialId,
@@ -120,13 +99,11 @@ const discoverableAssertion = (credentialId: string, challenge: string, userId: 
   clientExtensionResults: {},
 });
 
-/** The `Cookie` header a session's `Set-Cookie` produces. */
 const cookieHeaderFor = (refreshToken: string): string =>
   buildSessionCookies(refreshToken, COOKIE_CONFIG)
     .map((c) => c.split(";")[0])
     .join("; ");
 
-/** The session cookie a response set, as a `Cookie` header. */
 const sessionCookieOf = (res: Response): string => {
   const set = res.headers.getSetCookie().find((c) => c.startsWith("osn_session="));
   if (!set) throw new Error("no session cookie set");
@@ -176,7 +153,6 @@ function harness() {
 
 type Harness = ReturnType<typeof harness>;
 
-/** A live account with an ordinary session. */
 async function liveAccount(h: Harness, handle: string, displayName = "Pending Person") {
   const profile = await h.svc(h.auth.registerProfile(`${handle}@example.com`, handle, displayName));
   const session = await h.svc(
@@ -191,11 +167,6 @@ async function liveAccount(h: Harness, handle: string, displayName = "Pending Pe
   return { profile, session };
 }
 
-/**
- * What the soft delete leaves: the account tombstoned, its job written with
- * `restore`, and its profiles renamed to `deleted_<id>` with no display name or
- * avatar.
- */
 function tombstone(h: Harness, accountId: string, restore: unknown = null): void {
   const now = Math.floor(Date.now() / 1000);
   h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [now, accountId]);
@@ -209,13 +180,11 @@ function tombstone(h: Harness, accountId: string, restore: unknown = null): void
   );
 }
 
-/** What a cancel leaves, as far as the audience is concerned. */
 function untombstone(h: Harness, accountId: string): void {
   h.sqlite.run("UPDATE accounts SET deleted_at = NULL WHERE id = ?", [accountId]);
   h.sqlite.run("DELETE FROM deletion_jobs WHERE account_id = ?", [accountId]);
 }
 
-/** `POST /token` with a session cookie. */
 async function refresh(h: Harness, cookie: string) {
   const res = await h.post("/token", { grant_type: "refresh_token" }, { cookie });
   expect(res.status).toBe(200);
@@ -223,17 +192,11 @@ async function refresh(h: Harness, cookie: string) {
   return { accessToken: access_token, cookie: sessionCookieOf(res) };
 }
 
-/**
- * An account whose deletion is pending, signed in on the device the deletion
- * spared: its live session's next refresh hands back the pending-deletion
- * token. Answers that token and the live one minted before the tombstone.
- */
 async function pendingDeletionAccount(
   h: Harness,
   handle: string,
   opts: {
     displayName?: string;
-    /** The job's `restore` record, built from the profile as it stood. */
     restore?: (profile: { id: string; handle: string; displayName: string | null }) => unknown;
     beforeTombstone?: (live: string, accountId: string) => Promise<void>;
   } = {},
@@ -246,10 +209,6 @@ async function pendingDeletionAccount(
   return { profile, live: session.accessToken, pending: refreshed.accessToken, ...refreshed };
 }
 
-/**
- * Enrols the account's first passkey through the service, as a sign-up's
- * session does; answers its credential id and user handle.
- */
 async function enrolPasskey(h: Harness, accountId: string) {
   await h.svc(
     h.auth.beginPasskeyRegistration(accountId, undefined, await h.svc(signUpCaller(accountId))),
@@ -265,7 +224,6 @@ async function enrolPasskey(h: Harness, accountId: string) {
   return { credentialId: rows[0]!.credentialId, userId: rows[0]!.userId };
 }
 
-/** Enrols a confirmed authenticator through the routes; answers its secret. */
 async function enrolTotp(h: Harness, accountId: string, accessToken: string) {
   const stepUp = await h.svc(mintStepUpToken(h.auth, accountId, "passkey", "totp_enroll"));
   const begun = (await (
@@ -285,24 +243,17 @@ async function enrolTotp(h: Harness, accountId: string, accessToken: string) {
   return secret;
 }
 
-/** A TOTP code one step ahead, so it is not the step enrolment just used. */
 const nextCode = (secret: Uint8Array) =>
   deriveTotpCode(secret, Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1);
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-/** The two purposes a pending-deletion caller may mint a step-up for. */
 const WINDOW_PURPOSES = ["account_export", "account_restore"] as const;
 
 type WindowPurpose = (typeof WINDOW_PURPOSES)[number];
 
-/** What a route answered: its status, and the body where the test reads one. */
 type Spent = { status: number; body?: unknown };
 
-/**
- * Spends a pending-deletion caller's step-up token at the route its purpose
- * is for, and answers what that route said.
- */
 const SPEND_AT: Record<
   WindowPurpose,
   (h: Harness, pending: string, stepUp: string) => Promise<Spent>
@@ -328,15 +279,10 @@ const SPEND_AT: Record<
   },
 };
 
-/** What each route answers a token it accepts: the export, and the cancel. */
 const SPENT: Record<WindowPurpose, Spent> = {
   account_export: { status: 200 },
   account_restore: { status: 200, body: { cancelled: true } },
 };
-
-// ---------------------------------------------------------------------------
-// Minting
-// ---------------------------------------------------------------------------
 
 describe("sign-in and refresh of an account whose deletion is pending", () => {
   it("recovery-code sign-in by email mints a pending-deletion token", async () => {
@@ -379,7 +325,6 @@ describe("sign-in and refresh of an account whose deletion is pending", () => {
   it("refresh mints a pending-deletion token, and osn-access once the deletion is cancelled", async () => {
     const h = harness();
     const { profile, session } = await liveAccount(h, "pdrefresh");
-    // A passkey, so the session still counts once the job is gone.
     holdInertPasskeyIn(h.sqlite, profile.accountId);
     tombstone(h, profile.accountId);
 
@@ -395,10 +340,6 @@ describe("sign-in and refresh of an account whose deletion is pending", () => {
     expect(isReservedOidcClientId(PENDING_DELETION_TOKEN_AUDIENCE)).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// What the token cannot reach
-// ---------------------------------------------------------------------------
 
 describe("routes a pending-deletion token cannot reach", () => {
   it("GET /sessions refuses it", async () => {
@@ -432,15 +373,10 @@ describe("routes a pending-deletion token cannot reach", () => {
     expect(allowed.status).toBe(200);
   });
 
-  // Each admitted purpose on a fresh account whose deletion is pending, its
-  // token spent where that purpose is for: the restore case is the only way
-  // a person signed in during the window can cancel.
   it.each(WINDOW_PURPOSES)(
     "passkey step-up mints for it only for export or restore (%s)",
     async (purpose) => {
       const h = harness();
-      // Enrolled before the session: a service enrolment with no caller session
-      // ends every session of the account.
       const profile = await h.svc(h.auth.registerProfile("pdstepkey@example.com", "pdstepkey"));
       const { credentialId } = await enrolPasskey(h, profile.accountId);
       const session = await h.svc(
@@ -510,7 +446,6 @@ describe("routes a pending-deletion token cannot reach", () => {
       const refused = await beginStepUpThroughRoutes(h.authApp, pending, "account_delete");
       expect(refused.res.status).toBe(401);
 
-      // Begin, confirm from the mailed link, then poll, as the tab does.
       const stepUp = await stepUpThroughRoutes(
         h.authApp,
         pending,
@@ -522,8 +457,6 @@ describe("routes a pending-deletion token cannot reach", () => {
   );
 
   it("a link begun before the deletion for another purpose cannot be polled or resent into a token", async () => {
-    // A link begun while the account was live, for `pulse_app_delete`, and
-    // confirmed: the status poll would mint whatever purpose begin stored.
     const h = harness();
     const begunLinks: Record<string, { requestId: string; claimSecret: string }> = {};
     const { pending } = await pendingDeletionAccount(h, "pdstale", {
@@ -579,10 +512,6 @@ describe("routes a pending-deletion token cannot reach", () => {
     expect((await allowed.json()) as { status?: string }).toMatchObject({ status: "complete" });
   });
 });
-
-// ---------------------------------------------------------------------------
-// What it reaches
-// ---------------------------------------------------------------------------
 
 describe("the export and status a pending-deletion token reaches", () => {
   const exportRequest = (token: string, stepUp: string) =>
@@ -649,9 +578,6 @@ describe("the export and status a pending-deletion token reaches", () => {
   });
 
   it("reads the authenticator status, which the step-up sheet asks before offering it, and still cannot enrol or remove one", async () => {
-    // Red on resolving the status caller as an ordinary session only: the
-    // sheet never offers the authenticator to a person cancelling their
-    // deletion, and the client's renew-then-401 ends the session.
     const h = harness();
     const { pending, profile } = await pendingDeletionAccount(h, "pdtotpstatus", {
       beforeTombstone: async (live, accountId) => {
@@ -746,7 +672,6 @@ describe("the restore and the repeat deletion a pending-deletion token reaches",
   it("refuses at restore once the account is no longer pending deletion", async () => {
     const h = harness();
     const { profile, pending, cookie } = await pendingDeletionAccount(h, "pdrestorestale");
-    // A passkey, so the session still counts once the job is gone.
     holdInertPasskeyIn(h.sqlite, profile.accountId);
     untombstone(h, profile.accountId);
     const stepUp = await h.svc(
@@ -758,8 +683,6 @@ describe("the restore and the repeat deletion a pending-deletion token reaches",
     });
     expect(refused.status).toBe(401);
 
-    // Control: the ordinary token the session renews into reaches it, and
-    // finds nothing to cancel.
     const { accessToken } = await refresh(h, cookie);
     const allowed = await erasure(h, "POST", "/account/restore", accessToken, {});
     expect(allowed.status).toBe(200);
@@ -795,10 +718,6 @@ describe("the restore and the repeat deletion a pending-deletion token reaches",
   });
 });
 
-// ---------------------------------------------------------------------------
-// Recovery during the window
-// ---------------------------------------------------------------------------
-
 describe("recovery of an account whose deletion is pending", () => {
   it.each(["email", "totp"] as const)(
     "%s recovery ends in a passkey enrolment, the next refresh is pending-deletion, and that passkey cancels the deletion",
@@ -808,11 +727,9 @@ describe("recovery of an account whose deletion is pending", () => {
       const email = profile.email;
       const secret =
         factor === "totp" ? await enrolTotp(h, profile.accountId, session.accessToken) : null;
-      // The lost device's passkey row is still there.
       const lost = await enrolPasskey(h, profile.accountId);
       tombstone(h, profile.accountId);
 
-      // Handles are redacted, so recovery names the account by its email.
       const recovered =
         factor === "email"
           ? await recoveredResponse(h.authApp, () => h.email.recorded(), email)
@@ -827,7 +744,6 @@ describe("recovery of an account whose deletion is pending", () => {
 
       const begun = await h.post("/passkey/register/begin", { profileId: profile.id }, headers);
       expect(begun.status).toBe(200);
-      // The authenticator shows the account's email, never `@deleted_…`.
       const options = (await begun.json()) as { user: { name: string; displayName: string } };
       expect(options.user.name).toBe(email);
       expect(options.user.displayName).toBe(email);
@@ -842,8 +758,6 @@ describe("recovery of an account whose deletion is pending", () => {
       const next = await refresh(h, headers.cookie);
       expect(audOf(next.accessToken)).toBe(PENDING_DELETION_TOKEN_AUDIENCE);
 
-      // The passkey just enrolled answers an account_restore step-up, and
-      // its token cancels the deletion.
       const enrolled = (
         await h.db
           .select({ credentialId: passkeys.credentialId })
@@ -866,7 +780,6 @@ describe("recovery of an account whose deletion is pending", () => {
         SPENT.account_restore,
       );
 
-      // Cancelled: the same session now renews into an ordinary token.
       const restored = await refresh(h, next.cookie);
       expect(audOf(restored.accessToken)).toBe(ACCESS_TOKEN_AUDIENCE);
     },
@@ -884,8 +797,6 @@ describe("recovery of an account whose deletion is pending", () => {
     );
     expect(refused.status).toBe(401);
 
-    // Control: a live account's own token begins its first enrolment, behind
-    // the step-up an ordinary session's first passkey takes.
     const live = await liveAccount(h, "pdenrolok");
     const stepUp = await h.svc(
       mintStepUpToken(h.auth, live.profile.accountId, "otp", "passkey_register"),

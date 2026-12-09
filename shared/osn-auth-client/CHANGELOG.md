@@ -1,5 +1,25 @@
 # @shared/osn-auth-client
 
+## 0.8.22
+
+### Patch Changes
+
+- @shared/crypto@0.18.4
+
+## 0.8.21
+
+### Patch Changes
+
+- b7848e3: Delete every comment `landmines-style/no-comments` reports in `shared/` and `musubi/infra`, keeping TSDoc on exports and one-line `// WARNING:` and `// DEFER:` notes. Happy-dom tests move to `*.dom.test.ts(x)` and a `unit-dom` Vitest project, and `notAHost(…)` from `@shared/infra` replaces the `// not a host` comment the literal-host scan read.
+- Updated dependencies [b7848e3]
+  - @shared/crypto@0.18.3
+
+## 0.8.20
+
+### Patch Changes
+
+- @shared/crypto@0.18.2
+
 ## 0.8.19
 
 ### Patch Changes

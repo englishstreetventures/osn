@@ -3,13 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { GuestDataBound } from "../../src/components/CreateWeddingForm";
 import { guestDataBoundWords } from "../../src/lib/guest-data-bound";
 
-/**
- * The words of the warning a wedding's owners and editors see when the
- * guest-data sweep is close to, or past, deleting its guest list three years
- * after the wedding was created. The API decides the state and the day; these
- * tests hold how the portal says it.
- */
-
 const bound = (patch: Partial<GuestDataBound> = {}): GuestDataBound => ({
   state: "near",
   reason: "unreadable-date",
@@ -45,8 +38,6 @@ describe("guestDataBoundWords", () => {
     ).toContain("of these events: Untitled event, Untitled event and Reception,");
   });
 
-  // The unit project runs at Australia/Sydney, eleven hours ahead of UTC in
-  // November: the bound's own day in UTC would be a day early there.
   it("prints the day in the reader's own zone", () => {
     expect(guestDataBoundWords(bound({ from: "2026-11-29T14:00:00.000Z" }))?.headline).toBe(
       "From 30 November 2026, Cire will delete this wedding's guest list.",
@@ -59,8 +50,6 @@ describe("guestDataBoundWords", () => {
     expect(guestDataBoundWords(bound({ from: "not a date" }))).toBeNull();
   });
 
-  // The list's names come from a second read; an editor save between the two
-  // can leave none. The sentence still reads.
   it("speaks of one of its events when it was sent no names", () => {
     const words = guestDataBoundWords(bound({ events: [], eventCount: 0 }));
     expect(words?.detail).toContain("Cire can't read the date and time of one of its events,");
@@ -83,9 +72,6 @@ describe("guestDataBoundWords", () => {
     ).toMatchObject({ tone: "danger", action: "Add an event" });
   });
 
-  // The words a host acts on, held whole: what goes, why the three years
-  // apply, what ends them, and that dating the events is no reprieve
-  // (`cire/host/DESIGN.md` §A wedding's guest list close to its three years).
   it.each([
     {
       state: "near",

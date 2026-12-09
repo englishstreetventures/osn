@@ -1,17 +1,3 @@
-/**
- * The invite's FAQ section — questions the couple answers for their guests,
- * shown under the events once a household has entered its code.
- *
- * TENANCY: the route gate (`weddingEditor()`) proves the caller may touch
- * `weddingId`. Every write here also scopes by `wedding_id` in its WHERE
- * clause, so an editor of wedding A cannot change wedding B's entry with a
- * leaked id — a mismatched (weddingId, faqId) fails `FaqNotInWedding` without
- * touching a row.
- *
- * Question and answer are organiser-written free text on a guest page. They are
- * stored as sent (trimmed) and the guest site renders them as text, never as
- * HTML. Logs carry the wedding id only, never the text.
- */
 import { weddingFaqs, weddingInviteCustomisations } from "@cire/db";
 import { and, asc, eq, ne, notExists, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
@@ -48,15 +34,8 @@ const GUEST_ENTRY_FIELDS = {
   answer: weddingFaqs.answer,
 };
 
-/** The one order every read uses: the organiser's order, ties broken by id. */
 const ENTRY_ORDER = [asc(weddingFaqs.sortOrder), asc(weddingFaqs.id)] as const;
 
-/**
- * `integer({ mode: "timestamp" })` is epoch SECONDS in drizzle-sqlite. The
- * create statement binds its timestamps directly rather than through a
- * Date-valued insert, so it must use the same unit, or the rows are dated tens
- * of thousands of years ahead.
- */
 const epochSeconds = (d: Date): number => Math.floor(d.getTime() / 1000);
 
 export const inviteFaqService = {
@@ -162,7 +141,6 @@ export const inviteFaqService = {
   ): Effect.Effect<FaqEntry, FaqNotInWedding, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // One round trip: RETURNING reports whether a (faq, wedding) row existed.
       const [updated] = yield* dbQuery(() =>
         db
           .update(weddingFaqs)

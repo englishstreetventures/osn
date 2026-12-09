@@ -1,11 +1,3 @@
-/**
- * The deploy targets every stack must refuse before it writes or declares
- * anything, as one table each stack's K12 test runs through its own
- * evaluation: the stage-to-account guard, the dev-domain check and the
- * secret check are each called from the stack body, and only an evaluation
- * shows that the body calls them.
- */
-
 import { expect } from "vitest";
 
 import type { InvalidDevDomainError } from "../../src/hosts";
@@ -56,11 +48,6 @@ const target = (
   fields,
 });
 
-/**
- * The production-stage cases. A stack that declares production refuses a run
- * whose target is wrong; one that does not refuses the stage itself, even
- * with the production tier's target set.
- */
 function productionTargets(production: "declared" | "refused"): readonly RefusedTarget[] {
   const onProduction = { stage: "production" } as const;
   if (production === "refused") {

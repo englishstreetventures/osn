@@ -8,11 +8,6 @@ import {
 } from "../../src/services/osn-bridge";
 import { mockFetch } from "../test-helpers";
 
-// The organiser address lookup says whether osn-api answered, apart from what
-// it answered. The RSVP digest holds every recipient's marker when osn-api did
-// not answer, and moves the marker of a recipient osn-api has no address for —
-// so "down" and "no addresses" must not look the same.
-
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;

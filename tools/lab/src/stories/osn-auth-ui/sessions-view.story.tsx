@@ -12,8 +12,6 @@ import { never, SettingsCard } from "./settings-bench.tsx";
  */
 export const meta = { title: "osn/auth-ui/SessionsView", layout: "padded" as const };
 
-// Counted back from when the lab opened, so each row reads in days with its
-// time ("Last used today at …"), and one from a week back without.
 const now = Math.floor(Date.now() / 1000);
 const DAY = 86_400;
 

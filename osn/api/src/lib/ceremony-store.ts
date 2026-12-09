@@ -1,26 +1,3 @@
-/**
- * Store for short-lived ceremony / pending-state entries: passkey and login
- * challenges, pending registrations, step-up and recovery codes, pending email
- * changes, cross-device requests, parked `/authorize` requests.
- *
- * A `begin` and its `complete` can land on different isolates, so a deployed
- * Worker keeps these on the `COORDINATION` Durable Object
- * (`createDurableCeremonyStore` in `lib/coordination/durable.ts`); a `begin`
- * kept in one isolate's memory would be invisible to the next.
- *
- *   - `CeremonyStore<V>` — the interface stored on `AuthConfig`.
- *   - `createInMemoryCeremonyStore()` — the single-process store for the Bun
- *     dev server and tests: a TTL-swept bounded `Map`, with an opportunistic
- *     sweep and a hard size cap.
- *
- * Values are JSON-serialisable objects (challenge strings, OTP hashes,
- * pending-registration payloads, …). A code ceremony's guess count is kept
- * beside the value on the same entry, and moved only by `guess`.
- *
- * A backend error propagates from every operation; the call site decides what
- * the request answers.
- */
-
 import type { CeremonyStoreName } from "./coordination/names";
 
 export type CeremonyStoreBackend = "memory" | "durable_object";
@@ -101,17 +78,11 @@ export interface CeremonyStore<V> {
 /** Hard ceiling on in-memory entries per store — belt to the TTL-sweep braces. */
 export const CEREMONY_STORE_MAX = 10_000;
 
-/**
- * The full TTL scan runs at most once per this window, mirroring the
- * `maybeSweepExpiredTokens` debounce in `@shared/crypto`'s arc.ts. Lazy
- * expiry on `get` keeps stale reads correct between sweeps.
- */
 const SWEEP_DEBOUNCE_MS = 30_000;
 
 interface MemoryEntry<V> {
   value: V;
   expiresAt: number;
-  /** Guesses counted against this value; a new `set` starts again at 0. */
   guesses: number;
 }
 
@@ -145,10 +116,6 @@ export function createInMemoryCeremonyStore<V>(
       lastSweepMs = nowMs;
       sweepExpired();
     }
-    // Bound: enforced on EVERY set (not debounced) so the hard cap holds.
-    // On a breach, sweep expired entries first so live ones are only FIFO-
-    // dropped as a last resort, then drop oldest insertions (Map preserves
-    // insertion order) until back under the cap.
     if (entries.size > CEREMONY_STORE_MAX) {
       sweepExpired();
       while (entries.size > CEREMONY_STORE_MAX) {
@@ -160,7 +127,6 @@ export function createInMemoryCeremonyStore<V>(
     }
   }
 
-  /** The live entry at `key`; an expired one is dropped on the way. */
   function live(key: string): MemoryEntry<V> | undefined {
     const entry = entries.get(key);
     if (!entry) return undefined;
@@ -172,21 +138,17 @@ export function createInMemoryCeremonyStore<V>(
     return entry;
   }
 
-  /** Whether the live value at `key` is `expected`, compared as JSON. */
   function holds(key: string, expected: V): boolean {
     const entry = live(key);
     return entry !== undefined && JSON.stringify(entry.value) === JSON.stringify(expected);
   }
 
-  /** Remove `key`, and answer what was live there. */
   function remove(key: string): MemoryEntry<V> | undefined {
     const found = live(key);
     if (entries.delete(key)) observer.onEntryDelta?.(-1, namespace);
     return found;
   }
 
-  // Every method reads and writes the map with no `await` in between, so each
-  // is atomic against the others, as one Durable Object call is.
   return {
     backend: "memory",
     namespace,
@@ -209,7 +171,6 @@ export function createInMemoryCeremonyStore<V>(
     async consume(key, expected) {
       observer.onOp?.("delete", namespace);
       if (expected !== undefined && !holds(key, expected)) return false;
-      // An entry past its TTL is not a live claim, so removing it wins nothing.
       return remove(key) !== undefined;
     },
     async guess(key) {

@@ -48,10 +48,6 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
-// ---------------------------------------------------------------------------
-// Fixtures — a claimed + an unclaimed directory listing under the seed wedding.
-// ---------------------------------------------------------------------------
-
 const CLAIMED_VENDOR_ID = "dv_claimed";
 const UNCLAIMED_VENDOR_ID = "dv_unclaimed";
 const VENDOR_PROFILE_ID = "usr_vendor";
@@ -90,10 +86,6 @@ function db0(): TestDb {
 
 const run = <A, E>(db: TestDb, eff: Effect.Effect<A, E, DbService>) =>
   Effect.runPromiseExit(eff.pipe(Effect.provideService(DbService, db)));
-
-// ---------------------------------------------------------------------------
-// Fake injected deps.
-// ---------------------------------------------------------------------------
 
 interface ProvisionCall {
   memberProfileIds: string[];
@@ -142,7 +134,6 @@ function fakeZap() {
   return { client, provisionCalls, sendCalls, listCalls };
 }
 
-/** An email sender that accepts every email, or refuses every one when `refuses` is set. */
 function fakeEmail(refuses = false) {
   const sent: SendEmailInput[] = [];
   const refused: SendEmailInput[] = [];
@@ -156,9 +147,6 @@ function fakeEmail(refuses = false) {
 
 const THREAD_BASE = "https://host.cireweddings.test/enquiries";
 
-// Mirrors the two directory_vendors rows db0() seeds, keyed by id, so
-// openInput()'s default `listing` always matches whichever directoryVendorId
-// is in effect (default or overridden) rather than going stale.
 const LISTING_BY_VENDOR_ID: Record<string, DirectoryVendorRow> = {
   [CLAIMED_VENDOR_ID]: {
     id: CLAIMED_VENDOR_ID,
@@ -197,33 +185,24 @@ const openInput = (
     createdBy: ORGANISER_PROFILE_ID,
     listing: LISTING_BY_VENDOR_ID[directoryVendorId] ?? null,
     claimUrl: "https://claim.test/abc",
-    // The composer showed the couple that an email enquiry carries their address.
     repliesByEmailShown: true,
     ...over,
   };
 };
 
-// Read an enquiry row straight from the DB, cast to EnquiryRow for reuse.
 function readEnquiry(db: TestDb, id: string): EnquiryRow {
   const row = db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, id)).get();
   if (!row) throw new Error(`enquiry ${id} not found`);
   return row as unknown as EnquiryRow;
 }
 
-// ---------------------------------------------------------------------------
-// Inbox paging fixtures
-// ---------------------------------------------------------------------------
-
 const FIRST_PAGE: EnquiryPageRequest = { limit: 50, after: null };
 
-/** Epoch second `s` as the Date a timestamp column takes. */
 const at = (s: number) => new Date(s * 1000);
 
-/** A list-only service: the inbox reads touch neither zap nor email. */
 const inboxService = () =>
   createEnquiryService({ zap: null, sendEmail: fakeEmail().sendEmail, threadBaseUrl: THREAD_BASE });
 
-/** One enquiry in the seed wedding, against its own made-up listing. */
 function seedCoupleEnquiry(db: TestDb, id: string, lastMessageAt: Date): void {
   const now = new Date();
   const vendorId = `ven_${id}`;
@@ -253,7 +232,6 @@ function seedCoupleEnquiry(db: TestDb, id: string, lastMessageAt: Date): void {
     .run();
 }
 
-/** A bare database for the vendor inbox: no seed wedding, so every row is the test's own. */
 function inboxDb(): TestDb {
   return createDb(":memory:");
 }
@@ -265,7 +243,6 @@ function seedListing(db: TestDb, id: string, ownerOrgId: string): void {
     .run();
 }
 
-/** An enquiry from wedding `wedding` (created on first use) to listing `listing`. */
 function seedVendorEnquiry(
   db: TestDb,
   e: { id: string; listing: string; wedding: string; s: number },
@@ -307,7 +284,6 @@ async function inbox(db: TestDb, orgIds: string[], page: EnquiryPageRequest) {
   return res.value;
 }
 
-/** Follow `nextCursor` from page one to the end, collecting ids in order. */
 async function walk(
   read: (
     after: EnquiryCursor | null,
@@ -317,7 +293,6 @@ async function walk(
   let after: EnquiryCursor | null = null;
   let pages = 0;
   for (;;) {
-    // Sequential by nature: each page's cursor comes from the one before.
     // eslint-disable-next-line no-await-in-loop
     const page = await read(after);
     pages++;
@@ -329,7 +304,6 @@ async function walk(
   }
 }
 
-/** The plan SQLite chooses for a Drizzle query, one detail line per step. */
 function planOf(db: TestDb, query: { toSQL(): { sql: string; params: unknown[] } }): string {
   const { sql, params } = query.toSQL();
   return (
@@ -340,10 +314,6 @@ function planOf(db: TestDb, query: { toSQL(): { sql: string; params: unknown[] }
     .map((r) => r.detail)
     .join("\n");
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe("enquiryService.open", () => {
   it("on a CLAIMED listing provisions a chat, sends the first message, emails the vendor", async () => {
@@ -359,24 +329,20 @@ describe("enquiryService.open", () => {
     const res = await run(db, svc.open(openInput()));
     if (!Exit.isSuccess(res)) throw new Error("open failed");
 
-    // Chat provisioned with [createdBy, claimedByProfileId].
     expect(zap.provisionCalls).toHaveLength(1);
     expect(zap.provisionCalls[0]!.memberProfileIds).toEqual([
       ORGANISER_PROFILE_ID,
       VENDOR_PROFILE_ID,
     ]);
     expect(zap.provisionCalls[0]!.createdByProfileId).toBe(ORGANISER_PROFILE_ID);
-    // First message sent.
     expect(zap.sendCalls).toHaveLength(1);
     expect(zap.sendCalls[0]!.body).toBe("Are you free on our date?");
 
-    // Enquiry row: zapChatId set, pendingBody null, status 'open'.
     const enq = readEnquiry(db, res.value.id);
     expect(enq.zapChatId).toBe("chat_1");
     expect(enq.pendingBody).toBeNull();
     expect(enq.status).toBe("open");
 
-    // A CRM vendors row was created with directoryVendorId set.
     const ven = db
       .select()
       .from(vendors)
@@ -386,7 +352,6 @@ describe("enquiryService.open", () => {
     expect(ven!.directoryVendorId).toBe(CLAIMED_VENDOR_ID);
     expect(enq.vendorId).toBe(ven!.id);
 
-    // Email: enquiry-new, unclaimed:false.
     expect(email.sent).toHaveLength(1);
     expect(email.sent[0]!.template).toBe("enquiry-new");
     expect(email.sent[0]!.to).toBe("claimed@vendor.test");
@@ -407,7 +372,6 @@ describe("enquiryService.open", () => {
     const res = await run(db, svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
     if (!Exit.isSuccess(res)) throw new Error("open failed");
 
-    // No provision on an unclaimed listing.
     expect(zap.provisionCalls).toHaveLength(0);
     expect(zap.sendCalls).toHaveLength(0);
 
@@ -415,7 +379,6 @@ describe("enquiryService.open", () => {
     expect(enq.zapChatId).toBeNull();
     expect(enq.pendingBody).toBe("Are you free on our date?");
 
-    // enquiry-new with unclaimed:true + a claimUrl, plus a copy to leadForwardEmail.
     const news = email.sent.filter((m) => m.template === "enquiry-new");
     expect(news.length).toBeGreaterThanOrEqual(1);
     const primary = news.find((m) => m.to === "unclaimed@vendor.test")!;
@@ -423,7 +386,6 @@ describe("enquiryService.open", () => {
     const data = primary.data as { unclaimed: boolean; claimUrl?: string };
     expect(data.unclaimed).toBe(true);
     expect(data.claimUrl).toBe("https://claim.test/abc");
-    // A separate copy to the lead-forward address.
     expect(email.sent.some((m) => m.to === "leads@wildflower.test")).toBe(true);
   });
 
@@ -438,8 +400,6 @@ describe("enquiryService.open", () => {
 
     const res = await run(db, svc.open(openInput({ directoryVendorId: CLAIMED_VENDOR_ID })));
 
-    // Fails ZapUnavailable — the message must not strand (a claimed listing gets
-    // no future buffered-enquiry flush), so the route surfaces 503 to retry.
     expect(Exit.isFailure(res)).toBe(true);
     if (Exit.isFailure(res)) {
       expect(
@@ -447,13 +407,10 @@ describe("enquiryService.open", () => {
       ).toBe(true);
     }
 
-    // No orphaned rows: the failure happens BEFORE the enquiry INSERT, and no
-    // vendors CRM row is left behind for the claimed listing either.
     expect(db.select().from(vendorEnquiries).all()).toHaveLength(0);
     expect(
       db.select().from(vendors).where(eq(vendors.directoryVendorId, CLAIMED_VENDOR_ID)).all(),
     ).toHaveLength(0);
-    // No email went out.
     expect(email.sent).toHaveLength(0);
   });
 });
@@ -549,7 +506,6 @@ describe("enquiryService.getMessages", () => {
     expect(res.value[0]!.body).toBe("Are you free on our date?");
     expect(res.value[0]!.id).not.toBe("pending");
 
-    // The fetch is capped (limit 50) to stay under the Workers 6MB wall.
     const listCall = zap.listCalls.find((c) => c.chatId === enq.zapChatId);
     expect(listCall).toBeDefined();
     expect(listCall!.opts?.limit).toBe(50);
@@ -591,8 +547,6 @@ describe("enquiryService.quote", () => {
     const ven = db.select().from(vendors).where(eq(vendors.id, enq.vendorId)).get();
     expect(ven!.quotedMinor).toBe(250000);
 
-    // The chat message's text, with and without a note, and the email's amount
-    // are pinned per currency by the table below.
     const quoteEmails = email.sent.filter((m) => m.template === "enquiry-quote");
     expect(quoteEmails).toHaveLength(1);
     expect(quoteEmails[0]!.to).toBe("couple@wedding.test");
@@ -631,14 +585,10 @@ describe("enquiryService.quote", () => {
   });
 });
 
-/** `major` in `currency` as the runtime's own `Intl` prints it. */
 const intl = (major: number, currency: string): string =>
   new Intl.NumberFormat(undefined, { style: "currency", currency }).format(major);
 
 describe("enquiryService.quote prints the amount in the wedding currency's own minor unit", () => {
-  // `major` is what `amountMinor` means in that currency: yen have no minor
-  // unit, a dinar has a thousand fils, a dollar a hundred cents. A note goes
-  // on its own line after the amount.
   it.each([
     { currency: "JPY", amountMinor: 50_000, major: 50_000, note: null },
     { currency: "KWD", amountMinor: 1500, major: 1.5, note: null },
@@ -785,7 +735,6 @@ describe("flushBufferedEnquiry", () => {
     const stale = readEnquiry(db, opened.value.id);
     await run(db, flushBufferedEnquiry(zap.client, stale, VENDOR_PROFILE_ID));
 
-    // A second runner holding the stale row provisions, but cannot overwrite.
     const second = await run(db, flushBufferedEnquiry(zap.client, stale, VENDOR_PROFILE_ID));
     expect(Exit.isSuccess(second) && second.value).toBe(false);
     const after = readEnquiry(db, opened.value.id);
@@ -859,7 +808,6 @@ describe("flushBufferedEnquiry", () => {
     });
     const opened = await run(db, svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
     if (!Exit.isSuccess(opened)) throw new Error("open failed");
-    // The send lands in zap, then the attempt fails before recording it.
     const landsThenFails: ZapChatClient = {
       ...zap.client,
       sendC2bMessage: async (chatId, input) => {
@@ -893,7 +841,6 @@ describe("flushBufferedEnquiry", () => {
     });
     const opened = await run(db, svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
     if (!Exit.isSuccess(opened)) throw new Error("open failed");
-    // The chat was staged and the body landed in it, but the final write never ran.
     await zap.client.sendC2bMessage("chat_staged", {
       senderProfileId: ORGANISER_PROFILE_ID,
       body: "Are you free on our date?",
@@ -938,8 +885,6 @@ describe("enquiryService.list", () => {
 
   it("walks every enquiry exactly once when a page boundary falls inside one second", async () => {
     const db = db0();
-    // Four enquiries share second 200, so a page of two splits them; `id`
-    // decides their order and where page two picks up.
     const expected = [
       ["enq_t_z", 300],
       ["enq_t_d", 200],
@@ -949,7 +894,6 @@ describe("enquiryService.list", () => {
       ["enq_t_y", 100],
       ["enq_t_x", 50],
     ] as const;
-    // Inserted in an order that matches neither rowid nor the answer.
     for (const [id, s] of expected.toReversed()) seedCoupleEnquiry(db, id, at(s));
 
     const seen = await walk(async (after) => {
@@ -1045,7 +989,6 @@ describe("enquiryService.vendorInbox", () => {
     const db = inboxDb();
     seedListing(db, "dv_one", "org_one");
     seedListing(db, "dv_two", "org_two");
-    // Interleaved in time across the two listings, with a tie between them.
     const rows = [
       ["enq_1a", "dv_one", 100],
       ["enq_2a", "dv_two", 150],
@@ -1068,7 +1011,6 @@ describe("enquiryService.vendorInbox", () => {
     for (let n = 0; n < 6; n++) {
       seedListing(db, `dv_${n}`, `org_${n}`);
       orgs.push(`org_${n}`);
-      // Three enquiries on each listing, so each could answer more than a page of one.
       for (let k = 0; k < 3; k++) {
         seedVendorEnquiry(db, {
           id: `enq_${n}_${k}`,
@@ -1084,11 +1026,9 @@ describe("enquiryService.vendorInbox", () => {
     expect(page.enquiries.map((e) => e.id)).toEqual(["enq_5_2"]);
     expect(page.nextCursor).toBe("1052.enq_5_2");
 
-    // The listing lookup, then two reads: five arms and one.
     const reads = statements.filter((s) => s.sql.includes('"vendor_enquiries"'));
     expect(statements).toHaveLength(3);
     expect(reads.map((s) => s.sql.split(" union all ").length).toSorted()).toEqual([1, 5]);
-    // Each arm stops at limit + 1 = 2 rows: 12 rows from six listings, not 18.
     expect(reads.flatMap((s) => s.rowCounts).reduce((a, b) => a + b, 0)).toBe(12);
   });
 
@@ -1102,7 +1042,6 @@ describe("enquiryService.vendorInbox", () => {
     const statements = recordStatements(db);
     const page = await inbox(db, ["org_two", "org_none", "org_one", "org_two"], FIRST_PAGE);
     expect(page.enquiries.map((e) => e.id)).toEqual(["enq_2", "enq_1"]);
-    // No listing lookup of its own: one statement, an arm per distinct organisation.
     expect(statements).toHaveLength(1);
     expect(statements[0]!.sql.split(" union all ")).toHaveLength(3);
   });
@@ -1115,7 +1054,6 @@ describe("enquiryService.vendorInbox", () => {
       seedListing(db, `dv_${id}`, `org_${id}`);
       orgs.push(`org_${id}`);
     }
-    // The newest enquiry sits on the listing that sorts last, the one left out.
     seedVendorEnquiry(db, { id: "enq_kept", listing: "dv_000", wedding: "wed_k", s: 100 });
     seedVendorEnquiry(db, {
       id: "enq_dropped",
@@ -1173,25 +1111,17 @@ describe("enquiryService.vendorInbox", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Routing by the vendor gate: a thread in Cire, or the whole enquiry as an email
-// ---------------------------------------------------------------------------
-
 const BILLING_ISSUER = "https://id.musubi.test";
 const SUBSCRIBER_ORG = "org_bloom";
 const COUPLE_EMAIL = "alex@couple.test";
-/** The one error line the enquiry path writes when billing cannot answer. */
 const FALLBACK_LINE = "billing could not answer";
-/** The error line for a claimed listing with no owner organisation under the gate. */
 const NO_OWNER_LINE = "no owner organisation";
 
-/** How many enquiries have been counted as routed `routing` at `stage`, so far in this run of the suite. */
 const routedAs = (routing: EnquiryRouting, stage: EnquiryRoutingAt) =>
   counterValue(CIRE_METRICS.enquiryRouting, { routing, at: stage });
 
 type Gate = "yes" | "no" | "unavailable";
 
-/** A binding whose `check` answers `answers` in turn, the last one from then on. */
 function checkAnswers(...answers: [Gate, ...Gate[]]): Partial<BillingBinding> {
   let asked = 0;
   return {
@@ -1206,7 +1136,6 @@ function checkAnswers(...answers: [Gate, ...Gate[]]): Partial<BillingBinding> {
   };
 }
 
-/** The couple's address lookup, answering as told and recording what it was asked. */
 function fakeLookup(answer: "address" | "down" | "no_address" = "address") {
   const asked: string[][] = [];
   const lookup: OsnOrganiserEmailLookup = async (profileIds) => {
@@ -1218,7 +1147,6 @@ function fakeLookup(answer: "address" | "down" | "no_address" = "address") {
   return { lookup, asked };
 }
 
-/** A listing an organisation owns, with or without a claimant, inserted and returned as the route reads it. */
 function ownedListing(
   db: TestDb,
   id: string,
@@ -1243,20 +1171,14 @@ function ownedListing(
 }
 
 interface RoutedOptions {
-  /** `check`'s answers; omitted, the binding is never expected to be asked. */
   answers?: [Gate, ...Gate[]];
-  /** `VENDOR_BILLING_ENFORCED`; on unless a case turns it off. */
   enforced?: boolean;
-  /** No binding bound: the app has no billing client. */
   noBilling?: boolean;
-  /** No Zap client. */
   noZap?: boolean;
   lookup?: "address" | "down" | "no_address" | "absent";
-  /** The email transport refuses every email. */
   emailRefused?: boolean;
 }
 
-/** An enquiry service with the vendor gate wired as `options` says, and every fake it calls. */
 function routedService(options: RoutedOptions = {}) {
   const zap = fakeZap();
   const email = fakeEmail(options.emailRefused);
@@ -1333,7 +1255,6 @@ describe("enquiryService.open: the vendor gate", () => {
       zapChatId: null,
       pendingBody: "Are you free on our date?",
       status: "open",
-      // Sent: nothing is owed.
       emailDueAt: null,
       emailCarriesAddress: true,
       emailAttempts: 1,
@@ -1374,7 +1295,6 @@ describe("enquiryService.open: the vendor gate", () => {
       emailAttempts: 1,
       emailedAt: null,
     });
-    // Owed, and not tried again for the 15 minutes this open's claim holds.
     expect(row!.emailDueAt!.getTime()).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
     expect(zap.provisionCalls).toEqual([]);
   });
@@ -1573,11 +1493,6 @@ describe("enquiryService.open: the vendor gate", () => {
 });
 
 describe("enquiryService.open: two opens of one listing at once", () => {
-  /**
-   * The row another open of the same (wedding, listing) writes between this
-   * open's read and its insert: an email whose send that open still holds,
-   * or a thread waiting for its vendor.
-   */
   const rivalOpens = (db: TestDb, directoryVendorId: string, routing: "email" | "thread") =>
     beforeStatement(db, /^insert into "vendor_enquiries"/, () => {
       const [crm] = crmRows(db, directoryVendorId);
@@ -1647,7 +1562,6 @@ describe("enquiryService.open: a claimant with no owner organisation", () => {
 });
 
 describe("enquiryService.open: an email enquiry opened again", () => {
-  /** One email enquiry to an owned listing, opened while its organisation did not subscribe. */
   async function emailEnquiry(claimant: string | null = VENDOR_PROFILE_ID, emailRefused = false) {
     const db = db0();
     const listing = ownedListing(db, "dv_owned", { claimant });
@@ -1689,12 +1603,9 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       pendingBody: null,
       handoffUntil: null,
     });
-    // The email went out before the thread: that stays on the row.
     expect(enquiryRows(db)[0]!.emailedAt).not.toBeNull();
     expect(email.sent).toEqual([]);
 
-    // Opened again: the thread exists, so billing is not asked and nothing is
-    // provisioned or posted.
     await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(checks(billing.calls)).toHaveLength(1);
     expect(zap.provisionCalls).toHaveLength(1);
@@ -1710,13 +1621,11 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       routing: "thread",
       zapChatId: null,
       pendingBody: "Are you free on our date?",
-      // Nothing is handing it off, so the next sweep may.
       handoffUntil: null,
     });
     expect(zap.provisionCalls).toEqual([]);
     expect(await routedAs("buffered", "reopen")).toBe(buffered + 1);
 
-    // Opened again: a buffered thread waits for the hand-off; billing is not asked.
     await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(checks(billing.calls)).toHaveLength(1);
   });
@@ -1764,7 +1673,6 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   it("posts nothing when another re-open makes it a thread while billing is being asked", async () => {
     const { db, listing } = await emailEnquiry();
     const zap = fakeZap();
-    // The other re-open flips the row between this one's read and its write.
     const billing = fakeBillingBinding({
       check: async () => {
         db.update(vendorEnquiries).set({ routing: "thread" }).run();
@@ -1866,8 +1774,6 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     const zap = fakeZap();
     let swept = false;
     let held: Date | null = null;
-    // The sweep runs after the re-open made the enquiry a thread and before
-    // it recorded the chat.
     const racing: ZapChatClient = {
       ...zap.client,
       async provisionC2bChat(input) {
@@ -1893,7 +1799,6 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     const started = Date.now();
     await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(swept).toBe(true);
-    // The re-open's claim holds 15 minutes from when it was taken.
     expect(held!.getTime()).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
     expect(zap.provisionCalls).toHaveLength(1);
     expect(zap.sendCalls.map((s) => s.body)).toEqual(["Are you free on our date?"]);

@@ -2,12 +2,6 @@ import { beforeEach, describe, expect, it } from "bun:test";
 
 import { d1Database } from "../../support/d1";
 
-/**
- * The value sets D1 itself holds, on a database built from the migrations:
- * a raw write, a backfill or another storage adapter cannot store a webhook
- * outcome or a grant source the package does not know.
- */
-
 const { boot, empty } = d1Database();
 
 beforeEach(empty);

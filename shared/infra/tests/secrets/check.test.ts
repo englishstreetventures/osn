@@ -18,7 +18,6 @@ const failed: ToolRun = {
   stderr: `A request to /accounts/${ACCOUNT_ID}/workers/scripts failed (10000)\n`,
 };
 
-/** Each live Worker of `tier` holding exactly the names it must hold, with `override` replacing some. */
 const live =
   (tier: Tier, override: Readonly<Record<string, ToolRun>> = {}) =>
   (scriptName: string): Promise<ToolRun> => {
@@ -110,7 +109,6 @@ describe("checkLive", () => {
       const pending = checkLive("production", async (scriptName) => {
         inFlight += 1;
         seen.push(inFlight);
-        // Later Workers answer first, so a result printed in arrival order shows.
         await new Promise((resolve) =>
           setTimeout(resolve, 5 * (names.length - names.indexOf(scriptName))),
         );
@@ -156,9 +154,6 @@ describe("checkGithub", () => {
     expect(outcome.stdout).toContain("forbidden but set: CLOUDFLARE_API_TOKEN");
   });
 
-  // Secrets the dev Environment holds for its workflows alone, and the read-only
-  // token the free-tier alert's dev job reads: none is a Worker secret, and a
-  // dev job fails without each.
   const DEV_WORKFLOW_ONLY = [
     "ASTRO_KEY",
     "CF_ACCESS_CLIENT_ID",
@@ -196,7 +191,6 @@ describe("checkGithub", () => {
     expect(withToken.stdout).toContain(
       "forbidden but set: CLOUDFLARE_DEV_ACCOUNT_API_TOKEN_READONLY",
     );
-    // A guard on the change's reach: dev's workflow secrets stay dev's.
     const withDevSecrets = await checkGithub(
       "production",
       listed([...githubExpectations("production"), "ASTRO_KEY", "CF_ACCESS_CLIENT_ID"]),

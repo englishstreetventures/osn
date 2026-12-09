@@ -5,21 +5,12 @@ import { join } from "node:path";
 
 import { databaseBefore } from "../test-helpers/archived-chain";
 
-// Data proof for migration 0065, which switches the hero, Our Story and closing
-// section on for every invite that already exists. 0063 filled those switches
-// from each section's emptiness check, so a blank section arrives here switched
-// off; an organiser may also have switched a filled one off since. Either way
-// 0065 leaves all three on, and touches nothing else on the row.
-//
-// Reads cire/db/migrations-archive/: the live baseline already contains this
-// migration, and replaying history is the point here.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 
 const MIG_0065 = "0065_invite_sections_switched_on.sql";
 
 const numberOf = (file: string): number => Number(file.slice(0, 4));
 
-/** The archived chain's files numbered in [from, to), in the order wrangler ran them. */
 function chain(from: number, to: number): string[] {
   return readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith(".sql"))
@@ -31,7 +22,6 @@ function apply(db: Database, file: string): void {
   db.exec(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
 }
 
-/** Content columns that exist before 0063, so rows can be seeded ahead of its backfill. */
 type Content = {
   hero_title?: string;
   hero_image_key?: string;
@@ -46,9 +36,6 @@ const FILLED: Content = {
   footer_message: "No boxed gifts please",
 };
 
-// Each wedding's content, and what 0063's backfill makes of it. The three
-// `wed_no_*` rows each have exactly one section blank, so each term of 0065's
-// WHERE is the only one that selects some row.
 const FIXTURES: Record<string, Content> = {
   wed_blank: {},
   wed_mixed: { hero_image_key: "assets/w/hero-1" },
@@ -71,7 +58,6 @@ function switchesOf(db: Database, weddingId: string): Switches {
     .get(weddingId) as Switches;
 }
 
-/** Every column of every row except the three switches 0065 sets. */
 function everythingButTheSwitches(db: Database): Array<Record<string, unknown>> {
   const rows = db
     .query("SELECT * FROM wedding_invite_customisations ORDER BY wedding_id")
@@ -84,10 +70,6 @@ function everythingButTheSwitches(db: Database): Array<Record<string, unknown>> 
 const totalChanges = (db: Database): number =>
   (db.query("SELECT total_changes() AS n").get() as { n: number }).n;
 
-/**
- * The database as 0065 finds it: the fixtures seeded before 0063, 0063's
- * backfill and 0064 applied, then an organiser's switch-offs on top.
- */
 function beforeMigration(): Database {
   const db = databaseBefore("0063_invite_section_visibility.sql", { foreignKeys: true });
   for (const [weddingId, content] of Object.entries(FIXTURES)) {
@@ -101,8 +83,6 @@ function beforeMigration(): Database {
     ).run(weddingId, ...CONTENT_COLUMNS.map((c) => content[c] ?? null));
   }
   for (const file of chain(63, 65)) apply(db, file);
-  // An organiser switched every section of a filled invite off, and the FAQ of
-  // two others.
   db.exec(
     "UPDATE wedding_invite_customisations SET hero_visible = 0, story_visible = 0, footer_visible = 0 WHERE wedding_id = 'wed_hidden'",
   );
@@ -180,7 +160,6 @@ describe("migration 0065", () => {
     const db = beforeMigration();
     const changesBefore = totalChanges(db);
     apply(db, MIG_0065);
-    // Every fixture but wed_on, which is already all on.
     expect(totalChanges(db) - changesBefore).toBe(Object.keys(FIXTURES).length - 1);
     db.close();
   });

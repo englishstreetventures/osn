@@ -16,10 +16,6 @@ const readRepo = (path: string): string => readFileSync(join(repoRoot, path), "u
 const CIRE_API_ORIGIN = origin(stageHosts("example.test", "dev").cireApi);
 const CIRE_ORGANISER_ORIGIN = origin(stageHosts("example.test", "dev").cireHost);
 const ARC_KEY_ID = "0b6f8f5e-2d1c-4c7a-9f3e-5a4b3c2d1e0f";
-/**
- * SHA-256("abc"), FIPS 180-2 appendix B.1: a hash of the shape the cire_seed
- * step writes for the client secret.
- */
 const CLIENT_SECRET_SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 interface PublicJwk {
@@ -29,10 +25,8 @@ interface PublicJwk {
   readonly y: string;
 }
 
-/** The public half as the cire_seed step writes it: kty, crv, x and y only. */
 let publicJwk = "";
 let parsedPublic: PublicJwk;
-/** The private key's `d`, which the seed must refuse to carry. */
 let privateD = "";
 let sql = "";
 
@@ -63,7 +57,6 @@ beforeAll(async () => {
   sql = seedOf();
 });
 
-/** A fresh in-memory database migrated through osn/db's whole chain, foreign keys on as on D1. */
 function migratedDb(): Database {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
@@ -96,7 +89,6 @@ interface KeyRow {
   readonly revoked_at: number | null;
 }
 
-/** The error `run` throws. */
 function thrown(run: () => unknown): unknown {
   try {
     run();
@@ -106,7 +98,6 @@ function thrown(run: () => unknown): unknown {
   throw new Error("expected a throw");
 }
 
-/** The scope strings in `text` that the pattern's first group captures. */
 const captured = (text: string, pattern: RegExp): string[] =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? "");
 
@@ -200,8 +191,6 @@ describe("osnSeedSql", () => {
   });
 
   test("S8: the key row holds the public JWK's kty, crv, x and y; a key that is not EC P-256 with x and y, or that carries d, is refused", () => {
-    // Extra public members are dropped, so the row is the same whatever
-    // exported the key.
     for (const given of [publicJwk, JSON.stringify({ ...parsedPublic, ext: true })]) {
       const db = migratedDb();
       db.exec(seedOf({ arcPublicJwk: given }));
@@ -225,7 +214,6 @@ describe("osnSeedSql", () => {
       const error = thrown(() => seedOf({ arcPublicJwk }));
       expect(error).toBeInstanceOf(SeedInputError);
       expect(error).toMatchObject({ input: "CIRE_API_ARC_PUBLIC_JWK" });
-      // The refusal names the value, never its content.
       expect(String((error as SeedInputError).message)).not.toMatch(
         new RegExp(`${privateD}|key-material`),
       );
@@ -294,7 +282,6 @@ describe("osnSeedSql", () => {
         key_id: ARC_KEY_ID,
         service_id: "cire-api",
         public_key_jwk: publicJwk,
-        // 2025-10-17T00:00:00Z, the instant every seeded row records.
         registered_at: 1760659200,
         expires_at: null,
         revoked_at: null,

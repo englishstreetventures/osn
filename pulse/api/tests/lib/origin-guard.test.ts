@@ -22,8 +22,6 @@ const SESSION = "pulse_web_session=tok_abc123";
 
 describe("originGuard", () => {
   it("passes a state-changing request that carries no session cookie", async () => {
-    // The iOS app sends a bearer token and no Origin header at all. Guarding it
-    // would 403 every native write.
     const res = await call(makeApp(), "POST");
     expect(res.status).toBe(200);
   });

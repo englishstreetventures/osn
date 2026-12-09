@@ -5,29 +5,6 @@ import { page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 import { expectCopyGlyph } from "../test-support/copy-glyph";
 
-/**
- * The household list's narrow layout: each household's actions in one "⋯"
- * menu, and Deactivate asking in a dialog, because a menu closes on choosing.
- *
- * In the browser tier because the menu is Kobalte's: it hides the rest of the
- * page while open, and happy-dom never finishes the close that gives it back.
- * The refusal is the point: cutting a household's code off, or restoring it, is
- * the owner's alone (the API gates both with `weddingOwner()`), so a co-host's
- * menu offers neither, for an active household or a deactivated one. The wide
- * bar's half of that refusal is in `GuestTable.test.tsx`. A viewer's menu
- * offers no plus-one choice either, and writes nothing.
- *
- * One menu serves every household: each "⋯" is a plain button that opens it
- * for its own household, so the list mounts one menu however long it is. The
- * keyboard opens it as Kobalte's own trigger would, on its first item, and
- * closing gives focus back to the "⋯" that opened it. Copy message leads with
- * the copy glyph, as every copy action does; the other rows keep their words
- * alone.
- *
- * The factories are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("@shared/toast", () => ({
@@ -81,7 +58,6 @@ const DEACTIVATED = {
   deactivatedAt: 1_700_000_900_000,
 };
 
-/** Answer the list's three reads, and record every write. */
 const writes: string[] = [];
 const puts: { url: string; body: unknown }[] = [];
 function serve(guests: readonly object[]) {
@@ -129,7 +105,6 @@ async function mount(
   await vi.waitFor(() => expect(screen.getByText("Sharma")).toBeTruthy());
 }
 
-/** Open a household's menu and read its items. */
 async function menuOf(household: string): Promise<string[]> {
   await userEvent.click(screen.getByRole("button", { name: `Actions for ${household}` }));
   const menu = await screen.findByRole("menu");
@@ -138,9 +113,6 @@ async function menuOf(household: string): Promise<string[]> {
     .map((item) => item.textContent?.trim() ?? "");
 }
 
-/** Close the open menu, and wait for the page to come back: an open menu
- *  hides the rest of the page from the accessibility tree, and a role query
- *  with it, until it has gone. */
 async function closeMenu() {
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -149,7 +121,6 @@ async function closeMenu() {
   );
 }
 
-/** What an editor may do to any household: its plus-ones, and the message. */
 const EDITOR_ITEMS = ["Everyone may bring a +1", "No one may bring a +1", "Copy message"];
 
 describe("a household's narrow menu", () => {
@@ -166,7 +137,6 @@ describe("a household's narrow menu", () => {
     expect(await menuOf("Sharma")).toEqual([...EDITOR_ITEMS, "Deactivate"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Deactivate" }));
     const dialog = await screen.findByRole("dialog", { name: "Disable Sharma’s code?" });
-    // Nothing is written until the owner confirms; the safe answer has focus.
     expect(writes).toEqual([]);
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Deactivate" }));
@@ -176,7 +146,6 @@ describe("a household's narrow menu", () => {
       ]),
     );
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // The narrow bar says it in a word; the rest is there for a screen reader.
     expect(screen.getAllByText(/^Deactivated$/)).toHaveLength(2);
     expect(screen.getAllByText(/— code disabled/)).toHaveLength(2);
   });
@@ -207,8 +176,6 @@ describe("a household's narrow menu", () => {
   });
 
   it("marks a +1 choice that would change nothing, and writes nothing for it", async () => {
-    // Ada may already bring one: everyone in Sharma is allowed, and no one in
-    // Jones is.
     await mount(false, {
       guests: [{ ...ACTIVE, plusOneAllowed: true }, DEACTIVATED],
     });
@@ -242,8 +209,6 @@ describe("the one household menu", () => {
 
   it("opens from the keyboard on its first item, and gives focus back on Escape", async () => {
     await mount(true);
-    // Held from here: while the menu is open the page is hidden from a role
-    // query.
     const sharma = actions("Sharma");
     const jones = actions("Jones");
     sharma.focus();
@@ -259,7 +224,6 @@ describe("the one household menu", () => {
     await closeMenu();
     expect(document.activeElement).toBe(sharma);
     expect(sharma.getAttribute("aria-expanded")).toBe("false");
-    // Space opens it on its first item too; ArrowUp on its last.
     await userEvent.keyboard(" ");
     const spaced = await screen.findByRole("menu");
     await vi.waitFor(() =>
@@ -280,12 +244,8 @@ describe("the one household menu", () => {
 
   it("closes when its household is no longer drawn", async () => {
     await mount(true);
-    // Found before the menu opens: an open menu hides the rest of the page
-    // from the accessibility tree, and a role query with it.
     const search = screen.getByRole("searchbox", { name: "Search guests" }) as HTMLInputElement;
     await menuOf("Jones");
-    // A search lands while the menu is open (the list's own data can change
-    // under it the same way): Jones leaves the list, and its menu with it.
     search.value = "Sharma";
     search.dispatchEvent(new InputEvent("input", { bubbles: true }));
     await vi.waitFor(() => expect(screen.queryByText("Jones")).toBeNull());
@@ -299,8 +259,6 @@ describe("the one household menu", () => {
     const menu = screen.getByRole("menu", { name: "Actions for Jones" });
     const button = jones.getBoundingClientRect();
     const box = menu.getBoundingClientRect();
-    // Just below Jones's "⋯", not Sharma's above it, and across it (Kobalte
-    // keeps it a few pixels in from the window's edge).
     expect(box.top).toBeGreaterThanOrEqual(button.bottom);
     expect(box.top - button.bottom).toBeLessThanOrEqual(12);
     expect(box.left < button.right && box.right > button.left).toBe(true);
@@ -310,8 +268,6 @@ describe("the one household menu", () => {
 
   it("mounts no menu or tooltip of Kobalte's per household", async () => {
     await mount(true);
-    // Kobalte's own triggers carry these whatever their state; the shared
-    // menu's plain buttons carry neither.
     const bars = [...document.querySelectorAll("[data-household-bar]")];
     expect(bars).toHaveLength(2);
     for (const bar of bars) {
@@ -332,7 +288,6 @@ describe("the one household menu", () => {
         const menu = screen.getByRole("menu", { name: "Actions for Sharma" });
         const copy = within(menu).getByRole("menuitem", { name: "Copy message" });
         await vi.waitFor(() => expect(copy.hasAttribute("data-disabled")).toBe(false));
-        // Measured once the panel's pop has settled: mid-scale, it is smaller.
         await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
         expectCopyGlyph(copy, "Copy message");
         const glyphed = within(menu)

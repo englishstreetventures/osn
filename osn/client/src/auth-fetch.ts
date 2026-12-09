@@ -1,35 +1,4 @@
 import { errorCode, safeJson } from "./response-body";
-/**
- * Shared fetch and error helpers for every REST client in this package. Each
- * client throws its own error class, a subclass of `OsnApiError`; these
- * helpers take that class as a parameter so one implementation builds every
- * client's errors the same way:
- *
- *  - `reach` turns a transport failure into the client's error at status `0`,
- *    and lets a rejection that is about the session pass through as it is;
- *  - `readJson` turns a refusal, or a success whose body is not JSON, into the
- *    client's error with the response's status;
- *  - `responseError` builds that error, with the server's `error` code when it
- *    has the form `errorCode` (`./response-body.ts`) accepts;
- *  - `withDeadline` ends a call still waiting after a set time as the client's
- *    error at status `0`.
- *
- * `createAuthFetchers` builds the helpers that `graph.ts`, `organisations.ts`
- * and `recommendations.ts` share on top of them. Each of those modules calls
- * the OSN core REST API through the page's `AuthFetch`, which sends the
- * access token and renews it. These routes need no cookie, so every request
- * says `credentials: "same-origin"`: `authFetch` defaults to `"include"`, and
- * the session cookie has no business riding on a graph or organisation call.
- *
- * Failure contract, for every client that sends through `authFetch`: a
- * rejection that is about the session (`AuthExpiredError`,
- * `TokenRefreshError`, `ActiveProfileResetError`, `StorageError`) and the
- * caller's own abort reach the caller unchanged; any other rejection is the
- * client's error at status `0`; a response that is not 2xx is the client's
- * error with the response's status and the server's code. A client that sends
- * under `withDeadline` also turns a call still waiting at its deadline into
- * its error at status `0`.
- */
 import type { AuthFetch } from "./runtime";
 
 export interface AuthFetchOptions {
@@ -49,11 +18,6 @@ export type ClientErrorCtor<E extends Error = Error> = new (
  */
 export type Transport = (url: string, init: RequestInit) => Promise<Response>;
 
-/**
- * The `_tag`s of the `authFetch` rejections that say what happened to the
- * session rather than to the request (`./errors.ts`). Matched by tag so this
- * module, which every client imports, imports no Effect.
- */
 const SESSION_REJECTIONS: ReadonlySet<unknown> = new Set([
   "AuthExpiredError",
   "TokenRefreshError",
@@ -151,9 +115,6 @@ export function withDeadline<T>(
       callerSignal.addEventListener("abort", onCallerAbort, { once: true });
     }
   });
-  // `Promise.race` handles both inputs, so the rejection `request` meets once
-  // its signal aborts, which comes after the race has settled, is never left
-  // unhandled.
   const sent = new Promise<T>((resolve) => resolve(request(controller.signal)));
   return Promise.race([sent, cutOff]).finally(() => {
     clearTimeout(timer);
@@ -210,8 +171,6 @@ export function createAuthFetchers(ErrorCtor: ClientErrorCtor, authFetch: AuthFe
     body: unknown,
     options: AuthFetchOptions | undefined,
   ): Promise<T> {
-    // POST and PATCH say JSON even with no body, as they always have; GET and
-    // DELETE carry no body and say nothing.
     const sendsJson = method === "POST" || method === "PATCH";
     const res = await send(url, {
       method,

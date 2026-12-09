@@ -7,24 +7,8 @@ import {
   withBackgroundSink,
 } from "../../../src/lib/background";
 
-/**
- * A Worker that starts slow outbound-shaped work from inside a handler and
- * then returns, so a test can ask the only question that matters on workerd:
- * did the work still run after the response went out?
- *
- * `?mode=bypass` forks with a bare `Effect.forkDetach` instead of
- * `forkBackground`, so a test can show the work is lost without `waitUntil`.
- */
-
 const WORK_MS = 250;
 
-// The two lines `runThroughExit` performs per request. Importing the real
-// runner here is not possible: it pulls in `@osn/db` and `@shared/email`,
-// whose bundles carry a dynamic `import()` that Miniflare refuses
-// (ERR_MODULE_DYNAMIC_SPEC). That the real runner performs these two lines is
-// asserted instead at the vitest tier, in `tests/lib/background.test.ts`,
-// where the runner does load. This fixture owns the half only workerd can
-// answer: does work handed to `waitUntil` still run after the response?
 const run = <A, E>(eff: Effect.Effect<A, E>): Promise<A> => {
   const sink = currentBackgroundSink();
   return Effect.runPromise(sink ? Effect.provideService(eff, CurrentBackgroundSink, sink) : eff);
@@ -46,8 +30,6 @@ export default {
 
     const bypass = url.searchParams.get("mode") === "bypass";
 
-    // Counted before delegating, so the assertion "how many promises reached
-    // waitUntil" is exact and needs no timing.
     const counting = {
       waitUntil: (p: Promise<unknown>) => {
         handedToWaitUntil += 1;

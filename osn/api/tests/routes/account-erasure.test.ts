@@ -31,13 +31,6 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/**
- * The erasure endpoints must key their per-IP limiters via the
- * shared `clientIpConfig` trust policy — spoofable left-most XFF hops must
- * not choose the bucket, and an unresolvable client must be denied rather
- * than pooled into a shared "unknown" bucket, matching the
- * auth / profile routes.
- */
 describe("account-erasure routes — client-IP keying", () => {
   function recordingLimiters(): {
     limiters: AccountErasureRateLimiters;
@@ -63,9 +56,6 @@ describe("account-erasure routes — client-IP keying", () => {
 
   it("denies with 429 when the client IP is unresolvable (direct mode, no socket peer)", async () => {
     const { limiters, keys } = recordingLimiters();
-    // Default clientIpConfig = {} (direct mode). Under app.handle there is
-    // no Bun server, so the socket peer is null and XFF is untrusted →
-    // UNRESOLVED → deny before the limiter or handler runs.
     const app = createAccountErasureRoutes(config, createTestLayer(), undefined, limiters);
     const res = await app.handle(
       new Request("http://localhost/account/deletion-status", {
@@ -92,8 +82,6 @@ describe("account-erasure routes — client-IP keying", () => {
         headers: { "x-forwarded-for": "9.9.9.9, 1.2.3.4" },
       }),
     );
-    // Rate limit passed (limiter said yes) → the handler then 401s the
-    // missing bearer token; the assertion that matters is the bucket key.
     expect(res.status).toBe(401);
     expect(keys).toEqual(["1.2.3.4"]);
   });
@@ -178,10 +166,8 @@ const allowAll = (): AccountErasureRateLimiters => {
   };
 };
 
-/** Direct-mode client-IP resolution needs a trusted XFF hop under app.handle. */
 const IP_HEADERS = { "x-forwarded-for": "1.2.3.4" };
 
-/** A live account, "eraser", signed in, and the erasure routes on `layer`. */
 async function seed(
   layer: Layer.Layer<Db | EmailService>,
   deletionApps: DeletionAppsConfig = NO_DELETION_APPS,
@@ -232,14 +218,6 @@ const requestDeletion = (
     }),
   );
 
-/**
- * The wire shapes of the success paths.
- *
- * Elysia validates AND CLEANS every body against the route's `response`
- * schema before it goes out: a key the schema omits is deleted, and a value
- * that fails its type 500s the route. So these are not documentation tests —
- * each one asserts that a real handler's body survives the schema intact.
- */
 describe("account-erasure routes — response bodies", () => {
   it("DELETE /account returns 202 with both scheduling fields, and is idempotent", async () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
@@ -256,23 +234,14 @@ describe("account-erasure routes — response bodies", () => {
     expect(first.status).toBe(202);
     const firstBody = (await first.json()) as { scheduled_for: number; already_pending: boolean };
     expect(typeof firstBody.scheduled_for).toBe("number");
-    // Unix SECONDS, not milliseconds — a schema of `t.Number()` would pass
-    // either, so pin the magnitude here instead.
     expect(firstBody.scheduled_for).toBeLessThan(1e12);
     expect(firstBody.already_pending).toBe(false);
 
-    // The stored date moves an hour back, so a repeat that worked the date
-    // out afresh would answer another one than the job holds.
     sqlite.run(
       "UPDATE deletion_jobs SET hard_delete_at = hard_delete_at - 3600 WHERE account_id = ?",
       [profile.accountId],
     );
 
-    // A repeat inside the window: the stored schedule, flag flipped, and the
-    // date does not move — that is what makes the endpoint safe to retry. A
-    // pending deletion is answered before the handle check and the step-up,
-    // so the handle the user typed and the redacted one both get it, with
-    // no step-up token.
     for (const confirm_handle of [profile.handle, `deleted_${profile.id.replace("usr_", "")}`]) {
       const again = await requestDeletion(app, authed, { confirm_handle });
       expect(again.status).toBe(202);
@@ -284,8 +253,6 @@ describe("account-erasure routes — response bodies", () => {
   });
 
   it("two deletions at once: one is scheduled, the other answers that it already is", async () => {
-    // The second request reads no job and goes on to the soft delete, whose
-    // job insert then meets the first one's row. It answers what is stored.
     const { db, email } = createTestLayerWithSqlite();
     const queries = holdQueries(db);
     const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);
@@ -322,8 +289,6 @@ describe("account-erasure routes — response bodies", () => {
   });
 
   it("a database fault while the step-up token's session is checked is a 500, not a step-up refusal", async () => {
-    // Red on the route answering every verifier failure as 403
-    // `step_up_required`: a fault would read as "step up again".
     const base = createTestLayerWithSqlite();
     const held = holdQueries(base.db);
     const layer = Layer.merge(Layer.succeed(Db, { db: held.db }), base.email.layer);
@@ -331,7 +296,6 @@ describe("account-erasure routes — response bodies", () => {
     const stepUpToken = await Effect.runPromise(
       mintStepUpToken(auth, profile.accountId, "otp", "account_delete").pipe(Effect.provide(layer)),
     );
-    // The verifier's lookup of the token's session family, and no other read.
     const lookup = held.hold(/"family_id" = \?/);
     const answered = requestDeletion(app, authed, {
       confirm_handle: profile.handle,
@@ -351,7 +315,6 @@ describe("account-erasure routes — response bodies", () => {
   it("a rejected step-up 403s with its `detail` envelope intact", async () => {
     const layer = createTestLayer();
     const { auth, profile, app, authed } = await seed(layer);
-    // An export-purpose token must not authorise a deletion.
     const wrongPurpose = await Effect.runPromise(
       mintStepUpToken(auth, profile.accountId, "otp", "account_export").pipe(Effect.provide(layer)),
     );
@@ -362,9 +325,6 @@ describe("account-erasure routes — response bodies", () => {
     expect(res.status).toBe(403);
     const body = (await res.json()) as { error: string; detail?: { error: string } };
     expect(body.error).toBe("step_up_required");
-    // `detail` only exists on the rejected-token branch, and only survives
-    // because the route declares `stepUpRequiredResponse` rather than the
-    // shared `errorResponse` — see the schema's own note.
     expect(typeof body.detail?.error).toBe("string");
   });
 
@@ -376,8 +336,6 @@ describe("account-erasure routes — response bodies", () => {
       new Request("http://localhost/account/deletion-status", { headers: authed }),
     );
     expect(before.status).toBe(200);
-    // A live account is `{ scheduled: false }` and nothing else — the union's
-    // false arm declares no timestamps, so any that leaked would be cleaned.
     expect(await before.json()).toEqual({ scheduled: false });
 
     await requestDeletion(app, authed, {
@@ -398,15 +356,12 @@ describe("account-erasure routes — response bodies", () => {
       scheduledFor?: number;
       softDeletedAt?: number;
     };
-    // The true arm carries both timestamps or the client cannot render a
-    // countdown. Note the camelCase, against `scheduled_for` above.
     expect(status.scheduled).toBe(true);
     expect(typeof status.scheduledFor).toBe("number");
     expect(typeof status.softDeletedAt).toBe("number");
     expect(status.softDeletedAt!).toBeLessThanOrEqual(status.scheduledFor!);
   });
 
-  // per-user deletion status — never cached or stored.
   it("GET /account/deletion-status sets cache-control: private, no-store", async () => {
     const layer = createTestLayer();
     const { app, authed } = await seed(layer);
@@ -445,15 +400,11 @@ describe("account-erasure routes — response bodies", () => {
     expect(restored.status).toBe(200);
     expect(await restored.json()).toEqual({ cancelled: true });
 
-    // The status endpoint agrees — restore isn't just a 200.
     const status = await app.handle(
       new Request("http://localhost/account/deletion-status", { headers: authed }),
     );
     expect(await status.json()).toEqual({ scheduled: false });
 
-    // Nothing pending → `cancelled: false` at 200, not an error status. A
-    // client must read the flag; the same body reports a grace window that
-    // has already closed, which is past resurrecting.
     const again = await app.handle(
       new Request("http://localhost/account/restore", { method: "POST", headers: authed }),
     );
@@ -462,14 +413,6 @@ describe("account-erasure routes — response bodies", () => {
   });
 });
 
-/**
- * The routes an account reaches to delete itself, cancel, or see what a
- * deletion would leave open, against a caller with no ordinary bearer: none
- * at all, one this issuer never signed, and a restricted recovery session's.
- * Each refusal is sent beside the account's own token on the same request,
- * which the route admits, because a 401 is also what a broken harness
- * returns.
- */
 describe("account-erasure routes refuse a missing, forged or recovery bearer", () => {
   let otherKey: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
@@ -505,7 +448,6 @@ describe("account-erasure routes refuse a missing, forged or recovery bearer", (
   const run = <A, E>(layer: ReturnType<typeof createTestLayer>, effect: Effect.Effect<A, E, Db>) =>
     Effect.runPromise(effect.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
-  /** The `Authorization` header each refused caller sends, or none. */
   const CALLERS: Record<
     string,
     (s: Seeded, layer: ReturnType<typeof createTestLayer>) => Promise<string | null>
@@ -574,7 +516,6 @@ describe("account-erasure routes refuse a missing, forged or recovery bearer", (
   });
 });
 
-/** Runs a service effect on `layer`. */
 const runOn = <A, E, R>(layer: Layer.Layer<Db | EmailService>, effect: Effect.Effect<A, E, R>) =>
   Effect.runPromise(effect.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
@@ -600,8 +541,6 @@ describe("POST /account/restore asks for an account_restore step-up", () => {
     );
 
   it("a database fault while the step-up token's session is checked is a 500, not a step-up refusal", async () => {
-    // Red on the route answering every verifier failure as 403
-    // `step_up_required`: a fault would read as "step up again".
     const base = createTestLayerWithSqlite();
     const held = holdQueries(base.db);
     const layer = Layer.merge(Layer.succeed(Db, { db: held.db }), base.email.layer);
@@ -611,7 +550,6 @@ describe("POST /account/restore asks for an account_restore step-up", () => {
       step_up_token: await stepUpFor(auth, profile.accountId, "account_delete", layer),
     });
     const stepUpToken = await stepUpFor(auth, profile.accountId, "account_restore", layer);
-    // The verifier's lookup of the token's session family, and no other read.
     const lookup = held.hold(/"family_id" = \?/);
     const answered = restore(app, authed, { step_up_token: stepUpToken });
     await Promise.race([lookup.reached, answered]);
@@ -645,7 +583,6 @@ describe("POST /account/restore asks for an account_restore step-up", () => {
     expect(refused.error).toBe("step_up_required");
     expect(typeof refused.detail?.error).toBe("string");
 
-    // Still pending after both refusals.
     const status = await app.handle(
       new Request("http://localhost/account/deletion-status", { headers: authed }),
     );
@@ -670,7 +607,6 @@ describe("a handle held through the erasure routes", () => {
     });
     expect(deleted.status).toBe(202);
 
-    // Each site built as its own route factory builds it, with its own auth service.
     const attempts = async (handle: string) => ({
       register: (
         await runOn(
@@ -720,7 +656,6 @@ describe("a handle held through the erasure routes", () => {
     expect(
       await runOn(layer, runHardDeleteSweep({ nowMs: (job!.hardDeleteAt + 1) * 1_000 })),
     ).toEqual({ purged: 1 });
-    // No profile has the handle any more; the hold alone refuses it.
     const left = await runOn(
       layer,
       Effect.gen(function* () {
@@ -734,11 +669,6 @@ describe("a handle held through the erasure routes", () => {
   });
 });
 
-/**
- * An account that owns organisations: the preview lists one open action per
- * organisation, and the deletion waits for a choice where no other admin
- * could take it over. A choice is checked before the step-up token is spent.
- */
 describe("the organisations an account owns", () => {
   async function owner() {
     const layer = createTestLayer();
@@ -802,15 +732,11 @@ describe("the organisations an account owns", () => {
       link: null,
       organisation: { id: withAdmin.id, handle: "withadmin", name: "With Admin" },
       successor: { profile_id: carol.id, handle: "carol", display_name: null, role: "admin" },
-      // Whom a `successor` answer may name: every member from another
-      // account, in succession order — admins first, then the
-      // longest-standing — never the owner.
       candidates: [
         { profile_id: carol.id, handle: "carol", display_name: null, role: "admin" },
         { profile_id: dave.id, handle: "dave", display_name: null, role: "member" },
       ],
     });
-    // No other admin: the same choices, and none taken for the person.
     expect(of(h.acme.id)).toMatchObject({
       default_choice: null,
       choices: [
@@ -820,7 +746,6 @@ describe("the organisations an account owns", () => {
       ],
       successor: { profile_id: h.bob.id, role: "member" },
     });
-    // No other member: it can only be deleted, and no one can be named.
     expect(of(alone.id)).toMatchObject({
       default_choice: null,
       choices: [{ choice: "delete" }],
@@ -865,15 +790,10 @@ describe("the organisations an account owns", () => {
     expect(open.open_actions.map((a) => a.id)).toEqual([action]);
 
     for (const choices of [
-      // Not one of its choices.
       [{ action, choice: "archive" }],
-      // A successor who is not a member.
       [{ action, choice: "successor", successor_profile_id: carol.id }],
-      // A member, but a profile of the same account.
       [{ action, choice: "successor", successor_profile_id: ownOther.id }],
-      // No successor named.
       [{ action, choice: "successor" }],
-      // Two answers to one action.
       [
         { action, choice: "transfer" },
         { action, choice: "delete" },
@@ -884,8 +804,6 @@ describe("the organisations an account owns", () => {
       expect(await refused.json()).toEqual({ error: "invalid_choice", action });
     }
 
-    // The same step-up token, so every refusal above left it unspent. An
-    // action id the account does not have is ignored.
     const scheduled = await attempt([
       { action: "osn:organisation:org_000000000000", choice: "delete" },
       { action, choice: "successor", successor_profile_id: h.bob.id },
@@ -918,7 +836,6 @@ describe("the organisations an account owns", () => {
         choices,
       });
 
-    // Not answered: it waits for one, though no one could take it over.
     const waiting = await attempt([acmeAnswer]);
     expect(waiting.status).toBe(409);
     const open = (await waiting.json()) as { error: string; open_actions: OpenAction[] };
@@ -939,8 +856,6 @@ describe("the organisations an account owns", () => {
   });
 
   it("DELETE /account refuses a successor who is a member of another of the organisations only", async () => {
-    // bob is a member of acme, carol of beta. Named for beta, bob is refused,
-    // though a read of both organisations' members finds him.
     const h = await owner();
     const carol = await runOn(h.layer, h.auth.registerProfile("carol@example.com", "carol"));
     const beta = await runOn(h.layer, h.orgs.createOrganisation(h.profile.id, "beta", "Beta"));
@@ -962,7 +877,6 @@ describe("the organisations an account owns", () => {
     expect(refused.status).toBe(400);
     expect(await refused.json()).toEqual({ error: "invalid_choice", action: betaAction });
 
-    // Control: beta's own member is admitted, with the same unspent token.
     expect((await attempt(carol.id)).status).toBe(202);
   });
 
@@ -970,7 +884,6 @@ describe("the organisations an account owns", () => {
     const h = await owner();
     const action = `osn:organisation:${h.acme.id}`;
     const token = await stepUpFor(h.auth, h.profile.accountId, "account_delete", h.layer);
-    // Answers to actions the account does not have, which the route ignores.
     const ignored = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
         action: `osn:organisation:org_${String(i).padStart(12, "0")}`,
@@ -986,7 +899,6 @@ describe("the organisations an account owns", () => {
     const over = await attempt([...ignored(200), { action, choice: "delete" }]);
     expect(over.status).toBe(422);
 
-    // The refusal above spent nothing: the same token schedules the deletion.
     const atCap = await attempt([...ignored(199), { action, choice: "delete" }]);
     expect(atCap.status).toBe(202);
   });
@@ -1004,12 +916,6 @@ describe("the organisations an account owns", () => {
   });
 });
 
-/**
- * What the apps hold: the preview lists each app's open actions beside the
- * organisations, an app that cannot be asked holds the deletion, and the
- * answers, or "delete everything", are checked before the step-up is spent and
- * stored on the job.
- */
 describe("the apps' open actions", () => {
   let answer: (call: AppCall) => AppAnswer | undefined = () => undefined;
   const apps = appStandIns((call) => answer(call));
@@ -1027,7 +933,6 @@ describe("the apps' open actions", () => {
     link: null,
   });
 
-  /** Pulse previews `actions`; Zap answers none. */
   const pulseHolds = (...actions: unknown[]) => {
     answer = (call) =>
       call.app === "pulse" && call.path === "/internal/account-deletion-preview"
@@ -1045,7 +950,6 @@ describe("the apps' open actions", () => {
         step_up_token: token,
         ...body,
       });
-    /** `attempt`, then the work it started after its answer: the session ends. */
     const settledAttempt = (body: Record<string, unknown> = {}) =>
       requestDeletion(
         seeded.app,
@@ -1071,7 +975,6 @@ describe("the apps' open actions", () => {
     return { ...seeded, layer, attempt, settledAttempt, job };
   }
 
-  /** The calls to `path` about `profileId`: no preview or session end names the account. */
   const callsTo = (path: string, profileId: string) =>
     apps.calls.filter(
       (call) =>
@@ -1143,7 +1046,6 @@ describe("the apps' open actions", () => {
     });
     expect(await p.job()).toBeUndefined();
 
-    // The step-up token was not spent: once Pulse answers, it schedules.
     pulseHolds();
     expect((await p.attempt()).status).toBe(202);
   });
@@ -1202,8 +1104,6 @@ describe("the apps' open actions", () => {
     expect(body.error).toBe("stale_choices");
     expect(body.open_actions.map((a) => a.id)).toEqual(["pulse:event:evt_2"]);
     expect(await p.job()).toBeUndefined();
-    // The refusal spent no step-up: answers to the fresh preview go through
-    // with the same token.
     const retried = await p.attempt({
       choices: [{ action: "pulse:event:evt_2", choice: "delete" }],
     });
@@ -1230,8 +1130,6 @@ describe("the apps' open actions", () => {
       ),
     );
     expect(solo.id).toBeTruthy();
-    // Without delete everything, the event with no default and the solo
-    // organisation wait for an answer.
     const waiting = await p.attempt();
     expect(waiting.status).toBe(409);
     const open = (await waiting.json()) as { error: string; open_actions: { id: string }[] };
@@ -1294,8 +1192,6 @@ describe("the apps' open actions", () => {
     expect(revokes()).toHaveLength(1);
     expect(revokes()[0]!.authorization).toBe(`Bearer ${cire.secret}`);
 
-    // A repeat while the deletion stands ends nothing again: its background
-    // work has finished by the time the calls are read.
     expect((await p.settledAttempt()).status).toBe(202);
     expect(revokes()).toHaveLength(1);
   });
@@ -1305,7 +1201,6 @@ describe("the apps' open actions", () => {
       call.path === "/internal/account-sessions/revoke" ? { status: 503, body: {} } : undefined;
     const p = await person();
     expect((await p.settledAttempt()).status).toBe(202);
-    // The refused revoke was sent and answered before the job is read.
     expect(callsTo("/internal/account-sessions/revoke", p.profile.id).map((c) => c.app)).toEqual([
       "pulse",
     ]);

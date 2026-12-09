@@ -7,13 +7,6 @@ import type {
   OrganisationOwnershipReceivedData,
 } from "../src/templates";
 
-// The account-deletion emails each exist to carry a few facts — a date, what
-// stays and where, how to change one's mind — and every one of them carries
-// text another party wrote: an app's label, a wedding or organisation name, a
-// kept item. Each test below checks a fact the email must state, or that text
-// from elsewhere is escaped and kept out of the subject.
-
-/** 2026-11-23 14:05:00 UTC. */
 const DELETES_AT = Date.UTC(2026, 10, 23, 14, 5) / 1_000;
 
 const scheduled: AccountDeletionScheduledData = {
@@ -36,14 +29,9 @@ const scheduled: AccountDeletionScheduledData = {
 };
 
 describe("account-deletion-scheduled", () => {
-  // The account is erased at or after `deletesAt`, often hours after, and can
-  // be kept only before it. So the email names the day, never a clock time,
-  // and nothing in it promises a moment past `deletesAt`. The reader's zone is
-  // unknown, so the day is UTC's and says so.
   let zone: string | undefined;
   beforeEach(() => {
     zone = process.env.TZ;
-    // Far from UTC, so a date read in the host's zone shows.
     process.env.TZ = "Pacific/Kiritimati";
   });
   afterEach(() => {
@@ -74,8 +62,6 @@ describe("account-deletion-scheduled", () => {
 
   it("offers the keep and the download only before the day, never up to it", () => {
     const out = renderTemplate("account-deletion-scheduled", scheduled);
-    // The zone sits in the offer itself: "before 23 November" read in a zone
-    // behind UTC runs past the moment the keep is refused.
     expect(out.text).toContain("sign in to Acme before 23 November 2026 (UTC) and choose");
     expect(out.text).toContain("Once it is deleted, there is nothing left to download.");
     expect(out.text).not.toMatch(/until (then|that day|23 November)/i);
@@ -156,8 +142,6 @@ describe("account-deleted", () => {
     const out = renderTemplate("account-deleted", deleted);
     expect(out.text).toContain("@ada");
     expect(out.text).toContain("@ada_work");
-    // The hold ends at an instant partway through the day, so the promise
-    // ends as that day starts, and names its zone.
     expect(out.text).toContain(
       "are released on 23 December 2026 (UTC). Nobody can take them before that day",
     );

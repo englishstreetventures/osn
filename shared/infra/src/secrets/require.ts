@@ -15,47 +15,16 @@ export class MissingSecretsError extends Data.TaggedError("MissingSecretsError")
   readonly message: string;
 }> {}
 
-/** A rule one secret's value must meet on one tier, beyond being set and unpadded. */
 interface ValueRule {
-  /** What the value must be, as the refusal states it. */
   readonly rule: string;
   readonly fits: (value: string) => boolean;
 }
 
-/**
- * The rules each tier sets for a secret's value, by secret name. Each is a
- * prefix or a length, so it cannot refuse a correct value. On dev, each
- * Stripe key, cire-api's and the billing Worker's, is a test-mode key, so no
- * dev deploy can move real money, and the billing Worker's webhook secret is
- * a signing secret, so the key is not pasted in its place; and the
- * dev sign-in secret and the organiser-session revoke secret, each of which
- * alone stands between a public route and someone else's session, are long
- * enough that guessing them is hopeless. The service secret takes the same
- * floor, since it bears the key-registration routes, and so does the kid
- * secret: a key derived from it MACs every kid osn-api publishes, so anyone
- * can test a guess at it offline. cire-api's owner-notice mark
- * key takes it too: it keys the HMAC each mark keeps per owner told, which a
- * short key would let anyone holding a mark test guesses against. The floor refuses a value
- * too short to be random; it cannot tell a generated value from a chosen
- * one, so the value must be generated (`openssl rand -base64 32`).
- * Production reads no value (its secrets stay on the Workers), so it sets no
- * rule; osn-api and cire-api each treat a revoke secret under 32 characters
- * as unset, no Worker derives a kid MAC key from a shorter kid secret and
- * osn-api refuses to boot with one, and cire-api keeps no owner-notice mark
- * under a shorter mark key.
- */
 const AT_LEAST_32: ValueRule = {
   rule: "at least 32 characters",
   fits: (value) => value.length >= 32,
 };
 
-/**
- * Pairs of secrets a Worker holding both must hold with different values, by
- * tier: `OSN_ARC_KID_SECRET` goes to cire-api, which must never hold
- * `INTERNAL_SERVICE_SECRET`, the bearer of service-key registration, so it
- * must be generated on its own. Production reads no value, so it checks none;
- * osn-api refuses to boot with a kid secret equal to its service secret.
- */
 const TIER_DISTINCT_PAIRS = {
   dev: [["OSN_ARC_KID_SECRET", "INTERNAL_SERVICE_SECRET"]],
   production: [],

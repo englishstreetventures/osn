@@ -22,13 +22,8 @@ import { Gallery, Mono } from "../design-system/chrome.tsx";
  */
 export const meta = { title: "osn/auth-ui/AuthHeader", layout: "padded" as const };
 
-/**
- * A page story's header: `cancel` gives it a Cancel, which does nothing here.
- * A dialog's header takes the title alone.
- */
 type PageProps = Omit<PageHostHeader, "host" | "onCancel"> & { cancel?: boolean };
 
-/** `props` as `AuthHeader` takes them on a page, with a Cancel that does nothing. */
 function PageHeader(props: PageProps) {
   return (
     <AuthHeader
@@ -41,7 +36,6 @@ function PageHeader(props: PageProps) {
   );
 }
 
-/** The dialog's accessible name, as a screen reader hears it: the text of the element its `aria-labelledby` names. */
 function DialogName() {
   const [name, setName] = createSignal<string>();
   let line: HTMLParagraphElement | undefined;
@@ -52,10 +46,6 @@ function DialogName() {
       setName((id && document.getElementById(id)?.textContent) || undefined);
     };
     read();
-    // The dialog takes its `aria-labelledby` a tick after it mounts, and the
-    // title can change while it is open (the playground's text box). The
-    // dialog as a whole is watched, not its title, which is replaced when one
-    // header replaces another. This line's own text changing is skipped.
     const observer = new MutationObserver((records) => {
       if (records.every((record) => line?.contains(record.target))) return;
       read();
@@ -79,10 +69,6 @@ function DialogName() {
   );
 }
 
-/**
- * The opener, and the sheet open over it, sized as musubi's auth dialogs are:
- * a bottom sheet below `md`, a 384px card from it. Escape closes it.
- */
 function DialogBench(props: { title: string; body?: JSX.Element }) {
   const [open, setOpen] = createSignal(true);
   return (
@@ -103,17 +89,9 @@ function DialogBench(props: { title: string; body?: JSX.Element }) {
   );
 }
 
-/**
- * `/authorize`'s column, with no frame round the panel, under a stand-in for the
- * client card's name. The page pads it 24px a side (`max-w-md px-6`); below
- * `md` the lab's own 32px stands in for that, so a 320px frame gives the
- * header 256px against the page's 272px.
- */
 function PageColumn(props: { children: JSX.Element }) {
   return (
     <div class="w-full max-w-md py-6 md:px-6">
-      {/* Stands in for the client card's `h1` at `text-display`, which the host
-          draws; a `p` so the lab page keeps one `h1`. */}
       <div class="flex flex-col items-center text-center">
         <p class="text-ui-ink text-ui-xl font-medium">Pulse</p>
         <p class="text-ui-ink-secondary text-ui-sm mt-1">wants to use your Musubi account</p>

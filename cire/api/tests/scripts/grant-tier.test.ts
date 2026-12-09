@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { buildTierChange, tierChangeToSql } from "../../scripts/grant-tier";
 import { DDL } from "../../src/db/setup";
 
-/** A database with one wedding on `tier`, for running the printed SQL. */
 function weddingOn(tier: string): Database {
   const db = new Database(":memory:");
   db.exec(DDL);
@@ -41,7 +40,6 @@ describe("buildTierChange", () => {
     expect(() => buildTierChange("wed_vr", "ivory", "ops", true)).not.toThrow();
   });
 
-  // Validate operator-supplied CLI args before SQL interpolation.
   it("rejects a malicious weddingId containing SQL injection payload", () => {
     expect(() => buildTierChange("wed_'; DROP TABLE x;--", "gold", "ops")).toThrow(
       "invalid weddingId",
@@ -102,13 +100,7 @@ describe("tierChangeToSql", () => {
   });
 });
 
-/**
- * Lowering a wedding is how a refund takes back what was bought, so it must
- * also take back the purchase: a paid purchase still reading `succeeded`
- * would be granted again by the next delivery of its payment.
- */
 describe("--lower and the wedding's purchases", () => {
-  /** Purchases on `wed_a` (and one on another wedding), by id → [product, status]. */
   function withPurchases(tier: string): Database {
     const db = weddingOn(tier);
     db.query(
@@ -171,9 +163,6 @@ describe("--lower and the wedding's purchases", () => {
   });
 
   it("marks the purchases before it moves the tier", () => {
-    // A payment redelivered between the two statements must find the purchase
-    // already refunded, never a lowered wedding beside a purchase that still
-    // reads paid.
     const sql = tierChangeToSql(buildTierChange("wed_a", "ivory", "ops", true));
     const refund = sql.indexOf("UPDATE wedding_upgrade_purchases");
     const lower = sql.indexOf("UPDATE weddings");
@@ -193,12 +182,6 @@ describe("--lower and the wedding's purchases", () => {
   });
 });
 
-/**
- * The script as an operator runs it. The only code between their arguments and
- * the validated builder is the argument parsing: `--lower` read in the wrong
- * place prints a raise-only statement for a refund — the wedding silently
- * stays on the tier it was refunded from.
- */
 describe("the command line", () => {
   const SCRIPT = join(import.meta.dir, "..", "..", "scripts", "grant-tier.ts");
   const runScript = (...args: string[]) => {

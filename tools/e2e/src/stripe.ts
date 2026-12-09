@@ -1,56 +1,3 @@
-/**
- * A stand-in for the Stripe hosts cire-api calls, so the OAuth connect, an
- * upgrade's Checkout and a guest's gift run end to end with no Stripe account
- * behind them.
- *
- * cire-api sends Stripe calls here when `STRIPE_API_URL` and `STRIPE_CONNECT_URL`
- * are loopback origins (`cire/api/src/lib/local-stripe.ts`, read only by
- * `src/local.ts`). It answers these calls and counts each:
- *
- *  - `POST /oauth/token` — the code exchange. Any code connects
- *    {@link STRIPE_STANDIN_ACCOUNT} with `read_write` scope, as Stripe answers a
- *    platform. A code is good once here too: a second exchange of one code is a
- *    400 `invalid_grant`, as Stripe answers a used code;
- *  - `POST /oauth/deauthorize` — handing an account back;
- *  - `POST /v1/accounts` — a new Express account for a wedding's onboarding,
- *    `acct_e2eExpress<n>`, that cannot take charges yet;
- *  - `POST /v1/account_links` — an onboarding link for an account it made, on
- *    Stripe's own Connect host, which the flow routes itself;
- *  - `GET /v1/accounts/:id` — an account it made, as Express and not yet able
- *    to take charges; any other, a Standard one that can take charges and
- *    settles in AUD, so the portal's page-load refresh has nothing to ask;
- *  - `GET /v1/prices/:id` — the one Price the stack sells,
- *    {@link STRIPE_STANDIN_GOLD_PRICE};
- *  - `POST /v1/checkout/sessions` — a platform Checkout session (no
- *    `Stripe-Account`) for the Gold Price, or a guest's gift on a connected
- *    account (`Stripe-Account`), priced inline by `price_data`. Either
- *    session's `url` is on Stripe's own Checkout host, which the flow routes
- *    itself;
- *  - `POST /v1/refunds` — a full refund of a platform PaymentIntent, accepted
- *    at once.
- *
- * It does not read a session back, expire one or list refunds: no flow takes
- * cire-api down a path that asks.
- *
- * A POST with an `Idempotency-Key` it has seen answers the first response
- * again, as Stripe does.
- *
- * What only Stripe could do, the flow asks of it at `/__e2e/stripe/…`:
- *
- *  - `GET /__e2e/stripe/calls` — how many of each call it has served;
- *  - `POST /__e2e/stripe/checkout/:id/pay` — the buyer pays on the Checkout
- *    page: the session completes and gains a PaymentIntent, and the stand-in
- *    answers the page's `success_url` and the `checkout.session.completed`
- *    event Stripe would send, signed at the suite clock's time, for the flow
- *    to deliver. A platform session's event carries no `account` and is
- *    signed with the platform webhook secret; a connected account's carries
- *    the account, as a Connect event does, and is signed with the Connect
- *    webhook secret;
- *  - `GET /__e2e/stripe/refunds` — every refund it has made, oldest first.
- *
- * Anything else is a 404 in Stripe's error shape.
- */
-
 import { createHmac } from "node:crypto";
 
 /** The Standard account every exchange connects. */
@@ -120,23 +67,19 @@ export interface StripeServerOptions {
   readonly now: () => number;
 }
 
-/** A `checkout.session.completed` event, as Stripe sends one. */
 interface CompletedEvent {
   readonly id: string;
   readonly object: "event";
   readonly type: "checkout.session.completed";
   readonly created: number;
-  /** The connected account it happened on; absent on a platform event. */
   account?: string;
   readonly data: { readonly object: ReturnType<typeof sessionBody> };
 }
 
-/** A session's metadata: every `metadata[key]` its create sent, as Stripe keeps it. */
 type SessionMetadata = Readonly<Record<string, string>>;
 
 interface Session {
   readonly id: string;
-  /** The connected account it was made on, or null for the platform's own. */
   readonly account: string | null;
   status: "open" | "complete";
   readonly successUrl: string;
@@ -156,7 +99,6 @@ const missing = (): Response =>
     { status: 404 },
   );
 
-/** An Express account the stand-in made, as Stripe answers one whose onboarding has not finished. */
 const expressAccount = (id: string) => ({
   id,
   object: "account",
@@ -167,7 +109,6 @@ const expressAccount = (id: string) => ({
   default_currency: "aud",
 });
 
-/** A session as Stripe's API answers it, and as its events carry it. */
 function sessionBody(session: Session) {
   return {
     id: session.id,
@@ -183,7 +124,6 @@ function sessionBody(session: Session) {
   };
 }
 
-/** Every `metadata[key]` field of a form, as Stripe stores a session's metadata. */
 function metadataOf(form: URLSearchParams): SessionMetadata {
   const fields = [...form].flatMap(([field, value]) => {
     const key = /^metadata\[([^\]]+)\]$/.exec(field)?.[1];
@@ -205,15 +145,12 @@ export function startStripeServer(port: number, options: StripeServerOptions): S
     refund: 0,
   };
   const usedCodes = new Set<string>();
-  /** The Express accounts it made, none of which has finished onboarding. */
   const madeAccounts = new Set<string>();
   const sessions = new Map<string, Session>();
   const refunds: StandInRefund[] = [];
-  /** A POST's first answer, by its idempotency key. */
   const answered = new Map<string, object>();
   let next = 0;
 
-  /** Answers a keyed POST once, and the same body every time after. */
   const once = (request: Request, make: () => object): Response => {
     const key = request.headers.get("idempotency-key");
     if (key !== null && answered.has(key)) return Response.json(answered.get(key));
@@ -235,8 +172,6 @@ export function startStripeServer(port: number, options: StripeServerOptions): S
       created: seconds,
       data: { object: sessionBody(session) },
     };
-    // A Connect event names the account it happened on; a platform event
-    // names none, and cire-api's platform webhook refuses one that does.
     if (session.account !== null) event.account = session.account;
     const payload = JSON.stringify(event);
     const secret =
@@ -291,8 +226,6 @@ export function startStripeServer(port: number, options: StripeServerOptions): S
         const form = new URLSearchParams(await request.text());
         return Response.json({ stripe_user_id: form.get("stripe_user_id") });
       }
-      // An Express account cire-api creates for a wedding's onboarding, the
-      // platform's own call, keyed so a repeat press gets the same account.
       if (
         method === "POST" &&
         pathname === "/v1/accounts" &&
@@ -350,9 +283,6 @@ export function startStripeServer(port: number, options: StripeServerOptions): S
         });
       }
 
-      // A call on a connected account's behalf names it in `Stripe-Account`.
-      // Only a gift's Checkout session is served on one; refunds are the
-      // platform's alone.
       const connected = request.headers.get("stripe-account");
       const platform = connected === null;
       if (method === "POST" && pathname === "/v1/checkout/sessions" && platform) {
@@ -381,8 +311,6 @@ export function startStripeServer(port: number, options: StripeServerOptions): S
       if (method === "POST" && pathname === "/v1/checkout/sessions" && connected !== null) {
         calls.giftCheckoutCreate += 1;
         const form = new URLSearchParams(await request.text());
-        // A gift is priced inline. An amount sent under any other name leaves
-        // these unset, and Stripe refuses a line item with no price.
         const amountMinor = Number(form.get("line_items[0][price_data][unit_amount]"));
         const currency = form.get("line_items[0][price_data][currency]") ?? "";
         if (!Number.isInteger(amountMinor) || amountMinor <= 0 || currency === "") {

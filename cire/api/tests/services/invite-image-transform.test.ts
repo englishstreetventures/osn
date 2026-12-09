@@ -39,8 +39,6 @@ describe("resolveVariant", () => {
     expect(resolveVariant("../../etc/passwd")).toBe(DEFAULT_VARIANT);
   });
 
-  // Each would be its own cache key and metric value if the allowlist check
-  // walked the prototype chain.
   it("collapses Object.prototype names to the default", () => {
     for (const name of ["toString", "valueOf", "constructor", "__proto__", "hasOwnProperty"]) {
       expect(resolveVariant(name)).toBe(DEFAULT_VARIANT);
@@ -48,11 +46,8 @@ describe("resolveVariant", () => {
   });
 
   it("accepts the blurred hero-bg variant but keeps the allowlist bounded", () => {
-    // hero-bg is a known variant (so the blurred backdrop resolves), but the set
-    // stays bounded — an attacker still can't mint an arbitrary blur/width.
     expect(resolveVariant("hero-bg")).toBe("hero-bg");
     expect(Object.keys(IMAGE_VARIANTS).toSorted()).toEqual(["card", "hero", "hero-bg", "thumb"]);
-    // A near-miss (blur sweep attempt) collapses to the default, not a new entry.
     expect(resolveVariant("hero-bg-50")).toBe(DEFAULT_VARIANT);
     expect(resolveVariant("blur")).toBe(DEFAULT_VARIANT);
   });
@@ -104,9 +99,6 @@ describe("buildTransformCacheKey", () => {
   });
 
   it("differs by version so a re-upload (bumped updatedAt) mints a fresh entry", () => {
-    // The version is the server-side row `updatedAt` epoch ms, not the client
-    // `?v=`. Two different versions must yield different keys so a re-uploaded
-    // image isn't served the stale cached transform.
     const base = { slug: "s", slot: "hero", variant: "card", format: "image/jpeg" } as const;
     const v1 = buildTransformCacheKey({ ...base, version: "1718000000000" });
     const v2 = buildTransformCacheKey({ ...base, version: "1718999999999" });
@@ -122,10 +114,8 @@ describe("buildTransformCacheKey", () => {
     expect(b28.url).not.toBe(b5.url);
     expect(new URL(b28.url).searchParams.get("blur")).toBe("28");
     expect(new URL(b5.url).searchParams.get("blur")).toBe("5");
-    // An explicit 0 (sharp) is still keyed (distinct from "no blur folded in").
     const b0 = buildTransformCacheKey({ ...base, blur: 0 });
     expect(new URL(b0.url).searchParams.get("blur")).toBe("0");
-    // Absent blur ⇒ no blur param (sharp variants don't carry one).
     const none = buildTransformCacheKey({
       slug: "s",
       slot: "hero",
@@ -141,7 +131,6 @@ const ORIGINAL: StoredAsset = {
   contentType: "image/png",
 };
 
-/** Stub binding that records the transform args and returns canned bytes. */
 function createImagesStub(opts?: { throwOn?: "input" | "output" }): ImagesBindingLike & {
   calls: { width?: number; blur?: number; format?: OutputFormat }[];
 } {
@@ -177,7 +166,6 @@ describe("transformAsset", () => {
     expect(images.calls).toEqual([
       { width: IMAGE_VARIANTS.hero, blur: undefined, format: "image/avif" },
     ]);
-    // The sharp `hero` variant carries NO blur (it's the crisp full-res hero).
     expect(images.calls[0]!.blur).toBeUndefined();
     expect(out.contentType).toBe("image/avif");
     expect(new Uint8Array(out.bytes)).toEqual(new Uint8Array([9, 9, 9]));
@@ -186,7 +174,6 @@ describe("transformAsset", () => {
   it("applies the server-side blur for the hero-bg backdrop variant", async () => {
     const images = createImagesStub();
     await Effect.runPromise(transformAsset(images, ORIGINAL, "hero-bg", "image/webp"));
-    // hero-bg renders at the hero width WITH the server-chosen blur radius.
     expect(images.calls).toEqual([
       { width: IMAGE_VARIANTS["hero-bg"], blur: VARIANT_BLUR["hero-bg"], format: "image/webp" },
     ]);
@@ -197,19 +184,14 @@ describe("transformAsset", () => {
   it("honours the per-wedding blur override on the hero-bg variant, incl. an explicit 0", async () => {
     const override = createImagesStub();
     await Effect.runPromise(transformAsset(override, ORIGINAL, "hero-bg", "image/webp", 7));
-    // The override (7) wins over the VARIANT_BLUR default.
     expect(override.calls[0]!.blur).toBe(7);
 
-    // An explicit 0 ⇒ a SHARP backdrop (no blur passed to the binding), even on
-    // the hero-bg variant — distinct from `undefined` which uses the default.
     const sharp = createImagesStub();
     await Effect.runPromise(transformAsset(sharp, ORIGINAL, "hero-bg", "image/webp", 0));
     expect(sharp.calls[0]!.blur).toBeUndefined();
   });
 
   it("ignores a blur override on a sharp variant (stays un-blurred)", async () => {
-    // The override only applies where the variant is blurrable (hero-bg); a sharp
-    // variant never gets a blur even if an override is (wrongly) passed.
     const images = createImagesStub();
     await Effect.runPromise(transformAsset(images, ORIGINAL, "hero", "image/webp", 30));
     expect(images.calls[0]!.blur).toBeUndefined();
@@ -236,7 +218,6 @@ describe("imageCacheControl", () => {
   it("gives a revocable image an hour and drops `immutable`", () => {
     expect(REVOCABLE_MAX_AGE_S).toBe(3600);
     expect(imageCacheControl("public", "revocable")).toBe("public, max-age=3600");
-    // Visibility still comes from the slot: a gated revocable image stays `private`.
     expect(imageCacheControl("private", "revocable")).toBe("private, max-age=3600");
   });
 });
@@ -244,13 +225,6 @@ describe("imageCacheControl", () => {
 describe("serveTransformedImage — what the cache is handed vs what the client gets", () => {
   const KEY = "assets/wed_1/registry-abc";
 
-  /**
-   * Minimal `caches.default`: one slot, and a record of what was put into it.
-   *
-   * `storedFor` makes a hit look like one the platform returns for an entry
-   * stored that many seconds ago — an `Age` of that many seconds and the `Date`
-   * of the store — which is what a short client lifetime has to survive.
-   */
   function createCacheStub(opts: { storedFor?: number } = {}) {
     const puts: Response[] = [];
     let stored: Response | null = null;
@@ -301,9 +275,6 @@ describe("serveTransformedImage — what the cache is handed vs what the client 
   }
 
   it("stores a public copy of a private image while telling the client `private`", async () => {
-    // Cloudflare's cache refuses to store a `private` response, so a gated slot
-    // would pay for the transform on every single request. The stored copy is
-    // storable; the served one is not, and the key it sits under is synthetic.
     const cache = createCacheStub();
     (globalThis as { caches?: unknown }).caches = cache.binding;
 
@@ -333,9 +304,6 @@ describe("serveTransformedImage — what the cache is handed vs what the client 
   });
 
   it("tells the client an hour for a revocable image, and still stores a year", async () => {
-    // The stored copy is looked up only after the route's gate, so it can live
-    // as long as the bytes do. What must be short is the copy outside the
-    // Worker, which no gate ever sees again.
     const cache = createCacheStub();
     (globalThis as { caches?: unknown }).caches = cache.binding;
 
@@ -355,10 +323,6 @@ describe("serveTransformedImage — what the cache is handed vs what the client 
   });
 
   it("hands a hit to the client as fresh, whatever age the stored copy has", async () => {
-    // An entry stored two hours ago comes back with `Age: 7200` and a two-hour-
-    // old `Date`. Passed through, either one makes an hour-long response stale
-    // on arrival, and the browser would fetch every gift image again on every
-    // page load.
     const cache = createCacheStub({ storedFor: 7200 });
     (globalThis as { caches?: unknown }).caches = cache.binding;
 
@@ -367,27 +331,21 @@ describe("serveTransformedImage — what the cache is handed vs what the client 
     const hit = await serve("public", "revocable");
     expect(hit.headers.get("Age")).toBeNull();
     const date = Date.parse(hit.headers.get("Date") ?? "");
-    // `Date` has one-second resolution, so allow the second it was cut from.
     expect(date).toBeGreaterThanOrEqual(before - 1000);
     expect(date).toBeLessThanOrEqual(Date.now());
   });
 
   it("re-stamps a cache HIT with the slot's real visibility", async () => {
-    // Otherwise the second request for a private image would tell the browser it
-    // was shareable, purely because the first one had been cached.
     const cache = createCacheStub();
     (globalThis as { caches?: unknown }).caches = cache.binding;
 
     await serve("private");
     const hit = await serve("private");
     expect(hit.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
-    // Served from the stored copy — the transform path was not re-entered.
     expect(cache.puts).toHaveLength(1);
   });
 
   it("serves the image even when the cache refuses the put", async () => {
-    // A refused put is a missed cache, not a failed request — and it must not
-    // surface as an unhandled rejection either.
     (globalThis as { caches?: unknown }).caches = {
       default: {
         match: () => Promise.resolve(undefined),
@@ -399,12 +357,9 @@ describe("serveTransformedImage — what the cache is handed vs what the client 
   });
 
   it("logs the slot kind, never the wedding slug, when the transform and the put both fail", async () => {
-    // The public routes build `cacheSlot` from the slug, which is the couple's
-    // names. Both warnings on this path must name the slot kind instead.
     (globalThis as { caches?: unknown }).caches = {
       default: {
         match: () => Promise.resolve(undefined),
-        // A workerd refusal could echo the key (a URL holding the slug) in its message.
         put: () => Promise.reject(new Error("Cache put: refused anna-and-ben")),
       },
     };
@@ -429,7 +384,6 @@ describe("serveTransformedImage — what the cache is handed vs what the client 
 
     expect(logs).toContain("invite image transform failed; serving original");
     expect(logs).toContain("image cache put failed");
-    // Both warnings carry the slot kind as a field.
     expect(logs.match(/"?slot"?[:=] ?"?story/g)?.length ?? 0).toBe(2);
     expect(logs).not.toContain("anna-and-ben");
     expect(logs).not.toContain("Cache put: refused");
@@ -452,10 +406,6 @@ describe("serveTransformedImage — revalidating a revocable image", () => {
       format: "image/jpeg",
     });
 
-  /**
-   * Everything a full answer would spend, counted. `stored` prefills the
-   * Worker cache, as an entry written by an earlier deploy would be.
-   */
   function harness(stored: Response | null = null) {
     const assets = createAssetsStub();
     const spent = { r2: 0, match: 0, transforms: 0 };
@@ -539,9 +489,6 @@ describe("serveTransformedImage — revalidating a revocable image", () => {
   });
 
   it("tags a Worker-cache hit stored before tags existed, and untags an immutable one", async () => {
-    // The Worker cache keeps an entry for a year, so every copy stored before
-    // this tag existed comes back without one. The hit is re-stamped from the
-    // slot, never trusted from the store.
     const untagged = new Response(new Uint8Array([7]), {
       headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=31536000" },
     });
@@ -559,9 +506,6 @@ describe("serveTransformedImage — revalidating a revocable image", () => {
   });
 
   it("answers a matching If-None-Match with 304 and spends nothing else", async () => {
-    // The browser's hour is up and it asks again with the tag it holds. The
-    // bytes under a key never change, so the gate the route already ran is the
-    // only thing worth paying for.
     const h = harness();
     const before = await notModified();
     const res = await serve(h, { ifNoneMatch: TAG });
@@ -569,8 +513,6 @@ describe("serveTransformedImage — revalidating a revocable image", () => {
     expect(res.status).toBe(304);
     expect(await res.arrayBuffer()).toHaveProperty("byteLength", 0);
     expect(res.headers.get("ETag")).toBe(TAG);
-    // Another hour for the copy the browser already has, and the same Vary, so
-    // it refreshes the entry it asked about and no other.
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=3600");
     expect(res.headers.get("Vary")).toBe("Accept, Origin");
     expect(h.spent).toEqual({ r2: 0, match: 0, transforms: 0 });
@@ -588,8 +530,6 @@ describe("serveTransformedImage — revalidating a revocable image", () => {
   });
 
   it("answers in full when the tag held is another one", async () => {
-    // A different variant, a different format, a different image, a wildcard
-    // (no browser sends one on a GET; the full answer is the safe side).
     for (const header of [
       `W/"${VERSION}-card-jpeg"`,
       `W/"${VERSION}-thumb-webp"`,
@@ -607,8 +547,6 @@ describe("serveTransformedImage — revalidating a revocable image", () => {
   });
 
   it("leaves every immutable image as it was: no tag, and no 304", async () => {
-    // A year-long image is never revalidated, so a tag would be bytes on every
-    // response for nothing — and the three other routes stay exactly as they are.
     const h = harness();
     const res = await serve(h, { lifetime: "immutable", ifNoneMatch: TAG });
     expect(res.status).toBe(200);

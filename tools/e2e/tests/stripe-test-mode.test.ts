@@ -20,8 +20,6 @@ import {
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
-// Key-shaped values are built from parts, so no fixture reads as a key to the
-// secret scan, and none is one.
 const key = (kind: string, mode: string, tail = "4eC39HqLyjWDarjtT1zdp7dc"): string =>
   [kind, mode, tail].join("_");
 const ACCOUNT = "acct_1Abc2Def3Ghi";
@@ -34,14 +32,11 @@ describe("stripeTestMode: which key and account the test-mode run may use", () =
 
   test("neither value set is no run, and not an error", () => {
     expect(stripeTestMode({}).kind).toBe("absent");
-    // Empty is what GitHub passes for a secret or a variable that is not set.
     expect(
       stripeTestMode({ STRIPE_TEST_SECRET_KEY: "", STRIPE_TEST_CONNECTED_ACCOUNT: "" }).kind,
     ).toBe("absent");
   });
 
-  // The account without the key is a setup half undone, say a key deleted
-  // after the run has worked: it fails rather than skipping green.
   test("the account with no key is refused, naming the key as missing", () => {
     for (const secretKey of [undefined, ""]) {
       const decision = stripeTestMode({
@@ -344,9 +339,6 @@ describe("reading the listen log", () => {
 });
 
 describe("checkoutPageDue: the amount a Checkout page asks the guest for", () => {
-  // The fields of Stripe's `POST /v1/payment_pages/<id>/init` answer the
-  // nightly run read when the runner's browser, in the US, opened a session
-  // priced at 7500 aud.
   const converted = {
     currency: "usd",
     total_summary: { due: 5140, subtotal: 5140, total: 5140 },
@@ -368,7 +360,6 @@ describe("checkoutPageDue: the amount a Checkout page asks the guest for", () =>
     });
   });
 
-  // No amount is guessed: with none, the flow sends no confirm at all.
   test("is null for a page that names no whole, non-negative amount due", () => {
     expect(checkoutPageDue(null)).toBeNull();
     expect(checkoutPageDue({ error: { code: "resource_missing" } })).toBeNull();
@@ -456,16 +447,12 @@ describe("stripeCaller: what the flow sends Stripe", () => {
         "stripe-version": STRIPE_TEST_API_VERSION,
       },
     });
-    // The platform's own call names no connected account.
     expect(get?.headers).not.toHaveProperty("stripe-account");
     expect(get?.body).toBeUndefined();
   });
 });
 
 describe("guards", () => {
-  // The flow reads Stripe's objects in the version cire-api asks for; any other
-  // version can answer a different shape, and the drift check would compare
-  // the stand-in with something cire-api never sees.
   test("the flow's Stripe-Version is the one cire-api pins", () => {
     const source = readFileSync(join(REPO_ROOT, "cire/api/src/services/stripe.ts"), "utf8");
     const pinned = /export const STRIPE_API_VERSION = "([^"]+)"/.exec(source)?.[1];
@@ -473,9 +460,6 @@ describe("guards", () => {
     expect(STRIPE_TEST_API_VERSION).toBe(pinned ?? "");
   });
 
-  // `config.ts` reads the clock's start when it is first loaded. The test-mode
-  // entry sets that start and only then loads it, which holds only while
-  // nothing it loads up front reaches `config.ts`.
   test("the test-mode entry and its helpers load nothing that reaches config.ts before the clock is set", () => {
     const imports = (file: string) =>
       [

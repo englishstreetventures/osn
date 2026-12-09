@@ -15,7 +15,6 @@ import {
 
 beforeEach(() => metricClientFallback.mockReset());
 
-/** Every log line the effect writes, with its level and its message parts. */
 function captureLogs() {
   const lines: { level: LogLevel.LogLevel; message: unknown }[] = [];
   const layer = Logger.layer([

@@ -3,21 +3,6 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * Drift guard for the gift list's fixed-path route, `/cire/registry?slug=…`.
- *
- * Every gift-list link the guest site builds and both Stripe return URLs land
- * here, so it keeps every rule `tests/pages/[slug]/registry.test.ts` pins on the
- * path route, plus the two that make it fixed-path:
- *
- *  - the slug comes from the query, and the invite is read through the fixed
- *    API path;
- *  - it reads the invite and never the list (the list needs a household the
- *    server cannot be);
- *  - the only 404 is an unknown wedding;
- *  - a failed invite read still renders the page — a guest coming back from
- *    paying must see the list, not "unavailable".
- */
 describe("pages/cire/registry.astro (the gift list's fixed-path route)", () => {
   const source = readFileSync(
     join(import.meta.dirname, "../../../src/pages/cire/registry.astro"),

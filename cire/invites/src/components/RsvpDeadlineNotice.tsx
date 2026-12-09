@@ -24,21 +24,6 @@ interface RsvpDeadlineNoticeProps {
   class?: string;
 }
 
-/**
- * The treatment for each state, as whole literal class strings so Tailwind's
- * scanner emits every one of them.
- *
- * Three states, three shapes: a plain line while the date is comfortably ahead,
- * a bordered block once the final week starts, a receding one once the door has
- * shut. The border sits over the section's own surface with nothing washed
- * behind the text, so the ink lands on exactly the backdrop
- * `--color-gold-ink` and `--color-text-muted` are already walked to 4.5:1
- * against.
- *
- * `text-gold-ink`, never `text-gold`: this is a sentence at normal size, which
- * WCAG 1.4.3 puts at 4.5:1, while the metal token is held only to the 3:1 UI
- * floor so a genuinely gold gold survives.
- */
 function treatment(state: RsvpDeadlineState): string {
   switch (state) {
     case "closing-soon":
@@ -75,9 +60,6 @@ export function RsvpDeadlineNotice(props: RsvpDeadlineNoticeProps) {
         <p
           id={props.id}
           class={`font-body text-ui-base ${treatment(shown().state)} ${props.class ?? ""}`.trim()}
-          // A live region because `createRsvpDeadlineState`'s timer rewrites
-          // this sentence under a guest who is only reading. Not `<output>`,
-          // which carries the same implicit role but is form-associated.
           role={props.announce ? "status" : undefined}
         >
           {shown().text}

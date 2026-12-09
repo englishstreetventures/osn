@@ -3,18 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Index-only migration: partial UNIQUE on vendors(wedding_id, directory_vendor_id)
-// WHERE directory_vendor_id IS NOT NULL, and a plain index on
-// directory_vendors(listed). No structural rebuild — apply the full chain and
-// assert the index semantics directly.
-//
-// Mirrors the seeding idiom of migration-0033.test.ts (bun:sqlite Database,
-// apply full chain via readFileSync + db.exec, insert via raw SQL).
-
-// Reads cire/db/migrations-archive/, NOT cire/db/migrations/. The live
-// directory holds a baseline that already contains this migration; the archive
-// holds the chain as it ran. Replaying history is the whole point here, so this
-// test follows the archive.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 
 const migrationFiles = (): string[] =>
@@ -35,26 +23,21 @@ describe("0041 directory browse indexes", () => {
   it("rejects a second CRM row for the same (wedding, directory listing)", () => {
     const db = applyAllMigrations();
 
-    // Seed a wedding (required FK for vendors.wedding_id).
     db.exec(
       "INSERT INTO weddings (id, slug, display_name, created_at, updated_at)" +
         " VALUES ('wed_x', 'wx', 'WX', 0, 0);",
     );
 
-    // Seed a directory_vendors listing (vendors.directory_vendor_id is not a FK,
-    // but inserting an actual listing keeps the data honest).
     db.exec(
       "INSERT INTO directory_vendors (id, name, listed, created_at, updated_at)" +
         " VALUES ('dv_1', 'Florist Co', 'listed', 0, 0);",
     );
 
-    // First vendor linked to this listing → ok.
     db.exec(
       "INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, created_at, updated_at)" +
         " VALUES ('v_1', 'wed_x', 'dv_1', 'Florist Co', 'florist', 0, 0);",
     );
 
-    // Second vendor with the SAME (wedding_id, directory_vendor_id) → must throw UNIQUE.
     expect(() =>
       db.exec(
         "INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, created_at, updated_at)" +

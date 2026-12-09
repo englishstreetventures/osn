@@ -13,7 +13,6 @@ import {
 import { ensureModuleRowsLoaded, moduleRowsAccessor } from "../lib/module-rows-store";
 import { haptic } from "../lib/touch-feedback";
 
-/** A refusal that means the session is gone, in either form it arrives in. */
 const sessionExpired = (err: unknown): boolean =>
   isAuthExpired(err) || (err instanceof LockedExportError && err.status === 401);
 
@@ -76,7 +75,6 @@ export default function LockedExport(props: {
   probe?: ModuleRowsProbe;
 }) {
   const { authFetch } = useAuth();
-  // Read once: a download belongs to one wedding for its whole life.
   const probe = props.probe ?? createModuleRowsProbe(props.weddingId);
   const [busy, setBusy] = createSignal(false);
   const sentenceId = createUniqueId();
@@ -91,8 +89,6 @@ export default function LockedExport(props: {
     return `${kept} The file holds the first ${cap.rows.toLocaleString("en")}, ${cap.first}.`;
   };
 
-  // Reports through toasts, like the other downloads: a failed download is a
-  // transient thing the couple retries, not a view that stays broken.
   const download = async () => {
     if (busy()) return;
     setBusy(true);
@@ -114,8 +110,6 @@ export default function LockedExport(props: {
         <p id={sentenceId} class="text-text-muted text-ui-sm leading-ui-snug">
           {sentence()}
         </p>
-        {/* Described by the sentence, so a screen reader hears which file
-            the button saves where several sit together. */}
         <Button
           variant="quiet"
           size="sm"

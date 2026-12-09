@@ -30,7 +30,6 @@ import { insertWedding } from "../test-helpers/wedding";
 
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_changes_editor";
-/** An organiser whose status-only saves the log records. */
 const RECORDER = "usr_changes_recorder";
 const HINDU = eventsData.hindu.id;
 const RECEPTION = eventsData.reception.id;
@@ -53,7 +52,6 @@ async function ok<A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>): Pro
   return exit.value;
 }
 
-/** Writes change rows the way the RSVP route does: one statement, committed. */
 async function record(
   db: TestDb,
   familyId: string,
@@ -72,7 +70,6 @@ async function record(
   if (statement) await commitBatch(db, [statement]);
 }
 
-/** Writes the row an organiser's status-only save logs, committed on its own. */
 async function recordHostStatus(
   db: TestDb,
   who: { id: string; familyId: string },
@@ -343,7 +340,6 @@ describe("rsvpChangeService.feed", () => {
       { guestId: bo.id, eventId: RECEPTION },
     ]);
 
-    // The editor has marked nothing, so both households are still new to them.
     const editor = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, EDITOR));
     expect(editor.households).toBe(2);
   });
@@ -393,7 +389,6 @@ describe("rsvpChangeService.feed", () => {
       rows: [],
     });
 
-    // Beside a household's change, only the household's change is shown.
     await record(db, bo.familyId, [{ guestId: bo.id, eventId: RECEPTION, kind: "reply_edited" }]);
     await recordHostStatus(db, ada, RECEPTION);
     const feed = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
@@ -427,7 +422,6 @@ describe("rsvpChangeService.feed", () => {
   it("keeps a status save out once an organiser's erasure has removed their id", async () => {
     const { db, ada } = fixture();
     await recordHostStatus(db, ada, HINDU);
-    // The erasure step in wiki/compliance/dsar.md: the row stays, nameless.
     db.update(rsvpChanges)
       .set({ actorOsnProfileId: "" })
       .where(eq(rsvpChanges.actorOsnProfileId, RECORDER))
@@ -523,7 +517,6 @@ describe("rsvpChangeService.setDigest", () => {
     const { db } = fixture();
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, false));
     expect(notices(db, EDITOR)?.digestEnabled).toBe(false);
-    // The owner has no row of their own, which reads as on.
     expect(notices(db, OWNER)?.digestEnabled ?? true).toBe(true);
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, true));
     expect(notices(db, EDITOR)?.digestEnabled).toBe(true);
@@ -586,7 +579,6 @@ describe("rsvp_changes cascade", () => {
     const { db, ada, bo } = fixture();
     await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     await record(db, bo.familyId, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
-    // An organiser's status save under the household goes with it too.
     await recordHostStatus(db, ada, RECEPTION);
     db.delete(families).where(eq(families.id, ada.familyId)).run();
     expect(db.select({ familyId: rsvpChanges.familyId }).from(rsvpChanges).all()).toEqual([
@@ -675,8 +667,6 @@ describe("the feed's limits", () => {
 
   it("badges the oldest pairs first, and marks seen only what it badged", async () => {
     const { db, ada, bo } = fixture();
-    // Bo's household changes first, then Ada's floods more pairs than one
-    // table visit shows.
     await record(db, bo.familyId, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
     const flood = Array.from({ length: UNSEEN_PAIR_LIMIT + 100 }, (_, i) => ({
       guestId: `${ada.id}-${i}`,
@@ -690,7 +680,6 @@ describe("the feed's limits", () => {
     expect(first.rows[0]).toEqual({ guestId: bo.id, eventId: HINDU });
     await ok(db, rsvpChangeService.markSeen(BOOTSTRAP_WEDDING_ID, OWNER, first.markSeq));
 
-    // The next visit badges exactly the pairs the first one left out.
     const second = await ok(db, rsvpChangeService.unseenRows(BOOTSTRAP_WEDDING_ID, OWNER));
     const shown = new Set([...first.rows, ...second.rows].map((r) => r.guestId));
     expect(second.rows).toHaveLength(101);
@@ -705,7 +694,6 @@ describe("the feed's limits", () => {
   it("does not let one household's repeated edits crowd another out of the card", async () => {
     const { db, ada, bo } = fixture();
     await record(db, bo.familyId, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
-    // Twenty submits of the same pairs: many rows, few pairs.
     for (let i = 0; i < 20; i++) {
       await record(
         db,
@@ -753,7 +741,6 @@ describe("the feed's limits", () => {
 
   it("marks seen only the window it read when one pair fills it", async () => {
     const { db, ada, bo } = fixture();
-    // More rows than one read takes, all on ten pairs, then a new pair.
     for (let round = 0; round < Math.ceil((UNSEEN_SCAN_LIMIT + 10) / 200); round++) {
       await record(
         db,

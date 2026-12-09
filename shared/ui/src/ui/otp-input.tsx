@@ -72,7 +72,6 @@ const OtpInput: Component<OtpInputProps> = (props) => {
   const boxId = createUniqueId();
 
   const status = () => local.status ?? "idle";
-  /** The box focus may rest on last: the first empty one, or box 6 when all hold a digit. */
   const lastReachable = () => Math.min(local.value.length, LENGTH - 1);
 
   let pending: ReturnType<typeof setTimeout> | undefined;
@@ -98,11 +97,6 @@ const OtpInput: Component<OtpInputProps> = (props) => {
     if (i >= 0 && i < LENGTH) inputs[i]?.focus();
   }
 
-  /**
-   * Hand `next` to the caller, then set the edited box's own text from it: the
-   * caller's update rewrites only the boxes whose digit changed, and the edited
-   * box may hold text the value never had ("33", "a").
-   */
   function commit(next: string, edited: number, focusAt: number) {
     local.onChange(next);
     const box = inputs[edited];
@@ -124,9 +118,6 @@ const OtpInput: Component<OtpInputProps> = (props) => {
   function handleInput(index: number, e: InputEvent) {
     const box = e.currentTarget as HTMLInputElement;
     const removing = e.inputType?.startsWith("delete") ?? false;
-    // Typing and a keyboard's suggestion carry the inserted text in `data`; an
-    // autofill or a script that sets the value carries none (null, or "" from
-    // some engines), so read the box.
     const incoming = removing ? "" : onlyDigits(e.data || box.value);
     if (incoming.length > 1) return fill(index, incoming);
     if (incoming.length === 1) {
@@ -171,24 +162,14 @@ const OtpInput: Component<OtpInputProps> = (props) => {
 
   function borderClass() {
     const s = status();
-    // Contract tokens, not palette. A `border-red-500` is fixed sRGB: it does
-    // not move when the theme flips, and it is the one colour on this control
-    // that has to read as an error on whatever ground the host paints.
     if (s === "error") return "base:border-ui-danger";
     if (s === "accepted") return "base:border-ui-success";
-    // The box's fill is the ground's, so the edge alone shows where it is: ink
-    // at 55%, the ink fill's edge, which holds 3:1 on a light and a dark ground.
     return "base:border-ui-ink/55";
   }
 
   const label = () => local["aria-labelledby"];
 
   return (
-    // A fieldset is a group without a role attribute. Its browser box (margin,
-    // border, padding, `min-inline-size: min-content`) is cleared, so it lays
-    // out as a plain block. The gap is 8px from a 328px column up and closes
-    // to 4px by 308px, while the boxes stay 48px: a percentage gap resolves
-    // against the column, and 20% - 57.6px is 8px at 328px and 4px at 308px.
     <fieldset
       class="base:m-0 base:flex base:w-full base:min-w-0 base:gap-[clamp(4px,20%_-_57.6px,8px)] base:border-0 base:p-0"
       aria-label={label() ? undefined : "Verification code"}
@@ -209,19 +190,11 @@ const OtpInput: Component<OtpInputProps> = (props) => {
             onKeyDown={(e) => handleKeyDown(i(), e)}
             onPaste={(e) => handlePaste(i(), e)}
             onFocus={() => handleFocus(i())}
-            // Labelled, a box names itself after the label: "<label> Digit N".
-            // Its own id in the list stands for its `aria-label`, not its value.
             aria-label={`Digit ${i() + 1}`}
             aria-labelledby={label() ? `${label()} ${boxId}-${i() + 1}` : undefined}
             aria-describedby={local["aria-describedby"]}
             aria-invalid={status() === "error" ? "true" : undefined}
             class={clsx(
-              // Focus is the ground-fill text field's ring (a unit test holds
-              // the two together), plus an outline that only a contrast theme
-              // paints, since the theme drops the ring's box shadow. Only
-              // colours fade, on the contract's fast step, so both land at
-              // once. Disabled boxes dim to 70%, not the text fields' 50%: a
-              // code being verified stays readable at 4.5:1.
               "base:h-12 base:max-w-12 base:min-w-0 base:flex-1 base:rounded-ui-field base:border-2 base:bg-ui-ground base:text-center base:text-ui-md base:font-medium base:text-ui-ink base:ring-offset-ui-ground base:transition-[color,background-color,border-color] base:duration-[var(--dur-fast,var(--ui-dur-fast))] base:ease-[var(--ease-out,var(--ui-ease-out))] base:focus-visible:outline-hidden base:focus-visible:ring-2 base:focus-visible:ring-ui-focus base:focus-visible:ring-offset-2 base:disabled:cursor-not-allowed base:disabled:opacity-70",
               borderClass(),
             )}

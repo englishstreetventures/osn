@@ -23,10 +23,6 @@ const baseEvent: EventSummary = {
   imageUrl: null,
 };
 
-/**
- * Open the row's "Open in maps" menu and hand back its items by their words.
- * jsdom has no Popover API, so the menu renders in place, in `container`.
- */
 function openMaps(container: HTMLElement): Record<string, HTMLAnchorElement> {
   fireEvent.click(within(container).getByRole("button", { name: "Open in maps" }));
   return Object.fromEntries(
@@ -47,9 +43,6 @@ describe("MapPreview", () => {
     resetConsentForTest();
   });
 
-  // An address typed before the venue name existed often starts with the
-  // name. Said twice, the row reads it twice, and the calendar entry
-  // (`venueLocation`) already drops the repeat.
   it("shows the address alone when it already starts with the venue's name", () => {
     const paragraphs = (venueName: string, address: string) =>
       [
@@ -69,9 +62,6 @@ describe("MapPreview", () => {
   });
 
   it("has one control for the venue in both branches, and the drawn card is not one", () => {
-    // The card is decoration — hidden from assistive technology and not a
-    // link — so "Open in maps" is the row's one tab stop, with or without the
-    // live map above it; its menu's items are reached by the arrows.
     const card = render(() => <MapPreview event={baseEvent} />);
     expect(card.container.querySelectorAll("a, button")).toHaveLength(1);
     const drawn = card.container.querySelector('[aria-hidden="true"].h-24');
@@ -87,9 +77,6 @@ describe("MapPreview", () => {
   });
 
   it("names the trigger by its visible words, in both branches, with no arrow", () => {
-    // Nothing overrides the words the guest sees, so a voice-control user can
-    // say them (WCAG 2.5.3). The trigger opens a menu here, not another site,
-    // so it carries no out-of-site arrow; the menu says where each item goes.
     const card = render(() => <MapPreview event={baseEvent} />);
     const trigger = card.getByRole("button", { name: "Open in maps" });
     expect(trigger.getAttribute("aria-label")).toBeNull();
@@ -113,9 +100,6 @@ describe("MapPreview", () => {
   });
 
   it("still renders when the address is absent but a mapsUrl is supplied", () => {
-    // No address to name: the row is the map and the link alone, with no
-    // placeholder words standing in for a venue. With one place to go there
-    // is no menu: a plain link, named by its words, its arrow decoration.
     const url = "https://maps.google.com/?q=somewhere";
     const { getByRole, container } = render(() => (
       <MapPreview event={{ ...baseEvent, address: null, mapsUrl: url }} />
@@ -141,10 +125,6 @@ describe("MapPreview", () => {
     );
   });
 
-  // A dangerous organiser-supplied mapsUrl (e.g. javascript:) must never
-  // reach an href — the component routes through mapsDestinations, which
-  // rejects non-http(s) schemes and offers the safe searches derived from the
-  // address instead.
   it("never renders a javascript: mapsUrl, falling back to the safe maps searches", () => {
     const { container } = render(() => (
       <MapPreview event={{ ...baseEvent, mapsUrl: "javascript:alert(1)" }} />
@@ -164,8 +144,6 @@ describe("MapPreview", () => {
   describe("with PUBLIC_GOOGLE_MAPS_EMBED_KEY configured, third-party content ALLOWED", () => {
     const KEY = "test-embed-key";
 
-    // The iframe hands Google the guest's IP and UA, so it only mounts once the
-    // `maps` switch is on. These tests describe the consented path.
     beforeEach(() => seedConsentForTest({ maps: true }));
 
     it("renders a Google Maps Embed iframe keyed on the encoded address", () => {
@@ -187,11 +165,7 @@ describe("MapPreview", () => {
       const iframe = container.querySelector("iframe")!;
       expect(iframe.getAttribute("title")).toBe("Map of 12 Banksia Lane, Strathfield");
       expect(iframe.getAttribute("loading")).toBe("lazy");
-      // Matches the page-level referrer policy so the slug-bearing path
-      // is not leaked to Google; only the origin (which the key restriction
-      // needs) is sent cross-origin.
       expect(iframe.getAttribute("referrerpolicy")).toBe("strict-origin-when-cross-origin");
-      // Least-privilege sandbox — no top-navigation / forms.
       const sandbox = iframe.getAttribute("sandbox") ?? "";
       expect(sandbox).toContain("allow-scripts");
       expect(sandbox).toContain("allow-same-origin");
@@ -209,9 +183,6 @@ describe("MapPreview", () => {
     });
 
     it("keeps the maps menu beside the iframe, with every map app", () => {
-      // Not a duplicate of Google's in-frame "View larger map": that opens a
-      // place query in Google alone, while this offers the guest's own map app
-      // and whatever the organiser pinned.
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
       const { container, getByText } = render(() => <MapPreview event={baseEvent} />);
 
@@ -227,8 +198,6 @@ describe("MapPreview", () => {
     });
 
     it("offers the organiser's mapsUrl beside the iframe", () => {
-      // The reason the menu survives beside the embed at all: the embed is a
-      // search, and only this reaches the organiser's own pin.
       const url = "https://maps.apple.com/?address=12+Banksia+Lane";
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
       const { container } = render(() => <MapPreview event={{ ...baseEvent, mapsUrl: url }} />);
@@ -239,8 +208,6 @@ describe("MapPreview", () => {
 
     it("falls back to the CSS card (no iframe) when there is no address to query", () => {
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
-      // mapsUrl present so the component still renders, but no address means
-      // there is nothing to feed the Embed API `q` — so no iframe.
       const { container, getByRole } = render(() => (
         <MapPreview
           event={{
@@ -259,8 +226,6 @@ describe("MapPreview", () => {
     const KEY = "test-embed-key";
 
     it("makes NO request to Google before the guest has allowed third-party content", () => {
-      // No consent cookie at all. The map loads from Google, which then sees
-      // the guest's IP address and browser, so it waits for the guest's yes.
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
       const { container } = render(() => <MapPreview event={baseEvent} />);
 
@@ -276,8 +241,6 @@ describe("MapPreview", () => {
     });
 
     it("still renders nothing when no key is configured", () => {
-      // The key condition is independent of consent and still gates the
-      // iframe.
       const { container } = render(() => <MapPreview event={baseEvent} />);
       expect(container.querySelector("iframe")).toBeNull();
     });
@@ -289,7 +252,6 @@ describe("MapPreview", () => {
     beforeEach(() => seedConsentForTest({ maps: false }));
 
     it("makes NO request to Google once the guest has switched it off", () => {
-      // A stored "no" holds on every later visit.
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
       const { container } = render(() => <MapPreview event={baseEvent} />);
 
@@ -297,10 +259,6 @@ describe("MapPreview", () => {
     });
 
     it("falls back to the CSS map card, not a bare permission notice", () => {
-      // The un-consented state has to remain a useful thing to put where a map
-      // goes. Refusing costs the guest the interactive tiles and nothing else:
-      // the venue is still named and the outbound maps link still works, since
-      // a link the guest chooses to follow is their navigation, not our transfer.
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
       const { container, getByText } = render(() => <MapPreview event={baseEvent} />);
 
@@ -309,11 +267,6 @@ describe("MapPreview", () => {
     });
 
     it("swaps the CSS card for the live embed on the ALREADY-MOUNTED component", () => {
-      // Reactivity, not remount. `seedConsentForTest` resets the store to its
-      // pre-hydration state, so asserting against a second `render()` would only
-      // prove a fresh mount reads the cookie — a genuine loss of cross-island
-      // reactivity would still pass. Granting through the live store is what
-      // actually exercises the path the preferences dialog uses.
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
       const { container } = render(() => <MapPreview event={baseEvent} />);
       expect(container.querySelector("iframe")).toBeNull();
@@ -324,8 +277,6 @@ describe("MapPreview", () => {
     });
 
     it("tears the embed back down when consent is withdrawn from the live store", () => {
-      // The withdrawal direction: the standing "Privacy choices" control has to
-      // be a real revocation, not just a cookie rewrite.
       seedConsentForTest({ maps: true });
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
       const { container } = render(() => <MapPreview event={baseEvent} />);
@@ -337,12 +288,8 @@ describe("MapPreview", () => {
     });
 
     it("does not reload the page when consent is withdrawn — the unmount already cleared the map", () => {
-      // The map runs only inside its own cross-origin iframe, and removing the
-      // iframe destroys everything running in it. A reload would cost a full
-      // document load and clear nothing more.
       seedConsentForTest({ maps: true });
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
-      // After the seed: seeding resets the store, which puts the no-op back.
       const reload = vi.fn();
       setReloadPageForTest(reload);
       const { container } = render(() => <MapPreview event={baseEvent} />);
@@ -355,17 +302,6 @@ describe("MapPreview", () => {
     });
   });
 
-  /**
-   * The mechanism half of the address's wrapping contract. The outcome half —
-   * that the address is genuinely readable and genuinely unclipped at a given
-   * width — is in `MapPreview.browser.test.tsx`, because jsdom parses no
-   * stylesheet and computes no layout, so `getByText` finds the address whether
-   * it is painted in full or cut off at the first word.
-   *
-   * What this adds that the browser tier cannot: it names the utilities, so a
-   * regression reads as "someone put `truncate` back" rather than as an
-   * arithmetic failure on a rect.
-   */
   describe("the venue line's wrapping contract", () => {
     const KEY = "test-embed-key";
 
@@ -381,16 +317,12 @@ describe("MapPreview", () => {
       const { container } = render(() => <MapPreview event={baseEvent} />);
       const classes = addressClasses(container);
 
-      // `truncate` is `white-space: nowrap` + `text-overflow: ellipsis`, which
-      // clips at every width rather than only at narrow ones.
       expect(classes).not.toMatch(/(^|\s)truncate(\s|$)/);
       expect(classes).toContain("wrap-anywhere");
       expect(classes).toContain("line-clamp-4");
     });
 
     it("lets the address wrap and bounds it, in the iframe branch", () => {
-      // One address element serves both branches; this is the branch
-      // production guests who allowed Google Maps see.
       vi.stubEnv("PUBLIC_GOOGLE_MAPS_EMBED_KEY", KEY);
       seedConsentForTest({ maps: true });
       const { container } = render(() => <MapPreview event={baseEvent} />);

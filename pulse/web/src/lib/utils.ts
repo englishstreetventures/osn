@@ -13,14 +13,13 @@ function pad(n: number) {
 }
 
 export function toDatetimeLocal(date: Date): string {
-  // Round up to next minute so the default start time is always slightly in the future
   const rounded = new Date(Math.ceil(date.getTime() / 60000) * 60000);
   return `${rounded.getFullYear()}-${pad(rounded.getMonth() + 1)}-${pad(rounded.getDate())}T${pad(rounded.getHours())}:${pad(rounded.getMinutes())}`;
 }
 
 export interface PhotonFeature {
   geometry: {
-    coordinates: [number, number]; // [longitude, latitude] — GeoJSON order
+    coordinates: [number, number];
   };
   properties: {
     name?: string;

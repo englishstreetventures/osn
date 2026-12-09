@@ -1,13 +1,8 @@
-// An owner deleting a wedding and restoring it: the two requests and their
-// copy. The API decides everything — who may, and whether money or an import
-// still in flight holds the delete back; this only turns its answers into words.
-// Frontend code: no Effect.
 import type { AuthFetch } from "@shared/rp-auth";
 
 import type { DeletedWeddingSummary } from "../components/CreateWeddingForm";
 import { apiUrl, weddingPath } from "./api";
 
-/** What each refusal of a delete means for the owner, and what to do about it. */
 const DELETE_REFUSALS = {
   confirmation_mismatch: "That is not this wedding's link name. Type it exactly as shown.",
   purchase_in_flight:
@@ -38,7 +33,6 @@ async function errorOf(res: Response): Promise<string | null> {
   }
 }
 
-/** The copy a refusal table holds for `error`, if it names one. */
 function refusalCopy<T extends object>(refusals: T, error: string | null): string | undefined {
   if (error === null || !Object.hasOwn(refusals, error)) return undefined;
   const copy: unknown = refusals[error as keyof T];

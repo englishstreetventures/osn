@@ -13,13 +13,6 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, OSN_TEST_ISSUER } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-/**
- * The vendor billing routes: an organisation's billing state, a Checkout
- * session and a customer-portal session, each over the billing Worker. Every
- * case is one way a request can be refused or answered, listed before the
- * routes were written.
- */
-
 const ORG = "org_bloom";
 const ADMIN = "usr_admin";
 const MEMBER = "usr_member";
@@ -36,7 +29,6 @@ const membership: OsnOrgMembershipResolver = async (orgId, profileId) => {
 
 const at = (iso: string) => new Date(iso);
 
-/** What the Worker holds for ORG: one subscription and one comp grant. */
 const statusAnswer: BillingBinding["status"] = async (ref) => ({
   ok: true,
   customerRef: ref,
@@ -109,7 +101,6 @@ const catalogueAnswer: BillingBinding["catalogue"] = async () => ({
   ],
 });
 
-/** A Worker that answers every call. */
 const answering = (over: Partial<BillingBinding> = {}) =>
   fakeBillingBinding({
     status: statusAnswer,
@@ -126,7 +117,6 @@ beforeAll(async () => {
 
 type App = ReturnType<typeof createApp>;
 
-/** The app over a fresh database, with the database too, for a case that seeds a session. */
 function buildWithDb(options: Partial<AppOptions> = {}) {
   const db = createDb(":memory:");
   seedDb(db);
@@ -165,7 +155,6 @@ const BILLING = `/api/vendor/orgs/${ORG}/billing`;
 const CHECKOUT = `${BILLING}/checkout`;
 const PORTAL_SESSION = `${BILLING}/portal`;
 
-/** The three routes, each with a body a valid admin request would send. */
 const ALL = [
   ["GET", BILLING, undefined],
   ["POST", CHECKOUT, { plan: "vendor_pro_monthly", currency: "AUD" }],
@@ -195,7 +184,6 @@ describe("vendor billing routes: when they exist", () => {
 });
 
 describe("vendor billing routes: who may call them", () => {
-  /** A portal-session POST carrying exactly `headers`, as a browser would send it. */
   const portalWith = (app: App, headers: Record<string, string>) =>
     appRequest(app, PORTAL_SESSION, {
       method: "POST",
@@ -289,14 +277,12 @@ describe("vendor billing routes: who may call them", () => {
     expect((await req(app, "POST", PORTAL_SESSION, ADMIN, {})).status).toBe(429);
     expect(methodsOf(calls)).not.toContain("checkout");
     expect(methodsOf(calls)).not.toContain("portal");
-    // Another caller has their own budget.
     expect((await req(app, "GET", BILLING, MEMBER)).status).toBe(200);
   });
 
   it("limits each caller to ten requests a minute unless told otherwise", async () => {
     const { binding } = answering();
     const app = build({ billingBinding: binding, vendorBillingLimiter: undefined });
-    // A profile no other case uses: the default limiter lives as long as the module.
     const caller = "usr_default_limit";
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) statuses.push((await req(app, "GET", BILLING, caller)).status);
@@ -407,8 +393,6 @@ describe("GET /api/vendor/orgs/:orgId/billing", () => {
     expect(await enforced(undefined)).toBe(false);
   });
 
-  // The vendor portal decodes this file (`cire/vendor/tests/fixtures/billing-read.json`)
-  // in its store's tests, so a change to the read's shape fails here first.
   it("answers exactly the read the vendor portal's fixture holds", async () => {
     const trialStart = at("2026-12-01T00:00:00Z");
     const trialEnd = at("2026-12-15T00:00:00Z");
@@ -595,9 +579,6 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
     ]);
   });
 
-  // Stripe keeps return URLs on its sessions, after the Worker's `forget` too,
-  // so they must name nothing that ties a session to an organisation: the
-  // portal remembers which one it sent.
   it("names no organisation in any return URL, raw or encoded", async () => {
     const id = "org_x&billing=evil#billing=done=";
     const { binding, calls } = answering();
@@ -647,7 +628,6 @@ describe("POST /api/vendor/orgs/:orgId/billing/portal", () => {
 });
 
 describe("vendor billing routes: the Worker's refusals", () => {
-  // [Worker reason, status, code, logged as a misconfiguration]
   const table = [
     ["already_subscribed", 409, "already_subscribed", false],
     ["checkout_in_flight", 409, "checkout_in_flight", false],

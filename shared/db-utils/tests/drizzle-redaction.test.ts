@@ -1,14 +1,3 @@
-/**
- * The repository patches drizzle-orm (patches/drizzle-orm@1.0.0-rc.5.patch) so
- * that no error it builds and no query it logs carries a bound value: on a
- * failed write those are guest names, emails and answers. cire's
- * `query-error.test.ts` proves it for `DrizzleQueryError` against a real D1
- * failure. These cover the two other places the installed drizzle formats
- * parameters: the error the Effect drivers raise, and the logger a
- * `logger: true` client writes through. Each fails the day the patch stops
- * applying to them.
- */
-
 import { DefaultLogger } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 

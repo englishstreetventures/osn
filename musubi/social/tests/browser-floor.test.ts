@@ -5,20 +5,9 @@ import { fileURLToPath } from "node:url";
 import { resolveConfig } from "vite";
 import { describe, expect, it } from "vitest";
 
-/**
- * The repo declares its browser floor once, in the root `.browserslistrc`.
- * This app's production build compiles to Vite's default target instead, and
- * nothing ties the two together: a Vite major moves its default on its own, and
- * the declared floor would go on describing browsers the build no longer
- * serves. This test is that tie. When it fails, decide the floor on purpose:
- * update `.browserslistrc` (and re-check the `lib` in
- * `cire/invites/tsconfig.json`), or pin `build.target` in `vite.config.ts`.
- */
-
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const floorFile = resolve(appRoot, "../../.browserslistrc");
 
-/** Vite's target names, as esbuild spells them, to browserslist's. */
 const BROWSERSLIST_NAME: Readonly<Record<string, string>> = {
   chrome: "chrome",
   edge: "edge",
@@ -27,7 +16,6 @@ const BROWSERSLIST_NAME: Readonly<Record<string, string>> = {
   ios: "ios_saf",
 };
 
-/** The query lines of `.browserslistrc`, comments and blank lines dropped. */
 function declaredFloor(): string[] {
   return readFileSync(floorFile, "utf8")
     .split("\n")
@@ -36,7 +24,6 @@ function declaredFloor(): string[] {
     .toSorted();
 }
 
-/** A Vite target list (`["chrome111", "safari16.4", …]`) as browserslist lines. */
 function asBrowserslist(target: readonly string[]): string[] {
   return target
     .map((entry) => {

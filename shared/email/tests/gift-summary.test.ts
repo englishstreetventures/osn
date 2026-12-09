@@ -3,18 +3,6 @@ import { describe, it, expect } from "vitest";
 import { renderTemplate } from "../src/templates";
 import type { RegistryGiftSummaryData } from "../src/templates/gift-summary";
 
-/**
- * Tests for the `registry-gift-summary` template.
- *
- * Three things are pinned here. The counts, the totals and each money gift have
- * to survive into both bodies, because this email IS the couple's record once
- * cire has deleted the detail. Each total has to say which gifts it covers, so
- * a count never sits beside a total that adds fewer gifts. And the copy has to
- * keep saying who gave and what they wrote are gone: the template docstring
- * rules out "archived", "cold storage" and "contact support" precisely because
- * each would tell a couple something is still there to ask for.
- */
-
 const base: RegistryGiftSummaryData = {
   weddingName: "Ama & Jonah",
   retainedFrom: { rule: "final-event", on: "2025-05-10" },
@@ -31,7 +19,6 @@ const base: RegistryGiftSummaryData = {
   listReserved: 3,
 };
 
-/** Five gifts: four in the couple's currency, one given before they changed it. */
 const mixed: RegistryGiftSummaryData = {
   ...base,
   giftCount: 5,
@@ -54,7 +41,6 @@ describe("registry-gift-summary", () => {
     for (const body of [out.text, out.html]) {
       expect(body).toContain("Money gifts: 2, totalling A$1,450.00");
     }
-    // The list counts ride alongside, and matter for the same reason.
     expect(out.text).toContain("5 bought, 3 reserved");
     expect(out.html).toContain("5 bought, 3 reserved");
     expect(out.html.startsWith("<!doctype html>")).toBe(true);
@@ -68,7 +54,6 @@ describe("registry-gift-summary", () => {
       expect(body).toContain("2025-05-12");
       expect(body).toContain("A$450.00");
     }
-    // A plain list: nothing the couple has to click open to read.
     expect(out.html).not.toContain("<details");
   });
 
@@ -88,7 +73,6 @@ describe("registry-gift-summary", () => {
     expect(out.html).toMatch(
       /US\$50\.00<br><span style="font-size:13px;color:#666">Given in USD — outside the AUD total<\/span>/,
     );
-    // The gift in the couple's own currency carries no such line.
     expect(out.html).toMatch(/A\$500\.00<\/li>/);
   });
 
@@ -105,7 +89,6 @@ describe("registry-gift-summary", () => {
   });
 
   it("names a total without a count by its currency alone", () => {
-    // A summary kept before counts were recorded has totals but no counts.
     const out = renderTemplate("registry-gift-summary", {
       ...mixed,
       giftTotals: [
@@ -129,7 +112,6 @@ describe("registry-gift-summary", () => {
   });
 
   it("says the gifts are counted but not listed, with no empty list, when none is listed", () => {
-    // A record kept before gifts were listed: a count and totals, no list.
     const out = renderTemplate("registry-gift-summary", { ...mixed, gifts: [], giftsUnlisted: 5 });
     for (const body of [out.text, out.html]) {
       expect(body).toContain("5 money gifts are counted above but not listed one by one.");
@@ -169,18 +151,9 @@ describe("registry-gift-summary", () => {
     expect(out.html).not.toContain("<b>");
     expect(out.html).not.toContain("<i>");
     expect(out.html).toContain("&lt;script&gt;Ben &amp; Jo");
-    // Plain text has no markup to escape into, and mangling the name there
-    // would only make the record harder to read.
     expect(out.text).toContain("<script>Ben & Jo");
   });
 
-  /**
-   * The sweep deletes a wedding's guest data a year after its last event, or,
-   * when it cannot read the dates of the events or the wedding has none, three
-   * years after the wedding was created. The opening says which, with the day
-   * it counted from, so the couple are never told of a last event that has no
-   * date.
-   */
   it("says when the guest data went and the day it counted from, by the rule that applied", () => {
     const year = renderTemplate("registry-gift-summary", base);
     const created = renderTemplate("registry-gift-summary", {
@@ -194,8 +167,6 @@ describe("registry-gift-summary", () => {
     }
     for (const body of [created.text, created.html]) {
       expect(body).toContain("Three years have passed since Ama &");
-      // True of a wedding with no event it could date, of one with some, and
-      // of one with no events at all.
       expect(body).toContain(
         "was created on Cire, on 2023-05-01, and we could not read the dates of all its events, or it has none.",
       );
@@ -210,7 +181,6 @@ describe("registry-gift-summary", () => {
     for (const body of [out.text, out.html]) {
       expect(body).toContain("We kept the amount and the day of each money gift");
       expect(body).toContain("We have not kept a copy and we cannot get them back");
-      // Each of these would tell the couple something still exists to ask for.
       const lowered = body.toLowerCase();
       expect(lowered).not.toContain("archived");
       expect(lowered).not.toContain("cold storage");
@@ -219,9 +189,6 @@ describe("registry-gift-summary", () => {
   });
 
   it("stays under the size at which Gmail clips a message, at a full list", () => {
-    // The kept record lists at most 200 gifts (`GIFT_SUMMARY_MAX_LISTED` in
-    // cire-api). Gmail clips HTML past about 102 KB, and a clipped record hides
-    // its own end.
     const gifts = Array.from({ length: 200 }, (_, i) => ({
       on: "2025-05-11",
       amount: `US$${(100_000 + i).toLocaleString("en-US")}.00`,

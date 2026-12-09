@@ -11,13 +11,6 @@ import { osnLoggerLayer } from "../../src/observability";
 import { createFakeNamespace, type FakeNamespace } from "../helpers/coordination-namespace";
 import { createTestLayer } from "../helpers/db";
 
-/**
- * `GET /health/coordination` through the composed app: a round trip on the
- * Durable Object store answers 200, a failing store answers 503 and is logged
- * by the reporter `buildAppDeps` builds, and the per-IP limiter in front
- * refuses before any store call.
- */
-
 let env: EnvVars;
 const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString("base64");
 const SECRET = "internal-service-secret-0123456789";
@@ -85,7 +78,6 @@ describe("GET /health/coordination", () => {
     expect(probeCalls(h.fake)).toEqual(["write", "read", "remove"]);
 
     await probe(h);
-    // A key of the server's own making each time: two probes, two objects.
     const objects = h.fake.names.filter((name) => name.startsWith("health_probe:"));
     expect(new Set(objects).size).toBe(2);
   });
@@ -97,8 +89,6 @@ describe("GET /health/coordination", () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ ok: false });
     expect(h.onError).toHaveBeenCalledWith("health_probe", "write", expect.any(Object));
-    // The caller's IP appears nowhere in a report: not as the store, the
-    // operation or any detail value.
     expect(JSON.stringify(h.onError.mock.calls)).not.toContain("203.0.113.7");
     for (const [, , detail] of h.onError.mock.calls) {
       expect(Object.keys(detail as object).toSorted()).toEqual(["durationMs", "kind", "retried"]);
@@ -114,7 +104,6 @@ describe("GET /health/coordination", () => {
     ]);
     const fake = createFakeNamespace();
     const built = await buildAppDeps(env, {
-      // The reporter `buildAppDeps` hands the builder, not a stand-in.
       coordination: (onError) => createDurableCoordination(fake.ns, onError),
       dbAndEmailLayer: createTestLayer(),
       observabilityLayer: capture,
@@ -134,7 +123,6 @@ describe("GET /health/coordination", () => {
       Array.isArray(message) ? message.join(" ") : String(message);
     const failed = () =>
       lines.filter((line) => text(line.message) === "coordination store call failed");
-    // The reporter logs in the background, so the line may land after the answer.
     await vi.waitFor(() => expect(failed()).toHaveLength(1));
     expect(failed()[0]!.level).toBe("ERROR");
     expect(failed()[0]!.annotations).toEqual({
@@ -145,7 +133,6 @@ describe("GET /health/coordination", () => {
       kind: "other",
     });
     expect(JSON.stringify(lines)).not.toContain("203.0.113.7");
-    // The stand-in's error message names the object; the line must not carry it.
     expect(JSON.stringify(lines)).not.toContain("object unavailable");
   });
 
@@ -160,7 +147,6 @@ describe("GET /health/coordination", () => {
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: "rate_limited" });
     expect(probeCalls(h.fake).length).toBe(before);
-    // Another IP has its own budget.
     expect((await probe(h, "203.0.113.8")).status).toBe(200);
   });
 

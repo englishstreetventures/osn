@@ -10,21 +10,6 @@ import { Eyebrow, Gallery, Mono } from "../design-system/chrome.tsx";
 
 export const meta = { title: "osn/auth-ui/ConfirmLinkPage", layout: "padded" as const };
 
-/**
- * The page an emailed link opens, for sign-up, recovery, step-up and email
- * change. The person picks the number the waiting screen shows from the
- * host's list. One story per state, in the column the host route draws around
- * it, as `AuthorizePage`'s `<main>` does (`max-w-md px-6`: a 400px card).
- * The colours are musubi's, which is the lab's own mapping, so the
- * **light · dark** toggle (or `?theme=dark`) is the theme check.
- *
- * The page keeps its own state and moves only when a number or "I didn't ask
- * for this" is pressed, so each story past Ready presses one after mount
- * (`Pressed` and `Declining`, below). The
- * confirm calls are stubs that send nothing. The numbers are fixed examples;
- * a host reads its own with the link's secret.
- */
-
 const EMAIL = "ada@example.com";
 
 const LONG_EMAIL = "alexandria.whitfield-oduya.newsletters@mail.subdomain.example.com";
@@ -40,7 +25,6 @@ const PURPOSES = [
   "email-change",
 ] as const satisfies readonly ConfirmLinkPurpose[];
 
-/** A confirm call that answers after 600 ms, so "Confirming…" can be watched. */
 function answerAfter(outcome: ConfirmOutcome): Promise<ConfirmOutcome> {
   return new Promise((resolve) => setTimeout(() => resolve(outcome), 600));
 }
@@ -49,15 +33,10 @@ function failAfter(): Promise<ConfirmOutcome> {
   return new Promise((_, reject) => setTimeout(() => reject(new Error("story stub")), 600));
 }
 
-/** A confirm call that never answers. */
 function never(): Promise<ConfirmOutcome> {
   return new Promise(() => {});
 }
 
-/**
- * The first call fails at once, as a dropped connection would; after that a
- * number confirms and a decline declines.
- */
 function failOnceThenConfirm(): (pick: string | null) => Promise<ConfirmOutcome> {
   let calls = 0;
   return (pick) => {
@@ -67,14 +46,12 @@ function failOnceThenConfirm(): (pick: string | null) => Promise<ConfirmOutcome>
   };
 }
 
-/** Taps the page's first button, its first number, after mount, to show a state past Ready. */
 function Pressed(props: { children: JSX.Element }) {
   let box: HTMLDivElement | undefined;
   onMount(() => box?.querySelector("button")?.click());
   return <div ref={box}>{props.children}</div>;
 }
 
-/** The host route's column, padded as `AuthorizePage`'s `<main>` is. */
 function Column(props: { children: JSX.Element }) {
   return <div class="w-full max-w-md px-6">{props.children}</div>;
 }
@@ -230,7 +207,6 @@ export const ErrorRetry = state(
   },
 );
 
-/** Presses "I didn't ask for this" after mount, to show the decline's states. */
 function Declining(props: { children: JSX.Element }) {
   let box: HTMLDivElement | undefined;
   onMount(() =>
@@ -284,7 +260,6 @@ export const OpensConfirmed = state(
   ),
 );
 
-/** Types `value` into the page's field after mount and presses Confirm, as a person would. */
 function TypedIn(props: { value: string; children: JSX.Element }) {
   let box: HTMLDivElement | undefined;
   onMount(() => {
@@ -292,7 +267,6 @@ function TypedIn(props: { value: string; children: JSX.Element }) {
     if (!input) return;
     input.value = props.value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    // After the mount's own update, which holds Confirm disabled until it ends.
     queueMicrotask(() =>
       Array.from(box?.querySelectorAll("button") ?? [])
         .find((button) => button.textContent === "Confirm")

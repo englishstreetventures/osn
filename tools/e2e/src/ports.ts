@@ -1,16 +1,6 @@
-/**
- * Port preflight. The suite never reuses a server it did not start: a dev
- * server, another worktree's stack or a previous run's orphan on one of the
- * fixed ports would answer the flows with state the seed never wrote. So every
- * port is checked before anything spawns, and the run stops naming each one
- * that is taken. Once the stack is up, the same probe checks that no API
- * answers at this machine's network address.
- */
-
 import { createConnection } from "node:net";
 import type { NetworkInterfaceInfo } from "node:os";
 
-/** True when something accepts a TCP connection on `host:port`. */
 function answers(host: string, port: number): Promise<boolean> {
   return new Promise((done) => {
     const socket = createConnection({ host, port });

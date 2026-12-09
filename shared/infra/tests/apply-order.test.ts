@@ -1,14 +1,3 @@
-/**
- * The order the installed Alchemy engine reconciles a database and the
- * Worker that binds it, which is what holds a migration before the Worker
- * version that needs it. The stack is declared with the repository's own
- * wrappers (`retainedD1`, `apiWorker`) and the Worker binds the database as
- * every production stack binds it (`bindings: { DB: db }`); scripted
- * providers for `Cloudflare.D1Database` and `Cloudflare.Worker` record when
- * each reconcile starts and ends, and the plan and apply are Alchemy's own
- * (`alchemy/Plan`, `alchemy/Apply`), on in-memory state.
- */
-
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Alchemy from "alchemy";
@@ -25,24 +14,16 @@ import { describe, expect, test } from "vitest";
 
 import { apiWorker, retainedD1 } from "../src/declare";
 
-/** What the scripted providers saw, in order. */
 type Event = "db:start" | "db:end" | "worker:start" | "worker:end";
 
-/** What a scripted `read` is handed: the resource's last output, if any. */
 interface ReadInput {
   readonly output?: unknown;
 }
 
-/** What the scripted database's `reconcile` reads of the declared props. */
 interface DatabaseNews {
   readonly news: { readonly name?: string; readonly readReplication?: unknown };
 }
 
-/**
- * Scripted providers: every diff asks for an update; the database's reconcile
- * can fail. Each is cast to the provider shape, whose full type the scripts
- * do not fill in.
- */
 function providers(events: Event[], failDatabase: boolean) {
   const database = Provider.succeed(Cloudflare.D1.Database, {
     diff: () => Effect.succeed({ action: "update" } as const),
@@ -50,7 +31,6 @@ function providers(events: Event[], failDatabase: boolean) {
     reconcile: ({ news }: DatabaseNews) =>
       Effect.gen(function* () {
         events.push("db:start");
-        // Long enough that a Worker that did not wait would start first.
         yield* Effect.sleep("50 millis");
         if (failDatabase) return yield* Effect.die("a migration failed");
         events.push("db:end");
@@ -85,7 +65,6 @@ function providers(events: Event[], failDatabase: boolean) {
   return Layer.mergeAll(database, worker);
 }
 
-/** A stack of one database and the API Worker that binds it, as the production stacks declare them. */
 const stack = (events: Event[], failDatabase: boolean) =>
   Alchemy.Stack(
     "order",
@@ -134,12 +113,6 @@ const cliServices = Layer.mergeAll(
   AuthProvidersLive,
 ).pipe(Layer.provideMerge(BunServices.layer));
 
-/**
- * Applies the stack on one state three times: the first creates both
- * resources; the second updates both, as every release after the first does;
- * the third selects the database alone (`include`), as the stack job's
- * migrate step does. Returns what each pass saw; a pass that fails ends the run.
- */
 async function apply(failDatabase: boolean) {
   const events: Event[] = [];
   const seen: Event[][] = [];

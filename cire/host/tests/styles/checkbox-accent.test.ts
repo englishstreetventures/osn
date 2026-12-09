@@ -3,25 +3,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * A ticked checkbox or radio is the browser's own — its blue fill and white
- * tick read as a form control (owner, 2026-10-29; DESIGN.md §4, "Checkboxes and radios"). An
- * `accent-*` class would recolour it, and nothing on screen says the rule was
- * broken, so this reads every native `<input type="checkbox">` and
- * `<input type="radio">` under `src/` and fails on any that carries one. The
- * native inputs left are the radio cards; every other box is `@shared/ui`'s
- * `Checkbox` or `RadioGroup`, and the second case reads every one of those in
- * the four cire apps and fails on any that does not draw the browser's box
- * (`box="native"`) — left out, the part draws pulse's gold box instead.
- *
- * Static: a JSX `<input>` is self-closing, so its attributes run from `<input`
- * to the next `/>`, and an arrow function's `=>` cannot end it early. A part's
- * opening tag runs to the first `>` outside braces and quotes.
- */
-
 const SRC = join(import.meta.dirname, "..", "..", "src");
 
-/** Each native checkbox and radio in `src/`, as `file:line` and its tag's text. */
 function boxes(): Array<{ at: string; tag: string }> {
   const found: Array<{ at: string; tag: string }> = [];
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) =>
@@ -43,7 +26,6 @@ function boxes(): Array<{ at: string; tag: string }> {
 describe("native checkboxes and radios", () => {
   it("carry no accent colour, so a ticked one is the browser's own", () => {
     const all = boxes();
-    // A scan that found nothing would pass whatever the source says.
     expect(all.length).toBeGreaterThanOrEqual(2);
     expect(all.filter((box) => /\baccent-/.test(box.tag)).map((box) => box.at)).toEqual([]);
   });
@@ -53,7 +35,6 @@ const APPS = ["host", "vendor", "invites", "landing"].map((app) =>
   join(import.meta.dirname, "..", "..", "..", app, "src"),
 );
 
-/** The opening tag at `start`, through its closing `>`. */
 function openingTag(text: string, start: number): string {
   let depth = 0;
   let quote = "";
@@ -74,7 +55,6 @@ function openingTag(text: string, start: number): string {
   return text.slice(start);
 }
 
-/** Every `<Checkbox` and `<RadioGroup` (not its items) in the four apps, as `app/file:line` and its tag. */
 function parts(): Array<{ at: string; tag: string }> {
   const found: Array<{ at: string; tag: string }> = [];
   for (const src of APPS) {

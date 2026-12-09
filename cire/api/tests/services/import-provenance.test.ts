@@ -11,19 +11,12 @@ import type { ParsedEvent, ParsedFamily } from "../../src/schemas/import";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { parseEventsCsv, parseGuestsCsv } from "../../src/services/spreadsheet";
 
-// A wedding populated by a first CSV import (all rows land source='import'),
-// then augmented with a hand-added (source='manual') household + a hand-added
-// guest inside an imported household — the state E4's provenance filter must
-// respect on a subsequent CSV re-import.
-
 const EVENTS_CSV = [
   "Event Name,Start,End,Timezone,Location,Address,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL",
   "Mehndi,2026-11-22T18:00:00+11:00,2026-11-22T23:00:00+11:00,Australia/Sydney,,,,,,",
   "Reception,2026-11-28T18:00:00+11:00,2026-11-28T23:00:00+11:00,Australia/Sydney,,,,,,",
 ].join("\n");
 
-// The import sheet contains ONLY the imported household — the manual household
-// and the manual guest are deliberately absent (they were never in a sheet).
 const GUESTS_CSV = [
   "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi,Reception",
   "1,Importfamily,Ada,Importfamily,yes,yes",
@@ -43,7 +36,6 @@ async function seededWedding(): Promise<Db> {
     }).pipe(Effect.provide(layer)),
   );
 
-  // Hand-add a manual household (the editor path — stamped source='manual') …
   const now = new Date();
   const manualFamilyId = crypto.randomUUID();
   await Promise.resolve(
@@ -76,7 +68,6 @@ async function seededWedding(): Promise<Db> {
       .run(),
   );
 
-  // … and a manual guest inside the IMPORTED household.
   const [importFam] = await Promise.resolve(
     db
       .select()
@@ -105,7 +96,6 @@ async function seededWedding(): Promise<Db> {
   return db;
 }
 
-/** Re-parse the SAME import sheet (which lacks the manual rows). */
 async function reimportSameSheet(db: Db): Promise<{ ev: ParsedEvent[]; fam: ParsedFamily[] }> {
   const layer = Layer.succeed(DbService, db);
   return Effect.runPromise(
@@ -127,8 +117,6 @@ describe("provenance default — a CSV re-import leaves manual rows intact", () 
       diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
 
-    // Dana (manual, inside the imported household) is absent from the sheet but
-    // must survive — the imported siblings Ada/Bo match and stay.
     expect(plan.guestRemoves.map((g) => g.firstName)).not.toContain("Dana");
   });
 });
@@ -145,8 +133,6 @@ describe("removeManual toggle — widens the diff to manage everything", () => {
       ),
     );
 
-    // With the toggle set, the sheet is the whole truth: the manual household is
-    // removed and the manual guest inside the imported household is removed.
     expect(plan.familyRemoves.map((f) => f.familyName)).toContain("Manualhousehold");
     expect(plan.guestRemoves.map((g) => g.firstName)).toEqual(
       expect.arrayContaining(["Casey", "Dana"]),

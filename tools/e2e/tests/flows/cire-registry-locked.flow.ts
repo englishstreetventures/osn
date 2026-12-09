@@ -1,20 +1,3 @@
-/**
- * Cire: a visitor who has not entered a household code opens a couple's gift
- * list and gets none of it. The list read answers 401, the page says the list
- * is for the couple's guests and links to the invitation, and no gift title,
- * the couple's headline or their message is anywhere in the page. The same
- * holds on the older `/<slug>/registry` link, for the API asked directly, for
- * the public invite payload and the invitation itself, and for a browser
- * holding a stale `cire_claimed` hint and a session the API never issued (an
- * expired or revoked one reads the same to the server).
- *
- * The wedding is the gift-list one cire-api seeds for the suite
- * (`CIRE_GIFT_LIST`); `cire-registry-claimed` checks every string this flow
- * checks absent is there for a household that claimed. The refusals in
- * isolation (no cookie, a household of another wedding, the image route) are
- * cire-api's own tests; this flow proves the browser receives nothing either.
- */
-
 import type { Page } from "@playwright/test";
 
 import { CIRE_GIFT_LIST, ORIGINS } from "../../src/config";
@@ -24,7 +7,6 @@ const LIST_URL = `${ORIGINS.cireApi}/api/invite/${CIRE_GIFT_LIST.slug}/registry`
 const MINE_URL = `${LIST_URL}/mine`;
 const INVITE_URL = `${ORIGINS.cireApi}/api/invite/${CIRE_GIFT_LIST.slug}`;
 
-/** Resolves with the first GET to exactly `url`; `…/registry` is a prefix of `…/registry/mine`. */
 function getTo(page: Page, url: string) {
   return page.waitForResponse((r) => r.url() === url && r.request().method() === "GET");
 }
@@ -56,8 +38,6 @@ test("cire-registry-locked", async ({ page, context, flow }) => {
   const direct = await flow.step("ask the API directly", async () => {
     const list = await context.request.get(LIST_URL);
     flow.recordRequest("GET", LIST_URL, list.status());
-    // The invite payload answers anyone holding the link, so nothing from the
-    // list may ride in it.
     const invite = await context.request.get(INVITE_URL);
     flow.recordRequest("GET", INVITE_URL, invite.status());
     return {
@@ -80,14 +60,9 @@ test("cire-registry-locked", async ({ page, context, flow }) => {
   flow.check("gift data on the invitation", "none", giftListTextIn(await page.content()));
 
   const stale = await flow.step("come back with a stale hint and a dead session", async () => {
-    // Leave the invitation first. Its island restores a session on mount
-    // when the hint is set, and the step above waits only for server-rendered
-    // HTML, so an island still hydrating would see the hint added below and
-    // ask for the session on some runs and not on others.
     await page.goto("about:blank");
     await context.addCookies([
       { name: "cire_claimed", value: "1", url: ORIGINS.cireInvites },
-      // 64 hex characters, the shape of a real token, which the API never issued.
       { name: "cire_session", value: "0f".repeat(32), url: ORIGINS.cireApi },
     ]);
     const list = getTo(page, LIST_URL);
@@ -95,7 +70,6 @@ test("cire-registry-locked", async ({ page, context, flow }) => {
     await page.goto(`${ORIGINS.cireInvites}/cire/registry?slug=${CIRE_GIFT_LIST.slug}`);
     const [listResponse, mineResponse] = await Promise.all([list, mine]);
     await expect(locked).toBeVisible();
-    // A 401 is also what no cookie at all gets, so check the session went out.
     const sent = async (r: typeof listResponse) =>
       (await r.request().headerValue("cookie"))?.includes("cire_session=") ?? false;
     return {
@@ -116,8 +90,6 @@ test("cire-registry-locked", async ({ page, context, flow }) => {
   );
 
   await flow.step("decline optional storage", async () => {
-    // The consent prompt is an idle-hydrated island: wait for it rather than
-    // race it, so the screenshot shows the page and not the prompt.
     const prompt = page.getByRole("dialog", { name: "Privacy choices" });
     await expect(prompt).toBeVisible({ timeout: 60_000 });
     await prompt.getByRole("button", { name: "Reject all" }).click();

@@ -49,13 +49,6 @@ export function Toaster(props: ToasterProps) {
   const position = () => props.position ?? "bottom-right";
   const limit = () => props.limit ?? DEFAULT_LIMIT;
 
-  /**
-   * Newest last, and only the last `limit` of them.
-   *
-   * No sort: the queue is already in raise order by construction — a new toast
-   * is appended, and an in-place update rewrites an entry where it sits rather
-   * than moving it. `seq` exists to make that order assertable in tests.
-   */
   const visible = createMemo(() => {
     const all = toasts();
     return all.slice(Math.max(0, all.length - limit()));
@@ -63,23 +56,8 @@ export function Toaster(props: ToasterProps) {
 
   let ref: HTMLDivElement | undefined;
 
-  /**
-   * In and out of the top layer with the queue, rather than once on mount.
-   *
-   * Top-layer order is ENTRY order: an element that entered earlier paints
-   * below one that entered later. A container that showed itself on mount would
-   * therefore sit under every dialog opened afterwards — which is every dialog,
-   * since the container is mounted at the page root. Entering as the first
-   * toast arrives is what puts it above the sheet that toast is confirming.
-   *
-   * `manual` rather than `auto`: an auto popover light-dismisses on an outside
-   * click and closes on Escape, and a toast that vanishes because the guest
-   * tapped the page is not a toast.
-   */
   createEffect(() => {
     const el = ref;
-    // `showPopover` is missing in jsdom and happy-dom, where nothing is painted
-    // and there is no top layer to enter.
     if (!el || !props.topLayer || typeof el.showPopover !== "function") return;
     const wanted = visible().length > 0;
     const shown = el.matches(":popover-open");

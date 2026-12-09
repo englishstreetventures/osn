@@ -1,10 +1,3 @@
-/**
- * The browser Email Verification API verifier, against a stand-in issuer.
- * Every case but the first is a refusal the verifier must make; each one
- * names the outcome it is counted under. The first proves the stand-in's
- * token verifies, so a refusal below is the change it makes and nothing else.
- */
-
 import { generateKeyPair } from "jose";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -38,7 +31,6 @@ beforeEach(async () => {
   email = `ada@${issuer.domain}`;
 });
 
-/** A nonce secret as the route mints it, and the token's nonce for it. */
 const freshNonce = () => {
   const nonceSecret = serverMac.mintEmailVerificationNonce(Date.now() + 10 * 60_000);
   return { nonceSecret, nonce: nonceOf(nonceSecret) };
@@ -116,9 +108,6 @@ describe("refusals", () => {
   });
 
   it("refuses a token signed by another reachable issuer, whatever its iss says", async () => {
-    // Issuer B is real and reachable, with its own DNS record and keys; the
-    // address's DNS names issuer A. B's token for A's address is refused
-    // whether it names itself or claims to be A.
     const other = await createFakeIssuer({
       domain: "other-mail.example",
       host: "issuer-b.example",
@@ -189,8 +178,6 @@ describe("refusals", () => {
       `https://${issuer.host}/.well-known/email-verification`,
       () =>
         new Response(
-          // One byte, then nothing: the stream neither ends nor errors. The
-          // caller aborts once the reader asks for more than that byte.
           new ReadableStream({
             start(controller) {
               controller.enqueue(new TextEncoder().encode("{"));
@@ -205,7 +192,6 @@ describe("refusals", () => {
     const started = Date.now();
     const result = await check({}, { signal: caller.signal });
     expect(result.outcome).toBe("unavailable");
-    // Well inside the request's own time limit: the caller's abort ended it.
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
@@ -213,14 +199,12 @@ describe("refusals", () => {
     const caller = new AbortController();
     const silent = (url: string, init: RequestInit) => {
       if (new URL(url).hostname !== issuer.host) return issuer.fetch(url, init);
-      // In flight, the caller aborts; the network answers neither way.
       queueMicrotask(() => caller.abort());
       return new Promise<Response>(() => undefined);
     };
     const started = Date.now();
     const result = await check({}, { signal: caller.signal }, silent);
     expect(result.outcome).toBe("unavailable");
-    // Well inside the request's own time limit: the caller's abort ended it.
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
@@ -237,11 +221,9 @@ describe("refusals", () => {
     issuer.routes.set(
       `https://${issuer.host}/.well-known/email-verification`,
       () =>
-        new Response(
-          JSON.stringify({ jwks_uri: `https://${issuer.host}/jwks`, padding }),
-          // No Content-Length: the cap must hold on the bytes read.
-          { headers: { "content-type": "application/json" } },
-        ),
+        new Response(JSON.stringify({ jwks_uri: `https://${issuer.host}/jwks`, padding }), {
+          headers: { "content-type": "application/json" },
+        }),
     );
     expect((await check()).outcome).toBe("issuer");
   });

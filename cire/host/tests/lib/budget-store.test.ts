@@ -86,30 +86,16 @@ describe("budget-store", () => {
         payments: [
           payment({ id: "p1", dueAt: "2026-08-15", paidAt: null }),
           payment({ id: "p2", dueAt: "2026-03-01", paidAt: null }),
-          payment({ id: "p3", dueAt: "2026-01-01", paidAt: 5 }), // paid → excluded
+          payment({ id: "p3", dueAt: "2026-01-01", paidAt: 5 }),
         ],
       }),
     );
     expect(upcomingPayments("wed_1").map((p) => p.id)).toEqual(["p2", "p1"]);
   });
 
-  /**
-   * The regression test for the actual bug: `entryFor` mints the signal once
-   * and a mounted Budget view captures that accessor at mount. Deleting the
-   * map entry on invalidate would leave that accessor pointed at a signal
-   * nothing writes to again — a dead view showing stale figures forever. The
-   * fix writes THROUGH the signal, so an accessor captured before invalidate
-   * still observes it.
-   *
-   * What changed since: invalidate used to null that signal outright, which
-   * flashed the Budget view empty on every organiser edit while the
-   * background refetch ran. It now leaves the snapshot in place and marks the
-   * wedding `stale` instead — a mounted view keeps rendering the last-known
-   * figures across the invalidate.
-   */
   it("a mounted consumer's captured accessor keeps the previous snapshot after invalidate", async () => {
     await ensureBudgetLoaded("wed_1", async () => snap({ items: [item({})] }));
-    const mounted = budgetAccessor("wed_1"); // captured once, as a real mount would
+    const mounted = budgetAccessor("wed_1");
     expect(mounted()).not.toBeNull();
     invalidateBudget("wed_1");
     expect(mounted()).not.toBeNull();
@@ -140,12 +126,6 @@ describe("budget-store", () => {
     expect(calls).toBe(1);
   });
 
-  /**
-   * A fetch already in flight when the invalidate runs was issued against
-   * PRE-mutation state. Leaving the signal alone would not stop its `.then`
-   * writing that stale snapshot in afterwards — the generation bump does,
-   * discarding the abandoned load's result outright rather than caching it.
-   */
   it("does not adopt a fetch that was in flight when the cache was invalidated", async () => {
     let resolveStale!: (s: BudgetSnapshot) => void;
     const staleFetch = new Promise<BudgetSnapshot>((r) => {
@@ -161,8 +141,6 @@ describe("budget-store", () => {
     await ensureBudgetLoaded("wed_1", fresh);
 
     expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["fresh"]);
-    // The abandoned load's `.then` returned early without touching `stale`, so
-    // only the fresh, in-generation load clearing it counts.
     expect(hasCachedBudget("wed_1")).toBe(true);
   });
 
@@ -173,13 +151,6 @@ describe("budget-store", () => {
     expect(peekCachedBudget("wed_1")?.items.map((i) => i.id)).toEqual(["b"]);
   });
 
-  /**
-   * The `.finally` that clears the in-flight slot is reached on a rejection
-   * too — a rejected fetcher never runs the `.then`, so this is the only path
-   * that exercises the guarded clear on a failed load. If the slot were left
-   * populated, every later `ensureBudgetLoaded` would await a dead promise
-   * forever instead of refetching.
-   */
   it("rejects every waiter on failure, caches nothing, and retries next call", async () => {
     let calls = 0;
     const failing = async () => {
@@ -192,10 +163,9 @@ describe("budget-store", () => {
     ]);
     expect(a.status).toBe("rejected");
     expect(b.status).toBe("rejected");
-    expect(calls).toBe(1); // deduped even in failure
-    expect(hasCachedBudget("wed_1")).toBe(false); // nothing poisoned the cache
+    expect(calls).toBe(1);
+    expect(hasCachedBudget("wed_1")).toBe(false);
 
-    // The in-flight slot was cleared — a later call re-invokes the fetcher.
     let recoveringCalls = 0;
     await ensureBudgetLoaded("wed_1", async () => {
       recoveringCalls += 1;
@@ -214,14 +184,6 @@ describe("budget-store", () => {
     expect(hasCachedBudget("wed_1")).toBe(true);
   });
 
-  /**
-   * The ownership guard in `.finally` (`inflight.get(weddingId) === load`)
-   * only matters when a second load has already taken the slot by the time
-   * the first one settles: load A in flight, an invalidate, then load B takes
-   * the slot before A resolves. Unguarded, A's `.finally` would delete B's
-   * slot out from under it, and a caller arriving during B's flight would
-   * fire a redundant third fetch instead of joining B.
-   */
   it("a settling stale load does not clear a newer load's in-flight slot", async () => {
     let resolveA!: (s: BudgetSnapshot) => void;
     const aPromise = new Promise<BudgetSnapshot>((r) => {
@@ -240,8 +202,6 @@ describe("budget-store", () => {
     resolveA(snap({ items: [item({ id: "stale" })] }));
     await loadA;
 
-    // B is still in flight. If A's `.finally` deleted B's slot, this third
-    // caller would find no in-flight promise and fire its own fetch.
     let thirdCalls = 0;
     const thirdCaller = ensureBudgetLoaded("wed_1", async () => {
       thirdCalls += 1;
@@ -255,14 +215,6 @@ describe("budget-store", () => {
     expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["fresh-b"]);
   });
 
-  /**
-   * Security property, not an optimisation: the refetch after invalidate is
-   * also the re-authorization check. A demoted organiser must not keep
-   * reading the last-known budget behind an error banner just because the
-   * stale-while-revalidate contract kept the old snapshot on screen — a
-   * refused/failed refetch has to blank the signal and rethrow so the caller
-   * sees the failure too.
-   */
   it("ensureBudgetLoaded blanks the signal and rethrows when the refetch is refused", async () => {
     await ensureBudgetLoaded("wed_1", async () => snap({ items: [item({ id: "a" })] }));
     invalidateBudget("wed_1");
@@ -277,21 +229,11 @@ describe("budget-store", () => {
 
   it("__resetBudgetCache clears the stale flag along with the cache", async () => {
     await ensureBudgetLoaded("wed_1", async () => snap({ items: [item({ id: "a" })] }));
-    invalidateBudget("wed_1"); // marks wed_1 stale
+    invalidateBudget("wed_1");
     __resetBudgetCache();
-    // A stale flag surviving the reset would make every future write via
-    // `setCachedBudget` (not `ensureBudgetLoaded`) look like a stale hit
-    // forever, since only `ensureBudgetLoaded`'s success path clears it.
     setCachedBudget("wed_1", snap({ items: [item({ id: "b" })] }));
     expect(hasCachedBudget("wed_1")).toBe(true);
   });
-  /**
-   * A load that resolves after a NEWER invalidate has landed must do nothing at
-   * all: it neither writes its budget figures nor clears the stale mark. Both halves
-   * matter — writing would restore state the organiser has already mutated
-   * past, and clearing would let the next `ensureBudgetLoaded` short-circuit on
-   * rows no in-generation load ever confirmed.
-   */
   it("a generation-stale success writes no rows and leaves the wedding stale", async () => {
     await ensureBudgetLoaded("wed_1", async () => snap({ items: [item({ id: "seed" })] }));
     invalidateBudget("wed_1");
@@ -305,7 +247,7 @@ describe("budget-store", () => {
       return snap({ items: [item({ id: "abandoned" })] });
     });
 
-    invalidateBudget("wed_1"); // a second invalidate, while that load is still in flight
+    invalidateBudget("wed_1");
     release();
     await expect(pending).resolves.toBe(false);
 
@@ -313,16 +255,6 @@ describe("budget-store", () => {
     expect(hasCachedBudget("wed_1")).toBe(false);
   });
 
-  /**
-   * Mirror of the generation-stale success test above, but for the failure
-   * branch's own generation guard: a load abandoned by a newer invalidate
-   * must not blank the entry on rejection either, because a newer load now
-   * owns it. Without `if (generationOf(weddingId) === startedAt)` in the
-   * `onErr` handler, this abandoned load's refusal would null out rows a
-   * newer in-generation load (or a mounted view) still has a claim to — the
-   * rejection must still propagate to the caller, but it must not touch the
-   * signal.
-   */
   it("a generation-stale rejection still propagates but does not blank an entry a newer load owns", async () => {
     await ensureBudgetLoaded("wed_1", async () => snap({ items: [item({ id: "seed" })] }));
     invalidateBudget("wed_1");
@@ -337,7 +269,7 @@ describe("budget-store", () => {
       throw refusal;
     });
 
-    invalidateBudget("wed_1"); // a second invalidate, while that load is still in flight
+    invalidateBudget("wed_1");
     release();
 
     await expect(pending).rejects.toBe(refusal);
@@ -359,8 +291,6 @@ describe("per-head lines", () => {
   it("prices expected guests while RSVPs are open and confirmed guests once closed", () => {
     expect(lineEstimate(perHead(), false)).toBe(600_000);
     expect(lineEstimate(perHead(), true)).toBe(400_000);
-    // A fixed line keeps its stored estimate; a row from an older API has no
-    // per-head fields at all and reads as fixed.
     expect(lineEstimate(item({ estimateMinor: 7_000 }), false)).toBe(7_000);
   });
 

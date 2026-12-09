@@ -42,7 +42,6 @@ export function createDeletionReplayRoutes(
   dbLayer: Layer.Layer<Db> = DbLive,
   options: ZapDeletionReplayOptions = {},
 ) {
-  // Built once per factory, never per request.
   const runtime = ManagedRuntime.make(dbLayer);
   const now = options.now ?? (() => Date.now());
   const secret = options.secret ?? (() => process.env.ZAP_DELETION_REPLAY_SECRET);

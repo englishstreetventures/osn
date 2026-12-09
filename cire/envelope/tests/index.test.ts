@@ -8,12 +8,10 @@ import {
   pickBreak,
 } from "../src/index";
 
-/** A query holding only the given parameters, as `URLSearchParams.get` answers. */
 function query(params: Record<string, string> = {}): { get(name: string): string | null } {
   return { get: (name) => params[name] ?? null };
 }
 
-/** A random source that hands out `values` in turn, one per draw. */
 function fills(...values: number[]): (array: Uint32Array) => Uint32Array {
   let next = 0;
   return (array) => {

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { buildDevEnv, resolveSelfId } from "../src/app-env";
 import { DEV_APPS, type DevAppId } from "../src/index";
 
-/** A portless URL for `app` in the main worktree. */
 const urlFor = (app: DevAppId) => ({
   PORTLESS_URL: `https://${DEV_APPS[app].name}.localhost`,
 });
@@ -21,7 +20,6 @@ describe("buildDevEnv", () => {
         "https://musubi.localhost,https://host.cire.localhost,https://vendor.cire.localhost,https://invite.cire.localhost",
       PULSE_API_URL: "https://api.pulse.localhost",
       ZAP_API_URL: "https://zap.cire.localhost",
-      // Must equal what @cire/api is told is its own origin, below.
       CIRE_API_URL: "https://api.cire.localhost",
     });
   });
@@ -38,8 +36,6 @@ describe("buildDevEnv", () => {
   });
 
   it("gives @pulse/api the S2S URL as well as the issuer", () => {
-    // `OSN_API_URL` is a separate var from `OSN_ISSUER_URL`: osn-bridge and
-    // outbound-arc call osn-api server-to-server through it.
     expect(buildDevEnv("@pulse/api", urlFor("@pulse/api"))).toEqual({
       OSN_ISSUER_URL: "https://id.musubi.localhost",
       OSN_JWKS_URL: "https://id.musubi.localhost/.well-known/jwks.json",
@@ -53,9 +49,6 @@ describe("buildDevEnv", () => {
   it("gives @zap/api its CORS allowlist, S2S URL and token verification", () => {
     expect(buildDevEnv("@zap/api", urlFor("@zap/api"))).toEqual({
       OSN_API_URL: "https://id.musubi.localhost",
-      // Both halves of access-token verification. Without them zap kept its
-      // `http://localhost:4000` defaults while osn-api minted under the
-      // portless host, so every bearer-authenticated route 401'd.
       OSN_ISSUER_URL: "https://id.musubi.localhost",
       OSN_JWKS_URL: "https://id.musubi.localhost/.well-known/jwks.json",
       ZAP_CORS_ORIGIN: "https://pulse.localhost,https://musubi.localhost",
@@ -88,11 +81,6 @@ describe("buildDevEnv", () => {
   });
 
   it("gives @cire/api a WEB_ORIGIN its Workers entry will accept", () => {
-    // cire/api/src/lib/web-origin.ts 503s the whole Worker unless every entry
-    // is an exact origin (`new URL(o).origin === o`) over https, or
-    // http://localhost outside a deployed tier. Portless serves TLS, so this
-    // holds — but the assertion is here because that guard lives in another
-    // package.
     const origins = buildDevEnv("@cire/api", urlFor("@cire/api")).WEB_ORIGIN!.split(",");
     for (const origin of origins) {
       const url = new URL(origin);

@@ -1,20 +1,3 @@
-/**
- * Organiser-side mirror of the guest invite's "does this segment render?" logic.
- *
- * SOURCE OF TRUTH: `cire/invites/src/components/invite-emptiness.ts`. The guest
- * site renders the hero, Our Story, the FAQ and the closing section only when
- * the section's visibility switch is on AND it has content; the builder uses the SAME
- * logic here for each section's state ("Shown", "Hidden — empty", "Hidden —
- * switched off") on its tab, reason line and live region, so the organiser
- * knows exactly what a guest will see before they save.
- *
- * The switch vocabulary and `sectionState` come from `@cire/theme`, which both
- * packages import. The content predicates below are a hand-kept copy of the
- * guest module's; keep the two in lockstep.
- *
- * "Absent" means null, undefined, empty-string, OR whitespace-only.
- */
-
 import { sectionState, type SectionState } from "@cire/theme";
 
 /** A value is "present" when it is a non-empty, non-whitespace-only string. */
@@ -106,13 +89,6 @@ export function faqState(
   return sectionState(visible, isFaqEmpty(entries));
 }
 
-// ── The per-event blocks of the guest's details sheet ─────────────────────────
-// Twins of the guest module's run-of-show and guest-policy predicates, so the
-// organiser's events tab shows a block exactly when the guest's sheet would.
-// The guest site also hides "Plus-ones welcome" from a household with no
-// plus-one permission, which needs a household and so has no twin here.
-
-/** A 24-hour `HH:MM` clock time. */
 const CLOCK_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 /** One run-of-show item, as far as emptiness is concerned. */

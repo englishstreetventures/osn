@@ -1,17 +1,3 @@
-// Procedural vine generator. Pure + deterministic: given a seed and a canvas
-// size it returns the SVG geometry for a field of botanical vines that emerge
-// from the left/right edges, meander down and inward, throw off a few sparse
-// branches, curl into tendrils at their tips, and carry phyllotactic leaves +
-// the occasional flower. Same seed ⇒ same field (so roots can be prerendered and
-// the client can regrow an identical or, with a fresh seed, a new plant).
-//
-// Technique notes (from research): stems are a turtle-walk with layered
-// sine+brownian curvature, smoothed to a C1 cubic-Bézier via Catmull-Rom;
-// tendrils are capped logarithmic spirals; organs are placed by the golden
-// angle; branching is depth- and budget-limited so it never becomes a bush.
-// Stems are STROKED (not filled ribbons) so the draw-on growth animation
-// (stroke-dashoffset) works — see VineCanvas.
-
 import { len as vlen, smoothPath, sub, vec, type Vec } from "./geometry";
 import { makeRng, type Rng } from "./prng";
 
@@ -72,11 +58,10 @@ export interface VineField {
 }
 
 const TAU = Math.PI * 2;
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // ≈ 2.39996 rad
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** Irwin–Hall gaussian-ish noise in roughly [-1, 1] for natural jitter. */
 function gauss(r: Rng): number {
   return (r.next() + r.next() + r.next() + r.next() + r.next() + r.next() - 3) / 1.5;
 }
@@ -92,11 +77,9 @@ interface StemOpts {
   gravity: number;
   side: -1 | 1;
   maxY: number;
-  /** Per-anchor chance of throwing a curling tendril off the stem mid-length. */
   tendrilRate: number;
 }
 
-/** Turtle-walk a sinuous stem, returning its anchor polyline. */
 function growStem(r: Rng, o: StemOpts): Vec[] {
   const pts: Vec[] = [{ ...o.start }];
   let x = o.start.x;
@@ -107,22 +90,19 @@ function growStem(r: Rng, o: StemOpts): Vec[] {
 
   for (let i = 1; i <= o.steps; i++) {
     const along = (i - 1) / o.steps;
-    h += Math.sin(phase + i * freq) * o.curl; // coherent S-curve spine
-    h += gauss(r) * o.wander; // organic irregularity
-    // Sweep inward, strongest near the root and easing off — so the vine arcs
-    // into the page rather than hugging the edge straight down.
+    h += Math.sin(phase + i * freq) * o.curl;
+    h += gauss(r) * o.wander;
     h += o.side * o.inwardBias * (1 - along);
-    h += (Math.PI / 2 - h) * o.gravity; // ease toward straight-down
+    h += (Math.PI / 2 - h) * o.gravity;
     const step = o.stepLen * r.range(0.85, 1.15);
     x += Math.cos(h) * step;
     y += Math.sin(h) * step;
     pts.push(vec(x, y));
-    if (y > o.maxY) break; // never run far past the page bottom
+    if (y > o.maxY) break;
   }
   return pts;
 }
 
-/** A capped logarithmic-spiral tendril leaving `origin` along `tangent`. */
 function tendril(r: Rng, origin: Vec, tangent: number, dir: -1 | 1): Vec[] {
   const turns = r.range(0.8, 1.7);
   const startR = r.range(12, 34);
@@ -136,20 +116,18 @@ function tendril(r: Rng, origin: Vec, tangent: number, dir: -1 | 1): Vec[] {
   const pts: Vec[] = [origin];
   for (let i = 0; i <= steps; i++) {
     const t = (i / steps) * total;
-    const rad = startR * Math.exp(-tightness * t); // shrink inward → tight tip
+    const rad = startR * Math.exp(-tightness * t);
     const ang = baseAng + Math.PI + dir * t;
     pts.push(vec(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad));
   }
   return pts;
 }
 
-/** Position plus unit tangent at one point along a polyline. */
 interface ArcFrame {
   pos: Vec;
   tan: number;
 }
 
-/** Cumulative-arc-length frame (position + unit tangent) at fraction `s`. */
 function arcFrame(pts: Vec[], s: number): ArcFrame {
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + vlen(sub(pts[i]!, pts[i - 1]!)));
@@ -168,7 +146,6 @@ function arcFrame(pts: Vec[], s: number): ArcFrame {
   };
 }
 
-/** Filled almond leaf at `at`, pointing along `ang`, length `len`. */
 function leafPath(at: Vec, ang: number, len: number): string {
   const width = len * 0.42;
   const c = Math.cos(ang);
@@ -183,7 +160,6 @@ function leafPath(at: Vec, ang: number, len: number): string {
   );
 }
 
-/** Golden-angle leaves (alternating sides) + an occasional tip flower. */
 function placeOrgans(r: Rng, stem: Vec[], leaves: Leaf[], flowers: Flower[], wantFlower: boolean) {
   const n = r.int(4, 7);
   const s0 = r.range(0.14, 0.24);
@@ -194,9 +170,8 @@ function placeOrgans(r: Rng, stem: Vec[], leaves: Leaf[], flowers: Flower[], wan
     const f = arcFrame(stem, s);
     const side: -1 | 1 = Math.sin(phi) >= 0 ? 1 : -1;
     const pitch = r.range(0.35, 0.6);
-    const ang = f.tan + side * (Math.PI / 2 - pitch); // outward, leaning to tip
+    const ang = f.tan + side * (Math.PI / 2 - pitch);
     const leafLen = r.range(22, 40) * (1 - 0.3 * (k / n));
-    // `a` temporarily holds the raw y; normalised to [0,1] in generateVine.
     leaves.push({ d: leafPath(f.pos, ang, leafLen), a: f.pos.y });
   }
   if (wantFlower && r.chance(0.75)) {
@@ -215,10 +190,6 @@ interface Budget {
   n: number;
 }
 
-/**
- * Smooth a polyline into a stroked strand and record its raw y-extent in
- * a0/a1 (normalised later) so its draw-on stays locked to the growth front.
- */
 function pushStrand(out: Vine, pts: Vec[]) {
   let top = Infinity;
   let bottom = -Infinity;
@@ -231,12 +202,10 @@ function pushStrand(out: Vine, pts: Vec[]) {
   out.strands.push({ d: smoothPath(pts), a0: top, a1: bottom });
 }
 
-/** Recursively build a stem + its sparse branches, tendrils and organs. */
 function buildBranch(r: Rng, o: StemOpts, depth: number, budget: Budget, out: Vine) {
   const stem = growStem(r, o);
   pushStrand(out, stem);
 
-  // Tendril curl at the tip (chirality alternates via a coin per call).
   if (stem.length >= 2 && r.chance(depth === 0 ? 0.92 : 0.6)) {
     const a = stem[stem.length - 2]!;
     const b = stem[stem.length - 1]!;
@@ -244,8 +213,6 @@ function buildBranch(r: Rng, o: StemOpts, depth: number, budget: Budget, out: Vi
     pushStrand(out, tendril(r, b, tan, r.chance(0.5) ? 1 : -1));
   }
 
-  // Mid-stem tendril curls — these give the vine a curlier character than a
-  // stem that just flows down. Spaced out and capped so it stays graceful.
   let curls = 0;
   for (let i = 2; i < stem.length - 2 && curls < 3; i++) {
     if (!r.chance(o.tendrilRate)) continue;
@@ -293,7 +260,6 @@ function buildBranch(r: Rng, o: StemOpts, depth: number, budget: Budget, out: Vi
 
 /** Deterministic root anchors down both edges — the "where vines come from". */
 export function computeRoots(width: number, height: number, r: Rng): Root[] {
-  // Denser than before so the page feels generously planted.
   const count = clamp(Math.round(height / 360), 6, 13);
   const roots: Root[] = [];
   let side: -1 | 1 = r.chance(0.5) ? 1 : -1;
@@ -301,22 +267,13 @@ export function computeRoots(width: number, height: number, r: Rng): Root[] {
     const yFrac = (k + 0.5 + r.jitter(0.42)) / count;
     const y = clamp(height * (0.02 + 0.94 * yFrac), 0, height);
     const x = side < 0 ? r.range(-34, 36) : width - r.range(-34, 36);
-    // Wide heading spread: some dive down, some strike out almost horizontally
-    // into the page — the source of much of the directional variety.
     roots.push({ x, y, side, heading: Math.PI / 2 + side * r.range(0.18, 1.0) });
-    // Mostly alternate edges, but occasionally repeat a side so the rhythm
-    // isn't perfectly regular.
     if (r.chance(0.8)) side = (side * -1) as -1 | 1;
   }
   return roots;
 }
 
-/**
- * Growth archetypes — each vine picks one, which is the main lever for "lots of
- * variation in shape and direction". Tuples are [min, max] ranges.
- */
 const STYLES = [
-  // Sweeper — long, confident arc striking deep into the page, gentle curl.
   {
     stepLen: [88, 122],
     curl: [0.07, 0.13],
@@ -326,7 +283,6 @@ const STYLES = [
     branches: [2, 4],
     tendril: [0.05, 0.1],
   },
-  // Curler — short, tightly looping, low gravity so it coils rather than falls.
   {
     stepLen: [42, 66],
     curl: [0.24, 0.42],
@@ -336,7 +292,6 @@ const STYLES = [
     branches: [3, 6],
     tendril: [0.16, 0.26],
   },
-  // Climber — medium, balanced, a steady inward drift with regular curl.
   {
     stepLen: [62, 92],
     curl: [0.13, 0.22],
@@ -346,7 +301,6 @@ const STYLES = [
     branches: [3, 5],
     tendril: [0.09, 0.17],
   },
-  // Wanderer — wide, unpredictable swings; the loosest, most organic shape.
   {
     stepLen: [56, 90],
     curl: [0.16, 0.3],
@@ -358,7 +312,6 @@ const STYLES = [
   },
 ] as const;
 
-/** Generate one vine from a root anchor, picking a random growth style. */
 function generateVine(r: Rng, root: Root, width: number, height: number): Vine {
   const out: Vine = { strands: [], leaves: [], flowers: [], top: Infinity, bottom: -Infinity };
   const s = r.pick(STYLES);
@@ -384,14 +337,8 @@ function generateVine(r: Rng, root: Root, width: number, height: number): Vine {
     out,
   );
 
-  // Normalise every element's raw y into a [0,1] reveal position within the
-  // vine's span, so strokes, tendrils, leaves and flowers all draw/recede in
-  // lockstep with the single growth front (`--p`). A small minimum window keeps
-  // near-horizontal strands from dividing by zero.
   const span = Math.max(1, out.bottom - out.top);
   for (const st of out.strands) {
-    // Cap the start a touch below 1 so every strand still has room to finish
-    // drawing by the time the front reaches the bottom of the vine.
     const a0 = clamp((st.a0 - out.top) / span, 0, 0.97);
     const t1 = clamp((st.a1 - out.top) / span, 0, 1);
     st.a0 = a0;

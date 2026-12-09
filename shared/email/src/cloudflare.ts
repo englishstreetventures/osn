@@ -1,22 +1,3 @@
-/**
- * `CloudflareEmailLive` — the fallback email transport, for a deployment with
- * Cloudflare Email Sending credentials and no Resend key.
- *
- * Renders the template in-process and POSTs directly to Cloudflare's Email
- * Sending REST API (`POST /accounts/{account_id}/email/sending/send`). No
- * intermediate Worker, no ARC tokens — a single bearer-authed HTTPS call. The
- * request follows Cloudflare's documented body: `to` and `from` are address
- * objects, `{ address, name? }`.
- *
- * The configured sender is read when the layer is built, and a malformed one
- * throws then, never at a send. See {@link cloudflareSenderProblem} for the
- * forms it takes.
- *
- * On Workers, Cloudflare traces the POST as a `fetch` span in the request's
- * trace, beside the `email.cloudflare.dispatch` span. The call carries no
- * trace context: Workers do not propagate it.
- */
-
 import { Effect, Layer } from "effect";
 
 import {
@@ -45,47 +26,33 @@ export interface CloudflareEmailConfig {
   readonly fromAddress?: string;
 }
 
-/** An address as the Email Sending REST API takes it; `name` only when there is one. */
 interface CloudflareAddress {
   readonly address: string;
   readonly name?: string;
 }
 
-/** Cloudflare Email Sending REST API payload. */
 interface CloudflareEmailPayload {
   readonly to: CloudflareAddress;
   readonly from: CloudflareAddress;
   readonly subject: string;
   readonly text: string;
   readonly html?: string;
-  /** One address, as a string: the REST body's `reply_to`. */
   readonly reply_to?: string;
 }
 
-/** RFC 5322 `atext`: what a dot-atom local part is made of. */
 const ATEXT = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]";
 
-/** One hostname label: 1-63 letters, digits or inner hyphens. */
 const LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
 
-/** A dot-atom local part, `@`, and a hostname of two or more labels. */
 const ADDRESS = new RegExp(`^${ATEXT}+(?:\\.${ATEXT}+)*@${LABEL}(?:\\.${LABEL})+$`);
 
-/** RFC 5321's limits: 64 characters of local part, 254 in the whole address. */
 const MAX_LOCAL_PART = 64;
 const MAX_ADDRESS = 254;
 
-/**
- * A character no sender may hold: a control character (a line break would end
- * the header), a format character (a bidi override or zero-width mark changes
- * what the reader sees), or a line or paragraph separator.
- */
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
-/** `"quoted name" <address>`: any character but `"` and `\`, or `\` and a printable ASCII one. */
 const QUOTED_NAME = /^"((?:[^"\\]|\\[ -~])*)"\s*<([^<>]*)>$/;
 
-/** `unquoted name <address>`: a name with none of the specials that would make it ambiguous. */
 const UNQUOTED_NAME = /^([^"<>[\]:;@\\,]*)<([^<>]*)>$/;
 
 const NOT_A_SENDER =
@@ -107,7 +74,6 @@ function readAddress(address: string, name: string): SenderReading {
 }
 
 function readSender(raw: string): SenderReading {
-  // Checked before trimming, which would drop one at either end unseen.
   if (UNSAFE.test(raw)) {
     return { problem: "contains a control, format or line-separator character" };
   }
@@ -154,7 +120,6 @@ export const makeCloudflareEmailLive = (
       Effect.gen(function* () {
         const started = Date.now();
 
-        // --- render (span: email.render) ---
         const rendered = yield* Effect.try({
           try: () => renderTemplate(input.template, input.data),
           catch: (cause) => new EmailError({ reason: "render_failed", cause }),
@@ -174,7 +139,6 @@ export const makeCloudflareEmailLive = (
 
         const replyTo = yield* replyToOf(input);
 
-        // --- dispatch (span: email.cloudflare.dispatch) ---
         const message: CloudflareEmailPayload = {
           to: { address: input.to },
           from,

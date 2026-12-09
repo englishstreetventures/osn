@@ -1,17 +1,7 @@
-// All cire/api calls go through useAuth().authFetch so the cire session
-// cookie rides along on every request. Components call useAuth() directly
-// (they all render under the single AuthProvider root in VendorApp)
-// rather than importing a fetch singleton — authFetch lives in the
-// AuthProvider context.
 import { CIRE_API_URL } from "./osn";
 
 export const apiUrl = (path: string) => `${CIRE_API_URL}${path}`;
 
-/**
- * The login page's path with any trailing slashes. Start-anchored, so a run of
- * slashes elsewhere in a crafted address is read once, not once per slash; and
- * free of a quoted `/login`, so the bundle names the page only as it is linked.
- */
 const LOGIN_PAGE = /^\/login\/*$/;
 
 /**
@@ -36,7 +26,6 @@ export function redirectToLogin(): void {
   window.location.href = target;
 }
 
-/** Set from the moment a sign-out starts: see {@link signOutToLogin}. */
 let signingOut = false;
 
 /**
@@ -55,13 +44,6 @@ export async function signOutToLogin(logout: () => Promise<void>): Promise<void>
   }
 }
 
-/**
- * Map a caught error to a user-friendly message.
- * Known server codes → specific copy; everything else → generic fallback.
- * This maps at the display boundary only — the store still throws raw errors.
- */
-// The key is an arbitrary server-supplied marker, so the contract is an
-// index signature and the `??` below is the real miss handler.
 interface FriendlyMessages {
   readonly [marker: string]: string;
 }
@@ -73,7 +55,5 @@ const FRIENDLY: FriendlyMessages = {
 
 export function friendlyError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  // The table is closed; the message is not. Probing it with an arbitrary
-  // string is the point, and the `??` covers the miss.
   return FRIENDLY[msg] ?? "Something went wrong. Please try again.";
 }

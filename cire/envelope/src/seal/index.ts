@@ -1,16 +1,3 @@
-/**
- * The wax seal on the envelope's flap, and the three ways it breaks.
- *
- * This is the placeholder: a disc of crimson wax with an irregular rim, a
- * pressed ring and a raised "C". The finished seal replaces this module and
- * keeps its interface, {@link buildSeal} and {@link Seal}, which is all the
- * scene knows of it.
- *
- * The seal does not keep time. The scene calls {@link Seal.update} every frame
- * with animation seconds, already multiplied by the playback rate, so a tap
- * that speeds the opening up speeds the break too.
- */
-
 import {
   ExtrudeGeometry,
   type ExtrudeGeometryOptions,
@@ -57,12 +44,9 @@ const WAX = "#7d1622";
 const WAX_SIDE = "#5e0f19";
 const GRAVITY = 2400;
 
-/** One piece of wax: its mesh, how it moves, and how faded it is. */
 interface Piece {
   readonly mesh: Mesh;
-  /** Its outline, for which way it flies. */
   readonly outline: Outline;
-  /** Velocity and spin, in units and radians per second. */
   readonly velocity: [number, number, number];
   readonly spin: [number, number, number];
   falling: boolean;
@@ -80,7 +64,6 @@ export function buildSeal(options: SealOptions): Seal {
     bumpScale: 2.2,
     roughness: 0.38,
     metalness: 0,
-    // Drawn in the scene's one transparent list, in its layer (see `scene.ts`).
     transparent: true,
   });
   const sideMaterial = new MeshStandardMaterial({
@@ -98,8 +81,6 @@ export function buildSeal(options: SealOptions): Seal {
     bevelSize: bevel,
     bevelOffset: -bevel,
     bevelSegments: 3,
-    // The face samples the drawing by position on the seal, so a piece shows
-    // its own part of the ring and the letter.
     UVGenerator: {
       generateTopUV(_geometry, vertices, a, b, c) {
         const uv = (i: number) =>
@@ -115,7 +96,6 @@ export function buildSeal(options: SealOptions): Seal {
   const group = new Group();
   let alpha = 1;
   let pieces: Piece[] = [];
-  /** A peel's hinge, removed with its piece. */
   let pivot: Group | null = null;
   let elapsed = 0;
   let style: BreakStyle | null = null;
@@ -162,11 +142,8 @@ export function buildSeal(options: SealOptions): Seal {
     piece.falling = true;
   };
 
-  /** Where each break style is at `t` seconds in, for what is not plain falling. */
   const pose = (t: number) => {
     if (style === "split") {
-      // The crack opens: the halves part along the flap's edge, the upper
-      // tipping with the flap it now rides, the lower staying on the pocket.
       const k = Math.min(1, t / 0.18);
       const [upper, lower] = pieces;
       if (upper && lower) {
@@ -175,7 +152,6 @@ export function buildSeal(options: SealOptions): Seal {
         lower.mesh.rotation.z = -0.035 * k;
       }
     } else if (style === "peel") {
-      // Lifted from its left edge like a sticker, then let go.
       const piece = pieces[0];
       if (piece && pivot && !piece.falling) {
         const k = Math.min(1, t / 0.28);
@@ -184,7 +160,6 @@ export function buildSeal(options: SealOptions): Seal {
         if (k >= 1) fall(piece, [r * 2.2, r * 1.5, r * 2], [1.4, 2.4, 3.1]);
       }
     } else if (style === "crumble") {
-      // A shiver, then every crumb flies off its own way.
       if (t < 0.1) {
         pieces.forEach((piece, i) => {
           piece.mesh.position.x = Math.sin(t * 160 + i) * 0.6;
@@ -216,13 +191,11 @@ export function buildSeal(options: SealOptions): Seal {
         const lower = makePiece(halves.lower);
         upper.mesh.userData["layers"] = options.layers;
         show([upper, lower]);
-        // Rides the flap from here: attach keeps where it is on screen.
         options.flap.attach(upper.mesh);
         releaseAt = 0.18;
       } else if (next === "peel") {
         const whole = makePiece(rim(r));
         show([whole]);
-        // Hinged at its left edge, so it lifts from the right like a sticker.
         pivot = new Group();
         pivot.position.x = -r;
         whole.mesh.position.x = r;
@@ -260,7 +233,6 @@ export function buildSeal(options: SealOptions): Seal {
       }
     },
     setOpacity(next) {
-      // Called every frame; `update` already applies each piece's fade.
       if (next === alpha) return;
       alpha = next;
       applyOpacity();

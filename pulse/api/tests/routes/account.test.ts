@@ -7,12 +7,6 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 
 import { createTestLayer } from "../helpers/db";
 
-/**
- * Route-level coverage for the `/account` group. The DSAR-critical handlers
- * run on a factory-scoped `ManagedRuntime` with `as Effect.Effect<…, Db>`
- * casts; these tests prove the runtime wiring the casts assert (one request
- * per handler through `runtime.runPromise`), plus the 401/403 gates.
- */
 vi.mock("../../src/lib/osn-bridge", () => ({
   verifyStepUp: vi.fn(() => Effect.succeed({ ok: true, accountId: "acc_test" } as const)),
   notifyAppLeft: vi.fn(() => Effect.succeed({ closed: true } as const)),
@@ -38,12 +32,6 @@ function makeApp() {
   return createAccountRoutes(createTestLayer(), TEST_VERIFICATION, testPublicKey);
 }
 
-/**
- * An app plus a runtime over the SAME layer, so a session minted here is one
- * the app's own `resolveCaller` can read. `makeApp()` builds its layer
- * internally, which is right for a case that only needs isolation — but a
- * cookie test needs to write a session row the app will then look up.
- */
 function makeAppWithSharedDb() {
   const layer = createTestLayer();
   return {
@@ -62,11 +50,6 @@ const identity: WebIdentity = {
 };
 
 describe("account routes — auth gates", () => {
-  // One app for the cases rejected inside `resolveCaller`, which never reach a
-  // handler and so never touch the database — a fresh schema-applied in-memory
-  // DB and a `ManagedRuntime` per case bought isolation nothing needed, and
-  // left a sqlite handle open each time. The step-up case below is the
-  // exception and says so.
   const app = makeApp();
 
   it.each([
@@ -83,10 +66,6 @@ describe("account routes — auth gates", () => {
   });
 
   it("GET /account/deletion-status returns 401 with an expired bearer token", async () => {
-    // Route-level coverage: an access token that verifies structurally but
-    // is past `exp` must be rejected at the route, not just at the
-    // `resolveCaller` lib layer (see caller.test.ts). Distinct from a
-    // stale *cookie session* — this is a bearer token, no cookie involved.
     const expired = await signer.sign("usr_expired", { expiresIn: "-120s" });
     const res = await app.handle(
       new Request("http://localhost/account/deletion-status", {
@@ -98,9 +77,6 @@ describe("account routes — auth gates", () => {
 
   it("DELETE /account returns 403 without a step-up token", async () => {
     const token = await makeToken("usr_gate");
-    // Its own app: this is the one case in the block that gets PAST
-    // `resolveCaller` and reaches a handler, so it touches the database and
-    // wants isolation like the runtime-wiring cases below.
     const res = await makeApp().handle(
       new Request("http://localhost/account", {
         method: "DELETE",
@@ -113,13 +89,6 @@ describe("account routes — auth gates", () => {
   });
 });
 
-// `/account` holds the DSAR-critical handlers, and the web app cannot present
-// a bearer token — it authenticates with the `pulse_web_session` cookie that
-// `makeCallerResolver` accepts as the second credential. These cases fail if
-// `createAccountRoutes` stops forwarding `headers["cookie"]`, or a handler
-// reads `headers.authorization` directly instead of going through
-// `resolveCaller`: every web client would then lose delete, restore and
-// deletion-status.
 describe("account routes — cookie credential", () => {
   const mintCookie = async (runtime: ManagedRuntime.ManagedRuntime<Db, never>) => {
     const created = await runtime.runPromise(webSessionService.create(identity));
@@ -134,8 +103,6 @@ describe("account routes — cookie credential", () => {
       }),
     );
     expect(res.status).toBe(200);
-    // The same body the bearer path returns — the credential decides who the
-    // caller is, not what they get back.
     expect(await res.json()).toEqual({ scheduled: false });
   });
 
@@ -150,9 +117,6 @@ describe("account routes — cookie credential", () => {
     expect(res.status).toBe(200);
   });
 
-  // The negative half: a cookie that names no live session is not a
-  // credential. Without this the two cases above would pass just as happily
-  // against a handler that ignored the cookie and authenticated nobody.
   it("returns 401 for a session cookie that names no live session", async () => {
     const { app } = makeAppWithSharedDb();
     const res = await app.handle(
@@ -188,14 +152,11 @@ describe("account routes — runtime wiring (ManagedRuntime)", () => {
       }),
     );
     expect(res.status).toBe(202);
-    // osn-api checks the token is of the account owning this profile, so the
-    // profile Pulse verified its caller as is what it sends.
     expect(verifyStepUp).toHaveBeenCalledWith("stub-step-up", "pulse_app_delete", "usr_delete");
     const json = (await res.json()) as { scheduled_for: string; already_pending: boolean };
     expect(json.already_pending).toBe(false);
     expect(json.scheduled_for).toBeTruthy();
 
-    // Same runtime, same DB: the status endpoint now sees the scheduled row.
     const status = await app.handle(
       new Request("http://localhost/account/deletion-status", {
         headers: { authorization: `Bearer ${token}` },
@@ -218,13 +179,9 @@ describe("account routes — runtime wiring (ManagedRuntime)", () => {
       }),
     );
 
-  // The routes send in the background, so a send from an earlier case can
-  // still be running: each case uses its own account, and waits for the call
-  // made for it.
   const stepUpFor = (accountId: string) =>
     vi.mocked(verifyStepUp).mockReturnValueOnce(Effect.succeed({ ok: true, accountId }));
 
-  /** Resolves once the route's background send calls osn-api for `accountId`. */
   const leaveSentFor = (accountId: string) => {
     const called = Promise.withResolvers<void>();
     vi.mocked(notifyAppLeft).mockImplementation((id) => {
@@ -251,8 +208,6 @@ describe("account routes — runtime wiring (ManagedRuntime)", () => {
       }),
     );
 
-  // The route tells osn-api after it answers. That call delivers the leave at
-  // once; only a sweep call made well after the ask settles it.
   it("DELETE /account sends the leave to osn-api at once and leaves its ask unsettled", async () => {
     const { app, runtime } = makeAppWithSharedDb();
     stepUpFor("acc_notified");
@@ -264,9 +219,6 @@ describe("account routes — runtime wiring (ManagedRuntime)", () => {
     expect(await noticeOf(runtime, "acc_notified")).toEqual({ state: "left", sentAt: null });
   });
 
-  // The account id is server-side only: the restore asks osn-api to reopen the
-  // account's enrolment, and answers the caller whether it cancelled, nothing
-  // more.
   it("POST /account/restore answers { cancelled } alone and sends the join in the background", async () => {
     const { app, runtime } = makeAppWithSharedDb();
     const token = await makeToken("usr_back");

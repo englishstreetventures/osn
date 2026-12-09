@@ -1,17 +1,8 @@
-/**
- * The numbers behind dragging a `Dialog` sheet down to dismiss it, kept apart
- * from the wiring in `dialog.tsx`. They are the owner's (#2288).
- */
-
 import { bandSlope, rubberBand } from "../lib/spring";
 
-/** Share of the sheet's height past which a released drag closes it, however slow. */
 const DISMISS_SHARE = 0.25;
-/** Downward speed, in px per ms, at which a release closes the sheet as a flick. */
 const FLICK_SPEED = 0.4;
-/** The least finger travel a flick may close the sheet on, so a twitch never does. */
 const FLICK_TRAVEL = 24;
-/** How far back a release looks to measure the finger's speed, in ms. */
 const SPEED_WINDOW_MS = 100;
 /** How long a sample is kept, in ms: enough to cover the window at any frame rate. */
 export const SAMPLE_KEEP_MS = 200;
@@ -21,7 +12,6 @@ export const SAMPLE_KEEP_MS = 200;
  * panel leaves (the owner's choice on #2288).
  */
 export const CLOSE_ENDS_WITHIN_PX = 3;
-/** A move under this, in px, is treated as noise when finding the finger's last turn. */
 const TURN_NOISE_PX = 0.5;
 
 /**

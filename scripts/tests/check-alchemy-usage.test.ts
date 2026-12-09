@@ -88,7 +88,6 @@ describe("checkPackageScripts", () => {
 });
 
 describe("shell quoting", () => {
-  // The rules read the words the shell hands Alchemy, not the text as typed.
   test.each([
     'DO_NOT_TRACK=1 bun alchemy state bootstrap --backend cloudflare "--force"',
     "DO_NOT_TRACK=1 bun alchemy state bootstrap --backend cloudflare --forc\\e",
@@ -159,8 +158,6 @@ describe("shell quoting", () => {
 });
 
 describe("checkScriptsRunAsCi", () => {
-  // A package script runs on a laptop as well as in CI. With CI unset, Alchemy
-  // deploys a missing state store from a plan and reads a stored profile.
   test.each([
     "CI=true DO_NOT_TRACK=1 bun alchemy plan --stage dev",
     "DO_NOT_TRACK=1 CI=true bun alchemy deploy --stage dev --yes",
@@ -292,9 +289,6 @@ describe("checkStackSource", () => {
     expect(checkStackSource("cire/infra/alchemy.run.ts", code)).toHaveLength(1);
   });
 
-  // Each module hands out a state store's layer, its lifecycle (bootstrap,
-  // teardown, logs) or a command that does: named, namespace, default and
-  // dynamic imports of any of them are refused.
   test.each([
     'import { stateStore } from "@alchemy.run/cloudflare/Alchemist"; const s = stateStore.layer;',
     'import { bootstrap } from "@alchemy.run/cloudflare/Alchemist";',
@@ -323,8 +317,6 @@ describe("checkStackSource", () => {
     expect(checkStackSource("cire/infra/alchemy.run.ts", code)).toHaveLength(1);
   });
 
-  // The provider's root exports `state()`, which builds a state store layer,
-  // and `bootstrap()`, which deploys a store: no binding of either passes.
   test.each([
     'const { state } = await import("@alchemy.run/cloudflare"); const s = state();',
     'import * as CF from "@alchemy.run/cloudflare"; const { state: pick } = CF; pick();',
@@ -350,7 +342,6 @@ describe("checkStackSource", () => {
     expect(checkStackSource("cire/infra/alchemy.run.ts", code)).toHaveLength(1);
   });
 
-  // Alchemy's root module exports its local and in-memory stores as well.
   test.each([
     'import * as Alchemy from "alchemy"; const { localState: l } = Alchemy; l();',
     'import * as Alchemy from "alchemy"; Alchemy["inMemoryState"]();',
@@ -621,7 +612,6 @@ describe("console log settings that reach a public run log", () => {
     "CI=true DO_NOT_TRACK=1 bun alchemy plan --stage dev --log-level none",
     "bun run deploy:dev -- --log-level error",
     "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage dev --log-level INFO",
-    // A flag left without its value takes the caller's next argument.
     "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage dev --yes --log-level",
     "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage dev --yes --log-level=",
   ])(

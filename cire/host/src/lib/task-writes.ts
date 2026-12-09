@@ -1,8 +1,3 @@
-// The portal's own task writes that are out, per wedding — shared by every cache
-// whose rows a task write can change (the checklist's tasks, the run sheet), so
-// none of them takes a read the server may have answered from before the write
-// committed. Frontend code: no Effect.
-
 /**
  * A per-wedding count of the portal's own writes in flight, and of the starts
  * and ends of them.

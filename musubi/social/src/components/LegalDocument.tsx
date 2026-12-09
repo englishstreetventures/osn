@@ -26,7 +26,6 @@ export function LegalDocument(props: {
   usePageTitle(() => props.title);
   return (
     <article class="mx-auto w-full max-w-2xl px-6 py-12">
-      {/* Warn is ink only inside a `Notice` (DESIGN.md §Status colours). */}
       {props.draft && (
         <Notice tone="warn" size="sm" class="mb-8">
           <strong class="font-medium">Draft</strong> — this notice is not final. Some details of the
@@ -35,8 +34,6 @@ export function LegalDocument(props: {
       )}
       <h1 class="text-foreground text-display mb-1 font-medium">{props.title}</h1>
       <p class="text-muted-foreground text-body mb-8">Last updated: {props.updated}</p>
-      {/* The prose rules reach the body alone; the page head above is a page
-          title and its subtitle, on the app's scale. */}
       <div class="prose-legal">{props.children}</div>
     </article>
   );

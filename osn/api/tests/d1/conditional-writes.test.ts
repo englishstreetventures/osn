@@ -39,18 +39,6 @@ import { latestLinkTo } from "../helpers/registration";
 import { confirmedEmailChange, NO_LIVE_SESSION } from "../helpers/step-up-link";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * The writes that name the row as their request read it, on real D1. D1 takes
- * the email change's three statements as one batch and answers each
- * statement's result, so whether the commit reads its own insert's change
- * count correctly — 1 for the change that commits, 0 for the one the cap
- * refuses — is proven here, on the driver production runs. The same holds for
- * a refresh's rotation and an erasure cancel, each one batch whose results are
- * read. The graph and organisation writes answer from a single statement's
- * change count, which D1 reports under `meta.changes`; each one's success path
- * runs here, and the rows it writes are read back.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -69,7 +57,6 @@ const run = <A, E>(eff: Effect.Effect<A, E, Db | EmailService>) =>
 const outcomeOf = <A, E>(eff: Effect.Effect<A, E, Db | EmailService>) =>
   Effect.runPromise(eff.pipe(Effect.result, Effect.provide(layer)));
 
-/** An email change to `newEmail`, its link confirmed, ready to complete. */
 const confirmed = (accountId: string, newEmail: string) =>
   run(confirmedEmailChange(auth, accountId, newEmail, () => mail.recorded()));
 
@@ -110,7 +97,6 @@ describe("email change on D1", () => {
     const tokenB = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
 
     const requestA = await confirmed(profile.accountId, "ec-d1-a@example.com");
-    // A's commit batch waits, after its claim and preflight have read one change.
     const commitA = hold(/^update "accounts" set "email"/);
     const a = outcomeOf(
       auth.completeEmailChange(
@@ -156,8 +142,6 @@ describe("email change on D1", () => {
       .from(accounts)
       .where(eq(accounts.id, profile.accountId));
     expect(account?.email).toBe("ec-d1-b@example.com");
-    // The security event rides in the same batch, guarded on the batch's own
-    // change: the refused commit writes none.
     const events = await db
       .select({ id: securityEvents.id })
       .from(securityEvents)
@@ -170,9 +154,6 @@ describe("email change on D1", () => {
     expect(events).toHaveLength(1);
   });
 
-  // A's preflight reads the address, then its commit waits while B's whole
-  // change commits. A's swap names the address A read, so it moves nothing
-  // once B has moved it: the address B replaced is the one mailed, once.
   it("refuses a change whose preflight address another change has since replaced", async () => {
     const profile = await run(auth.registerProfile("ec-d1-stale@example.com", "ecd1stale"));
     const tokenA = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
@@ -261,7 +242,6 @@ describe("email change on D1", () => {
       await db.run(sql.raw("DROP TRIGGER ec_d1_event_fault"));
     }
 
-    // One batch: the event's failure takes the swap and the audit row with it.
     const [account] = await db
       .select({ email: accounts.email })
       .from(accounts)
@@ -280,8 +260,6 @@ describe("email change on D1", () => {
 });
 
 describe("security-event acknowledgements on D1", () => {
-  // Each acknowledgement is one UPDATE whose RETURNING rows decide what it
-  // reports, so D1 must answer those rows.
   it("reports the rows one ack and one ack-all changed", async () => {
     const profile = await run(auth.registerProfile("sev-d1-ack@example.com", "sevd1ack"));
     await run(auth.generateRecoveryCodesForAccount(profile.accountId));
@@ -298,7 +276,6 @@ describe("security-event acknowledgements on D1", () => {
     );
     expect(repeat.acknowledged).toBe(false);
 
-    // An `email_changed` row inside its 7-day hold, which ack-all leaves.
     await db.insert(securityEvents).values({
       id: "sev_d1d1d1d1d1d1",
       accountId: profile.accountId,
@@ -315,7 +292,6 @@ describe("security-event acknowledgements on D1", () => {
 });
 
 describe("sign-up finish on D1", () => {
-  /** A sign-up for `address` begun and confirmed on a free `handle`. */
   const confirmedSignUp = async (address: string, handle: string) => {
     const begun = await run(settle(auth.beginRegistration(address, handle, "1990-01-01")));
     const link = latestLinkTo(mail.recorded(), address)!;
@@ -332,8 +308,6 @@ describe("sign-up finish on D1", () => {
   const profileRows = (handle: string) =>
     db.select({ id: users.id }).from(users).where(eq(users.handle, handle));
 
-  // The two guarded inserts are one batch, and the finish reads the profile
-  // insert's change count from D1's answer.
   it("writes the account and its profile, and answers complete", async () => {
     const begun = await confirmedSignUp("signup-d1@example.com", "signupd1");
 
@@ -369,7 +343,6 @@ describe("graph and organisation writes on D1", () => {
       ),
     );
 
-    // Connections: send, accept, remove; send, decline; send, cancel.
     await run(graph.sendConnectionRequest(alice!.id, bob!.id));
     const [sent] = await db
       .select()
@@ -388,14 +361,12 @@ describe("graph and organisation writes on D1", () => {
     await run(graph.removeConnection(alice!.id, bob!.id));
     expect(await run(graph.getConnectionStatus(alice!.id, bob!.id))).toBe("none");
 
-    // Blocks: a block removes the request, an unblock removes the block.
     await run(graph.sendConnectionRequest(alice!.id, bob!.id));
     await run(graph.blockProfile(bob!.id, alice!.id));
     expect(await run(graph.getConnectionStatus(alice!.id, bob!.id))).toBe("none");
     await run(graph.unblockProfile(bob!.id, alice!.id));
     expect(await run(graph.isBlocked(bob!.id, alice!.id))).toBe(false);
 
-    // Organisation: add, change a role, rename, remove.
     const organisation = await run(org.createOrganisation(alice!.id, "d1org", "D1 Org"));
     await run(org.addMember(organisation.id, alice!.id, bob!.id, "member"));
     await run(org.addMember(organisation.id, alice!.id, carol!.id, "member"));
@@ -511,7 +482,6 @@ describe("erasure cancel and purge on D1", () => {
     const cancel = outcomeOf(cancelErasure(accountId));
     await batch.reached;
     await run(runFanOutRetrySweep({ nowMs: pastWindowMs, config }));
-    // Pulse, Zap and cire, each once.
     expect(purgesOf(accountId)).toBe(3);
     batch.release();
 
@@ -524,7 +494,6 @@ describe("erasure cancel and purge on D1", () => {
   it("a cancel that lands while the fan-out is held before its claim stops the purge", async () => {
     const { accountId, pastWindowMs } = await scheduled("ced1first");
 
-    // The fan-out reads the job, then claims it: held at the claim.
     const claim = hold(/^update "deletion_jobs" set "purge_started_at"/);
     const sweep = run(runFanOutRetrySweep({ nowMs: pastWindowMs, config }));
     await claim.reached;
@@ -537,8 +506,6 @@ describe("erasure cancel and purge on D1", () => {
     expect(await job(accountId)).toBeUndefined();
   });
 
-  // A replay after a database restore holds a job between a sweep's read and
-  // its claim: the claim's own WHERE refuses it, so no app is reached.
   it("a replay hold that lands while the fan-out is held before its claim stops the purge", async () => {
     const { accountId, pastWindowMs } = await scheduled("ced1heldfirst");
 

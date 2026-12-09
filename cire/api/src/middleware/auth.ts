@@ -20,36 +20,31 @@ import { sessionService } from "../services/session";
  * limiter whatever the order.
  */
 export function sessionAuth(db: Db) {
-  return (
-    new Elysia()
-      // Scoped so the resolve/onBeforeHandle lift into the route instance that
-      // `.use`s this plugin (and no further) — same caveat as `osnAuth()` in
-      // `./osn-auth.ts`.
-      .resolve({ as: "scoped" }, async ({ request }) => {
-        const token = parseSessionToken(request.headers.get("cookie"));
-        if (!token) {
-          return {
-            familyId: undefined as string | undefined,
-            memberGuestId: null as string | null,
-          };
-        }
+  return new Elysia()
+    .resolve({ as: "scoped" }, async ({ request }) => {
+      const token = parseSessionToken(request.headers.get("cookie"));
+      if (!token) {
+        return {
+          familyId: undefined as string | undefined,
+          memberGuestId: null as string | null,
+        };
+      }
 
-        const session = await runCire(
-          sessionService.validate(token).pipe(
-            Effect.provideService(DbService, db),
-            Effect.match({
-              onFailure: () => null,
-              onSuccess: (s) => s,
-            }),
-          ),
-        );
-        return { familyId: session?.familyId, memberGuestId: session?.memberGuestId ?? null };
-      })
-      .onBeforeHandle({ as: "scoped" }, ({ familyId, set }) => {
-        if (!familyId) {
-          set.status = 401;
-          return { error: "Unauthorized" };
-        }
-      })
-  );
+      const session = await runCire(
+        sessionService.validate(token).pipe(
+          Effect.provideService(DbService, db),
+          Effect.match({
+            onFailure: () => null,
+            onSuccess: (s) => s,
+          }),
+        ),
+      );
+      return { familyId: session?.familyId, memberGuestId: session?.memberGuestId ?? null };
+    })
+    .onBeforeHandle({ as: "scoped" }, ({ familyId, set }) => {
+      if (!familyId) {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
+    });
 }

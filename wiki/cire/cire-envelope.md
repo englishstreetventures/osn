@@ -309,7 +309,7 @@ only.
   the watchdog, a throw; the
   seen-flag writes swallowing a throwing storage; the rate steps; the fit
   distance projecting a viewport-sized plane onto the viewport exactly.
-  `cire/invites/tests/components/envelope-key.test.ts` holds the key to a shown
+  `cire/invites/tests/components/envelope-key.node.test.ts` holds the key to a shown
   hero and a catalog id, and `hero-backdrop.test.ts` a hero image that failed
   before hydration to `error`.
 - **E2E** (`tools/e2e/tests/flows/cire-invite-envelope.flow.ts`): Pixel 7 profile,

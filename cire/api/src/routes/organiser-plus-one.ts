@@ -14,8 +14,6 @@ import {
 } from "../schemas/plus-one";
 import { plusOneService } from "../services/plus-one";
 
-// Sentinel parse hook — same idiom as the other organiser PUT routes: the
-// handler parses by hand so a malformed payload degrades to the schema's 400.
 const manualParse = { parse: () => ({}) };
 
 const ORGANISER_REFUSALS = {
@@ -26,10 +24,6 @@ const ORGANISER_REFUSALS = {
   PlusOneNotFound: { status: 404, error: "plus_one_not_found" },
 } as const;
 
-/**
- * The refusal body for a service failure. `plus_one_named` also says how many
- * plus-ones are named in scope now, so the portal can show them again and ask.
- */
 function refuse(
   e: { readonly _tag: keyof typeof ORGANISER_REFUSALS; readonly named?: number },
   set: { status?: number | string },
@@ -79,8 +73,6 @@ export const createOrganiserPlusOneRoutes = (db: Db, osnAuthOptions: OsnAuthOpti
         .put(
           "/guests/:guestId/plus-one",
           async ({ weddingId, params, request, set }) => {
-            // weddingEditor() always resolves this; the guard keeps a future
-            // remount without the plugin from compiling into an unscoped write.
             if (!weddingId) {
               set.status = 500;
               return { error: "Internal error" };

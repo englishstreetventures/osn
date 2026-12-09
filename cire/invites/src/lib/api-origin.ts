@@ -46,14 +46,10 @@ export function resolveApiUrl(env: string | undefined): string {
 export function apiPreconnectHref(apiUrl: string): string | null {
   try {
     const { origin, protocol } = new URL(apiUrl);
-    // `origin` is the literal string "null" for opaque origins (e.g. a `data:`
-    // URL), which is not a preconnectable host.
     if (origin === "null") return null;
-    // Only http(s) is preconnectable; anything else is a misconfigured env var.
     if (protocol !== "http:" && protocol !== "https:") return null;
     return origin;
   } catch {
-    // A malformed PUBLIC_API_URL must not take the invite down — skip the hint.
     return null;
   }
 }

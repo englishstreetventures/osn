@@ -9,19 +9,11 @@ interface AddToCalendarProps {
   siteUrl: string;
 }
 
-/**
- * Sanitise a free-form event name into a printable-ASCII filename suitable
- * for `download="..."`. Anything outside [A-Za-z0-9-_] becomes `_`.
- */
 function sanitiseFilename(name: string): string {
   const cleaned = name.replace(/[^A-Za-z0-9-_]/g, "_");
   return cleaned.length > 0 ? cleaned : "event";
 }
 
-/**
- * Validate that a candidate URL string parses and uses an http(s) scheme.
- * Cheap defence against ever surfacing a non-http calendar link.
- */
 function isHttpUrl(s: string): boolean {
   try {
     const u = new URL(s);
@@ -42,13 +34,6 @@ export function AddToCalendar(props: AddToCalendarProps) {
     return isHttpUrl(url) ? url : "#";
   });
 
-  // The .ics blob is built lazily — only allocated the first time the menu
-  // opens. Allocating on mount would hold a blob URL for the document's
-  // lifetime for every sheet a guest opens, whether or not they ever ask for a
-  // calendar.
-  //
-  // Track every URL we create so we can revoke intermediates if `props.event`
-  // or `props.siteUrl` ever change (also covers the unmount path).
   const [icsHref, setIcsHref] = createSignal<string | null>(null);
   const allocated = new Set<string>();
 
@@ -65,9 +50,7 @@ export function AddToCalendar(props: AddToCalendarProps) {
     for (const url of allocated) {
       try {
         URL.revokeObjectURL(url);
-      } catch {
-        // jsdom or older browsers may throw on a synthetic URL; ignore.
-      }
+      } catch {}
     }
     allocated.clear();
   });

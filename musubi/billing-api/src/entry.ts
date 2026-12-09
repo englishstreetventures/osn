@@ -1,11 +1,3 @@
-/**
- * The Worker's module: its `fetch` and `scheduled` handlers, and
- * `BillingService`, the entrypoint products bind to
- * (`{ entrypoint: "BillingService" }`). Kept apart from `index.ts` because
- * `cloudflare:workers` exists only on workerd; tests call `service.ts`, which
- * this class only forwards to.
- */
-
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { serviceDepsFor, type Env } from "./index";
@@ -46,6 +38,18 @@ export class BillingService extends WorkerEntrypoint<Env> {
 
   forget(ref: string) {
     const deps = this.#deps();
+    return deps === null ? Promise.resolve(UNAVAILABLE) : service.forget(deps, ref);
+  }
+}
+
+/**
+ * `forget` alone, for osn-api: a binding to this entrypoint can erase an
+ * organisation's billing and can read, sell or change nothing. A method added
+ * here is a method osn-api can call.
+ */
+export class BillingErasure extends WorkerEntrypoint<Env> {
+  forget(ref: string) {
+    const deps = serviceDepsFor(this.env);
     return deps === null ? Promise.resolve(UNAVAILABLE) : service.forget(deps, ref);
   }
 }

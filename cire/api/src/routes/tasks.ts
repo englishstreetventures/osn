@@ -24,17 +24,8 @@ import { taskTemplatesService } from "../services/task-templates";
 import { tasksService } from "../services/tasks";
 import type { HolderWrite, HostNotInWedding, TaskNotInWedding } from "../services/tasks";
 
-// Sentinel parse hook — same idiom as the other organiser write routes: the
-// handler parses by hand so a malformed payload degrades to the schema's 400.
 const manualParse = { parse: () => ({}) };
 
-/**
- * The answer to putting a seat on a task or taking it off: the seat id from
- * the path, checked for shape (400), then `write`, answered with the task as
- * it stands after it, or 404 `task_not_found`, 422 `assignee_not_in_wedding`,
- * or 500 when the database fails. A write that put a seat on or took one off
- * then runs `published`; one that found it already so runs nothing.
- */
 function answerHolderWrite(
   db: Db,
   rawHostId: string,
@@ -344,7 +335,6 @@ export const createTaskWriteRoutes = (
                   taskId: params.taskId,
                   patch: body,
                 });
-                // A patch naming no field reads the task and writes nothing.
                 if (Object.keys(body).length > 0) yield* signals.tasksChanged(weddingId, request);
                 return { task };
               }).pipe(
@@ -399,7 +389,6 @@ export const createTaskWriteRoutes = (
               set,
             );
           },
-          // No body: anything sent is ignored, never parsed.
           manualParse,
         )
         .delete(

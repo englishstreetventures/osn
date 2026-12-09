@@ -12,19 +12,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { requireArc } from "../../src/lib/arc-middleware";
 import { createTestLayer } from "../helpers/db";
 
-// ---------------------------------------------------------------------------
-// requireArc — untrusted-input fast-path and peekClaims edge cases
-//
-// The route integration tests cover the happy path (valid ARC token) and the
-// basic 401 cases (wrong audience, wrong scope, expired). These unit tests
-// cover the untrusted-input parse paths that short-circuit before the DB is
-// touched, ensuring no 500 leaks implementation details. Every refusal answers
-// the same null + 401, so each case also reads the verification counter: a
-// malformed token is counted "malformed" before any key lookup, and an unknown
-// key "unknown_issuer" after it.
-// ---------------------------------------------------------------------------
-
-/** Every `arc.token.verification` count requireArc records, in order. */
 const verifications = vi.hoisted(() => [] as Array<[string, string]>);
 vi.mock("@shared/crypto", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@shared/crypto")>();
@@ -45,7 +32,6 @@ function makeSet(): { status?: number | string } {
   return {};
 }
 
-/** base64url-encode a plain object (no padding). */
 function b64u(obj: unknown): string {
   return btoa(JSON.stringify(obj)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
@@ -80,8 +66,6 @@ describe("requireArc — missing / non-ARC authorization", () => {
 
 describe("requireArc — malformed ARC token structure", () => {
   it("returns null + 401 for a token with only two segments", async () => {
-    // Both segments parse, so only the segment count can refuse it before the
-    // key lookup.
     const token = `${b64u({ alg: "ES256", kid: "k" })}.${b64u({ iss: "pulse-api" })}`;
     const set = makeSet();
     const result = await requireArc(`ARC ${token}`, set, run, "osn-api", "graph:read");
@@ -92,7 +76,6 @@ describe("requireArc — malformed ARC token structure", () => {
 
   it("returns null + 401 for a token with non-JSON header", async () => {
     const set = makeSet();
-    // Raw bytes that decode to non-JSON
     const result = await requireArc(
       "ARC bm90anNvbg.payload.sig",
       set,
@@ -105,7 +88,7 @@ describe("requireArc — malformed ARC token structure", () => {
   });
 
   it("returns null + 401 for header missing kid field", async () => {
-    const header = b64u({ alg: "ES256" }); // no kid
+    const header = b64u({ alg: "ES256" });
     const payload = b64u({ iss: "pulse-api", scope: "graph:read" });
     const set = makeSet();
     const result = await requireArc(
@@ -122,7 +105,7 @@ describe("requireArc — malformed ARC token structure", () => {
 
   it("returns null + 401 for payload missing iss field", async () => {
     const header = b64u({ alg: "ES256", kid: "some-kid" });
-    const payload = b64u({ scope: "graph:read" }); // no iss
+    const payload = b64u({ scope: "graph:read" });
     const set = makeSet();
     const result = await requireArc(
       `ARC ${header}.${payload}.fakesig`,
@@ -155,15 +138,7 @@ describe("requireArc — valid structure but unregistered service", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Issuer binding: the key is looked up by the (kid, iss) pair, so a token that
-// names another issuer finds no key and is refused at the DB lookup. The
-// expected-issuer argument requireArc also hands verifyArcToken cannot be
-// reached through a signed token (the peeked `iss` is the signed one), so no
-// case here checks it.
-// ---------------------------------------------------------------------------
 describe("requireArc — a key answers only for the issuer it is registered under", () => {
-  /** Register a service + key under `serviceId`, return a signing key pair + keyId. */
   async function registerKey(serviceId: string, scopes = "graph:read") {
     const kp = await generateArcKeyPair();
     const pubJwk = await exportKeyToJwk(kp.publicKey);
@@ -212,9 +187,6 @@ describe("requireArc — a key answers only for the issuer it is registered unde
   });
 
   it("rejects a token whose signed iss differs from the kid's registered issuer", async () => {
-    // Key registered under "real-svc"; the token claims iss "evil-api" with the
-    // same kid. The kid-to-issuer lookup refuses it before the signature is
-    // checked.
     const { keyPair, keyId } = await registerKey("real-svc");
     const forged = await createArcToken(keyPair.privateKey, {
       iss: "evil-api",

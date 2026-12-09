@@ -1,19 +1,3 @@
-/**
- * Reads what the browser actually painted, so a story can put a measured
- * value beside a token instead of the value the stylesheet claims.
- *
- * The distinction is the point of these stories. `tokens.css` says
- * `ink-tertiary` clears 3:1 and the conformance harness checks that against
- * the stylesheet; neither can see a value an app set at runtime, a subtree
- * that redefined a token, or the theme the toggle is currently on. Reading the
- * element's computed style can, and it stays true when an app's mapping
- * changes without anyone editing the story.
- *
- * Headless, none of this measures anything: happy-dom returns an empty or
- * unresolved string, which parses to `null`, which every caller renders as
- * "unmeasured". The stories must still mount there — that is the smoke test.
- */
-
 import { contrastOklch, type Oklch, oklchToRgb, parseColor } from "@shared/color";
 import { createSignal } from "solid-js";
 
@@ -98,10 +82,6 @@ export function describe(color: Oklch | null): string {
   return alpha < 1 ? `${hex} · α ${alpha.toFixed(2)}` : hex;
 }
 
-/**
- * Composite a translucent colour over an opaque ground, in sRGB — the space a
- * browser does it in. The same arithmetic the conformance harness uses.
- */
 function over(fg: Oklch, bg: Oklch): Oklch {
   const f = oklchToRgb(fg);
   const b = oklchToRgb(bg);
@@ -111,7 +91,6 @@ function over(fg: Oklch, bg: Oklch): Oklch {
     g: a * f.g + (1 - a) * b.g,
     b: a * f.b + (1 - a) * b.b,
   };
-  // Back through the parser so the result carries `a: 1` like any opaque colour.
   return parseColor(`#${hex2(mixed.r)}${hex2(mixed.g)}${hex2(mixed.b)}`) ?? bg;
 }
 

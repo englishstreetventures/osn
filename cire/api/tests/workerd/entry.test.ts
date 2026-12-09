@@ -11,15 +11,6 @@ import { fullWeddingKeys, fullWeddingStatements } from "../test-helpers/full-wed
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { readZip } from "../test-helpers/zip";
 
-/**
- * The Worker module (`src/entry.ts`) evaluated on real workerd, with the hub
- * bound as wrangler binds it. Every other cire-api test runs the handler under
- * Bun, which never evaluates the module the way a deploy does, and a dry run
- * does not evaluate it at all — so without this the first evaluation would be
- * the dev deploy. The hub runs in the same script, so its isolate evaluates
- * the whole graph too.
- */
-
 const HOOK_TIMEOUT_MS = 60_000;
 const wrangler = Bun.TOML.parse(
   await Bun.file(new URL("../../wrangler.toml", import.meta.url)).text(),
@@ -27,8 +18,6 @@ const wrangler = Bun.TOML.parse(
 let mf: Miniflare;
 
 beforeAll(async () => {
-  // Wrangler's own bundle, the artefact a deploy uploads: the same dry run as
-  // `bun run build`, written to a directory of this test's own.
   const outdir = `${import.meta.dirname}/../../.wrangler/entry-test`;
   const build = Bun.spawnSync(["bunx", "wrangler", "deploy", "--dry-run", "--outdir", outdir], {
     cwd: `${import.meta.dirname}/../..`,
@@ -63,15 +52,10 @@ describe("src/entry.ts on workerd", () => {
       `https://api.example.test/realtime/${encodeURIComponent("cire:wedding:wed_1")}`,
       { headers: { Upgrade: "websocket", Origin: "https://host.example.test" } },
     );
-    // No session: the realtime route's own 401, with no body. The Elysia app
-    // would have answered 404 with a JSON body.
     expect(res.status).toBe(401);
     expect(await res.text()).toBe("");
   });
 
-  // Under `bun test` the app runs Elysia's Bun adapter; on workerd it runs the
-  // web-standard one, which builds error answers and copies headers onto a
-  // handler's own Response in code of its own.
   it.each([
     ["the not-found answer", "/nope", 404],
     ["a Response a handler builds", "/api/auth/oidc/start", 302],
@@ -93,13 +77,6 @@ describe("src/entry.ts on workerd", () => {
   });
 });
 
-/**
- * The whole-wedding archive from the same bundle, under
- * the compatibility flags the production stack deploys with
- * (`cire/infra/src/declaration.ts`), not the ones `wrangler.toml` names. Only
- * workerd shows that `node:zlib`'s `crc32` and the streamed body both work in
- * the Worker: every other archive test runs under Bun.
- */
 describe("the wedding archive on workerd", () => {
   const PRODUCTION_FLAGS = [
     "nodejs_compat",
@@ -161,9 +138,6 @@ describe("the wedding archive on workerd", () => {
     expect(entries.every((entry) => entry.crcMatches)).toBe(true);
   });
 
-  // The Worker entry hands its `DELETION_RECORDS` binding to the routes, so an
-  // owner's delete lands in the bucket production binds: every other record
-  // test runs the routes under Bun with an in-memory store.
   it("records an owner's wedding delete in the bucket bound as DELETION_RECORDS", async () => {
     const res = await archiveMf.dispatchFetch(
       `https://api.example.test/api/organiser/weddings/${W}`,

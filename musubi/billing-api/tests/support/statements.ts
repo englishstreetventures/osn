@@ -26,7 +26,6 @@ export function recordStatements(
     exec: (sql: string, ...params: string[]) => void,
   ) => void = () => {},
 ): RecordedStatement[] {
-  // drizzle-orm/bun-sqlite keeps its client on the handle; `SQLiteBunDatabase` does not name it.
   const client = "$client" in db ? db.$client : undefined;
   if (!(client instanceof Database)) throw new Error("recordStatements: not a bun:sqlite handle");
   const prepare = client.prepare.bind(client);

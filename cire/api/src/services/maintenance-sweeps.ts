@@ -1,32 +1,3 @@
-/**
- * Small scheduled sweeps for tables whose rows expire but nothing deleted
- * (data-layer review 2026-07-30). Both run from the Worker's daily cron
- * alongside the session + retention sweeps, each in its own `waitUntil`.
- *
- *  - `vendor_claims`: claim tokens carry `expires_at` (7-day TTL) and
- *    `consumed_at`, but no code path ever deleted them — expired and consumed
- *    tokens accumulated forever. Rows are deleted once PAST EXPIRY (consumed
- *    rows keep their audit value until then; they expire like any other).
- *    Token hashes are not sensitive at rest (SHA-256 of 256-bit random), so
- *    this is hygiene, not a security fix.
- *
- *  - `imports` rows stuck in `status='preview'`: an organiser who uploads a
- *    sheet and abandons the preview leaves the row + BOTH uploaded CSVs
- *    (guest PII, in `cire-sheets`) alive until the wedding ages out of the
- *    1-year retention sweep. Previews older than the staleness window are
- *    deleted and their sheet objects reaped — collect-keys-then-delete-then-
- *    reap, the retention sweep's ordering. Applied/reverted rows are never
- *    touched (they are the change history + revert source).
- *
- *  - Soft-deleted weddings past their restore window, or with no owner left to
- *    restore them: hard-deleted, with every child row by FK cascade and every
- *    R2 object their rows name. See `purgeDeletedWeddings`.
- *
- *  - Retired Standard Stripe accounts past their 120 days: handed back to
- *    their holders, on a cron trigger of their own. See
- *    `handBackRetiredAccounts`.
- */
-
 import {
   events,
   imports,
@@ -97,11 +68,6 @@ export const PURGE_HAND_BACKS = 2;
 export const noOwnerLeft = (): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(weddings.id)} AND ${weddingHosts.role} = 'owner')`;
 
-/**
- * A soft-deleted wedding the purge may take: past its restore window, or with
- * no owner seat left ({@link noOwnerLeft}). `cutoffS` is SECONDS. Reads the
- * `weddings` row the statement is about.
- */
 const pastRestoreWindow = (cutoffS: number): SQL =>
   sql`(${weddings.deletedAt} IS NOT NULL AND (${weddings.deletedAt} <= ${cutoffS} OR ${noOwnerLeft()}))`;
 
@@ -141,15 +107,9 @@ interface PurgeRunResult {
 
 type KeyRow = Record<string, string | null>;
 
-/** Every non-empty key in the rows, in column order. */
 const keysOf = (rows: readonly KeyRow[]): string[] =>
   rows.flatMap((row) => Object.values(row).filter((k): k is string => !!k));
 
-/**
- * Each invite image slot's key column, by slot, taken from `SLOT_COLUMNS` for
- * every slot, so a slot added to `INVITE_IMAGE_SLOTS` is reaped with no edit
- * here. Only key columns, so `keysOf` may take every value.
- */
 const slotKeyFields = Object.fromEntries(
   INVITE_IMAGE_SLOTS.map((slot) => [slot, weddingInviteCustomisations[SLOT_COLUMNS[slot].key]]),
 );
@@ -161,11 +121,6 @@ const slotKeyFields = Object.fromEntries(
  */
 export const PREVIEW_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * Purge one past-window wedding: see `purgeDeletedWeddings`. `"held"` when
- * the guarded delete matched nothing — restored, or a hold appeared, after the
- * candidate read.
- */
 function purgeOne(
   candidate: { id: string; deletedBy: string | null },
   nowS: number,
@@ -177,11 +132,6 @@ function purgeOne(
   return Effect.gen(function* () {
     const db = yield* DbService;
     const weddingId = candidate.id;
-    // Four single-table reads, each with its key columns side by side and
-    // unpivoted below. NOT one compound SELECT with a term per column: D1
-    // allows at most 5 terms in a `UNION`/`UNION ALL` (bun:sqlite allows
-    // 500), so a term per key column fails every purge on D1 while every
-    // local test passes.
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
@@ -213,13 +163,6 @@ function purgeOne(
             })
             .from(registrySettings)
             .where(eq(registrySettings.weddingId, weddingId)),
-          // The Standard accounts the wedding retired that cire still holds,
-          // read before the delete cascades them away: each is handed back
-          // below once nothing else holds it, or named in a log line. Every
-          // one, with no cap: a row exists only where an owner signed in at
-          // Stripe to connect that account and then retired it, and an id
-          // left unread here would leave cire holding the account with no
-          // record of it.
           db
             .select({ stripeAccountId: registryRetiredAccounts.stripeAccountId })
             .from(registryRetiredAccounts)
@@ -250,7 +193,6 @@ function purgeOne(
     });
 
     const [deleted] = results[6] as readonly { id: string }[];
-    // Restored, or a hold appeared, between the candidate read and here.
     if (!deleted) return "held" as const;
 
     const sheetKeys = keysOf(results[0] as readonly KeyRow[]);
@@ -273,7 +215,6 @@ function purgeOne(
         ? [settings.stripeAccountId]
         : [];
     yield* handBackStandardAccounts(weddingId, [...new Set([...current, ...retired])], stripe);
-    // The only record left once the rows are gone: ids and counts, no names.
     yield* Effect.logInfo("wedding purged", {
       weddingId,
       deletedByProfileId: candidate.deletedBy,
@@ -289,18 +230,6 @@ export interface PurgeStripe {
   readonly deauthorize?: (accountId: string) => Effect.Effect<void, StripeError>;
 }
 
-/**
- * A purged wedding's Standard accounts — the couple's own, connected through
- * OAuth: the one it named and the ones it retired — are handed back when
- * nothing else holds them (no settings row names one, and no wedding retired
- * one cire has not let go), so cire keeps no access to an account it no longer
- * uses and stops hearing its events. An Express account cire created stays at
- * Stripe, as it always has. At most {@link PURGE_HAND_BACKS} a purge, in the
- * order given; each further one nothing else holds is logged with its id for a
- * hand fix, as is a refused call, and as is every candidate when the read that
- * would say what else holds them fails. Best-effort: the rows are already
- * gone, and the purge still counts.
- */
 function handBackStandardAccounts(
   weddingId: string,
   candidates: readonly string[],
@@ -310,7 +239,6 @@ function handBackStandardAccounts(
     const deauthorize = stripe.deauthorize;
     if (candidates.length === 0 || !deauthorize) return;
     const db = yield* DbService;
-    // One read for every candidate: the ones something else still holds.
     const held = yield* Effect.tryPromise({
       try: () =>
         Promise.resolve(
@@ -329,8 +257,6 @@ function handBackStandardAccounts(
       Effect.logError("stripe account not handed back after purge").pipe(
         Effect.annotateLogs({ weddingId, stripeAccountId: accountId }),
       );
-    // Unknown is not "nobody": handing back an account another wedding uses
-    // would end that wedding's gifts. Each is named for a hand fix instead.
     if (held === null) {
       yield* Effect.forEach(candidates, notHandedBack, { discard: true });
       return;
@@ -385,12 +311,6 @@ interface HandBackRunResult {
   more: boolean;
 }
 
-/**
- * Stripe's answer to a read of an account the key cannot reach: one that does
- * not exist, is not connected to the platform, or no longer grants it access
- * (docs.stripe.com/error-codes, `account_invalid`). Another platform's key, or
- * the wrong mode, answers the same, so it counts only beside a control read.
- */
 const unreachable = (error: StripeError): boolean =>
   error.status === 403 && error.code === "account_invalid";
 
@@ -432,8 +352,6 @@ export const maintenanceSweeps = {
       const db = yield* DbService;
       const cutoff = now.getTime() - PREVIEW_STALE_AFTER_MS;
 
-      // Collect the sheet keys BEFORE deleting — once the rows are gone the
-      // keys are unrecoverable (D1 never reaches into R2).
       const stale = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
@@ -473,8 +391,6 @@ export const maintenanceSweeps = {
       yield* Effect.sync(() => metricStalePreviewsSwept("ok", deleted));
       yield* Effect.logInfo("stale-preview sweep complete", { deleted });
 
-      // Best-effort, post-delete (same ordering as the retention sweep): a
-      // reap failure can't leave a live row pointing at a deleted object.
       yield* reapR2Objects(buckets.sheets, "sheets", sheetKeys);
 
       return deleted;
@@ -516,9 +432,6 @@ export const maintenanceSweeps = {
       const failRead = (e: unknown) =>
         new MaintenanceSweepError({ op: "purge_deleted_weddings", reason: String(e) });
 
-      // Two reads, both on the partial index: how many are due and held, and
-      // the first few that are not held. Neither needs the other's answer, so
-      // they go in one batch: one round trip, the run with nothing due included.
       const [totalRows, candidates] = yield* Effect.tryPromise({
         try: async () => {
           const [totalsRead, candidatesRead] = await commitBatchResults(db, [
@@ -532,11 +445,6 @@ export const maintenanceSweeps = {
             db
               .select({
                 id: weddings.id,
-                // The deleter only while they still hold a seat on it. No
-                // route changes the seats of a deleted wedding, so a deleter
-                // with none is a person whose account erasure took it, and
-                // whose profile the erasure's last call has yet to clear: no
-                // log names them.
                 deletedBy: sql<
                   string | null
                 >`CASE WHEN EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(weddings.id)} AND ${weddingHosts.osnProfileId} = ${outerColumn(weddings.deletedByOsnProfileId)}) THEN ${outerColumn(weddings.deletedByOsnProfileId)} END`,
@@ -558,8 +466,6 @@ export const maintenanceSweeps = {
       let held = Number(totals?.held ?? 0);
       const unheld = due - held;
       if (unheld > MAX_PURGES_PER_RUN) {
-        // Not an error: the next run takes the remainder. Logged so a backlog
-        // that never drains is visible rather than silent.
         yield* Effect.logInfo("wedding purge hit its per-run cap", {
           cap: MAX_PURGES_PER_RUN,
           due: unheld,
@@ -634,9 +540,6 @@ export const maintenanceSweeps = {
       const nowS = epochSeconds(now);
       const failRead = (e: unknown) =>
         new MaintenanceSweepError({ op: "hand_back_retired_accounts", reason: String(e) });
-      // The accounts due, or with `accountId` that one if it still is. The
-      // grouped inner read keeps the unreleased rows' rules; the two holds run
-      // once per account that passes them, not once per row.
       const dueAccounts = (limit: number, accountId?: string) =>
         db.all<{ accountId: string }>(
           sql`SELECT candidate.account_id AS accountId FROM (
@@ -666,7 +569,6 @@ export const maintenanceSweeps = {
         });
       }
 
-      // Whether the key reaches this platform's accounts, read at most once.
       let control: boolean | undefined;
       const keyReachesPlatform = Effect.gen(function* () {
         if (control !== undefined) return control;
@@ -695,15 +597,10 @@ export const maintenanceSweeps = {
         Effect.logError("stripe account handed back while a wedding connected it").pipe(
           Effect.annotateLogs({ stripeAccountId: accountId }),
         );
-      // Releases the account's rows and clears a settings row connected at or
-      // before `observedAt` (seconds); answers whether one was cleared.
       const release = (accountId: string, observedAt: number) =>
         registryService
           .detachStripeAccount({ accountId, observedAt })
           .pipe(Effect.tap((cleared) => (cleared ? clearedLog(accountId) : Effect.void)));
-      // After a hand-back, a settings row that names the account connected
-      // while Stripe revoked it. Stripe says which: one it no longer reaches is
-      // cleared, one a new grant reaches stays.
       const settleLateConnect = (accountId: string) =>
         Effect.gen(function* () {
           const [named] = yield* Effect.tryPromise(() =>
@@ -755,13 +652,10 @@ export const maintenanceSweeps = {
 
       const handBack = (accountId: string) =>
         Effect.gen(function* () {
-          // Judged again: a connect or a dispute may have landed since the read.
           const [stillDue] = yield* Effect.tryPromise(() =>
             Promise.resolve(dueAccounts(1, accountId)),
           );
           if (!stillDue) return "held" as const;
-          // A second before the call: a settings row connected at or before it
-          // was revoked with the account.
           const calledAt = (yield* clockSeconds) - 1;
           return yield* stripe
             .deauthorize(accountId)
@@ -791,8 +685,6 @@ export const maintenanceSweeps = {
               ),
             ),
           ),
-          // A write through `dbQuery` dies rather than fails: a defect here
-          // ends this account's step, never the run.
           Effect.catchCause((cause) =>
             Effect.logError("stripe account hand-back failed").pipe(
               Effect.annotateLogs({

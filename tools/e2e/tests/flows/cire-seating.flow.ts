@@ -1,59 +1,3 @@
-/**
- * Cire organiser portal, one sign-in for three weddings: guest email
- * addresses, then the seating chart and its plans, then the file a wedding
- * below Gold takes its plans back in.
- *
- * Guest emails (`CIRE_ORGANISER.emails`: one household, Tanaka — Gus with no
- * address, and Hana with her own). An owner adds Gus's address in the guest
- * editor. The preview asks the owner to confirm the guest agreed, and holds
- * the save until they do; the stored address then carries the owner's
- * attestation. Hana's address, which she gave herself on the invite, shows as
- * hers — text, not a field — and the save leaves it as it is. Then the guest
- * list says who added each address; a spreadsheet's address waits for the same
- * attestation, which a new preview resets; a sheet with a cell that is not an
- * address is refused; and the owner removes Hana's own address in the editor,
- * which asks for no attestation.
- *
- * Change history (the same wedding). A sheet with no address column adds a
- * household, Ito, so it asks for no attestation; the owner opens Change
- * history, reverts that sheet, and is asked to confirm in words that name the
- * guest list alone. Cire-api restores the guest list from the sheet's
- * before-image: the household and its guest are gone, the change reads
- * Reverted, and the address the earlier sheet gave Gus stays.
- *
- * Seating (`CIRE_ORGANISER.seating`: a reception whose one plan, "Plan 1", is
- * in use — Ada and Bo Alpha at Table 1, Cy Charlie at Table 2 — and an after
- * party, inviting Ada, with no plan). The owner opens the seating chart, which
- * shows the reception's plan in use, then sets out the after party. The first
- * table there makes the event's one plan, in use, and the guest seated at it
- * sits in that plan.
- *
- * At the reception the owner copies the plan in use, changes the copy, names
- * it, and finds that the plan it came from is as it was. A guest's reply then
- * changes to "declined": both plans list her for review, and neither moves her
- * seat. The owner puts the copy in use, downloads the venue file, which prints
- * the copy and the after party's plan, and deletes the plan no longer in use;
- * the copy stays in use. Last, on a wedding below Gold that kept two plans
- * (`CIRE_ORGANISER.seatingLocked`), the owner downloads the file Settings
- * offers, which holds every plan.
- *
- * RSVPs (the same wedding). The owner downloads the RSVP sheet from the RSVPs
- * page, before any seating step: the file carries each guest's reply to both
- * events, and seating writes nothing it reads.
- *
- * The whole wedding (the same wedding, still before any seating step). The
- * owner downloads it from Settings › Export as one ZIP: the flow checks its
- * file list, that its RSVP sheet is the one just downloaded byte for byte,
- * that its venue file holds the reception's three seats, that its invite
- * picture is the seeded hero's bytes, and that its manifest calls every file
- * whole.
- *
- * The guest-email, change-history, RSVP and archive steps share this flow's
- * sign-in because `flows.test.ts` caps organiser sign-ins at seven. They run
- * first; the flow's screenshot is the wedding below Gold's Settings page,
- * where it ends.
- */
-
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -84,8 +28,6 @@ const {
 } = CIRE_ORGANISER.emails;
 const EMAILS_CHANGES_API = `${ORIGINS.cireApi}/api/organiser/weddings/${emailsWeddingId}/changes`;
 
-/** The after party's plans in the database: each one's name, whether it is in
- *  use, when it was written, its tables, and who sits where in it. */
 function partyPlans(): Array<{
   name: string;
   selected: number;
@@ -108,7 +50,6 @@ function partyPlans(): Array<{
   return JSON.parse(row?.plans ?? "[]");
 }
 
-/** A guest's address and its consent record, by first name. */
 function addressOf(firstName: string) {
   return queryOne<{
     email: string | null;
@@ -127,7 +68,6 @@ function addressOf(firstName: string) {
   );
 }
 
-/** The guest-email steps, on the page `signInToCireHost` signed in. */
 async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
   const guests = page.getByRole("region", { name: `Guests in ${household}` });
 
@@ -140,7 +80,6 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
     await expect(guests.getByText(guestsOwn.address)).toBeVisible();
     await expect(guests.getByText("added by the guest")).toBeVisible();
   });
-  // Hana's address is text with Remove; only Gus's row has a field to type in.
   flow.check(
     "one address field: the guest without one",
     1,
@@ -204,9 +143,6 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
     await expect(page.getByText("opted out", { exact: false })).toHaveCount(0);
   });
 
-  // The module's view bar holds under the top bar as the list scrolls. This
-  // wedding's list is short, so the window is made short enough to scroll it;
-  // the result is recorded as a sentence, not pixels, so a rerun matches.
   const viewport = page.viewportSize();
   const stuck = await flow.step("the view bar holds under the top bar on Households", async () => {
     await page.setViewportSize({ width: 1280, height: 280 });
@@ -230,8 +166,6 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check("the view bar sticks", "the view bar's top meets the top bar's foot", stuck);
 
-  // The spreadsheet door holds Apply until the organiser ticks the
-  // attestation, and a new preview starts unticked.
   const sheet = (gusAddress: string) =>
     Buffer.from(
       [
@@ -269,7 +203,6 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
     await upload(sheetAddresses.second);
     await expect(attestation).not.toBeChecked();
     await expect(applyImport).toBeDisabled();
-    // Gus withdrew this address on his invite, so the preview says so.
     await expect(
       page.getByText("removed or replaced by the guest", { exact: false }),
     ).toBeVisible();
@@ -280,7 +213,6 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
     const response = page.waitForResponse(
       (r) => r.url() === `${EMAILS_CHANGES_API}/apply` && r.request().method() === "POST",
     );
-    // The panel reloads the page once the apply lands.
     const reloaded = page.waitForEvent("load");
     await applyImport.click();
     const status = (await response).status();
@@ -311,8 +243,6 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
     ).toBeVisible();
   });
 
-  // The organiser may remove an address a guest gave themselves, and undo
-  // that until the save; removing needs no attestation.
   const removed = await flow.step(
     `remove ${guestsOwn.firstName}'s own address in the editor`,
     async () => {
@@ -347,13 +277,11 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
     "none none none",
     `${hanaAfter?.email ?? "none"} ${hanaAfter?.source ?? "none"} ${hanaAfter?.version ?? "none"}`,
   );
-  // Let the save finish closing before the next steps navigate away.
   await expect(dialog).toBeHidden();
 
   await revertSteps(flow, page, { apply: applyImport, attestation });
 }
 
-/** The wedding's guest households, by name, sorted and comma-joined. */
 function householdsInDb(): string {
   const row = queryOne<{ names: string | null }>(
     DB_FILES.cire,
@@ -364,12 +292,6 @@ function householdsInDb(): string {
   return row?.names ?? "";
 }
 
-/**
- * Change history, on the guest-email wedding: a sheet with no address column
- * adds a household, so it asks for no attestation and changes no address; the
- * owner reverts it from Change history and the household is gone again, while
- * the address the earlier sheet gave Gus stays.
- */
 async function revertSteps(
   flow: Flow,
   page: Page,
@@ -380,7 +302,6 @@ async function revertSteps(
   const history = page
     .locator("details")
     .filter({ has: page.locator("summary", { hasText: "Change history" }) });
-  // The change the sheet makes, as the history summarises it.
   const addedRow = history.getByRole("listitem").filter({ hasText: "+1 guests, +1 families" });
 
   const added = await flow.step(
@@ -442,7 +363,6 @@ async function revertSteps(
     const reverted = page.waitForResponse(
       (r) => r.url() === `${EMAILS_CHANGES_API}/revert` && r.request().method() === "POST",
     );
-    // The history reloads the page once the revert lands.
     const reloaded = page.waitForEvent("load");
     await addedRow.getByRole("button", { name: "Revert" }).click();
     const status = (await reverted).status();
@@ -493,8 +413,6 @@ async function revertSteps(
 
 const COPY = "Garden";
 
-/** Each plan of the reception in the database, by name: whether it is in use,
- *  and who sits at which table, as `guest@table`, sorted. */
 function plansInDb(): Record<string, { selected: number; seats: string }> {
   const row = queryOne<{ plans: string | null }>(
     DB_FILES.cire,
@@ -529,10 +447,8 @@ const CHANGED = seats(
   [cy.guestId, tables.one],
 );
 
-/** Whether `target` holds the page's focus. */
 const holdsFocus = (target: Locator) => target.evaluate((el) => el === document.activeElement);
 
-/** The guests the "Not seated" list shows, by name, in order. */
 async function notSeated(page: Page): Promise<string> {
   const names = await page
     .getByRole("region", { name: "Not seated" })
@@ -541,14 +457,12 @@ async function notSeated(page: Page): Promise<string> {
   return names.map((label) => label.replace(/^Seat /, "")).join(", ");
 }
 
-/** The "Needs review" lines the plan on screen shows, in order. */
 async function reviewLines(page: Page): Promise<string> {
   const notice = page.locator("section", { has: page.getByText(/^Needs review/) });
   if ((await notice.count()) === 0) return "";
   return (await notice.locator("li").allTextContents()).join(" | ");
 }
 
-/** Opens `name` from the plan picker and waits for its chart. */
 async function openPlan(page: Page, name: string, selectedLabel = name): Promise<void> {
   const chart = page.waitForResponse(
     (r) =>
@@ -559,8 +473,6 @@ async function openPlan(page: Page, name: string, selectedLabel = name): Promise
   await chart;
 }
 
-/** Downloads the venue file from the Seating module, with its lines joined by
- *  `\n`. */
 async function venueFile(page: Page): Promise<string> {
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download seating CSV" }).click();
@@ -577,8 +489,6 @@ test("cire-seating", async ({ page, flow }) => {
 
   const rsvps = await flow.step("download the RSVP sheet from the RSVPs page", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/rsvps`);
-    // The event strip is the RSVPs page's alone, and the download ends its
-    // row: once the strip is drawn, the button is this page's.
     await expect(page.getByRole("tablist", { name: "Events" })).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download RSVPs CSV" }).click();
@@ -591,8 +501,6 @@ test("cire-seating", async ({ page, flow }) => {
   flow.check("the RSVP sheet is named for the wedding", `cire-rsvps-${slug}.csv`, rsvps.name);
   flow.check(
     "the RSVP sheet holds every guest's reply to each event",
-    // Only Ada is invited to the after party, so only her row has a reply
-    // there; Bo's and Cy's cells for it are empty, not "No response".
     [
       `Family Code,Family Name,Guest First Name,Guest Last Name,Reception,Reception Dietary,${party.name},${party.name} Dietary,Recorded By,Plus-one Of`,
       "TESTSEAT-ALP-0001,Alpha,Ada,Alpha,Attending,,No response,,Guest,",
@@ -977,8 +885,6 @@ test("cire-seating", async ({ page, flow }) => {
   flow.check(`${COPY} still in use`, 1, plansInDb()[COPY]?.selected ?? -1);
   flow.check(`${COPY}'s seats as they were`, CHANGED, plansInDb()[COPY]?.seats ?? "missing");
 
-  // A blank plan is drawn from the chart the view holds, with no read; a real
-  // read of it afterwards must show the same guests waiting for a seat.
   const BLANK = "Plan 2";
   const blank = await flow.step("start a blank plan", async () => {
     const reads: string[] = [];
@@ -1028,8 +934,6 @@ test("cire-seating", async ({ page, flow }) => {
   const locked = CIRE_ORGANISER.seatingLocked;
   const taken = await flow.step("take every plan back from a wedding below Gold", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${locked.weddingId}/settings/wedding`);
-    // Two plans: one seat in the plan in use, two in the other, and no empty
-    // table.
     await expect(page.getByText("Your 3 seating entries are still here.")).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download as CSV" }).click();

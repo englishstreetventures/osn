@@ -1,21 +1,4 @@
 /**
- * The invite typography options: heading size / weight / style plus body
- * weight / style. Global — one setting per invite, alongside the two font
- * faces — and CLOSED, for the same reason `FONT_CHOICES` is: only the KEY is
- * ever persisted or sent over the wire, and every key resolves here to a fixed
- * CSS value, so free text can never reach a rendered `style`.
- *
- * Like the font stacks, this map is the single copy every side of the boundary
- * imports: the API's `Schema.Literal(...)` enums, the guest site's root
- * variables, and the organiser's live preview. `"default"` (or an unknown /
- * absent key) resolves to `null` — emit nothing and let the design pack's
- * built-in literal win — so an un-configured invite renders exactly as it
- * always has.
- */
-
-// ── Choices ───────────────────────────────────────────────────────────────────
-
-/**
  * Heading size, as a multiplier on each pack's existing `clamp(...)` — the
  * packs keep their own responsive curves, the organiser just nudges the whole
  * family. Three steps: fewer decisions than a free size, and a step is big
@@ -60,12 +43,6 @@ const FONT_STYLE_VALUES = {
   italic: "italic",
 } satisfies Record<string, string>;
 
-// ── Resolution ────────────────────────────────────────────────────────────────
-
-// `Object.hasOwn` (not a bare index) so prototype-chain keys ("constructor",
-// "toString", …) resolve to null like any other unknown key — this resolver is
-// the render-time half of the injection defence, so it must stay closed for
-// EVERY string, not just ones that miss the prototype.
 function ownValue(map: Record<string, string>, choice: string): string | null {
   return Object.hasOwn(map, choice) ? map[choice] : null;
 }
@@ -87,8 +64,6 @@ export function fontStyleValue(choice: string | null | undefined): string | null
   if (!choice || choice === "default") return null;
   return ownValue(FONT_STYLE_VALUES, choice);
 }
-
-// ── Root variables ────────────────────────────────────────────────────────────
 
 /**
  * The five typography settings as they ride on the invite theme. Every field
@@ -184,8 +159,6 @@ export const TYPOGRAPHY_VAR_KEYS = Object.values(
 export function typographyVars(settings: Partial<TypographySettings> | null | undefined) {
   const vars: Record<string, string> = {};
   if (!settings) return vars;
-  // Property names come from TYPOGRAPHY_VAR_NAMES, so the emitter, the guest's
-  // allow-list and every consumer's `var()` reference share one spelling.
   const scale = headingScale(settings.headingSize);
   if (scale) vars[TYPOGRAPHY_VAR_NAMES.headingSize] = scale;
   const headingWeight = fontWeightValue(settings.headingWeight);

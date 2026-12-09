@@ -1,16 +1,3 @@
-/**
- * OIDC provider route tests.
- *
- * The load-bearing rule under test is the two-tier error delivery of RFC 6749
- * §4.1.2.1: until the client and its redirect URI are both known-good, an error
- * must be RENDERED. Redirecting to a URI the request itself supplied would make
- * the identity provider an open redirect, which is the first link in most
- * account-takeover chains — so the "renders, does not redirect" assertions here
- * are security tests, not shape tests.
- *
- * See [[wiki/osn/oidc-provider]].
- */
-
 import { createHash } from "node:crypto";
 
 import type { Db } from "@osn/db/service";
@@ -31,7 +18,6 @@ import { createDefaultCeremonyStores } from "../../src/services/auth/stores";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createFakeNamespace } from "../helpers/coordination-namespace";
 import { createTestLayerWithSqlite } from "../helpers/db";
-// Wrapped factory (trust XFF under app.handle). See helpers/routes.
 import { registeredResponse, registerThroughRoutes } from "../helpers/registration";
 import { createAuthRoutes, type AuthRateLimiters } from "../helpers/routes";
 import { noneAttestation, type CreationOptions } from "../helpers/soft-authenticator";
@@ -50,23 +36,15 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/** Anything that answers a `Request`: the auth routes alone, or the whole app. */
 interface HandlesRequests {
   handle: (request: Request) => Promise<Response>;
 }
 
 interface Harness {
   app: ReturnType<typeof createAuthRoutes>;
-  /** Every mail the log transport captured, for reading a sign-up link back. */
   recorded: () => readonly RecordedEmail[];
   seedClient: (overrides?: Partial<SeedClient>) => void;
-  /** Raw DB handle — used to age sessions for auth_time / max_age tests. */
   sqlite: ReturnType<typeof createTestLayerWithSqlite>["sqlite"];
-  /**
-   * The harness's own layer, for tests that need to drive the auth service
-   * directly rather than through a route — minting a restricted recovery
-   * session, which no route does.
-   */
   layer: ReturnType<typeof createTestLayerWithSqlite>["layer"];
 }
 
@@ -78,7 +56,6 @@ interface SeedClient {
   firstParty: boolean;
 }
 
-/** Inserts a relying party into `oauth_clients` on the given database. */
 function seedClientRow(
   sqlite: ReturnType<typeof createTestLayerWithSqlite>["sqlite"],
   overrides: Partial<SeedClient> = {},
@@ -131,10 +108,6 @@ function setup(
   };
 }
 
-/**
- * Registers an account and adds its first passkey; returns its session cookie
- * + a bearer access token, both of the ordinary session the passkey earns.
- */
 async function register(
   h: Harness,
   email: string,
@@ -146,18 +119,11 @@ async function register(
   return { cookie: token!, accessToken: done.accessToken };
 }
 
-/** Registers an account and returns its session cookie header value. */
 async function signIn(h: Harness, email: string, handle: string): Promise<string> {
   return (await register(h, email, handle)).cookie;
 }
 
-/**
- * Ages every session in the harness by `seconds`, so a "signed in a while
- * ago" device can be simulated without waiting.
- */
 function ageSessions(h: Harness, seconds: number): void {
-  // `authenticated_at` is the real auth_time (survives rotation); `created_at`
-  // is kept in lockstep so the aged session is internally consistent.
   h.sqlite.run(
     `UPDATE sessions SET created_at = created_at - ${seconds}, authenticated_at = COALESCE(authenticated_at, created_at) - ${seconds}`,
   );
@@ -169,7 +135,6 @@ function authorizeUrl(params: Record<string, string>): string {
   return url.toString();
 }
 
-/** The parameter set every well-formed request in these tests starts from. */
 const goodParams = {
   client_id: "cid_rp",
   redirect_uri: REDIRECT_URI,
@@ -180,10 +145,6 @@ const goodParams = {
   code_challenge_method: "S256",
 };
 
-/**
- * Both places `GET /authorize` renders its own page serve it under a policy
- * that allows its inline style and nothing else, and with no MIME sniffing.
- */
 function expectErrorPageHeaders(res: Response): void {
   expect(res.headers.get("content-security-policy")).toBe(
     AUTHORIZE_ERROR_HEADERS["content-security-policy"],
@@ -202,7 +163,6 @@ describe("GET /authorize", () => {
 
     expect(res.status).toBe(401);
     expect(res.headers.get("location")).toBeNull();
-    // A top-level navigation renders a branded HTML page, not raw JSON.
     expect(res.headers.get("content-type")).toContain("text/html");
     expectErrorPageHeaders(res);
     const body = await res.text();
@@ -218,12 +178,10 @@ describe("GET /authorize", () => {
     );
 
     expect(res.status).toBe(400);
-    // The open-redirect guard: nothing may point a browser at an unvalidated URI.
     expect(res.headers.get("location")).toBeNull();
     expect(res.headers.get("content-type")).toContain("text/html");
     const body = await res.text();
     expect(body).toContain("This sign-in link is malformed or has expired");
-    // Never reflect the attacker-supplied redirect URI into the page.
     expect(body).not.toContain("attacker.example");
   });
 
@@ -246,7 +204,6 @@ describe("GET /authorize", () => {
     expect(loc.origin + loc.pathname).toBe(REDIRECT_URI);
     expect(loc.searchParams.get("error")).toBe("unsupported_response_type");
     expect(loc.searchParams.get("state")).toBe("st_123");
-    // RFC 9207: the issuer identifier rides along on the error redirect too.
     expect(loc.searchParams.get("iss")).toBeTruthy();
   });
 
@@ -286,8 +243,6 @@ describe("GET /authorize", () => {
   });
 
   it("answers 503, and sends the browser nowhere, when the request cannot be parked", async () => {
-    // A redirect to the consent UI carrying an id that was never stored would
-    // strand the user on a screen that cannot load; a 503 says retry.
     const fake = createFakeNamespace();
     fake.failWhen((call) => call.store === "oidc_authorize_request");
     const h = setup({
@@ -318,8 +273,6 @@ describe("GET /authorize", () => {
   });
 
   it("sends a rotated-out cookie to sign-in even when its rotation record cannot be read", async () => {
-    // Reuse detection fails closed on a read error, but at the authorization
-    // endpoint a cookie that does not resolve is "not signed in", never a 5xx.
     const h = setup();
     h.seedClient();
     const cookie = await signIn(h, "rotated@example.com", "rotated_user");
@@ -384,12 +337,6 @@ describe("GET /authorize", () => {
     expect(loc.searchParams.get("reason")).toBe("select_account");
   });
 
-  /**
-   * `prompt=select_account` is how a relying party on a shared browser stops a
-   * previous person's account being re-granted silently, so it must park even
-   * when a consent covering the scopes is on record — the case where every
-   * other branch would hand back a code with no screen.
-   */
   it("parks prompt=select_account when a third-party consent is on record", async () => {
     const h = setup();
     h.seedClient();
@@ -402,7 +349,6 @@ describe("GET /authorize", () => {
         body: JSON.stringify({ requestId, profileId, approved: true }),
       }),
     );
-    // The consent is live: a plain request is answered silently.
     const silent = await h.app.handle(
       new Request(authorizeUrl(goodParams), { headers: { cookie: sessionCookie } }),
     );
@@ -423,7 +369,6 @@ describe("GET /authorize", () => {
     const h = setup();
     h.seedClient({ firstParty: true });
     const cookie = await signIn(h, "selectfp@example.com", "selectfp_user");
-    // The first-party short-cut records consent as it hands back the code.
     const first = await h.app.handle(
       new Request(authorizeUrl(goodParams), { headers: { cookie } }),
     );
@@ -490,12 +435,9 @@ describe("GET /authorize", () => {
 });
 
 describe("renderAuthorizeErrorPage", () => {
-  // The page names the trouble in words; the wire code means nothing to the
-  // person reading and is printed nowhere in it.
   it("renders each known code's own copy, and never the code", () => {
     const invalidClient = renderAuthorizeErrorPage("invalid_client", "Musubi");
     expect(invalidClient).toContain("We don't recognise the app that sent you here");
-    // The three codes are distinguishable, not three copies of one assertion.
     expect(invalidClient).not.toContain("This sign-in link is malformed or has expired");
 
     const invalidRequest = renderAuthorizeErrorPage("invalid_request", "Musubi");
@@ -527,10 +469,6 @@ describe("renderAuthorizeErrorPage", () => {
   });
 
   it("does not resolve a planted Object.prototype member as copy", () => {
-    // Guard pin matching the house form in
-    // musubi/social/tests/components/AuthorizePage.test.tsx. Non-enumerable, so
-    // no unrelated `for...in` loop across the test run can see it, and
-    // removed again in `finally`.
     const proto = Object.prototype as Record<string, unknown>;
     expect(Object.hasOwn(proto, "plantedCopy")).toBe(false);
     Object.defineProperty(proto, "plantedCopy", {
@@ -584,7 +522,6 @@ describe("GET /authorize/context", () => {
     };
     expect(body.client.clientId).toBe("cid_rp");
     expect(body.client.firstParty).toBe(false);
-    // Verifiable identity signal: the host the code is delivered to.
     expect(body.client.redirectDomain).toBe("rp.example.com");
     expect(body.scopes).toEqual(["openid", "profile"]);
     expect(body.signedIn).toBe(true);
@@ -608,7 +545,6 @@ describe("GET /authorize/context", () => {
     expect(body.profiles).toEqual([]);
   });
 
-  /** Reads the context for a parked request with the given Cookie header. */
   async function readContext(
     h: Harness,
     requestId: string,
@@ -652,7 +588,6 @@ describe("GET /authorize/context", () => {
     );
     expect(decision.status).toBe(200);
 
-    // A covered consent skips the screen, so the returning visit asks for it.
     const again = await startAuthorize(h, sessionCookie, { ...goodParams, prompt: "consent" });
     const linked = await readContext(h, again.requestId, `${sessionCookie}; ${again.binding}`);
     expect(linked.status).toBe(200);
@@ -660,7 +595,6 @@ describe("GET /authorize/context", () => {
     expect(linked.body.linkedProfileId).toBe(linked.body.profiles[0]!.id);
     expect(linked.body.linkedProfileId).toBe(first.profileId);
 
-    // The same account has no consent on record for a second client.
     const other = await startAuthorize(h, sessionCookie, {
       ...goodParams,
       client_id: "cid_other",
@@ -722,11 +656,6 @@ describe("GET /authorize/context", () => {
   });
 });
 
-/**
- * Starts an authorize flow that needs interaction. Returns the parked request
- * id and the browser-binding cookie the response set as a `name=value`
- * pair ready to join onto a Cookie header.
- */
 async function startAuthorize(
   h: { app: HandlesRequests },
   cookie: string | null,
@@ -744,10 +673,6 @@ async function startAuthorize(
   return { requestId, binding };
 }
 
-/**
- * Drives a third-party request to the consent screen and returns its inputs.
- * `cookie` is the session + binding pair every context/decision call needs.
- */
 async function parkRequest(
   h: Harness,
   sessionCookie: string,
@@ -761,13 +686,6 @@ async function parkRequest(
   return { requestId, profileId: profiles[0].id, cookie };
 }
 
-/**
- * `store`, and `pairs(k)`: the next `2k` calls that read an entry — `get`, and
- * the single-use `consume` — run as they arrive, two at a time, and neither of
- * a pair answers until both have run. Every other call goes straight through.
- * A read left without its pair for two seconds fails, saying so; a passing run
- * never reaches the bound.
- */
 function readsInPairs<V>(store: CeremonyStore<V>) {
   let left = 0;
   let waiting: (() => void)[] = [];
@@ -837,10 +755,7 @@ describe("POST /authorize/decision", () => {
     );
 
     expect(res.status).toBe(200);
-    // JSON, not a 302: a fetch would follow a redirect instead of handing it
-    // to the consent screen.
     expect(res.headers.get("location")).toBeNull();
-    // The consumed binding cookie is expired rather than left to linger.
     expect(res.headers.get("set-cookie")).toContain(`osn_${requestId}=;`);
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
     const body = (await res.json()) as { redirectTo: string };
@@ -865,7 +780,6 @@ describe("POST /authorize/decision", () => {
 
     const body = (await res.json()) as { redirectTo: string };
     expect(new URL(body.redirectTo).searchParams.get("error")).toBe("access_denied");
-    // A refusal consumes the request too, so its binding cookie clears as well.
     expect(res.headers.get("set-cookie")).toContain(`osn_${requestId}=;`);
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
   });
@@ -892,10 +806,6 @@ describe("POST /authorize/decision", () => {
   });
 
   it("answers exactly one of two decisions sent at once on one request", async () => {
-    // Each decision reads the parked request, then claims it. Both reads run
-    // before either answers, and both claims likewise, so the claim alone
-    // decides: one that read the entry and then deleted it would let both
-    // decisions through.
     const stores = createDefaultCeremonyStores();
     const reads = readsInPairs(stores.authorizeRequests);
     const h = setup({ ceremonyStores: { ...stores, authorizeRequests: reads.store } });
@@ -917,13 +827,6 @@ describe("POST /authorize/decision", () => {
     expect(statuses.toSorted()).toEqual([200, 400]);
   });
 
-  /**
-   * "Use another account" on the account screen: the request was parked under
-   * one account, a second account signs in on the same browser (replacing the
-   * session cookie), and that second account answers. The binding cookie ties
-   * the request to the browser, not to the account that parked it, so the code
-   * goes to the account that decided.
-   */
   it("lets the account that signed in after parking answer a select_account request", async () => {
     const h = setup();
     h.seedClient({ firstParty: true });
@@ -964,7 +867,6 @@ describe("POST /authorize/decision", () => {
     const sessionCookie = await signIn(h, "owner@example.com", "owner_user");
     const otherCookie = await signIn(h, "other@example.com", "other_user");
     const { requestId, cookie } = await parkRequest(h, sessionCookie);
-    // The other account learns its own profile id from its own flow.
     const { profileId: otherProfileId } = await parkRequest(h, otherCookie);
 
     const res = await h.app.handle(
@@ -1004,20 +906,9 @@ describe("POST /authorize/decision", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// POST /authorize/decline — a refusal from a browser that holds no session.
-//
-// The binding cookie is the only proof that this browser started the flow, so
-// each test below pins what that proof buys: it ends its own parked request
-// with `access_denied`, once, through the decision's rate limit, and nothing
-// more. Never a code, never another browser's request, never a value the page
-// chose, and never a read of the session cookie.
-// ---------------------------------------------------------------------------
-
 const DECLINE_URL = "http://localhost/authorize/decline";
 const UNKNOWN_REQUEST_ID = "oar_ffffffffffff";
 
-/** A decline for `requestId`, with `cookie` as the Cookie header when given. */
 function declineRequest(
   requestId: string,
   cookie: string | null,
@@ -1034,7 +925,6 @@ function declineRequest(
   });
 }
 
-/** An approval sent to `/authorize/decision`. */
 function approvalRequest(
   requestId: string,
   profileId: string,
@@ -1052,7 +942,6 @@ function approvalRequest(
   });
 }
 
-/** The profile a signed-in browser would approve with, read from the context. */
 async function firstProfileId(h: Harness, requestId: string, cookie: string): Promise<string> {
   const res = await h.app.handle(
     new Request(`http://localhost/authorize/context?request=${requestId}`, { headers: { cookie } }),
@@ -1061,11 +950,6 @@ async function firstProfileId(h: Harness, requestId: string, cookie: string): Pr
   return profiles[0]!.id;
 }
 
-/**
- * Asserts the refusal a `goodParams` request must produce: the registered
- * redirect URI with exactly these four parameters — so a `code`, a second
- * `state` or anything the body sent fails it.
- */
 function expectRefusalRedirect(redirectTo: string): void {
   const url = new URL(redirectTo);
   expect(url.origin + url.pathname).toBe(REDIRECT_URI);
@@ -1078,7 +962,6 @@ function expectRefusalRedirect(redirectTo: string): void {
   ]);
 }
 
-/** A harness whose parked requests live in the Durable Object store, as deployed. */
 function setupWithDurableRequests(rateLimiters?: AuthRateLimiters) {
   const fake = createFakeNamespace();
   const h = setup(
@@ -1102,9 +985,7 @@ describe("POST /authorize/decline", () => {
     const res = await h.app.handle(declineRequest(requestId, binding));
 
     expect(res.status).toBe(200);
-    // JSON, not a 302: the page navigates itself.
     expect(res.headers.get("location")).toBeNull();
-    // The body carries the app's `state`; no cache may keep it.
     expect(res.headers.get("cache-control")).toBe("no-store");
     const { redirectTo } = (await res.json()) as { redirectTo: string };
     expectRefusalRedirect(redirectTo);
@@ -1137,22 +1018,14 @@ describe("POST /authorize/decline", () => {
       error_description: "Unknown or expired request",
     });
 
-    for (const cookie of [
-      null,
-      // Another request's cookie, as that browser holds it.
-      b.binding,
-      // Another request's secret under this request's cookie name.
-      `osn_${a.requestId}=${secretOf(b.binding)}`,
-    ]) {
+    for (const cookie of [null, b.binding, `osn_${a.requestId}=${secretOf(b.binding)}`]) {
       const res = await h.app.handle(declineRequest(a.requestId, cookie));
       expect(res.status).toBe(400);
       expect(res.headers.get("cache-control")).toBe("no-store");
       expect(await res.text()).toBe(unknownBody);
-      // A refusal leaves the real browser's cookie alone.
       expect(res.headers.get("set-cookie")).toBeNull();
     }
 
-    // The real browser's flow is untouched: it signs in and approves.
     const session = await signIn(h, "survivor@example.com", "survivor_user");
     const cookie = `${session}; ${a.binding}`;
     const profileId = await firstProfileId(h, a.requestId, cookie);
@@ -1168,7 +1041,6 @@ describe("POST /authorize/decline", () => {
     const { requestId, binding } = await startAuthorize(h, null);
     const unknownBody = await (await h.app.handle(declineRequest(UNKNOWN_REQUEST_ID, null))).text();
 
-    // Past the request's 600-second life.
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601_000);
     const res = await (async () => {
       try {
@@ -1193,7 +1065,6 @@ describe("POST /authorize/decline", () => {
     expect(bindingOnly.status).toBe(401);
     expect(h.sqlite.query("SELECT 1 FROM oauth_authorization_codes").all()).toEqual([]);
 
-    // The request survives: with the session as well, the approval goes through.
     const withSession = await h.app.handle(
       approvalRequest(requestId, profileId, `${session}; ${binding}`),
     );
@@ -1254,8 +1125,6 @@ describe("POST /authorize/decline", () => {
     expect(((await replay.json()) as { error: string }).error).toBe("invalid_request");
   });
 
-  // Two identical declines run in lockstep, so a read followed by a delete
-  // would let both through; only an atomic claim answers one of them.
   it.each([
     ["in-memory", () => setup()],
     ["Durable Object", () => setupWithDurableRequests().h],
@@ -1308,7 +1177,6 @@ describe("POST /authorize/decline", () => {
     expect(eleventh.status).toBe(429);
     expect(await eleventh.json()).toEqual({ error: "rate_limited" });
 
-    // Another address keeps its own budget.
     const other = await h.app.handle(
       declineRequest(UNKNOWN_REQUEST_ID, null, { headers: { "x-forwarded-for": "198.51.100.2" } }),
     );
@@ -1376,7 +1244,6 @@ describe("POST /authorize/decline", () => {
 
     expect(res.status).toBe(200);
     expect(lastUsed()).toEqual([{ last_used_at: hourAgo }]);
-    // The control: a route that does resolve this cookie stamps the column.
     await startAuthorize(h, session);
     expect(lastUsed()).not.toEqual([{ last_used_at: hourAgo }]);
   });
@@ -1430,13 +1297,10 @@ describe("POST /authorize/decline", () => {
 
     const res = await h.app.handle(declineRequest(requestId, binding));
 
-    // An unclaimed request is still live, so no refusal may reach the app
-    // and the binding cookie stays.
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: string }).error).toBe("temporarily_unavailable");
     expect(res.headers.get("set-cookie")).toBeNull();
 
-    // Once the store answers, the same decline goes through.
     fake.failWhen(null);
     expect((await h.app.handle(declineRequest(requestId, binding))).status).toBe(200);
   });
@@ -1459,15 +1323,9 @@ describe("POST /authorize/decline", () => {
   });
 });
 
-/** A client address for whole-app requests; the app trusts one proxy hop. */
 const FULL_APP_IP = { "x-forwarded-for": "203.0.113.7" };
-/** An origin the local CORS fallback allows, so a POST clears the Origin guard. */
 const ALLOWED_ORIGIN = "http://localhost:1422";
 
-/**
- * The whole app on the local tier, built as the Workers entry builds it: no
- * observability plugin, so no ahead-of-time compilation either.
- */
 async function buildFullApp() {
   const { layer, sqlite } = createTestLayerWithSqlite();
   const built = await buildAppDeps(
@@ -1496,13 +1354,9 @@ describe("POST /authorize/decline in the whole app", () => {
 
     expect((await send(null)).status).toBe(403);
     expect((await send("https://evil.example")).status).toBe(403);
-    // The control: an allowed origin reaches the route, which knows no such id.
     expect((await send(ALLOWED_ORIGIN)).status).toBe(400);
   });
 
-  // The compiled handler strips unknown body fields before it validates, so
-  // the route tests above see a plain decline. This one validates first, so
-  // the same body fails validation. Either way, nothing mints a code.
   it("refuses approved and profileId in the body on the Workers handler, and mints nothing", async () => {
     const { app, sqlite } = await buildFullApp();
     const { requestId, binding } = await startAuthorize({ app }, null, goodParams, FULL_APP_IP);
@@ -1519,7 +1373,6 @@ describe("POST /authorize/decline in the whole app", () => {
     expect(await withExtras.text()).not.toContain("cod_");
     expect(sqlite.query("SELECT 1 FROM oauth_authorization_codes").all()).toEqual([]);
 
-    // The refused body burnt nothing: a plain decline still ends the request.
     const plain = await send({});
     expect(plain.status).toBe(200);
     const url = new URL(((await plain.json()) as { redirectTo: string }).redirectTo);
@@ -1529,7 +1382,6 @@ describe("POST /authorize/decline in the whole app", () => {
   });
 });
 
-/** Runs a whole authorization and hands back a redeemable code. */
 async function mintCode(h: Harness, email: string, handle: string): Promise<string> {
   const sessionCookie = await signIn(h, email, handle);
   const { requestId, profileId, cookie } = await parkRequest(h, sessionCookie);
@@ -1578,7 +1430,6 @@ describe("POST /oidc/token", () => {
     };
     expect(body.token_type).toBe("Bearer");
     expect(body.scope).toBe("openid profile");
-    // A pairwise subject, never the profile id itself.
     const claims = JSON.parse(
       Buffer.from(body.id_token.split(".")[1], "base64url").toString("utf8"),
     ) as { sub: string; aud: string; iss: string };
@@ -1615,7 +1466,6 @@ describe("POST /oidc/token", () => {
     const h = setup();
     h.seedClient({ firstParty: true });
     const cookie = await signIn(h, "fp@example.com", "fp_user");
-    // First party skips consent, so /authorize hands back a code directly.
     const authRes = await h.app.handle(
       new Request(authorizeUrl(goodParams), { headers: { cookie } }),
     );
@@ -1641,7 +1491,6 @@ describe("POST /oidc/token", () => {
     };
     const profile = h.sqlite.query("SELECT id FROM users LIMIT 1").get() as { id: string };
     expect(claims.osn_profile_id).toBe(profile.id);
-    // The subject stays pairwise — the extra claim is additive, not a swap.
     expect(claims.sub).toMatch(/^pw_/);
     expect(claims.sub).not.toBe(profile.id);
   });
@@ -1808,8 +1657,6 @@ describe("browser binding", () => {
     const cookie = await signIn(h, "bindctx@example.com", "bindctx_user");
     const { requestId } = await startAuthorize(h, cookie);
 
-    // Session cookie present, binding cookie absent — another signed-in
-    // browser that somehow learned the request id.
     const res = await h.app.handle(
       new Request(`http://localhost/authorize/context?request=${requestId}`, {
         headers: { cookie },
@@ -1835,8 +1682,6 @@ describe("browser binding", () => {
     expect(forged.status).toBe(400);
     expect(((await forged.json()) as { error: string }).error).toBe("invalid_request");
 
-    // The parked request survives the forged attempt: the real browser,
-    // holding the binding cookie, can still approve it.
     const real = await h.app.handle(
       new Request("http://localhost/authorize/decision", {
         method: "POST",
@@ -1866,7 +1711,6 @@ describe("browser binding", () => {
     const fake = await decideWithout("oar_ffffffffffff");
     expect(real.status).toBe(400);
     expect(fake.status).toBe(400);
-    // Byte-identical bodies: a real-but-unbound id must not be distinguishable.
     expect(await real.json()).toEqual(await fake.json());
   });
 });
@@ -1918,7 +1762,6 @@ describe("auth freshness", () => {
     const h = setup();
     h.seedClient();
     const sessionCookie = await signIn(h, "fresh@example.com", "fresh_user");
-    // The session predates the parked request by a comfortable margin.
     ageSessions(h, 60);
 
     const { requestId, binding } = await startAuthorize(h, sessionCookie, {
@@ -1946,8 +1789,6 @@ describe("auth freshness", () => {
     expect(staleAttempt.status).toBe(400);
     expect(((await staleAttempt.json()) as { error: string }).error).toBe("login_required");
 
-    // Simulate the fresh sign-in the screen would drive: the session row is
-    // re-created (created_at moves past the park instant). Same request id.
     h.sqlite.run(
       `UPDATE sessions SET created_at = created_at + 120, authenticated_at = COALESCE(authenticated_at, created_at) + 120`,
     );
@@ -1982,8 +1823,6 @@ describe("auth freshness", () => {
         }),
       );
 
-    // The account the registration screen makes is a new session, so the same
-    // freshness rule that backs prompt=login has to hold here.
     const staleAttempt = await decide();
     expect(staleAttempt.status).toBe(400);
     expect(((await staleAttempt.json()) as { error: string }).error).toBe("login_required");
@@ -2024,7 +1863,6 @@ describe("auth freshness", () => {
     const claims = JSON.parse(
       Buffer.from(id_token.split(".")[1], "base64url").toString("utf8"),
     ) as { auth_time: number };
-    // The session is two hours old; auth_time must say so.
     expect(claims.auth_time).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) - 7000);
   });
 
@@ -2034,9 +1872,6 @@ describe("auth freshness", () => {
     const sessionCookie = await signIn(h, "strip@example.com", "strip_user");
     ageSessions(h, 60);
 
-    // The attacker path: strip the session cookie on the /authorize
-    // navigation so the park records no session — the freshness demand must
-    // be recorded anyway.
     const { requestId, binding } = await startAuthorize(h, null, {
       ...goodParams,
       prompt: "login",
@@ -2062,7 +1897,6 @@ describe("auth freshness", () => {
     expect(stale.status).toBe(400);
     expect(((await stale.json()) as { error: string }).error).toBe("login_required");
 
-    // A session created after the park (a real re-login) is accepted.
     h.sqlite.run(
       `UPDATE sessions SET created_at = created_at + 120, authenticated_at = COALESCE(authenticated_at, created_at) + 120`,
     );
@@ -2114,7 +1948,6 @@ describe("token typing", () => {
 });
 
 describe("connections", () => {
-  /** Registers, links the account to cid_rp, returns the bearer token. */
   async function linkAccount(h: Harness, email: string, handle: string): Promise<string> {
     const { cookie: sessionCookie, accessToken } = await register(h, email, handle);
     const { requestId, profileId, cookie } = await parkRequest(h, sessionCookie);
@@ -2166,7 +1999,6 @@ describe("connections", () => {
     const after = (await emptyRes.json()) as { connections: unknown[] };
     expect(after.connections).toHaveLength(0);
 
-    // Revoking again finds nothing live.
     const again = await h.app.handle(
       new Request("http://localhost/oidc/connections/cid_rp", {
         method: "DELETE",
@@ -2194,7 +2026,6 @@ describe("connections", () => {
     );
     expect(decision.status).toBe(200);
 
-    // The consent is on record: a silent request gets a code before the revoke.
     const before = await h.app.handle(
       new Request(authorizeUrl({ ...goodParams, prompt: "none" }), {
         headers: { cookie: sessionCookie },
@@ -2263,8 +2094,6 @@ describe("connections", () => {
     h.seedClient();
     const code = await mintCode(h, "midflight@example.com", "midflight_user");
 
-    // Revoke directly in the DB — simulating the race where a code slips past
-    // the revoke route's delete — so only the exchange-time re-check can act.
     h.sqlite.run(`UPDATE oauth_consents SET revoked_at = 1 WHERE client_id = 'cid_rp'`);
 
     const res = await h.app.handle(
@@ -2292,7 +2121,6 @@ describe("auth freshness boundaries", () => {
       new Request(authorizeUrl({ ...goodParams, max_age: "3605" }), { headers: { cookie } }),
     );
 
-    // Not stale — the flow proceeds to the consent question, not to login.
     const loc = new URL(res.headers.get("location")!);
     expect(loc.searchParams.get("reason")).toBe("consent");
   });
@@ -2336,7 +2164,6 @@ describe("auth freshness boundaries", () => {
 });
 
 describe("re-consent (recordConsent conflict path)", () => {
-  /** Full authorize→context→decision round for the given params. */
   async function approve(
     h: Harness,
     sessionCookie: string,
@@ -2369,8 +2196,6 @@ describe("re-consent (recordConsent conflict path)", () => {
     );
 
     expect((await approve(h, sessionCookie, { ...goodParams, scope: "openid" })).status).toBe(200);
-    // The second request asks for more than the recorded grant covers, so it
-    // interacts again; approving merges rather than replaces.
     expect((await approve(h, sessionCookie, goodParams)).status).toBe(200);
 
     const listRes = await h.app.handle(
@@ -2405,8 +2230,6 @@ describe("re-consent (recordConsent conflict path)", () => {
       ).status,
     ).toBe(200);
 
-    // Re-approving a revoked consent is the RE-GRANT arm of the conflict
-    // branch: revoked_at must clear, and the link must read as live again.
     expect((await approve(h, sessionCookie, goodParams)).status).toBe(200);
 
     const listRes = await h.app.handle(
@@ -2454,7 +2277,7 @@ describe("re-consent (recordConsent conflict path)", () => {
       expect(res.status).toBe(200);
     };
 
-    await approveScope(goodParams); // openid profile
+    await approveScope(goodParams);
     await h.app.handle(
       new Request("http://localhost/oidc/connections/cid_rp", {
         method: "DELETE",
@@ -2467,23 +2290,10 @@ describe("re-consent (recordConsent conflict path)", () => {
       new Request("http://localhost/oidc/connections", { headers: authed }),
     );
     const { connections } = (await listRes.json()) as { connections: { scope: string }[] };
-    // The withdrawn "profile" scope must NOT resurrect — only what the user
-    // just saw on the consent screen is granted.
     expect(connections[0]!.scope).toBe("openid");
   });
 });
 
-// ---------------------------------------------------------------------------
-// A restricted recovery session must not be a signed-in session here.
-//
-// `/authorize` resolves the visitor from the HttpOnly session cookie, not from
-// an access token — so the `osn-recovery` audience, which every access-token
-// verifier rejects, does not reach this decision at all. A restricted session
-// sets that cookie (it has to: the passkey-enrolment sweep resolves the caller
-// from it), and without the guard in `verifyRefreshToken` this endpoint would
-// hand the holder an authorization code and sign them into every relying
-// party — full access at pulse, cire and zap from a session that has none here.
-// ---------------------------------------------------------------------------
 describe("GET /authorize with a restricted recovery session", () => {
   it("treats the recovery cookie exactly like no cookie at all", async () => {
     const h = setup();
@@ -2514,12 +2324,8 @@ describe("GET /authorize with a restricted recovery session", () => {
       new Request(authorizeUrl(goodParams), { headers: { cookie: ordinaryCookie } }),
     );
 
-    // Signed out: off to the interaction UI to log in.
     expect(new URL(withRecovery.headers.get("location")!).searchParams.get("reason")).toBe("login");
     expect(new URL(withNothing.headers.get("location")!).searchParams.get("reason")).toBe("login");
-    // The control. The same account's ORDINARY cookie is recognised and gets as
-    // far as consent — so `reason=login` above is the restriction talking, not
-    // a broken cookie or an unseeded client.
     expect(new URL(withOrdinary.headers.get("location")!).searchParams.get("reason")).toBe(
       "consent",
     );
@@ -2557,16 +2363,6 @@ describe("GET /authorize with a restricted recovery session", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// A sign-up's session before its first passkey must not be a signed-in
-// session here either.
-//
-// The completing status poll sets the session cookie, because enrolling the
-// first passkey resolves the caller from it, but the account has no
-// credential yet. Read as signed in, it would complete an authorization for an
-// account nobody can sign back into, `prompt=create` included. Once the
-// passkey is enrolled the same cookie is an ordinary session.
-// ---------------------------------------------------------------------------
 describe("GET /authorize with a sign-up's session before its passkey", () => {
   async function signedUpBeforePasskey(h: Harness, email: string, handle: string) {
     const res = await registeredResponse(h.app, h.recorded, email, handle);
@@ -2591,8 +2387,6 @@ describe("GET /authorize with a sign-up's session before its passkey", () => {
     expect(new URL(withSignUp.headers.get("location")!).searchParams.get("reason")).toBe("login");
     expect(new URL(withNothing.headers.get("location")!).searchParams.get("reason")).toBe("login");
 
-    // `prompt=create` is the relying party's way to send a new person to sign
-    // up; it must not end in a code for a passkeyless account either.
     const created = await h.app.handle(
       new Request(authorizeUrl({ ...goodParams, prompt: "create" }), {
         headers: { cookie: s.cookie },
@@ -2600,8 +2394,6 @@ describe("GET /authorize with a sign-up's session before its passkey", () => {
     );
     expect(new URL(created.headers.get("location")!).searchParams.get("code")).toBeNull();
 
-    // The control: the same cookie, once the first passkey is enrolled, gets
-    // as far as consent, so `reason=login` above is the restriction talking.
     const headers = {
       Authorization: `Bearer ${s.accessToken}`,
       "Content-Type": "application/json",
@@ -2651,28 +2443,18 @@ describe("GET /authorize with a sign-up's session before its passkey", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// An account whose deletion is pending signs in to no relying party. Its
-// session is a real one, so it reaches the code-minting branches unless they
-// refuse it; instead the request is parked for Musubi's `/authorize` page,
-// which shows the deletion screen, and the relying party learns nothing until
-// the person acts: a refusal identical to a Cancel, or a code after a keep.
-// ---------------------------------------------------------------------------
 describe("GET /authorize for an account whose deletion is pending", () => {
-  /** What the soft delete leaves on the account: `deleted_at` set. */
   const tombstoneEveryAccount = (h: Harness) =>
     h.sqlite.run("UPDATE accounts SET deleted_at = ?", [Math.floor(Date.now() / 1000)]);
 
   const count = (h: Harness, table: "oauth_consents" | "oauth_authorization_codes") =>
     (h.sqlite.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 
-  /** The browser goes to Musubi's page with a parked request, never to the relying party. */
   const expectParked = (res: Response) => {
     expect(res.status).toBe(302);
     const loc = new URL(res.headers.get("location")!);
     expect(loc.pathname).toBe("/authorize");
     expect(loc.searchParams.get("request")).toMatch(/^oar_[a-f0-9]{12}$/);
-    // The URL lands in the person's own history: it does not name the deletion.
     expect(loc.searchParams.get("reason")).toBe("consent");
     expect(loc.searchParams.get("code")).toBeNull();
     expect(loc.searchParams.get("error")).toBeNull();
@@ -2696,7 +2478,6 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     const h = setup();
     h.seedClient({ firstParty: true });
     const cookie = await signIn(h, "pd-consent@example.com", "pd_consent");
-    // Signed in to the app while the account was live: consent recorded.
     const live = await h.app.handle(new Request(authorizeUrl(goodParams), { headers: { cookie } }));
     expect(new URL(live.headers.get("location")!).searchParams.get("code")).toMatch(/^cod_/);
     expect(count(h, "oauth_consents")).toBe(1);
@@ -2721,7 +2502,6 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     const signedOut = await h.app.handle(new Request(silent));
 
     expect(pending.status).toBe(302);
-    // Byte for byte: a silent probe cannot tell this account from no session.
     expect(pending.headers.get("location")).toBe(signedOut.headers.get("location"));
     expect(new URL(pending.headers.get("location")!).searchParams.get("error")).toBe(
       "login_required",
@@ -2731,10 +2511,6 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     expect(count(h, "oauth_authorization_codes")).toBe(0);
   });
 
-  // `max_age` answers a live session "older than the requested max_age", so a
-  // silent probe with `max_age=0` would tell a session from none, and a second
-  // without it would then single out the pending account. Silent, the account
-  // is read first, and a pending one answers as no session whatever `max_age`.
   it("answers prompt=none with max_age=0 exactly as it answers a browser with no session", async () => {
     const h = setup();
     h.seedClient({ firstParty: true });
@@ -2777,7 +2553,6 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     expect(((await res.json()) as { error: string }).error).toBe("access_denied");
     expect(count(h, "oauth_consents")).toBe(0);
     expect(count(h, "oauth_authorization_codes")).toBe(0);
-    // Not claimed: the person can still keep the account and continue, or go back.
     const again = await h.app.handle(
       new Request(`http://localhost/authorize/context?request=${requestId}`, {
         headers: { cookie },
@@ -2801,9 +2576,6 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     expect(count(h, "oauth_authorization_codes")).toBe(0);
   });
 
-  // A page that does not read `pendingDeletion` shows such an account consent
-  // with its profiles, and its Cancel posts a refusal: that must still reach
-  // the relying party, since only an approval waits for a keep.
   it("lets the account's Cancel through, as the refusal every Cancel sends", async () => {
     const h = setup();
     h.seedClient({ firstParty: true });

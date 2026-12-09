@@ -8,12 +8,13 @@ related:
   - "[[cire-auth]]"
   - "[[dsar]]"
   - "[[cire-gift-payout-laws]]"
+  - "[[billing-api]]"
 last-reviewed: 2026-12-08
 ---
 
 # Account deletion laws
 
-The rules of [[account-deletion]] written as a small model in [Bend](https://bend-lang.org/) 2, a language whose type checker checks proofs, with eighteen laws proved about the model, and tests that run the same events through the model and through osn-api's and cire-api's code and fail when the two disagree. Each service keeps its laws beside its code: osn-api's in [`osn/api/laws/account-deletion/`](../../osn/api/laws/account-deletion/), cire-api's in [`cire/api/laws/account-deletion/`](../../cire/api/laws/account-deletion/); the Bend toolchain they share is in [`tools/bend/`](../../tools/bend/).
+The rules of [[account-deletion]] written as a small model in [Bend](https://bend-lang.org/) 2, a language whose type checker checks proofs, with nineteen laws proved about the model, and tests that run the same events through the model and through osn-api's and cire-api's code and fail when the two disagree. Each service keeps its laws beside its code: osn-api's in [`osn/api/laws/account-deletion/`](../../osn/api/laws/account-deletion/), cire-api's in [`cire/api/laws/account-deletion/`](../../cire/api/laws/account-deletion/); the Bend toolchain they share is in [`tools/bend/`](../../tools/bend/).
 
 > [!important] What a proof shows here
 > A proof shows a law holds in **the model**, over every sequence of events, of any length. It says nothing about the TypeScript by itself. The agreement tests are what tie the model to the code, and they check only the cases they run. A law is as true of the code as the model is faithful to it.
@@ -22,7 +23,7 @@ The rules of [[account-deletion]] written as a small model in [Bend](https://ben
 
 ```mermaid
 flowchart LR
-  O["osn/api/laws/account-deletion<br/>account, choices, holds,<br/>succession .bend"] ==> OL["its LAWS.bend + PROOF.bend<br/>(16 laws)"]
+  O["osn/api/laws/account-deletion<br/>account, billing, choices,<br/>holds, succession .bend"] ==> OL["its LAWS.bend + PROOF.bend<br/>(17 laws)"]
   W["cire/api/laws/account-deletion<br/>weddings.bend"] ==> WL["its LAWS.bend + PROOF.bend<br/>(2 laws)"]
   W ==> OL
   O ==> W
@@ -37,12 +38,13 @@ Each topic folder is a Bend project root of its own:
 | Where | File | Holds |
 |---|---|---|
 | `osn/api/laws/account-deletion/` | `account.bend` | One account's deletion: request, cancel, fan-out pass, hard-delete pass |
+| | `billing.bend` | One organisation's billing at the billing Worker: a checkout, the three ways the organisation is deleted, and the drain's `forget` |
 | | `choices.bend` | `DELETE /account`'s verdict on the open actions and the answers |
 | | `holds.bend` | One handle's hold through the soft delete, a cancel and the hard delete |
 | | `succession.bend` | Who an organisation passes to at its owner's hard delete |
-| | `SPEC.bend`, `LAWS.bend` | What each law means, and 16 laws: the account's, the verdict's, the holds', succession's, and `sole_owner_blocks_deletion`, which spans both services and imports cire's `weddings.bend` |
+| | `SPEC.bend`, `LAWS.bend` | What each law means, and 17 laws: the account's, the verdict's, the holds', succession's, the organisation billing's, and `sole_owner_blocks_deletion`, which spans both services and imports cire's `weddings.bend` |
 | | `proof_*.bend`, `PROOF.bend` | The proofs; `proof_sole_owner.bend` proves the law that spans both services |
-| | `model.bend`, `model.mjs`, `model.d.mts` | The four modules compiled for osn-api's agreement tests, committed, and their types |
+| | `model.bend`, `model.mjs`, `model.d.mts` | The five modules compiled for osn-api's agreement tests, committed, and their types |
 | `cire/api/laws/account-deletion/` | `weddings.bend` | One cire wedding's seats, its deletion preview, and an account's erasure; it imports osn-api's `choices.bend` for the preview's action, the app contract cire answers |
 | | `SPEC.bend`, `LAWS.bend` | What each law means, and 2 laws: a live wedding's owner, and an erasure that promotes no one |
 | | `proof_weddings.bend`, `PROOF.bend` | The proofs |
@@ -72,6 +74,7 @@ Each event in the model is one whole service call. Times are unix seconds; a job
 | `named_heir_honoured` | The successor the person named takes it while still a member from another account | `successorOf` | same |
 | `delete_answer_deletes` | A delete answer deletes the organisation | The hard delete's `deletes` list | same |
 | `passes_when_it_can` | With no delete answer, an organisation passes whenever a member from another account remains | The transfer's `successorOf … IS NOT NULL` | same |
+| `deleted_organisation_billing_forgotten` | A deleted organisation holds no billing at the billing Worker, or the forget of it is queued: its forget is queued as it goes, whichever way, and leaves the queue only when the Worker answers `ok: true` | [`organisation-billing.ts`](../../osn/api/src/services/organisation-billing.ts) `queueBillingForgets` in the batches of `deleteOrganisation`, `declineOwnership` and `hardDeleteAccount`, on each delete's own condition; `drainOrganisationBilling` deletes a row only on `ok: true` | `deletion-billing.test.ts`, which also checks the bystander organisation's billing is never touched |
 | `no_live_wedding_without_owner` | No live cire wedding is ever left without an owner | [`cire/api/src/services/account-erasure.ts`](../../cire/api/src/services/account-erasure.ts) `eraseOwnedWedding` deletes it in the same batch when no other owner remains; [`hosts.ts`](../../cire/api/src/services/hosts.ts) `remove` and `setRole` refuse the last owner, and `authorize`, the organiser routes' gate, refuses any host change on a deleted wedding; [`wedding-lifecycle.ts`](../../cire/api/src/services/wedding-lifecycle.ts) `restore` needs an owner seat | `deletion-weddings.test.ts` |
 | `erasure_never_promotes` | An erasure never makes anyone an owner: a wedding never passes to an editor | The erasure only deletes the account's seats | same |
 | `sole_owner_blocks_deletion` | While the account holds every owner seat of a live wedding, the deletion is accepted only with an answer for it, or "Delete everything" | cire's preview lists such a wedding with one choice, `delete`, and no default; `checkErasureChoices` leaves it open until answered | same (the preview) and `deletion-request.test.ts` (the verdict) |
@@ -86,9 +89,10 @@ The model makes one assumption the code does not state: one clock that never goe
 - **The compiler.** `model.mjs` comes from Bend's compiler, which Bend's README calls "99% AI-written and not yet fully audited". The agreement tests run the compiled module, so a compiler bug that changes a rule shows up there, not in the proofs.
 - **Races inside one call.** Each event is atomic in the model. What happens between one call's read and its batch is left to the service tests: a profile made between the soft delete's read and its batch is redacted but not held, as `requestErasure` says.
 - **D1.** The tests run on bun:sqlite, which runs a batch one statement at a time; D1's batch is atomic. `osn/api/tests/d1/` covers the D1 behaviour.
-- **What is not modelled.** Email; ARC and step-up; the route's handle confirmation, live-session check and step-up; pepper rotation ([[account-deletion#Handle holds]]); the `deleted_` handle prefix; an organisation's own handle, which the hard delete frees at once when it deletes the organisation; the decline of an inherited organisation; Pulse's and Zap's own erasure rules; cire's three-weddings-a-call cap and the 100-action preview cap; the erasure's `host` scope ("Remove my Cire data") and `all_but_payout` scope (an operator's erasure of a payout account's holder, which keeps that owner seat and deletes only a wedding the person answered `delete` for, [[dsar#Erasing a payout account's holder by email]]), whose agreement test drives only the account's own scope; the legacy `host` seat role; a wedding restore's seven-day window; the gift-payout holds on a deleted wedding's purge.
+- **What is not modelled.** Email; ARC and step-up; the route's handle confirmation, live-session check and step-up; pepper rotation ([[account-deletion#Handle holds]]); the `deleted_` handle prefix; an organisation's own handle, which the hard delete frees at once when it deletes the organisation; the decline of an inherited organisation, but as one more way `billing.bend` deletes one; Pulse's and Zap's own erasure rules; cire's three-weddings-a-call cap and the 100-action preview cap; the erasure's `host` scope ("Remove my Cire data") and `all_but_payout` scope (an operator's erasure of a payout account's holder, which keeps that owner seat and deletes only a wedding the person answered `delete` for, [[dsar#Erasing a payout account's holder by email]]), whose agreement test drives only the account's own scope; the legacy `host` seat role; a wedding restore's seven-day window; the gift-payout holds on a deleted wedding's purge.
+- **Organisation billing, outside osn-api.** `billing.bend` takes the billing Worker's `forget` as one atomic answer and a checkout as allowed only while the organisation exists. It does not model a checkout cire-api allowed before the deletion whose customer the Worker records after the forget has answered; osn-api and cire-api building the reference from different `OSN_ISSUER_URL` origins, where the Worker answers `forgotten: false` for a customer it still holds under the other; a D1 restore of `billing-db`, which brings back what a forget deleted ([[backup-dr]]); or when the forget happens. The law is that a deleted organisation's billing is never left without its forget queued; no law says the queue drains by a time.
 - **The replay after a restore.** Its writes (a schedule from a record, a cancel as at a record's time) and the per-job hold are not events in `account.bend`. They keep the laws by the same guards and by provenance: a schedule comes only from a record `DELETE /account` wrote after its verdict accepted, with the recorded due date and answers; a hold only adds a precondition to `claimPurge`, and no law promises an erasure by a time. `osn/api/tests/routes/deletion-replay.test.ts` covers them, and `deletion-lifecycle.test.ts` runs the replayed cancel against the model's `Keep`.
-- **Cases not run.** The agreement tests run named boundary cases and fixed-seed traces (40 account traces, 60 requests, 40 organisations, 60 wedding traces). A disagreement on a case none of them reaches goes unseen.
+- **Cases not run.** The agreement tests run named boundary cases and fixed-seed traces (40 account traces, 60 requests, 40 organisations, 40 billing traces, 60 wedding traces). A disagreement on a case none of them reaches goes unseen.
 
 ## Running it
 

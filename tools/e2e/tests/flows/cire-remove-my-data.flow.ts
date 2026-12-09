@@ -1,39 +1,3 @@
-/**
- * A host removes their Cire data and keeps their Musubi account, while
- * another person's wedding comes through untouched.
- *
- * `CIRE_REMOVAL_PERSON` is seeded: an account signed in to Musubi, with three
- * weddings in cire — one they own alone, one they share with the keeper, and
- * the keeper's own. The flow writes their cire organiser sessions, so it
- * spends none of the run's sign-in windows, and reaches osn-api from
- * `CIRE_REMOVAL_ADDRESS`, so its grants and step-ups spend their own windows.
- * The account's passkey is seeded too, and the page's virtual authenticator
- * holds it; the one step-up is that passkey. Removing an app's data takes a passkey, so the sheet offers
- * no other factor, and the confirm card says where to add one.
- *
- * First, Musubi's account deletion: cire's open action for the wedding the
- * person alone owns links its download page; the flow follows that link and
- * downloads the wedding (the archive is the artifact), and the page offers
- * to add another owner. The deletion is left unconfirmed.
- *
- * Then Musubi's Settings › Connected apps lists cire, whose row links cire's
- * removal screen ("Remove my data from Cire", a tab of its own, no opener or
- * referrer); following it lands on that screen. The link is the one the seed
- * gave cire's client, which osn-api answers because the stack pins cire's
- * portal origin to that client (`CIRE_ORGANISER_ORIGIN`). The screenshot of
- * Connected apps is an artifact.
- *
- * Then cire's "Remove my Cire data": the screen lists the wedding to be
- * deleted and the one they leave; they answer, go to Musubi in the same tab,
- * confirm with the passkey and come back; Musubi's confirm page, opened
- * again, says the request has ended. A second browser holding a second
- * session of theirs and the code, but not the cookie that binds the
- * confirmation to the first browser, is refused. They remove their data: the
- * wedding they owned alone is deleted, their seat on the shared one goes and
- * the keeper keeps it and is mailed, the keeper's own wedding is untouched,
- * and every cire session of theirs ends while the keeper's stays.
- */
-
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
@@ -57,7 +21,6 @@ import {
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
-/** A cire organiser session as cire's sign-in leaves it: the token's SHA-256, never the token. */
 function writeOrganiserSession(
   id: string,
   token: string,
@@ -105,7 +68,6 @@ const cireSessions = (profileId: string) =>
   )?.n ?? 0;
 
 test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
-  // A download, a step-up and the removal.
   test.slow();
   await callOsnApiFrom(context, CIRE_REMOVAL_ADDRESS);
   const authenticator = await addVirtualAuthenticator(page);
@@ -145,16 +107,11 @@ test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
     await expect(page.getByRole("link", { name: "Delete account…" })).toBeVisible();
   });
 
-  // The account's passkey is seeded (`seedOsn`), and this browser holds it,
-  // as the person's own device does.
   await flow.step("the browser holds the account's passkey", () =>
     authenticator.hold(P.passkeyId, P.passkeyUserId),
   );
   flow.check("the authenticator holds one passkey", 1, (await authenticator.credentials()).length);
 
-  // -------------------------------------------------------------------------
-  // Musubi's account deletion: cire's open action leads to the download.
-  // -------------------------------------------------------------------------
   const downloadPage = `${ORIGINS.cireHost}/#/w/${P.alone.id}/settings/export`;
   const openInCire = await flow.step(
     "find cire's open action in the account deletion",
@@ -175,7 +132,6 @@ test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
   );
 
   const archive = await flow.step("follow it and download the wedding", async () => {
-    // The link opens a new tab; the same page holds the authenticator, so it goes there.
     await page.goto(openInCire ?? downloadPage);
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download wedding" }).click();
@@ -189,7 +145,6 @@ test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
     true,
     await page.getByRole("link", { name: "add another owner" }).isVisible(),
   );
-  // Read without waiting, so a link that is missing records nothing at once.
   flow.check(
     "the link to add another owner opens the wedding's co-hosts",
     `#/w/${P.alone.id}/settings/hosts`,
@@ -200,9 +155,6 @@ test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
     ).join(" "),
   );
 
-  // -------------------------------------------------------------------------
-  // Musubi's Connected apps links cire's removal screen.
-  // -------------------------------------------------------------------------
   const answer = page.getByRole("checkbox", { name: `Delete this wedding: ${P.alone.name}` });
   const removalLink = await flow.step(
     "find the link to cire's removal screen in Musubi's Connected apps",
@@ -230,7 +182,6 @@ test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
   flow.check("it sends no opener or referrer", "noopener noreferrer", removalLink.rel ?? "none");
 
   await flow.step("follow it to cire's removal screen", async () => {
-    // The link opens a new tab; the same page holds the authenticator, so it goes there.
     if (removalLink.href === null) throw new Error("Connected apps drew no removal link");
     await page.goto(removalLink.href);
     await expect(
@@ -239,9 +190,6 @@ test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
     await expect(answer).toBeVisible();
   });
 
-  // -------------------------------------------------------------------------
-  // Remove my Cire data.
-  // -------------------------------------------------------------------------
   await flow.step("open Remove my Cire data from the account menu", async () => {
     await page.goto(`${ORIGINS.cireHost}/`);
     await page.getByRole("button", { name: "Account menu" }).click();
@@ -278,15 +226,11 @@ test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
       await page.waitForURL(`${ORIGINS.musubi}/confirm/**`);
       const confirmUrl = page.url();
       await expect(page.getByRole("heading", { name: "Remove your Cire data" })).toBeVisible();
-      // The card says where a person with no passkey adds one; the shell's own
-      // Settings links are outside it.
       const link = await page
         .locator("[data-request-card]")
         .getByRole("link", { name: "Settings" })
         .getAttribute("href");
       await page.getByRole("button", { name: "Confirm it's you" }).click();
-      // The sheet draws every factor it offers in one pass, so once "Use
-      // passkey" shows, an emailed link it offered would show too.
       const usePasskey = page.getByRole("button", { name: "Use passkey" });
       await expect(usePasskey).toBeVisible();
       const emailed = await page.getByRole("button", { name: "Email me a link" }).count();

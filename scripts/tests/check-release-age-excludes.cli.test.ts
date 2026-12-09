@@ -1,16 +1,3 @@
-// S-H1 — the pure function tests above import `checkReleaseAgeExcludes` and feed
-// it synthetic TOML strings; they never exercise the `import.meta.main` CLI
-// block, so they proved nothing about whether the real binary reads a real
-// `bunfig.toml`. These tests run the actual script file as a subprocess
-// against a fixture `bunfig.toml`, the same way `bun run
-// check:release-age-excludes` and the `script-tests` CI job invoke it.
-//
-// The script resolves its target as `../bunfig.toml` relative to its own
-// file (`new URL("../../bunfig.toml", import.meta.url)`), so a copy of the
-// script placed at `<tmp>/scripts/check-release-age-excludes.ts` reads
-// `<tmp>/bunfig.toml` — letting this test point the real, unmodified script
-// at a throwaway fixture instead of the repo's own `bunfig.toml`.
-
 import { expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -96,9 +83,6 @@ test("the real CLI exits non-zero when bunfig.toml is missing entirely", async (
   }
 });
 
-// The stray-`bunfig.toml` half of the guard reads the tracked file set, so its
-// fixture has to be a real git checkout — the fixtures above are bare temp
-// directories, and there the check reports itself skipped rather than passing.
 async function runCliInGitRepo(
   extraBunfigPath: string | undefined,
 ): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> {

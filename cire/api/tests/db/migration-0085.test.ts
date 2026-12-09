@@ -5,14 +5,6 @@ import { join } from "node:path";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-// Data proof for migration 0085, which sets every live gift claim a wedding's
-// host preview household holds to `released`: a preview holds no claim. A
-// guest's claim, and every column but the status and its timestamp, stay as
-// they were.
-//
-// 0085 is in the long-lived chain, the one dev and production ran, so the
-// chain before it is that directory: the previous baseline and everything
-// after it, in name order, as wrangler and Alchemy ran them.
 const MIGRATIONS_DIR = join(
   import.meta.dir,
   "..",
@@ -40,7 +32,6 @@ function databaseBefore0085(): Database {
   return db;
 }
 
-/** `[id, family, item, status]`, all written at epoch second 1 with a note. */
 const CLAIMS = [
   ["rcl_guest", "fam_guest", "it_a1", "reserved"],
   ["rcl_host_reserved", "fam_host_a", "it_a1", "reserved"],
@@ -87,7 +78,6 @@ describe("migration 0085 — preview households hold no gifts", () => {
     for (const id of ["rcl_host_reserved", "rcl_host_purchased", "rcl_host_other"]) {
       const row = after.get(id);
       expect(row?.status).toBe("released");
-      // Epoch seconds, as drizzle's timestamp columns hold, and fresh.
       expect(row?.updated_at).toBeGreaterThanOrEqual(before);
       expect(row?.updated_at).toBeLessThan(before + 60);
       expect(row?.quantity).toBe(1);

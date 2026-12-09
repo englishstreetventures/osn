@@ -11,16 +11,7 @@ import { toPublicProfile } from "../src/services/auth/types";
 import { makeTestAuthConfig } from "./helpers/auth-config";
 import { createTestLayer } from "./helpers/db";
 import { registerWithPasskey, signUpCaller } from "./helpers/passkey-row";
-// Wrapped factories (trust XFF under app.handle). See helpers/routes.
 import { createAuthRoutes, createProfileRoutes } from "./helpers/routes";
-
-/**
- * Privacy invariant tests.
- *
- * Core invariant: no external observer can correlate two profiles as belonging
- * to the same account. These tests verify that `accountId` never leaks in API
- * responses, tokens, or WebAuthn ceremony data.
- */
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
@@ -28,7 +19,6 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/** Recursively check that no key named `accountId` or `account_id` exists. */
 function assertNoAccountId(obj: unknown, path = "$"): void {
   if (obj === null || obj === undefined || typeof obj !== "object") return;
   if (Array.isArray(obj)) {
@@ -43,7 +33,6 @@ function assertNoAccountId(obj: unknown, path = "$"): void {
   }
 }
 
-/** Decode JWT payload without verification (for claim inspection). */
 function decodeJwtPayload(token: string): Record<string, unknown> {
   const parts = token.split(".");
   if (parts.length !== 3) throw new Error("Invalid JWT");
@@ -63,7 +52,6 @@ describe("privacy invariants", () => {
     auth = createAuthService(config);
   });
 
-  /** Helper: register via service layer (an account holding a passkey), return full context. */
   async function registerAccount(email: string, handle: string) {
     const profile = await Effect.runPromise(
       registerWithPasskey(auth, email, handle).pipe(Effect.provide(layer)),
@@ -82,17 +70,11 @@ describe("privacy invariants", () => {
     return { profile, tokens };
   }
 
-  // ---------------------------------------------------------------------------
-  // accountId never in API responses
-  // ---------------------------------------------------------------------------
-
   describe("accountId never in API response bodies", () => {
     it("service-layer register does not expose accountId in its public shape", async () => {
       const profile = await Effect.runPromise(
         auth.registerProfile("priv1@test.com", "priv1").pipe(Effect.provide(layer)),
       );
-      // `ProfileWithEmail` carries `accountId` (the service boundary); the
-      // mapper the routes answer with must drop it.
       const wirePayload = toPublicProfile(profile, profile.email);
       assertNoAccountId(wirePayload);
     });
@@ -143,10 +125,6 @@ describe("privacy invariants", () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // accountId never in access token claims
-  // ---------------------------------------------------------------------------
-
   describe("access token claims", () => {
     it("access token sub is profileId, not accountId", async () => {
       const { profile, tokens } = await registerAccount("priv5@test.com", "priv5");
@@ -158,10 +136,6 @@ describe("privacy invariants", () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // passkeyUserId is not accountId (WebAuthn correlation prevention)
-  // ---------------------------------------------------------------------------
-
   describe("WebAuthn userID isolation", () => {
     it("passkeyUserId is generated on account creation", async () => {
       const profile = await Effect.runPromise(
@@ -171,10 +145,8 @@ describe("privacy invariants", () => {
         auth.findProfileByEmail("priv6@test.com").pipe(Effect.provide(layer)),
       );
       expect(result).not.toBeNull();
-      // The profile row itself should not carry passkeyUserId (it's on accounts)
       expect(result).not.toHaveProperty("passkeyUserId");
 
-      // The account row holds a user handle of its own, not its id.
       const [account] = await Effect.runPromise(
         Effect.gen(function* () {
           const { db } = yield* Db;
@@ -187,7 +159,6 @@ describe("privacy invariants", () => {
       expect(account!.passkeyUserId.length).toBeGreaterThan(0);
       expect(account!.passkeyUserId).not.toBe(profile.accountId);
 
-      // The authenticator is given that handle, which names no account.
       const { options } = await Effect.runPromise(
         Effect.gen(function* () {
           return yield* auth.beginPasskeyRegistration(
@@ -206,7 +177,6 @@ describe("privacy invariants", () => {
     it("two profiles on same account cannot be correlated via profile data", async () => {
       const { profile: p1, tokens } = await registerAccount("priv7@test.com", "priv7");
 
-      // Create second profile on same account
       const res = await profileApp.handle(
         new Request("http://localhost/profiles/create", {
           method: "POST",
@@ -220,22 +190,15 @@ describe("privacy invariants", () => {
       expect(res.status).toBe(201);
       const { profile: p2 } = (await res.json()) as { profile: { id: string; handle: string } };
 
-      // Profile IDs differ
       expect(p1.id).not.toBe(p2.id);
-      // Neither profile response contains accountId
       assertNoAccountId(p2);
     });
   });
-
-  // ---------------------------------------------------------------------------
-  // Rate limit keys use profileId (not accountId) for graph operations
-  // ---------------------------------------------------------------------------
 
   describe("rate limiting isolation", () => {
     it("access tokens for different profiles have different sub claims, and the graph limiter keys on each", async () => {
       const { profile: p1, tokens: t1 } = await registerAccount("priv8@test.com", "priv8");
 
-      // Create second profile and switch to it
       await profileApp.handle(
         new Request("http://localhost/profiles/create", {
           method: "POST",
@@ -257,7 +220,6 @@ describe("privacy invariants", () => {
       const altProfile = profiles.find((p) => p.handle === "priv8alt")!;
       expect(altProfile).toBeDefined();
 
-      // Switch to alt profile to get its access token
       const switchRes = await authApp.handle(
         new Request("http://localhost/profiles/switch", {
           method: "POST",
@@ -274,15 +236,12 @@ describe("privacy invariants", () => {
         access_token: string;
       };
 
-      // Both tokens have different subs (profileId-based, not accountId)
       const claims1 = decodeJwtPayload(t1.accessToken);
       const claims2 = decodeJwtPayload(altAccessToken);
       expect(claims1.sub).toBe(p1.id);
       expect(claims2.sub).toBe(altProfile.id);
       expect(claims1.sub).not.toBe(claims2.sub);
 
-      // A graph write from each profile spends that profile's own budget: the
-      // limiter is keyed on the profile, never on the account they share.
       const keys: string[] = [];
       const recording: RateLimiterBackend = {
         check: (key) => {

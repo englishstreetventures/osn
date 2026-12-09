@@ -14,9 +14,6 @@ const ORIGINS = ["https://invite.cireweddings.com", "https://host.cireweddings.c
 
 describe("oidcConfigFromEnv", () => {
   it("builds no config when any one of the five values is missing or empty", () => {
-    // A half-configured client cannot finish one exchange: the sign-in routes
-    // must answer `sign_in_unavailable` rather than send an organiser to the
-    // issuer and fail at the token endpoint.
     for (const name of Object.keys(COMPLETE) as Array<keyof CireOidcEnv>) {
       const { [name]: _dropped, ...missing } = COMPLETE;
       expect(oidcConfigFromEnv(missing, ORIGINS)).toBeNull();
@@ -25,8 +22,6 @@ describe("oidcConfigFromEnv", () => {
   });
 
   it("drops trailing slashes so the issuer and the redirect URI match byte for byte", () => {
-    // The issuer must equal the ID token's `iss`, and the redirect URI the one
-    // registered with osn-api; a slash typed at the end of either var breaks both.
     const config = oidcConfigFromEnv(
       {
         ...COMPLETE,
@@ -40,9 +35,6 @@ describe("oidcConfigFromEnv", () => {
   });
 
   it("allows a return only to the origins it is given, and keys its cookie MAC to cire", () => {
-    // Any origin beyond the tier's own list would make `return_to` an open
-    // redirect, and another product's HKDF info would let its transaction
-    // cookie verify here.
     const config = oidcConfigFromEnv(COMPLETE, ORIGINS);
     expect(config).toEqual({
       issuer: "https://id.musubi.social",

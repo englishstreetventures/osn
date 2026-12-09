@@ -1,16 +1,9 @@
 import { children, type JSX, type ResolvedJSXElement } from "solid-js";
 
-/** Marks a run of words; the outline's CSS draws it as a bar. */
 const RUN = "data-skeleton-run";
 
-/** A run is drawn only where it holds a letter or a digit. */
 const WORDS = /[\p{L}\p{N}]/u;
 
-/**
- * Text that is not a run of words on the page, and must not move: a glyph's,
- * a form control's own content (an option's label, a text box's value), a
- * stylesheet's.
- */
 const NOT_A_RUN = "svg, option, textarea, script, style, title";
 
 const ELEMENT_NODE = 1;
@@ -28,12 +21,6 @@ function wrap(text: Text): HTMLSpanElement {
   return run;
 }
 
-/**
- * One resolved child, with each run of words inside it in a span of its own.
- * A string or number child becomes its run here, since Solid would otherwise
- * insert it as bare text; nothing (`false`, `null`) passes through. Read by
- * `nodeType`, not `instanceof`.
- */
 function markRuns(child: ResolvedJSXElement): ResolvedJSXElement {
   if (typeof child === "string" || typeof child === "number") {
     const text = document.createTextNode(String(child));
@@ -50,36 +37,17 @@ function markRuns(child: ResolvedJSXElement): ResolvedJSXElement {
   return child;
 }
 
-/*
- * The outline's look, as literal Tailwind (each cire app's build scans
- * `@cire/ui/src`; the package ships no CSS). `!` where a part's own utility
- * would otherwise win: a button's fill, border and shadow, a glyph's fill.
- *
- * A block is a button, an input, a select, a text box, a picture (`img`,
- * `video`, `canvas`), the track after a switch's hidden input, a meter
- * (`progressbar`, `meter`), or anything marked `data-skeleton="block"`, unless
- * it is marked `data-skeleton="text"`. The pulse is `lib/pulse.ts`'s, written
- * out because a class built at run time emits no CSS; the browser test holds
- * it to `Skeleton`'s.
- */
 const OUTLINE = [
-  // No glyph is painted (the property is inherited) and nothing is selected.
   "select-none [-webkit-text-fill-color:transparent]",
-  // No underline, text shadow or placeholder on any part.
   "**:decoration-transparent! **:text-shadow-none! **:placeholder:text-transparent!",
-  // A run: a bar per line, rounded at both ends of each.
   "**:data-skeleton-run:bg-ui-ink/10 **:data-skeleton-run:rounded-[4px] **:data-skeleton-run:box-decoration-clone",
-  // A block: one fill, no edge or shadow, nothing of what it holds.
   "**:[&:is(button,input,select,textarea,img,video,canvas,[role=switch]+span,[role=progressbar],[role=meter],[data-skeleton=block]):not([data-skeleton=text])]:bg-ui-ink/10!",
   "**:[&:is(button,input,select,textarea,img,video,canvas,[role=switch]+span,[role=progressbar],[role=meter],[data-skeleton=block]):not([data-skeleton=text])]:bg-none!",
   "**:[&:is(button,input,select,textarea,img,video,canvas,[role=switch]+span,[role=progressbar],[role=meter],[data-skeleton=block]):not([data-skeleton=text])]:border-transparent!",
   "**:[&:is(button,input,select,textarea,img,video,canvas,[role=switch]+span,[role=progressbar],[role=meter],[data-skeleton=block]):not([data-skeleton=text])]:shadow-none!",
   "[&_:is(button,input,select,textarea,img,video,canvas,[role=switch]+span,[role=progressbar],[role=meter],[data-skeleton=block]):not([data-skeleton=text])_*]:invisible!",
-  // A picture paints over its own fill, so its pixels move out of its box.
   "**:[&:is(img,video,canvas)]:object-[-99999px_-99999px]!",
-  // A glyph: a small block, its strokes hidden.
   "[&_svg]:bg-ui-ink/10! [&_svg]:rounded-[4px]! [&_svg_*]:invisible!",
-  // The pulse, on the bars, blocks and glyphs alone: frames and grounds hold still.
   "**:[&:is([data-skeleton-run],svg,button,input,select,textarea,img,video,canvas,[role=switch]+span,[role=progressbar],[role=meter],[data-skeleton=block]):not([data-skeleton=text])]:animate-[pulse_calc(2s*var(--motion-scale,1))_var(--ease-in-out,var(--ui-ease-in-out))_infinite]",
 ].join(" ");
 

@@ -2,7 +2,6 @@ import { describe, it, expect } from "bun:test";
 
 import { csvField, sanitiseCsvCell, serialiseCsv, unguardCsvCell } from "../../src/lib/csv";
 
-// Invisible characters, named so the source shows which one each case uses.
 const ZWSP = String.fromCodePoint(0x200b);
 const ZWJ = String.fromCodePoint(0x200d);
 const SOFT_HYPHEN = String.fromCodePoint(0x00ad);
@@ -20,10 +19,6 @@ describe("sanitiseCsvCell", () => {
     expect(sanitiseCsvCell("")).toBe("");
   });
 
-  // The `'` goes immediately before the marker, after any leading run a sheet
-  // skips. Placed at the very start, a leading line break would leave the
-  // marker at the start of the next line, where a `;`-separated reading of
-  // the file starts a new row.
   it("puts the guard after leading whitespace and line breaks, right before the marker", () => {
     expect(sanitiseCsvCell("  =EVIL()")).toBe("  '=EVIL()");
     expect(sanitiseCsvCell("\n=1")).toBe("\n'=1");
@@ -31,9 +26,6 @@ describe("sanitiseCsvCell", () => {
     expect(sanitiseCsvCell("\t\t+1")).toBe("\t\t'+1");
   });
 
-  // Excel set to `;` as its list separator splits a comma-separated line on
-  // `;` and on a line break inside a quoted field whose `"` is not at the
-  // start of a segment, so every segment start is a cell start to it.
   it("guards a marker at the start of every ; tab CR or LF segment", () => {
     expect(sanitiseCsvCell("x;=1+1")).toBe("x;'=1+1");
     expect(sanitiseCsvCell("x\n=1+1")).toBe("x\n'=1+1");
@@ -57,16 +49,13 @@ describe("sanitiseCsvCell", () => {
     expect(sanitiseCsvCell(`${NBSP}@x`)).toBe(`${NBSP}'@x`);
     expect(sanitiseCsvCell(`${BOM}+1`)).toBe(`${BOM}'+1`);
     expect(sanitiseCsvCell("\u0085=1")).toBe("\u0085'=1");
-    // A format character outside the Basic Multilingual Plane (a tag letter).
     expect(sanitiseCsvCell("\u{E0041}=1")).toBe("\u{E0041}'=1");
     expect(sanitiseCsvCell(`x;${ZWJ}=1`)).toBe(`x;${ZWJ}'=1`);
     expect(sanitiseCsvCell("\u007f=1")).toBe("\u007f'=1");
     expect(sanitiseCsvCell("x;\u2028=1")).toBe("x;\u2028'=1");
-    // A `"` that a `;`-separated reading may take as an empty quoted value.
     expect(sanitiseCsvCell('x;"=1')).toBe("x;\"'=1");
   });
 
-  // East Asian builds of Excel can read a full-width marker as a formula start.
   it("guards the full-width markers too", () => {
     expect(sanitiseCsvCell("\uff1d1+1")).toBe("'\uff1d1+1");
     expect(sanitiseCsvCell("x;\uff0bA1")).toBe("x;'\uff0bA1");
@@ -74,9 +63,6 @@ describe("sanitiseCsvCell", () => {
     expect(sanitiseCsvCell("\uff20SUM(A1)")).toBe("'\uff20SUM(A1)");
   });
 
-  // Tab, CR and LF are both segment breaks and skipped characters, so a long
-  // run of them must be walked once, not once per break: a guest's note made
-  // of line breaks would otherwise cost the whole export its CPU budget.
   it("guards a long run of line breaks and tabs in time linear in its length", () => {
     const run = `\n\t\r${ZWSP}`.repeat(100_000);
     expect(sanitiseCsvCell(`${run}=x`)).toBe(`${run}'=x`);
@@ -197,9 +183,6 @@ describe("serialiseCsv", () => {
   });
 });
 
-// The guard's two promises, checked over generated values rather than a list:
-// no segment of a guarded value starts with a bare marker, whatever a reader
-// skips first, and the import's inverse gives the value back exactly.
 describe("sanitiseCsvCell and unguardCsvCell over generated values", () => {
   const ALPHABET = [
     "a",
@@ -231,7 +214,6 @@ describe("sanitiseCsvCell and unguardCsvCell over generated values", () => {
     "\uff1d",
     "\uff0d",
   ];
-  // A seeded generator, so a failure names a value that reproduces.
   function random(seed: number) {
     let state = seed;
     return () => {

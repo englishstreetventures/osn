@@ -1,40 +1,3 @@
-/**
- * Cire organiser portal: an owner puts two people on a checklist task from its
- * assign popover, takes one off again, and sees the task's stack of faces and
- * cire-api's `task_assignees` rows agree. Then the owner removes the person
- * still holding it from the wedding: their assignment goes with their seat,
- * and the task stays.
- *
- * On the same sign-in the owner then chooses the wedding's envelope in the
- * invite builder: picks the Wax seal, sees the choice held across a reload and
- * the note that an empty or switched-off hero leaves guests without it, and
- * sets it back to None from the keyboard, so no later flow meets an envelope.
- *
- * The wedding (`CIRE_ORGANISER.holders`) holds the owner, an editor and a
- * viewer, and a comped `premium_templates` row, which opens the premium
- * envelope on Gold. The local cire-api resolves no names, so each person
- * shows, and is found, by their profile id.
- *
- * Then, on the same sign-in, a second wedding the owner has alone
- * (`CIRE_ORGANISER.settings`, on Gold), so no other flow's wedding is
- * re-minted or deleted:
- *
- * - Settings → Plan → "Have a code?": a code that names nothing is refused
- *   with cire-api's 404 worded beside the field; the Gold code, which the
- *   wedding holds, is refused 409 and stays unspent; the Crimson code moves the
- *   wedding to Crimson, the plan says so and offers no code any more, and
- *   cire-api records the redemption and the code's one use.
- * - Invite → Codes: the re-mint warns that one household's code was sent,
- *   names both households and the simple style, and on confirm rotates every
- *   code. The new codes are compared with the seeded ones in the database and
- *   never recorded.
- * - Settings → Delete wedding: a link name one letter short keeps Delete off;
- *   the exact one deletes the wedding, which leaves the list's tiles for
- *   "Recently deleted", offered for restore until a week after the delete,
- *   while its row stays, marked deleted; Restore brings it back, still on
- *   Crimson.
- */
-
 import { resolve } from "node:path";
 
 import type { Page } from "@playwright/test";
@@ -52,18 +15,15 @@ import {
 const { weddingId, taskId, taskTitle, editor, viewer } = CIRE_ORGANISER.holders;
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}`;
 
-/** The task's holders in cire-api's database, by seat id, comma-joined; `""` for none. */
 function holdersInDb(): string {
   const row = queryOne<{ ids: string | null }>(
     DB_FILES.cire,
-    // Ordered by seat id: two seats put on in one second tie on `assigned_at`.
     "SELECT group_concat(host_id) AS ids FROM (SELECT host_id FROM task_assignees WHERE task_id = ? ORDER BY host_id)",
     taskId,
   );
   return row?.ids ?? "";
 }
 
-/** The wedding's stored envelope, `"none"` for none, `"no row"` before any invite save. */
 function envelopeInDb(): string {
   const row = queryOne<{ envelope_id: string | null }>(
     DB_FILES.cire,
@@ -73,7 +33,6 @@ function envelopeInDb(): string {
   return row ? (row.envelope_id ?? "none") : "no row";
 }
 
-/** The seat ids on the task's stack of faces, in stack order, comma-joined. */
 async function holdersOnStack(page: Page): Promise<string> {
   const trigger = page.getByRole("button", { name: `Assign people to ${taskTitle}` });
   const ids = await trigger
@@ -82,7 +41,6 @@ async function holdersOnStack(page: Page): Promise<string> {
   return ids.join(",");
 }
 
-/** Clicks a person in the open popover and waits for that one write to be answered. */
 async function toggle(
   flow: Flow,
   page: Page,
@@ -191,7 +149,6 @@ test("cire-checklist-holders", async ({ page, flow }) => {
   });
   flow.check("the stack shows nobody", "", await holdersOnStack(page));
 
-  // ── The envelope, in the invite builder ───────────────────────────────────
   const envelopeUrl = `${WEDDING_API}/invite/envelope`;
   let envelopeSaves = 0;
   page.on("request", (request) => {
@@ -212,7 +169,6 @@ test("cire-checklist-holders", async ({ page, flow }) => {
 
   await flow.step("open the invite builder", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/invite`);
-    // The first flow to load the builder's lazy chunk under `astro dev`.
     await expect(envelopes).toBeVisible({ timeout: 60_000 });
     await expect(none).toHaveAttribute("aria-checked", "true");
     await expect(seal).not.toHaveAttribute("aria-disabled", "true");
@@ -224,9 +180,7 @@ test("cire-checklist-holders", async ({ page, flow }) => {
     await expect(seal).toHaveAttribute("aria-checked", "true");
     await expect(seal).toContainText("Current");
     await expect(page.getByText("Envelope updated")).toBeVisible();
-    // The holders wedding has no hero content, so guests would see no envelope.
     await expect(heroNote).toContainText("Add a title, a subtitle or an image");
-    // Allowed on this wedding, so nothing says it is switched off.
     await expect(page.getByText("is switched off")).toHaveCount(0);
     return status;
   });
@@ -239,13 +193,10 @@ test("cire-checklist-holders", async ({ page, flow }) => {
     await expect(envelopes).toBeVisible({ timeout: 60_000 });
     await expect(seal).toHaveAttribute("aria-checked", "true");
     await expect(none).toHaveAttribute("aria-checked", "false");
-    // One tab stop for the group, on the chosen card.
     await expect(seal).toHaveAttribute("tabindex", "0");
     await expect(none).toHaveAttribute("tabindex", "-1");
   });
 
-  // The whole page, so the sticky save bar sits where it ends rather than
-  // over the picker, as it would in a shot of the picker's own box.
   await flow.step("screenshots of the envelope picker", async () => {
     for (const [width, height, device] of [
       [1280, 720, "desktop"],
@@ -264,7 +215,6 @@ test("cire-checklist-holders", async ({ page, flow }) => {
         });
       }
     }
-    // Back to Playwright's defaults, which the rest of the flow assumes.
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.emulateMedia({ colorScheme: "light" });
   });
@@ -276,8 +226,6 @@ test("cire-checklist-holders", async ({ page, flow }) => {
         .locator("#invite-hero")
         .getByRole("checkbox", { name: "Show on the invite" });
       const heroTitle = page.locator("#invite-hero").getByLabel("Couple title");
-      // The hero is a section of the Content view, the envelope picker in the
-      // Template view's Design card: each move is a view, then a section.
       const views = page.getByRole("tablist", { name: "Views" });
       const sections = page.getByRole("tablist", { name: "Invite sections" });
       const toHero = async () => {
@@ -289,19 +237,14 @@ test("cire-checklist-holders", async ({ page, flow }) => {
       await heroSwitch.uncheck();
       await toTemplate();
       await expect(heroNote).toContainText("Turn the hero on to show it");
-      // Back on, so the draft is clean and no navigation below meets the
-      // unsaved-changes guard.
       await toHero();
       await heroSwitch.check();
       await toTemplate();
       await expect(heroNote).toContainText("Add a title, a subtitle or an image");
-      // A hero with a title is shown, so the envelope has somewhere to open.
       await toHero();
       await heroTitle.fill("Holders Wedding");
       await toTemplate();
       await expect(heroNote).toHaveCount(0);
-      // Cleared again, so the draft is clean and no navigation below meets the
-      // unsaved-changes guard.
       await toHero();
       await heroTitle.fill("");
       await toTemplate();
@@ -311,8 +254,6 @@ test("cire-checklist-holders", async ({ page, flow }) => {
   );
 
   const cleared = await flow.step("set the envelope back to None with Home", async () => {
-    // A click on the card already chosen saves nothing; Home then moves to
-    // None and chooses it.
     await seal.click();
     const status = await saveEnvelope(() => seal.press("Home"));
     await expect(none).toHaveAttribute("aria-checked", "true");
@@ -329,7 +270,6 @@ test("cire-checklist-holders", async ({ page, flow }) => {
 
 const SETTINGS = CIRE_ORGANISER.settings;
 const SETTINGS_API = `${ORIGINS.cireApi}/api/organiser/weddings/${SETTINGS.weddingId}`;
-/** What the Overview reads for a Crimson wedding whose caches are empty. */
 const OVERVIEW_READS = [
   "rsvp-changes",
   "settings",
@@ -342,16 +282,8 @@ const OVERVIEW_READS = [
 ] as const;
 const SETTINGS_PAGE = `${ORIGINS.cireHost}/#/w/${SETTINGS.weddingId}/settings`;
 
-/** How long a deleted wedding can be restored: `RESTORE_WINDOW_S`, `cire/api/src/db/live-wedding.ts`. */
 const RESTORE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * The last day the deleted wedding can be restored, worded as the list words
- * it (`restoreUntilLabel`, en-AU, in the browser's UTC). The delete lands in
- * the suite clock's first hour ("deleted on the suite clock"), which starts at
- * midnight UTC, so the day is `CLOCK_T0` plus the window on every run:
- * "8 October 2026".
- */
 const RESTORE_DAY = new Intl.DateTimeFormat("en-AU", {
   day: "numeric",
   month: "long",
@@ -359,7 +291,6 @@ const RESTORE_DAY = new Intl.DateTimeFormat("en-AU", {
   timeZone: "UTC",
 }).format(CLOCK_T0 + RESTORE_WINDOW_MS);
 
-/** The settings wedding's tier, where it came from, and whether it is deleted. */
 function settingsWeddingInDb() {
   return queryOne<{
     tier: string;
@@ -376,7 +307,6 @@ function settingsWeddingInDb() {
   );
 }
 
-/** A seeded unlock code's uses so far, and this wedding's redemptions of it. */
 function codeUses(codeId: string): string {
   const row = queryOne<{ used: number; redemptions: number }>(
     DB_FILES.cire,
@@ -390,10 +320,6 @@ function codeUses(codeId: string): string {
   return row ? `${row.used} used, ${row.redemptions} redemptions` : "no code";
 }
 
-/**
- * The settings wedding, on the same sign-in: an owner redeems unlock codes,
- * re-mints the family codes, then deletes the wedding and restores it.
- */
 async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   const planSection = page.getByRole("region", { name: "Plan", exact: true });
   const codeDialog = page.getByRole("dialog", { name: "Use a code" });
@@ -451,7 +377,6 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
     await expect(codeDialog).toBeHidden();
     await expect(page.getByText("Code accepted. This wedding is now on Crimson.")).toBeVisible();
     await expect(planSection).toContainText("This wedding is on Crimson.");
-    // Crimson is the top tier, so no code is offered there.
     await expect(planSection.getByRole("button", { name: "Have a code?" })).toHaveCount(0);
     return status;
   });
@@ -476,11 +401,9 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("redeemed by the dev profile", CIRE_ORGANISER.profileId, redeemed?.by ?? "missing");
   flow.check("redeemed on the suite clock", true, onSuiteClock(redeemed?.at));
 
-  // ── The family codes, re-minted onto the simple style ──────────────────
   const remint = page.getByRole("button", { name: "Re-mint all codes" });
   await flow.step("open the wedding's codes", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${SETTINGS.weddingId}/invite/codes`);
-    // Enabled once the panel has counted the households.
     await expect(remint).toBeEnabled({ timeout: 60_000 });
     await expect(page.getByRole("radio", { name: /^Simple/ })).toBeChecked();
   });
@@ -521,7 +444,6 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
       id,
     ),
   );
-  // Compared with the seeded codes, never recorded: a re-mint draws them at random.
   flow.check(
     "every family's code changed",
     true,
@@ -535,7 +457,6 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("no new code counts as sent", 0, codesNow.filter((row) => row?.sent !== null).length);
   flow.check("the wedding is on the simple style", "simple", settingsWeddingInDb()?.style ?? "");
 
-  // ── Deleting the wedding, then restoring it from the list ──────────────
   const confirmDelete = page.getByRole("dialog", { name: "Delete this wedding" });
   const deleteButton = confirmDelete.getByRole("button", { name: "Delete wedding", exact: true });
   const offered = await flow.step("open the danger zone and mistype the link name", async () => {
@@ -583,19 +504,11 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("deleted on the suite clock", true, onSuiteClock(softDeleted?.deletedAt ?? undefined));
 
   const restored = await flow.step("restore the wedding from the list", async () => {
-    // The earlier steps' toasts stand in the corner the Restore button scrolls
-    // to, and a pointer resting on one holds it there. A click that lands on a
-    // leaving toast reaches neither it nor the button, so the pointer moves
-    // off and every toast runs out first.
     await page.mouse.move(0, 0);
     await expect(page.locator(".ui-toast")).toHaveCount(0);
     const answered = page.waitForResponse(
       (r) => r.request().method() === "POST" && r.url() === `${SETTINGS_API}/restore`,
     );
-    // The restore opens the wedding's Overview, which reads all of these
-    // afresh: the delete dropped its caches with its scope. This is the
-    // flow's last page, and its record is cut after the screenshot, so each
-    // read is awaited here rather than left to land in some runs only.
     const overviewReads = OVERVIEW_READS.map((read) =>
       page.waitForResponse(
         (r) =>

@@ -12,10 +12,6 @@ import {
 } from "../metrics";
 import { getConnectionIds, GraphBridgeError } from "./graphBridge";
 
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
-
 class CloseFriendNotFound extends Data.TaggedError("CloseFriendNotFound")<{
   readonly profileId: string;
   readonly friendId: string;
@@ -29,15 +25,7 @@ export class DatabaseError extends Data.TaggedError("CloseFriendDatabaseError")<
   readonly cause: unknown;
 }> {}
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 const genId = (): string => "pcf_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
 
 /**
  * Mark `friendId` as a close friend of `profileId`. Eligibility:
@@ -67,9 +55,6 @@ export const addCloseFriend = (
     }
 
     const { db } = yield* Db;
-    // Single round-trip: ON CONFLICT DO NOTHING ... RETURNING returns rows
-    // only when the insert actually fires, which is exactly the
-    // duplicate-vs-new signal the metric needs.
     const inserted = yield* Effect.tryPromise({
       try: () =>
         db
@@ -93,8 +78,6 @@ export const removeCloseFriend = (
 ): Effect.Effect<void, CloseFriendNotFound | DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    // Single round-trip: DELETE ... RETURNING returns the deleted row, or
-    // empty when nothing matched — the not-found signal.
     const deleted = yield* Effect.tryPromise({
       try: () =>
         db

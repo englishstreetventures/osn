@@ -9,22 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import tierHeaders from "../../src/lib/tier-headers";
 
-/** The one part of a Vite plugin the integration adds: its resolved-config hook. */
 interface EnvProbe {
   configResolved?: ((config: { env: Record<string, unknown> }) => unknown) | undefined;
 }
 
 const DEV_API = "https://api.dev.cireweddings.com";
 
-// The rewrite itself is tested in `@cire/build-tools`. This checks what the
-// guest site hands it: the env chain `lib/invite.ts` reads, and the bundle to
-// check.
 describe("the guest site's tier-headers wiring", () => {
   let dist: string;
 
   beforeEach(async () => {
-    // A local or CI test build: no deploy tier, whatever the shell running
-    // the suite carries.
     vi.stubEnv("OSN_DEPLOY_TIER", undefined);
     dist = await mkdtemp(join(tmpdir(), "invites-tier-headers-"));
     await mkdir(join(dist, "client", "_astro"), { recursive: true });
@@ -36,7 +30,6 @@ describe("the guest site's tier-headers wiring", () => {
     await rm(dist, { recursive: true, force: true });
   });
 
-  /** Runs the guest site's integration as `astro build` does; returns the `_headers` it leaves. */
   async function build(env: Record<string, string>): Promise<string> {
     const file = join(dist, "client", "_headers");
     await writeFile(file, `/*\n  CSP: connect-src ${PRODUCTION_API_ORIGIN}\n`);
@@ -71,8 +64,6 @@ describe("the guest site's tier-headers wiring", () => {
   });
 
   it("fails the build on an empty PUBLIC_API_URL rather than falling back to the local API", async () => {
-    // Every server bundle carries the local fallback, so a build that fell back
-    // would pass the bundle check and ship a policy naming localhost.
     await writeFile(join(dist, "server", "chunks", "invite.mjs"), '"http://localhost:8787"');
     await expect(build({ PUBLIC_API_URL: "" })).rejects.toThrow(/cire-api URL/);
     expect(await readFile(join(dist, "client", "_headers"), "utf8")).toContain(
@@ -90,8 +81,6 @@ describe("the guest site's tier-headers wiring", () => {
   });
 
   it("checks the server bundle, so an API only a client chunk names fails the build", async () => {
-    // The pages read the API URL on the server and hand it to the islands as a
-    // prop, so a client chunk is no evidence of what the site calls.
     await writeFile(join(dist, "client", "_astro", "a.js"), `"${DEV_API}"`);
     await expect(build({ PUBLIC_API_URL: DEV_API })).rejects.toThrow(/no server script/);
   });

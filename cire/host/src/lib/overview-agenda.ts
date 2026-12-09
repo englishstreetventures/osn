@@ -1,11 +1,3 @@
-/**
- * Pure builder for the Overview "What's next" timeline: merges upcoming schedule
- * events, unpaid budget payments, and open checklist tasks into one
- * chronological agenda. No Solid primitives, no fetch — `now` is injected — so
- * every rule here is exhaustively unit-testable and never disagrees with the
- * Countdown card by a day across timezones.
- */
-
 import { formatMinor } from "./money";
 
 export type AgendaKind = "event" | "payment" | "task";
@@ -82,7 +74,7 @@ export function buildAgenda(input: AgendaInput): AgendaItem[] {
 
   for (const e of input.events) {
     const date = toLocalDateKey(e.startAt);
-    if (date == null || date < todayKey) continue; // past events happened — drop
+    if (date == null || date < todayKey) continue;
     items.push({
       key: `event:${e.id}`,
       kind: "event",

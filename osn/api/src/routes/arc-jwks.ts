@@ -34,11 +34,6 @@ import {
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
 import { errorResponse } from "./auth/response-schemas";
 
-/**
- * A JWK Set of osn-api's outbound ARC public keys. `additionalProperties`
- * passes every JWK member through: Elysia deletes undeclared response keys,
- * and a dropped member would leave an app unable to import the key.
- */
 const arcJwkSet = t.Object({
   keys: t.Array(
     t.Object(
@@ -56,7 +51,6 @@ const arcJwkSet = t.Object({
   ),
 });
 
-/** The ask for one key: `?kid=`, a kid as an ARC token's header carries it. */
 const keyAsk = t.Object({ kid: t.Optional(t.String({ minLength: 1, maxLength: 128 })) });
 
 /**
@@ -71,10 +65,8 @@ export interface ArcJwksRateLimiters {
   readonly hour: RateLimiterBackend;
 }
 
-/** The address Cloudflare gives every Worker's subrequest to another zone. */
 const WORKER_SUBREQUEST_ADDRESS = "2a06:98c0:3600::103";
 
-/** Whether `limiter` admits `key`; one that throws refuses. */
 async function admittedBy(limiter: RateLimiterBackend, key: string): Promise<boolean> {
   try {
     return await limiter.check(key);
@@ -83,36 +75,22 @@ async function admittedBy(limiter: RateLimiterBackend, key: string): Promise<boo
   }
 }
 
-/** How long an isolate remembers that the hour budget refused a key. */
 const HOUR_REFUSAL_MEMO_MS = 60_000;
 
-/** The most keys an isolate remembers as refused for the hour. */
 const HOUR_REFUSAL_MEMO_MAX = 4_096;
 
-/** How often, at most, a refusal is logged, per lane, per isolate. */
 const REFUSAL_LOG_INTERVAL_MS = 60_000;
 
-/** How often, at most, a full key memory is logged, per isolate. */
 const MEMORY_FULL_LOG_INTERVAL_MS = 60_000;
 
-/** The one hour budget every address shares for the whole list. */
 const ADDRESSES_HOUR_KEY = "addresses";
 
-/** How far a kid's expiry may sit ahead of this isolate's clock: a key's life and five minutes. */
 const MAX_ASK_LIFE_SECONDS = OUTBOUND_KEY_LIFE_SECONDS + 300;
 
-/** Holding no secret, as a local osn-api may. */
 const NO_KID_SECRETS: ArcKidSecrets = { kidSecret: undefined };
 
-/** Zones many tenants' Workers run under, never taken as an app's own. */
 const SHARED_PLATFORM_ZONES: ReadonlySet<string> = new Set(["workers.dev", "pages.dev"]);
 
-/**
- * The app zone a request comes from, or null: behind Cloudflare only, its
- * `CF-Worker` names the zone of a configured app host, and it comes from the
- * Worker subrequest address or carries none. A direct caller cannot present
- * that address, and another tenant's Worker carries its own zone.
- */
 function appZone(
   headers: Record<string, string | undefined>,
   trustCloudflare: boolean,
@@ -178,11 +156,6 @@ export function createArcJwksRoutes(
   const memory = createOutboundKeyMemory();
   let memoryFullLoggedAt = 0;
 
-  /**
-   * Keys the hour budget refused, until when: this isolate answers them from
-   * here for a minute instead of asking the store on every call. Pruned on
-   * each refusal and capped, so the map never grows past its cap.
-   */
   const hourRefused = new Map<string, number>();
 
   const rememberHourRefusal = (key: string, now: number): void => {
@@ -191,11 +164,6 @@ export function createArcJwksRoutes(
     hourRefused.set(key, now + HOUR_REFUSAL_MEMO_MS);
   };
 
-  /**
-   * Null when the key is inside both budgets, else the budget that refused it:
-   * the minute one first, so a refused flood never reaches the store. A
-   * limiter that fails refuses, as the deployed ones do themselves.
-   */
   const refusal = async (minuteKey: string, hourKey: string): Promise<ArcJwksRefusal | null> => {
     const now = Date.now();
     if ((hourRefused.get(hourKey) ?? 0) > now) {
@@ -209,10 +177,8 @@ export function createArcJwksRoutes(
     return null;
   };
 
-  /** When each lane last logged a refusal, in this isolate. */
   const loggedAt = { app: 0, address: 0 } satisfies Record<ArcJwksLane, number>;
 
-  /** Counts every refusal, and logs the first in each minute per lane. */
   const refused = (lane: ArcJwksLane, reason: ArcJwksRefusal): void => {
     metricArcJwksRefused(lane, reason);
     const now = Date.now();
@@ -223,7 +189,6 @@ export function createArcJwksRoutes(
     ).catch(() => undefined);
   };
 
-  /** Logs, at most once a minute, that the key memory was full. */
   const memoryFull = (): void => {
     const now = Date.now();
     if (now - memoryFullLoggedAt < MEMORY_FULL_LOG_INTERVAL_MS) return;
@@ -235,10 +200,6 @@ export function createArcJwksRoutes(
     ).catch(() => undefined);
   };
 
-  /**
-   * The answer to an ask for one key, or the budget that refused it. `minuteKey`
-   * is the direct caller's address, null for an app's ask.
-   */
   const keyById = async (
     ask: string,
     lane: ArcJwksLane,
@@ -259,9 +220,6 @@ export function createArcJwksRoutes(
       metricArcJwksKeyLookup(lane, answer.read ? "read" : "memory");
       return answer.key;
     }
-    // A kid this isolate cannot verify: a key already held is answered with
-    // no read and no budget; otherwise one budgeted read, holding the key it
-    // finds and never an absence, which a sender could choose.
     const held = memory.held(id);
     if (held) {
       metricArcJwksKeyLookup(lane, "memory");
@@ -307,7 +265,6 @@ export function createArcJwksRoutes(
         return { keys: [...(await run(publishedOutboundKeys))] };
       } catch (e) {
         const { status, body } = publicError(e, loggerLayer);
-        // A read that failed is osn-api's fault, never the caller's.
         if (e instanceof OutboundKeyReadError) {
           set.status = 500;
           return { error: "internal_error" };

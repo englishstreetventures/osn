@@ -16,9 +16,7 @@ import type { JSX } from "solid-js";
 type NavPillTone = "accent" | "outline";
 
 const TONE = {
-  /** The brand coral, for the one action the nav is asking for. */
   accent: "bg-pulse-accent text-pulse-accent-fg border-transparent hover:opacity-90",
-  /** Everything else in the cluster: present, not asking. */
   outline: "border-border bg-card hover:bg-secondary",
 } satisfies Readonly<Record<NavPillTone, string>>;
 

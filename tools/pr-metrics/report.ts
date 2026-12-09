@@ -1,30 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Read the cards back, without needing anything installed.
- *
- * `queries.sql` is the same nine analyses in SQL, and it is the better tool
- * for a question nobody anticipated. It is not the better tool for the common
- * case, because **DuckDB does not exist in a remote session** — none of the
- * `duckdb` npm packages ship a binary (they are all libraries), so `bunx` is no
- * help and there is no `brew` in a cloud container. A report that only runs on
- * one laptop is not a report on how the fleet is doing.
- *
- * So the nine queries live here too, in TypeScript, over the same committed
- * JSON. `--split-at` is TypeScript only: it asks git when a commit landed. That runs in every environment the repository runs in — local, cloud,
- * CI — with no dependency at all. A few hundred small JSON files do not need an
- * OLAP engine; calling the directory a datalake oversold it.
- *
- * The two must agree. When a definition changes, change it in both — the
- * ratios are duplicated on purpose rather than generated, because generating
- * SQL from TypeScript would cost more than it saves at this size.
- */
 
-// Nothing here may statically import a value from `index.ts`: it reads
-// `node:fs` at module scope, and `@tools/metrics` imports this file into a
-// browser, where Vite's stub for that builtin throws on first property access
-// and blanks the page. So `Card` is a type (erased), `compactTokens` comes from
-// the import-free `format.ts`, and the one value the CLI block still needs is
-// required lazily down there — the same way `loadCards` handles `node:fs`.
 import { compactTokens } from "./format.ts";
 import type { Card, ReviewSummary } from "./index.ts";
 
@@ -62,15 +37,6 @@ export interface CardRow {
   review: ReviewSummary | null;
 }
 
-/**
- * The card `schema_version` from which `interaction.corrective_turns` counts
- * only the prompts sent mid-turn. An older card counted every human turn after
- * the session's first tool call, on another scale entirely, so a reader that
- * mixed the two would draw a cliff rather than a trend. Restated rather than
- * imported from `SCHEMA_VERSION`: this file may not import a value from
- * `index.ts` (see above), and the bump that changes the field again changes
- * this too. `queries.sql`'s `metrics` view applies the same rule.
- */
 const CORRECTIONS_SINCE = 4;
 
 function ratio(part: number, whole: number): number {
@@ -201,10 +167,6 @@ export function waste(rows: CardRow[]): Table {
 
 /** 2. Which packages need a skill or a wiki page. */
 export function exploration(rows: CardRow[], minPrs = 3): Table {
-  // Only cards where an edit was actually observed. A card whose transcript
-  // showed no edit has an unknown boundary, not a 100% one — counting those as
-  // pure exploration is what made this ranking sort by "which branches avoided
-  // the Edit tool" rather than by anything about the packages.
   const byPackage = new Map<string, number[]>();
   let skipped = 0;
   for (const row of rows) {
@@ -388,13 +350,6 @@ export function requests(rows: CardRow[]): Table {
   };
 }
 
-/**
- * Pooled over the given rows: located findings, paired, and three rates —
- * acted on, by line, and the control. By line leaves out the tests findings a
- * landed test counted, so it is counted the way the control is, and the same
- * way on every card: a block from a collector that never counted a test has
- * no such findings to leave out.
- */
 function reviewCells(rows: CardRow[]): string[] {
   const reviewed = rows.map((row) => row.review).filter((r): r is ReviewSummary => r !== null);
   const sum = (pick: (r: ReviewSummary) => number) => reviewed.reduce((n, r) => n + pick(r), 0);
@@ -542,7 +497,6 @@ const REPORTS = {
   review,
 } as const;
 
-/** These read every card, merged or not; the rest read merged cards only. */
 const ALL_ROWS = new Set(["requests", "review"]);
 
 if (import.meta.main) {
@@ -570,11 +524,7 @@ if (import.meta.main) {
 
   const builtTables: [string, Table][] = selected.map((name) => [name, tableFor(name)]);
 
-  // The one analysis that needs git: when the commit landed. Its committer time
-  // is when it reached the branch it was merged to.
   if (splitCommit !== null) {
-    // `--end-of-options`: the value is whatever followed the flag, and git
-    // would read `--output=<file>` there as an option and write the file.
     const shown = Bun.spawnSync(
       ["git", "log", "-1", "--format=%ct", "--end-of-options", splitCommit, "--"],
       {
@@ -592,11 +542,6 @@ if (import.meta.main) {
     builtTables.push(["split-at", splitAt(allRows, seconds * 1000, splitCommit.slice(0, 12))]);
   }
 
-  // `--json` prints the same tables as data and nothing else, so an agent
-  // reading this does not have to parse ASCII columns back into numbers. The
-  // `note` on each table travels with it deliberately: it carries the
-  // exclusions and caveats, and a consumer that sees only rows will state a
-  // ranking's conclusion without its "18 cards excluded" qualifier.
   if (Bun.argv.includes("--json")) {
     const tables = Object.fromEntries(builtTables);
 

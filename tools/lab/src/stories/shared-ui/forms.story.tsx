@@ -398,7 +398,6 @@ export const ControlSizes = () => (
   </div>
 );
 
-/** Three of the guest site's palettes (`cire/theme/src/palette.ts`): a ground and its ink. */
 const INK_GROUNDS = [
   { name: "chapel · light", ground: "oklch(94.5% 0.014 85)", ink: "oklch(28% 0.018 70)" },
   { name: "jewel · dark", ground: "oklch(19.5% 0.045 305)", ink: "oklch(95.5% 0.014 85)" },
@@ -500,16 +499,8 @@ export const Groups = () => {
   );
 };
 
-/* ── Checkbox and RadioGroup, state by state ─────────────────────────────── */
-
 type ChoiceTheme = CireTheme | "lab";
 
-/**
- * A panel for one look: the lab's own mapping for the drawn box, or cire's
- * mapping in one theme for the native box. `color-scheme` follows the panel,
- * as cire's pages set it, so a ticked native box is the browser's own for that
- * scheme.
- */
 function ChoicePanel(props: { theme: ChoiceTheme; children: JSX.Element }) {
   return (
     <div
@@ -531,7 +522,6 @@ function ChoicePanel(props: { theme: ChoiceTheme; children: JSX.Element }) {
 
 const NOTICE_LINK = "text-ui-accent-ink underline underline-offset-2";
 
-/** Every checkbox state, in one box and one panel. */
 function CheckboxStates(props: { box: ChoiceBox }) {
   const [florals, setFlorals] = createSignal(true);
   const [catering, setCatering] = createSignal(false);

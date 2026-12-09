@@ -1,6 +1,3 @@
-// The open wedding's "its seats may have changed" count, shared from the
-// Dashboard's push socket with the views that show the seats. Frontend code:
-// no Effect.
 import { type Accessor, createContext, useContext } from "solid-js";
 
 /**

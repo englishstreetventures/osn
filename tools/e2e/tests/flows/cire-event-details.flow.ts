@@ -1,53 +1,3 @@
-/**
- * Cire: an organiser fills in an event's details in the portal's event drawer
- * and saves, then previews the invitation the way "Preview invite" does.
- *
- * The drawer gives the Kitchen Tea a venue name, a description, a run of show
- * (three items typed out of time order, one moved with the keyboard), a
- * getting-there note and a guest policy. The rows land in the database; a
- * reload reads all of it back; a second save changes some of it and a revert
- * of that save puts it back; and a download of the events sheet re-uploaded
- * through the spreadsheet door changes nothing and warns of nothing. The
- * Events list then shows the run of show as guests read it, the policy and
- * the notes.
- *
- * The guest side: the claim response carries all of it, and the public invite
- * read none of it. The event's details show the facts with the guest policy
- * last among them, then the run of show in time order, then About, then
- * Getting there. The preview's household (the organiser's own, which may bring
- * no plus-one) is neither sent nor told that plus-ones are welcome; Eli's
- * household, once the organiser allows Eli one, is both. The calendar file
- * carries the venue name and the description.
- *
- * The organiser signs in with osn-api's dev sign-in (the dev principal owns
- * the sample wedding) and then cire's own OIDC sign-in, where osn-api, with a
- * session and a first-party client, issues a code straight back to cire-api:
- * Musubi's `/authorize` page never loads. Both invitations are claimed from
- * the organiser's own address (`claimFromOrganiserAddress`), so they spend the
- * organiser's window of cire-api's claim limit, not the guests'.
- *
- * The edited event is the sample wedding's Kitchen Tea, and the household
- * allowed a plus-one is Eli's; no other flow reads either, so the edits change
- * nothing another flow sees.
- *
- * In the same sign-in, the organiser opens a second wedding whose first event
- * was saved before the editor checked an event's name, times and zone (no
- * name, times with no UTC offset, the zone `AEST`). The editor marks it as a
- * warning and saves an edit to the other event around it, leaving its values
- * as stored; a time edited on its zone shuts Save until a zone is picked; the
- * fix saves. Its own wedding, so no other flow sees it.
- *
- * Then a wedding created two months short of three years before the suite's
- * clock, whose Ceremony's Start holds a date and no time, which the guest-data
- * sweep cannot read: the dashboard warns from what day its guest list goes,
- * naming the Ceremony, at both widths in both themes. Its creation is moved
- * past the three years in cire's database, and the reloaded warning says the
- * list is being deleted. Its "Edit events" opens the editor; the Ceremony's
- * time typed in and saved, the list is read again and the warning goes with no
- * reload. Last, a wedding with no events is warned from its own day, with "Add
- * an event". Their own weddings (`CIRE_BOUND`), so no other flow sees them.
- */
-
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -77,21 +27,17 @@ import {
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${CIRE_EVENT_EDIT.weddingId}`;
 const CLAIM_URL = `${ORIGINS.cireApi}/api/claim`;
 
-/** A phone, where the event sheet is a bottom sheet, and a desktop. */
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 
-/** Resolves with the first `method` request to exactly `url`. */
 function responseTo(page: Page, method: string, url: string) {
   return page.waitForResponse((r) => r.url() === url && r.request().method() === method);
 }
 
-/** RFC 5545 text escaping, as `calendar.ts` writes it. */
 function icsText(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
 }
 
-/** A screenshot of the viewport, into the run's artifacts. */
 function shot(page: Page, name: string) {
   return page.screenshot({
     path: resolve(SCREENSHOT_DIR, `cire-event-details--${name}.png`),
@@ -111,14 +57,11 @@ interface ClaimedEvent {
   guestPolicyNote?: string | null;
 }
 
-/** A run of show as one comparable string: `HH:MM label` items, `|`-joined. */
 const joined = (items: readonly { time: string; label: string }[]) =>
   items.map((i) => `${i.time} ${i.label}`).join(" | ");
 
 const [SPEECHES, TEA, GAMES] = CIRE_EVENT_EDIT.runOfShow;
-/** The organiser's order once the flow has moved Tea up. */
 const ORGANISER_ORDER = joined([TEA, SPEECHES, GAMES]);
-/** The guest policy as stored, the two presets and the note. */
 const STORED_POLICY = `adults_only / welcome / ${CIRE_EVENT_EDIT.policyNote}`;
 
 test("cire-event-details", async ({ page, context, flow }) => {
@@ -137,23 +80,17 @@ test("cire-event-details", async ({ page, context, flow }) => {
     .filter({ has: page.getByRole("button", { name: "Edit", exact: true }) });
 
   await flow.step("sign in to the portal", async () => {
-    // The login page sends the organiser on to `returnTo` once signed in.
     const login = `${ORIGINS.cireHost}/login/?${new URLSearchParams({
       returnTo: `/#/w/${CIRE_EVENT_EDIT.weddingId}/events/edit`,
     })}`;
     const probe = responseTo(page, "GET", `${ORIGINS.cireApi}/api/auth/session`);
     await page.goto(`${ORIGINS.osnApi}/dev/login?${new URLSearchParams({ return_to: login })}`);
     await page.getByLabel("Dev login secret").fill(DEV_LOGIN_SECRET);
-    // The osn form's own URL also ends `/login` with a query, so match the
-    // portal's login page by origin and path. `flows.test.ts` counts each
-    // sign-in by the osn path written out, so this comment does not name it.
     const portalLogin = new URL(ORIGINS.cireHost);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(
       (url) => url.origin === portalLogin.origin && url.pathname === "/login/",
     );
-    // The page asks cire-api who is signed in as it mounts; let that answer
-    // before navigating away, so its request is in the record on every run.
     await probe;
 
     const head = responseTo(page, "GET", `${WEDDING_API}/changes/head`);
@@ -175,7 +112,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("cire_org_session is HttpOnly", true, session?.httpOnly ?? false);
 
   const drawer = page.getByRole("dialog", { name: "Edit event" });
-  /** The drawer's run of show, in its order, as one comparable string. */
   const drawerRunOfShow = async () => {
     const items: { time: string; label: string }[] = [];
     for (let i = 1; await drawer.getByLabel(`Item ${i}`, { exact: true }).count(); i += 1) {
@@ -201,7 +137,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     "give it a run of show, moving one item up with the keyboard",
     async () => {
       const add = drawer.getByRole("button", { name: "Add item" });
-      // The time each new item opens with, before the flow types its own.
       const seeded: string[] = [];
       for (const [i, item] of CIRE_EVENT_EDIT.runOfShow.entries()) {
         await add.click();
@@ -210,7 +145,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
         await time.fill(item.time);
         await drawer.getByLabel(`Item ${i + 1}`, { exact: true }).fill(item.label);
       }
-      // The keyboard path: focus the item's grip and press Arrow Up.
       await drawer.getByRole("button", { name: new RegExp(`^Reorder ${TEA.label},`) }).focus();
       await page.keyboard.press("ArrowUp");
       await expect(drawer.getByLabel("Item 1", { exact: true })).toHaveValue(TEA.label);
@@ -237,7 +171,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
       .getByLabel("Plus-ones", { exact: true })
       .selectOption({ label: CIRE_EVENT_EDIT.plusOnes });
     await drawer.getByLabel("Note", { exact: true }).fill(CIRE_EVENT_EDIT.policyNote);
-    // The drawer at both widths: its top, its run of show and its policy.
     for (const [label, size] of [
       ["1280", DESKTOP],
       ["390", PHONE],
@@ -255,7 +188,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     await expect(drawer).toBeHidden();
   });
 
-  /** Save, confirm in the preview, and wait for the editor to reload its rows. */
   const saveScheduleOf = async (api: string) => {
     const preview = responseTo(page, "POST", `${api}/changes/preview`);
     await page.getByRole("button", { name: "Save changes" }).click();
@@ -273,8 +205,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
       .getByRole("button", { name: "Confirm & save" })
       .click();
     const status = (await apply).status();
-    // The editor reloads its rows after a save; wait for that too, so the
-    // next navigation does not cut it off.
     await reload;
     await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
     return { status, warnings, changeId };
@@ -298,10 +228,8 @@ test("cire-event-details", async ({ page, context, flow }) => {
       CIRE_EVENT_EDIT.weddingId,
       CIRE_EVENT_EDIT.event,
     );
-  /** The guest policy columns of a row, as one comparable string. */
   const policyOf = (r: ReturnType<typeof kitchenTeaRow>) =>
     `${r?.children_policy} / ${r?.plus_one_policy} / ${r?.guest_policy_note}`;
-  /** The Kitchen Tea's run of show as stored, in the organiser's order. */
   const storedRunOfShow = () =>
     queryOne<{ items: string | null }>(
       DB_FILES.cire,
@@ -334,8 +262,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
   );
 
   const readBack = await flow.step("reload the editor and open the Kitchen Tea again", async () => {
-    // A fresh page, so the drawer holds what `GET …/events` sent, not what
-    // was typed.
     const rows = responseTo(page, "GET", `${WEDDING_API}/events`);
     await page.reload();
     expect((await rows).status(), "events read").toBe(200);
@@ -354,8 +280,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
         .getByLabel("Note", { exact: true })
         .inputValue()}`,
     };
-    // The second save: the dress code, one item fewer, other notes, and the
-    // children preset and the policy note cleared.
     await drawer.getByLabel("Dress code description").fill(CIRE_EVENT_EDIT.dressCode);
     await drawer.getByRole("button", { name: `Remove ${GAMES.label}` }).click();
     await drawer.getByLabel("Getting there (optional)").fill(CIRE_EVENT_EDIT.gettingThereChanged);
@@ -504,8 +428,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
 
   const listed = await flow.step("read the Kitchen Tea in the events list", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${CIRE_EVENT_EDIT.weddingId}/events/list`);
-    // A fresh page, so the list shows what `GET …/events` sends after the
-    // round trip, not rows the editor held.
     const rows = responseTo(page, "GET", `${WEDDING_API}/events`);
     await page.reload();
     expect((await rows).status(), "events read").toBe(200);
@@ -550,9 +472,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     listed.gettingThere,
   );
 
-  // Eli is allowed a plus-one now, from the portal's own origin, so that
-  // Eli's household is one that may hear plus-ones are welcome. The id is the
-  // stack's own: the seed mints one per run.
   const eli = queryOne<{ id: string }>(
     DB_FILES.cire,
     "SELECT g.id AS id FROM guests g JOIN families f ON f.id = g.family_id WHERE f.public_id = ? AND g.first_name = ?",
@@ -575,7 +494,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
   );
   flow.check("Eli allowed a plus-one", 200, allowed);
 
-  // ── An event saved before the editor checked its fields ──────────────────
   const LEGACY_API = `${ORIGINS.cireApi}/api/organiser/weddings/${CIRE_LEGACY_EVENT.weddingId}`;
   const legacyRowOf = (id: string) =>
     queryOne<{
@@ -589,7 +507,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
       "SELECT name, start_at, end_at, timezone, address FROM events WHERE id = ?",
       id,
     );
-  /** The four fields the editor checks, as one comparable string. */
   const heldFields = (r: ReturnType<typeof legacyRowOf>) =>
     `${JSON.stringify(r?.name)} / ${r?.start_at} / ${r?.end_at} / ${r?.timezone}`;
   const STORED = CIRE_LEGACY_EVENT.stored;
@@ -650,8 +567,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     await shot(page, "legacy-event-drawer");
     const toFix = (await warning.locator("p").allTextContents()).join(" ");
 
-    // A time set on a zone the browser cannot resolve takes its offset from
-    // nowhere it can trust, so Save waits for a zone.
     await drawer.getByLabel("Start time").fill(CIRE_LEGACY_EVENT.fixedStartTime);
     const save = page.getByRole("button", { name: "Save changes" });
     await expect(save).toBeDisabled();
@@ -680,15 +595,12 @@ test("cire-event-details", async ({ page, context, flow }) => {
     heldFields(legacyRowOf(CIRE_LEGACY_EVENT.legacyId)),
   );
 
-  // ── A wedding close to its three years from creation ─────────────────────
   const LIST_API = `${ORIGINS.cireApi}/api/organiser/weddings`;
   const banner = page.getByTestId("guest-data-bound");
-  /** The banner's first line, and all its words with the spacing evened out. */
   const bannerWords = async () => ({
     headline: ((await banner.locator("p").first().textContent()) ?? "").trim(),
     text: ((await banner.textContent()) ?? "").replace(/\s+/g, " ").trim(),
   });
-  /** The banner at both widths, light and dark, then back to a light desktop. */
   const shootBanner = async (name: string) => {
     for (const [label, size] of [
       ["1280", DESKTOP],
@@ -765,7 +677,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     await drawer.getByLabel("Start time").fill(CIRE_BOUND.startTime);
     await drawer.getByRole("button", { name: "Done" }).click();
     await expect(drawer).toBeHidden();
-    // The save re-reads the wedding list; the banner goes with no reload.
     const list = responseTo(page, "GET", LIST_API);
     const saved = await saveScheduleOf(`${LIST_API}/${CIRE_BOUND.weddingId}`);
     expect((await list).status(), "list read").toBe(200);
@@ -784,7 +695,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     async () => {
       await page.goto(`${ORIGINS.cireHost}/#/w/${CIRE_BOUND.emptyWeddingId}/overview`);
       await expect(banner).toBeVisible();
-      // The save's toast goes first, so every run's pictures show the same.
       await expect(page.getByText("Schedule saved")).toBeHidden();
       await shootBanner("bound-no-events");
       return {
@@ -806,7 +716,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("its button adds an event", "Add an event", empty.action);
 
   const claimed = await flow.step("open the invitation from Preview invite", async () => {
-    // What the button asks for before it opens the invitation.
     const minted = await page.evaluate(async (url) => {
       const response = await fetch(url, { method: "POST", credentials: "include" });
       return { status: response.status, ...((await response.json()) as { publicId: string }) };
@@ -847,8 +756,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     CIRE_EVENT_EDIT.gettingThere,
     claimed.event?.gettingThere ?? "missing",
   );
-  // The preview household may bring no plus-one, so "welcome" is not sent to
-  // it; the children preset and the note are.
   flow.check(
     "claim response carries the guest policy, without welcome for a household that may bring no one",
     `adults_only / null / ${CIRE_EVENT_EDIT.policyNote}`,
@@ -856,7 +763,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
   );
 
   await flow.step("decline optional storage", async () => {
-    // The consent prompt is an idle-hydrated island: wait for it rather than race it.
     const prompt = page.getByRole("dialog", { name: "Privacy choices" });
     await expect(prompt).toBeVisible({ timeout: 60_000 });
     await prompt.getByRole("button", { name: "Reject all" }).click();
@@ -894,7 +800,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
   const layout = await flow.step("read the sheet's blocks, in order", async () => {
     await expect(details.getByText(CIRE_EVENT_EDIT.policyNote, { exact: true })).toBeVisible();
     const read = await details.evaluate((panel) => {
-      // Each block's label is an h3, under the sheet's h2 title in its bar.
       const sections = [...panel.querySelectorAll("h3")];
       const dl = panel.querySelector("dl");
       const runOfShow = sections.find((h) => h.textContent === "Run of show");
@@ -912,15 +817,11 @@ test("cire-event-details", async ({ page, context, flow }) => {
         text: panel.textContent ?? "",
       };
     });
-    // The sheet at both widths: the facts, the run of show, getting there.
     for (const [label, size] of [
       ["390", PHONE],
       ["1280", DESKTOP],
     ] as const) {
       await page.setViewportSize(size);
-      // Back to the top for the facts. The title is in the sheet's bar, which
-      // stays in view however far the details are scrolled, so it cannot be
-      // scrolled to.
       await sheet.evaluate(async (d) => {
         (d.lastElementChild as HTMLElement).scrollTop = 0;
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -947,7 +848,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     layout.lines,
   );
   flow.check("the policy says adults only", CIRE_EVENT_EDIT.children, layout.policy);
-  // The preview's household is the organiser's own, which may bring nobody.
   flow.check(
     "a household that may bring no plus-one is not told they are welcome",
     false,
@@ -979,7 +879,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     const download = page.waitForEvent("download");
     await page.getByRole("menuitem", { name: "Apple / Outlook (.ics)" }).click();
     const file = await (await download).path();
-    // Unfold continuation lines, then read the logical lines.
     return readFileSync(file, "utf8").replace(/\r\n /g, "").split("\r\n");
   });
   flow.check(
@@ -995,7 +894,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     ),
   );
 
-  // What anyone with the invite's link reads: none of the household's details.
   const publicInvite = await flow.step("read the public invite payload", async () => {
     const response = await page.request.get(
       `${ORIGINS.cireApi}/api/invite/${CIRE_EVENT_EDIT.slug}`,
@@ -1013,8 +911,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
   );
 
   const eliSheet = await flow.step("open the Kitchen Tea as Eli's household", async () => {
-    // Off the invitation first: its islands read the session cookie this
-    // claim replaces.
     await page.goto("about:blank");
     const claim = responseTo(page, "POST", CLAIM_URL);
     await page.goto(

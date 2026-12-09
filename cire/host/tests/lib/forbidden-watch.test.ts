@@ -43,7 +43,6 @@ describe("refusesWedding", () => {
     );
     expect(await refusesWedding("https://api.test/api/directory/listings", refused)).toBe(false);
     expect(await refusesWedding("https://api.test/api/directory/listings", gone())).toBe(false);
-    // 402 is a locked module: it does not say the role moved.
     for (const status of [200, 402, 500]) {
       expect(await refusesWedding(WEDDING_URL, new Response(null, { status }))).toBe(false);
     }

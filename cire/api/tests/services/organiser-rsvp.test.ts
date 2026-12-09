@@ -26,15 +26,11 @@ import { dietaryConsentVersionFor, rsvpService } from "../../src/services/rsvp";
 import { seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
-// Ada (Testfamily) is invited to catholic + hindu + reception, NOT mehendi.
-// (Mirrors the guest RSVP route test fixtures.)
 let db: TestDb;
 let adaId: string;
 
-/** The organiser making every write in this file. */
 const ORGANISER = "usr_organiser";
 
-/** An event id by slug in the bootstrap wedding. */
 function eventBySlug(slug: string): string {
   const row = db.select({ id: events.id }).from(events).where(eq(events.slug, slug)).get();
   if (!row) throw new Error(`no event ${slug}`);
@@ -44,8 +40,6 @@ function eventBySlug(slug: string): string {
 const run = <A, E>(eff: Effect.Effect<A, E, DbService>) =>
   Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
 
-/** Seed a SECOND wedding with its own family + guest + event + invitation, so
- *  cross-tenant isolation can be exercised (wedding B's guest/event). */
 function seedForeignWedding() {
   const now = new Date();
   insertWedding(db, {
@@ -105,7 +99,6 @@ beforeEach(() => {
 describe("organiserRsvpService.record", () => {
   it("VISIBLY OVERWRITES a prior guest reply (guest → organiser)", async () => {
     const hindu = eventBySlug("hindu");
-    // Simulate the guest's own reply first (default consent_source='guest').
     db.insert(rsvps)
       .values({
         id: crypto.randomUUID(),
@@ -132,7 +125,6 @@ describe("organiserRsvpService.record", () => {
       }),
     );
 
-    // One row (upsert on the unique key), now organiser-attested + attending.
     const rows = db
       .select({ status: rsvps.status, source: rsvps.consentSource })
       .from(rsvps)
@@ -168,7 +160,7 @@ describe("organiserRsvpService.record", () => {
   });
 
   it("rejects an event the guest is NOT invited to (GuestNotInvitedToEvent)", async () => {
-    const mehendi = eventBySlug("mehendi"); // Ada is not invited to mehendi.
+    const mehendi = eventBySlug("mehendi");
     const err = await run(
       organiserRsvpService
         .record({
@@ -185,7 +177,6 @@ describe("organiserRsvpService.record", () => {
         .pipe(Effect.flip),
     );
     expect(err._tag).toBe("GuestNotInvitedToEvent");
-    // No row written.
     const row = db
       .select({ id: rsvps.id })
       .from(rsvps)
@@ -200,8 +191,8 @@ describe("organiserRsvpService.record", () => {
       organiserRsvpService
         .record({
           actorOsnProfileId: ORGANISER,
-          weddingId: BOOTSTRAP_WEDDING_ID, // acting as an editor of the bootstrap wedding
-          guestId: "guest_foreign", // but targeting the FOREIGN wedding's guest
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          guestId: "guest_foreign",
           eventId: "evt_foreign",
           status: "attending",
           dietary: { text: "", presets: [] },
@@ -227,8 +218,8 @@ describe("organiserRsvpService.record", () => {
         .record({
           actorOsnProfileId: ORGANISER,
           weddingId: BOOTSTRAP_WEDDING_ID,
-          guestId: adaId, // a real bootstrap guest
-          eventId: "evt_foreign", // but a foreign wedding's event
+          guestId: adaId,
+          eventId: "evt_foreign",
           status: "attending",
           dietary: { text: "", presets: [] },
           dietaryConsent: false,
@@ -241,7 +232,6 @@ describe("organiserRsvpService.record", () => {
   });
 
   it("rejects a host-preview family guest (GuestNotInWedding)", async () => {
-    // The host-preview family is kind='host'; its guest must not be RSVP-able.
     const now = new Date();
     db.insert(families)
       .values({
@@ -290,8 +280,6 @@ describe("organiserRsvpService.record", () => {
 describe("organiserRsvpService.record — a plus-one's household-given dietary answer", () => {
   const consentAt = new Date("2026-09-20T10:00:00Z");
 
-  /** Sam, Ada's plus-one, with the household's reply to the hindu event:
-   *  attending, halal + a note, under the household's attestation. */
   function seedHouseholdReply() {
     const samId = seedPlusOne(db, adaId, { firstName: "Sam" });
     const hindu = eventBySlug("hindu");
@@ -354,7 +342,6 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       version: PLUS_ONE_DIETARY_ATTESTATION.version,
       source: "inviter_attested",
     });
-    // The answer reports what is stored, not what was sent.
     expect(result).toEqual({
       guestId: samId,
       eventId: hindu,
@@ -364,8 +351,6 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       consentSource: "inviter_attested",
     });
 
-    // The household's attestation still counts as current, so the invite's
-    // box for Sam opens ticked over the answer it gave.
     const famId = db
       .select({ familyId: guests.familyId })
       .from(guests)
@@ -442,7 +427,6 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       }),
     );
 
-    // Never a row naming the organiser while pinning the household's words.
     const [row] = storedRow(samId, hindu);
     expect(row?.source).toBe("inviter_attested");
     expect(row?.version).toBe(PLUS_ONE_DIETARY_ATTESTATION.version);
@@ -561,8 +545,6 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       }),
     );
 
-    // No attestation was made, so none is stamped: the guest's own consent
-    // record stays the row's evidence, and their box still opens ticked.
     expect(storedRow(adaId, hindu)).toEqual([
       {
         status: "declined",
@@ -646,8 +628,6 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     expect(row?.version).toBe(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version);
     expect(row?.version).toBe(dietaryConsentVersionFor("organiser_attested", true));
 
-    // The household did not make this record, so the invite's box for Sam
-    // opens unticked over the organiser's answer.
     const famId = db
       .select({ familyId: guests.familyId })
       .from(guests)
@@ -875,7 +855,6 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
 });
 
 describe("organiserRsvpService.record — the change log", () => {
-  /** Every change-log row, as the audit trail reads it. */
   function logged() {
     return db
       .select({
@@ -935,7 +914,6 @@ describe("organiserRsvpService.record — the change log", () => {
 
     await save(samId, hindu, null);
 
-    // Keyed on the plus-one whose reply it is, under the household.
     expect(logged()).toEqual([
       {
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -977,7 +955,6 @@ describe("organiserRsvpService.record — the change log", () => {
     expect(logged()).toEqual([]);
   });
 
-  /** A status-only save refused by a tenancy or invitation check: its error tag. */
   const refusedStatusSave = async (guestId: string, eventId: string) =>
     (
       await run(
@@ -998,7 +975,6 @@ describe("organiserRsvpService.record — the change log", () => {
     )._tag;
 
   it("logs nothing when the guest is not invited to the event", async () => {
-    // Ada is not invited to the mehendi.
     expect(await refusedStatusSave(adaId, eventBySlug("mehendi"))).toBe("GuestNotInvitedToEvent");
     expect(logged()).toEqual([]);
   });
@@ -1057,7 +1033,6 @@ describe("rsvpService.submitRsvpIfNamed", () => {
   it("writes nothing once the row carries another name", async () => {
     const samId = seedPlusOne(db, adaId, { firstName: "Sam" });
     const hindu = eventBySlug("hindu");
-    // The household renames Sam after the organiser's form was opened.
     db.update(guests).set({ firstName: "Alex" }).where(eq(guests.id, samId)).run();
 
     const written = await run(rsvpService.submitRsvpIfNamed(reply(samId, hindu), "Sam"));

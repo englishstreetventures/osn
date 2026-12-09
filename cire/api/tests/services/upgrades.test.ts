@@ -28,12 +28,6 @@ import { beforeStatement, failLikeD1 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
-/**
- * Two failures are being defended against, and both are invisible to a
- * happy-path test: charging twice for one tier, and taking money while
- * granting nothing. Nearly every case below is one crash point or one race.
- */
-
 type Db = ReturnType<typeof createDb>;
 
 const run = <A, E>(db: Db, eff: Effect.Effect<A, E, DbService>) =>
@@ -44,7 +38,6 @@ const runExit = <A, E>(db: Db, eff: Effect.Effect<A, E, DbService>) =>
     eff.pipe(Effect.provideService(DbService, db)) as Effect.Effect<A, E, never>,
   );
 
-/** The reason a refused start gave, or `null` when it did not refuse with a conflict. */
 async function conflictOf<A, E>(db: Db, eff: Effect.Effect<A, E, DbService>) {
   const exit = await runExit(db, eff);
   if (Exit.isSuccess(exit)) return null;
@@ -54,13 +47,6 @@ async function conflictOf<A, E>(db: Db, eff: Effect.Effect<A, E, DbService>) {
     : null;
 }
 
-/**
- * Timestamp columns are drizzle `mode: "timestamp"`, which is epoch SECONDS —
- * while the injected clock, like `Date.now()`, is milliseconds. Every raw SQL
- * insert below goes through this so the two cannot be mixed up silently; the
- * staleness window is measured in the difference, so a 1000x error there reads
- * as "not stale" forever.
- */
 const BASE_MS = 1_700_000_000_000;
 const secondsAt = (ms: number) => Math.floor(ms / 1000);
 
@@ -73,7 +59,6 @@ function seedWedding(db: Db, id = "wed_test", tier: Tier = "ivory") {
   return id;
 }
 
-/** A purchase row written directly, as an earlier request or Worker left it. */
 function seedPurchase(
   db: Db,
   row: {
@@ -83,15 +68,10 @@ function seedPurchase(
     status?: string;
     sessionId?: string | null;
     createdMs?: number;
-    /** When the row last moved. Defaults to its creation. */
     updatedMs?: number;
-    /** The Price the purchase opened at. Absent on a row written before
-     *  purchases recorded one. */
     price?: { id: string; amountMinor: number; currency: string };
     paymentIntentId?: string | null;
-    /** The Stripe refund cire recorded, for a row in a refund status. */
     refundId?: string | null;
-    /** Defaults to `wed_test`. */
     weddingId?: string;
   },
 ) {
@@ -118,8 +98,6 @@ function seedPurchase(
       at,
       row.updatedMs === undefined ? at : secondsAt(row.updatedMs),
     );
-  // A row in a refund status has its record outside the cascade, written in
-  // the same batch as the row's claim.
   const status = row.status ?? "pending";
   if (["refunding", "auto_refunded", "refund_failed", "refunded"].includes(status)) {
     seedRefund(db, { ...row, status });
@@ -131,7 +109,6 @@ function seedPurchase(
   }
 }
 
-/** A refund record (`platform_refunds`), as the claim writes it. */
 function seedRefund(
   db: Db,
   row: {
@@ -164,7 +141,6 @@ function seedRefund(
     );
 }
 
-/** Refund records as the database holds them. */
 const refundRecords = (db: Db) =>
   db.$client.query("SELECT * FROM platform_refunds ORDER BY created_at, id").all() as {
     purchase_id: string;
@@ -177,10 +153,8 @@ const refundRecords = (db: Db) =>
     owners_notified_at: number | null;
   }[];
 
-/** The Price every stubbed tier is read back at, as `startPurchase` records it. */
 const GOLD_PRICE = { id: "price_g", amountMinor: 4900, currency: "AUD" };
 
-/** Rows as the database actually holds them, for assertions about state. */
 const purchases = (db: Db) =>
   db.$client.query("SELECT * FROM wedding_upgrade_purchases ORDER BY created_at, id").all() as {
     id: string;
@@ -213,38 +187,22 @@ const tierRow = (db: Db, id = "wed_test") =>
 
 interface StripeStub {
   client: StripeClient;
-  /** Purchase ids a session was minted for, in order. */
   created: string[];
-  /** The Price each minted session charged. */
   pricedAt: string[];
-  /** The success URLs Stripe was actually handed. */
   successUrls: string[];
-  /** Session ids this code asked Stripe to expire. */
   expired: string[];
-  /** Session ids this code asked Stripe about. */
   probed: string[];
-  /** Whether each of those asked for the payment and its charge too. */
   probedWithPayment: boolean[];
-  /** What the next probe answers. */
   probe: PlatformSessionState | "error";
   failCreate: boolean;
   failExpire: boolean;
-  /** Stripe refuses to read any Price. */
   failPrice: boolean;
-  /** Runs while Stripe is "thinking", to drive a concurrent-write race. */
   onCreate?: () => void;
-  /** Runs while Stripe expires a session, to drive a concurrent-write race. */
   onExpire?: () => void;
-  /** Each refund this code asked Stripe for. */
   refunds: { paymentIntentId: string; idempotencyKey: string; purchaseId: unknown }[];
-  /** What every refund answers: accepted, or a refusal with Stripe's code. */
   refund: "ok" | { status?: number; code?: string; reason?: string };
-  /** Runs while Stripe takes a refund, to drive a concurrent-write race. */
   onRefund?: () => void;
-  /** The refund Stripe holds for a PaymentIntent naming the purchase, if
-   *  any; `"error"` when Stripe cannot be asked. */
   found: string | null;
-  /** Each refund lookup this code made, as (PaymentIntent, purchase). */
   lookups: [string, string][];
 }
 
@@ -335,7 +293,6 @@ function stubStripe(): StripeStub {
 
 const PRICES = { gold: "price_g", crimson: "price_c", crimsonFromGold: "price_cg" };
 
-/** Every owner notice of a refund the service asked for, in order. */
 let notices: RefundNotice[] = [];
 
 function makeService(
@@ -368,16 +325,6 @@ const START = {
 const CRIMSON = { ...START, tier: "crimson" as const };
 
 describe("upgradeConflictReason", () => {
-  /**
-   * DRIVEN THROUGH THE REAL INDEX, not a hand-written string.
-   *
-   * SQLite names the COLUMNS a conflict was on and never the index that
-   * enforced it, so a classifier matching on the index name reads correctly and
-   * can never fire. A literal-string test passes either way, so it cannot catch
-   * that mismatch. This one asks the driver, with two DIFFERENT
-   * products pending on one wedding, which the index refuses since it is on the
-   * wedding alone.
-   */
   it("classifies what the driver actually says on the one-pending index", () => {
     const db = createDb();
     seedWedding(db);
@@ -391,7 +338,6 @@ describe("upgradeConflictReason", () => {
 
     expect(message).toContain("UNIQUE constraint failed");
     expect(message).toContain("wedding_upgrade_purchases.wedding_id");
-    // The message names the columns, never the index.
     expect(message).not.toContain("one_pending");
     expect(upgradeConflictReason(message)).toBe("processing");
   });
@@ -410,9 +356,6 @@ describe("upgradeConflictReason", () => {
   });
 
   it("classifies the one-pending conflict as D1 reports it, statement and all", () => {
-    // On D1 the text read through `driverErrorText` opens with drizzle's
-    // `Failed query: <statement>`, and the INSERT names `checkout_session_id`
-    // whatever the conflict was on.
     const db = createDb();
     seedWedding(db);
     seedPurchase(db, { id: "upg_a", product: "gold" });
@@ -440,9 +383,6 @@ describe("upgradeConflictReason", () => {
   });
 
   it("returns null for anything that is not a unique violation", () => {
-    // The whole point of the sniff: a disk error or a NOT NULL violation must
-    // surface as a write error, never as a cheerful 409 telling the organiser
-    // to wait for something that is not happening.
     expect(upgradeConflictReason("SQLITE_BUSY: database is locked")).toBeNull();
     expect(upgradeConflictReason("NOT NULL constraint failed: x.y")).toBeNull();
     expect(upgradeConflictReason("")).toBeNull();
@@ -551,8 +491,6 @@ describe("startPurchase", () => {
   });
 
   it("opens nothing when Stripe will not read the Price", async () => {
-    // Without the Price's amount there is nothing to check the payment
-    // against, so no row and no payment page.
     const db = createDb();
     seedWedding(db);
     const stripe = stubStripe();
@@ -580,8 +518,6 @@ describe("startPurchase", () => {
   });
 
   it("hands back the SAME open session on a second press", async () => {
-    // Two tabs, or an impatient organiser. Without this each press mints its
-    // own payment page and both can be paid.
     const db = createDb();
     seedWedding(db);
     const stripe = stubStripe();
@@ -598,14 +534,6 @@ describe("startPurchase", () => {
     expect(purchases(db)).toHaveLength(1);
   });
 
-  /**
-   * THE DOUBLE-CHARGE GUARD.
-   *
-   * The organiser paid, the webhook has not landed yet (seconds normally, days
-   * if a 500 put Stripe into retry), they see nothing unlocked and press again.
-   * A probe that collapsed `complete` into "no session" would close a row that
-   * was PAID and sell a second time.
-   */
   it("refuses to mint a second session while a paid one is unsettled", async () => {
     const db = createDb();
     seedWedding(db);
@@ -617,13 +545,10 @@ describe("startPurchase", () => {
 
     expect(await conflictOf(db, svc.startPurchase(START))).toBe("processing");
     expect(stripe.created).toEqual([first.purchaseId]);
-    // And the paid row is untouched, so the webhook can still settle it.
     expect(purchases(db)).toMatchObject([{ status: "pending", checkout_session_id: "cs_1" }]);
   });
 
   it("waits rather than guessing when the probe itself fails", async () => {
-    // A probe we could not run is not evidence the session is dead. Guessing
-    // "expired" here is the same double charge by a different route.
     const db = createDb();
     seedWedding(db);
     const stripe = stubStripe();
@@ -652,12 +577,6 @@ describe("startPurchase", () => {
     expect(purchases(db).map((r) => r.status)).toEqual(["expired", "pending"]);
   });
 
-  /**
-   * A row is session-less for one Stripe round trip. Closing another request's
-   * in-flight row inside that window is a race: the first request then writes
-   * its session id onto a closed row and hands out a payment page whose payment
-   * settles into a dead purchase.
-   */
   it("does not close another request's in-flight row inside the staleness window", async () => {
     const db = createDb();
     seedWedding(db);
@@ -665,7 +584,6 @@ describe("startPurchase", () => {
     const stripe = stubStripe();
     const svc = makeService(stripe.client, clock);
 
-    // A pending row with no session yet — exactly what an in-flight press is.
     seedPurchase(db, { id: "upg_inflight", product: "gold" });
     clock.t = BASE_MS + STALE_PENDING_MS - 1;
 
@@ -689,23 +607,12 @@ describe("startPurchase", () => {
     expect(purchases(db).find((r) => r.id === "upg_dead")?.status).toBe("failed");
   });
 
-  /**
-   * The attach is conditional on the row still being `pending` with no
-   * session, and its result is checked. If it matched nothing — because another
-   * request closed or claimed the row while Stripe was thinking — handing out
-   * the URL anyway takes a payment into a row that can never settle.
-   *
-   * Driven by closing the row mid-flight, which is what a concurrent press past
-   * the staleness window actually does.
-   */
   it("refuses to hand out a URL when the attach matched nothing", async () => {
     const db = createDb();
     seedWedding(db);
     const stripe = stubStripe();
     const svc = makeService(stripe.client, { t: BASE_MS });
 
-    // Close the pending row at the moment Stripe is being asked, so the
-    // conditional attach that follows finds nothing to update.
     stripe.onCreate = () => {
       db.$client.exec(
         "UPDATE wedding_upgrade_purchases SET status = 'failed' WHERE status = 'pending';",
@@ -713,7 +620,6 @@ describe("startPurchase", () => {
     };
 
     expect(await conflictOf(db, svc.startPurchase(START))).toBe("processing");
-    // The session was minted, so Stripe has one — but no URL reached the caller.
     expect(stripe.created).toHaveLength(1);
     expect(purchases(db)[0]?.status).toBe("failed");
   });
@@ -727,18 +633,10 @@ describe("startPurchase", () => {
 
     const exit = await runExit(db, svc.startPurchase(START));
     expect(Exit.isFailure(exit)).toBe(true);
-    // Left pending, the wedding would be locked out for the whole window by a
-    // failure that was never the organiser's doing.
     expect(purchases(db)).toMatchObject([{ status: "failed", checkout_session_id: null }]);
   });
 });
 
-/**
- * A wedding has one purchase in flight at a time, whatever it buys. A press for
- * a DIFFERENT product than the pending one must never be handed that one's
- * page — a Crimson click landing on a Gold checkout — and must never leave two
- * payable pages behind.
- */
 describe("startPurchase across products", () => {
   function pendingGold(db: Db, session: string | null = "cs_gold", createdMs = BASE_MS) {
     seedPurchase(db, {
@@ -850,8 +748,6 @@ describe("startPurchase across products", () => {
   });
 
   it("does not reuse a page for the same tier priced from a tier the wedding has since left", async () => {
-    // Crimson started from Ivory at the full Price, then an operator moved the
-    // wedding to Gold: that page now charges more than the wedding owes.
     const db = createDb();
     seedWedding(db, "wed_test", "gold");
     seedPurchase(db, {
@@ -871,9 +767,6 @@ describe("startPurchase across products", () => {
   });
 
   it("answers processing, not a 500, when it loses the insert race to another press", async () => {
-    // While this press is expiring the Gold page, a second press closes that
-    // row and opens its own. The one-pending index refuses this press's insert,
-    // and that must read as "wait", never as a write failure.
     const db = createDb();
     seedWedding(db);
     pendingGold(db);
@@ -897,14 +790,10 @@ describe("startPurchase across products", () => {
         .filter((r) => r.status === "pending")
         .map((r) => r.id),
     ).toEqual(["upg_rival"]);
-    // Counted like every other press told to wait.
     expect(await counterValue(name, attrs)).toBe(before + 1);
   });
 
   it("answers a write error, not processing, when the insert fails for any other reason", async () => {
-    // Failed as D1 fails it, with a reason that is no unique conflict: the
-    // organiser must not be told to wait, and the press is no contention.
-    // The database's text here stands in for one that quotes a bound value.
     const db = createDb();
     seedWedding(db);
     failLikeD1(db);
@@ -920,7 +809,6 @@ describe("startPurchase across products", () => {
     const error = await run(db, svc.startPurchase(CRIMSON).pipe(Effect.flip));
 
     expect(error).toMatchObject({ _tag: "UpgradeWriteError", op: "insert-purchase" });
-    // The logged reason names the statement and never the database's text.
     const { reason } = error as { reason: string };
     expect(reason).toContain('Failed query: insert into "wedding_upgrade_purchases"');
     expect(reason).not.toContain("Annabelle");
@@ -929,13 +817,6 @@ describe("startPurchase across products", () => {
   });
 });
 
-/**
- * The tier migration marked every pending per-module purchase `expired` in the
- * database, but a database write cannot close a Stripe session: each stays
- * payable until Stripe expires it, a day after it opened. Until then the first
- * tier checkout on that wedding must close it at Stripe before opening its own,
- * exactly as it would a pending row's page — or the organiser could pay both.
- */
 describe("startPurchase and a legacy page the migration closed only in the database", () => {
   const HOUR = 60 * 60 * 1000;
   const NOW = BASE_MS + HOUR;
@@ -1073,7 +954,6 @@ describe("settlePurchase", () => {
     expect(tierRow(db)).toEqual({
       tier: "gold",
       tier_source: "purchase",
-      // The purchase names the buyer; the grant names the purchase.
       tier_granted_by: `stripe:${purchaseId}`,
     });
     expect(purchases(db)[0]?.status).toBe("succeeded");
@@ -1082,19 +962,12 @@ describe("settlePurchase", () => {
     ]);
   });
 
-  /**
-   * THE CRASH POINT. A row still open while the wedding already holds the tier
-   * this purchase granted (`tier_granted_by` names it) is a grant whose flip
-   * never landed: the retry finishes the job rather than reading the tier as
-   * held from elsewhere and refunding a customer who got what they paid for.
-   */
   it("heals on redelivery when the flip never happened", async () => {
     const db = createDb();
     seedWedding(db);
     const stripe = stubStripe();
     const { svc, purchaseId } = await paidPurchase(db, stripe);
 
-    // Simulate the grant having landed while the flip did not.
     db.$client.exec(
       `UPDATE weddings SET tier = 'gold', tier_source = 'purchase', tier_granted_by = 'stripe:${purchaseId}' WHERE id = 'wed_test'`,
     );
@@ -1106,16 +979,6 @@ describe("settlePurchase", () => {
     expect(stripe.refunds).toEqual([]);
   });
 
-  /**
-   * THE INVARIANT THE ORDERING EXISTS FOR, stated as the thing that must hold
-   * rather than as the order itself.
-   *
-   * A delivery that dies after flipping the row but before granting would leave
-   * a row reading `succeeded` with the wedding still on its old tier — a
-   * customer who paid and is locked out. Nothing here may short-circuit on "the
-   * row is already succeeded", because that is exactly the state such a crash
-   * leaves behind. Settling again has to repair it.
-   */
   it("repairs a missing tier even when the row already reads succeeded", async () => {
     const db = createDb();
     seedWedding(db);
@@ -1131,11 +994,6 @@ describe("settlePurchase", () => {
     expect(sales(db)).toHaveLength(1);
   });
 
-  /**
-   * A session can be paid in the moment before it is expired — by this code
-   * replacing it, or by migration 0073 expiring every legacy pending row. The
-   * money is as real as any other, so the row flips and the tier is granted.
-   */
   it("settles a paid session whose row was already expired", async () => {
     const db = createDb();
     seedWedding(db);
@@ -1150,11 +1008,6 @@ describe("settlePurchase", () => {
     expect(sales(db)).toHaveLength(1);
   });
 
-  /**
-   * An earlier release marked a payment of another amount `mismatch` and
-   * granted nothing. Nothing writes the status now, and a resend of its own
-   * session's payment — from the Stripe dashboard — grants what was bought.
-   */
   it("grants a legacy mismatch row when its own session's payment arrives again", async () => {
     const db = createDb();
     seedWedding(db);
@@ -1195,15 +1048,11 @@ describe("settlePurchase", () => {
   });
 
   it("still settles a row that recorded no Price by the session it already holds", async () => {
-    // Rows written before purchases recorded a Price are bound to their own
-    // session, which only Stripe could have minted for this purchase.
     const db = createDb();
     seedWedding(db);
     seedPurchase(db, { id: "upg_old", product: "gold", status: "expired", sessionId: "cs_1" });
     const svc = makeService(stubStripe().client, { t: BASE_MS });
 
-    // A delivery that names no currency still grants, and the sale's NOT NULL
-    // currency reads empty rather than failing the batch.
     expect(
       await run(
         db,
@@ -1232,7 +1081,6 @@ describe("settlePurchase", () => {
     expect(tierRow(db).tier).toBe("ivory");
     expect(purchases(db)[0]?.status).toBe("pending");
     expect(sales(db)).toEqual([]);
-    // No money moved, so there is nothing to give back.
     expect(stripe.refunds).toEqual([]);
   });
 
@@ -1246,16 +1094,8 @@ describe("settlePurchase", () => {
     expect(await counterValue(name, { tier: "crimson", outcome: "granted" })).toBe(before + 1);
   });
 
-  /**
-   * The owner's rule: a payment that went through upgrades the wedding. What a
-   * paid session of ours bought is the purchase row's tier, whatever the
-   * amount Checkout charged and whatever happened to the wedding's tier while
-   * the page was open.
-   */
   describe("a paid checkout of ours always grants", () => {
     it("grants whatever amount and currency Checkout charged, and records what arrived", async () => {
-      // Tax, a discount or a converted currency on the Stripe page. The
-      // session is this row's own, so it sold this row's Price.
       const db = createDb();
       seedWedding(db);
       const { svc, purchaseId } = await paidPurchase(db, stubStripe());
@@ -1284,7 +1124,6 @@ describe("settlePurchase", () => {
 
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("granted");
       expect(tierRow(db).tier).toBe("crimson");
-      // The grant lost, the row already reading succeeded: the replay heals it.
       db.$client.exec("UPDATE weddings SET tier = 'gold' WHERE id = 'wed_test'");
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("replayed");
       expect(tierRow(db).tier).toBe("crimson");
@@ -1292,8 +1131,6 @@ describe("settlePurchase", () => {
     });
 
     it("never raises a from-Gold purchase on a replay once the wedding is below Gold", async () => {
-      // Lowered by hand with the purchase left `succeeded`: a redelivery must
-      // not sell the whole tier at the difference's price either.
       const db = createDb();
       seedWedding(db, "wed_test", "gold");
       const stripe = stubStripe();
@@ -1318,13 +1155,6 @@ describe("settlePurchase", () => {
     });
   });
 
-  /**
-   * A payment that did not come from this platform's own checkout grants
-   * nothing and is not refunded: it is not ours to keep or to give back. The
-   * purchase id arrives in `client_reference_id`, which any payment on this
-   * Stripe account can carry, so "ours" is the session this row holds — the
-   * one id only cire's own create call could have written there.
-   */
   describe("a payment that is not ours", () => {
     it("grants and refunds nothing for a purchase this deployment has never heard of", async () => {
       const db = createDb();
@@ -1358,12 +1188,6 @@ describe("settlePurchase", () => {
       expect(stripe.refunds).toEqual([]);
     });
 
-    /**
-     * A row is session-less only until its own session id is stored, and the
-     * payment page is handed out only after that. So a paid session naming a
-     * session-less row is never the row's own: it is adopted by nothing,
-     * whatever it charged and whatever the row's status.
-     */
     it("grants and refunds nothing for a session naming a row that holds none", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1392,13 +1216,6 @@ describe("settlePurchase", () => {
       expect(stripe.refunds).toEqual([]);
     });
 
-    /**
-     * A refund is an operator lowering the wedding with `grant-tier.ts --lower`,
-     * which also marks the purchase `refunded`. Stripe redelivers a completed
-     * session after a 500 and an operator can resend one from the dashboard, so
-     * the refund must hold against the same payment arriving again — and cire
-     * must not refund it a second time.
-     */
     it("grants and refunds nothing for a purchase an operator refunded, however often it is redelivered", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1425,11 +1242,6 @@ describe("settlePurchase", () => {
     });
   });
 
-  /**
-   * When a paid checkout of ours cannot upgrade the wedding, cire gives the
-   * money back through Stripe and records it, rather than keeping a payment
-   * that bought nothing.
-   */
   describe("a payment it cannot grant is refunded", () => {
     const KEY = (purchaseId: string) => `cire-upgrade-refund-${purchaseId}`;
 
@@ -1461,8 +1273,6 @@ describe("settlePurchase", () => {
       expect(logs).toContain("upgrade settle refunding a payment it cannot grant");
       expect(logs).toContain("wedding_not_live");
       expect(await counterValue(name, { tier: "gold", outcome: "auto_refunded" })).toBe(before + 1);
-      // The refund's record, outside the cascade, written with the claim and
-      // moved with the acceptance; and one notice to the owners.
       expect(refundRecords(db)).toMatchObject([
         {
           purchase_id: purchaseId,
@@ -1501,12 +1311,6 @@ describe("settlePurchase", () => {
       expect(notices).toMatchObject([{ tier: null }]);
     });
 
-    /**
-     * The from-Gold Crimson Price is the difference between the tiers. Paid
-     * after an operator lowered the wedding below Gold, granting Crimson would
-     * sell the whole tier at the difference's price, so the payment is
-     * refunded instead.
-     */
     it("refunds a purchase priced from Gold paid after the wedding was lowered below Gold", async () => {
       const db = createDb();
       seedWedding(db, "wed_test", "gold");
@@ -1540,8 +1344,6 @@ describe("settlePurchase", () => {
     });
 
     it("refunds a payment for a tier the wedding reached some other way while the page was open", async () => {
-      // An operator comped Crimson, or an unlock code raised the wedding, while
-      // the Gold checkout was still payable: the payment bought nothing.
       const db = createDb();
       seedWedding(db);
       const stripe = stubStripe();
@@ -1564,13 +1366,6 @@ describe("settlePurchase", () => {
       expect(sales(db)).toEqual([]);
     });
 
-    /**
-     * Stripe saves a refused request under its idempotency key for a day and
-     * answers every repeat with the same refusal. The row stays `refunding`,
-     * and every attempt is logged and counted; the daily reconciliation, not a
-     * failing webhook, owns the next attempt. Once Stripe takes the refund, it
-     * lands.
-     */
     it("keeps a refused refund pending, logs and counts each refusal, and lands it on a later attempt", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1596,7 +1391,6 @@ describe("settlePurchase", () => {
       stripe.refund = "ok";
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("auto_refunded");
       expect(purchases(db)[0]).toMatchObject({ status: "auto_refunded", refund_id: "re_3" });
-      // One key for the purchase, every attempt.
       expect(new Set(stripe.refunds.map((r) => r.idempotencyKey))).toEqual(
         new Set([KEY(purchaseId)]),
       );
@@ -1618,11 +1412,6 @@ describe("settlePurchase", () => {
       expect(stripe.refunds).toHaveLength(1);
     });
 
-    /**
-     * A refund that ran at Stripe while this side timed out, retried after its
-     * key has gone: Stripe refuses it as already refunded. It is still cire's
-     * own refund, and recorded so — a later `refund.failed` must find it.
-     */
     it("records cire's own earlier refund, found at Stripe, rather than a person's", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1635,7 +1424,6 @@ describe("settlePurchase", () => {
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("auto_refunded");
       expect(purchases(db)[0]).toMatchObject({ status: "auto_refunded", refund_id: "re_earlier" });
       expect(stripe.lookups).toEqual([["pi_1", purchaseId]]);
-      // cire's own refund, so the owners hear of it.
       expect(notices).toHaveLength(1);
       expect(refundRecords(db)[0]?.owners_notified_at).not.toBeNull();
     });
@@ -1658,12 +1446,10 @@ describe("settlePurchase", () => {
       expect(refundRecords(db)).toMatchObject([
         { status: "auto_refunded", refund_id: "re_earlier" },
       ]);
-      // The delivery that recorded it told the owners; this one tells nobody.
       expect(notices).toEqual([]);
     });
 
     it("answers a refund another delivery is making as in progress, not a refund failure", async () => {
-      // Stripe refuses a second request under a key one is still running.
       const db = createDb();
       seedWedding(db);
       const stripe = stubStripe();
@@ -1682,11 +1468,6 @@ describe("settlePurchase", () => {
       expect(purchases(db)[0]?.status).toBe("refunding");
     });
 
-    /**
-     * Only Stripe's "a request under this key is still running" is waiting on
-     * another delivery. Any other conflict, and an idempotency refusal that is
-     * not a conflict, is a refusal like the rest: logged and counted.
-     */
     it("counts any other conflict, and an idempotency refusal, as a refused refund", async () => {
       for (const refusal of [
         { status: 409, code: "lock_timeout" },
@@ -1722,16 +1503,9 @@ describe("settlePurchase", () => {
         expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("refunding");
       });
       expect(logs).toContain("upgrade refund failed");
-      // Not handed to a person: the next attempt can still find out.
       expect(purchases(db)[0]).toMatchObject({ status: "refunding", refund_id: null });
     });
 
-    /**
-     * Two refusals no retry can change: there is no payment to refund, or the
-     * charge is disputed, so Stripe's dispute decides the money. Each ends at
-     * `refund_failed` at once, logged, for a person — rather than holding the
-     * wedding's data back from the purge while a retry fails every day.
-     */
     it("hands a refund no retry can make to a person at once", async () => {
       for (const [label, patch] of [
         ["no payment intent", { paymentIntentId: null }],
@@ -1764,7 +1538,6 @@ describe("settlePurchase", () => {
       db.$client.exec("UPDATE weddings SET deleted_at = unixepoch() WHERE id = 'wed_test'");
 
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("auto_refunded");
-      // Restored afterwards: the decision stands.
       db.$client.exec("UPDATE weddings SET deleted_at = NULL WHERE id = 'wed_test'");
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("replayed");
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("replayed");
@@ -1775,11 +1548,6 @@ describe("settlePurchase", () => {
       expect(purchases(db)[0]).toMatchObject({ status: "auto_refunded", refund_id: "re_1" });
     });
 
-    /**
-     * The owners hear of a refund once, after Stripe accepts it: not before,
-     * not again on a webhook replay or the reconciliation's retry, not for a
-     * refund a person made, and never for a payment that is not cire's.
-     */
     it("tells the owners once per refund, after Stripe accepts it", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1804,7 +1572,6 @@ describe("settlePurchase", () => {
       seedWedding(db);
       const stripe = stubStripe();
       const { svc, purchaseId } = await paidPurchase(db, stripe);
-      // Deleted first, so a broken session check would refund, and mail.
       db.$client.exec("UPDATE weddings SET deleted_at = unixepoch() WHERE id = 'wed_test'");
       expect(
         await run(db, svc.settlePurchase({ purchaseId, ...SETTLE, checkoutSessionId: "cs_x" })),
@@ -1817,11 +1584,6 @@ describe("settlePurchase", () => {
       expect(refundRecords(db)).toMatchObject([{ status: "refunded", owners_notified_at: null }]);
     });
 
-    /**
-     * Once cire has decided to refund, a later delivery must not grant — the
-     * wedding was restored, say, between the refused refund and its retry.
-     * Granting then would keep the tier and return the money.
-     */
     it("finishes a refund it decided on, and never grants it, once the wedding is live again", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1846,11 +1608,6 @@ describe("settlePurchase", () => {
       expect(sales(db)).toEqual([]);
     });
 
-    /**
-     * The other direction: a purchase that was granted stays granted. A replay
-     * after the wedding was deleted, or reached a higher tier, is a replay —
-     * the money bought the tier when it arrived.
-     */
     it("never refunds a purchase it granted, whatever has happened to the wedding since", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1870,11 +1627,6 @@ describe("settlePurchase", () => {
       expect(sales(db)).toHaveLength(1);
     });
 
-    /**
-     * Two refunds of one purchase both reach Stripe — a resend racing a
-     * retry — and the other records first. This one records nothing and
-     * counts nothing a second time.
-     */
     it("counts one refund once when another delivery records it first", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1892,15 +1644,9 @@ describe("settlePurchase", () => {
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("replayed");
       expect(purchases(db)[0]).toMatchObject({ status: "auto_refunded", refund_id: "re_other" });
       expect(await counterValue(name, { tier: "gold", outcome: "auto_refunded" })).toBe(before);
-      // The delivery that recorded it told the owners; this one tells nobody.
       expect(notices).toEqual([]);
     });
 
-    /**
-     * A delivery can name no PaymentIntent — a resend of an older event — for
-     * a row that already recorded one. The refund uses the row's, and the
-     * claim never erases it.
-     */
     it("refunds the PaymentIntent the row holds when a delivery names none", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1928,10 +1674,6 @@ describe("settlePurchase", () => {
       });
     });
 
-    /**
-     * The purge takes the purchase row between the read and the batch. The
-     * payment then reads as nobody's: nothing granted, recorded or refunded.
-     */
     it("grants, records and refunds nothing when the purchase row goes between its read and its batch", async () => {
       const db = createDb();
       seedWedding(db);
@@ -1950,19 +1692,12 @@ describe("settlePurchase", () => {
       expect(stripe.refunds).toEqual([]);
     });
 
-    /**
-     * A restore landing between the read that decided to refund and the claim
-     * leaves the row open: the claim holds the read's decision, as the grant's
-     * flip does, and a fresh read grants the payment.
-     */
     it("leaves the row refunding when the record names another refund", async () => {
       const db = createDb();
       seedWedding(db);
       const stripe = stubStripe();
       const { svc, purchaseId } = await paidPurchase(db, stripe);
       db.$client.exec("UPDATE weddings SET deleted_at = unixepoch() WHERE id = 'wed_test'");
-      // The record alone moves, by hand, to another refund: Stripe's answer
-      // for this one must not carry the row past it.
       beforeStatement(db, /^update "platform_refunds" set "status" = \?/, () => {
         db.$client.exec(
           `UPDATE platform_refunds SET status = 'auto_refunded', refund_id = 're_other' WHERE purchase_id = '${purchaseId}'`,
@@ -1987,8 +1722,6 @@ describe("settlePurchase", () => {
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("granted");
       expect(tierRow(db).tier).toBe("gold");
       expect(stripe.refunds).toEqual([]);
-      // The claim matched nothing, so it wrote no refund record either, and the
-      // daily run has nothing to refund.
       expect(refundRecords(db)).toEqual([]);
       await run(db, svc.reconcile());
       expect(stripe.refunds).toEqual([]);
@@ -2073,11 +1806,6 @@ describe("settlePurchase", () => {
       ).toThrow("upgrade purchase status is not one cire writes");
     });
 
-    /**
-     * Two claims of one payment: the other's row move and record land first.
-     * This claim's record insert does nothing on the conflict, its batch
-     * still commits, and one refund is made under one record.
-     */
     it("keeps the one record when another delivery's claim lands first", async () => {
       const db = createDb();
       seedWedding(db);
@@ -2101,10 +1829,6 @@ describe("settlePurchase", () => {
       expect(stripe.refunds).toHaveLength(1);
     });
 
-    /**
-     * A notice that cannot be sent never undoes the refund: the money went
-     * back, the record says so, and the failure is a warning.
-     */
     it("records the refund even when the owners cannot be told", async () => {
       const db = createDb();
       seedWedding(db);
@@ -2127,12 +1851,6 @@ describe("settlePurchase", () => {
       expect(refundRecords(db)).toMatchObject([{ status: "auto_refunded" }]);
     });
 
-    /**
-     * Two deliveries of one payment read the row before either writes, and
-     * reach opposite answers: the wedding was restored between them. Whichever
-     * write lands first decides, and the other follows it rather than doing
-     * its own: never a grant and a refund of the same payment.
-     */
     it("follows a refund decided between its read and its grant", async () => {
       const db = createDb();
       seedWedding(db);
@@ -2156,11 +1874,6 @@ describe("settlePurchase", () => {
       expect(stripe.refunds).toHaveLength(1);
     });
 
-    /**
-     * The other race: a comp, or a delete, lands between the read that decided
-     * to grant and the batch that grants. The flip itself carries the decision,
-     * so it matches nothing, and a fresh read sends the payment to a refund.
-     */
     it("refunds, not grants, when the wedding is deleted or comped between its read and its grant", async () => {
       for (const change of [
         "UPDATE weddings SET deleted_at = unixepoch() WHERE id = 'wed_test'",
@@ -2198,8 +1911,6 @@ describe("settlePurchase", () => {
       expect(await run(db, svc.settlePurchase({ purchaseId, ...SETTLE }))).toBe("replayed");
       expect(stripe.refunds).toEqual([]);
       expect(purchases(db)[0]?.status).toBe("succeeded");
-      // No record either: the daily run reads refunds from the record alone,
-      // so one beside a granted row would refund a payment that bought the tier.
       expect(refundRecords(db)).toEqual([]);
       await run(db, svc.reconcile());
       expect(stripe.refunds).toEqual([]);
@@ -2208,11 +1919,6 @@ describe("settlePurchase", () => {
 });
 
 describe("refundFailed", () => {
-  /**
-   * Stripe accepted the refund and the bank then returned it — a closed card,
-   * say. The money is back in cire's balance and a person has to return it
-   * another way, so the row says so and the failure is logged and counted.
-   */
   it("marks our refund failed when the bank returns it, and ignores a refund that is not ours", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2227,7 +1933,6 @@ describe("refundFailed", () => {
     const name = CIRE_METRICS.upgradePurchaseSettled;
     const before = await counterValue(name, { tier: "gold", outcome: "refund_failed" });
 
-    // Our purchase, a refund it does not hold: still ours to return, so said.
     const other = await captureLogs(async () => {
       expect(await run(db, svc.refundFailed({ purchaseId: "upg_r", refundId: "re_other" }))).toBe(
         "ignored",
@@ -2248,7 +1953,6 @@ describe("refundFailed", () => {
     expect(purchases(db)[0]).toMatchObject({ status: "refund_failed", refund_id: "re_1" });
     expect(await counterValue(name, { tier: "gold", outcome: "refund_failed" })).toBe(before + 1);
 
-    // A redelivery records nothing again, and raises no second alarm.
     const unmapped = await counterValue(name, { tier: "unmapped", outcome: "refund_failed" });
     const again = await captureLogs(async () => {
       expect(await run(db, svc.refundFailed({ purchaseId: "upg_r", refundId: "re_1" }))).toBe(
@@ -2259,12 +1963,6 @@ describe("refundFailed", () => {
     expect(await counterValue(name, { tier: "unmapped", outcome: "refund_failed" })).toBe(unmapped);
   });
 
-  /**
-   * Stripe accepted cire's refund while cire's call timed out, so the row is
-   * still `refunding` with no refund id, and the bank then returns it. The
-   * failure lands on the row, and the refund's late success, replayed under
-   * the same key, never overwrites it.
-   */
   it("records a bank's failure of a refund cire has not recorded yet, and keeps it", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2289,10 +1987,6 @@ describe("refundFailed", () => {
     expect(purchases(db)[0]).toMatchObject({ status: "refund_failed", refund_id: "re_9" });
   });
 
-  /**
-   * A refund handed to a person with no refund id, then a bank failure of a
-   * refund cire never recorded: still money owed, so still an alarm.
-   */
   it("raises the alarm for a bank's failure of a refund it never recorded", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2312,11 +2006,6 @@ describe("refundFailed", () => {
     );
   });
 
-  /**
-   * The purchase row moves only into the state its record holds. A record a
-   * person marked `refunded`, or one that names another refund, leaves the
-   * row where it was, however well the row's own columns match.
-   */
   it("leaves the purchase row alone when the record says otherwise", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2355,12 +2044,6 @@ describe("refundFailed", () => {
     ]);
   });
 
-  /**
-   * A refund cire made can fail at the bank days later, after the purge has
-   * taken the deleted wedding's purchase row with it. The money is still owed,
-   * so a failed refund naming one of our purchases that moves no row is an
-   * error a person sees, never a silent acknowledgement.
-   */
   it("logs and counts a failed refund of ours that matches no purchase it still holds", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2388,12 +2071,6 @@ describe("reconcile", () => {
     payment: { paid: true, amountMinor: 4900, currency: "aud", paymentIntentId, refunded: false },
   });
 
-  /**
-   * The webhook is the fast path, never the only one. A paid session whose
-   * delivery never landed — the endpoint was down past Stripe's retries, or
-   * storage failed every time — still upgrades the wedding once the daily run
-   * asks Stripe what happened.
-   */
   it("grants a paid session whose webhook never landed", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2404,7 +2081,6 @@ describe("reconcile", () => {
 
     expect(await run(db, svc.reconcile())).toEqual({ read: 1, failed: 0 });
     expect(stripe.probed).toEqual(["cs_1"]);
-    // The charge comes with it, for the refunded-by-a-person check.
     expect(stripe.probedWithPayment).toEqual([true]);
     expect(tierRow(db)).toMatchObject({ tier: "gold", tier_granted_by: "stripe:upg_s" });
     expect(purchases(db)[0]?.status).toBe("succeeded");
@@ -2441,11 +2117,6 @@ describe("reconcile", () => {
     expect(stripe.refunds).toEqual([]);
   });
 
-  /**
-   * The probe also answers `expired` for a session it cannot read plainly —
-   * open with no URL, or a status this code does not know. Closing on that
-   * would end, for good, the one row the sweep exists to finish.
-   */
   it("closes nothing on a session Stripe did not itself call expired, and moves it to the back", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2486,11 +2157,6 @@ describe("reconcile", () => {
     expect(tierRow(db).tier).toBe("ivory");
   });
 
-  /**
-   * A person refunded the payment in the dashboard while its webhook kept
-   * failing — the customer asked where their upgrade was. The sweep records
-   * the refund; it never grants a tier for money already given back.
-   */
   it("records a payment a person already refunded, and grants nothing", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2515,11 +2181,6 @@ describe("reconcile", () => {
     expect(stripe.refunds).toEqual([]);
   });
 
-  /**
-   * A refund Stripe keeps refusing is handed to a person: past
-   * `REFUND_GIVE_UP_MS` the sweep stops asking, marks it `refund_failed` and
-   * says so, and says so again each day until a person resolves it.
-   */
   it("gives a refund up to a person once it has failed for too long", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2541,18 +2202,12 @@ describe("reconcile", () => {
     expect(logs).toContain("upgrade refunds waiting for a person");
     expect(purchases(db)[0]).toMatchObject({ status: "refund_failed", refund_id: null });
 
-    // The next run reads nothing, and says again that a person is needed.
     const again = await captureLogs(async () => {
       expect(await run(db, svc.reconcile())).toEqual({ read: 0, failed: 0 });
     });
     expect(again).toContain("upgrade refunds waiting for a person");
   });
 
-  /**
-   * A refund that may exist at Stripe — another delivery's request still
-   * running, or a call whose answer never arrived — is never given up on:
-   * handing it to a person would have them return money Stripe already did.
-   */
   it("never gives up a refund that may exist at Stripe", async () => {
     for (const refusal of [
       { status: 409, code: "idempotency_key_in_use" },
@@ -2578,7 +2233,6 @@ describe("reconcile", () => {
   });
 
   it("records a refund Stripe accepted after it was handed to a person", async () => {
-    // The give-up lands while this call's refund is on its way back.
     const db = createDb();
     seedWedding(db);
     seedPurchase(db, {
@@ -2589,8 +2243,6 @@ describe("reconcile", () => {
       paymentIntentId: "pi_1",
     });
     const stripe = stubStripe();
-    // The give-up moves the record and the row together, as the daily run does,
-    // so only the record's `refund_failed` arm can take the acceptance.
     stripe.onRefund = () => {
       db.$client.exec(
         "UPDATE wedding_upgrade_purchases SET status = 'refund_failed' WHERE id = 'upg_r';" +
@@ -2617,10 +2269,6 @@ describe("reconcile", () => {
     expect(notices).toHaveLength(1);
   });
 
-  /**
-   * The give-up's write is guarded on the row still being `refunding`. A
-   * refund recorded by another delivery just before it stays recorded.
-   */
   it("hands nothing to a person that another delivery refunded just before", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2645,10 +2293,6 @@ describe("reconcile", () => {
     expect(purchases(db)[0]).toMatchObject({ status: "auto_refunded", refund_id: "re_other" });
   });
 
-  /**
-   * The sweep's write of a person's refund is guarded on the row still being
-   * `pending`: a grant landing just before it is never turned into a refund.
-   */
   it("never marks refunded a purchase granted just before its write", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2689,10 +2333,8 @@ describe("reconcile", () => {
     const svc = makeService(stripe.client, { t: BASE_MS + DAY });
 
     expect(await run(db, svc.reconcile())).toEqual({ read: 1, failed: 0 });
-    // A refunding row is not asked about at Stripe first: the refund is the step.
     expect(stripe.probed).toEqual([]);
     expect(purchases(db)[0]).toMatchObject({ status: "auto_refunded", refund_id: "re_1" });
-    // The daily run's refund is told to the owners, as the webhook's is.
     expect(notices).toHaveLength(1);
   });
 
@@ -2722,11 +2364,6 @@ describe("reconcile", () => {
     expect(purchases(db).find((r) => r.id === "upg_open")?.status).toBe("pending");
   });
 
-  /**
-   * A row whose step keeps failing must not hold the run's few places for
-   * good: it is moved to the back, so the next run starts with another, and a
-   * run reads no more than its cap.
-   */
   it("reads at most its cap a run, and moves a row that failed to the back", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2756,7 +2393,6 @@ describe("reconcile", () => {
       Array.from({ length: RECONCILE_PER_RUN }, (_, i) => `upg_${i}`),
     );
 
-    // The next run starts with the row the first left unread.
     stripe.refunds.length = 0;
     clock.t += DAY;
     await captureLogs(() => run(db, svc.reconcile()));
@@ -2783,10 +2419,6 @@ describe("reconcile", () => {
     expect(purchases(db)[0]?.status).toBe("refunding");
   });
 
-  /**
-   * A row whose step dies — a storage failure — must not end the run: the
-   * refund behind it is still asked for.
-   */
   it("goes on to the next row when one row's step dies", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2831,8 +2463,6 @@ describe("reconcile", () => {
     stripe.probe = { status: "expired", stripeStatus: "expired" };
     stripe.refund = { status: 400, code: "balance_insufficient" };
 
-    // Exactly one day: the pending row is read. Exactly the give-up age is
-    // still inside the window for the refunding one only when it is younger.
     const atDay = makeService(stripe.client, { t: BASE_MS + DAY });
     await captureLogs(() => run(db, atDay.reconcile()));
     expect(stripe.probed).toEqual(["cs_1"]);
@@ -2844,10 +2474,6 @@ describe("reconcile", () => {
     expect(purchases(db).find((r) => r.id === "upg_r")?.status).toBe("refund_failed");
   });
 
-  /**
-   * Refunds and stale checkouts share one queue, least recently moved first,
-   * so one run reads no more than its cap whatever is queued.
-   */
   it("works one queue, oldest first, across refunds and stale checkouts, never past its cap", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2882,17 +2508,12 @@ describe("reconcile", () => {
     expect(stripe.refunds).toHaveLength(RECONCILE_PER_RUN - 1);
     expect(stripe.probed).toEqual(["cs_s0"]);
 
-    // The next run starts with the checkout the first left unread.
     clock.t += DAY;
     stripe.refund = "ok";
     await run(db, svc.reconcile());
     expect(stripe.probed).toEqual(["cs_s0", "cs_s1"]);
   });
 
-  /**
-   * Refunds Stripe keeps refusing must not hold every place: a paid checkout
-   * whose webhook never landed still gets its turn the next day.
-   */
   it("still reaches a paid stale checkout while refunds keep failing", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2937,12 +2558,6 @@ describe("reconcile", () => {
     expect(purchases(db).find((r) => r.id === "upg_s")?.status).toBe("succeeded");
   });
 
-  /**
-   * The email transport sets no timeout, so a send that never answers is cut
-   * off at {@link NOTICE_TIMEOUT}: the daily run, or the webhook's
-   * `waitUntil`, finishes with the refund recorded and the owners not marked
-   * as told.
-   */
   it("gives up on a notice that never answers, keeping the refund", async () => {
     const db = createDb();
     seedWedding(db);
@@ -2964,7 +2579,6 @@ describe("reconcile", () => {
       db,
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(svc.reconcile());
-        // Real time, so the run reaches the hung notice before the clock moves.
         yield* TestClock.withLive(Effect.sleep("20 millis"));
         yield* TestClock.adjust(NOTICE_TIMEOUT);
         return yield* TestClock.withLive(Fiber.join(fiber).pipe(Effect.timeoutOption("1 second")));
@@ -2976,10 +2590,6 @@ describe("reconcile", () => {
     expect(record?.owners_notified_at).toBeNull();
   });
 
-  /**
-   * `owners_notified_at` says the owners were mailed, so it is written only
-   * once a notice went out: a notice that sent nothing leaves it empty.
-   */
   it("records the owners as told only when the notice went out", async () => {
     for (const sent of [true, false]) {
       const db = createDb();
@@ -3005,11 +2615,6 @@ describe("reconcile", () => {
     }
   });
 
-  /**
-   * An operator marked the record refunded by hand but not the purchase row,
-   * and a late acceptance then arrives: the row follows the record, so it is
-   * not moved into a state the record does not hold.
-   */
   it("moves a purchase row only into the state its record holds", async () => {
     const db = createDb();
     seedWedding(db);
@@ -3021,8 +2626,6 @@ describe("reconcile", () => {
       paymentIntentId: "pi_1",
     });
     const stripe = stubStripe();
-    // While Stripe takes the refund, a person marks the record refunded and
-    // the row handed over, by hand and out of step.
     stripe.onRefund = () => {
       db.$client.exec(
         "UPDATE platform_refunds SET status = 'refunded' WHERE purchase_id = 'upg_r';" +
@@ -3079,7 +2682,6 @@ describe("failPurchase", () => {
     expect(purchases(db)[0]?.status).toBe("expired");
     expect(await counterValue(name, { tier: "gold", outcome: "expired" })).toBe(before + 1);
 
-    // A replayed `expired` after the fact must not move it again.
     expect(
       await run(
         db,
@@ -3094,7 +2696,6 @@ describe("failPurchase", () => {
   });
 
   it("cannot un-settle a purchase somebody actually paid for", async () => {
-    // A replayed — or forged — `expired` arriving after the settle.
     const db = createDb();
     seedWedding(db);
     const stripe = stubStripe();

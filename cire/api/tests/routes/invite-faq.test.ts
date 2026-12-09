@@ -16,7 +16,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-// Fixed local dev owner of the seeded sample wedding (DEV_OWNER_PROFILE_ID).
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_faq_editor";
 const VIEWER = "usr_faq_viewer";
@@ -62,8 +61,6 @@ function buildApp(opts?: { inviteLimiter?: RateLimiterBackend }) {
   });
   const app = createApp(db, {
     osnTestKey: auth.key,
-    // Generous per-test limiter so the shared module default can't bleed across
-    // tests; the rate-limit test below injects a tight one.
     inviteLimiter:
       opts?.inviteLimiter ?? createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
   });
@@ -110,7 +107,6 @@ describe("invite FAQ routes", () => {
       ).toBe(401);
     });
 
-    // STRANGER owns another wedding, so this is also the cross-wedding case.
     it("403s a stranger, never 401", async () => {
       const { app } = buildApp();
       const res = await req(app, "POST", faqBase, STRANGER, { question: "Q", answer: "A" });
@@ -183,8 +179,6 @@ describe("invite FAQ routes", () => {
       expect(await organiserFaqs(app)).toEqual([]);
     });
 
-    // The builder reaches these routes with the organiser session cookie, not a
-    // bearer token, so the cookie path is the one that has to hold.
     it("saves for an organiser session cookie", async () => {
       const { app, db } = buildApp();
       const token = await seedOrganiserSession(db, OWNER);
@@ -205,7 +199,6 @@ describe("invite FAQ routes", () => {
 
       expect(await organiserFaqs(app)).toEqual([a, b]);
 
-      // Without the query every other reader gets the customisation unchanged.
       const plain = await req(app, "GET", inviteBase, OWNER);
       expect(plain.status).toBe(200);
       expect(Object.keys((await plain.json()) as object)).not.toContain("faqs");
@@ -213,7 +206,6 @@ describe("invite FAQ routes", () => {
 
     it("refuses the entries to a stranger, a helper and a caller with no token", async () => {
       const { app } = buildApp();
-      // One entry, so an empty list cannot pass by chance.
       await create(app, "Parking?");
       for (const [profileId, status] of [
         [STRANGER, 403],
@@ -329,8 +321,6 @@ describe("invite FAQ routes", () => {
       const a = await create(app, "A");
       const b = await create(app, "B");
       const c = await create(app, "C");
-      // `a` twice: each position is written in turn, so the last one stands.
-      // `c` omitted: it keeps its stored position.
       await req(app, "PUT", `${faqBase}/order`, OWNER, { orderedIds: [a.id, b.id, a.id] });
       const rows = db
         .select({ id: weddingFaqs.id, sortOrder: weddingFaqs.sortOrder })
@@ -349,7 +339,6 @@ describe("invite FAQ routes", () => {
     it(`409s the entry past ${FAQ_LIMITS.maxEntries}, and stores nothing`, async () => {
       const { app } = buildApp();
       for (let i = 0; i < FAQ_LIMITS.maxEntries; i++) {
-        // Sequential: each create is counted by the next.
         // eslint-disable-next-line no-await-in-loop
         await create(app, `Question ${i}`);
       }
@@ -393,7 +382,6 @@ describe("invite FAQ routes", () => {
       });
       expect(upd.status).toBe(404);
       expect((await req(app, "DELETE", `${faqBase}/faq_theirs`, OWNER)).status).toBe(404);
-      // A foreign id in an order is a no-op, not an error.
       expect(
         (await req(app, "PUT", `${faqBase}/order`, OWNER, { orderedIds: ["faq_theirs"] })).status,
       ).toBe(200);
@@ -406,8 +394,6 @@ describe("invite FAQ routes", () => {
   describe("failures", () => {
     it("answers a failed write with a plain 500 on every route", async () => {
       const { app, db } = buildApp();
-      // A D1 error reaches the handler as a defect; dropping the table is the
-      // cheapest way to raise one here.
       db.$client.exec("DROP TABLE wedding_faqs");
       for (const [method, path, body] of [
         ["POST", faqBase, { question: "Q", answer: "A" }],
@@ -427,7 +413,6 @@ describe("invite FAQ routes", () => {
       const res = await req(app, "GET", `${inviteBase}?include=faqs`, OWNER);
       expect(res.status).toBe(500);
       expect(await jsonBody(res)).toEqual({ error: "Internal error" });
-      // The plain read does not touch the table.
       expect((await req(app, "GET", inviteBase, OWNER)).status).toBe(200);
     });
 
@@ -442,8 +427,6 @@ describe("invite FAQ routes", () => {
     });
   });
 
-  // `cire.invite.faq.write` is how a refused write shows on a dashboard; each
-  // outcome is counted once, under its own labels.
   describe("the write counter", () => {
     const written = (action: string, result: string) =>
       counterValue(CIRE_METRICS.inviteFaqWrite, { action, result });

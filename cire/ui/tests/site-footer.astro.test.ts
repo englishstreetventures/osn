@@ -8,17 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import SiteFooter from "../src/site-footer.astro";
 import { unmarkedTypeSizes } from "./test-support/type-literals";
 
-/**
- * The footer as both guest-facing sites will serve it, rendered by Astro's
- * container API: every link it is given, in order; the sign-off only when
- * there is one, in its own face; the standing privacy-choices control inside
- * the legal row; the version as a bug report quotes it. Then what only the
- * source shows: no text in the metal gold, a focus ring that never animates,
- * and the 44px touch floor.
- */
-
 let container: AstroContainer;
-/** One window for every parse: Astro renders under Node, not in a DOM. */
 const window = new Window();
 beforeAll(async () => {
   container = await AstroContainer.create();
@@ -109,7 +99,6 @@ describe("SiteFooter", () => {
   it("prints the version untranslated, the small print, and neither when not given", async () => {
     const el = await footer({ links: LEGAL, version: "45a21eb", smallPrint: "© 2026 Cire." });
     const version = el.querySelector(".version");
-    // Exact, with no whitespace around it: a report quotes the line as copied.
     expect(version?.textContent).toBe("Version 45a21eb");
     expect(version?.getAttribute("translate")).toBe("no");
     expect(el.querySelector(".small-print")?.textContent).toBe("© 2026 Cire.");
@@ -172,9 +161,6 @@ describe("SiteFooter's styles", () => {
     );
   });
 
-  // Firefox 114 to 119, inside the browser floor (.browserslistrc), have no
-  // `lh` unit and drop any declaration that uses it: the rows would lose
-  // their gap and their hit areas would overlap.
   it("uses no `lh` unit, which part of the browser floor drops", () => {
     expect(style).not.toMatch(/[\d.]lh\b/);
   });

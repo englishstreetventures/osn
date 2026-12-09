@@ -13,11 +13,6 @@ interface HeroCropLayerProps {
   readonly crossOrigin: "anonymous" | undefined;
 }
 
-/**
- * The fade every crop layer runs, the plain backdrop `<img>`'s own: a hero
- * fade, choreography slower than `--dur-slow`, so it keeps its own time,
- * scaled like every cire duration (cire/host/DESIGN.md §4, Motion).
- */
 const HERO_FADE = "transition-opacity duration-[calc(700ms*var(--motion-scale))]";
 
 /**

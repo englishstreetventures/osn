@@ -1,8 +1,3 @@
-// scripts/production-sites-artifact.ts checks the `production-sites`
-// artifact a token-holding job downloaded outside its checkout, and only
-// then puts the site builds in place. These build artifact trees in a temp
-// directory, with real files and links, and a temp root to place them in.
-
 import { describe, expect, test } from "bun:test";
 import {
   existsSync,
@@ -24,7 +19,6 @@ import {
   SITE_DIRECTORIES,
 } from "../production-sites-artifact";
 
-/** A download directory holding `files`, and an empty root to place them under. */
 function tree(files: Record<string, string>) {
   const base = mkdtempSync(join(tmpdir(), "production-sites-artifact-"));
   const download = join(base, "download");
@@ -44,7 +38,6 @@ function place(download: string, root: string) {
   return { code, output: lines.join("") };
 }
 
-/** Every path under `dir`, `/`-separated, sorted. */
 const listing = (dir: string): string[] =>
   existsSync(dir)
     ? (readdirSync(dir, { recursive: true }) as string[])
@@ -83,9 +76,6 @@ describe("production-sites-artifact.ts", () => {
     ]);
   });
 
-  // The guest site's server build sits in the public `production-sites`
-  // artifact, and its manifest holds the build's random encryption key, which
-  // Astro uses only to seal server-island props. So the guest site uses none.
   test("AF1: the guest site uses no server island", () => {
     const src = join(import.meta.dir, "..", "..", "cire", "invites", "src");
     const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((file) =>

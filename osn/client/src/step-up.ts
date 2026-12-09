@@ -1,20 +1,3 @@
-/**
- * Step-up (sudo) client helpers.
- *
- * Step-up is a short-lived high-assurance ceremony required by sensitive
- * endpoints (recovery-code generation, email change). The client fetches
- * a step-up token via a passkey, a link emailed to the account's own address,
- * or an authenticator code, and attaches it — typically as `step_up_token` in
- * the request body — to the gated call.
- *
- * The WebAuthn browser ceremony (`startAuthentication`) is intentionally
- * left to the caller so `@osn/client` stays free of
- * `@simplewebauthn/browser` as a runtime dep.
- *
- * The step-up token travels in the gated call's body or `X-Step-Up-Token`,
- * never in `Authorization`, so `authFetch` neither renews nor replaces it.
- */
-
 import { OsnApiError } from "./api-error";
 import { reach, readJson, withDeadline } from "./auth-fetch";
 import type { AuthFetch } from "./runtime";
@@ -170,10 +153,6 @@ export interface StepUpClient {
   totpComplete(input: { code: string; purpose?: StepUpPurpose }): Promise<StepUpToken>;
 }
 
-/**
- * POSTs `body` as JSON through `authFetch` and hands the response to `read`,
- * the body read included, all inside {@link STEP_UP_DEADLINE_MS}.
- */
 function post<T>(
   authFetch: AuthFetch,
   url: string,
@@ -201,7 +180,6 @@ function postJson<T>(authFetch: AuthFetch, url: string, body: unknown): Promise<
   return post(authFetch, url, body, (res) => readJson<T>(StepUpError, res));
 }
 
-/** The fields the link routes answer with; anything else in the body is ignored. */
 interface LinkAnswer {
   readonly status?: unknown;
   readonly pairingCode?: unknown;
@@ -209,11 +187,6 @@ interface LinkAnswer {
   readonly expires_in?: unknown;
 }
 
-/**
- * POSTs a step-up link call. Null for a refusal of the request (a 4xx other
- * than a rate limit); throws on a rate limit, a server error or no answer,
- * which a poll retries.
- */
 function postLinkCall(
   authFetch: AuthFetch,
   url: string,
@@ -251,8 +224,6 @@ export function createStepUpClient(config: StepUpClientConfig): StepUpClient {
         await postJson<{ step_up_token: string; expires_in: number }>(
           authFetch,
           `${base}/step-up/passkey/complete`,
-          // `JSON.stringify` drops an undefined `purpose`, so an unbound
-          // ceremony still posts the legacy body shape.
           { assertion: input.assertion, purpose: input.purpose },
         ),
       ),

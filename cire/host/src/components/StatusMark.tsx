@@ -43,13 +43,6 @@ const WORD = {
   none: "text-text-muted",
 } satisfies Readonly<Record<MarkTone, string>>;
 
-/**
- * A "?" for Maybe: lucide's question mark without its circle, 1.4 units lower
- * in its box. Its ink is heavy at the top (the hook) and light at the foot
- * (the point), so centred by its box it reads high in its circle: 0.4 to 0.7px
- * at the marks' sizes, painted. Lowered, its weight sits on the circle's
- * centre (`tests/components/StatusMark.browser.test.tsx`).
- */
 const QuestionGlyph: Glyph = (props) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -67,7 +60,6 @@ const QuestionGlyph: Glyph = (props) => (
   </svg>
 );
 
-/** The glyph each reply wears. */
 const REPLY_GLYPH = {
   yes: Check,
   no: X,

@@ -1,20 +1,3 @@
-/**
- * `Field` and `Fieldset` as cire draws them, held exactly: the class strings,
- * the order the parts sit in, and what they paint.
- *
- * Cire's host and vendor portals and `@cire/ui` draw `Field` in twenty-four
- * files, every one with the default small-caps label. This file is what lets a
- * change to `Field` that is meant for another app claim that cire's forms do
- * not move. It imports only what `field.tsx` and `input.tsx` exported before
- * `Field` gained a second label treatment, so it runs on the code before such
- * a change as well as after it.
- *
- * What `form.browser.test.tsx` and `lifted.test.tsx` already hold is not
- * repeated here: the label reaching its control, the hint describing rather
- * than naming, the error id before the hint id, the caret kept on a rejected
- * save, the error's danger colour and alert role, and a hidden label's box.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { describe, expect, it } from "vitest";
 
@@ -89,10 +72,8 @@ describe("the default Field", () => {
 
     const caps = getComputedStyle(label);
     expect(caps.textTransform).toBe("uppercase");
-    // `--ui-text-xs` falls back to 0.7rem, and `--ui-tracking-wider` to 0.1em of that.
     expect(caps.fontSize).toBe("11.2px");
     expect(caps.letterSpacing).toBe("1.12px");
-    // `--ui-ink-secondary` in the test palette.
     expect(caps.color).toBe("rgb(74, 74, 88)");
     expect(caps.fontWeight).toBe("400");
 
@@ -103,7 +84,6 @@ describe("the default Field", () => {
       expect(getComputedStyle(message).fontSize).toBe("12.8px");
     }
     expect(getComputedStyle(alert).rowGap).toBe("2px");
-    // The flex gap, with no margin on either side, so no font moves it.
     expect(alert.getBoundingClientRect().top - hint.getBoundingClientRect().bottom).toBe(6);
   });
 });

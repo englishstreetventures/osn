@@ -7,7 +7,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-landing]]"
   - "[[cire-envelope]]"
-last-reviewed: 2026-11-18
+last-reviewed: 2026-12-09
 ---
 # Cire site-wide consent framework
 
@@ -209,6 +209,8 @@ and no `Domain`), so only this origin can have set it.
 The cost is one question: a guest whose choice exists only under the bare name
 on https is asked again. Nothing migrates it.
 
+**The client can rewrite the cookie, so every field is checked.** `record.ts` checks `decidedAt` as it does the two version fields: it fails closed, and a length bound refuses a multi-kilobyte string.
+
 **Why a cookie and not `localStorage`** (which the old Pinterest gate used): a
 cookie is the only store the server can read. Both currently-gated embeds mount
 client-side, so localStorage would technically do — but that is a property of
@@ -381,6 +383,10 @@ Only one mounted component renders the dialog at a time
 (`claimConsentDialogHost`), or a page with both a prompt and a footer link would
 open two stacked copies with two independent drafts.
 
+The banner draws nothing until its own island mounts. Every island shares the consent store, so another island may have filled it first; drawing the prompt during this island's hydration would then differ from the server's empty markup, and Solid abandons the island. "Choose" swaps the first-layer dialog for the preferences dialog in one update, so the top layer never holds two modal dialogs.
+
+Closing the preferences dialog is not a decision. Escape and a backdrop tap throw the draft away, and its `onClose` calls only `closeConsentPreferences`, so no way out of it writes a record. It uses `@shared/ui`'s `Modal`, not the invite's `AnimatedModal`, because `/privacy` and `/terms` carry no invite theme.
+
 ## Legacy migration
 
 The old `cire:pinterest-consent` key is **deleted on hydration, not migrated**:
@@ -394,6 +400,14 @@ never asked, so those records decode to `null` and the guest is asked again.
 `CONSENT_RECORD_VERSION` is unchanged: a current record that still carries the
 keys of removed categories (`functional`, `analytics`, `embeds`) parses, and
 `normaliseGrants` ignores the extra keys.
+
+## The two embeds, once allowed
+
+**Google Maps** (`MapPreview.tsx`) is a cross-origin `<iframe>`. It sends `referrerpolicy="strict-origin"`, which keeps the invite's path, with its slug and any `?code=`, out of Google's `Referer` while still sending the origin Google's key restriction checks. Its `sandbox` grants scripts, same-origin and popups only; with no `allow-top-navigation` or `allow-forms`, the frame cannot move the guest's page.
+
+**Pinterest** (`PinterestBoard.tsx`, `pinterest.ts`) has two URL gates, each re-parsing with `URL` against a host list: `isSafePinterestLinkUrl` (https on a Pinterest host, `pin.it` included) for the plain `<a href>`, and the stricter `isEmbeddablePinterestBoardUrl` (a `/<user>/<board>` path) for the embed. The half that loads `pinit_main.js` is its own component, mounted only inside `<ConsentGate>`, which renders no children without consent, so the script cannot be requested before the guest allows it. Pinterest offers no SRI hash for the script, so the consent gate stands in for one, and the request sends no referrer.
+
+Success is read from the page, not from an event: Pinterest's script strips `data-pin-do` from the anchor and adds an iframe or a `[data-pin-internal]` element, and a `MutationObserver` watches for either. Tracker blockers (EasyPrivacy lists `pinit_main.js`) stop the script or its later requests with no `error` event, so a cutoff scaled by `navigator.connection` ends the wait; iOS Safari has no `navigator.connection` and gets the slow cutoff. A failed embed falls back to the moodboard block and never asks for consent again: the guest already gave it, and asking would blame consent for a failure on Pinterest's side. Withdrawing after the script ran reloads the page ([[#Withdrawal stops code that already ran]]).
 
 ## Where it's mounted
 

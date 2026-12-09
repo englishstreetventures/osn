@@ -1,5 +1,31 @@
 # @osn/pulse
 
+## 0.24.152
+
+### Patch Changes
+
+- @pulse/api@0.30.28
+
+## 0.24.151
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [358527e]
+- Updated dependencies [b7848e3]
+  - @pulse/api@0.30.27
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+  - @shared/rp-auth@0.2.19
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+
+## 0.24.150
+
+### Patch Changes
+
+- @pulse/api@0.30.26
+
 ## 0.24.149
 
 ### Patch Changes

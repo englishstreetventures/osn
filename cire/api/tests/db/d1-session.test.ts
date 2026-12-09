@@ -17,13 +17,6 @@ import { runCire } from "../../src/observability";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
-// Two halves. The routing tests use recording stand-ins, because what matters
-// there is WHICH client each query reached, which a real D1 will not tell you.
-// The integration half then runs the same shim against a real workerd-backed D1
-// through Miniflare, which is the only way to prove a `D1DatabaseSession` really
-// satisfies everything Drizzle's D1 driver asks of a database.
-
-/** A client that records the queries it was handed and nothing else. */
 function recordingClient(name: string, log: string[]): D1QueryClient {
   return {
     prepare: (query: string) => {
@@ -64,12 +57,6 @@ describe("session routing", () => {
   });
 
   it("keeps concurrent sessions apart", async () => {
-    // The property the whole design rests on: the app graph — and so the
-    // Drizzle handle — is shared by every request an isolate serves at once, so
-    // if two in-flight requests could see each other's session, one request's
-    // reads could be served from a replica pinned to the OTHER request's
-    // (older) bookmark, quietly losing read-your-writes. Interleaved on
-    // purpose, with a yield between the two queries of each "request".
     const log: string[] = [];
     const client = createSessionRoutedClient(recordingClient("binding", log), "fetch");
 
@@ -93,11 +80,6 @@ describe("session routing", () => {
   });
 
   it("opens every session with the first-primary constraint", () => {
-    // The constant is a correctness decision, not a tuning knob: `first-primary`
-    // is what makes a request observe every write committed before it started
-    // (see the module docs). Assert both the value and that `runInD1Session`
-    // actually hands it to `withSession` — a session opened unconstrained would
-    // look identical from the outside until a replica served a stale read.
     const constraints: string[] = [];
     const log: string[] = [];
     const session = recordingClient("session", log);
@@ -119,11 +101,6 @@ describe("session routing", () => {
   });
 
   it("survives the Effect scheduler, which is what every service query runs on", async () => {
-    // Services never call the driver directly — every read goes through
-    // `dbQuery`, i.e. an `Effect.promise` thunk run by Effect's fiber scheduler,
-    // which batches work from all live fibers into shared microtask flushes.
-    // That is precisely where an async-context mechanism can lose or cross its
-    // stores, so assert it here rather than trusting it.
     const log: string[] = [];
     const client = createSessionRoutedClient(recordingClient("binding", log), "fetch");
 
@@ -156,9 +133,6 @@ describe("session routing", () => {
   });
 });
 
-// A query that reaches the raw binding gives no wrong answer, only a missed
-// replica, so no other test can notice it. These pin the two signals that make
-// it visible: the counter, and one warning per client.
 describe("counting queries that ran outside a session", () => {
   const MISSING = "cire.d1.session_missing";
   const WARNING = "D1 query ran outside a session";
@@ -180,9 +154,6 @@ describe("counting queries that ran outside a session", () => {
   });
 
   it("does not count a batch, whose statements were counted as they were prepared", async () => {
-    // Drizzle's D1 driver prepares every statement through the client before it
-    // calls `batch`, so counting the batch as well would count N statements as
-    // N+1. The batch still goes to the binding.
     const log: string[] = [];
     const client = createSessionRoutedClient(recordingClient("binding", log), "fetch");
     const before = await counterValue(MISSING, { entry: "fetch" });
@@ -194,9 +165,6 @@ describe("counting queries that ran outside a session", () => {
   });
 
   it("warns once per client, but counts every query", async () => {
-    // The `fetch` client lives as long as the isolate, so a warning per query
-    // would put one log line on every query a lost path makes. The count is
-    // per query all the same: it is what measures how much a lost path costs.
     const log: string[] = [];
     const first = createSessionRoutedClient(recordingClient("binding", log), "scheduled");
     const before = await counterValue(MISSING, { entry: "scheduled" });
@@ -208,7 +176,6 @@ describe("counting queries that ran outside a session", () => {
 
     expect(await counterValue(MISSING, { entry: "scheduled" })).toBe(before + 2);
     expect(warnings(out)).toHaveLength(1);
-    // The fields print on the line after the message.
     expect(out).toContain('"entry":"scheduled"');
 
     const second = createSessionRoutedClient(recordingClient("binding", log), "scheduled");
@@ -216,8 +183,6 @@ describe("counting queries that ran outside a session", () => {
   });
 
   it("counts and warns from inside a cire fiber, and the query still runs", async () => {
-    // Production's shape: the query runs inside `runCire`, so the warning's own
-    // `runCireSync` re-enters the same runtime from inside one of its fibers.
     const log: string[] = [];
     const client = createSessionRoutedClient(recordingClient("binding", log), "fetch");
     const before = await counterValue(MISSING, { entry: "fetch" });
@@ -236,9 +201,6 @@ describe("counting queries that ran outside a session", () => {
   });
 
   it("keeps running and counting queries when the warning itself fails", async () => {
-    // Losing the session must cost latency, never the query, so a logger that
-    // throws cannot be allowed to fail it. Nor may it stop the count, which is
-    // the one signal left, or be retried on every later query.
     const log: string[] = [];
     const client = createSessionRoutedClient(recordingClient("binding", log), "fetch");
     const before = await counterValue(MISSING, { entry: "fetch" });
@@ -265,8 +227,6 @@ describe("counting queries that ran outside a session", () => {
   });
 });
 
-// Same cold-start reasoning as `d1-integration.test.ts`: booting workerd on a
-// fresh CI runner can take several seconds, well past bun's 5_000ms default.
 const MF_TIMEOUT_MS = 30_000;
 
 let mf: Miniflare;
@@ -284,16 +244,12 @@ describe("against a real D1", () => {
   }, MF_TIMEOUT_MS);
 
   afterAll(async () => {
-    // Disposing poisons every D1 stub this instance handed out, so only once
-    // the suite is done and nothing is in flight.
     await mf?.dispose();
   }, MF_TIMEOUT_MS);
 
   it(
     "reads back its own writes through a Drizzle handle built over the shim",
     async () => {
-      // The end-to-end shape of production: one Drizzle handle over the shim,
-      // built once, with the session established per invocation around it.
       const db: Db = createD1Db(createSessionRoutedClient(d1, "fetch"));
 
       await runInD1Session(d1, async () => {
@@ -311,9 +267,6 @@ describe("against a real D1", () => {
       const db: Db = createD1Db(createSessionRoutedClient(d1, "fetch"));
 
       await runInD1Session(d1, async () => {
-        // `.batch()` is the D1-only driver path (bun:sqlite has none), and it is
-        // the second of the two methods the shim forwards, so it needs its own
-        // coverage against a real session.
         await (db as unknown as { batch: (s: unknown[]) => Promise<unknown[]> }).batch([
           db.run(sql`insert into probe (id, label) values ('p2', 'batched')`),
           db.run(sql`insert into probe (id, label) values ('p3', 'batched')`),
@@ -330,10 +283,6 @@ describe("against a real D1", () => {
   it(
     "advances the session's bookmark as the request queries",
     async () => {
-      // The bookmark is the whole mechanism: it is what a replica has to have
-      // caught up to before it may serve the session's later reads. Holding the
-      // session (which is why `withD1Session` exists next to `runInD1Session`)
-      // lets the test watch it go from "nothing read yet" to a real position.
       const session = d1.withSession(D1_SESSION_CONSTRAINT);
       const db: Db = createD1Db(createSessionRoutedClient(d1, "fetch"));
 
@@ -351,12 +300,6 @@ describe("against a real D1", () => {
   it(
     "needs nothing from its client but prepare and batch",
     async () => {
-      // `D1QueryClient` is a *reading* of Drizzle's D1 driver — that it calls
-      // `prepare` and `batch` and nothing else — and the whole design collapses
-      // if that stops being true, because a `D1DatabaseSession` has no other
-      // method to offer. `drizzle-orm` is on a caret range, so a minor bump
-      // could add an `exec`/`dump` call path silently. This fails loudly if it
-      // ever does.
       const touched = new Set<string>();
       const guarded = new Proxy(d1 as object, {
         get(target, prop, receiver) {
@@ -390,9 +333,6 @@ describe("against a real D1", () => {
   it(
     "still works with no session in scope",
     async () => {
-      // The degraded path: if the async context is ever lost, every query goes
-      // straight to the binding with no session, so losing the context costs
-      // latency, never correctness.
       const db: Db = createD1Db(createSessionRoutedClient(d1, "fetch"));
 
       let rows: { label: string }[] = [];

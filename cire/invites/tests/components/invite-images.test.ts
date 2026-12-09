@@ -4,8 +4,6 @@ import { buildSrcSet, heroPreloadHref, variantSrc } from "../../src/components/i
 
 describe("buildSrcSet (T-M1)", () => {
   it("appends &variant=…<width>w for each variant when the base URL already has a query", () => {
-    // Base ends with the ?v= content-version cache-buster, so the separator for
-    // the appended &variant= must be `&` (not a second `?`).
     const srcset = buildSrcSet("/api/invite/s/image/hero?v=123", ["thumb", "card", "hero"]);
     expect(srcset).toBe(
       "/api/invite/s/image/hero?v=123&variant=thumb 320w, " +
@@ -35,7 +33,6 @@ describe("heroPreloadHref", () => {
     ...over,
   });
 
-  // The exact URL InviteHeader renders: the single blurred backdrop variant.
   it("preloads the hero-bg variant of a shown hero's image", () => {
     expect(heroPreloadHref(API, { hero: hero(), visibility: { hero: true } })).toBe(
       "https://api.test/api/invite/s/image/hero?v=9&variant=hero-bg",
@@ -48,8 +45,6 @@ describe("heroPreloadHref", () => {
     );
   });
 
-  // A switched-off hero renders nothing, so its image must not be fetched at
-  // top priority either.
   it("preloads nothing for a switched-off hero, image or not", () => {
     expect(heroPreloadHref(API, { hero: hero(), visibility: { hero: false } })).toBeNull();
   });

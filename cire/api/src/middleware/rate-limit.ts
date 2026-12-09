@@ -75,10 +75,6 @@ export function rateLimitMiddlewareByUser(limiter: RateLimiterBackend) {
     const osnProfileId = readOsnProfileId(ctx);
 
     if (!osnProfileId) {
-      // Fail-closed: absent osnProfileId means upstream osnAuth did not run
-      // (or a remount dropped it). This branch is unreachable in normal flow —
-      // osnAuth's own onBeforeHandle 401s first — so return 401 (an auth-absence
-      // signal), not 429, to keep the defense-in-depth path unambiguous for ops.
       set.status = 401;
       return { error: "unauthorised" };
     }
@@ -87,8 +83,6 @@ export function rateLimitMiddlewareByUser(limiter: RateLimiterBackend) {
     try {
       allowed = await limiter.check(osnProfileId);
     } catch (error) {
-      // An unbound limiter fails closed. Any other throw is a defect and goes
-      // to the app's error handler as before.
       if (!(error instanceof RateLimiterUnbound)) throw error;
       set.status = 503;
       return { error: "rate_limiter_unavailable" };

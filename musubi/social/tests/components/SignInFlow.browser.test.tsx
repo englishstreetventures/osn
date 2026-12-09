@@ -6,32 +6,6 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Musubi's sign-in and recovery sign-in, walked in a real browser: `AuthDialogs`
- * with the real `@osn/auth-ui` `SignIn` and `RecoveryLoginForm` inside,
- * against login, recovery and registration clients this file answers for.
- *
- * Each case is one of #2050's checks:
- *
- * - an error line goes when the view changes and when the person types;
- * - each view change leaves focus in the new view's first field, its action
- *   where it has none, and never on `<body>`;
- * - a refused code empties the code field;
- * - with a recovery session held, Cancel, Escape and a press outside ask
- *   before leaving it, focus moving outside asks nothing, and Leave closes
- *   the dialog without ending the cookie's session;
- * - Leave, Start again and the dialog closing under a held session each end
- *   that session by its own token, the renewed one after a renewal; nothing
- *   ends one after a passkey is added or on Back from a view holding none;
- * - once a passkey is added the screen says "Passkey added", and sign-in opens
- *   with the identifier filled in;
- * - the recovery chooser's action is "Email me a link", and the recovery-code
- *   field is a code field;
- * - a browser that cannot use passkeys is told so plainly, in both places;
- * - each screen at 320px and 768px, light and dark, written under the
- *   gitignored `e2e-artifacts/musubi-signin/`.
- */
-
 const hoisted = vi.hoisted(() => ({
   login: { passkeyBegin: vi.fn(), passkeyComplete: vi.fn() },
   recovery: {
@@ -58,8 +32,6 @@ vi.mock("../../src/lib/authClients", () => ({
 
 vi.mock("@shared/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-// The passkey prompt and the browser's support for it are the browser's; this
-// file answers for both.
 vi.mock("@simplewebauthn/browser", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@simplewebauthn/browser")>()),
   browserSupportsWebAuthn: () => hoisted.webauthnSupported,
@@ -72,17 +44,14 @@ import { Dialog } from "@shared/ui/ui/dialog";
 import { AuthDialogs } from "../../src/components/AuthDialogs";
 import { ResponsiveDialogContent } from "../../src/components/ResponsiveDialogContent";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-signin";
 
 const SIGN_IN = "Sign in to Musubi";
 const RECOVER = "Recover your account";
 
-/** A refusal as `@osn/client` throws one, with text that must never show. */
 const refused = (status = 400, code = "invalid_request") =>
   Object.assign(new Error("PLANTED"), { status, code });
 
-/** A restricted recovery session, `ms` from its end. */
 const restricted = (ms = 600_000) => ({
   session: {
     accessToken: "acc_recovery",
@@ -123,7 +92,6 @@ function signedOut() {
   };
 }
 
-/** The shell's sign-in flag, as `ShellDialogs` keeps it. */
 function mount() {
   const [open, setOpen] = createSignal(true);
   render(() => (
@@ -142,7 +110,6 @@ function mount() {
 
 const sheet = (name: string) => waitFor(() => screen.getByRole("dialog", { name }));
 
-/** Waits for the dialog's own motion to end; a Resend's wait fill runs on. */
 async function settle() {
   const ending = document.getAnimations().filter((a) => {
     const end = a.effect?.getComputedTiming().endTime;
@@ -151,7 +118,6 @@ async function settle() {
   await Promise.all(ending.map((a) => a.finished.catch(() => {})));
 }
 
-/** The scrim behind `dialog`, which Kobalte draws just before it. */
 function scrimOf(dialog: HTMLElement): HTMLElement {
   const scrim = dialog.previousElementSibling;
   if (!(scrim instanceof HTMLElement) || getComputedStyle(scrim).position !== "fixed") {
@@ -160,7 +126,6 @@ function scrimOf(dialog: HTMLElement): HTMLElement {
   return scrim;
 }
 
-/** The buttons in the footer Cancel sits in, by name, in order. */
 function footerRow(dialog: HTMLElement): string[] {
   const cancel = within(dialog).getByRole("button", { name: "Cancel" });
   return [...cancel.parentElement!.querySelectorAll("button")].map((b) => b.textContent ?? "");
@@ -184,10 +149,6 @@ async function typeCode(dialog: HTMLElement, code: string) {
   await userEvent.keyboard(code);
 }
 
-/**
- * Authenticator recovery through to the enrolment step, the session ending
- * `ms` after the server grants it.
- */
 async function reachEnrolment(identifier = "@ada", ms = 600_000) {
   hoisted.recovery.totpRecoveryComplete.mockImplementation(async () => restricted(ms));
   const dialog = await openRecovery();
@@ -204,8 +165,6 @@ const conditional = PublicKeyCredential.isConditionalMediationAvailable;
 beforeEach(() => {
   vi.clearAllMocks();
   hoisted.webauthnSupported = true;
-  // As in the `musubi-recovery` flow: no passkey autofill runs in the
-  // background, where it would spend the mocks the cases set.
   PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
   hoisted.registration.passkeyRegisterBegin.mockResolvedValue({ challenge: "c" });
   hoisted.registration.passkeyRegisterComplete.mockResolvedValue({ passkeyId: "pk_1" });
@@ -216,8 +175,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
-  // The page's storage outlives this file's frame: a recovery wait left in it
-  // would open sign-in on its recovery view for the files after this one.
   sessionStorage.clear();
   localStorage.clear();
   document.documentElement.classList.remove("dark");
@@ -314,13 +271,11 @@ describe("focus at each view change", () => {
     const signIn = await sheet(SIGN_IN);
     await userEvent.click(button(signIn, "Lost your passkey?"));
     const dialog = await sheet(RECOVER);
-    // The chooser has no field: its action, as the step-up sheet's "Use passkey".
     expect(document.activeElement).toBe(button(dialog, "Email me a link"));
 
     await userEvent.click(button(dialog, "Email me a link"));
     expect(document.activeElement).toBe(field(dialog, "Email address on the account"));
     await userEvent.click(button(dialog, "Back"));
-    // Back returns focus to the way that was left.
     expect(document.activeElement).toBe(button(dialog, "Email me a link"));
 
     await userEvent.click(button(dialog, "Use your authenticator app"));
@@ -336,15 +291,11 @@ describe("focus at each view change", () => {
     await userEvent.click(button(dialog, "Back to sign in"));
     const back = await sheet(SIGN_IN);
     expect(document.activeElement).toBe(field(back, "Email or @handle"));
-    // No view on the way held a session, so none was ended.
     expect(hoisted.recovery.endRecoverySession).not.toHaveBeenCalled();
   });
 });
 
 describe("the emailed link's wait", () => {
-  // Every way out of the dialog ends the wait in this tab, as Cancel does, so
-  // the next sign-in here never shows someone's address and number again. A
-  // reload, which runs no cleanup, still resumes it.
   it.each([
     ["Escape", async () => userEvent.keyboard("{Escape}")],
     [
@@ -377,8 +328,6 @@ describe("the emailed link's wait", () => {
 
 describe("a held recovery session", () => {
   it("asks before Cancel, Escape or a press outside leaves it, and Leave ends it", async () => {
-    // A session 31 s from its end is renewed a second in, so Leave holds the
-    // renewed token.
     refreshHeldSession.mockResolvedValueOnce({
       held: true,
       session: {
@@ -394,7 +343,6 @@ describe("a held recovery session", () => {
       within(dialog).getByRole("heading", { name: "Add a passkey to get back in" });
     expect(document.activeElement).toBe(enrolHeading());
 
-    // Focus moving outside the sheet asks nothing.
     const outside = document.createElement("button");
     document.body.append(outside);
     outside.focus();
@@ -412,30 +360,23 @@ describe("a held recovery session", () => {
       question.id,
     );
 
-    // Escape is the question's Cancel: back to the passkey.
     await userEvent.keyboard("{Escape}");
     expect(enrolHeading()).toBeTruthy();
     expect(document.activeElement).toBe(enrolHeading());
-    // Escape on the passkey step asks, as Cancel does.
     await userEvent.keyboard("{Escape}");
     within(dialog).getByRole("heading", { name: "Leave without a passkey?" });
     await userEvent.click(button(dialog, "Cancel"));
     expect(enrolHeading()).toBeTruthy();
 
-    // So does a press outside the sheet.
     await userEvent.click(scrimOf(dialog), { position: { x: 20, y: 20 } });
     within(dialog).getByRole("heading", { name: "Leave without a passkey?" });
     expect(screen.getByRole("dialog", { name: RECOVER })).toBe(dialog);
     expect(logout).not.toHaveBeenCalled();
-    // Asking ends nothing.
     expect(hoisted.recovery.endRecoverySession).not.toHaveBeenCalled();
     await waitFor(() => expect(refreshHeldSession).toHaveBeenCalledOnce(), { timeout: 3_000 });
 
     await userEvent.click(button(dialog, "Leave"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Never `/logout`: it ends whatever session the browser's cookie names,
-    // which may be another tab's sign-in by now. The session is ended by its
-    // own token instead, once.
     expect(logout).not.toHaveBeenCalled();
     expect(hoisted.recovery.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
       accessToken: "acc_renewed",
@@ -459,10 +400,7 @@ describe("a held recovery session", () => {
     const signIn = await sheet(SIGN_IN);
     const identifier = field(signIn, "Email or @handle");
     expect(identifier.value).toBe("@ada");
-    // The owner's "Continue when filled": nothing is left to type, so no
-    // keyboard rises.
     expect(document.activeElement).toBe(button(signIn, "Continue"));
-    // The passkey lifted the session; nothing is ended.
     expect(hoisted.recovery.endRecoverySession).not.toHaveBeenCalled();
   });
 
@@ -488,8 +426,6 @@ describe("a held recovery session", () => {
     const { setOpen } = mount();
     await reachEnrolment();
 
-    // The host closes the dialog (a session arriving from another tab does
-    // the same), and the form goes with it.
     setOpen(false);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -503,15 +439,6 @@ describe("a held recovery session", () => {
 });
 
 describe("coming back to sign-in with the identifier filled in", () => {
-  // The owner's "Continue when filled" (#2050): Continue takes focus, so no
-  // keyboard rises for a field with nothing left to type. Continue is
-  // disabled while the verification challenge holds no token, and a disabled
-  // button takes no focus: the challenge, what it waits on, holds focus
-  // meanwhile and hands it to Continue as a token arrives, unless the person
-  // has moved focus. A stand-in challenge here hands over, expires and fails
-  // when told to, as Cloudflare's does on its own.
-
-  /** The stand-in's latest widget: its callbacks, as the view gave them. */
   let widget: {
     callback?: (token: string) => void;
     "expired-callback"?: () => void;
@@ -548,10 +475,7 @@ describe("coming back to sign-in with the identifier filled in", () => {
     return sheet(SIGN_IN);
   }
 
-  /** Recovery and back, with `typed` in the field (none for an empty one). */
   async function backFromRecovery(dialog: HTMLElement, typed?: string) {
-    // The first view's widget hands over a token, as it would before the
-    // person goes to recovery.
     widget.callback?.("tok-first");
     if (typed) await userEvent.fill(field(dialog, "Email or @handle"), typed);
     await userEvent.click(button(dialog, "Lost your passkey?"));
@@ -567,11 +491,8 @@ describe("coming back to sign-in with the identifier filled in", () => {
 
   it("holds focus on the challenge until its token lets Continue take it", async () => {
     const { proceed, challenge } = await backFromRecovery(await mountWithChallenge(), "@ada");
-    // The token the first view's challenge gave went with it: the new one has
-    // not handed one over yet.
     expect(proceed.disabled).toBe(true);
     expect(document.activeElement).toBe(challenge());
-    // The dialog's focus trap leaves it there.
     await new Promise((r) => setTimeout(r, 100));
     expect(document.activeElement).toBe(challenge());
 
@@ -615,7 +536,6 @@ describe("coming back to sign-in with the identifier filled in", () => {
     const { back, challenge } = await backFromRecovery(await mountWithChallenge(), "@ada");
     widget["error-callback"]?.();
     await within(back).findByRole("alert");
-    // The person goes to Try again, which puts focus back on the challenge.
     await userEvent.click(within(back).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(document.activeElement).toBe(challenge()));
 
@@ -633,8 +553,6 @@ describe("the recovery chooser", () => {
     const code = field(dialog, "Recovery code");
     expect(code.getAttribute("autocapitalize")).toBe("none");
     expect(code.getAttribute("spellcheck")).toBe("false");
-    // The code face: set apart from the identifier's text, character by
-    // character.
     const identifier = field(dialog, "Email or @handle");
     expect(getComputedStyle(code).fontFamily).not.toBe(getComputedStyle(identifier).fontFamily);
   });
@@ -655,7 +573,6 @@ describe("a browser that cannot use passkeys", () => {
     within(recovering).getByText(/this browser can't add one/);
     expect(recovering.textContent).not.toMatch(/WebAuthn|FIDO2|QR|ceremony|cross-device/i);
     expect(footerRow(recovering)).toEqual(["Cancel", "Use a recovery code"]);
-    // Focus at each view change here too: the action, where neither view has a field.
     expect(document.activeElement).toBe(button(recovering, "Use a recovery code"));
     await userEvent.click(button(recovering, "Back to sign in"));
     const back = await sheet(SIGN_IN);
@@ -667,7 +584,6 @@ describe("each screen", () => {
   const WIDTHS = [320, 768] as const;
   const THEMES = ["light", "dark"] as const;
 
-  /** Nothing in the sheet scrolls sideways, and the footer pair is one row. */
   function expectFits(dialog: HTMLElement) {
     expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
@@ -706,7 +622,6 @@ describe("each screen", () => {
       await within(dialog).findByRole("alert");
       await shot("sign-in-refused", dialog);
 
-      // The line's own "Lost your passkey?" and the step's link: either opens recovery.
       await userEvent.click(
         within(dialog).getAllByRole("button", { name: "Lost your passkey?" })[0]!,
       );
@@ -744,7 +659,6 @@ describe("each screen", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       setOpen(true);
 
-      // A session that ends a moment after it starts, for the timed-out step.
       dialog = await reachEnrolment("@ada", 1_500);
       await within(dialog).findByRole(
         "heading",

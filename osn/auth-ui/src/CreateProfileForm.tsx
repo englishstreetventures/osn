@@ -45,7 +45,6 @@ export function CreateProfileForm(props: CreateProfileFormProps) {
   const [handle, setHandle] = createSignal("");
   const [displayName, setDisplayName] = createSignal("");
   const [busy, setBusy] = createSignal(false);
-  // Above the submit, tied to the handle: the only field the server judges.
   const [error, setError] = createSignal<FieldError | null>(null);
   const errorId = createUniqueId();
   const [handleStatus, setHandleStatus] = createSignal<
@@ -53,8 +52,6 @@ export function CreateProfileForm(props: CreateProfileFormProps) {
   >("idle");
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  // Cancels the previous in-flight availability probe when a new one fires,
-  // so debounced typing bursts never stack requests.
   let checkAbort: AbortController | null = null;
   onCleanup(() => {
     if (debounceTimer) clearTimeout(debounceTimer);
@@ -74,7 +71,6 @@ export function CreateProfileForm(props: CreateProfileFormProps) {
       return;
     }
     if (!props.checkHandle) {
-      // No server check — treat local validation as sufficient.
       setHandleStatus("available");
       return;
     }
@@ -88,7 +84,6 @@ export function CreateProfileForm(props: CreateProfileFormProps) {
         if (handle() !== next) return;
         setHandleStatus(available ? "available" : "taken");
       } catch {
-        // An aborted probe was superseded (or unmounted) — never an error state.
         if (controller.signal.aborted || handle() !== next) return;
         setHandleStatus("error");
       }
@@ -101,8 +96,6 @@ export function CreateProfileForm(props: CreateProfileFormProps) {
     e.preventDefault();
     if (busy() || !canSubmit()) return;
     setBusy(true);
-    // Told here rather than from an effect, so the `false` below still
-    // reaches the host when the form has unmounted before the request ends.
     props.onBusyChange?.(true);
     setError(null);
     try {
@@ -121,9 +114,6 @@ export function CreateProfileForm(props: CreateProfileFormProps) {
   }
 
   return (
-    // Its one host, `ProfileOnboarding`, draws it in a dialog: the body, then
-    // the footer's Cancel and Create profile. The step sits inside the form,
-    // footer and all, so Enter in a field submits.
     <form onSubmit={submit} class="flex flex-col">
       <ViewStep
         host="dialog"

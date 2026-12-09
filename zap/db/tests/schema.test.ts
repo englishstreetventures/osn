@@ -9,12 +9,6 @@ import { describe, it, expect } from "vitest";
 
 import * as schema from "../src/schema";
 
-// ---------------------------------------------------------------------------
-// Migration chain tests — apply real .sql files sequentially (like wrangler d1
-// migrations apply does) to catch SELECT-from-old-table column mismatches that
-// schema-from-scratch tests cannot detect.
-// ---------------------------------------------------------------------------
-
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DRIZZLE_DIR = join(__dirname, "../drizzle");
 
@@ -31,7 +25,6 @@ describe("migration chain", () => {
     const sqlite = new Database(":memory:");
     applyMigration(sqlite, "0000_dry_tempest.sql");
 
-    // Insert a row that matches the pre-0001 schema (no body column)
     sqlite.run(`
       INSERT INTO chats (id, type, created_by_profile_id, created_at, updated_at)
       VALUES ('chat_legacy', 'c2c', 'usr_alice', 1000, 1000)
@@ -89,10 +82,6 @@ function createTestDb() {
   `);
   return drizzle({ client: sqlite });
 }
-
-// ---------------------------------------------------------------------------
-// chat_members schema
-// ---------------------------------------------------------------------------
 
 describe("chat_members schema", () => {
   async function seedChat(db: ReturnType<typeof createTestDb>) {

@@ -1,18 +1,3 @@
-/**
- * The organisations client against the API's own description of itself,
- * `shared/openapi/osn.json`, which CI regenerates from the routes and fails on
- * any difference. Every call the client makes must reach a route the spec has,
- * with query keys and a body the route accepts, and the types the client declares must name
- * the fields the routes answer with.
- *
- * Field names are kept in `Record<keyof T, true>` literals: the type checker
- * holds each literal to its interface, and this file holds it to the spec.
- * Names only — not types or nullability.
- *
- * Reads a file outside the package, so it runs as the `repo` project
- * (`test:repo`), which turbo reruns when the spec changes.
- */
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import openapi from "../../../shared/openapi/osn.json";
@@ -50,10 +35,6 @@ afterEach(() => {
 
 const trimSlashes = (path: string) => path.replace(/^\/+|\/+$/g, "");
 
-/**
- * The spec's operation for a request: its path matched a segment at a time, a
- * `{param}` segment standing for any one segment, trailing slashes ignored.
- */
 function operationFor(method: string, url: string): Operation | undefined {
   const segments = trimSlashes(new URL(url).pathname).split("/").map(decodeURIComponent);
   for (const [template, operations] of Object.entries(spec.paths)) {
@@ -66,7 +47,6 @@ function operationFor(method: string, url: string): Operation | undefined {
   return undefined;
 }
 
-/** What `run` sent: the first request it made, with a success the client accepts. */
 async function sent(run: () => Promise<unknown>) {
   const fetchMock = vi.fn().mockResolvedValue({
     ok: true,
@@ -83,7 +63,6 @@ async function sent(run: () => Promise<unknown>) {
   };
 }
 
-/** One call per method; the record's type makes a new method fail until it is listed. */
 const CALLS: Record<keyof OrgClient, () => Promise<unknown>> = {
   listMyOrgs: () => client.listMyOrgs({ limit: 5, offset: 0 }),
   getOrg: () => client.getOrg("acme"),
@@ -98,7 +77,6 @@ const CALLS: Record<keyof OrgClient, () => Promise<unknown>> = {
   declineOwnershipStatus: () => client.declineOwnershipStatus("acme"),
 };
 
-/** The JSON schema a route answers with on success. */
 function successBody(method: string, template: string): Schema {
   const operation = spec.paths[template]?.[method];
   const response = operation?.responses["200"] ?? operation?.responses["201"];
@@ -107,7 +85,6 @@ function successBody(method: string, template: string): Schema {
   return schema;
 }
 
-// Sets, so the comparison ignores order.
 const fieldsOf = (schema: Schema | undefined) => new Set(Object.keys(schema?.properties ?? {}));
 const keysOf = (record: Record<string, true>) => new Set(Object.keys(record));
 

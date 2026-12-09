@@ -1,12 +1,6 @@
 import type { PaidPeriod } from "../provider/port";
 import type { StripeInvoice } from "./schemas";
 
-/**
- * Invoices that can pay for a period of service: the first, each renewal, and
- * an update that restarts the period (an early trial end, a resume, a new
- * billing anchor). An update's prorations are excluded line by line below, so
- * an upgrade mid-period never names a second paid period inside one month.
- */
 const PERIOD_REASONS: ReadonlySet<string> = new Set([
   "subscription_create",
   "subscription_cycle",

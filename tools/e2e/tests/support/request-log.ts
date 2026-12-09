@@ -1,28 +1,7 @@
-/**
- * What the cire portal reads from cire-api as it moves between views, split at
- * the moment each view first draws its own content.
- *
- * `logApiCalls` wraps `fetch` in every document the page loads from then on, so
- * call it before the first navigation it should see. Each call to cire-api is
- * logged in the page with its method and path, and whether it has answered.
- *
- * `visit` runs an action that opens a view and waits for the view's own
- * content. A `MutationObserver` on `document.body` (the `draw-watch.ts`
- * technique: its callback runs before the page paints) notes how many calls had
- * been sent when that content first entered the document. Calls sent before it
- * are the ones the view waited on, or sent as it mounted; a read a view sends
- * after it has drawn, behind what it shows, falls after. The visit then waits
- * for every logged call to answer, so the next visit starts clean.
- *
- * It waits on the page's own state, never on a clock (`tests/flows.test.ts`
- * forbids timeouts).
- */
-
 import type { Page } from "@playwright/test";
 
 import { expect } from "./fixtures";
 
-/** One logged call: `GET /api/organiser/weddings/…`. */
 interface ApiCall {
   readonly method: string;
   readonly path: string;
@@ -81,7 +60,6 @@ export async function visit(
   name: string,
   content: ViewContent,
   act: () => Promise<unknown>,
-  /** A read the view sends after it draws, awaited before the visit ends. */
   after?: () => Promise<unknown>,
 ): Promise<VisitLog> {
   await page.evaluate(({ selector, text }) => {

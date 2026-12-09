@@ -5,19 +5,14 @@ import { parsePlan } from "./plan";
 import type { Plan } from "./plan";
 import { MAIN, git, printable } from "./spawn";
 
-// NEW-FEAT.md is read only as a regular file of at most this many bytes.
 const PLAN_LIMIT = 256 * 1024;
 
-// The last changeset verdict and what it was worked out from: the changed
-// files and the script's text.
 export type ChangesetMemo = { key: string | null; verdict: ChangesetVerdict };
 
 export type IssueRef = { ref: string; repo: string; number: string };
 
 const linesOf = (text: string) => text.split("\n").filter(Boolean);
 
-// A short digest of `git status --porcelain`, enough to tell that the
-// working tree changed between two reads.
 const digest = (text: string) => {
   let hash = 0x81_1c_9d_c5;
   for (const char of text) {
@@ -37,8 +32,6 @@ async function readPlan($: EngineInterface, root: string): Promise<Plan | null> 
   }
 }
 
-// The first issue the `Issue:` line names, when it is `#<n>` or
-// `<owner>/<repo>#<n>`.
 export const issueRefOf = (issue: string | null): IssueRef | null => {
   const ref = issue?.split(",")[0]?.trim() ?? "";
   const match = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/.exec(ref);
@@ -46,8 +39,6 @@ export const issueRefOf = (issue: string | null): IssueRef | null => {
   return { ref, repo: match[1] ?? "englishstreetventures/osn", number: match[2] };
 };
 
-// The issue's `complexity:<digit>` label, with "(unconfirmed)" when that
-// label is on it too; null when gh cannot say.
 export async function lookupComplexity(
   $: EngineInterface,
   root: string,
@@ -78,9 +69,6 @@ export async function lookupComplexity(
   }
 }
 
-// The changeset script of the worktree the mods load from: the folder that
-// holds `.claude/mods/<mod>`. That is the copy the person chose to trust by
-// loading the mods, and no ref of the session's repository stands in for it.
 async function readScript($: EngineInterface) {
   const at = $.plugin.root.lastIndexOf("/.claude/mods/");
   if (at < 0) return null;
@@ -124,9 +112,6 @@ async function changesetOf(
   return verdict;
 }
 
-// One automatic refresh of the pinned root: four git reads at once and
-// NEW-FEAT.md, never a script from the checkout. The complexity comes from
-// what is already known; the caller fills it in when gh answers.
 export async function measure(
   $: EngineInterface,
   root: string,

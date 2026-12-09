@@ -5,13 +5,6 @@ import { join } from "node:path";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-// Proof for migration 20261106103949_platform_refunds, which adds the refund
-// record and gives every purchase already in a refund cire made its record.
-// Without one, the daily reconciliation would never retry a refused refund,
-// `refund.failed` would find nothing, and the purge, which no longer waits on
-// a refund, would delete the only row that says money is owed back.
-// The chain dev and production ran, as wrangler and Alchemy ran it: the
-// previous baseline and everything after it, in name order.
 const MIGRATIONS_DIR = join(
   import.meta.dir,
   "..",

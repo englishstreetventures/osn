@@ -1,12 +1,3 @@
-/**
- * Personal calendar (agenda) data access + pure date helpers.
- *
- * Like `lib/rsvps.ts`, this uses raw `fetch` against `VITE_API_URL` rather
- * than the Eden treaty client — the calendar route was added after the
- * client chain was frozen, and a small typed wrapper keeps the surface
- * stable.
- */
-
 import { authFetch, PULSE_API_URL } from "./auth";
 
 const BASE_URL = PULSE_API_URL;
@@ -43,10 +34,6 @@ export async function fetchMyCalendar(limit = 50): Promise<CalendarEntry[]> {
   return body.entries ?? [];
 }
 
-// ---------------------------------------------------------------------------
-// Pure helpers (no DOM / no network) — unit-tested directly.
-// ---------------------------------------------------------------------------
-
 interface DayGroup {
   /** Local YYYY-MM-DD key, stable for keying the <For>. */
   key: string;
@@ -65,7 +52,6 @@ const dayKey = (d: Date): string => {
   return `${d.getFullYear()}-${m}-${day}`;
 };
 
-/** Whole-day delta between two dates (local), ignoring the time of day. */
 const dayDiff = (a: Date, b: Date): number =>
   Math.round((startOfLocalDay(a).getTime() - startOfLocalDay(b).getTime()) / 86_400_000);
 

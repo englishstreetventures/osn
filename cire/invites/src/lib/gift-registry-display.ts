@@ -1,13 +1,3 @@
-/**
- * What the gift list looks like wherever it is shown: its section copy, its
- * order, its page address and its picture URLs. No request is made here.
- *
- * Apart from the client (`gift-registry.ts`) because the invitation's band
- * needs only these, and the band is what a guest of a wedding with a list
- * downloads once the list read answers; the claim, release and money calls
- * stay on the gift list's own page.
- */
-
 import { giftRegistryBase, type GiftRegistryItem } from "./gift-registry-read";
 
 /** The wedding's gift-list page. Encoded like every other slug in a URL here. */
@@ -19,15 +9,6 @@ export function giftRegistryPath(slug: string): string {
 export const DEFAULT_GIFT_REGISTRY_EYEBROW = "With Love";
 export const DEFAULT_GIFT_REGISTRY_HEADING = "Gift Registry";
 
-/**
- * First usable line of copy, or `null`.
- *
- * Blank counts as unset, not as an answer: a `??` chain takes the first
- * NON-NULL value, so a heading saved as `""` would beat both the registry
- * module's own headline and the built-in default — an empty `<h1>` on the
- * invite, and on the gift page an empty `<title>` in the browser tab and in
- * every link preview of it.
- */
 function firstCopy(...candidates: (string | null | undefined)[]): string | null {
   for (const candidate of candidates) {
     if (typeof candidate === "string" && candidate.trim() !== "") return candidate;

@@ -16,43 +16,10 @@ import type {
 } from "../services/billing";
 import type { OsnOrgMembershipResolver } from "../services/osn-bridge";
 
-/**
- * Vendor billing, over the billing Worker (`services/billing.ts`):
- *
- *   GET  /api/vendor/orgs/:orgId/billing           — billing state, plans and whether the gate is enforced (any member)
- *   POST /api/vendor/orgs/:orgId/billing/checkout  — `{ plan, currency }` → Checkout `{ url }` (admin)
- *   POST /api/vendor/orgs/:orgId/billing/portal    — customer-portal `{ url }` (admin)
- *
- * Every route needs an OSN session (`osnAuth`), spends the caller's own
- * budget (`rateLimitMiddlewareByUser`), then checks the caller's role in the
- * organisation before any Worker call: none is 403 `not_org_member`, and a
- * member who is not an admin is 403 `forbidden` on both sessions. The
- * organisation's reference is built by the client from the URL's org id. The
- * return URLs are the vendor portal's root on its own origin, never anything
- * the request names, saying only how the vendor left
- * (`?billing=done|cancelled|return`). They name no organisation: Stripe keeps
- * them on its sessions, and the portal remembers which organisation it sent.
- *
- * The currency is compared exactly, `AUD` or `INR`; anything else is 400
- * `currency_refused` with no Worker call. The plan id is forwarded as given,
- * and the Worker refuses one it does not know. A refusal is answered with the
- * Worker's own code: 409 for one the vendor can act on, 400 for a bad
- * request, and 503 for a Worker misconfigured for this caller (logged once,
- * method and reason only) or one that could not answer (`billing_unavailable`).
- *
- * Mounted only when `VENDOR_BILLING_CHECKOUT_ENABLED` is on and the `BILLING`
- * binding is bound; otherwise the routes do not exist.
- *
- * Spans: `cire.billing_routes.read|checkout|portal`.
- */
-
-// The handler reads the body itself, so Elysia must not consume it first.
 const manualParse = { parse: () => ({}) };
 
-/** Shown only while `VENDOR_BILLING_INR_ENABLED` is on. */
 const INR = "INR";
 
-/** Refusals that mean the Worker is set up wrong for this caller, not that the vendor did anything. */
 const MISCONFIGURED: ReadonlySet<BillingRefusalReason> = new Set([
   "checkout_disabled",
   "return_url_refused",
@@ -60,7 +27,6 @@ const MISCONFIGURED: ReadonlySet<BillingRefusalReason> = new Set([
   "invalid_ref",
 ]);
 
-/** The status and code a Worker refusal answers with. */
 interface RefusalResponse {
   readonly status: 400 | 409 | 503;
   readonly error: string;
@@ -129,7 +95,6 @@ function badRequest(set: Set_, error: "currency_refused" | "unknown_plan") {
   return { error };
 }
 
-/** What a vendor sees of a subscription: no provider ids. */
 function subscriptionView(subscription: BillingStatusDto["subscriptions"][number]) {
   return {
     planId: subscription.planId,
@@ -144,7 +109,6 @@ function subscriptionView(subscription: BillingStatusDto["subscriptions"][number
   };
 }
 
-/** The organisation's billing state as the portal shows it: no provider ids, no operator names. */
 function statusView(status: BillingStatusDto) {
   return {
     subscriptions: status.subscriptions.map(subscriptionView),
@@ -156,7 +120,6 @@ function statusView(status: BillingStatusDto) {
   };
 }
 
-/** A plan as the portal offers it, without INR unless `inr`. */
 function planView(plan: BillingCatalogueEntry, inr: boolean) {
   return {
     planId: plan.planId,
@@ -184,7 +147,6 @@ export interface VendorBillingDeps {
 
 export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: VendorBillingDeps) {
   const { billing, orgMembership, inrEnabled, enforced, limiter } = deps;
-  /** The portal's root, saying how the vendor left Stripe and nothing else. */
   const back = (how: "done" | "cancelled" | "return") =>
     new URL(`/?billing=${how}`, deps.vendorPortalOrigin).href;
 

@@ -1,12 +1,3 @@
-/**
- * The guest site's account card draws `@cire/ui`'s `PersonAvatar` initial: the
- * readable gold letter inside a hairline, with no fill of its own, so the
- * letter sits straight on whatever ground the card sits on. The guest site
- * maps the contract onto each couple's palette, so the letter is measured in
- * this site's stylesheet, under every palette, on each of those grounds, and
- * held to 4.5:1.
- */
-
 import { PALETTE_PRESET_KEYS, WCAG_TEXT_MIN } from "@cire/theme";
 import PersonAvatar from "@cire/ui/person-avatar";
 import { cleanup, render, screen } from "@solidjs/testing-library";

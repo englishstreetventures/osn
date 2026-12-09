@@ -1,52 +1,3 @@
-// The invites SSR size guard had no test anywhere in the repo, and the
-// generalisation in `scripts/guard-bundle-size.sh` is where
-// that test belongs, since writing it against the old
-// cire/invites/scripts/guard-ssr-size.sh would have meant writing it twice.
-//
-// A follow-up correction moved the mode+threshold out of the command line
-// (previously `guard-bundle-size.sh <package-dir> <mode> <threshold>`, copied
-// by hand into every caller) and into scripts/bundle-size-budgets.txt, the
-// single source of truth every caller now looks its app up in. These tests
-// run the real script as a subprocess against a FIXTURE budgets
-// file (`BUNDLE_SIZE_BUDGETS_FILE`) and a fixture resolution root
-// (`BUNDLE_SIZE_BUDGETS_ROOT`, which only `--all` uses) — the same
-// env-var-override idiom `ASTRO_TEST_ROUTE_APPS` uses for
-// check-astro-test-routes.ts — so a future re-baseline of the REAL budgets file cannot break these.
-//
-// Covers, one case per independent decision point:
-//
-//   1. total under threshold -> exit 0, no "::warning::"
-//   2. total over threshold -> exit 0, a "::warning::" line saying "exceeds the"
-//   3. the measured directory missing -> exit 1, "is missing"
-//   4. the measured directory holding only excluded files -> exit 1, "holds no
-//      deployable files"
-//   5. a large source map beside its own chunk, sized so counting the map would
-//      trip the threshold and excluding it would not -> exit 0
-//   5a. a *.map with no chunk beside it, or whose content is not a source map,
-//      is measured like any other file
-//   5b. only the adapter's top-level wrangler.json is skipped, not one nested
-//      deeper
-//   6. a source map where the app is served publicly -> exit 1, before
-//      anything is measured: a *.map or an inline `sourceMappingURL=data:`
-//      map under worker mode's dist/client (read through a link, and a link
-//      that cannot be read refused), or anywhere under static mode's dist
-//      (any case of `.map`, in .js, .mjs or .css); a clean static dist passes
-//   7. static mode counts only *.js/*.css, ignoring everything else; a total
-//      exactly at its budget does not warn
-//   8. a package-dir with no row in the budgets file -> exit 1, naming the file
-//   9. --all runs every row, resolved against BUNDLE_SIZE_BUDGETS_ROOT
-//  10. a malformed row (wrong field count / bad mode / non-numeric threshold)
-//      -> exit 1, naming the file and line, with nothing measured
-//  11. blank lines and comment-only lines in the budgets file are ignored
-//  12. --all with a row whose package directory does not exist -> exit 1,
-//      naming the directory, and still runs the other rows
-//  13. the budgets file missing -> exit 1, with nothing measured
-//  14. --all with one row refused and a later row over budget -> exit 1, with
-//      the refusal and the warning both printed
-//
-// No `bun install`: this only imports `bun:test` and Node built-ins, matching
-// every other file under scripts/ (the `script-tests` CI job runs with none).
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -76,18 +27,12 @@ async function runCli(
   return { exitCode, stdout, stderr };
 }
 
-// The guard measures `gzip -nc <file> | wc -c`, so a test that hardcodes an
-// expected total is really asserting gzip's own output size — pin the fixture
-// file's OWN gzip size the same way the guard computes it, instead of guessing.
 async function gzipSize(path: string): Promise<number> {
   const proc = Bun.spawn(["gzip", "-nc", path], { stdout: "pipe" });
   const [buf] = await Promise.all([new Response(proc.stdout).arrayBuffer(), proc.exited]);
   return buf.byteLength;
 }
 
-// A source map in the shape the SSR build writes: a JSON object with a numeric
-// `version`, a `sources` array and a `mappings` string. The mappings are
-// random base64, so the file stays large after gzip.
 function sourceMapJson(file: string, mappingsLength: number): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const bytes = crypto.getRandomValues(new Uint8Array(mappingsLength));
@@ -95,10 +40,6 @@ function sourceMapJson(file: string, mappingsLength: number): string {
   return JSON.stringify({ version: 3, file, sources: ["../src/entry.ts"], names: [], mappings });
 }
 
-// A fixture "package directory" needs two path segments under the root for
-// resolve_label() to produce a deterministic, known label ("fixture-app/pkg")
-// to key a budgets-file row on — a bare mkdtemp root has an unpredictable
-// parent directory name (varies by OS temp-dir layout) and would not.
 async function withFixture(
   budgetsLines: readonly string[],
   run: (opts: {
@@ -171,13 +112,10 @@ test("excluding a real source map is load-bearing: counting it would trip the th
     const entryPath = join(pkgDir, "dist/server/entry.mjs");
     const mapPath = join(pkgDir, "dist/server/entry.mjs.map");
     await writeFile(entryPath, "export default 1;\n");
-    // Random mappings, so it does not gzip down to nothing — a genuinely large map.
     await writeFile(mapPath, sourceMapJson("entry.mjs", 20000));
 
     const entrySize = await gzipSize(entryPath);
     const mapSize = await gzipSize(mapPath);
-    // Between the real total alone and the real total plus the map, so
-    // counting the map trips it and excluding it does not.
     const threshold = entrySize + Math.floor(mapSize / 2);
     const budgetsFile = join(root, "budgets.txt");
     await writeFile(budgetsFile, `fixture-app/pkg worker ${threshold}\n`);
@@ -217,7 +155,6 @@ test("refuses an upload whose modules and source maps together gzip past Workers
     const entryPath = join(pkgDir, "dist/server/entry.mjs");
     const mapPath = join(pkgDir, "dist/server/entry.mjs.map");
     await writeFile(entryPath, "export default 1;\n");
-    // Random base64 gzips to about three quarters of its length: past 3 MiB.
     await writeFile(mapPath, sourceMapJson("entry.mjs", 4_400_000));
     const entrySize = await gzipSize(entryPath);
     const mapSize = await gzipSize(mapPath);
@@ -243,8 +180,6 @@ test("passes an upload of exactly Workers Free's 3 MiB and refuses one byte more
     await writeFile(mapPath, sourceMapJson("entry.mjs", 3_900_000));
     const fixed = (await gzipSize(entryPath)) + (await gzipSize(mapPath));
     const noise = crypto.getRandomValues(new Uint8Array(400_000));
-    // Random bytes gzip to their own length plus a fixed overhead, so the
-    // filler's length is adjusted until the upload lands on the byte asked for.
     const landOn = async (total: number): Promise<number> => {
       let length = total - fixed - 40;
       for (let tries = 0; tries < 20; tries++) {
@@ -286,16 +221,10 @@ test("exits non-zero when dist/client holds a source map", async () => {
   });
 });
 
-// A source map wherever an app's files are served publicly publishes its
-// unminified source, so it is refused in either form: a `*.map` file, or a
-// map inlined into a file as a `sourceMappingURL=data:` comment. Each case
-// below sets a budget nothing can reach and asserts nothing was measured, so
-// the refusal stands on its own, apart from the budget.
 const INLINE_MAP_BASE64 = btoa(
   JSON.stringify({ version: 3, sources: ["../src/client.ts"], names: [], mappings: "AAAA" }),
 );
 
-// The comment the build appends with `vite.build.sourcemap: "inline"`.
 function withInlineMap(file: string, code: string): string {
   return file.endsWith(".css")
     ? `${code}/*# sourceMappingURL=data:application/json;base64,${INLINE_MAP_BASE64} */\n`
@@ -364,8 +293,6 @@ test("worker mode exits non-zero on an inline source map in dist/client", async 
   });
 });
 
-// Static Assets serve the file a link points at, so a link is read through,
-// and one that cannot be read is refused rather than passed unchecked.
 test("worker mode reads an inline source map through a link in dist/client", async () => {
   await withFixture(["fixture-app/pkg worker 999999999"], async ({ pkgDir, root, budgetsFile }) => {
     await mkdir(join(pkgDir, "dist/server"), { recursive: true });
@@ -420,11 +347,6 @@ test("static mode passes a clean dist: pages, headers, chunks, styles and fonts,
   });
 });
 
-// A file is left out of the worker total because it IS a source map, not
-// because its name ends in `.map`. Each case writes a real chunk plus one
-// `.map`-named file that fails one half of that test, and asserts the total
-// covers both files — under a threshold high enough that a pass proves the file
-// was counted, not that the script died on it.
 async function expectMapCounted(mapName: string, mapContent: string | Uint8Array): Promise<void> {
   await withFixture(["fixture-app/pkg worker 999999999"], async ({ pkgDir, root, budgetsFile }) => {
     await mkdir(join(pkgDir, "dist/server"), { recursive: true });
@@ -465,8 +387,6 @@ test.each([
   },
 );
 
-// The file name reaches the checker as an argument, never as part of its
-// source, so a chunk named with quotes and `$(…)` is read, not run.
 test("a real source map beside a chunk whose name holds shell and JS metacharacters is still excluded", async () => {
   await withFixture(["fixture-app/pkg worker 999999999"], async ({ pkgDir, root, budgetsFile }) => {
     await mkdir(join(pkgDir, "dist/server"), { recursive: true });
@@ -488,9 +408,6 @@ test("a real source map beside a chunk whose name holds shell and JS metacharact
   });
 });
 
-// Without bun every real map would read as "not a map" and the total would
-// roughly double, failing with a misleading "exceeds the" line. The guard names
-// the missing tool instead.
 const PATH_WITHOUT_BUN = "/usr/bin:/bin";
 test.skipIf(Bun.which("bun", { PATH: PATH_WITHOUT_BUN }) !== null)(
   "worker mode exits non-zero, naming bun, when bun is not on PATH",
@@ -522,8 +439,6 @@ test.skipIf(Bun.which("bun", { PATH: PATH_WITHOUT_BUN }) !== null)(
   },
 );
 
-// The chunk a map is named after has to be a file. A directory of the same
-// name does not make the map a real one.
 test("a source-map-shaped *.map beside a directory of the same name is measured", async () => {
   await withFixture(["fixture-app/pkg worker 999999999"], async ({ pkgDir, root, budgetsFile }) => {
     await mkdir(join(pkgDir, "dist/server/chunks"), { recursive: true });
@@ -556,9 +471,6 @@ test("only the top-level wrangler.json is skipped; one nested deeper is measured
   });
 });
 
-// `find -type f` does not list a symlink, but wrangler uploads the file a
-// link points at and Pages serves it, so a link is refused rather than left
-// out of the total.
 test.each([
   ["worker", "dist/server", "entry.mjs"],
   ["static", "dist/_astro", "client.js"],
@@ -591,7 +503,6 @@ test("static mode counts only *.js and *.css, ignoring everything else in dist/_
     await mkdir(join(pkgDir, "dist/_astro"), { recursive: true });
     const jsPath = join(pkgDir, "dist/_astro/client.js");
     await writeFile(jsPath, "console.log(1);\n");
-    // A large, incompressible font file that must NOT count toward the total.
     await writeFile(
       join(pkgDir, "dist/_astro/font.woff2"),
       crypto.getRandomValues(new Uint8Array(50000)),
@@ -599,8 +510,6 @@ test("static mode counts only *.js and *.css, ignoring everything else in dist/_
 
     const jsSize = await gzipSize(jsPath);
     const budgetsFile = join(root, "budgets.txt");
-    // The budget is exactly the total, which also pins the boundary: a total
-    // equal to its budget is not over it and does not warn.
     await writeFile(budgetsFile, `fixture-app/pkg static ${jsSize}\n`);
 
     const { exitCode, stdout } = await runCli(budgetsFile, root, pkgDir);
@@ -662,7 +571,6 @@ test("--all warns for the row over budget, reports both apps, and exits 0", asyn
     await writeFile(join(appBDir, "dist/_astro/client.js"), "console.log(1);\n");
 
     const budgetsFile = join(root, "budgets.txt");
-    // fixture-a is given an impossible (zero) threshold; fixture-b is fine.
     await writeFile(budgetsFile, "fixture-a/pkg worker 0\nfixture-b/pkg static 999999999\n");
 
     const { exitCode, stdout } = await runCli(budgetsFile, root, "--all");
@@ -675,9 +583,6 @@ test("--all warns for the row over budget, reports both apps, and exits 0", asyn
   }
 });
 
-// What ci.yml runs: a refusal in one row fails the whole run, and a warning in
-// another neither hides it nor stops that row being measured. The refusing
-// row comes first, so the warning row after it must not clear the failure.
 test("--all exits non-zero when one row refuses, and still warns for a later row over budget", async () => {
   const root = await mkdtemp(join(tmpdir(), "guard-bundle-size-cli-"));
   try {
@@ -691,8 +596,6 @@ test("--all exits non-zero when one row refuses, and still warns for a later row
     await writeFile(join(appBDir, "dist/server/entry.mjs"), "export default 1;\n");
 
     const budgetsFile = join(root, "budgets.txt");
-    // fixture-a is well under budget but publishes a source map; fixture-b is
-    // clean but given an impossible (zero) threshold.
     await writeFile(budgetsFile, "fixture-a/pkg worker 999999999\nfixture-b/pkg worker 0\n");
 
     const { exitCode, stdout } = await runCli(budgetsFile, root, "--all");
@@ -704,8 +607,6 @@ test("--all exits non-zero when one row refuses, and still warns for a later row
   }
 });
 
-// The malformed-row cases hold a real build, so the directory could be
-// measured and nothing but the row's validation is left to refuse it.
 test("exits non-zero on a malformed row (wrong field count), naming the file and line", async () => {
   await withFixture(["fixture-app/pkg worker"], async ({ pkgDir, root, budgetsFile }) => {
     await mkdir(join(pkgDir, "dist/server"), { recursive: true });
@@ -774,17 +675,9 @@ test("blank lines and comment-only lines in the budgets file are ignored", async
   );
 });
 
-// Every other "package directory" case above mkdirs the fixture path
-// first — even the ones asserting a DIFFERENT failure (missing dist/server,
-// no matching row) always start from a package directory that exists. This
-// is the sibling branch: the package directory argument itself was never
-// created, so resolve_label()'s own `cd` fails before a budgets lookup ever
-// happens.
 test("exits non-zero when the package directory itself was never created", async () => {
   const root = await mkdtemp(join(tmpdir(), "guard-bundle-size-cli-"));
   try {
-    // Deliberately no mkdir — the fixture root exists, the package directory
-    // under it (unlike every withFixture-based case above) never does.
     const pkgDir = join(root, "fixture-app", "pkg");
     const budgetsFile = join(root, "budgets.txt");
     await writeFile(budgetsFile, "fixture-app/pkg worker 999999999\n");
@@ -798,13 +691,6 @@ test("exits non-zero when the package directory itself was never created", async
   }
 });
 
-// The one existing blank/comment-lines test above always includes a
-// real record alongside the blank/comment lines, so `any_record` in run_all()
-// never actually reaches 0 through that case. This is the vacuous-pass guard
-// itself: a budgets file that is ALL comments/blank lines still passes
-// validate_budgets_file (nothing malformed to reject) and must still be
-// caught before reporting success — the scenario is someone commenting out
-// every row to debug and forgetting to restore it.
 test("--all exits non-zero on a budgets file containing only comments and blank lines", async () => {
   const root = await mkdtemp(join(tmpdir(), "guard-bundle-size-cli-"));
   try {
@@ -820,14 +706,6 @@ test("--all exits non-zero on a budgets file containing only comments and blank 
   }
 });
 
-// lookup_and_run's single-package path checks the directory exists (via
-// resolve_label) before ever consulting the budgets file, and emits a
-// polished ::error:: naming it. run_all() built its
-// pkg_dir straight from BUDGETS_ROOT/REC_PKG and handed it to run_guard with
-// no such check, so a stale or typo'd row surfaced as a raw, unprefixed
-// `cd: no such file or directory` from the subshell instead. This asserts
-// --all fails closed the same way lookup_and_run does, and — since run_all
-// keeps going after a failing row — that a real sibling row still runs.
 test("--all exits non-zero, naming the directory, when a row's package directory does not exist", async () => {
   const root = await mkdtemp(join(tmpdir(), "guard-bundle-size-cli-"));
   try {

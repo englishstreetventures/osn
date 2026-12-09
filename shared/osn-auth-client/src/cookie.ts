@@ -69,7 +69,6 @@ export function buildClearCookie(name: string, opts: { secure: boolean }): strin
 /** One named cookie out of a raw `Cookie:` header, or `null`. */
 export function parseCookie(cookieHeader: string | null, name: string): string | null {
   if (!cookieHeader) return null;
-  // `Cookie:` is `name=value; name2=value2`. Each pair is separated by `; `.
   const pairs = cookieHeader.split(";");
   for (const raw of pairs) {
     const pair = raw.trim();

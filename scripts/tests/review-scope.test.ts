@@ -14,8 +14,6 @@ import {
   writesState,
 } from "../review-scope";
 
-// --- what each path is --------------------------------------------------------
-
 test("Markdown outside the exclusions is a doc", () => {
   expect(classifyPath("wiki/conventions/session-metrics.md")).toBe("doc");
   expect(classifyPath("README.md")).toBe("doc");
@@ -24,7 +22,6 @@ test("Markdown outside the exclusions is a doc", () => {
   expect(classifyPath("docs/superpowers/plans/plan.md")).toBe("doc");
 });
 
-// MDX carries components and script, so it is source, not prose.
 test("only plain Markdown counts as a doc, wherever it sits", () => {
   expect(classifyPath("docs/page.mdx")).toBe("other");
   expect(classifyPath("wiki/assets/diagram.svg")).toBe("other");
@@ -40,15 +37,12 @@ test("test code and snapshots under tests/, or named .test./.spec., are tests", 
   expect(classifyPath("scripts/tests/fixture.mjs")).toBe("test");
 });
 
-// A fixture or config file under tests/ can be read by a build or a workflow
-// as easily as by a test.
 test("a tests/ file that is not test code is not a test", () => {
   expect(classifyPath("osn/api/tests/fixtures/user.json")).toBe("other");
   expect(classifyPath("cire/api/tests/wrangler.toml")).toBe("other");
   expect(classifyPath("tests/fixtures/payload.yml")).toBe("other");
 });
 
-// Each exclusion beats every class it could otherwise fall into.
 test("nothing under a src/ directory qualifies, tests and Markdown included", () => {
   expect(classifyPath("osn/api/src/routes/auth.ts")).toBe("other");
   expect(classifyPath("cire/api/src/lib/claim.test.ts")).toBe("other");
@@ -70,15 +64,11 @@ test("no package.json and no lockfile qualifies, wherever it sits", () => {
   expect(classifyPath("skills-lock.json")).toBe("other");
 });
 
-// Agent instructions decide what an agent may do — a SKILL.md can widen its
-// `allowed-tools`, and the review skills and prep-pr define this gate — so
-// none of them is prose.
 test("agent instructions are never trivial, whatever their extension", () => {
   expect(classifyPath("AGENTS.md")).toBe("other");
   expect(classifyPath("CLAUDE.md")).toBe("other");
   expect(classifyPath("osn/api/AGENTS.md")).toBe("other");
   expect(classifyPath("cire/CLAUDE.local.md")).toBe("other");
-  // macOS reads `claude.md` as `CLAUDE.md`.
   expect(classifyPath("pulse/claude.md")).toBe("other");
   expect(classifyPath(".claude/skills/prep-pr/SKILL.md")).toBe("other");
   expect(classifyPath(".claude/skills/review-security/SKILL.md")).toBe("other");
@@ -100,12 +90,9 @@ test("config, hooks and scripts are not trivial", () => {
   expect(classifyPath("scripts/review-scope.ts")).toBe("other");
 });
 
-// `git diff --name-only` without `-z` wraps a path holding a quote, a
-// backslash or a byte outside ASCII in double quotes and escapes it.
 test("a quoted path is never trivial", () => {
   expect(classifyPath('"wiki/caf\\303\\251.md"')).toBe("other");
   expect(classifyPath('"wiki/a\\"b.md"')).toBe("other");
-  // The closing quote would otherwise pass for part of a test file's extension.
   expect(classifyPath('"tests/caf\\303\\251.test.ts"')).toBe("other");
 });
 
@@ -115,8 +102,6 @@ test("a path that climbs out or names itself is never trivial", () => {
   expect(classifyPath("/wiki/x.md")).toBe("other");
   expect(classifyPath("./wiki/x.md")).toBe("other");
 });
-
-// --- what each change is ------------------------------------------------------
 
 test("a symlink, a submodule or a mode change is never trivial", () => {
   expect(changeClass({ path: "wiki/a.md", modes: ["000000", "120000"] })).toBe("other");
@@ -154,8 +139,6 @@ test("parseRawZ reads `git diff --raw -z --no-renames` output", () => {
   expect(parseRawZ("")).toEqual([]);
 });
 
-// --- the verdict --------------------------------------------------------------
-
 const file = (path: string) => ({ path, modes: ["100644", "100644"] });
 
 test("docs alone are trivial", () => {
@@ -174,9 +157,6 @@ test("one change outside the list makes the whole diff full", () => {
   );
 });
 
-// An empty list means the wrong range was diffed, never that nothing changed,
-// so it gets every review but the design review, which runs only when a
-// changed file draws a screen. No flag lifts it there.
 test("an empty list is full-state", () => {
   expect(reviewScope([])).toBe("full-state");
   expect(reviewScope([], true, true)).toBe("full-state");
@@ -197,16 +177,12 @@ test("state and design together are full-state-design", () => {
   );
 });
 
-// A trivial diff holds no source, so neither flag can lift it; the flags are
-// only ever computed for a full diff, and this holds if a caller passes them.
 test("neither state nor design lifts a trivial verdict", () => {
   expect(reviewScope([file("wiki/a.md")], true, true)).toBe("trivial");
   expect(reviewScope([file("wiki/a.md"), file("tests/a.test.ts")], true, true)).toBe(
     "trivial-tests",
   );
 });
-
-// --- whether the diff writes state --------------------------------------------
 
 const SERVICE = "pulse/api/src/services/events.ts";
 const UPDATE_CHAIN = [
@@ -369,8 +345,6 @@ test("changedLines keeps every added and removed line after the hunk header", ()
   expect(changedLines("")).toEqual([]);
 });
 
-// --- whether the diff changes how a screen looks ------------------------------
-
 test("markup and style files in a product count", () => {
   expect(designCandidate(file("cire/host/src/components/invite/EnvelopePicker.tsx"))).toBe(true);
   expect(designCandidate(file("pulse/web/src/explore/NavPill.jsx"))).toBe(true);
@@ -381,10 +355,6 @@ test("markup and style files in a product count", () => {
   expect(designCandidate(file("pulse/landing/src/pages/guide.mdx"))).toBe(true);
 });
 
-// The component packages build classes in plain `.ts` modules too
-// (`shared/ui/src/ui/control.ts`, `cire/ui/src/sign-in-card-class.ts`), and
-// every surface that imports them changes with them. `@cire/theme` holds the
-// guest site's palette and type in `.ts` alone.
 test("any source file in a component, token or theme package counts", () => {
   expect(designCandidate(file("shared/ui/src/ui/control.ts"))).toBe(true);
   expect(designCandidate(file("shared/ui/src/lib/utils.ts"))).toBe(true);
@@ -437,8 +407,6 @@ test("an added or deleted view counts", () => {
   expect(designCandidate({ path: view, modes: ["100644", "000000"] })).toBe(true);
 });
 
-// --- the command, in a real repository ----------------------------------------
-
 const SCRIPT = new URL("../review-scope.ts", import.meta.url).pathname;
 
 async function repo() {
@@ -490,12 +458,10 @@ test("the command sizes committed, uncommitted and untracked work together", asy
     git("commit", "-qam", "doc");
     expect(await scope(dir)).toEqual({ stdout: "trivial\n", stderr: "", exitCode: 0 });
 
-    // Uncommitted test code joins the committed doc change.
     await mkdir(join(dir, "tests"));
     await writeFile(join(dir, "tests", "a.test.ts"), "export {};\n");
     expect((await scope(dir)).stdout).toBe("trivial-tests\n");
 
-    // And an untracked source file outweighs both.
     await writeFile(join(dir, "app.ts"), "export {};\n");
     expect((await scope(dir)).stdout).toBe("full\n");
   } finally {
@@ -539,8 +505,6 @@ test("the command finds a file made executable", async () => {
   }
 });
 
-// Without `-z` git would print this name quoted; with it, the name arrives
-// whole and is judged as it is.
 test("the command reads a path with a quote and a newline whole", async () => {
   const { dir, git } = await repo();
   try {
@@ -572,14 +536,12 @@ test("the command finds state in committed, uncommitted and untracked source", a
     git("commit", "-qm", "a writer of no state");
     expect((await scope(dir)).stdout).toBe("full\n");
 
-    // An uncommitted edit to the committed writer.
     await writeFile(
       join(dir, "svc", "src", "events.ts"),
       WRITER.replace("{ endTime: now }", '{ endTime: now, status: "finished" }'),
     );
     expect((await scope(dir)).stdout).toBe("full-state\n");
 
-    // Committed, it still counts.
     git("commit", "-qam", "close writes status");
     expect((await scope(dir)).stdout).toBe("full-state\n");
   } finally {
@@ -652,11 +614,9 @@ test("the command finds a view changed in committed, uncommitted and untracked w
     git("commit", "-qm", "logic");
     expect((await scope(dir)).stdout).toBe("full\n");
 
-    // An untracked view.
     await writeFile(join(dir, "app", "src", "View.tsx"), "export const V = () => <p />;\n");
     expect((await scope(dir)).stdout).toBe("full-design\n");
 
-    // Committed, then edited and left uncommitted, it still counts.
     git("add", ".");
     git("commit", "-qm", "view");
     expect((await scope(dir)).stdout).toBe("full-design\n");

@@ -21,7 +21,6 @@ const withDb = effWith(TestDbLayer);
 const HINDU_ID = eventsData.hindu.id;
 const RECEPTION_ID = eventsData.reception.id;
 
-// Helper to get a guestId + familyId by first name
 function lookupGuest(firstName: string) {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -38,10 +37,6 @@ function lookupGuest(firstName: string) {
     return row;
   });
 }
-
-// Cross-family rejection lives at the route layer (see routes/rsvp.test.ts);
-// the service trusts the caller's ownership validation to avoid duplicate D1
-// round-trips per RSVP in a bulk submission.
 
 describe("rsvpService.submitRsvp", () => {
   it(
@@ -78,10 +73,6 @@ describe("rsvpService.submitRsvp", () => {
     "upserts — re-submitted presets replace the stored ones, serialised the same way",
     withDb(
       Effect.gen(function* () {
-        // The insert and the conflict-update each write the column, so a first
-        // submit only proves the insert half. The second and third submits hit
-        // the update: a repeat and allergy-first order must come out deduplicated
-        // and diet-first, and an empty list must clear the column.
         const db = yield* DbService;
         const priya = yield* lookupGuest("Ada");
         const reply = {
@@ -119,8 +110,6 @@ describe("rsvpService.submitRsvp", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const priya = yield* lookupGuest("Ada");
-        // Drizzle `timestamp` mode persists epoch *seconds*, so the round-trip
-        // truncates sub-second precision — floor the lower bound to the second.
         const before = Math.floor(Date.now() / 1000) * 1000;
         yield* rsvpService.submitRsvp({
           guestId: priya.id,
@@ -157,7 +146,6 @@ describe("rsvpService.submitRsvp", () => {
         const db = yield* DbService;
         const priya = yield* lookupGuest("Ada");
 
-        // No consent → null record.
         yield* rsvpService.submitRsvp({
           guestId: priya.id,
           eventId: RECEPTION_ID,
@@ -182,7 +170,6 @@ describe("rsvpService.submitRsvp", () => {
         expect((yield* read())?.at).toBeNull();
         expect((yield* read())?.version).toBeNull();
 
-        // Consent given on re-submit → record stamped.
         yield* rsvpService.submitRsvp({
           guestId: priya.id,
           eventId: RECEPTION_ID,
@@ -193,7 +180,6 @@ describe("rsvpService.submitRsvp", () => {
         });
         expect((yield* read())?.version).toBe(DIETARY_CONSENT_VERSION);
 
-        // Dietary removed → consent record cleared (no special-category data left).
         yield* rsvpService.submitRsvp({
           guestId: priya.id,
           eventId: RECEPTION_ID,
@@ -212,12 +198,6 @@ describe("rsvpService.submitRsvp", () => {
     "reports dietaryConsentCurrent false once the stored consent version is superseded",
     withDb(
       Effect.gen(function* () {
-        // The read-back collapses the stored version into one boolean the guest
-        // sheet acts on: it decides whether the consent box may open already
-        // ticked. Consent given against superseded wording is not consent to
-        // the wording shown now, so a stale row must come back `false` — and
-        // nothing else in this suite reads the field, so an equality flipped to
-        // a truthiness check would go unnoticed.
         const db = yield* DbService;
         const priya = yield* lookupGuest("Ada");
         yield* rsvpService.submitRsvp({
@@ -232,8 +212,6 @@ describe("rsvpService.submitRsvp", () => {
         const current = yield* rsvpService.getRsvpsForFamily(priya.familyId);
         expect(current.find((r) => r.eventId === RECEPTION_ID)?.dietaryConsentCurrent).toBe(true);
 
-        // Age the row: the stored version is what the guest agreed to, and the
-        // constant is what the sheet shows now.
         yield* Effect.promise(() =>
           Promise.resolve(
             db
@@ -247,7 +225,6 @@ describe("rsvpService.submitRsvp", () => {
         const stale = yield* rsvpService.getRsvpsForFamily(priya.familyId);
         const row = stale.find((r) => r.eventId === RECEPTION_ID);
         expect(row?.dietaryConsentCurrent).toBe(false);
-        // The data itself is untouched — only the "still current?" answer moves.
         expect(row?.dietaryPresets).toEqual(["halal"]);
       }),
     ),
@@ -308,8 +285,6 @@ describe("rsvpService.submitRsvps (batched upserts)", () => {
       Effect.gen(function* () {
         const ada = yield* lookupGuest("Ada");
 
-        // Seed an attending RSVP, then re-submit the SAME pair in a batch as
-        // declined alongside a fresh pair.
         yield* rsvpService.submitRsvps([
           {
             guestId: ada.id,
@@ -410,12 +385,6 @@ describe("rsvpService.submitRsvps (batched upserts)", () => {
 });
 
 describe("rsvpService.getRsvpsForFamily", () => {
-  /**
-   * The read-back is the second place that answers "is this consent current?"
-   * (the claim is the first), and it has to give the same answer: against the
-   * copy the box for that person shows, and only for a record that box's own
-   * writer made.
-   */
   it("reports consent current only against the copy the person's box shows", async () => {
     const db = createDb(":memory:");
     seedDb(db);
@@ -445,7 +414,6 @@ describe("rsvpService.getRsvpsForFamily", () => {
     const sam = rows.find((r) => r.guestId === samId);
     expect(sam?.dietaryConsentCurrent).toBe(true);
     expect(rows.find((r) => r.guestId === bo.id)?.dietaryConsentCurrent).toBe(false);
-    // Stamped with the attestation's own version, not the guest's.
     expect(
       db
         .select({ version: rsvpsTable.dietaryConsentVersion })
@@ -453,7 +421,6 @@ describe("rsvpService.getRsvpsForFamily", () => {
         .where(eq(rsvpsTable.guestId, samId))
         .get()?.version,
     ).toBe(PLUS_ONE_DIETARY_ATTESTATION.version);
-    // Only the fields the invite reads leave the service.
     expect(Object.keys(sam ?? {}).toSorted()).toEqual(
       [
         "dietary",
@@ -542,7 +509,6 @@ describe("rsvpService.submitRsvpsAndList with an attested name", () => {
       rsvpService.submitRsvpsAndList([statusOnly, attested("Sam Park", "attending")], bo.familyId),
     );
     expect(stored()).toEqual([{ status: "attending" }]);
-    // One stored pair, one count — the reply the body replaced is not counted.
     expect(await upserted("attending")).toBe(attending + 1);
     expect(await upserted("declined")).toBe(declined);
     await run(
@@ -555,7 +521,6 @@ describe("rsvpService.submitRsvpsAndList with an attested name", () => {
 
   it("leaves any other write failure a defect, attested or not", async () => {
     const { db, bo, attested } = setUp();
-    // No such event: the foreign key refuses the insert.
     for (const reply of [
       { ...attested("Sam Park"), eventId: "evt_missing" },
       { ...attested("Sam Park"), eventId: "evt_missing", attestedName: undefined },

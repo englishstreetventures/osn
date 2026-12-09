@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # DSAR Runbook
@@ -60,6 +60,10 @@ sections are fetched over ARC (scope `account:export`) from the
 (`osn/api/src/services/deletion-apps.ts`) and streamed through line-by-line,
 degrading to a `{"degraded":...}` line if a bridge fails. Building Zap's inbound-ARC stack for
 this also closed the gap where Zap had no `/internal` ARC surface.
+
+The download's file name is the instance name folded to ASCII (`exportFileName` in
+`osn/api/src/routes/account-export.ts`), because it goes into a `Content-Disposition`
+header and a value outside Latin-1 fails the response.
 
 Use `GET /account/export`. The endpoint returns a JSON bundle:
 

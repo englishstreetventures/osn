@@ -23,6 +23,11 @@ interface WranglerTier {
   }[];
   readonly d1_databases: readonly { readonly binding: string; readonly database_name: string }[];
   readonly r2_buckets: readonly { readonly binding: string; readonly bucket_name: string }[];
+  readonly services: readonly {
+    readonly binding: string;
+    readonly service: string;
+    readonly entrypoint: string;
+  }[];
   readonly durable_objects: {
     readonly bindings: readonly { readonly name: string; readonly class_name: string }[];
   };
@@ -47,13 +52,11 @@ const wrangler = Bun.TOML.parse(
   readFileSync(fileURLToPath(new URL("../../../osn/api/wrangler.toml", import.meta.url)), "utf8"),
 ) as WranglerConfig;
 
-/** Binding, var and secret names osn-api holds on dev and not on production, each with why. */
 const DEV_ONLY: Readonly<Record<string, string>> = {
   DEV_LOGIN_RETURN_ORIGINS: "dev-login targets exist only off production",
   DEV_LOGIN_SECRET: "dev login is refused on production",
 };
 
-/** Names osn-api holds on production and not on dev, each with why. */
 const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   TURNSTILE_SECRET_KEY: "dev does not enforce Turnstile; osn-api is key-optional",
   OSN_CHANGE_NOTICE_SECRET:
@@ -64,6 +67,8 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
     "dev is on Workers Free: unset, the sweep keeps its default of 10 chunks, inside the 50 D1 queries one cron run may make",
   OSN_DELETION_FANOUT_MAX_JOBS:
     "dev is on Workers Free: unset, the deletion sweeps keep their default of 4 jobs a run, inside the 50 D1 queries one cron run may make",
+  OSN_BILLING_FORGET_MAX_PASSES:
+    "dev is on Workers Free: unset, the cron makes one pass of the billing forget queue, inside the 50 D1 queries one cron run may make",
 };
 
 let dev: Evaluation;
@@ -83,6 +88,7 @@ describe("osn-api on dev against Wrangler's production config", () => {
       ...production.ratelimits.map((limit) => limit.name),
       ...production.d1_databases.map((database) => database.binding),
       ...production.r2_buckets.map((bucket) => bucket.binding),
+      ...production.services.map((service) => service.binding),
       ...production.durable_objects.bindings.map((binding) => binding.name),
       ...secrets.secrets,
       ...secrets.optional,
@@ -97,8 +103,6 @@ describe("osn-api on dev against Wrangler's production config", () => {
       Object.keys(PRODUCTION_ONLY).toSorted(),
     );
 
-    // Each limiter keeps production's budget in the dev range (production's
-    // namespace id plus 100), so dev traffic never spends a production counter.
     for (const limiter of production.ratelimits) {
       expect({ [limiter.name]: devEnv[limiter.name] }).toMatchObject({
         [limiter.name]: {
@@ -109,8 +113,6 @@ describe("osn-api on dev against Wrangler's production config", () => {
       });
     }
 
-    // Each Durable Object namespace binds production's class, hosted by
-    // osn-api itself: no script name, so the dev Worker exports the class.
     for (const binding of production.durable_objects.bindings) {
       expect({ [binding.name]: devEnv[binding.name] }).toMatchObject({
         [binding.name]: { kind: "Cloudflare.DurableObject", className: binding.class_name },
@@ -146,7 +148,7 @@ describe("PA: osn-api on production against Wrangler's production config", () =>
     for (const name of [...row.secrets, ...row.optional]) expect(env).not.toHaveProperty(name);
   });
 
-  test("PA2: osn-api's bindings are [env.production]'s: the database and the deletion-record bucket by name, the coordination store's class, and each limiter's id and budget", () => {
+  test("PA2: osn-api's bindings are [env.production]'s: the database and the deletion-record bucket by name, the billing Worker's entrypoint, the coordination store's class, and each limiter's id and budget", () => {
     const production_ = wrangler.env.production;
     const resources = resourcesOf(production);
     const env = resources.OsnApi?.Props.env ?? {};
@@ -155,6 +157,13 @@ describe("PA: osn-api on production against Wrangler's production config", () =>
     expect(production_.r2_buckets.map((bucket) => bucket.binding)).toEqual(["DELETION_RECORDS"]);
     expect(env.DELETION_RECORDS).toBe(resources.OsnDeletionRecords);
     expect(resources.OsnDeletionRecords?.Props.name).toBe(production_.r2_buckets[0]?.bucket_name);
+    expect(production_.services.map((service) => service.binding)).toEqual(["BILLING"]);
+    expect(env.BILLING).toMatchObject({
+      kind: "Cloudflare.WorkerEntrypoint",
+      worker: resources.BillingApi,
+      entrypoint: production_.services[0]?.entrypoint,
+    });
+    expect(resources.BillingApi?.Props.name).toBe(production_.services[0]?.service);
     for (const binding of production_.durable_objects.bindings) {
       expect({ [binding.name]: env[binding.name] }).toMatchObject({
         [binding.name]: { kind: "Cloudflare.DurableObject", className: binding.class_name },
@@ -174,6 +183,7 @@ describe("PA: osn-api on production against Wrangler's production config", () =>
         ...Object.keys(production_.vars),
         ...production_.d1_databases.map((d) => d.binding),
         ...production_.r2_buckets.map((b) => b.binding),
+        ...production_.services.map((service) => service.binding),
         ...production_.durable_objects.bindings.map((b) => b.name),
         ...production_.ratelimits.map((r) => r.name),
       ].toSorted(),
@@ -193,7 +203,6 @@ describe("PA: osn-api on production against Wrangler's production config", () =>
       enabled: production_.observability.enabled,
       headSamplingRate: production_.observability.head_sampling_rate,
       redactQueryString: production_.observability.redact_query_string,
-      // The file sets no invocation logs, which Cloudflare keeps on.
       logs: {
         enabled: true,
         invocationLogs: production_.observability.logs?.invocation_logs ?? true,

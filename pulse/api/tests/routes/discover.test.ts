@@ -9,22 +9,10 @@ import { createEventsRoutes } from "../../src/routes/events";
 import { createTestLayer, seedEvent } from "../helpers/db";
 import { TEST_VERIFICATION } from "../helpers/verification";
 
-/**
- * Permissive rate limiter for tests — never trips. Real per-IP limiter
- * shape is exercised separately in the rate-limit test below.
- */
 const allowAllLimiter: RateLimiterBackend = { check: () => true };
 
-/**
- * Trust policy used by these tests: pretend pulse-api sits behind a single
- * proxy so the per-IP limiter can resolve a keying IP from the injected
- * `x-forwarded-for` header (under `app.handle(...)` there is no socket peer,
- * so direct mode would resolve to UNRESOLVED → fail-closed 429). Matches the
- * osn/api auth-route test convention.
- */
 const TEST_IP_CONFIG = { trustedProxyCount: 1 } as const;
 
-/** Inject a stable client IP so the per-IP limiter resolves under TEST_IP_CONFIG. */
 const withIp = (init: RequestInit = {}): RequestInit => ({
   ...init,
   headers: { "x-forwarded-for": "203.0.113.7", ...(init.headers as Record<string, string>) },
@@ -42,7 +30,6 @@ beforeAll(async () => {
 
 const makeToken = (profileId: string) => signer.sign(profileId);
 
-/** An RSVP row, written straight to the table. */
 const seedRsvp = (eventId: string, profileId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -219,9 +206,6 @@ describe("GET /events/discover", () => {
   });
 
   it("returns 429 when the client IP cannot be resolved (fail-closed)", async () => {
-    // No x-forwarded-for under trustedProxyCount:1 → UNRESOLVED_IP → deny,
-    // even though the limiter itself would allow. Guards the invariant
-    // that an unresolved IP never shares a bucket.
     const res = await app.handle(new Request("http://localhost/events/discover"));
     expect(res.status).toBe(429);
   });

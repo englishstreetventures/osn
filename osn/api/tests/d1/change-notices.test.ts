@@ -18,15 +18,6 @@ import {
 import { fakeResend } from "../helpers/fake-resend";
 import { holdQueries } from "../helpers/held-query";
 
-/**
- * A change-notice run's writes on real D1. Each one names the state it read —
- * the claim, the attempt count, the move past a batch, the drop of a refused
- * key, the finish — and the run reads each write's RETURNING rows to know
- * whether it won. D1 reports those rows and evaluates the counters' arithmetic
- * in SQL; this proves both on the driver production runs, where the route
- * tests prove them on bun:sqlite.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -65,7 +56,6 @@ afterAll(async () => {
   await mf?.dispose();
 });
 
-/** A fresh notice id and its own accounts, so the cases share one database. */
 async function fixture(addresses: readonly string[]) {
   notice += 1;
   const noticeId = `d1-notice-${notice}`;
@@ -110,7 +100,6 @@ async function fixture(addresses: readonly string[]) {
   return { noticeId, resend, call, row, counts, readdress };
 }
 
-/** Makes the first batch unconfirmed: its send went, its answer was lost, and an address changed. */
 async function unconfirmedBatch(f: Awaited<ReturnType<typeof fixture>>) {
   f.resend.script.push("accept-then-503");
   expect(await f.call()).toEqual({ kind: "unknown" });
@@ -161,11 +150,9 @@ describe("change-notice run on D1", () => {
     f.resend.script.push("503", { hold: release });
     expect(await f.call()).toEqual({ kind: "unknown" });
 
-    // A reads the row and is held at its attempt count's write.
     const bump = hold(/^update "change_notice_runs" set "pending_attempts"/);
     const a = f.call();
     await bump.reached;
-    // B reads the same count, wins the write, and its send is in flight.
     const b = f.call();
     for (let i = 0; i < 200 && f.resend.calls.length < 2; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 1));
@@ -175,7 +162,6 @@ describe("change-notice run on D1", () => {
     expect(await a).toEqual({ kind: "busy" });
     Effect.runSync(Deferred.succeed(release, undefined));
     expect(await b).toMatchObject({ kind: "sent", sent: 1 });
-    // A never reached the provider.
     expect(f.resend.calls).toHaveLength(2);
     expect(f.resend.delivered).toHaveLength(1);
   });
@@ -197,7 +183,6 @@ describe("change-notice run on D1", () => {
     const advance = hold(/^update "change_notice_runs" set "cursor"/);
     const a = f.call();
     await advance.reached;
-    // B retries the same key; the provider answers what it stored.
     expect(await f.call()).toMatchObject({ kind: "sent", sentSoFar: 1 });
     advance.release();
     expect(await a).toEqual({ kind: "busy" });
@@ -214,7 +199,6 @@ describe("change-notice run on D1", () => {
     expect(await f.call({ resendUnconfirmed: true })).toMatchObject({ kind: "sent", sent: 1 });
     rekey.release();
     expect(await a).toEqual({ kind: "busy" });
-    // The first send and the one resend, never a third.
     expect(f.resend.delivered).toHaveLength(2);
   });
 
@@ -226,7 +210,6 @@ describe("change-notice run on D1", () => {
     const mark = hold(/^update "change_notice_runs" set "pending_state"/);
     const a = f.call();
     await mark.reached;
-    // B marks it and C sends it again under a new key, as the operator asked.
     expect(await f.call()).toEqual({ kind: "unconfirmed", count: 1 });
     expect(await f.call({ resendUnconfirmed: true })).toMatchObject({ kind: "sent" });
     mark.release();
@@ -234,7 +217,6 @@ describe("change-notice run on D1", () => {
   });
 
   it("finishes a run once, keeping the first finish time", async () => {
-    // No account at all: both calls read a run with no cursor and no batch.
     const f = await fixture([]);
     const finish = hold(/^update "change_notice_runs" set "cursor" = \?, "finished_at"/);
     const a = f.call({ now: T0 + 50 });

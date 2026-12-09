@@ -1,9 +1,3 @@
-/**
- * Promise client for the social graph API. No Effect — mirrors the pattern in
- * `./login.ts`. Each method calls the OSN core REST API through the page's
- * `authFetch`, which supplies and renews the access token.
- */
-
 import { OsnApiError } from "./api-error";
 import { createAuthFetchers, qs } from "./auth-fetch";
 import type { AuthFetch } from "./runtime";
@@ -53,10 +47,6 @@ export class GraphClientError extends OsnApiError {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Client interface & factory
-// ---------------------------------------------------------------------------
-
 export interface GraphClient {
   listConnections(options?: {
     limit?: number;
@@ -82,14 +72,6 @@ export interface GraphClient {
 
 export function createGraphClient(config: GraphClientConfig): GraphClient {
   const base = `${config.issuerUrl.replace(/\/$/, "")}/graph`;
-  // Built here rather than at module scope on purpose. A top-level
-  // `createAuthFetchers(...)` is a call a bundler will not drop — a
-  // `/* @__PURE__ */` comment does not help, because neither esbuild nor
-  // rolldown removes a declarator whose binding is a destructuring pattern.
-  // That pinned this module into the entry chunk of every app that imports
-  // the barrel. Inside the factory there is no top-level statement left to
-  // keep. These deletes return a JSON body; `organisations.ts` uses the
-  // void-returning variant instead.
   const { authGet, authPost, authPatch, authDelete } = createAuthFetchers(
     GraphClientError,
     config.authFetch,

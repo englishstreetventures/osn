@@ -1,5 +1,33 @@
 # @zap/api
 
+## 0.13.6
+
+### Patch Changes
+
+- @shared/crypto@0.18.4
+  - @shared/osn-auth-client@0.8.22
+
+## 0.13.5
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [358527e]
+- Updated dependencies [b7848e3]
+  - @zap/db@0.7.15
+  - @shared/crypto@0.18.3
+  - @shared/db-utils@0.15.1
+  - @shared/observability@0.28.4
+  - @shared/osn-auth-client@0.8.21
+  - @shared/rate-limit@0.4.4
+
+## 0.13.4
+
+### Patch Changes
+
+- @shared/crypto@0.18.2
+  - @shared/osn-auth-client@0.8.20
+
 ## 0.13.3
 
 ### Patch Changes

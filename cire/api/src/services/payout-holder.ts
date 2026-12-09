@@ -1,22 +1,3 @@
-/**
- * Who holds a wedding's payout account in good standing: the one rule.
- *
- * A wedding's cash gifts are paid into one Stripe account, which carries the
- * identity and bank of the person who connected it
- * (`registry_settings.stripe_connected_by_osn_profile_id`, the account's
- * HOLDER). The holder is in good standing while they hold an `owner` seat on
- * that wedding. The account's holder is ABSENT when there is an account and its
- * holder holds no owner seat there, or no holder is recorded.
- *
- * Every reader asks through these two builders, so the settings the portal
- * reads, the hosts list and every later reader agree. Whether the holder is
- * seated is never stored: each is one `EXISTS` answered by
- * `wedding_hosts_wedding_profile_uniq`, or by `registry_settings`' primary key.
- *
- * A second kind of holder (an organisation attached to the wedding) joins this
- * rule here, not as a second rule elsewhere.
- */
-
 import { registrySettings, weddingHosts } from "@cire/db";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";

@@ -75,13 +75,6 @@ export function createInviteRetry<Body, T>(options: InviteRetryOptions<Body, T>)
     onCleanup(() => controller.abort());
     void (async () => {
       try {
-        // Encoded, like the server-side `fetchInvite` in ../lib/invite.ts: the
-        // slug comes off the request path, so encoding is what keeps it one
-        // path segment rather than something that can move the request to a
-        // different path or query on the API origin.
-        // Credentialed like every other browser call to cire-api, so it rides
-        // the connection the document's (credentialed) preconnect opened
-        // instead of paying a fresh handshake in front of the hero.
         const res = await fetch(`${options.apiUrl()}/api/invite/${encodeURIComponent(slug)}`, {
           cache: "no-store",
           credentials: "include",
@@ -90,9 +83,7 @@ export function createInviteRetry<Body, T>(options: InviteRetryOptions<Body, T>)
         if (!res.ok) return;
         const value = options.select((await res.json()) as Body);
         setFetched({ value });
-      } catch {
-        // Offline, aborted or not JSON: keep what is painted.
-      }
+      } catch {}
     })();
   });
 

@@ -9,15 +9,6 @@ import {
   type JSX,
 } from "solid-js";
 
-/**
- * The shell's dialogs — sign in and create account — mounted once, above the
- * desktop/phone shell switch, so crossing 768px with one open keeps it open,
- * and what was typed in it.
- *
- * This module is in the entry chunk, which `/authorize` downloads before it can
- * paint; the dialogs reach `@osn/auth-ui`'s `SignIn` and `Register`, so they are
- * named only in a dynamic import, of one chunk that holds both.
- */
 const ShellDialogSet = lazy(() =>
   import("./ShellDialogSet").then((m) => ({ default: m.ShellDialogSet })),
 );
@@ -79,9 +70,6 @@ export function ShellDialogsProvider(props: {
   children?: JSX.Element;
 }) {
   const [current, setCurrent] = createSignal<ShellDialog | null>(null);
-  // The dialogs mount when any load succeeds, so a Sign in drawn after a
-  // retried load always has dialogs to open. `lazy` keeps no failed load, so
-  // each call after a failure fetches the chunk again.
   const [ready, setReady] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
   const mounted = () => {
@@ -93,7 +81,6 @@ export function ShellDialogsProvider(props: {
       setFailed(true);
       throw err;
     });
-  // A failure here is reported through `failed`, which `ShellNotices` reads.
   createEffect(() => {
     if ((props.loadWhen?.() ?? true) && !untrack(ready)) load().catch(() => {});
   });

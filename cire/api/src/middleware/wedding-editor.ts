@@ -28,12 +28,7 @@ const pass = (weddingId: string, role: WeddingRole, slug: string, tier: Tier) =>
   weddingId: weddingId as string | undefined,
   weddingIsOwner: role === "owner",
   weddingRole: role as WeddingRole | undefined,
-  // Read in the same query that found the caller's seat. The invite writes and
-  // image uploads build their public URLs from it, so they need not read the
-  // wedding row a second time.
   weddingSlug: slug as string | undefined,
-  // Read in the same query too, for a `weddingTier(db, min)` mounted after
-  // this gate.
   weddingTier: tier as Tier | undefined,
   weddingGateError: undefined as GateError | undefined,
 });

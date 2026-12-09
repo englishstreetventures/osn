@@ -40,8 +40,6 @@ describe("forgetCustomer under a lease lost mid-call", () => {
     await run(storage.ensureCustomer("org_1", now));
     await run(storage.upsertSubscription(subscriptionWrite(), now));
     await run(storage.acquireAccess({ customerRef: "org_1", now, until: later(60_000) }));
-    // Another holder takes the lease as the deletes are built (bun:sqlite
-    // runs the update at once), so the batch runs under a lease it lost.
     let stolen = false;
     const racing = new Proxy(db, {
       get(target, key, receiver) {
@@ -75,7 +73,6 @@ describe("forgetCustomer under a lease lost mid-call", () => {
 describe("the reconcile selection's query plan", () => {
   it("seeks an index for every branch and never scans the subscriptions table", async () => {
     const { db, storage } = await createTestStorage();
-    // drizzle's bun:sqlite session prepares each statement with `query`.
     const client = (db as unknown as { $client: Database }).$client;
     const seen: string[] = [];
     const query = client.query.bind(client);
@@ -140,7 +137,6 @@ describe("a failed storage call", () => {
     expect(inspect(error, { depth: 8 }).includes(SENTINEL)).toBe(false);
     expect(logged[0]!.includes(SENTINEL)).toBe(false);
 
-    // A real constraint failure keeps SQLite's code.
     const refused = await Effect.runPromise(
       Effect.flip(
         storage.upsertGrant(

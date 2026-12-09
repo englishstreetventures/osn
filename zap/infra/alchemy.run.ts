@@ -32,11 +32,6 @@ class UnresolvedBindingError extends Data.TaggedError("UnresolvedBindingError")<
   readonly message: string;
 }> {}
 
-/**
- * Each described binding as the value Alchemy binds: a database or bucket
- * this stack declares, resolved by the binding's name, so it can only reach
- * this stack's storage.
- */
 function toBindings(
   described: Readonly<Record<string, BindingDescription>>,
   storage: {
@@ -58,13 +53,6 @@ function toBindings(
   );
 }
 
-/**
- * The zap stack on production: zap-api and its database, each adopted under
- * today's name. It reads no secret (production's stay on the Worker), and
- * writes only zap-db-prod's migrations, which Alchemy applies in the stack
- * job's migrate step, before the deploy. Anything else declared fails the
- * scope check before the plan.
- */
 const zapProductionStack = (input: {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly stage: string;
@@ -78,8 +66,6 @@ const zapProductionStack = (input: {
     });
     const secrets = requireSecrets({ worker: "zap-api", stage, env: input.env });
     flattenMigrations({ ...ZAP_DB_PRODUCTION_MIGRATIONS, target: apis.zapDb.migrations });
-    // Binding `db` makes zap-api wait for the database's reconcile, which
-    // applies its migrations.
     const db = yield* retainedD1("ZapDb", apis.zapDb);
     const deletionRecords = yield* retainedBucket("ZapDeletionRecords", apis.zapDeletionRecords);
     const zapApi = yield* apiWorker(API_LOGICAL_IDS.zap_api, {
@@ -124,7 +110,6 @@ export const zapStack = (input: {
 
     flattenMigrations({ ...ZAP_DB_MIGRATIONS, target: declared.zapDb.migrations });
 
-    // Logical ids key the state rows, so they never change: a renamed id is a new resource.
     const db = yield* retainedD1("ZapDb", declared.zapDb);
     const deletionRecords = yield* retainedBucket(
       "ZapDeletionRecords",

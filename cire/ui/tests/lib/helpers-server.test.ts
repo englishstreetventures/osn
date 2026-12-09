@@ -3,11 +3,6 @@ import { describe, expect, it } from "vitest";
 import { createHaptics } from "../../src/lib/haptics";
 import { applyTheme, createPreferences, systemTheme } from "../../src/lib/theme";
 
-/**
- * The helpers on a server, as Astro renders a portal's islands: no window, no
- * document, no `localStorage`. Each answers as a first-time visitor would and
- * touches nothing, rather than throwing out of the render.
- */
 describe("the portal helpers with no browser", () => {
   it("read every preference as a first visit, and keep a teardown to hand back", () => {
     const preferences = createPreferences({ themeKey: "t.theme", hapticsKey: "t.haptics" });
@@ -19,8 +14,6 @@ describe("the portal helpers with no browser", () => {
   });
 
   it("read every preference as a first visit where even naming localStorage throws", () => {
-    // A browser that blocks site storage throws on the name itself, which
-    // `typeof` does not stop.
     const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
     Object.defineProperty(globalThis, "localStorage", {
       configurable: true,

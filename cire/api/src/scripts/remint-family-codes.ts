@@ -1,33 +1,3 @@
-/**
- * One-time, tenant-scoped re-mint of a wedding's family claim codes onto the
- * new tiered `SURNAME-WORD-HASH` generator (C1, migration option (a)).
- *
- * Why a script (not a SQL migration): the new code format needs the EFF
- * wordlist + a CSPRNG + the wedding's `code_style` tier — none of which a pure
- * D1 `.sql` migration can express. So the column add ships as migration
- * `0011_wedding_code_style.sql`, and this operator function performs the data
- * re-mint against a live D1 binding.
- *
- * Safety properties:
- *  - **Tenant-scoped** — operates only on `families WHERE wedding_id = ?`.
- *  - **Idempotent / safe to re-run** — only re-mints families whose existing
- *    `public_id` is NOT already in the new format (legacy `NAME-XXXXXXXX`
- *    single-hyphen codes). A family already on a `SURNAME-WORD-HASH` code is
- *    skipped, so a second run is a no-op. (Deliberate rotation of an
- *    already-migrated code is the per-family regenerate-code endpoint's job.)
- *  - **Chunked** — updates commit in batches under D1's 50-statement ceiling
- *    (`commitGroupedBatches`); one statement per family, so no pair to keep
- *    together. A mid-run failure leaves a prefix re-minted, and idempotence
- *    (above) makes the re-run converge on the remainder.
- *  - **Collision-safe** — freshly-drawn codes are checked against codes already
- *    taken in this wedding (incl. ones minted earlier in the same run); on the
- *    astronomically rare clash it re-draws.
- *
- * Exported (not auto-executed) so it is unit-testable and never runs on import.
- * An operator drives it from a one-off Worker/CLI harness that builds the
- * Drizzle handle from the D1 binding and calls {@link remintFamilyCodes}.
- */
-
 import { families, weddings } from "@cire/db";
 import { eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
@@ -89,8 +59,6 @@ export function remintFamilyCodes(
     const legacy = rows.filter((r) => isLegacyCode(r.publicId));
     const skipped = rows.length - legacy.length;
 
-    // Codes already taken in this tenant (incl. ones minted earlier this run) so
-    // two re-mints can't collide on a fresh draw and abort the batch.
     const used = new Set(rows.map((r) => r.publicId));
     const updates = legacy.map((r) => {
       let code = generateFamilyCode(r.familyName, style);

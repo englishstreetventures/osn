@@ -20,12 +20,6 @@ import { ContrastCell, Eyebrow, Gallery, Mono, type Revision, Rule, Section } fr
 
 export const meta = { title: "design-system/theming", layout: "padded" as const };
 
-/**
- * Every token an app would map, set to `initial` — the guaranteed-invalid
- * value for an unregistered custom property — so each `var(--ui-x, fallback)`
- * inside takes its fallback. This is what an app that adopted the contract and
- * mapped nothing looks like: legible, and nobody's brand.
- */
 function unmappedStyle(): JSX.CSSProperties {
   const style: JSX.CSSProperties = {};
   const tokens: string[] = [
@@ -42,7 +36,6 @@ function unmappedStyle(): JSX.CSSProperties {
   return style;
 }
 
-/** The same components, whatever the wrapper says they should look like. */
 function Specimen(props: { revision: Revision }) {
   return (
     <div class="flex flex-col gap-4">

@@ -7,24 +7,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { selectEmailLayer, isEmailOptionalOptIn } from "../../src/lib/email-layer";
 import { osnLoggerLayer } from "../../src/observability";
 
-/**
- * Email transport selection, and the degraded-email opt-in (`OSN_EMAIL_OPTIONAL`).
- *
- * The transport-selection rules:
- *   - RESEND_API_KEY present + non-local        → ResendEmailLive (preferred;
- *                                                 wins over CF creds + opt-in).
- *   - Cloudflare creds present                  → CloudflareEmailLive (creds win,
- *                                                 even if the opt-in is also set).
- *   - no real provider + non-local + opt-in     → NoopEmailLive (boot degraded)
- *                                                 + a loud startup warning.
- *   - no real provider + non-local + opt-in UNSET → throw (the safe default).
- *   - no real provider + local                  → LogEmailLive recorder.
- *   - RESEND_API_KEY + RESEND_API_URL + local   → ResendEmailLive at the local
- *                                                 emulator (loopback only).
- *   - RESEND_API_URL + non-local                → throw (deployed tiers send to
- *                                                 Resend itself).
- */
-
 describe("isEmailOptionalOptIn", () => {
   it("is true only for explicit truthy strings", () => {
     for (const v of ["true", "TRUE", "1", "yes", "on"]) {
@@ -106,7 +88,6 @@ describe("selectEmailLayer", () => {
 
   it("creds absent + non-local + opt-in set → returns a degraded (no-op) layer, does NOT throw", async () => {
     const layer = selectEmailLayer(nonLocal({ OSN_EMAIL_OPTIONAL: "true" }), osnLoggerLayer);
-    // A send must be a successful no-op.
     const exit = await Effect.runPromiseExit(
       Effect.gen(function* () {
         const email = yield* EmailService;
@@ -127,30 +108,20 @@ describe("selectEmailLayer", () => {
   it("creds absent + non-local + opt-in set → emits a loud degraded-mode startup warning (no PII)", () => {
     const lines: string[] = [];
     const captureLayer = Logger.layer([
-      // v4 log levels are string literals, so there is no `.label` to read.
       Logger.make(({ message, logLevel }) => {
         const msg = Array.isArray(message) ? message.join(" ") : String(message);
         lines.push(`[${logLevel}] ${msg}`);
       }),
     ]);
 
-    // Selection emits the loud warning synchronously through the supplied
-    // observability layer.
     selectEmailLayer(nonLocal({ OSN_EMAIL_OPTIONAL: "true" }), captureLayer);
 
     const joined = lines.join("\n");
     expect(joined).toMatch(/degraded/i);
     expect(joined).toMatch(/will not be delivered|will NOT be delivered/i);
-    // It must name the affected mail classes so an operator understands impact.
     expect(joined.toLowerCase()).toContain("otp");
     expect(joined.toLowerCase()).toContain("security");
-    // It must be at least WARN level (loud). v4 log levels are capitalised
-    // string literals ("Warn", not v3's "WARN"), and the capture layer above
-    // interpolates the level verbatim — so the set is spelled the v4 way
-    // rather than matched case-insensitively, which would also accept a level
-    // that does not exist.
     expect(joined).toMatch(/\[(Warn|Error|Fatal)\]/);
-    // No sensitive-token shapes (there is no recipient/code at startup anyway).
     expect(joined).not.toMatch(/\b\d{6}\b/);
   });
 
@@ -199,7 +170,6 @@ describe("selectEmailLayer", () => {
         osnLoggerLayer,
       );
       await sendOnce(layer);
-      // Resend transport hits api.resend.com — NOT the Cloudflare email API.
       expect(dispatchedUrl).toBe("https://api.resend.com/emails");
     });
 
@@ -374,8 +344,6 @@ describe("selectEmailLayer", () => {
 });
 
 describe("wrangler.toml", () => {
-  // A deployed tier refuses RESEND_API_URL by failing closed (every route 503s),
-  // so no committed tier may set it. Comment lines may name it.
   it("sets RESEND_API_URL in no tier", () => {
     const assignments = readFileSync(new URL("../../wrangler.toml", import.meta.url), "utf8")
       .split("\n")

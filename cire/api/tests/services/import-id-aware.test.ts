@@ -14,8 +14,6 @@ import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { parseEventsCsv, parseGuestsCsv } from "../../src/services/spreadsheet";
 import { stateExportService } from "../../src/services/state-export";
 
-// A small fixture wedding built through the real pipeline so ids are the DB's
-// own — the way a full-fidelity export/re-import produces them.
 const EVENTS_CSV = [
   "Event Name,Start,End,Timezone,Location,Address,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL",
   "Mehndi,2026-11-22T18:00:00+11:00,2026-11-22T23:00:00+11:00,Australia/Sydney,,,,,,",
@@ -44,7 +42,6 @@ async function seededWedding(): Promise<TestDb> {
   return db;
 }
 
-/** Re-parse the wedding's own full-fidelity export → id-carrying DesiredState. */
 async function fullFidelityRoundTrip(db: Db): Promise<{ ev: ParsedEvent[]; fam: ParsedFamily[] }> {
   const layer = Layer.succeed(DbService, db);
   return Effect.runPromise(
@@ -64,9 +61,6 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
     const layer = Layer.succeed(DbService, db);
     const { ev, fam } = await fullFidelityRoundTrip(db);
 
-    // Rename Mehndi → "Mehndi Night" while keeping its id. A real full-fidelity
-    // edit renames the event AND the guests-sheet attendance references in
-    // lockstep (attendance is keyed by event NAME in the sheet), so rename both.
     const mehndi = ev.find((e) => e.name === "Mehndi")!;
     expect(mehndi.id).toBeDefined();
     const renamedEvents = ev.map((e) => (e.id === mehndi.id ? { ...e, name: "Mehndi Night" } : e));
@@ -82,15 +76,10 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
       diffAgainstDb(renamedEvents, renamedFams, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
 
-    // The rename is an UPDATE of the same id — never a remove+create. THIS is
-    // the rename-safety guarantee: without id matching the renamed event would
-    // be a fresh id (remove+create), rotating away every invitation.
     expect(plan.eventRemoves).toHaveLength(0);
     expect(plan.eventCreates).toHaveLength(0);
     const upd = plan.eventUpdates.find((u) => u.id === mehndi.id)!;
     expect(upd.event.name).toBe("Mehndi Night");
-    // No invitations churn — the id kept every guest_event link on the SAME
-    // event row, so the attendance set is unchanged.
     expect(plan.eventLinkCreates).toHaveLength(0);
     expect(plan.eventLinkRemoves).toHaveLength(0);
   });
@@ -110,15 +99,10 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
     const plan = await Effect.runPromise(
       diffAgainstDb(ev, renamed, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
-    // The household is NOT removed+recreated — so its publicId (claim code) and
-    // its guests survive untouched.
     expect(plan.familyRemoves).toHaveLength(0);
     expect(plan.familyCreates).toHaveLength(0);
     expect(plan.guestRemoves).toHaveLength(0);
     expect(plan.guestCreates).toHaveLength(0);
-    // …and the rename is an UPDATE that actually carries the new name. Survival
-    // alone is not enough: a match that consumes the row and then writes nothing
-    // loses the rename silently.
     expect(plan.familyUpdates).toEqual([{ id: testfam.id!, familyName: "Testfamily-Jones" }]);
 
     await Effect.runPromise(
@@ -126,7 +110,6 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
     );
     const row = db.select().from(families).where(eq(families.id, testfam.id!)).all()[0]!;
     expect(row.familyName).toBe("Testfamily-Jones");
-    // The claim code is untouched by the rename.
     expect(row.publicId).toBe(testfam.publicId!);
   });
 
@@ -140,7 +123,6 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
       f.id === testfam.id ? { ...f, familyName: "The Test-Family Household" } : f,
     );
 
-    // The exact options the editor's DesiredState save diffs with.
     const plan = await Effect.runPromise(
       diffAgainstDb(ev, renamed, BOOTSTRAP_WEDDING_ID, {
         removeManual: true,
@@ -165,7 +147,6 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
     const layer = Layer.succeed(DbService, db);
     const { ev, fam } = await fullFidelityRoundTrip(db);
 
-    // Fix "Ada" → "Adaeze" keeping the guest id.
     const renamed = fam.map((f) => ({
       ...f,
       guests: f.guests.map((g) => (g.firstName === "Ada" ? { ...g, firstName: "Adaeze" } : g)),
@@ -178,7 +159,6 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
     expect(plan.guestRemoves).toHaveLength(0);
     const upd = plan.guestUpdates.find((u) => u.firstName === "Adaeze")!;
     expect(upd).toBeDefined();
-    // Applying the update actually writes the new first name through.
     await Effect.runPromise(
       applyImport("rename", plan, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
@@ -191,7 +171,6 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
     const layer = Layer.succeed(DbService, db);
     const { ev, fam } = await fullFidelityRoundTrip(db);
 
-    // A brand-new event carrying a bogus id ⇒ no id match, no name match ⇒ create.
     const withBogus: ParsedEvent[] = [
       ...ev,
       {
@@ -217,16 +196,9 @@ describe("ID-aware diff — rename by id ⇒ update, not remove+create", () => {
 });
 
 describe("no-id path is byte-identical to name-matched today", () => {
-  // Build the SAME logical desired state two ways — with ids (full fidelity) and
-  // without (standard, name-only) — against the SAME DB, and assert the two
-  // plans agree on every write op EXCEPT that the no-id rename is remove+create
-  // where the id path is an update. Here we prove the no-id plan itself is the
-  // classic name-matched shape.
-
   it("an id-less first-name change stays remove+create (unchanged behaviour)", async () => {
     const db = await seededWedding();
     const layer = Layer.succeed(DbService, db);
-    // Standard (no-id) export — parse it, then change a first name WITHOUT any id.
     const { ev, fam } = await Effect.runPromise(
       Effect.gen(function* () {
         const eventsCsv = yield* stateExportService.eventsCsv(BOOTSTRAP_WEDDING_ID, "import");
@@ -236,7 +208,6 @@ describe("no-id path is byte-identical to name-matched today", () => {
         return { ev: e, fam: f as ParsedFamily[] };
       }).pipe(Effect.provide(layer)),
     );
-    // No ids present anywhere in the parsed structures.
     expect(ev.every((e) => e.id === undefined)).toBe(true);
     expect(fam.every((f) => f.id === undefined && f.guests.every((g) => g.id === undefined))).toBe(
       true,
@@ -249,10 +220,8 @@ describe("no-id path is byte-identical to name-matched today", () => {
     const plan = await Effect.runPromise(
       diffAgainstDb(ev, renamed, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
-    // Classic behaviour: the old first name is removed, the new one created.
     expect(plan.guestRemoves.some((r) => r.firstName === "Ada")).toBe(true);
     expect(plan.guestCreates.some((c) => c.firstName === "Adaeze")).toBe(true);
-    // And no guestUpdate carries a firstName field on the no-id path.
     expect(plan.guestUpdates.every((u) => u.firstName === undefined)).toBe(true);
   });
 });
@@ -261,12 +230,9 @@ describe("DesiredState schema — canonical desired state both front doors recon
   it("decodes the parser's full-fidelity output (ids + per-household code present)", async () => {
     const db = await seededWedding();
     const { ev, fam } = await fullFidelityRoundTrip(db);
-    // The parser's { events, families } is a valid DesiredState — decode round
-    // trips it (Effect Schema, services layer).
     const decoded = Schema.decodeUnknownSync(DesiredState)({ events: ev, families: fam });
     expect(decoded.events.length).toBeGreaterThan(0);
     expect(decoded.families.length).toBeGreaterThan(0);
-    // Every household carries a code (households-always-coded model) and an id.
     for (const f of decoded.families) {
       expect(f.id).toBeDefined();
       expect(f.publicId).toBeDefined();

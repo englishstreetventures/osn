@@ -1,10 +1,3 @@
-// Node's first start on a fresh GitHub runner is slow, and the first test to
-// start Node pays for it inside its own time limit. A file whose tests start
-// Node awaits warmUpNode() in a `beforeAll` with NODE_WARM_UP_LIMIT_MS, so
-// each test then times a warm start. `bun test ./scripts/` runs its files one
-// after another in one process, in an order that changes as files are added,
-// so every such file warms up, not only the one that runs first today.
-
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 

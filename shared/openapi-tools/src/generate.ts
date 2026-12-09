@@ -26,13 +26,6 @@ export interface GenerateOptions {
   warn?: (message: string) => void;
 }
 
-/**
- * The one place the document crosses in from outside the type system. Every fix
- * downstream reads the parsed body as an object of JSON nodes, so that belief is
- * checked here rather than asserted: a body that isn't a JSON object (an error
- * page served with a 200, a plugin that starts emitting an array) fails with the
- * route named instead of surfacing as a confusing failure inside a fix.
- */
 const isDocument = (payload: unknown): payload is Doc =>
   payload !== null && typeof payload === "object" && !Array.isArray(payload);
 

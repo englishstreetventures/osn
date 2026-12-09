@@ -1,27 +1,3 @@
-/**
- * Cire's buttons and links, read from computed style and pictured: the bar's
- * icon button `Button`'s `bar` draws at `icon`, the glyph on an opaque disc
- * its `round` draws, the answer pair its `choice` draws, and the link inside a
- * sentence `proseLinkClass` draws (`cire/host/DESIGN.md` §7). Shots go to
- * `screenshots/cire-buttons/`.
- *
- * Four places the `cire-soft-shapes` flow already stands, so it signs in no
- * more than it did:
- *
- * - the host's RSVP table at a desktop width, where the reply key is the
- *   bar's 28px icon button, a circle on the portals' pill ground in a
- *   hairline, on the raised surface while its popover is open;
- * - the guest site's consent prompt, whose "Privacy notice" is underlined at
- *   rest, since a phone has no hover to reveal it;
- * - the guest RSVP sheet on a phone, in both designs, with Attending chosen:
- *   the sheet's close × is a 44px filled disc, both answers stand at the
- *   guest site's 44px floor, and only the chosen one wears a ring, 2px wide;
- * - the marketing site's demo sheet on a phone, with Attending chosen: the
- *   same pair, the same ring, its chosen word and an unchosen word under the
- *   pointer both at 4.5:1 or more on the sheet, stacked inside the sheet on a
- *   320px phone.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -36,13 +12,6 @@ const DESKTOP = { width: 1440, height: 900 } as const;
 const NARROW = { width: 320, height: 568 } as const;
 const CLEAR = "rgba(0, 0, 0, 0)";
 
-/**
- * A control as painted, once its transitions have finished: its box, fill,
- * edge, corner, the width of the ring a chosen `choice` wears (0 for none) and
- * its underline. Tailwind writes every ring layer into `box-shadow`, so the
- * ring is the one layer that is not transparent, and its last length is the
- * spread.
- */
 function painted(target: Locator) {
   return target.evaluate(async (el) => {
     await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined)));
@@ -63,7 +32,6 @@ function painted(target: Locator) {
   });
 }
 
-/** WCAG 2's minimum contrast for body text. */
 const TEXT_MIN = 4.5;
 
 /**
@@ -74,8 +42,6 @@ const TEXT_MIN = 4.5;
  */
 export function inkRatio(target: Locator): Promise<number> {
   return target.evaluate(async (el) => {
-    // A transition the pointer replaces mid-way is cancelled, and its
-    // `finished` rejects; the paint read below is the settled one either way.
     await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined)));
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
@@ -106,7 +72,6 @@ export function inkRatio(target: Locator): Promise<number> {
   });
 }
 
-/** Shoots `view` at `size` in both schemes, with `settle` after each change. */
 async function shoot(
   page: Page,
   view: string,
@@ -138,8 +103,6 @@ export async function replyKey(flow: Flow, page: Page): Promise<void> {
   const key = page.getByRole("button", { name: "What the reply icons mean" });
   await page.setViewportSize(DESKTOP);
   await page.emulateMedia({ colorScheme: "light" });
-  // The portal puts the scheme it resolved on `data-theme`; both looks are
-  // read in light, so the change is the popover's and not a theme change.
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   const shut = await painted(key);
   flow.check("buttons: the reply key's box", "28x28", shut.size);
@@ -152,8 +115,6 @@ export async function replyKey(flow: Flow, page: Page): Promise<void> {
     await key.click();
     await expect(key).toHaveAttribute("aria-expanded", "true");
   });
-  // The portal's raised surface and hairline, as this page paints them, read
-  // through a probe.
   const [raised, hairline] = await page.evaluate(() => {
     const probe = document.createElement("div");
     probe.style.backgroundColor = "var(--surface-raised)";
@@ -188,7 +149,6 @@ export async function consentLink(flow: Flow, prompt: Locator): Promise<void> {
   );
 }
 
-/** One answer pair, Attending chosen: both at the 44px floor, a 2px ring on the chosen one only. */
 async function pair(flow: Flow, where: string, within: Locator): Promise<void> {
   const attending = await painted(
     within.getByRole("button", { name: "Attending", exact: true }).first(),
@@ -237,9 +197,6 @@ export async function guestSheet(
 /** The marketing site's demo sheet on a phone, with Attending chosen for its first guest. */
 export async function demoPair(flow: Flow, landing: Page, demo: Locator): Promise<void> {
   await pair(flow, "the demo", demo);
-  // The marketing site maps the readable gold to the metal gold, and an
-  // unchosen answer under the pointer mixes it halfway with the muted ink, so
-  // both words are read where the demo paints them.
   const chosen = demo.getByRole("button", { name: "Attending", exact: true }).first();
   const other = demo.getByRole("button", { name: "Not attending", exact: true }).first();
   flow.check(
@@ -261,8 +218,6 @@ export async function demoPair(flow: Flow, landing: Page, demo: Locator): Promis
     hovered >= TEXT_MIN,
   );
   await landing.mouse.move(0, 0);
-  // On a 320px phone the demo's pair stacks inside its sheet, as the guest
-  // sheet's does, rather than running "Not attending" out of it.
   await landing.setViewportSize(NARROW);
   const attending = demo.getByRole("button", { name: "Attending", exact: true }).first();
   const declined = demo.getByRole("button", { name: "Not attending", exact: true }).first();

@@ -45,28 +45,20 @@ import {
  * a route only this app has. See `wiki/shared/osn-and-musubi.md`.
  */
 export function RecoveryCodesPrompt(props: { profileId: string }) {
-  // Tracked separately from storage so a dismissal takes effect at once, and
-  // re-derived from the profile id so switching profile asks the new one.
   const [justDismissed, setJustDismissed] = createSignal<string | null>(null);
   const dismissed = () => {
     const id = props.profileId;
     return justDismissed() === id || isRecoveryPromptDismissed(id);
   };
 
-  // A dismissed prompt never reaches the network: the source stays null and
-  // the fetcher does not run. Keyed on the profile, so a switch asks again.
   const [status] = createResource(
     () => (dismissed() ? null : props.profileId),
     () => recoveryClient.getRecoveryCodesStatus(),
   );
 
-  // Settings, whichever tab the fragment names.
   const location = useLocation();
   const onSettings = () => location.pathname === "/settings";
 
-  // `dismissed()` is checked here as well as in the resource's source. A Solid
-  // resource keeps its last value when its source goes falsy, so a dismissal
-  // stops the next fetch but does not retract the answer already in hand.
   const visible = () =>
     !dismissed() &&
     !onSettings() &&
@@ -82,12 +74,6 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
 
   return (
     <Show when={visible()}>
-      {/* The top padding is inside this branch on purpose: this component is
-          the only thing that knows whether the status read cleared it to
-          render, and a wrapper outside it would leave dead vertical space on
-          every route for the accounts that already have codes. */}
-      {/* A card standing alone above the page: the 16px corner, on the sunk
-          fill the tinted box it replaces drew. */}
       <Card variant="muted" padding="sm" class="mt-6 flex flex-col gap-2 md:mt-8">
         <div class="flex items-start justify-between gap-2">
           <span class="font-medium">Set up recovery codes</span>

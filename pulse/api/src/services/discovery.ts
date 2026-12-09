@@ -22,21 +22,11 @@ class DiscoveryError extends Data.TaggedError("DiscoveryError")<{
   readonly cause: unknown;
 }> {}
 
-// ---------------------------------------------------------------------------
-// Schema
-// ---------------------------------------------------------------------------
-
 const CategoryString = Schema.String.check(Schema.isMaxLength(100));
-// v4's DateFromString rejects an Invalid Date, which is all the removed
-// validate-then-transform was for.
 const DateFromISOString = Schema.DateFromString;
 const Latitude = Schema.Number.check(Schema.isBetween({ minimum: -90, maximum: 90 }));
 const Longitude = Schema.Number.check(Schema.isBetween({ minimum: -180, maximum: 180 }));
-// 500 km is plenty for "events near me" — Earth's largest metros are
-// well inside this, and bigger radii stop being a discovery query and
-// become a full city-list query that's better served a different way.
 const RadiusKm = Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 500 }));
-// Shared cap across currencies; matches `MAX_PRICE_MAJOR` in lib/currency.
 const PriceMajor = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 99999.99 }));
 const CurrencySchema = Schema.Literals(SUPPORTED_CURRENCIES);
 
@@ -56,15 +46,11 @@ const DiscoveryParamsSchema = Schema.Struct({
   limit: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
 }).check(
   Schema.makeFilter((p) => {
-    // Location triangle: lat/lng/radius must all be set together.
     const locBits = [p.lat != null, p.lng != null, p.radiusKm != null];
     const locCount = locBits.filter(Boolean).length;
     if (locCount !== 0 && locCount !== 3) return false;
-    // Price range implies currency.
     if ((p.priceMin != null || p.priceMax != null) && p.currency == null) return false;
-    // Sensible range: priceMin <= priceMax when both set.
     if (p.priceMin != null && p.priceMax != null && p.priceMin > p.priceMax) return false;
-    // Cursor pair: both parts together or neither.
     if ((p.cursorStartTime != null) !== (p.cursorId != null)) return false;
     return true;
   }),
@@ -94,18 +80,9 @@ export interface DiscoveryLookups {
 
 const defaultLookups: DiscoveryLookups = { getConnectionIds: defaultGetConnectionIds };
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 const EARTH_RADIUS_KM = 6371;
 const DEG_TO_RAD = Math.PI / 180;
 
-/**
- * Great-circle distance in kilometres. Used to narrow the bbox prefilter
- * to an actual circle; bbox alone returns a superset (the square
- * circumscribing the radius).
- */
 const haversineKm = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
   const dLat = (lat2 - lat1) * DEG_TO_RAD;
   const dLng = (lng2 - lng1) * DEG_TO_RAD;
@@ -115,16 +92,8 @@ const haversineKm = (lat1: number, lng1: number, lat2: number, lng2: number): nu
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
 };
 
-/**
- * Convert a centre + radius to a (minLat, maxLat, minLng, maxLng) bbox.
- * The longitude delta is latitude-aware: 1° of longitude is narrower
- * near the poles than at the equator, so the bbox must widen there.
- * We clamp cos(lat) away from zero so the bbox stays finite near the
- * poles — a near-polar radius query just returns a very wide band,
- * which is fine (the haversine pass will drop the garbage).
- */
 const boundingBox = (lat: number, lng: number, radiusKm: number) => {
-  const deltaLat = radiusKm / 111; // ~111 km per degree of latitude
+  const deltaLat = radiusKm / 111;
   const cosLat = Math.max(Math.cos(lat * DEG_TO_RAD), 0.01);
   const deltaLng = radiusKm / (111 * cosLat);
   return {
@@ -134,10 +103,6 @@ const boundingBox = (lat: number, lng: number, radiusKm: number) => {
     maxLng: lng + deltaLng,
   };
 };
-
-// ---------------------------------------------------------------------------
-// Service
-// ---------------------------------------------------------------------------
 
 const DEFAULT_LIMIT = 20;
 const BBOX_OVERFETCH_FACTOR = 2;
@@ -165,18 +130,8 @@ export const discoverEvents = (
 
     const filters: SQL[] = [buildVisibilityFilter(viewerId)];
 
-    // Status gate — discovery surfaces events users can still attend.
-    // Finished / cancelled events live on direct-fetch routes only.
-    //
-    // Unlike `listEvents`, discovery does NOT call `applyTransition` per
-    // row. The deliberate trade-off: a slightly-stale `ongoing` label on
-    // the wire vs. N×UPDATE writes per discovery page (P-I2). Direct-
-    // fetch routes still apply transitions, so the canonical lifecycle
-    // is honoured the moment a user opens the event. If the staleness
-    // becomes user-visible in metrics, batch the transition write.
     filters.push(inArray(events.status, ["upcoming", "ongoing", "maybe_finished"] as const));
 
-    // Time window — default `from = now` so past events don't surface.
     const now = new Date();
     const fromTime = params.from ?? now;
     filters.push(gte(events.startTime, fromTime));
@@ -215,8 +170,6 @@ export const discoverEvents = (
         minMinor != null ? gte(events.priceAmount, minMinor) : undefined,
         maxMinor != null ? lte(events.priceAmount, maxMinor) : undefined,
       ) as SQL;
-      // Free events have null price — include them unless the caller set
-      // a positive minimum (in which case "free" doesn't satisfy the floor).
       const includeFree = minMinor == null || minMinor === 0;
       filters.push(
         includeFree
@@ -226,8 +179,6 @@ export const discoverEvents = (
       metricDiscoveryFilterApplied("price");
     }
 
-    // Friends filter — additively narrows to events hosted by / RSVPed
-    // to by a connection. Requires a viewer.
     if (params.friendsOnly === true) {
       if (viewerId == null) {
         return yield* Effect.fail(
@@ -240,40 +191,9 @@ export const discoverEvents = (
           Effect.logError("pulse.discovery.graph_lookup_failed", { cause }),
         ),
       );
-      // S-L1: avoid a JS-side fast path that would let an on-path
-      // attacker distinguish "viewer has zero connections" from
-      // "≥1 connection" by response latency. When the connection set
-      // is empty, substitute a sentinel that no real profile_id will
-      // match — the query executes the same shape and returns 0 rows
-      // via the indexed lookup. Cost is one extra (cheap) round-trip
-      // for the zero-connection case.
+      // WARNING: an empty set still queries, so latency never shows a viewer has no connections.
       const connectionIds =
         connections.size === 0 ? ["__no_connection_sentinel__"] : [...connections];
-      // RSVP-signal branch:
-      //   - Restricted to `going`/`maybe` (S-M1). Excludes `invited`
-      //     (organiser-only pre-RSVP marker — leaks the invite list to
-      //     the invitee's friends before they've engaged) and
-      //     `not_going` (an explicit decline must not re-broadcast as
-      //     a recommendation).
-      //   - Respects `pulse_users.attendance_visibility`: a user who
-      //     hid their RSVPs never surfaces events via the friends
-      //     signal. Users without a pulse_users row default to
-      //     "connections" (visible), so the COALESCE is deliberate.
-      //   - The viewer's own RSVP is excluded — it's not a *friend*
-      //     signal.
-      //   - Connection set is bounded by MAX_EVENT_GUESTS upstream in
-      //     `getConnectionIds`.
-      //
-      // `connectionIds` binds twice in this one predicate —
-      // once via `inArray`, once via the `sql.join` list inside the EXISTS.
-      // Each occurrence bound one parameter per id, so the pair broke D1's
-      // 100-parameter cap at ~50 connections even though `MAX_EVENT_GUESTS`
-      // (1000) suggested far more headroom. There's no connections table on
-      // the Pulse side to fall back to an `IN (<subquery>)` against — the
-      // set only exists as this JS array from `getConnectionIds` — so
-      // `json_each` is the fix, not a subquery. One `jsonEachIn` call
-      // spliced into both spots binds the same list as one JSON parameter
-      // each time it's referenced (2 total for the pair, not 2×N).
       const connectionIdsJson = jsonEachIn(connectionIds);
       const friendsPredicate = or(
         inArray(events.createdByProfileId, connectionIdsJson),
@@ -291,8 +211,6 @@ export const discoverEvents = (
       metricDiscoveryFilterApplied("friends");
     }
 
-    // Cursor — paginate with (startTime, id) tiebreak. Stable ordering
-    // across concurrent inserts; no offset drift.
     if (params.cursorStartTime != null && params.cursorId != null) {
       filters.push(
         or(
@@ -302,9 +220,6 @@ export const discoverEvents = (
       );
     }
 
-    // Overfetch when radius filtering is active — haversine drops some
-    // bbox rows, so we read more and cut after. Cap the DB read so a
-    // pathologically sparse area can't blow the budget.
     const dbLimit = hasLocation ? Math.min(limit * BBOX_OVERFETCH_FACTOR, 100) : limit;
 
     const rows = yield* Effect.tryPromise({
@@ -334,9 +249,6 @@ export const discoverEvents = (
     const last = page[page.length - 1];
     const nextCursor = last ? { startTime: last.startTime.toISOString(), id: last.id } : null;
 
-    // Batch-fetch series summaries for any event that belongs to one.
-    // Single SELECT regardless of page size; empty when no event in the
-    // page is a series instance.
     const seriesIds = [
       ...new Set(page.map((e) => e.seriesId).filter((id): id is string => id != null)),
     ];

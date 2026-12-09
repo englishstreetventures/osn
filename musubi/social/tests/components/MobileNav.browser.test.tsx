@@ -7,15 +7,6 @@ import "../../src/App.css";
 
 import { MobileNav } from "../../src/components/MobileNav";
 
-/**
- * The bottom bar's labels on a phone, in a real browser: five tabs share the
- * width, so at 320px each cell is 64px, and "Organisations" at the meta step
- * is wider than that. The bar says "Orgs" there, as the owner chose on #2057,
- * while the tab keeps its full name for a screen reader (DESIGN.md
- * §Responsive layout). Each label stays clear of its neighbours and on the
- * screen, from 320px up to the last phone width.
- */
-
 afterEach(() => {
   cleanup();
 });
@@ -28,7 +19,6 @@ function renderNav() {
   ));
 }
 
-/** Each tab's visible label, left to right. */
 const labels = () =>
   [...document.querySelectorAll<HTMLElement>('nav[aria-label="Primary"] a span')].filter(
     (span) => span.textContent !== "",

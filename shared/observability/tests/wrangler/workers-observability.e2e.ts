@@ -1,24 +1,3 @@
-// Workers traces and Workers Logs from the shared observability layer, on real
-// workerd: `wrangler dev` under Node on the fixture Worker in
-// fixtures/workers-observability, read back through wrangler's local explorer
-// (`POST /cdn-cgi/local/explorer/api/local/observability/query`, read-only SQL
-// over the spans and logs the dev server captured). It is the only test of
-// the Workers `tracing` API and the Workers Logs console path; every other test
-// of them runs under Bun with a stand-in.
-//
-// The fixture runs at osn-api's compatibility date and flags
-// (osn/api/wrangler.toml, top level), which `wrangler dev` runs locally and a
-// production tier would run with traces on. The dev stacks add
-// `legacy_module_registry`, which chooses how Alchemy's bundle is linked, not
-// async context or tracing.
-//
-// Named `.e2e.ts` so neither vitest (`tests/**/*.test.ts`) nor a bare
-// `bun test` picks it up; `bun run test:wrangler` runs it, and CI runs that in
-// its Build & Test job, which has Node and the install. It fails, never skips,
-// when either is missing. It ends by writing what the two requests recorded to
-// test-artifacts/observability-workers.json, ids, times and ports removed, so a
-// rerun writes the same file.
-
 import { afterAll, describe, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -38,7 +17,6 @@ const WRANGLER = join(
 const PII = "ada@example.com";
 const FORGED_TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
 const READY_TIMEOUT_MS = 90_000;
-/** Wrangler's ready line, colour codes removed, naming the port it bound. */
 const READY_LINE = /Ready on http:\/\/127\.0\.0\.1:(\d+)/;
 const ROWS_TIMEOUT_MS = 15_000;
 
@@ -67,7 +45,6 @@ afterAll(() => {
   for (const stop of stops.toReversed()) stop();
 });
 
-/** The parent environment minus the variables that put wrangler in agent mode. */
 function childEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -78,7 +55,6 @@ function childEnv(): Record<string, string> {
   return { ...env, CI: "true", WRANGLER_SEND_METRICS: "false" };
 }
 
-/** Starts `wrangler dev` on the fixture and resolves with its origin once it is ready. */
 async function startDevServer(): Promise<string> {
   const scratch = mkdtempSync(join(tmpdir(), "observability-workers-e2e-"));
   stops.push(() => rmSync(scratch, { recursive: true, force: true }));
@@ -104,10 +80,6 @@ async function startDevServer(): Promise<string> {
   );
   mkdirSync(join(scratch, "state"));
 
-  // Port 0 for both sockets: workerd binds each on a port the kernel picks at
-  // bind time, and the origin is read from wrangler's ready line. A port picked
-  // here and passed in could be taken before workerd binds it, and wrangler
-  // would exit with `Address already in use`.
   const proc: ChildProcess = spawn(
     "node",
     [
@@ -136,9 +108,7 @@ async function startDevServer(): Promise<string> {
     if (proc.pid === undefined) return;
     try {
       process.kill(-proc.pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
+    } catch {}
   });
 
   const deadline = Date.now() + READY_TIMEOUT_MS;
@@ -175,7 +145,6 @@ const parse = (value: unknown): unknown => {
   }
 };
 
-/** Spans the fixture's Effect program records per request: outer, child, failing, background. */
 const EXPECTED_EFFECT_SPANS = { a: 4, b: 4 } as const;
 
 describe("Workers traces and logs from the shared observability layer", () => {
@@ -197,7 +166,6 @@ describe("Workers traces and logs from the shared observability layer", () => {
     };
     const bodies = { a: await read(a), b: await read(b) };
 
-    // Rows are written after the responses; poll for every one this test expects.
     let spans: SpanRow[] = [];
     let logs: LogRow[] = [];
     let handlers: Record<"a" | "b", SpanRow | undefined> = { a: undefined, b: undefined };
@@ -245,8 +213,6 @@ describe("Workers traces and logs from the shared observability layer", () => {
       await Bun.sleep(250);
     }
 
-    // Before anything is normalised away: no column of any row the dev server
-    // holds names the PII. Every column, the JSON attribute column as text.
     const raw = {
       spans: await query<Record<string, unknown>>(
         origin,
@@ -297,10 +263,7 @@ describe("Workers traces and logs from the shared observability layer", () => {
     mkdirSync(dirname(ARTIFACT), { recursive: true });
     writeFileSync(ARTIFACT, `${JSON.stringify(report, null, 2)}\n`);
 
-    // Effect restores a fiber's async context through `AsyncResource`.
     expect(bodies.a.asyncResource).toBe(true);
-    // Both requests had installed their `ctx.tracing` before either opened a
-    // span, so one request's spans went through the other's tracing object.
     expect(bodies.a.overlapped && bodies.b.overlapped).toBe(true);
 
     for (const { role, spans: own } of report) {
@@ -321,7 +284,6 @@ describe("Workers traces and logs from the shared observability layer", () => {
       ]);
     }
 
-    // The caller's `traceparent` is not adopted.
     expect(handlerA.trace_id).not.toBe(FORGED_TRACE_ID);
 
     for (const { role, spans: own, logs: lines } of report) {
@@ -329,18 +291,14 @@ describe("Workers traces and logs from the shared observability layer", () => {
       expect(outer.attributes["email"]).toBe("[REDACTED]");
       expect(outer.attributes["kind"]).toBe("probe");
       const failing = own.find((s) => s.name === `e2e.${role}.failing`)!;
-      // The error status is set too, but wrangler's local collector does not
-      // record it: its `outcome` column reads `ok` for such a span.
       expect(failing.attributes["error.type"]).toBe("LookupFailed");
 
-      // A structured object at its own level, annotations redacted.
       expect(lines).toContainEqual({
         level: "info",
         message: `e2e ${role} looked up`,
         annotations: { email: "[REDACTED]", weddingId: `wed_${role}` },
       });
     }
-    // One error-level row per request: the program's `logError`. No span wrote one.
     for (const handler of [handlerA, handlerB]) {
       const errors = logs.filter((l) => l.trace_id === handler.trace_id && l.level === "error");
       expect(errors).toHaveLength(1);

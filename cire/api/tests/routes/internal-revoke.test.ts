@@ -20,7 +20,6 @@ const freshDb = (): Db => {
   return db;
 };
 
-/** True when `token` still resolves to a live session in `db`. */
 function isLive(db: Db, token: string): Promise<boolean> {
   return Effect.runPromise(
     organiserSessionService.validate(token).pipe(
@@ -47,7 +46,6 @@ const post = (
     body: JSON.stringify(body),
   });
 
-/** A limiter whose bucket is already empty, counting what spends it. */
 function exhaustedLimiter(): RateLimiterBackend & { readonly checks: string[] } {
   const checks: string[] = [];
   return {
@@ -61,7 +59,7 @@ function exhaustedLimiter(): RateLimiterBackend & { readonly checks: string[] } 
 
 describe("POST /internal/revoke-organiser-sessions", () => {
   it("answers 503 when no revoke secret is configured — disabled, never open", async () => {
-    const app = createApp(freshDb()); // no internalRevokeSecret
+    const app = createApp(freshDb());
     const res = await post(app, SECRET, { osnProfileId: "usr_x" });
     expect(res.status).toBe(503);
   });
@@ -94,10 +92,8 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     const res = await post(app, SECRET, { osnProfileId: "usr_target" });
     expect(res.status).toBe(200);
 
-    // Both of the target's sessions are gone…
     expect(await isLive(db, browser)).toBe(false);
     expect(await isLive(db, phone)).toBe(false);
-    // …and a different organiser's session is untouched.
     expect(await isLive(db, other)).toBe(true);
   });
 

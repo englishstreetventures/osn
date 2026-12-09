@@ -9,7 +9,6 @@ import type { InAppLink } from "../lib/link-click";
 import { haptic } from "../lib/touch-feedback";
 import PayoutHolderNote, { payoutHolderSentence } from "./PayoutHolderNote";
 
-/** The id of the note under the button when the caller holds the payout account. */
 const HOLDER_NOTE_ID = "leave-payout-holder-note";
 
 interface LeaveWeddingProps {
@@ -43,13 +42,6 @@ export default function LeaveWedding(props: LeaveWeddingProps) {
   const [confirming, setConfirming] = createSignal(false);
   const [leaving, setLeaving] = createSignal(false);
 
-  /**
-   * Delete the caller's own seat. A 403 means the seat is already gone (the
-   * owner removed it, or another tab left first). That 403 has already made
-   * the dashboard ask the API for the organiser's weddings (`watchForbidden`),
-   * and the answer drops this one, so `onLeft` is not called: a local drop
-   * would throw that answer away and ask a second time.
-   */
   async function leave() {
     setLeaving(true);
     try {
@@ -69,8 +61,6 @@ export default function LeaveWedding(props: LeaveWeddingProps) {
             ? ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error
             : null;
         if (error === "holds_payout_account") {
-          // The caller holds the account: the leave cannot happen here, so the
-          // dialog goes and the seat says why.
           setConfirming(false);
           toast.error(payoutHolderSentence(null));
           props.onHoldsPayoutAccount?.();

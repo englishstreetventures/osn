@@ -19,34 +19,17 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-// ── Test constants ──────────────────────────────────────────────────────────
-
-/** The caller who is a member of org_ok. */
 const MEMBER = "usr_me";
-/** A stranger who has no membership in any org. */
 const STRANGER = "usr_stranger";
 
-/** An org the MEMBER belongs to. */
 const ORG_OK = "org_ok";
-/** An org the MEMBER does NOT belong to. */
 const ORG_X = "org_x";
 
-// ── Stub org membership resolver ─────────────────────────────────────────────
-
-/**
- * Stub for `orgMembership(orgId, profileId)`:
- *   - (org_ok, usr_me) → "admin"
- *   - everything else  → null
- */
 const stubOrgMembership: OsnOrgMembershipResolver = async (orgId, profileId) => {
   if (orgId === ORG_OK && profileId === MEMBER) return "admin";
   return null;
 };
 
-/**
- * Stub for `profileOrgs(profileId)` — the ARC-proxied org list. Only MEMBER has
- * an org; everyone else gets the empty list the real resolver falls back to.
- */
 const stubProfileOrgs: OsnProfileOrgsResolver = async (profileId) => {
   if (profileId !== MEMBER) return [];
   return [
@@ -63,14 +46,10 @@ const stubProfileOrgs: OsnProfileOrgsResolver = async (profileId) => {
   ];
 };
 
-// ── Auth setup ────────────────────────────────────────────────────────────────
-
 let auth: OsnTestAuth;
 beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
-
-// ── App builder ───────────────────────────────────────────────────────────────
 
 function buildApp() {
   const db = createDb(":memory:");
@@ -82,7 +61,6 @@ function buildApp() {
   });
 }
 
-/** Its own limiter, so a multi-request flow neither trips nor drains the shared default. */
 function buildAppWithDb() {
   const db = createDb(":memory:");
   seedDb(db);
@@ -95,7 +73,6 @@ function buildAppWithDb() {
   return { app, db };
 }
 
-/** An unclaimed listing with a live claim token, minted the way an enquiry mints one. */
 async function seedClaimable(db: ReturnType<typeof createDb>) {
   const now = new Date();
   const id = `dv_${crypto.randomUUID()}`;
@@ -144,8 +121,6 @@ async function req(
   });
 }
 
-// ── Listing body fixture ──────────────────────────────────────────────────────
-
 const LISTING_BODY = {
   name: "Hillside Blooms",
   categories: ["florals"],
@@ -160,11 +135,7 @@ const LISTING_BODY = {
   priceMaxMinor: null,
 };
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
-
 describe("vendor portal routes", () => {
-  // ── PUT /api/vendor/orgs/:orgId/listing ────────────────────────────────────
-
   describe("PUT /api/vendor/orgs/:orgId/listing", () => {
     it("401 without a token", async () => {
       const res = await req(buildApp(), "PUT", `/api/vendor/orgs/${ORG_OK}/listing`);
@@ -213,8 +184,6 @@ describe("vendor portal routes", () => {
     });
   });
 
-  // ── GET /api/vendor/orgs/:orgId/listing ────────────────────────────────────
-
   describe("GET /api/vendor/orgs/:orgId/listing", () => {
     it("401 without a token", async () => {
       const res = await req(buildApp(), "GET", `/api/vendor/orgs/${ORG_OK}/listing`);
@@ -237,9 +206,7 @@ describe("vendor portal routes", () => {
 
     it("200 with listing after an upsert", async () => {
       const app = buildApp();
-      // First upsert the listing
       await req(app, "PUT", `/api/vendor/orgs/${ORG_OK}/listing`, MEMBER, LISTING_BODY);
-      // Then read it back
       const res = await req(app, "GET", `/api/vendor/orgs/${ORG_OK}/listing`, MEMBER);
       expect(res.status).toBe(200);
       const body = (await res.json()) as { listing: ListingDto };
@@ -247,8 +214,6 @@ describe("vendor portal routes", () => {
       expect(body.listing.name).toBe("Hillside Blooms");
     });
   });
-
-  // ── GET /api/vendor/orgs ──────────────────────────────────────────────────
 
   describe("GET /api/vendor/orgs", () => {
     it("401 without a token", async () => {
@@ -266,16 +231,12 @@ describe("vendor portal routes", () => {
     });
 
     it("200 with an empty list for a caller who belongs to no org", async () => {
-      // Scoped by construction: the resolver keys on the profile id from the
-      // verified token, so a stranger can never see another caller's orgs.
       const res = await req(buildApp(), "GET", "/api/vendor/orgs", STRANGER);
       expect(res.status).toBe(200);
       const body = (await res.json()) as { organisations: unknown[] };
       expect(body.organisations).toHaveLength(0);
     });
   });
-
-  // ── GET /api/vendor/claims/:token (unauthenticated preview) ───────────────
 
   describe("GET /api/vendor/claims/:token", () => {
     it("404 for an unknown token (no auth required)", async () => {
@@ -290,18 +251,13 @@ describe("vendor portal routes", () => {
       expect(res.status).toBe(200);
       const text = await res.text();
       expect(JSON.parse(text)).toEqual({ listing: { directoryVendorId: id, name: "Claimable" } });
-      // The preview names the listing and nothing about who the link went to.
       expect(text).not.toContain("owner@claimable.test");
       expect(text).not.toContain(token);
     });
   });
 
-  // ── Rate limiting ──────────────────────────────────────────────────────────
-
   describe("rate limiting", () => {
     it("applies rate limiting on vendor portal routes", async () => {
-      // 1-request budget: first request burns the budget (404 = unknown token),
-      // second must be 429.
       const tightLimiter = createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
       const db2 = createDb(":memory:");
       seedDb(db2);
@@ -311,14 +267,11 @@ describe("vendor portal routes", () => {
         vendorPortalLimiter: tightLimiter,
       });
       const first = await req(limitedApp, "GET", `/api/vendor/claims/any-token`);
-      expect(first.status).toBe(404); // burned the budget
+      expect(first.status).toBe(404);
       const second = await req(limitedApp, "GET", `/api/vendor/claims/any-token`);
-      expect(second.status).toBe(429); // rate limited
+      expect(second.status).toBe(429);
     });
 
-    // The claim consume shares the instance's per-IP limiter. A refused claim
-    // costs two statements, so a limited request must be turned away before
-    // the org check, the burn or any other statement runs.
     it("limits the claim consume before the org check and any D1 statement", async () => {
       const db2 = createDb(":memory:");
       seedDb(db2);
@@ -355,9 +308,6 @@ describe("vendor portal routes", () => {
       expect(listing?.reviewOrgId).toBeNull();
     });
 
-    // A browser signs in with the session cookie. `osnAuth` reads it in the
-    // before-handle phase, after the limiter mounted ahead of it, so a limited
-    // request costs not even the session read.
     it("limits a cookie-signed consume before the session read and anything else", async () => {
       const db2 = createDb(":memory:");
       seedDb(db2);
@@ -390,8 +340,6 @@ describe("vendor portal routes", () => {
       expect(statements).toHaveLength(0);
     });
   });
-
-  // ── POST /api/vendor/claims/:token/consume ────────────────────────────────
 
   describe("POST /api/vendor/claims/:token/consume", () => {
     it("401 without a token", async () => {
@@ -442,13 +390,11 @@ describe("vendor portal routes", () => {
       expect(body.listing.listed).toBe("draft");
       expect(body.listing.ownerOrgId).toBeNull();
 
-      // The portal reads it back as awaiting confirmation…
       const read = await req(app, "GET", `/api/vendor/orgs/${ORG_OK}/listing`, MEMBER);
       expect(((await read.json()) as { listing: ListingDto }).listing.awaitingConfirmation).toBe(
         true,
       );
 
-      // …and a save, which would put it live, is refused.
       const put = await req(app, "PUT", `/api/vendor/orgs/${ORG_OK}/listing`, MEMBER, LISTING_BODY);
       expect(put.status).toBe(409);
       expect((await put.json()) as unknown).toEqual({ error: "listing_awaiting_confirmation" });

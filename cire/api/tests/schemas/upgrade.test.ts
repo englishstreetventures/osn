@@ -20,7 +20,6 @@ describe("StartUpgradeSessionBody", () => {
   });
 
   it("does not admit an inherited Object property as a tier", () => {
-    // A membership test that walks the prototype chain would say yes here.
     for (const tier of ["constructor", "toString", "__proto__"]) {
       expect(decode({ tier })._tag, tier).toBe("Failure");
     }

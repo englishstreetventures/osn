@@ -11,18 +11,8 @@ import {
   type RunTimeColumns,
 } from "../../src/lib/run-time";
 
-/**
- * A linked task's time is its event's start moved by an offset in REAL elapsed
- * minutes, read on the event's own clock. The cases that tell that apart from
- * adding minutes to the wall clock are the two Sydney transitions in 2099:
- * Sunday 4 October, when 02:00 AEST becomes 03:00 AEDT (an hour that never
- * happens), and Sunday 5 April, when 03:00 AEDT becomes 02:00 AEST (an hour
- * that happens twice).
- */
 const SYDNEY = "Australia/Sydney";
-/** 01:30 on the morning the clocks go forward. */
 const BEFORE_GAP = "2099-10-04T01:30:00+10:00";
-/** 01:30 on the morning the clocks go back. */
 const BEFORE_REPEAT = "2099-04-05T01:30:00+11:00";
 
 describe("formatInstantInZone", () => {
@@ -50,7 +40,6 @@ describe("formatInstantInZone", () => {
 describe("anchoredRunAt: elapsed time, on the event's clock", () => {
   it("lands an hour after 01:30 at 03:30 on the morning the clocks go forward", () => {
     expect(anchoredRunAt(BEFORE_GAP, SYDNEY, 60)).toBe("2099-10-04T03:30:00+11:00");
-    // Half an hour after: the instant 02:00 AEST is 03:00 AEDT.
     expect(anchoredRunAt(BEFORE_GAP, SYDNEY, 30)).toBe("2099-10-04T03:00:00+11:00");
   });
 
@@ -84,7 +73,6 @@ describe("clockOffsetMinutes: a clock time typed against an event", () => {
   });
 
   it("moves a clock reading inside the gap forward, as an event's own time is", () => {
-    // 02:30 never happens that morning: it is read as 03:30 AEDT.
     expect(clockOffsetMinutes(BEFORE_GAP, SYDNEY, "2099-10-04T02:30")).toBe(60);
   });
 

@@ -1,33 +1,3 @@
-/**
- * `ConfirmLinkPage` laid out where people see it: on a bare route, inside the
- * `<main>` the host draws around it, under musubi's own stylesheet, in a real
- * Chromium.
- *
- * `@osn/auth-ui` has no browser tier, and musubi is the one app that renders
- * the page, so the layout claims its wiki section makes are held here:
- *
- * - five six-digit numbers, the most and the longest the page offers, and a
- *   long address fit a 320px phone's column, so neither the card nor the page
- *   scrolls sideways (`wrap-anywhere` on the address, one column of numbers);
- * - each number is a target at least 44px tall, its digits 24px in tabular
- *   figures, as the waiting screen draws the number;
- * - "I didn't ask for this" sits under the numbers, inside the card, 44px
- *   tall below `md` (`max-md:h-11`) and `Button`'s own `sm` 32px from it;
- * - Try again and Continue are 44px tall below `md` (`max-md:h-11`) and
- *   `Button`'s own `lg` 40px from `md` up;
- * - the error notice sits directly above Try again;
- * - typed, the field, Confirm and the decline fit the same column, each at
- *   least 44px tall below `md`, with 16px type so a phone does not zoom.
- *
- * The page sits in a bare route's `<main>` (`mx-auto … max-w-md px-6 py-10`),
- * with no app shell. At a 320px viewport that leaves the card 272px. The host
- * page itself, with its name above the card, its own failed card and its
- * placeholder, is held by `tests/pages/VerifyEmailLinkPage.layout.browser.test.tsx`.
- *
- * Each case writes a screenshot to `__screenshots__/` beside this file
- * (gitignored).
- */
-
 import { ConfirmLinkPage, type ConfirmOutcome } from "@osn/auth-ui/ConfirmLinkPage";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
@@ -48,7 +18,6 @@ afterEach(() => {
   cleanup();
 });
 
-/** Resize, and wait until the frame has the new size before anything mounts. */
 async function atViewport({ width, height }: { width: number; height: number }) {
   const resized =
     innerWidth === width && innerHeight === height
@@ -64,17 +33,12 @@ function nextFrame() {
   return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-/** Two frames and loaded faces: a box read against fallback metrics is a different number. */
 async function painted() {
   await nextFrame();
   await nextFrame();
   await document.fonts.ready;
 }
 
-/**
- * The page on its bare route, as the host draws it. `answer` is what the
- * confirm call does when the test taps a number.
- */
 async function mountOnRoute(answer: "confirmed" | "throws", onContinue?: () => void) {
   render(() => (
     <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-6 py-10">
@@ -93,13 +57,10 @@ async function mountOnRoute(answer: "confirmed" | "throws", onContinue?: () => v
   ));
   await painted();
   const heading = screen.getByRole("heading", { level: 1 });
-  // The card is the child of `<main>` that holds the heading: the `Card`
-  // around it all, never a sibling the host draws above it.
   const card = heading.closest("main > *") as HTMLElement;
   return { card };
 }
 
-/** Taps a button and waits for the answer to be drawn. */
 async function press(name: string) {
   fireEvent.click(screen.getByRole("button", { name }));
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -119,7 +80,6 @@ describe("ConfirmLinkPage on a bare musubi route", () => {
     await atViewport(PHONE);
     const { card } = await mountOnRoute("confirmed");
 
-    // The setup this claim is about: the card is 272px.
     expect(card.getBoundingClientRect().width).toBe(272);
 
     expect(card.scrollWidth).toBe(card.clientWidth);
@@ -138,7 +98,6 @@ describe("ConfirmLinkPage on a bare musubi route", () => {
       const box = button.getBoundingClientRect();
       expect(box.left).toBeGreaterThanOrEqual(cardBox.left);
       expect(box.right).toBeLessThanOrEqual(cardBox.right);
-      // One column: each number is as wide as the one above it, and below it.
       expect(box.width).toBe(buttons[0]?.getBoundingClientRect().width);
     }
     for (let i = 1; i < buttons.length; i++) {
@@ -223,8 +182,6 @@ describe("ConfirmLinkPage on a bare musubi route", () => {
     await mountOnRoute("throws");
     await press(FIVE_WIDEST[2] as string);
 
-    // The line sits in the notice's own text box; the notice is its parent,
-    // mark and all. The spoken `<output>` repeats the line and is skipped.
     const notice = screen.getByText("We couldn't confirm this email just now.", {
       ignore: "output",
     }).parentElement as HTMLElement;
@@ -234,7 +191,6 @@ describe("ConfirmLinkPage on a bare musubi route", () => {
       (_, el) => el?.tagName === "P" && el.textContent === `You picked ${FIVE_WIDEST[2]}.`,
     );
 
-    // The numbers, then the number picked, then the notice, then the button.
     expect(group.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       picked.getBoundingClientRect().top,
     );
@@ -247,7 +203,6 @@ describe("ConfirmLinkPage on a bare musubi route", () => {
   });
 });
 
-/** A colour painted over `under` on a one-pixel canvas, as the browser composites it. */
 function painted1px(under: string, colour: string): [number, number, number] {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -260,7 +215,6 @@ function painted1px(under: string, colour: string): [number, number, number] {
   return [r, g, b];
 }
 
-/** WCAG's contrast ratio between two sRGB colours. */
 function contrast(a: [number, number, number], b: [number, number, number]) {
   const lum = (rgb: [number, number, number]) => {
     const [r, g, b2] = rgb.map((v) => {
@@ -274,7 +228,6 @@ function contrast(a: [number, number, number], b: [number, number, number]) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** The page in typed mode, as recovery's host draws it. */
 async function mountTyped(answer: "confirmed" | "throws") {
   render(() => (
     <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-6 py-10">
@@ -322,12 +275,8 @@ describe("ConfirmLinkPage typing the number, on a bare musubi route", () => {
       expect(box.left).toBeGreaterThanOrEqual(cardBox.left);
       expect(box.right).toBeLessThanOrEqual(cardBox.right);
     }
-    // A six-digit entry sits inside the field, with nothing to scroll.
     expect(field.scrollWidth).toBe(field.clientWidth);
-    // 16px type below 640px, so a phone's browser does not zoom on focus.
     expect(getComputedStyle(field).fontSize).toBe("16px");
-    // A plain label, as every auth form field has: the control step at 500 in
-    // the heading's full ink, 6px above the field.
     const label = document.querySelector<HTMLElement>(`label[for="${field.id}"]`);
     if (!label) throw new Error("the field has no label");
     const labelStyle = getComputedStyle(label);
@@ -337,7 +286,6 @@ describe("ConfirmLinkPage typing the number, on a bare musubi route", () => {
       getComputedStyle(screen.getByRole("heading", { level: 1 })).color,
     );
     expect(field.getBoundingClientRect().top - label.getBoundingClientRect().bottom).toBe(6);
-    // The field's edge, on the card it sits on, clears the 3:1 a control needs.
     const cardFill = getComputedStyle(card).backgroundColor;
     expect(
       contrast(

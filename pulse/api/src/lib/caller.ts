@@ -50,9 +50,6 @@ export function makeCallerResolver({
       const claims = await extractClaims(authorization, verification.jwksUrl, {
         testKey: testKey as CryptoKey,
         audience: "osn-access",
-        // Enforced, not optional. A token signed by a different OSN
-        // deployment verifies against its own JWKS perfectly well; `iss` is
-        // the only claim that says it was minted for this one.
         issuer: verification.issuer,
       });
       metricCallerAuth("bearer", claims ? "ok" : "rejected");
@@ -70,11 +67,6 @@ export function makeCallerResolver({
     metricCallerAuth("cookie", session ? "ok" : "rejected");
     if (!session) return null;
 
-    // `osn_profile_id`, not the pairwise `sub` — the graph is keyed on the
-    // profile, and the two are deliberately different values. No display
-    // name: the row's is what OSN said when it was last asked, which can be up
-    // to the session's whole life ago, so a route that records a name reads
-    // it from OSN at the write (`creatorFor`).
     return {
       profileId: session.osnProfileId,
       email: session.email,

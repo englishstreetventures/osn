@@ -18,14 +18,8 @@ import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-// Which RSVP writes land in the change log. The log itself is tested in
-// tests/services/rsvp-changes.test.ts; this file pins the wiring in
-// `POST /api/rsvp`, and on the organiser's recording path that a status-only
-// save is logged under the organiser while a full reply is not.
-
 const HINDU = eventsData.hindu.id;
 const RECEPTION = eventsData.reception.id;
-// The seed mints family and guest ids at random; these are read back per test.
 const TESTONE_CODE = "TESTONE-IVY-AA11";
 const TESTTWO_CODE = "TESTTWO-OAK-BB22";
 let ADA: string;
@@ -174,7 +168,6 @@ describe("POST /api/rsvp → change log", () => {
   it("counts each change it logs", async () => {
     const before = await counterValue(CIRE_METRICS.rsvpChangeRecorded, { kind: "reply_new" });
     const cookie = await cookieFor(TESTTWO_CODE);
-    // A household of several says who is answering first.
     const chosen = await appRequest(app, "/api/claim/member", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: cookie },

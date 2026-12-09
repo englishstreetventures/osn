@@ -4,46 +4,13 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { keyLifeMs, rotationPoint } from "./arc-key-life";
 import { isLocalDevelopment, osnFetch } from "./osn-api-url";
 
-/**
- * Pulse-api outbound ARC issuer for the leave-app flow.
- *
- * A SEPARATE key from graphBridge's so the two surfaces don't share signing
- * material. ⚠ Note this does NOT buy scope isolation between the keys:
- * osn-api authorises scopes per SERVICE (`service_accounts.allowedScopes`,
- * upsert = full replace), not per key, so both pulse-api registrations must
- * carry the identical scope union or they clobber each other on every boot
- * race / rotation. Keep `ALLOWED_SCOPES` in lockstep with
- * `services/graphBridge.ts` `REGISTERED_SCOPES`.
- *
- * Tokens minted here still carry only the minimal per-call scope
- * (`arcAuthHeader(audience, scope)`).
- *
- * Lifecycle on the Bun host, once `local.ts` calls
- * `registerLeaveAppKeyWithOsnApi` at boot: the key is registered with osn-api
- * and replaced before it expires, and a replacement signs nothing until
- * osn-api has accepted it. A registration that fails, at boot or at a
- * rotation, is tried again with backoff while the current key keeps signing.
- * Unlike graphBridge's key on that host: every failure is retried, in every
- * tier; each try registers a fresh key, so a retry never sends a key whose
- * life an outage has used up; and a registration with no answer in 10 seconds
- * counts as failed.
- *
- * On the Worker, whose timers do not outlive a request, the requests drive the
- * same steps instead: `lib/worker-arc-keys.ts` calls `registerNewLeaveAppKey`.
- */
-
 const SERVICE_ID = "pulse-api";
-// Full pulse-api scope union — see the header comment (must equal
-// graphBridge's REGISTERED_SCOPES).
 const ALLOWED_SCOPES = "graph:read,graph:resolve-account,step-up:verify,app-enrollment:write";
 
 const HOUR_MS = 3_600_000;
 const DEFAULT_KEY_TTL_HOURS = 24;
-/** A key is replaced this long before it ends, or half way through a shorter life. */
 const ROTATION_BUFFER_MS = 2 * HOUR_MS;
-/** A registration with no answer by then is abandoned and retried. */
 const REGISTRATION_TIMEOUT_MS = 10_000;
-/** Retry backoff: doubles from the base on each failure in a row, up to the cap, ± the jitter. */
 const RETRY_BASE_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
 const RETRY_JITTER_MS = 1_000;
@@ -52,13 +19,10 @@ interface KeyInit {
   privateKey: CryptoKey;
   publicKey: CryptoKey;
   keyId: string;
-  /** Unix ms when osn-api stops accepting the key. */
   expiresAt: number;
-  /** Unix ms when it is replaced. */
   rotateAt: number;
 }
 
-/** A new key, its life `PULSE_LEAVE_ARC_KEY_TTL_HOURS` read now (`keyLifeMs`). */
 async function newKey(): Promise<KeyInit> {
   const pair = await generateArcKeyPair();
   const ttl = keyLifeMs(process.env.PULSE_LEAVE_ARC_KEY_TTL_HOURS, DEFAULT_KEY_TTL_HOURS);
@@ -72,10 +36,6 @@ async function newKey(): Promise<KeyInit> {
   };
 }
 
-/**
- * `INTERNAL_SERVICE_SECRET`, or `undefined` when it is unset in local
- * development. Throws when it is unset on a deployed tier.
- */
 function serviceSecret(): string | undefined {
   const secret = process.env.INTERNAL_SERVICE_SECRET;
   if (secret) return secret;
@@ -85,16 +45,9 @@ function serviceSecret(): string | undefined {
   );
 }
 
-/** The key that signs. A new key takes its place only once osn-api has accepted it. */
 let _keyInitPromise: Promise<KeyInit> | null = null;
-/** The one pending rotation or retry; scheduling another replaces it. */
 let _timer: ReturnType<typeof setTimeout> | undefined;
-/** Registrations failed in a row, for the backoff. */
 let _failedAttempts = 0;
-/**
- * The host's logger, for the lines the background lifecycle writes: built once
- * from the layer `registerLeaveAppKeyWithOsnApi` is given, not per line.
- */
 let _logs: ManagedRuntime.ManagedRuntime<never, never> = ManagedRuntime.make(Layer.empty);
 
 function initKeys(): Promise<KeyInit> {
@@ -119,10 +72,6 @@ function report(log: Effect.Effect<void>): void {
     .catch(() => undefined);
 }
 
-/**
- * Registers `key` with osn-api under the full scope union. Throws on any
- * failure, no answer within `REGISTRATION_TIMEOUT_MS` included.
- */
 async function register(secret: string, key: KeyInit): Promise<void> {
   const publicKeyJwk = await exportKeyToJwk(key.publicKey);
   const controller = new AbortController();
@@ -172,11 +121,6 @@ function scheduleRetry(err: unknown): void {
   );
 }
 
-/**
- * Makes and registers a new key, which then signs in place of the current one.
- * On failure the current key keeps signing and a retry, with another new key,
- * is scheduled.
- */
 async function rotateKey(): Promise<void> {
   const secret = process.env.INTERNAL_SERVICE_SECRET;
   if (!secret) return;

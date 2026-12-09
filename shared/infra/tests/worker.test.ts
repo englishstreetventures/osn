@@ -20,7 +20,6 @@ import {
 } from "../src/worker";
 import { cloudflareDir } from "./support/cloudflare-dir";
 
-/** Every secret the inventory requires of cire-api on `tier`, each with a placeholder value. */
 const cireApiSecrets = (tier: Tier): Record<string, Redacted.Redacted<string>> =>
   Object.fromEntries(
     tierSecrets("cire-api", tier).secrets.map((name) => [name, Redacted.make("not-a-real-secret")]),
@@ -62,7 +61,6 @@ const cireApiDev: ApiWorkerInput = {
   },
 };
 
-/** The production Workers these tests build props for, as a step that adopts them would list them. */
 const ADOPTED: readonly string[] = ["cire-api-production", "cire-invites", "osn-api-production"];
 
 const cireApiProduction: ApiWorkerInput = {
@@ -70,7 +68,6 @@ const cireApiProduction: ApiWorkerInput = {
   name: "cire-api-production",
   stage: "production",
   domain: "api.cireweddings.com",
-  // Production's secrets stay on the Worker: the stack passes none.
   secrets: {},
   observability: {
     logs: true,
@@ -98,7 +95,6 @@ describe("apiWorkerProps", () => {
   });
 
   test("BA1: refuses a production Worker no step has adopted, after every other production rule", () => {
-    // PRODUCTION_ADOPTIONS names today's production Workers.
     expect(apiWorkerProps(cireApiProduction).name).toBe("cire-api-production");
     expect(() => apiWorkerProps(cireApiProduction, [])).toThrow(ProductionNotAdoptedError);
     expect(() => apiWorkerProps(cireApiProduction, ["cire-api"])).toThrow(
@@ -107,7 +103,6 @@ describe("apiWorkerProps", () => {
     expect(apiWorkerProps(cireApiProduction, ["cire-api-production"]).name).toBe(
       "cire-api-production",
     );
-    // A Worker that breaks a production rule reports that rule, adopted or not.
     expect(() => apiWorkerProps({ ...cireApiProduction, previewUrls: true })).toThrow(
       ProductionPreviewUrlsError,
     );
@@ -143,7 +138,6 @@ describe("apiWorkerProps", () => {
     ).toThrow(SecretAsPlainBindingError);
   });
 
-  /** The guest Worker on production: prebuilt, no secrets, traced. */
   const guestProduction: ApiWorkerInput = {
     ...cireApiProduction,
     worker: "cire-invites",
@@ -279,13 +273,9 @@ describe("apiWorkerProps", () => {
 
   test("passes an optional secret held during a rotation, still redacted", () => {
     const row = tierSecrets("osn-api", "dev");
-    // The previous TOTP key, which osn-api holds only while a key rotation drains.
     const optional = "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS";
     expect(row.optional).toContain(optional);
     const env = Object.fromEntries(
-      // At least 32 characters, as DEV_LOGIN_SECRET must be on dev, and one
-      // value per name, as OSN_ARC_KID_SECRET must differ from
-      // INTERNAL_SERVICE_SECRET.
       [...row.secrets, optional].map((name) => [name, `not-a-real-${name}`.padEnd(32, "x")]),
     );
     const props = apiWorkerProps({
@@ -346,7 +336,6 @@ describe("apiWorkerProps", () => {
       });
       expect((error as Error).message).toContain("stay on the Worker");
       expect((error as Error).message).not.toContain("not-a-real-secret");
-      // With none passed, nothing is missing: every required name is live.
       const env = apiWorkerProps({ ...input, secrets: {} }, [row.scriptName]).env;
       expect(Object.keys(env ?? {})).toEqual(Object.keys(cireApiProduction.vars));
     }
@@ -361,8 +350,6 @@ describe("apiWorkerProps", () => {
     const error = thrown(() => apiWorkerProps({ ...cireApiDev, secrets: asSecret }));
     expect(error).toBeInstanceOf(UndeclaredSecretsError);
     expect(error).toMatchObject({ unexpected: ["OSN_API_URL"] });
-    // The dev row lists it as a plain var, so the var passes there, and only
-    // as a var: a binding of that name is still refused.
     const asVar = { ...cireApiDev.vars, OSN_API_URL: "https://id.musubi.example.test" };
     expect(apiWorkerProps({ ...cireApiDev, vars: asVar }).env).toMatchObject({
       OSN_API_URL: "https://id.musubi.example.test",
@@ -370,16 +357,10 @@ describe("apiWorkerProps", () => {
     expect(() => apiWorkerProps({ ...cireApiDev, bindings: { OSN_API_URL: {} as never } })).toThrow(
       SecretAsPlainBindingError,
     );
-    // The exemption covers the names the dev row lists and no other: beside
-    // OSN_API_URL, a dev var named like a production secret is still refused.
     const withSecretName = { ...asVar, GROWTHBOOK_CLIENT_KEY: "not-a-real-key" };
     const refused = thrown(() => apiWorkerProps({ ...cireApiDev, vars: withSecretName }));
     expect(refused).toBeInstanceOf(SecretAsPlainBindingError);
     expect(refused).toMatchObject({ worker: "cire-api", names: ["GROWTHBOOK_CLIENT_KEY"] });
-    // Production lists OSN_API_URL as a required secret, held on the Worker,
-    // and lists no plain var, so a var of that name is refused there; the
-    // inventory test pins that every plain var is a required secret on the
-    // other tier.
     expect(() =>
       apiWorkerProps({
         ...cireApiProduction,
@@ -393,8 +374,6 @@ describe("apiWorkerProps", () => {
   });
 
   test("B8: a bundled Worker keeps Alchemy's own externals and every Bun-only module out of its bundle; a prebuilt one passes no build options", () => {
-    // An `input.external` override replaces the list Alchemy sets itself,
-    // so the props must repeat it.
     const bundler = readFileSync(
       join(cloudflareDir(), "src", "Workers", "Sources", "Rolldown.ts"),
       "utf8",
@@ -409,8 +388,6 @@ describe("apiWorkerProps", () => {
   });
 
   test("B9: a prebuilt Worker uploads every module kind Alchemy's defaults do, plus the source maps staged beside them; a bundled one keeps its bundler's own output", () => {
-    // Spelled out rather than imported, so an Alchemy upgrade that changes its
-    // defaults fails here instead of changing what the guest Worker uploads.
     expect(apiWorkerProps({ ...cireApiDev, bundle: false }).rules).toEqual([
       { globs: ["**/*.js", "**/*.mjs"] },
       { globs: ["**/*.wasm"] },
@@ -533,7 +510,6 @@ describe("siteWorkerProps", () => {
   });
 
   test("keeps query strings out of logs and native traces off on every stage", () => {
-    // musubi social serves the OIDC authorize screen, whose URL carries OIDC parameters.
     for (const stage of ["dev", "production", "pr-7"]) {
       expect(siteWorkerProps({ ...site, stage }).observability).toEqual({
         enabled: true,

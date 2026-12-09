@@ -1,15 +1,3 @@
-/**
- * Fail-soft operator reminder that vendor claims are waiting for review.
- *
- * The daily cron calls this once when at least one claim waits, so the
- * operator gets at most one email a day. It names counts only: the address is
- * an operator's, but a listing or claimant detail would still be personal data
- * in a mailbox nobody audits, and the review script shows them anyway.
- *
- * Error channel is `never`: an `EmailError` or defect is logged and counted,
- * never raised, so a mail outage cannot stop the hand-off in the same sweep.
- */
-
 import { EmailService } from "@shared/email";
 import { Effect } from "effect";
 

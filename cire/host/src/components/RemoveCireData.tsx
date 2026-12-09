@@ -44,22 +44,16 @@ import { serializeRoute } from "../lib/dashboard-route";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import { haptic } from "../lib/touch-feedback";
 
-/** What the screen is doing. */
 type Phase =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly reason: RemovalFailure }
   | { readonly kind: "ready" }
-  /** The confirmation is being asked for; the tab then goes to Musubi. */
   | { readonly kind: "leaving" }
-  /** The removal runs: `rounds` calls answered "not finished" so far. */
   | { readonly kind: "removing"; readonly rounds: number; readonly waiting: boolean };
 
-/** What the guest part is doing: its own press, apart from the host's. */
 type GuestPhase = "ready" | "leaving" | "removing" | "done";
 
-/** The line about the whole screen, beside its buttons. */
 interface Line {
-  /** `held`: a wedding's payout account is the person's to hand over first. */
   readonly kind: "missing" | "changed" | "expired" | "failure" | "held";
   readonly tone: NoticeTone;
   readonly text: string;
@@ -68,10 +62,8 @@ interface Line {
 /** Where a wedding's link from this screen goes: its download, its co-hosts, or Money gifts. */
 export type RemovalPlace = "export" | "hosts" | "money";
 
-/** How long the removal waits after the limiter refuses one of its rounds. */
 const LIMIT_WAIT_MS = 60_000;
 
-/** A removal that keeps answering "not finished" this many times has gone wrong. */
 const MAX_ROUNDS = 400;
 
 const ROLE_WORD = {
@@ -81,7 +73,6 @@ const ROLE_WORD = {
   helper: "a helper",
 } as const satisfies Record<RemovalRole, string>;
 
-/** Why the plan did not load, in words. */
 const LOAD_FAILURE = {
   confirmation_required: "Cire couldn't load your weddings. Try again.",
   account_unavailable: "Cire couldn't load your weddings. Try again.",
@@ -92,7 +83,6 @@ const LOAD_FAILURE = {
   network: "Couldn't reach Cire. Check your connection and try again.",
 } as const satisfies Record<RemovalFailure, string>;
 
-/** Why a press did not go through, in words. */
 const ACTION_FAILURE = {
   confirmation_required:
     "Your confirmation from Musubi has run out, or this browser can't use it. Confirm on Musubi again.",
@@ -105,7 +95,6 @@ const ACTION_FAILURE = {
 
 const PARTLY_DONE = "Part of your data is removed already.";
 
-/** The muted line under the heading, by step, once the screen has a guest part. */
 const BOTH_PARTS = {
   first:
     "Keep your Musubi account and remove your Cire data as a guest, as a host, or both. Each part says what goes. Confirm on Musubi before either removes anything.",
@@ -116,18 +105,12 @@ const BOTH_PARTS = {
 const failureOf = (err: unknown): RemovalFailure =>
   err instanceof RemovalError ? err.reason : "server";
 
-/**
- * The weddings a plan lists one by one with an answer of their own: live,
- * owned by the person alone, and named by an open action. Past 100 there are
- * none: one action stands for them all.
- */
 function soleRowsOf(plan: RemovalPlan): RemovalWedding[] {
   if (plan.openActions.some((action) => action.weddingId === null)) return [];
   const named = new Set(plan.openActions.map((action) => action.weddingId));
   return plan.weddings.filter((w) => !w.deleted && w.soleOwner && named.has(w.weddingId));
 }
 
-/** The plan's actions no row answers: the one past 100, or a wedding past the list's 200. */
 function unlistedOf(plan: RemovalPlan): RemovalAction[] {
   const rows = new Set(soleRowsOf(plan).map((w) => w.weddingId));
   return plan.openActions.filter(
@@ -135,7 +118,6 @@ function unlistedOf(plan: RemovalPlan): RemovalAction[] {
   );
 }
 
-/** Whether a plan draws "Delete every wedding only you own": an action no row answers, or two rows. */
 function offersEverything(plan: RemovalPlan): boolean {
   return unlistedOf(plan).length > 0 || soleRowsOf(plan).length >= 2;
 }
@@ -199,15 +181,12 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   const { authFetch } = useAuth();
   const ids = { what: createUniqueId(), weddings: createUniqueId(), guest: createUniqueId() };
 
-  // Read once, on the way in: the code the address carried, else the one kept
-  // before the address lost it (a reload, a visit to a wedding and back).
   const [code, setCode] = createSignal<string | null>(props.code ?? keptCode());
   const [plan, setPlan] = createSignal<RemovalPlan | null>(null);
   const [phase, setPhase] = createSignal<Phase>({ kind: "loading" });
   const [answered, setAnswered] = createSignal<ReadonlySet<string>>(new Set());
   const [everything, setEverything] = createSignal(false);
   const [marks, setMarks] = createSignal<ReadonlySet<string>>(new Set());
-  /** The weddings marked for a payout account to hand over, by id. */
   const [heldMarks, setHeldMarks] = createSignal<ReadonlySet<string>>(new Set());
   const [line, setLine] = createSignal<Line | null>(null);
   const [guest, setGuest] = createSignal<GuestPlan | null>(null);
@@ -235,7 +214,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   const guestRows = () => guest()?.weddings ?? [];
   const guestMore = () => guest()?.more ?? 0;
   const guestDone = () => guestPhase() === "done";
-  /** A part shows only where there is something to remove, or once it has removed it. */
   const hasGuest = () => guestRows().length > 0 || guestMore() > 0 || guestDone();
   const guestConfirmed = () => guest()?.confirmed === true && code() !== null;
   const loadFailure = (): RemovalFailure | null => {
@@ -243,7 +221,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     return current.kind === "failed" ? current.reason : null;
   };
 
-  /** Past 100 weddings the person alone owns, one action stands for them all. */
   const many = () => actions().some((action) => action.weddingId === null);
   const actionFor = (weddingId: string): RemovalAction | undefined =>
     actions().find((action) => action.weddingId === weddingId);
@@ -259,10 +236,8 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     weddings().filter((w) => !w.deleted && !soleRows().includes(w) && !ownRows().includes(w)),
   );
   const deletedRows = createMemo(() => weddings().filter((w) => w.deleted));
-  /** Live weddings whose payout account the person holds beside another owner. */
   const heldRows = () => weddings().filter((w) => !w.deleted && w.payoutHolder === true);
 
-  /** Actions no row on screen answers: the one past 100, or a wedding past the list's 200. */
   const unlisted = createMemo(() => {
     const p = plan();
     return p ? unlistedOf(p) : [];
@@ -272,7 +247,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     return p !== null && offersEverything(p);
   };
 
-  /** The actions still without an answer. */
   const missing = (): string[] =>
     everything()
       ? []
@@ -281,7 +255,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
           .map((a) => a.id);
   const everythingMarked = () => unlisted().some((action) => marks().has(action.id));
 
-  /** Keep the answers where the trip to Musubi, or a reload, will find them. */
   function keep() {
     keepAnswers({ answered: [...answered()], deleteEverything: everything() });
   }
@@ -316,7 +289,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     if (next.size === 0 && line()?.kind === "missing") setLine(null);
   }
 
-  /** Marks every action still unanswered and moves focus to the first; false when none is. */
   function markMissing(kind: "missing" | "changed"): boolean {
     const open = missing();
     if (open.length === 0) return false;
@@ -338,13 +310,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     return true;
   }
 
-  /**
-   * Puts a plan on screen with the answers that still apply to it. "Delete
-   * every wedding only you own" applies only to a plan that offers it: on one
-   * that hides it (the rounds already taken left one such wedding, say), the
-   * answer would tick that wedding's box where it cannot be unticked, so it
-   * is dropped, here and where it is kept.
-   */
   function show(next: RemovalPlan, restore: KeptAnswers | null) {
     const open = new Set(next.openActions.map((action) => action.id));
     const offered = offersEverything(next);
@@ -362,18 +327,12 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     }
   }
 
-  /** The code no longer confirms anything: forget it, and keep the answers. */
   function dropCode() {
     forgetRemoval();
     keep();
     setCode(null);
   }
 
-  /**
-   * Reads the host plan, and the guest list unless `withGuest` is false: after
-   * a guest removal the list is known to be empty, and the done note shows
-   * instead of it.
-   */
   async function load(restore: KeptAnswers | null, withGuest = true) {
     setPhase({ kind: "loading" });
     const asked = code();
@@ -402,10 +361,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
 
   onMount(() => void load(keptAnswers()));
 
-  /**
-   * Keeps the answers, asks for a confirmation and sends the tab to Musubi;
-   * the pressed button stays busy until it has gone. Answers why it could not.
-   */
   async function leaveForMusubi(): Promise<RemovalFailure | null> {
     keep();
     try {
@@ -425,7 +380,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     }
   }
 
-  /** Step one: keep the answers, ask for a confirmation, go to Musubi. */
   async function toMusubi() {
     if (phase().kind !== "ready" || busy()) return;
     if (markMissing("missing")) return haptic("reject");
@@ -439,7 +393,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     });
   }
 
-  /** The guest part's step one: the same confirmation, with no host answer asked for. */
   async function guestToMusubi() {
     if (phase().kind !== "ready" || busy()) return;
     setGuestLine(null);
@@ -452,12 +405,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     });
   }
 
-  /**
-   * The guest part's step two: removes the account's guest links. Done, the
-   * code is spent (cire/api clears its cookie), so it is forgotten, the host
-   * answers kept, and the lists are read again for the signed-in profile. A
-   * refused confirmation goes the same way, with the line saying so.
-   */
   async function removeGuest() {
     const current = code();
     if (phase().kind !== "ready" || busy() || current === null) return;
@@ -493,7 +440,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     void load(keptAnswers(), false);
   }
 
-  /** Waits out the limiter between two rounds; false if the screen went meanwhile. */
   function wait(ms: number): Promise<boolean> {
     return new Promise((resolve) => {
       waitTimer = setTimeout(() => {
@@ -503,36 +449,24 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     });
   }
 
-  /**
-   * Marks each listed wedding whose payout account the person holds and moves
-   * focus to the first one's way to Money gifts. Run once the removal's own
-   * refusal has read the list again, so the marks are the API's, not a read
-   * from before the press.
-   */
   function markHeld(): void {
     const held = heldRows();
     setHeldMarks(new Set(held.map((w) => w.weddingId)));
     if (held.length === 0) return;
-    // Its link to Money gifts, or the note itself where there is none.
     queueMicrotask(() => {
       const note = root?.querySelector<HTMLElement>("[data-removal-held] [data-held-note]");
       (note?.querySelector<HTMLElement>("a") ?? note)?.focus();
     });
   }
 
-  /** Step two: remove, calling again for as long as the answer is "not finished". */
   async function remove() {
     const current = code();
     if (phase().kind !== "ready" || busy() || current === null) return;
     if (markMissing("missing")) return haptic("reject");
-    // A wedding the list marks as holding a payout account is still sent: the
-    // mark can be stale, and the API's `holds_payout_account` refusal decides.
     setLine(null);
     setHeldMarks(new Set<string>());
     let rounds = 0;
     setPhase({ kind: "removing", rounds, waiting: false });
-    /* Sequential by design: each round removes up to three weddings the
-       person owns, and the next must not start until it has answered. */
     // oxlint-disable no-await-in-loop
     while (rounds <= MAX_ROUNDS) {
       let outcome: Awaited<ReturnType<typeof removeCireData>>;
@@ -546,9 +480,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         if (isAuthExpired(err)) return redirectToLogin();
         if (disposed) return;
         const reason = failureOf(err);
-        // Past the first round the person has already pressed Remove: a
-        // refused round waits out the limiter and carries on, for as long as
-        // the confirmation lasts.
         if (reason === "limit" && rounds > 0) {
           setPhase({ kind: "removing", rounds, waiting: true });
           if (!(await wait(LIMIT_WAIT_MS))) return;
@@ -570,9 +501,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         continue;
       }
       if (outcome.status === "holds_payout_account") {
-        // The API's own words, as given, and the list read again, so each
-        // wedding whose account the person holds says where to hand it over,
-        // and is marked.
         haptic("reject");
         const partly = rounds > 0 ? `${PARTLY_DONE} ` : "";
         setLine({ kind: "held", tone: "danger", text: `${partly}${outcome.message}` });
@@ -580,7 +508,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         if (!disposed) markHeld();
         return;
       }
-      // Answers missing on the rows as they stand now: the fresh list.
       const fresh = outcome;
       haptic("reject");
       batch(() => {
@@ -602,7 +529,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     return stopped("server", rounds);
   }
 
-  /** The removal stopped short: say why, and show what is left. */
   function stopped(reason: RemovalFailure, rounds: number) {
     const partly = rounds > 0 ? `${PARTLY_DONE} ` : "";
     setLine({
@@ -614,7 +540,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
       dropCode();
       return void load(null);
     }
-    // What is left is not what was on screen once a round has gone through.
     if (rounds > 0) return void load(null);
     setPhase({ kind: "ready" });
   }
@@ -625,7 +550,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     props.onCancel();
   }
 
-  /** A wedding's download, co-hosts or Money gifts, as a link the dashboard follows. */
   const linkTo = (weddingId: string, place: RemovalPlace): InAppLink => ({
     href: serializeRoute(
       place === "money"
@@ -634,20 +558,17 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     ),
     onOpen: () => props.onOpen(weddingId, place),
   });
-  /** Money gifts, where this wedding's payout account is handed over, when it can be opened. */
   const moneyLinkFor = (weddingId: string): InAppLink | null =>
     props.canOpen(weddingId) && (props.canOpenMoney ?? props.canOpen)(weddingId)
       ? linkTo(weddingId, "money")
       : null;
 
   const hasRows = () => weddings().length > 0 || (plan()?.more ?? 0) > 0;
-  /** No list has answered yet: the loader stands alone under the header. */
   const firstLoad = () => phase().kind === "loading" && plan() === null;
 
   return (
     <div ref={root} class="flex w-full max-w-3xl flex-col gap-6" data-remove-cire-data>
       <header class="flex flex-col gap-1.5">
-        {/* The step is what the heading does not say (DESIGN.md §3). */}
         <Eyebrow>{confirmed() ? "Step 2 of 2" : "Step 1 of 2"}</Eyebrow>
         <h2 class="font-display text-text text-ui-lg leading-ui-tight font-light">
           Remove your Cire data
@@ -769,8 +690,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         </section>
       </Show>
 
-      {/* Drawn once the first load answers, with the guest part above it, so
-          nothing lands above a card the person is already reading. */}
       <Show when={!firstLoad()}>
         <section aria-labelledby={ids.what} class={`${cardClass({ padding: "lg" })} gap-3`}>
           <h3 id={ids.what} class="font-display text-text text-ui-md leading-ui-tight font-light">
@@ -826,8 +745,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         </Match>
 
         <Match when={plan()}>
-          {/* While it leaves for Musubi or removes, nothing in the list can be
-              changed or followed: an answer changed now would not be the one sent. */}
           <section aria-labelledby={ids.weddings} inert={busy()} class="flex flex-col gap-4">
             <div class="flex flex-col gap-1">
               <h3
@@ -1002,7 +919,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
               </Show>
 
               <Show when={(plan()?.more ?? 0) > 0}>
-                {/* The figure alone is tabular: the face's tabular set widens a full stop too. */}
                 <p class={hintClass}>
                   And <span data-numeric>{plan()!.more}</span> more{" "}
                   {plan()!.more === 1
@@ -1076,7 +992,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   );
 }
 
-/** One group of rows, under a muted label that names what happens to them. */
 function Group(props: { label: string; count: number | null; children: JSX.Element }) {
   const id = createUniqueId();
   return (
@@ -1094,12 +1009,10 @@ function Group(props: { label: string; count: number | null; children: JSX.Eleme
   );
 }
 
-/** A wedding's name, in the display face, breaking anywhere: a host wrote it. */
 function WeddingName(props: { wedding: RemovalWedding }) {
   return <p class={nameClass}>{props.wedding.name}</p>;
 }
 
-/** The two ways to keep something of a wedding the person alone owns. */
 function KeepLinks(props: {
   wedding: RemovalWedding;
   canOpen: boolean;
@@ -1131,12 +1044,6 @@ function KeepLinks(props: {
   );
 }
 
-/**
- * A wedding whose Stripe account the person holds beside another owner: where
- * to hand it over before the removal can go through, and, once a press found
- * it still held, a mark saying so. Promises no step beyond Money gifts: the
- * next is Musubi's own confirmation, which the screen already describes.
- */
 function HeldAccount(props: { canOpen: boolean; money: InAppLink | null; marked: boolean }) {
   return (
     <>
@@ -1166,7 +1073,6 @@ function HeldAccount(props: { canOpen: boolean; money: InAppLink | null; marked:
   );
 }
 
-/** While the removal runs: one pulsing line, and why it is taking a while. */
 function RemovingStatus(props: { phase: Phase }) {
   const removing = () => (props.phase.kind === "removing" ? props.phase : null);
   return (

@@ -27,14 +27,9 @@ const workflowText = () =>
     new URL("../../../../.github/workflows/cire-d1-latency-probe.yml", import.meta.url),
   ).text();
 
-/** A limiter binding with the given `simple` table, for the refusal cases. */
 const limiterWith = (simple: string) =>
   `name = "CLAIM_SESSION_RATE_LIMITER"\ntype = "ratelimit"\nnamespace_id = "1002"\nsimple = ${simple}`;
 
-/**
- * The smallest config `readDevTarget` accepts: the top-level limiter the probe
- * paces itself by. The limiter cases below break one piece of it.
- */
 const configToml = ({
   limiter = 'name = "CLAIM_SESSION_RATE_LIMITER"\ntype = "ratelimit"\nnamespace_id = "1002"\nsimple = { limit = 60, period = 60 }',
 }: { limiter?: string } = {}) => `
@@ -45,7 +40,6 @@ ${limiter}
 const DEV_DOMAIN = "dev-zone.example";
 const DEV_ORIGIN = `https://api.cire.${DEV_DOMAIN}`;
 
-/** `readDevTarget` with the dev domain the workflow passes and the given origin. */
 const target = (origin: string | undefined, toml = configToml()) =>
   readDevTarget({ origin, devDomain: DEV_DOMAIN }, toml);
 
@@ -80,7 +74,6 @@ describe("readDevTarget", () => {
     `https://${DEV_DOMAIN}`,
     "dev zone.example",
     `-${DEV_DOMAIN}`,
-    // 254 characters: one past the longest DNS name.
     `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(62)}`,
   ])("refuses a DEV_DOMAIN that is not a bare lower-case domain: %p", (devDomain) => {
     expect(() => readDevTarget({ origin: DEV_ORIGIN, devDomain }, configToml())).toThrow(
@@ -109,7 +102,6 @@ describe("readDevTarget", () => {
       ...PRODUCTION_ZONES,
       "api.cireweddings.com",
       "id.musubi.social",
-      // Ends in the same letters as the dev domain, but is not under it.
       `api.not${DEV_DOMAIN}`,
       "api.cire.other-zone.example",
     ]) {
@@ -143,7 +135,6 @@ describe("readDevTarget", () => {
       periodSeconds: 60,
     });
     expect(target(`https://${DEV_DOMAIN}`).origin).toBe(`https://${DEV_DOMAIN}`);
-    // One-letter labels, and a name of exactly 253 characters, are domains.
     for (const devDomain of [
       "d.example",
       `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`,
@@ -170,11 +161,6 @@ describe("readDevTarget", () => {
   });
 
   it("fits the longest allowed run inside the workflow's timeout", async () => {
-    // The pauses alone, at the committed budget, for the most pairs the
-    // workflow accepts. A quarter of the job is left for checkout, Bun setup,
-    // the install and the requests themselves. A tighter limiter, a larger
-    // sample cap or a shorter timeout fails here rather than on the next
-    // manual run.
     const committed = target(DEV_ORIGIN, await committedToml());
     const timeout = /timeout-minutes:\s*(\d+)/.exec(await workflowText())?.[1];
     expect(timeout).toBeDefined();
@@ -202,8 +188,6 @@ describe("readDevTarget", () => {
     ).toThrow("CLAIM_SESSION_RATE_LIMITER");
   });
 
-  // `spacingMs` divides by both values; a missing or odd one would pace the
-  // run at NaN and trip the limiter in the first minute.
   it.each([
     "{ limit = 0, period = 60 }",
     "{ limit = 1.5, period = 60 }",
@@ -237,8 +221,6 @@ describe("the probe workflow", () => {
       jobs: { probe: { environment?: string; steps: readonly ProbeStep[] } };
     };
     const { environment, steps } = workflow.jobs.probe;
-    // The job installs only what dev-hosts needs (scripts/tests/deploy-workflows.test.ts
-    // holds the filter); either way it installs from the lockfile.
     const install = steps.findIndex(
       (step) => step.run?.startsWith("bun install --frozen-lockfile") === true,
     );
@@ -250,7 +232,6 @@ describe("the probe workflow", () => {
     expect(steps[hosts]?.run).toBe("bun run --cwd shared/infra dev-hosts -- --stage dev");
     expect(install < hosts && hosts < probe).toBe(true);
     expect(steps[probe]?.env?.CIRE_API_ORIGIN).toBe("${{ steps.hosts.outputs.cire_api_origin }}");
-    // The probe allows only a host under the dev domain, so it reads it too.
     expect(steps[probe]?.env?.DEV_DOMAIN).toBe("${{ vars.DEV_DOMAIN }}");
   });
 });
@@ -291,7 +272,6 @@ describe("probeRequests", () => {
 });
 
 describe("percentile", () => {
-  // Expected values are numpy's default method (linear, Hyndman-Fan type 7).
   it("interpolates between closest ranks", () => {
     expect(percentile([1, 2, 3, 4, 5], 0.1)).toBeCloseTo(1.4, 10);
     expect(percentile([1, 2, 3, 4, 5], 0.5)).toBe(3);
@@ -329,20 +309,17 @@ describe("summarise", () => {
     expect(summary.n).toBe(5);
     expect(summary.control.p50).toBe(30);
     expect(summary.query.p50).toBe(70);
-    // Differences 30, 25, 40, 50, 30 → sorted 25, 30, 30, 40, 50.
     expect(summary.difference.p10).toBeCloseTo(27, 10);
     expect(summary.difference.p50).toBe(30);
     expect(summary.difference.p90).toBeCloseTo(46, 10);
   });
 
   it("headlines the difference of the medians, not the median difference", () => {
-    // 70 − 30, where the median of the paired differences above is 30.
     expect(summarise(pairs).costOfOneQuery).toBe(40);
   });
 });
 
 describe("isBelowFloor", () => {
-  // The wiki states the threshold: a cost under 5 ms fails the run.
   it("flags a cost under 5 ms, and only that", () => {
     expect(isBelowFloor(summarise([{ control: 20, query: 24.9 }]))).toBe(true);
     expect(isBelowFloor(summarise([{ control: 20, query: 25 }]))).toBe(false);
@@ -387,7 +364,6 @@ describe("checkProbeResponse", () => {
 });
 
 describe("measurePairs", () => {
-  /** A fake clock: control always 10 ms, query always 50 ms, colo by call. */
   const fake = () => {
     const calls: Arm[] = [];
     let sleeps = 0;
@@ -427,7 +403,6 @@ describe("measurePairs", () => {
     const { pairs, colos } = await measurePairs({ warmUp: 3, samples: 4, ...clock });
 
     expect(pairs).toHaveLength(4);
-    // Calls 7-14 are measured; every third call overall is EWR (9 and 12).
     expect(colos).toEqual({ IAD: 6, EWR: 2 });
   });
 

@@ -29,9 +29,6 @@ export async function turnstileGate(
 ): Promise<{ status: number; error: string } | null> {
   if (!verifier) return null;
 
-  // The widget token rides in the JSON body alongside the form fields. Read it
-  // defensively — a non-object / missing field fails closed via the verifier's
-  // own missing-token branch.
   const token =
     rawBody && typeof rawBody === "object" && "turnstileToken" in rawBody
       ? (rawBody as { turnstileToken?: unknown }).turnstileToken

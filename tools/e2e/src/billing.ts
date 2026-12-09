@@ -1,36 +1,3 @@
-/**
- * A stand-in for the billing Worker (`@musubi/billing-api`), so cire-api's
- * vendor gate runs end to end with no Stripe account behind it.
- *
- * cire-api sends its `BILLING` binding's calls here when `BILLING_HTTP_URL`
- * is a loopback origin (`cire/api/src/lib/local-billing.ts`, read only by
- * `src/local.ts`): each is `POST /<method>` with the call's arguments as a
- * JSON array. It answers:
- *
- *  - `POST /check` — `[ref, feature]`. Whether the organisation `ref` names
- *    holds `vendor_pro`, in the Worker's own answer shape: an active
- *    subscription, or none. A reference the Worker would refuse (not
- *    `<issuer origin>:<organisation id>`, split at its last `:`, as
- *    `musubi/billing-api/src/refs.ts` reads it) answers `invalid_ref`; any
- *    other feature, `unknown_feature`;
- *  - every other method — `{ ok: false, error: "unavailable" }`, which
- *    cire-api reads as billing not answering. No flow buys a plan here.
- *
- * An organisation holds `vendor_pro` when its reference is in the set the
- * stand-in starts with (`BILLING_ACTIVE_AT_BOOT` in `config.ts`) or a flow
- * has since switched it on; every other organisation does not, so cire-api
- * sends its enquiries by email.
- *
- * What only Stripe could change, the flow asks of it at `/__e2e/billing/…`:
- *
- *  - `POST /__e2e/billing/state` — `{ ref, active }`: the organisation's
- *    subscription starts or ends, as a webhook would record it;
- *  - `GET /__e2e/billing/calls` — every call it has served, oldest first,
- *    with its method, reference and feature.
- *
- * Anything else is a 404.
- */
-
 /** One call the stand-in served. `ref` and `feature` are `""` where the call had none. */
 export interface BillingCall {
   readonly method: string;
@@ -46,7 +13,6 @@ export interface BillingServer {
 
 const UNAVAILABLE = { ok: false, error: "unavailable" } as const;
 
-/** True when `ref` is `<issuer origin>:<organisation id>`, as the Worker parses it. */
 function wellFormedRef(ref: string): boolean {
   const at = ref.lastIndexOf(":");
   if (at < 0) return false;
@@ -62,7 +28,6 @@ function wellFormedRef(ref: string): boolean {
   );
 }
 
-/** The `check` answer for a reference, as the Worker gives it. */
 function checkAnswer(active: ReadonlySet<string>, ref: string, feature: string) {
   if (!wellFormedRef(ref)) return { ok: false, error: "invalid_ref" } as const;
   if (feature !== "vendor_pro") return { ok: false, error: "unknown_feature" } as const;
@@ -103,6 +68,10 @@ export function startBillingServer(port: number, activeAtBoot: Iterable<string>)
       const feature = method === "check" && typeof list[1] === "string" ? list[1] : "";
       calls.push({ method, ref, feature });
       if (method === "check") return Response.json(checkAnswer(active, ref, feature));
+      if (method === "forget") {
+        if (!wellFormedRef(ref)) return Response.json({ ok: false, error: "invalid_ref" });
+        return Response.json({ ok: true, forgotten: active.delete(ref) });
+      }
       return Response.json(UNAVAILABLE);
     },
   });

@@ -48,12 +48,6 @@ export type ConsentSource = (typeof rsvps.$inferSelect)["consentSource"];
  *  household's alike. */
 export class PlusOneChanged extends Data.TaggedError("PlusOneChanged") {}
 
-/**
- * True while guest `guestId`'s row carries `name`: first and last name joined
- * by a space, compared trimmed. Evaluated inside the statement it sits in, so
- * it reads the row as that statement finds it. Stored names are trimmed on
- * write, so SQLite's `trim()` only ever meets the joining space.
- */
 function namedNow(guestId: string, name: string): SQL {
   return sql`EXISTS (SELECT 1 FROM ${guests} WHERE ${guests.id} = ${guestId} AND trim(${guests.firstName} || ' ' || ${guests.lastName}) = ${name.trim()})`;
 }
@@ -113,8 +107,6 @@ export function isDietaryConsentCurrent(row: {
   return row.source === "guest" && row.version === DIETARY_CONSENT_VERSION;
 }
 
-/** Which writer class a provenance value belongs to, for the upsert counter:
- *  only an organiser's attestation is an organiser write. */
 function writerOf(source: ConsentSource): RsvpWriter {
   return source === "organiser_attested" ? "organiser" : "guest";
 }
@@ -125,48 +117,16 @@ export interface RsvpInput {
   eventId: string;
   status: "attending" | "declined" | "maybe";
   dietary: string;
-  // The guest's picks from the closed vocabulary. Stored canonically ordered and
-  // deduplicated by `serialisePresets`, so one selection has one stored string.
   dietaryPresets: readonly DietaryPreset[];
-  // True only when consent is present AND there is dietary data to authorise —
-  // presets or free text, since both are special-category (the route already
-  // collapses those conditions). Stamps an Art. 9(2)(a) consent record; false
-  // clears any prior record (e.g. the guest cleared their whole answer).
   dietaryConsent: boolean;
-  // Who recorded the row + the consent basis. Optional; defaults to `guest`
-  // (the invite write path). The organiser endpoint passes `organiser_attested`
-  // so the row is distinguishable and its dietary consent is attested, not
-  // self-given; the invite passes `inviter_attested` for a plus-one's reply.
-  // Stamped into `rsvps.consent_source`.
   consentSource?: ConsentSource;
-  // Whether the reply is a plus-one's. Read only to choose an organiser's
-  // attestation version (`dietaryConsentVersionFor`): the organiser ticks other
-  // words for a plus-one than for a guest. Optional; defaults to false.
   plusOne?: boolean;
-  // The household member whose session sent this reply; null (the default)
-  // for an organiser's write. Written on every upsert, so a later writer
-  // always replaces an earlier one's stamp.
   submittedByGuestId?: string | null;
-  // The write carried a musubi sign-in matching that member's account link.
   submittedViaLink?: boolean;
-  // The organiser (OSN profile id) making this write; null (the default) for a
-  // household's. Written on every upsert, so it always names the row's latest
-  // organiser writer, and also names the attester of an organiser's consent
-  // record.
   recordedByOsnProfileId?: string | null;
-  // The full name the household attested this reply's dietary data for. Set,
-  // the reply is written only while the guest's row carries that name, tested
-  // inside the reply's own statement: otherwise the statement fails, and with
-  // it the D1 batch it rides in. Only `submitRsvpsAndList` answers that as
-  // `PlusOneChanged`; no other caller sets it.
   attestedName?: string;
 }
 
-/**
- * The columns one reply writes: `values` for a new row, `set` for the
- * conflict-update over an existing one. Every upsert shape builds from this,
- * so a plain and a guarded write store the same thing.
- */
 function rsvpUpsertRow(input: RsvpInput, now: Date) {
   const consentSource: ConsentSource = input.consentSource ?? "guest";
   const dietaryConsentAt = input.dietaryConsent ? now : null;
@@ -178,21 +138,13 @@ function rsvpUpsertRow(input: RsvpInput, now: Date) {
   const set = {
     status: input.status,
     dietary: input.dietary,
-    // Serialised once: the insert and the conflict-update store the same value.
     dietaryPresets: serialisePresets(input.dietaryPresets),
     dietaryConsentAt,
     dietaryConsentVersion,
-    // Overwrite the writer/consent provenance too: an organiser recording over
-    // a guest's reply (or vice-versa) must repoint this so the row reflects
-    // who last wrote it.
     consentSource,
-    // And who sent it: an organiser's write clears a member's stamp, and a
-    // member's write clears an organiser's.
     submittedByGuestId,
     submittedViaLink: submittedByGuestId !== null && (input.submittedViaLink ?? false),
     recordedByOsnProfileId,
-    // Only an organiser's own consent record names an attester; a guest's or a
-    // household's record, or none, names nobody.
     dietaryAttestedByOsnProfileId:
       dietaryConsentVersion !== null && consentSource === "organiser_attested"
         ? recordedByOsnProfileId
@@ -210,12 +162,6 @@ function rsvpUpsertRow(input: RsvpInput, now: Date) {
   };
 }
 
-/**
- * Build one `INSERT … ON CONFLICT DO UPDATE` per input. The single place that
- * knows the upsert shape — {@link rsvpService.submitRsvps} and
- * {@link rsvpService.submitRsvpsAndList} both call this instead of building
- * their own, so the two paths cannot drift apart.
- */
 function buildRsvpUpsertStatements(
   db: Db,
   inputs: readonly RsvpInput[],
@@ -223,10 +169,6 @@ function buildRsvpUpsertStatements(
 ): BatchItem<"sqlite">[] {
   return inputs.map((input) => {
     const { values, set } = rsvpUpsertRow(input, now);
-    // An attested reply carries its name test in the VALUES row: NULL for the
-    // NOT NULL status when the name has moved. SQLite checks NOT NULL before it
-    // looks for a conflict, and an upsert does not step in for NOT NULL, so the
-    // statement fails whether or not a reply is already stored.
     const status =
       input.attestedName === undefined
         ? values.status
@@ -250,15 +192,6 @@ export function withoutSubmitter<T extends { submittedBy?: unknown }>(
   return rest;
 }
 
-/**
- * The stored row, before {@link toRsvpRecord} widens it.
- *
- * `dietary_presets` is one comma-separated string in the column and an array in
- * every consumer, so the two shapes need separate names — the read-back rides as
- * the trailing statement of a `db.batch()` and is cast to its row type, and a
- * cast straight to {@link RsvpRecord} would quietly claim the parse had already
- * happened.
- */
 type RsvpRow = Omit<RsvpRecord, "dietaryPresets" | "dietaryConsentCurrent" | "submittedBy"> & {
   dietaryPresets: string;
   dietaryConsentVersion: string | null;
@@ -268,9 +201,6 @@ type RsvpRow = Omit<RsvpRecord, "dietaryPresets" | "dietaryConsentCurrent" | "su
   submittedByFirstName: string | null;
 };
 
-/** The stored row as the invite reads it. The consent version, its writer and
- *  the plus-one link are read only to answer `dietaryConsentCurrent`, and are
- *  taken off here so none of them reaches the response. */
 function toRsvpRecord(row: RsvpRow): RsvpRecord {
   const {
     dietaryConsentVersion,
@@ -295,14 +225,6 @@ function toRsvpRecord(row: RsvpRow): RsvpRecord {
   };
 }
 
-/**
- * Build the read-back select for a family's RSVPs. The single place that
- * knows the read-back shape — {@link rsvpService.getRsvpsForFamily} and
- * {@link rsvpService.submitRsvpsAndList} both call this instead of building
- * their own. Deliberately unexecuted (no `.all()`): it must ride either as a
- * `db.batch()` array element (keyed only on `familyId`) or, directly
- * awaited, resolve to the same rows on bun:sqlite.
- */
 function buildFamilyRsvpsQuery(db: Db, familyId: string) {
   const submitter = alias(guests, "submitter");
   return db
@@ -402,10 +324,6 @@ export const rsvpService = {
       const { values, set } = rsvpUpsertRow(input, new Date());
       const named = namedNow(input.guestId, name);
 
-      // The SELECT lists its values in the table's column order, which is the
-      // column list drizzle writes for an INSERT … SELECT. Raw values skip the
-      // columns' encoders, so the timestamps and the boolean go through them by
-      // hand: drizzle stores a timestamp as epoch seconds, a boolean as 0 or 1.
       const encoded = {
         id: sql`${values.id}`,
         guestId: sql`${values.guestId}`,
@@ -430,8 +348,6 @@ export const rsvpService = {
         return encoded[key as keyof typeof encoded];
       });
 
-      // The outer SELECT keeps its WHERE: without one, SQLite would read
-      // `ON CONFLICT` as part of the SELECT.
       const written = yield* dbQuery(() =>
         db
           .insert(rsvps)
@@ -486,8 +402,6 @@ export const rsvpService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Whether the row holds a dietary answer or its consent record, which
-      // this save keeps along with whoever gave it.
       const holdsDietary = sql`${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${rsvps.dietaryConsentVersion} IS NOT NULL`;
       const now = new Date();
       const upsert = db
@@ -512,7 +426,6 @@ export const rsvpService = {
           target: [rsvps.guestId, rsvps.eventId],
           set: {
             status: input.status,
-            // An organiser wrote the status, so no household member sent it.
             submittedByGuestId: null,
             submittedViaLink: false,
             consentSource: sql`CASE WHEN ${holdsDietary} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
@@ -537,8 +450,6 @@ export const rsvpService = {
         },
         now,
       );
-      // The upsert runs first: on bun:sqlite, which runs the two one at a time
-      // with no transaction, a failed upsert never leaves a record behind.
       const results = yield* dbQuery(() => commitBatchResults(db, [upsert, record]));
       const rows = results[0] as readonly {
         status: RsvpInput["status"];
@@ -548,7 +459,6 @@ export const rsvpService = {
       }[];
       const row = rows[0];
       if (!row) return yield* Effect.die(new Error("rsvp upsert returned no row"));
-      // The organiser wrote it, whatever the row's consent basis stays.
       yield* Effect.sync(() => metricRsvpUpserted(input.status, "organiser", "ok"));
       return {
         status: row.status,
@@ -619,9 +529,6 @@ export const rsvpService = {
         lastByPair.set(key, input);
       }
       const replies = [...lastByPair.values()];
-      // One attested reply per guest leads, so every attested name is tested
-      // in the first batch; then the rest of the attested replies; then the
-      // replies with no name to test.
       const leads = new Map<string, RsvpInput>();
       for (const reply of replies) {
         if (reply.attestedName !== undefined && !leads.has(reply.guestId)) {

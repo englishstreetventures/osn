@@ -79,13 +79,11 @@ describe("zapBridge", () => {
         expect(chat.title).toBe("Event Chat");
         expect(chat.eventId).toBe("evt_test1");
 
-        // Verify the event now has a chatId.
         const eventRows = yield* Effect.promise(() =>
           pulseDb.select({ chatId: events.chatId }).from(events).where(eq(events.id, "evt_test1")),
         );
         expect(eventRows[0]!.chatId).toBe(chat.id);
 
-        // Verify creator was added as admin.
         const members = yield* Effect.promise(() =>
           zapDb.select().from(chatMembers).where(eq(chatMembers.chatId, chat.id)),
         );

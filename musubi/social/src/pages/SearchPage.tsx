@@ -33,7 +33,6 @@ export function SearchPage() {
   const actions = useSearchActions(controller);
 
   let inputRef: HTMLInputElement | undefined;
-  // The tab exists to search, so the keyboard should already be up on arrival.
   onMount(() => inputRef?.focus());
 
   const hasResults = () => controller.people().length > 0 || controller.organisations().length > 0;
@@ -46,9 +45,6 @@ export function SearchPage() {
         when={session()}
         fallback={<SignedOutNote>Sign in to search people and organisations.</SignedOutNote>}
       >
-        {/* The "@" sits ahead of the box rather than over it: `Input` owns its
-            padding, and this is the treatment `@shared/ui`'s own `UsernameInput`
-            gives the same glyph. */}
         <div class="mb-6 flex items-center gap-2">
           <label class="sr-only" for="search-page-input">
             Search people and organisations
@@ -68,8 +64,6 @@ export function SearchPage() {
           />
         </div>
 
-        {/* A refused connect or accept: under the field, above the results
-            whose row it names. */}
         <SearchFailure actions={actions} class="mb-4" />
 
         <Show

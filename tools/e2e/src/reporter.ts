@@ -1,10 +1,3 @@
-/**
- * Playwright reporter that writes `results.json`: one record per flow, sorted,
- * with the flow's own status. A flow that failed before its fixture could
- * attach a record still appears, with its status and empty lists, so a red run
- * can never produce a file that reads as green.
- */
-
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 

@@ -11,11 +11,8 @@ export type ErrorClasses = {
   readonly error_code?: string;
 };
 
-/** Deep enough for a route's wrapper, drizzle's error and the driver's. */
 const MAX_DEPTH = 8;
-/** A class name. Anything else is logged as `?`, so a `name` cannot carry text. */
 const CLASS_NAME = /^[A-Za-z_$][\w$]{0,63}$/;
-/** A driver or system code (`SQLITE_BUSY`, `ECONNRESET`); anything else is skipped. */
 const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 /**

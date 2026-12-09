@@ -18,11 +18,6 @@ import {
 } from "../../src/services/accountErasure";
 import { cancelSeries, createSeries } from "../../src/services/series";
 
-// Integration tests against a REAL (workerd-backed) D1 database via Miniflare.
-// These exercise the ASYNCHRONOUS D1 driver path the `dev`/`staging`/`prod`
-// environments use — specifically the `commitBatch` → `db.batch([...])` branch
-// of the account-erasure flows, which bun:sqlite (the unit suite) never reaches.
-
 /* eslint-disable no-await-in-loop */
 
 let mf: Miniflare;
@@ -66,9 +61,6 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
     expect(status.scheduled).toBe(true);
   });
 
-  // Both erasure batches run over hosted rows here: on D1 the statements of a
-  // batch run in order inside one transaction, which is what `requestErasure`'s
-  // second events UPDATE and `cancelErasure`'s CASE update rely on.
   it("cancelErasure clears the job via the async batch path", async () => {
     const now = new Date();
     const hosted = (id: string) => ({
@@ -124,17 +116,6 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
     expect(kept.hardDeleteAt).toBeNull();
   });
 
-  // `hostedEventIds` is read unbounded, then bound into four DELETEs inside
-  // one atomic commitBatch via `jsonEachIn` — a single JSON parameter per
-  // statement rather than one per id, so an account that hosted more than
-  // ~100 events stays under D1's 100-bound-parameter cap. The deletes are
-  // deliberately one batch, so a failing statement rolls every statement
-  // back: a purge cannot partially complete, which makes the cap the
-  // difference between completing and never completing for exactly the
-  // accounts with the most data to erase.
-  //
-  // This has to run against real D1; bun:sqlite enforces no bind cap, so the
-  // unit tier passes against the bug.
   it("purges an account that hosted more than 100 events", async () => {
     const now = new Date();
     const hosted = Array.from({ length: 150 }, (_, i) => ({
@@ -153,27 +134,16 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
       createdAt: now,
       updatedAt: now,
     }));
-    // Seeded through the helper this batch introduces, not `.values(rows)`.
-    // A 150-row `.values()` insert is itself over D1's bind cap — the first
-    // draft of this test hit `too many SQL variables` while setting up the
-    // fixture for a bug about `too many SQL variables`. That the seeding works
-    // at all is a second, incidental proof the helper does what it claims on
-    // real D1.
     await rawDb.run(insertManyViaJsonEach(events, hosted));
 
     const out = await run(purgeAccount("acc_bulk", ["usr_bulk"], { deleteEverything: true }));
     expect(out).toMatchObject({ purged: 1, alreadyProcessed: false });
 
-    // The whole point: the events are gone, which means the batch committed
-    // rather than rolling back on a bind-cap error.
     const left = await rawDb.select({ id: events.id }).from(events).all();
     expect(left.filter((e) => e.id.startsWith("evt_bulk_"))).toHaveLength(0);
   });
 
   it("keeps an answered series' instance for its guests and deletes the series, on D1's foreign keys", async () => {
-    // The series has two instances: one answered cancel (kept, taken out of
-    // the series), one deleted with the series' own answer. The series row
-    // can go only once no event names it, which D1 enforces.
     const { series } = await run(
       createSeries(
         {
@@ -262,15 +232,12 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
     const first = await run(purgeAccount("acc_3", ["usr_p3"]));
     expect(first).toMatchObject({ purged: 1, alreadyProcessed: false });
 
-    // Second call finds the ledger row written by the first batch → no-op.
     const second = await run(purgeAccount("acc_3", ["usr_p3"]));
     expect(second).toMatchObject({ purged: 0, alreadyProcessed: true });
   });
 });
 
 describe("pulse/api series cancel over real D1 (Miniflare)", () => {
-  // The instances and the series are cancelled in one batch: one request, one
-  // transaction, and the count comes from the first statement's RETURNING.
   it("cancelSeries sends one batch and counts the instances it cancelled", async () => {
     const { series } = await run(
       createSeries(

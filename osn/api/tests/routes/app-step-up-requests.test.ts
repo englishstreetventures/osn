@@ -1,17 +1,3 @@
-/**
- * An app's step-up request, end to end through `createApp`: cire-api begins it
- * over ARC for one profile, bound to the hash of a secret its cookie holds in
- * the asking browser; the person confirms it on Musubi with a step-up; osn-api
- * hands that browser back a code; cire-api verifies the request with the
- * secret's hash and the code. Every store call reaches the Durable Object
- * stand-in, as on a deployed tier, so a request begun by one route is the one
- * the next route reads.
- *
- * Read by whoever changes `services/auth/app-step-up.ts`, the routes in
- * `routes/internal-account.ts` and `routes/auth/step-up.ts`, or cire-api's
- * removal of a person's Cire data, which spends these requests.
- */
-
 import { createHash, randomBytes } from "node:crypto";
 
 import { serviceAccountKeys, serviceAccounts } from "@osn/db/schema";
@@ -67,7 +53,6 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
 
-/** Registers `serviceId` with `step-up:verify` and answers ARC headers signed as it. */
 async function arcCaller(
   run: <A, E>(effect: Effect.Effect<A, E, Db>) => Promise<A>,
   serviceId: string,
@@ -99,8 +84,6 @@ async function arcCaller(
       );
     }),
   );
-  // A fresh token each call, so a test that moves the clock past a token's
-  // life still sends a live one.
   return () =>
     createArcToken(kp.privateKey, {
       iss: serviceId,
@@ -110,11 +93,6 @@ async function arcCaller(
     });
 }
 
-/**
- * `ns`, with a gate on the `app_step_up` objects' reads. Once armed with `n`,
- * each read runs and none answers until `n` have arrived, so `n` confirms
- * have all read the pending request before any of them can write.
- */
 function gatedReads(ns: CoordinationNamespace) {
   let armed: { n: number; arrived: (() => void)[] } | null = null;
   const gated: CoordinationNamespace = {
@@ -148,10 +126,6 @@ function gatedReads(ns: CoordinationNamespace) {
   };
 }
 
-/**
- * Two accounts, each signed in once; the first with a second profile. Every
- * route through one `createApp` over the Durable Object stand-in.
- */
 async function harness() {
   const fake = createFakeNamespace();
   const reads = gatedReads(fake.ns);
@@ -163,8 +137,6 @@ async function harness() {
     includeObservabilityPlugin: false,
   });
   const app = createApp(built.deps);
-  // Mints step-up tokens and sessions; never verifies one, so its own
-  // in-memory stores never stand in for the app's.
   const auth = createAuthService(built.deps.authConfig);
   const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
     Effect.runPromise(effect.pipe(Effect.provide(layer)) as Effect.Effect<A, E>);
@@ -248,11 +220,6 @@ async function harness() {
         body: JSON.stringify({ step_up_token: stepUpToken }),
       }),
     );
-  /**
-   * A step-up token of `who` for `purpose`. By default a passkey's, asserted by
-   * a credential the account has held for a month, which every app-data gate
-   * admits; `asserting: null` mints one that names no credential.
-   */
   const stepUpToken = (
     who: typeof a,
     purpose: AppDataPurpose,
@@ -269,7 +236,6 @@ async function harness() {
           : (asserting ?? (factor === "passkey" ? heldForAMonth() : undefined)),
       ),
     );
-  /** Pulse's or Zap's purpose, spent as a token by that app for `a`'s profile. */
   const spend = (purpose: "pulse_app_delete" | "zap_app_delete", token: string) =>
     internal("/step-up/verify", purpose === "pulse_app_delete" ? pulseArc : zapArc, {
       purpose,
@@ -277,7 +243,6 @@ async function harness() {
       token,
     });
 
-  /** Begins a request for `who` and answers its id and the browser's secret. */
   const begun = async (who: { id: string } = a) => {
     const s = secret();
     const res = await begin({ profile_id: who.id, binding: sha256(s) });
@@ -286,7 +251,6 @@ async function harness() {
     return { id: request_id, secret: s };
   };
 
-  /** Begins and confirms a request for `a`; answers its id, secret and code. */
   const confirmed = async () => {
     const { id, secret: s } = await begun();
     const res = await confirm(id, a.accessToken, await stepUpToken(a, "cire_app_delete"));
@@ -323,16 +287,13 @@ async function harness() {
 
 type AppDataPurpose = "cire_app_delete" | "pulse_app_delete" | "zap_app_delete";
 
-/** How long a passkey added by emailed link, authenticator code or recovery is held. */
 const HOLD_S = 72 * 60 * 60;
 
-/** The two factors an app-data gate refuses outright, as a test names them. */
 const STEP_UP_BY = {
   otp: "an emailed-link step-up",
   totp: "an authenticator-code step-up",
 } as const;
 
-/** A credential the account has held for a month, with full standing. */
 const heldForAMonth = (): AssertingCredential => ({
   id: "pk_aaaaaaaaaaaa",
   provenance: "webauthn",
@@ -344,8 +305,6 @@ const callsOn = (fake: FakeNamespace, store: string) =>
 
 describe("the return address an app's request may name", () => {
   it("is the configured portal origin, and on a deployed tier with none there is no return at all", () => {
-    // Red on a check by scheme alone: anyone holding cire-api's ARC key could
-    // send a confirmation's code to an origin of their own.
     const configured = appStepUpReturnConfig({
       OSN_ENV: "production",
       CIRE_ORGANISER_ORIGIN: "https://host.example",
@@ -428,14 +387,10 @@ describe("POST /internal/step-up/requests", () => {
           }),
         }),
       );
-    // Refused before the route runs: no ARC token, no request. Sent from the
-    // allowed origin, so the ARC check is what refuses it; sent from no origin
-    // at all, the origin guard refuses it first.
     const noToken = await withoutArc({ origin: ORIGIN });
     expect(noToken.ok).toBe(false);
     expect(noToken.status).toBe(401);
     expect((await withoutArc({})).status).toBe(403);
-    // Refused by the body schema's SHA-256 pattern.
     for (const binding of ["", "z".repeat(64), sha256(secret()).toUpperCase(), "a".repeat(63)]) {
       const res = await h.begin({ profile_id: h.a.id, binding });
       expect({ binding, ok: res.ok }).toEqual({ binding, ok: false });
@@ -466,8 +421,6 @@ describe("GET /step-up/requests/:id and POST …/confirm", () => {
   });
 
   it("answer a session of an account whose deletion is pending 404, even for its own request", async () => {
-    // Red on letting the window's session confirm: a deletion that is pending
-    // must change nothing in an app, so a cancel loses nothing.
     const h = await harness();
     const { id } = await h.begun();
     const now = nowSec();
@@ -509,7 +462,6 @@ describe("GET /step-up/requests/:id and POST …/confirm", () => {
     );
     expect(wrongPurpose.status).toBe(403);
 
-    // Spent on a request of its own first.
     const token = await h.stepUpToken(h.a, "cire_app_delete");
     const other = await h.begun();
     expect((await h.confirm(other.id, h.a.accessToken, token)).status).toBe(200);
@@ -520,10 +472,6 @@ describe("GET /step-up/requests/:id and POST …/confirm", () => {
   });
 
   it("of two confirms at once, one wins and the other finds no pending request", async () => {
-    // Red on writing the confirmed state without comparing it to what was
-    // read: both would answer a code, and the second would replace the first.
-    // Both confirms read the pending request before either writes: the reads
-    // are held until both have arrived.
     const h = await harness();
     const { id } = await h.begun();
     const [t1, t2] = await Promise.all([
@@ -555,7 +503,6 @@ describe("GET /step-up/requests/:id and POST …/confirm", () => {
     expect(url.origin).toBe(PORTAL);
     expect(url.hash).toBe(`#/remove-data?code=${code}`);
     expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    // A confirmed request is no longer pending: Musubi cannot confirm it twice.
     const again = await h.confirm(id, h.a.accessToken, await h.stepUpToken(h.a, "cire_app_delete"));
     expect(again.status).toBe(404);
     expect((await h.read(id, h.a.accessToken)).status).toBe(404);
@@ -611,7 +558,6 @@ describe("POST /internal/step-up/verify, for an app's request", () => {
       ).json(),
     ).toEqual({ ok: false, reason: "invalid" });
 
-    // None of it spent the request.
     expect(
       (
         (await (
@@ -692,13 +638,6 @@ describe("POST /internal/step-up/verify, for an app's request", () => {
   });
 });
 
-// Removing an app's data takes a passkey that is past its hold. An emailed link
-// or an authenticator code is refused for every app-data purpose, and so is a
-// passkey added under one of them or by recovery, until it is 72 hours old:
-// otherwise whoever holds the mailbox or the authenticator seed could add a
-// passkey of their own and remove the data at once. Pulse's and Zap's purposes
-// are spent as a token at `/internal/step-up/verify`, cire's through a request
-// confirmed on Musubi. A refusal spends nothing.
 describe("removing an app's data takes a passkey past its hold", () => {
   for (const purpose of ["pulse_app_delete", "zap_app_delete"] as const) {
     for (const factor of ["otp", "totp"] as const) {
@@ -712,7 +651,6 @@ describe("removing an app's data takes a passkey past its hold", () => {
   }
 
   it("admits zap_app_delete for a passkey the account has held", async () => {
-    // Red on the gate refusing every factor: Zap could never remove anyone's data.
     const h = await harness();
     const res = await h.spend("zap_app_delete", await h.stepUpToken(h.a, "zap_app_delete"));
     expect(await res.json()).toEqual({ ok: true, account_id: h.a.accountId });
@@ -753,14 +691,12 @@ describe("removing an app's data takes a passkey past its hold", () => {
         body: { error: "passkey_held", hold_ends_at: made + HOLD_S },
       });
       expect(callsOn(h.fake, "step_up_jti")).toEqual([]);
-      // Still pending: a passkey the account has held confirms it.
       const held = await h.stepUpToken(h.a, "cire_app_delete");
       expect((await h.confirm(id, h.a.accessToken, held)).status).toBe(200);
     });
   }
 
   it("still holds cire's confirm a minute before a passkey's 72 hours are over", async () => {
-    // Red on a hold shorter than the 72 hours `hold_ends_at` reports.
     const h = await harness();
     const { id } = await h.begun();
     const made = nowSec() - HOLD_S + 60;
@@ -777,7 +713,6 @@ describe("removing an app's data takes a passkey past its hold", () => {
   });
 
   it("admits cire's confirm from a passkey added by emailed link once its 72 hours are over", async () => {
-    // Red on a hold that counts from anything but the passkey's own creation.
     const h = await harness();
     const { id } = await h.begun();
     const token = await h.stepUpToken(h.a, "cire_app_delete", "passkey", {
@@ -789,7 +724,6 @@ describe("removing an app's data takes a passkey past its hold", () => {
   });
 
   it("refuses cire's confirm to a passkey step-up that names no credential, as no hold", async () => {
-    // A rule that read a missing claim as "no hold" would be no rule at all.
     const h = await harness();
     const { id } = await h.begun();
     const token = await h.stepUpToken(h.a, "cire_app_delete", "passkey", null);

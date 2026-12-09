@@ -1,36 +1,3 @@
-/**
- * Unlock codes ([[wiki/cire/cire-entitlements]]). The platform owner mints a
- * code with `scripts/mint-unlock-code.ts`; any owner of a wedding redeems it,
- * and the wedding moves to the code's tier with no payment.
- *
- * A code is a recovery code in form — 16 hex characters, 64 bits — and is
- * stored only as `hashRecoveryCode` of what was typed, which folds case and
- * drops dashes and spaces, so the lookup is a hash match on a unique index.
- *
- * **One D1 batch, one round trip.** D1 runs a batch as one transaction, one at
- * a time, so every rule is checked inside the statement that writes:
- *
- *  1. The redemption row, inserted from the code's row only while the code is
- *     unexpired, has a use left and has not been redeemed by this wedding, the
- *     wedding is live and on a tier below the code's, and no upgrade checkout
- *     for the wedding can still be paid. Of two redemptions racing for a
- *     code's last use, the second runs after the first and finds none left.
- *  2. The code's `redeemed_count`, raised by one — only when statement 1 wrote
- *     its row, which is the only way it can reach the code.
- *  3. The wedding's tier, raised to the code's — again only through that row.
- *  4. A read of what happened, and why when nothing did.
- *
- * On bun:sqlite (tests, `local.ts`) the four run one at a time outside a
- * transaction, so the atomicity holds on D1 only.
- *
- * **Every unusable code gets one answer.** Unknown, expired, used up, already
- * used by this wedding: all are {@link UnlockCodeRefused}, so guessing learns
- * nothing about which codes exist. A live code on a wedding already at or
- * above its tier is {@link UnlockCodeTierHeld}, which names the WEDDING's tier
- * and spends nothing: a code never lowers or repeats a tier. That answer, and
- * {@link UnlockCodePurchaseInFlight}, do tell someone already holding a live
- * code that it is live; finding one takes about 2^64 guesses.
- */
 import { unlockCodeRedemptions, unlockCodes, weddings } from "@cire/db";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { and, eq, gt, inArray, isNull, lt, not, notExists, or, sql } from "drizzle-orm";
@@ -45,16 +12,12 @@ import { isPaidTier, normaliseTier, tierRankSql } from "./tiers";
 import type { PaidTier, Tier } from "./tiers";
 import { purchaseInFlight } from "./wedding-lifecycle";
 
-/** Unknown, expired, used up, or already redeemed by this wedding — one answer. */
 class UnlockCodeRefused extends Data.TaggedError("UnlockCodeRefused") {}
 
-/** A live code on a wedding already on its tier or above. Nothing was spent. */
 class UnlockCodeTierHeld extends Data.TaggedError("UnlockCodeTierHeld")<{
-  /** The wedding's own tier, never the code's. */
   readonly tier: Tier;
 }> {}
 
-/** A live code refused because an upgrade checkout for the wedding can still be paid. */
 class UnlockCodePurchaseInFlight extends Data.TaggedError("UnlockCodePurchaseInFlight") {}
 
 class UnlockCodeWriteError extends Data.TaggedError("UnlockCodeWriteError")<{
@@ -70,8 +33,6 @@ interface RedeemUnlockCode {
   readonly now?: Date;
 }
 
-/** The code with `hash` can still be used — unexpired, with a use left — and
- *  this wedding has not redeemed it. For a statement reading `unlock_codes`. */
 function codeUsable(db: Db, hash: string, weddingId: string, now: Date): SQL {
   return and(
     eq(unlockCodes.codeHash, hash),
@@ -91,7 +52,6 @@ function codeUsable(db: Db, hash: string, weddingId: string, now: Date): SQL {
   )!;
 }
 
-/** The code the redemption row `redemptionId` spent, as a scalar subquery. */
 const spentCodeId = (db: Db, redemptionId: string) =>
   db
     .select({ codeId: unlockCodeRedemptions.codeId })
@@ -125,7 +85,6 @@ export const unlockCodeService = {
         try: () =>
           commitBatchResults(db, [
             db.insert(unlockCodeRedemptions).select(
-              // Every column, in the table's order.
               db
                 .select({
                   id: bound(redemptionId, unlockCodeRedemptions.id),

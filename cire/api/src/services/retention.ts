@@ -85,11 +85,6 @@ export const RETENTION_AFTER_FINAL_EVENT_MS = 365 * 24 * 60 * 60 * 1000;
  */
 export const UNDATED_RETENTION_AFTER_CREATION_YEARS = 3;
 
-/**
- * Below this, a stored `weddings.created_at` reads as epoch seconds: 10^10
- * seconds is the year 2286, and 10^10 milliseconds is April 1970, so a value
- * in milliseconds from any real wedding is at or above it.
- */
 const EPOCH_SECONDS_CEILING = 10_000_000_000;
 
 /**
@@ -158,22 +153,8 @@ export const MAX_LISTED_GIFTS_PER_SWEEP = 1_000;
  */
 export const GIFT_SUMMARY_STORE_CHUNK_CHARS = 60_000;
 
-/**
- * The shape a stored Start or End must have for the sweep to read a date from
- * it: a zero-padded `YYYY-MM-DD` and the `T` that follows it, as both write
- * doors store (`lib/event-time.ts`). A GLOB pattern of 44 bytes; D1 refuses one
- * over 50 (developers.cloudflare.com/d1/platform/limits). It checks the shape,
- * not that the date exists.
- */
 const DATE_FIRST = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*";
 
-/**
- * The sweep compares only Starts and Ends of the {@link DATE_FIRST} shape, so a
- * lexical comparison of their `MAX` against a `YYYY-MM-DD` cutoff is exact (the
- * 10-char cutoff sorts strictly before any same-day `YYYY-MM-DDThh:mm:ss…`
- * instant) — no date parsing needed. Returns the `YYYY-MM-DD` for
- * `now - RETENTION_AFTER_FINAL_EVENT_MS`.
- */
 function cutoffDateString(now: Date): string {
   const cutoff = new Date(now.getTime() - RETENTION_AFTER_FINAL_EVENT_MS);
   return cutoff.toISOString().slice(0, 10);
@@ -221,31 +202,12 @@ export function creationBoundAt(createdAtSeconds: number): Date {
  */
 export const CREATION_BOUND_WARNING_MS = 90 * 24 * 60 * 60 * 1000;
 
-/** Most events the warning names; the rest are counted. */
 const MAX_NAMED_UNDATED_EVENTS = 3;
 
-/**
- * 1 when an event can be dated: its Start, and its End unless it is the ""
- * no-stated-end sentinel, have the {@link DATE_FIRST} shape. Only such a value
- * compares exactly against a cutoff as text.
- *
- * Plain `sql`, never `.as(…)`, here and in the sweep: an aliased expression
- * renders as its bare alias inside HAVING and ORDER BY, which would move the
- * cutoff rule onto a result-column alias.
- */
 const eventDated = sql`(${events.startAt} glob ${DATE_FIRST} and (${events.endAt} = '' or ${events.endAt} glob ${DATE_FIRST}))`;
 
-/**
- * 1 when an event cannot be dated. A check that comes out NULL counts as one
- * that cannot, as the sweep's own count does.
- */
 const eventUndated = sql`((case when ${eventDated} then 0 else 1 end) = 1)`;
 
-/**
- * 1 when the wedding's stored creation time reads as epoch seconds: a number
- * below the ceiling. Text sorts after every number, and a comparison that
- * comes out NULL is 0.
- */
 const creationReadable = sql<number>`coalesce(${outerColumn(weddings.createdAt)} < ${EPOCH_SECONDS_CEILING}, 0)`;
 
 /** Where a wedding stands against its three years from creation. */
@@ -297,18 +259,12 @@ export function creationBoundColumns(now: Date) {
   };
 }
 
-/**
- * A wedding the sweep found due, and what its retention counts from: its final
- * event, or, for a wedding with an event it cannot date or with no events, its
- * creation in epoch seconds.
- */
 type DueWedding =
   | { readonly weddingId: string; readonly rule: "final-event"; readonly finalEventAt: string }
   | {
       readonly weddingId: string;
       readonly rule: "created";
       readonly createdAt: number;
-      /** It has no events, rather than an event the sweep cannot date. */
       readonly noEvents: boolean;
     };
 
@@ -420,94 +376,37 @@ export const retentionService = {
   sweepExpiredGuestData(
     now: Date = new Date(),
     buckets: RetentionBuckets = {},
-    /**
-     * Optional delivery of the parting summaries — see {@link GiftSummaryNotifier}.
-     * Optional because the sweep's obligation is the deletion: a deployment with
-     * no ARC key or no mail transport still sweeps on time, silently.
-     */
     notify?: GiftSummaryNotifier,
   ): Effect.Effect<number, RetentionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const cutoff = cutoffDateString(now);
 
-      // An event the sweep can date (`eventDated`, shared with the organiser
-      // portal's warning). Plain `sql` below too, for the reason given there.
       const dated = eventDated;
-      // Each wedding's latest effective end over the events it can date; NULL
-      // when it can date none. The inner two-arg max() is SQLite's SCALAR max —
-      // it picks each row's effective end (end_at, or start_at when end_at is
-      // the "" sentinel, since "" sorts lexically before any ISO date). Without
-      // it a wedding whose events are all open-ended would aggregate to
-      // max("") = "" < cutoff and be swept immediately.
       const finalEventAt = sql<
         string | null
       >`max(case when ${dated} then max(${events.endAt}, ${events.startAt}) end)`;
-      // 1 when the wedding has no events: its group is the one row of NULLs
-      // the LEFT JOIN below gives a wedding with no event row.
       const noEvents = sql<number>`(count(${events.id}) = 0)`;
-      // 1 when the wedding has an event the sweep cannot date, or has no
-      // events, else 0. A check that comes out NULL falls to the ELSE, so a
-      // value it cannot judge keeps the wedding; the row of NULLs of a wedding
-      // with no events falls there too, which makes it one the sweep cannot
-      // date.
       const undated = sql<number>`(sum(case when ${dated} then 0 else 1 end) > 0)`;
-      // When a wedding the sweep cannot date was created, in epoch seconds;
-      // NULL for every other wedding. Read from the wedding's own row, which
-      // the join already holds: a wedding with no events has no event row to
-      // reach it through.
       const createdAt = sql<
         number | null
       >`(case when ${undated} then ${outerColumn(weddings.createdAt)} end)`;
-      // 1 when that wedding was created more than three years before the run.
-      // A stored value the comparison cannot judge comes out 0 and keeps the
-      // wedding: text sorts after every number, and a value in milliseconds
-      // reads as a date far in the future.
       const dueByCreation = sql<number>`coalesce(${createdAt} < ${creationCutoffSeconds(now.getTime())}, 0)`;
-      // `creationReadable` (module scope): the stored creation time reads as
-      // epoch seconds.
-      // 1 when the sweep keeps the wedding as one it cannot date: it is one,
-      // and is not yet three years old.
       const kept = sql<number>`(${undated} and not ${dueByCreation})`;
-      // Only weddings that still hold something this sweep deletes: every
-      // guest-data table but one hangs off `families` (guests, rsvps,
-      // guest_events, claims, contributions, sessions, links), the sheet keys
-      // live on `imports`, and the email suppressions hang off the wedding
-      // itself, so a wedding whose households are all gone can still hold
-      // them. A swept wedding keeps its events, so without this the oldest
-      // swept weddings would fill the cap on every run and no newer wedding
-      // would ever be reached. In HAVING, after the date tests, so the probes
-      // run once per wedding that passes them rather than once per event row;
-      // the wedding id is `outerColumn` so each probe correlates to its group.
       const holdsGuestData = sql`(exists (select 1 from ${families} where ${outerColumn(families.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${imports} where ${outerColumn(imports.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailSuppressions} where ${outerColumn(emailSuppressions.weddingId)} = ${outerColumn(weddings.id)}))`;
       const rows = yield* dbQuery(() =>
         db
-          // finalEventAt is selected as well as filtered on: the gift summary
-          // email dates the retained year from it, and this is the only read
-          // of `events` the sweep makes.
           .select({
             weddingId: weddings.id,
             finalEventAt,
             createdAt,
             noEvents,
             kept,
-            // The weddings kept as ones the sweep cannot date, over every
-            // group HAVING passes. A window value is taken before LIMIT, so
-            // the count is whole even when due weddings fill the cap.
             keptWeddings: sql<number>`sum(${kept}) over ()`,
           })
-          // Driven from the weddings, so a wedding with no events forms a
-          // group of its own; one statement still, the sweep's only read of
-          // `events`.
           .from(weddings)
           .leftJoin(events, eq(events.weddingId, weddings.id))
           .groupBy(weddings.id)
-          // A wedding whose events all read, once its final event is past the
-          // cutoff; and every wedding with an event the sweep cannot date,
-          // whatever its other dates say: due once it is three years old, and
-          // read before then so it can be counted. A wedding with no events
-          // only once it is due, or when its creation time cannot be read:
-          // before that it is being set up, and there is nothing to count.
           .having(
             and(
               or(undated, lt(finalEventAt, cutoff)),
@@ -515,30 +414,16 @@ export const retentionService = {
               holdsGuestData,
             ),
           )
-          // Bounded — see MAX_WEDDINGS_PER_SWEEP. Due weddings first, so a
-          // kept wedding takes only a place no due wedding needs. Among them,
-          // the weddings whose dates all read (createdAt NULL) lead, the
-          // longest-overdue first, so a backlog drains oldest-first instead
-          // of leaving the same tail behind on every run; then the weddings
-          // due by their creation, oldest first.
           .orderBy(sql`${kept} asc`, sql`${createdAt} asc nulls first`, sql`${finalEventAt} asc`)
           .limit(MAX_WEDDINGS_PER_SWEEP)
           .all(),
       );
-      // A count only, never an id or a stored value: a host's free text in a
-      // Start or End is theirs, not the log's.
       const keptWeddings = rows[0]?.keptWeddings ?? 0;
       if (keptWeddings > 0) {
         yield* Effect.logWarning("guest-data retention sweep kept weddings it cannot date").pipe(
           Effect.annotateLogs({ weddings: keptWeddings }),
         );
       }
-      // Due, with the date its retention counts from: the final event for a
-      // wedding whose events all read, its creation for one due by that. The
-      // delete below acts on this read: an event edit that commits while the
-      // run is under way does not stop it. Re-checking the dates in each
-      // delete would have to hold back the gift summary written in the same
-      // batch as well, or a later run would count its gifts twice.
       const expired = rows.flatMap((r): DueWedding[] =>
         r.kept !== 0
           ? []
@@ -564,8 +449,6 @@ export const retentionService = {
             : { rule: r.rule, on: r.finalEventAt.slice(0, 10) },
         ]),
       );
-      // Due by creation for an event the sweep cannot date, and for having no
-      // events: each has its own log line.
       const byCreation = new Set<string>();
       const withNoEvents = new Set<string>();
       for (const r of expired) {
@@ -573,8 +456,6 @@ export const retentionService = {
       }
 
       if (weddingIds.length === MAX_WEDDINGS_PER_SWEEP) {
-        // Not an error: the next scheduled run takes the remainder. Logged so a
-        // backlog that never drains is visible rather than silent.
         yield* Effect.logInfo("guest-data retention sweep hit its per-run cap", {
           cap: MAX_WEDDINGS_PER_SWEEP,
         });
@@ -586,46 +467,16 @@ export const retentionService = {
         return 0;
       }
 
-      // The hold-back has a ceiling. A wedding more than
-      // GIFT_SUMMARY_HOLD_BACK_MS past its retention date is deleted without
-      // its record rather than kept indefinitely: the privacy notice's window
-      // outranks the keepsake. Measured from its retention date: a year after
-      // the final event, or, for a wedding due by its creation, three years
-      // after that creation, whatever its dated events say. With the cron
-      // running daily, that is the run count since it fell due for a wedding
-      // that joined the cohort on time. One that joins late — kept for an
-      // event the sweep could not date until a host fixed it, whose final
-      // event a host moved back, whose dates all read until a revert brought
-      // back one that does not, or whose last event was removed long after
-      // its three years — can be past the ceiling on its first run here, with
-      // one attempt at its record.
       const ceilingAt = now.getTime() - GIFT_SUMMARY_HOLD_BACK_MS;
       const ceiling = cutoffDateString(new Date(ceilingAt));
       const creationCeiling = creationCutoffSeconds(ceilingAt);
-      // Read before the count, which never defers a wedding past it.
       const pastCeiling = expired.flatMap((r) =>
         (r.rule === "created" ? r.createdAt < creationCeiling : r.finalEventAt < ceiling)
           ? [r.weddingId]
           : [],
       );
 
-      // ── COUNT THE COUPLE'S RECORD, BEFORE TAKING THE DETAIL AWAY ──────────
-      // Gifts are guest data: claims and contributions both hang off
-      // `families`, so the delete below cascades them away and the couple's
-      // record of what arrived goes with it. That window is deliberate (cire
-      // holds no funds and has no record-keeping duty of its own), but a
-      // record vanishing unannounced is not. A parting summary — counts,
-      // totals and each money gift's amount and day, no household, no name, no
-      // note — lands on `registry_settings`, which this sweep keeps.
-      // `wiki/compliance/retention.md` §Contributions.
-      //
-      // Counted first. If the gifts cannot be counted, nothing is deleted this
-      // run except the weddings past the hold-back ceiling: one read covers
-      // the cohort, so a failed one cannot say which weddings had gifts, and
-      // deleting any of them could take gifts with no record left. The rest
-      // keep their households, so the next run counts them again.
       const counted = yield* countGiftSummaries(weddingIds, now, new Set(pastCeiling)).pipe(
-        // Cause-level: `dbQuery` surfaces a failed query as a defect.
         Effect.catchCause((cause) =>
           Effect.logError("gift summaries not written — held back from the delete").pipe(
             Effect.annotateLogs({
@@ -639,9 +490,6 @@ export const retentionService = {
           ),
         ),
       );
-      // A gift needs a published registry, so its settings row should exist.
-      // A summary with no row to land on is neither stored nor mailed; holding
-      // the wedding back would only wait for a row nothing creates.
       const summaries = new Map(
         counted === null
           ? []
@@ -653,8 +501,6 @@ export const retentionService = {
           Effect.annotateLogs({ weddings: rowless }),
         );
       }
-      // Not an error: these lead the next run's cohort. Logged so a backlog
-      // that keeps waiting is visible rather than silent.
       const deferred = counted?.deferred.size ?? 0;
       if (deferred > 0) {
         yield* Effect.logInfo("gift summaries deferred to the next run — listed-gift budget").pipe(
@@ -662,27 +508,8 @@ export const retentionService = {
         );
       }
 
-      /**
-       * Delete `ids`' guest data, and store `toStore` in the same batch.
-       *
-       * The keys are read first: every R2 key the about-to-be-deleted `imports`
-       * rows reference, uploads and before-images alike, BEFORE deleting them —
-       * once the rows are gone the keys are unrecoverable (D1 cascade never
-       * reaches R2). These live in the `cire-sheets` bucket and carry guest
-       * PII, so they MUST be reaped. (The `cire-assets` invite images are
-       * deliberately untouched — see the sweep docstring + RetentionBuckets.)
-       *
-       * Family ids in scope — `guests` is keyed by `family_id`, not
-       * `wedding_id`, so guests are deleted via their families. `rsvps` is
-       * keyed by `guest_id`; ON DELETE CASCADE from families → guests → rsvps
-       * would handle the children, but the deletes are explicit (parent-last)
-       * so the sweep does not depend on FK cascade being enabled on every
-       * driver, and so the guest delete result gives an exact reclaimed-row
-       * count for the metric.
-       */
       const purge = (ids: readonly string[], toStore: ReadonlyMap<string, GiftSummary>) =>
         Effect.gen(function* () {
-          // Both reads are keyed only on `ids`, so they run together.
           const [importRows, familyRows] = yield* Effect.all(
             [
               dbQuery(() =>
@@ -707,8 +534,6 @@ export const retentionService = {
             ],
             { concurrency: "unbounded" },
           );
-          // The before keys are NULL on rows that never applied or whose
-          // before-image was pruned; the reaper drops nulls.
           const sheetKeys = importRows.flatMap((r) => [
             r.eventsKey,
             r.guestsKey,
@@ -717,27 +542,15 @@ export const retentionService = {
           ]);
           const familyIds = familyRows.map((r) => r.id);
 
-          // Where the guests delete lands in the batch, for the count below.
           let guestsDeleteAt: number | null = null;
           const result = yield* Effect.tryPromise({
             try: () => {
-              // The wedding's email opt-outs first: they are children of
-              // `guests` too (`guest_id` SET NULL), so deleting them before
-              // the guests leaves that action nothing to rewrite. Kept no
-              // longer than the addresses they stop mail to.
               const stmts: BatchItem<"sqlite">[] = [
                 db
                   .delete(emailSuppressions)
                   .where(inArray(emailSuppressions.weddingId, jsonEachIn(ids))),
               ];
               if (familyIds.length > 0) {
-                // seats + rsvps + guest_events → guests (children) before
-                // families (parent). guest_events and the seats included for
-                // the same reason as rsvps: the sweep's stated contract is to
-                // not depend on FK cascade. Every household of these weddings
-                // goes, so every seat, in every plan, at their events goes;
-                // reached through the events, whose ids lead the seats'
-                // `(event_id, guest_id)` index.
                 stmts.push(
                   db.delete(seatingAssignments).where(
                     inArray(
@@ -777,19 +590,6 @@ export const retentionService = {
                 );
                 stmts.push(db.delete(families).where(inArray(families.id, jsonEachIn(familyIds))));
               }
-              // imports bookkeeping (the uploaded-sheet PII references). The R2
-              // objects behind these are reaped AFTER this batch commits —
-              // their keys were collected above, pre-delete. Always present, so
-              // the batch is never empty. The statements are in FK order,
-              // children first, which the bun:sqlite fallback keeps.
-              //
-              // The summaries go in the SAME batch, last. On D1 a batch commits
-              // or fails as one, so a stored summary always describes rows that
-              // are already gone — and adding a returning wedding's new gifts to
-              // it can never count a row twice. A failed batch stores no summary
-              // and deletes nothing. On bun:sqlite, which runs the statements
-              // one by one, last still means no summary is stored while its
-              // rows remain.
               return commitBatchResults(db, [
                 ...stmts,
                 db.delete(imports).where(inArray(imports.weddingId, jsonEachIn(ids))),
@@ -816,9 +616,6 @@ export const retentionService = {
             ),
           );
 
-          // The guests delete sits where it was pushed (after the seat, rsvp
-          // and guest_events child deletes), and is absent with no families;
-          // report the guest count as the subject.
           const guestsDeleted =
             guestsDeleteAt !== null && Array.isArray(result)
               ? rowsChanged(result[guestsDeleteAt])
@@ -826,10 +623,6 @@ export const retentionService = {
           return { guestsDeleted, sheetKeys, ids, stored: toStore, lost: 0 };
         });
 
-      // One attempt with every summary. If the gifts could not be counted, only
-      // the weddings past the ceiling are deleted, with no summary. If the
-      // batch with the summaries fails, the weddings past the ceiling get one
-      // more attempt without theirs, and the rest wait for the next run.
       const none = new Map<string, GiftSummary>();
       const firstIds =
         counted === null ? pastCeiling : weddingIds.filter((id) => !counted.deferred.has(id));
@@ -839,7 +632,6 @@ export const retentionService = {
           : yield* purge(firstIds, summaries).pipe(
               Effect.map((done) => ({
                 ...done,
-                // Uncounted, so none of these weddings' gifts was recorded.
                 lost: counted === null ? firstIds.length : 0,
               })),
               Effect.catch((err) => {
@@ -871,16 +663,12 @@ export const retentionService = {
         summaries: outcome.stored.size,
         heldBack: weddingIds.length - outcome.ids.length,
       });
-      // A count only, like the line for the weddings it keeps: never an id, a
-      // stored Start or End, or a creation date.
       const deletedByCreation = outcome.ids.filter((id) => byCreation.has(id)).length;
       if (deletedByCreation > 0) {
         yield* Effect.logWarning(
           "guest-data retention sweep deleted weddings it could not date, three years after they were created",
         ).pipe(Effect.annotateLogs({ weddings: deletedByCreation }));
       }
-      // At info, not warning: a wedding with no events is not data that should
-      // not exist, as an unreadable date is. A count only, like the lines above.
       const deletedWithNoEvents = outcome.ids.filter((id) => withNoEvents.has(id)).length;
       if (deletedWithNoEvents > 0) {
         yield* Effect.logInfo(
@@ -888,24 +676,8 @@ export const retentionService = {
         ).pipe(Effect.annotateLogs({ weddings: deletedWithNoEvents }));
       }
 
-      // ── REAP R2 OBJECTS (best-effort, post-delete) ─────────────────────────
-      // The `imports` rows are gone; now delete the sheet objects they pointed
-      // at. Best-effort (logs + counts failures, never throws) so an R2
-      // hiccup can't fail the sweep or leave guest PII stuck in D1. Keys were
-      // collected before the deletes above.
       yield* reapR2Objects(buckets.sheets, "sheets", outcome.sheetKeys);
 
-      // ── TELL THE COUPLE, LAST ─────────────────────────────────────────────
-      // After the deletes have committed, and deliberately so: the email says
-      // the detail is gone, so it must not go out while it is still there.
-      // Only stored summaries are mailed, and the owners are read only when
-      // there is one, so a cohort with no gifts pays for none of it.
-      //
-      // One attempt, no retry, no queue. The notifier cannot fail (error
-      // channel `never`) but it can HANG — an unreachable mail host or a stuck
-      // osn-api — and a cron sweep that waits on a mailbox is a sweep that
-      // stops running. The timeout bounds that, the catch swallows what the
-      // timeout raises, and neither can reach the sweep's own error channel.
       const notices =
         notify && outcome.stored.size > 0
           ? yield* giftSummaryNotices(outcome.stored, retainedFromById)
@@ -915,13 +687,7 @@ export const retentionService = {
           Effect.timeout("30 seconds"),
           Effect.catchCause((cause) =>
             Effect.logWarning("gift summary notices not delivered").pipe(
-              // Fixed strings, never `String(cause)`. `notify` is a
-              // caller-supplied function type: whatever a future notifier puts
-              // in an error message would land in this log line, and the thing
-              // it is holding is an organiser's email address. The two shapes
-              // that can reach here — the timeout above, or a defect from a
-              // notifier whose error channel says it has none — are worth
-              // telling apart, and neither name carries data.
+              // WARNING: log fixed strings here, never String(cause): a notifier's error can carry an organiser's email address.
               Effect.annotateLogs({
                 reason: Cause.hasFails(cause) ? "timeout" : "defect",
                 weddings: notices.length,
@@ -933,9 +699,6 @@ export const retentionService = {
 
       return guestsDeleted;
     }).pipe(
-      // Cause-level, not `tapError`: a failed `dbQuery` read is a defect, and
-      // must count and log like the typed delete failure (which is logged where
-      // it is raised, above).
       Effect.tapCause((cause) =>
         Effect.sync(() => metricGuestDataSwept("error")).pipe(
           Effect.andThen(
@@ -1014,14 +777,6 @@ export interface GiftSummary {
   contributions: { count: number; totals: GiftSummaryTotal[]; gifts: GiftSummaryGift[] };
 }
 
-/**
- * A summary mid-fold, before it is written.
- *
- * Same counts as {@link GiftSummary}, but the arrival span is still in epoch
- * SECONDS — the two source queries each report their own min and max, and "the
- * earlier of two dates" is only cheap while they are still numbers. Rendered to
- * ISO days once, at the write.
- */
 interface SummaryDraft {
   claims: { reserved: number; purchased: number };
   contributions: { count: number; totals: GiftSummaryTotal[]; gifts: GiftSummaryGift[] };
@@ -1029,15 +784,6 @@ interface SummaryDraft {
   lastAt: number | null;
 }
 
-/**
- * An epoch-SECONDS timestamp as an ISO calendar day.
- *
- * `integer({ mode: "timestamp" })` stores seconds in SQLite, and the raw
- * `min()`/`max()` aggregates below hand back the stored integer rather than a
- * Date — drizzle's timestamp mapping only runs on a column selected whole. So
- * the ×1000 is ours to do, and it fails silently if we forget: the JSON still
- * writes, it just dates every gift to 1970.
- */
 const isoDay = (seconds: number): string => new Date(seconds * 1000).toISOString().slice(0, 10);
 
 /**
@@ -1081,16 +827,7 @@ type GiftSummaryNotifier = (
   notices: readonly GiftSummaryNotice[],
 ) => Effect.Effect<void, never, never>;
 
-/**
- * A wedding's summary from an earlier sweep with this sweep's new gifts added
- * in. A wedding comes back into the cohort when it gains a household after
- * being swept — a re-import, or the host's own preview household — and the
- * record has to cover every gift ever deleted, not only the latest rows.
- */
 function mergeGiftSummaries(stored: GiftSummary, fresh: GiftSummary): GiftSummary {
-  // Per currency: amounts add; counts add only while both sides know theirs.
-  // Keyed upper-case, as the read groups: a stored summary keeps whatever case
-  // its rows had.
   const totals = new Map<string, { amountMinor: number; count: number | undefined }>();
   for (const total of [...stored.contributions.totals, ...fresh.contributions.totals]) {
     const currency = total.currency.toUpperCase();
@@ -1115,16 +852,12 @@ function mergeGiftSummaries(stored: GiftSummary, fresh: GiftSummary): GiftSummar
     },
     contributions: {
       count: stored.contributions.count + fresh.contributions.count,
-      // Code order, as the read below sorts them.
       totals: [...totals.keys()].toSorted().map((currency) => {
         const total = totals.get(currency) ?? { amountMinor: 0, count: undefined };
         return total.count === undefined
           ? { currency, amountMinor: total.amountMinor }
           : { currency, amountMinor: total.amountMinor, count: total.count };
       }),
-      // Oldest first, and the oldest are the ones kept past the cap: a list
-      // that dropped the earliest gifts would no longer start where the
-      // record's `firstGiftOn` says it does.
       gifts: [...stored.contributions.gifts, ...fresh.contributions.gifts]
         .toSorted((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0))
         .slice(0, GIFT_SUMMARY_MAX_LISTED)
@@ -1137,17 +870,6 @@ function mergeGiftSummaries(stored: GiftSummary, fresh: GiftSummary): GiftSummar
   };
 }
 
-/**
- * Count each expiring wedding's gifts into the summary it will keep: the
- * claims and contributions aggregates, folded per wedding, the money gifts
- * listed one by one, merged into any summary an earlier sweep stored. A
- * wedding with no gifts has no entry in `summaries`; `withRow` is the weddings
- * with a `registry_settings` row for a summary to land on; `deferred` is the
- * weddings this run leaves for the next one because their listed gifts would
- * pass {@link MAX_LISTED_GIFTS_PER_SWEEP} — never one in `forced`, the weddings
- * past the hold-back ceiling. Fails as a whole — the reads span the cohort, so
- * a failed one cannot say which weddings had gifts.
- */
 function countGiftSummaries(
   weddingIds: readonly string[],
   now: Date,
@@ -1164,22 +886,8 @@ function countGiftSummaries(
   return Effect.gen(function* () {
     const db = yield* DbService;
     const ids = [...weddingIds];
-    // Every currency read below is upper-cased, as `contributionsByCurrency` in
-    // registry.ts keys its groups: the column has no case constraint and is
-    // compared case-sensitively, so the raw values would split one currency
-    // across two summary lines.
     const giftCurrency = sql<string>`upper(${registryContributions.currency})`;
 
-    // Grouped in SQLite, not folded in JS. The row counts here scale with how
-    // many gifts a cohort of weddings received, not with how many weddings are
-    // expiring — a popular list is thousands of claims — and every one of those
-    // rows would otherwise cross the D1 wire to be added up. Grouped, the answer
-    // is a handful of rows per wedding whatever the traffic was.
-    //
-    // All three reads are keyed only on `ids`, so they run together. The third
-    // reads each wedding's settings row: whether it has one, and the summary an
-    // earlier sweep stored there, which only a wedding that came back into the
-    // cohort has.
     const [claimRows, giftRows, storedRows] = yield* Effect.all(
       [
         dbQuery(() =>
@@ -1187,19 +895,11 @@ function countGiftSummaries(
             .select({
               weddingId: registryClaims.weddingId,
               status: registryClaims.status,
-              // Clamped per row, inside the sum: a single negative quantity must not
-              // subtract from the gifts the couple really were given.
               quantity: sql<number>`sum(max(${registryClaims.quantity}, 0))`,
-              // Epoch SECONDS, not Dates: a raw aggregate bypasses the timestamp
-              // mapping drizzle applies to a column selected whole. Grouped with the
-              // counts and filtered by the same WHERE, so the range can only ever
-              // describe the rows the counts describe.
               firstAt: sql<number>`min(${registryClaims.createdAt})`,
               lastAt: sql<number>`max(${registryClaims.createdAt})`,
             })
             .from(registryClaims)
-            // A released claim is a tombstone, not a gift — it is what the couple did
-            // NOT receive, and counting it would overstate the record.
             .where(
               and(
                 inArray(registryClaims.weddingId, jsonEachIn(ids)),
@@ -1216,9 +916,6 @@ function countGiftSummaries(
               currency: giftCurrency,
               count: sql<number>`count(*)`,
               amountMinor: sql<number>`sum(max(${registryContributions.amountMinor}, 0))`,
-              // Epoch SECONDS, same as the claims query above. Under the same
-              // `status = 'succeeded'` filter, so a charge that never settled moves
-              // neither the totals nor the dates.
               firstAt: sql<number>`min(${registryContributions.createdAt})`,
               lastAt: sql<number>`max(${registryContributions.createdAt})`,
             })
@@ -1226,13 +923,10 @@ function countGiftSummaries(
             .where(
               and(
                 inArray(registryContributions.weddingId, jsonEachIn(ids)),
-                // Only money that actually moved. A pending or failed row is not a gift.
                 eq(registryContributions.status, "succeeded"),
               ),
             )
             .groupBy(registryContributions.weddingId, giftCurrency)
-            // Sorted here rather than in JS: the summary is a record somebody reads,
-            // and a stable currency order is part of it being one.
             .orderBy(giftCurrency)
             .all(),
         ),
@@ -1258,21 +952,6 @@ function countGiftSummaries(
       }),
     );
 
-    // ── THE LISTED-GIFT BUDGET ───────────────────────────────────────────
-    // A wedding with a new gift of either kind writes a summary — its stored
-    // list plus its new gifts, capped — and mails it; one with none writes and
-    // mails nothing, so lists nothing this run. Walked in cohort order —
-    // longest overdue first. A wedding that lists nothing is always taken. A
-    // wedding past the ceiling is always taken, but lists only as many new
-    // gifts as the budget still has room for, the rest counted as not listed:
-    // the privacy notice's year outranks the list, and the list may not take
-    // the run past its CPU. Any other wedding is taken only while it fits;
-    // the rest wait for the next run, where they lead the cohort.
-    //
-    // A stored list is re-encoded whatever the budget says, so it is always
-    // charged. That is the one part not cut: only a wedding swept before that
-    // came back with something new has one, and it holds at most
-    // GIFT_SUMMARY_MAX_LISTED.
     const freshCount = new Map<string, number>();
     for (const row of giftRows as Array<{ weddingId: string; count: number }>) {
       freshCount.set(row.weddingId, (freshCount.get(row.weddingId) ?? 0) + row.count);
@@ -1281,7 +960,6 @@ function countGiftSummaries(
       (claimRows as Array<{ weddingId: string }>).map((r) => r.weddingId),
     );
     const deferred = new Set<string>();
-    /** How many NEW gifts each taken wedding lists — the rows to read. */
     const newListed = new Map<string, number>();
     let listed = 0;
     for (const weddingId of ids) {
@@ -1291,9 +969,6 @@ function countGiftSummaries(
         stored.get(weddingId)?.contributions.gifts.length ?? 0,
         GIFT_SUMMARY_MAX_LISTED,
       );
-      // New gifts all postdate the stored ones (that sweep deleted every gift
-      // row it counted), so the merge keeps the stored list first and only
-      // this many new ones can survive it.
       const room = Math.min(fresh, GIFT_SUMMARY_MAX_LISTED - kept);
       if (forced.has(weddingId)) {
         listed += kept;
@@ -1308,22 +983,13 @@ function countGiftSummaries(
       }
     }
 
-    // ── EACH MONEY GIFT, ONE BY ONE ──────────────────────────────────────
-    // Only for the weddings this run lists new gifts for, numbered per wedding
-    // oldest first and cut in SQLite at each wedding's own share. Every
-    // succeeded row of those weddings is walked to number it — rows the
-    // grouped read above has already walked once — but only the listed ones
-    // cross the D1 wire, and those are bounded by the budget.
     const listIds = [...newListed.keys()];
     const shares = JSON.stringify([...newListed].map(([w, n]) => ({ w, n })));
     const numbered = db
       .select({
         weddingId: registryContributions.weddingId,
-        // Clamped as the totals are, so the list and the totals agree.
         amountMinor: sql<number>`max(${registryContributions.amountMinor}, 0)`.as("listed_minor"),
         currency: giftCurrency.as("listed_currency"),
-        // Epoch SECONDS: an expression, so drizzle's timestamp mapping does not
-        // run on it.
         createdAt: sql<number>`${registryContributions.createdAt}`.as("listed_at"),
         n: sql<number>`row_number() over (partition by ${registryContributions.weddingId} order by ${registryContributions.createdAt}, ${registryContributions.id})`.as(
           "listed_n",
@@ -1349,7 +1015,6 @@ function countGiftSummaries(
                 createdAt: numbered.createdAt,
               })
               .from(numbered)
-              // Each wedding's share rides in one bound JSON parameter.
               .where(
                 sql`${numbered.n} <= (select json_extract(value, '$.n') from json_each(${shares}) where json_extract(value, '$.w') = ${numbered.weddingId})`,
               )
@@ -1365,13 +1030,6 @@ function countGiftSummaries(
       firstAt: null,
       lastAt: null,
     });
-    /**
-     * Widen a draft's span to cover one query's min and max.
-     *
-     * Null is "this query had no rows for this wedding", not a date — a wedding
-     * with claims and no cash gifts must not have its range pulled to the epoch
-     * by the query that found nothing.
-     */
     const widen = (draft: SummaryDraft, first: number | null, last: number | null): void => {
       if (first !== null) {
         draft.firstAt = draft.firstAt === null ? first : Math.min(draft.firstAt, first);
@@ -1417,7 +1075,6 @@ function countGiftSummaries(
       summaries.set(row.weddingId, summary);
     }
 
-    // Ordered by wedding, then oldest first, so each list is already in order.
     for (const row of listRows as Array<{
       weddingId: string;
       amountMinor: number;
@@ -1431,11 +1088,6 @@ function countGiftSummaries(
       });
     }
 
-    // The span falls back to the sweep date rather than going absent. Every
-    // row that produced a count also carried a `created_at`, so a null here
-    // would mean the counts came from nowhere; saying "on the day we swept" is
-    // wrong by at most a year, where a missing field would leave the portal
-    // deciding what to print out of nothing.
     const merged = new Map(
       [...summaries].map(([weddingId, draft]) => {
         const fresh: GiftSummary = {
@@ -1472,7 +1124,6 @@ export function packGiftSummaries(
   for (const [weddingId, summary] of summaries) {
     const entry = JSON.stringify({ weddingId, summary: JSON.stringify(summary) });
     const last = packs.at(-1);
-    // `[` + entries joined by `,` + `]`.
     if (last && last.length + 1 + entry.length + 1 <= budget) {
       last.weddingIds.push(weddingId);
       last.entries.push(entry);
@@ -1487,15 +1138,6 @@ export function packGiftSummaries(
   }));
 }
 
-/**
- * The statements that store every summary on its wedding's `registry_settings`
- * row, for the sweep's delete batch — one per pack from
- * {@link packGiftSummaries}. Each pack's summaries ride in ONE bound JSON
- * parameter, unpacked with `json_each`, so a statement binds four parameters
- * whatever the pack holds (D1 allows 100). On D1 the batch commits or fails as
- * one, so every pack lands with the delete or none does; bun:sqlite, which runs
- * only locally and in tests, runs the statements one by one.
- */
 function storeGiftSummaries(
   db: Db,
   summaries: ReadonlyMap<string, GiftSummary>,
@@ -1513,19 +1155,12 @@ function storeGiftSummaries(
   );
 }
 
-/**
- * Build the notice for each stored summary: the wedding's owners (OSN profile
- * ids, oldest seat first), its name and its currency. A soft-deleted wedding,
- * or one whose row has gone, has no owner to mail and drops out.
- */
 function giftSummaryNotices(
   stored: ReadonlyMap<string, GiftSummary>,
   retainedFromById: ReadonlyMap<string, RetainedFrom>,
 ): Effect.Effect<readonly GiftSummaryNotice[], never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    // One query for the lot: each wedding row joined to its owner seats, one
-    // row per owner, oldest seat first.
     const ownerRows = yield* dbQuery(() =>
       db
         .select({
@@ -1539,8 +1174,6 @@ function giftSummaryNotices(
           weddingHosts,
           and(eq(weddingHosts.weddingId, weddings.id), eq(weddingHosts.role, "owner")),
         )
-        // A soft-deleted wedding's owners are not mailed; its summary row is
-        // still written, so a restore finds it.
         .where(and(inArray(weddings.id, jsonEachIn([...stored.keys()])), weddingIsLive))
         .orderBy(asc(weddingHosts.createdAt))
         .all(),
@@ -1561,8 +1194,6 @@ function giftSummaryNotices(
 
     return [...byWedding].flatMap(([weddingId, w]) => {
       const summary = stored.get(weddingId);
-      // Every stored summary belongs to a wedding of this run's cohort, so
-      // both are set; a notice without either would say something untrue.
       const retainedFrom = retainedFromById.get(weddingId);
       if (!summary || !retainedFrom) return [];
       return [
@@ -1577,9 +1208,6 @@ function giftSummaryNotices(
       ];
     });
   }).pipe(
-    // Cause-level: `dbQuery` surfaces a failed query as a defect. The summaries
-    // are stored, so the line must not say they were lost: what failed is
-    // finding who to tell.
     Effect.catchCause((cause) =>
       Effect.logError("gift summaries written, owners not read — none mailed").pipe(
         Effect.annotateLogs({ summaries: stored.size, reason: String(Cause.squash(cause)) }),

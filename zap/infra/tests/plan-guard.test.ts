@@ -1,8 +1,3 @@
-// `bun run plan:guard` as the production release runs it in zap/infra: the
-// stack's entry, the `--` before its arguments, and its exit code, over
-// production plans in the shape `deploy --dry-run` logs them, with the live
-// read of zap-api and its database.
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +11,6 @@ import { PRODUCTION_ADOPTED, PRODUCTION_DOMAINS } from "../src/declaration";
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 
-/** The first release that adopts zap-api and its database. */
 const ADOPTION_LOG = [
   "[20:17:45.301] INFO: Plan: 1 to create, 1 to adopted, 1 binding changes",
   "[20:17:45.301] INFO: [ZapApi] create",
@@ -25,7 +19,6 @@ const ADOPTION_LOG = [
   "",
 ].join("\n");
 
-/** A later release that changes nothing. */
 const NO_CHANGES = [
   "[20:17:45.301] INFO: Plan: no changes",
   "[20:17:45.301] INFO: [ZapApi] noop",
@@ -33,7 +26,6 @@ const NO_CHANGES = [
   "",
 ].join("\n");
 
-/** zap-api's live host, the one its declaration gives it. */
 const LIVE_DOMAINS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
   Object.entries(PRODUCTION_DOMAINS).map(([surface, host]) => [
     surface,

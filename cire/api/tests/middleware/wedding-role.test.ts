@@ -3,28 +3,13 @@ import { describe, expect, it } from "bun:test";
 import { decideCapability, policyFor } from "../../src/middleware/wedding-role";
 import type { WeddingCapability, WeddingRole } from "../../src/middleware/wedding-role";
 
-// The authorisation table itself, asserted role by role and capability by
-// capability rather than through the gates. A gate test proves one mount site
-// behaves; this proves the policy every gate reads, so a role added without a
-// deliberate decision shows up here as a failure rather than as silence.
-
-/** Every (role, capability) pair, as `allowed` booleans. Written out in full on
- *  purpose — a table that derives its expectations from the code under test
- *  would agree with any change to it. */
 const EXPECTED: Record<WeddingRole, Record<WeddingCapability, boolean>> = {
-  // `manage` is the owner-only surface, and the owner's alone: every owner of
-  // a wedding holds it, no other role does.
   owner: { member: true, editor: true, runSheet: true, manage: true },
   editor: { member: true, editor: true, runSheet: true, manage: false },
   viewer: { member: true, editor: false, runSheet: true, manage: false },
-  // The whole point of the role: the run sheet, and nothing else. `member`
-  // being false here is what keeps a helper out of the guest list, the budget,
-  // the registry, the vendors and the RSVPs.
   helper: { member: false, editor: false, runSheet: true, manage: false },
 };
 
-// Derived from the typed table, so the compiler forces every role and every
-// capability into the loops below.
 const ROLES = Object.keys(EXPECTED) as WeddingRole[];
 const CAPABILITIES = Object.keys(EXPECTED.owner) as WeddingCapability[];
 
@@ -50,8 +35,6 @@ describe("refusal strings", () => {
   });
 
   it("reserves read_only_role for the viewer alone", () => {
-    // Every other role's refusal must be indistinguishable from a stranger's,
-    // so a refusal never discloses that the caller holds a seat at all.
     const leaky = ROLES.filter((role) => role !== "viewer").filter((role) =>
       CAPABILITIES.some((capability) => {
         const decision = decideCapability(role, capability);
@@ -73,8 +56,6 @@ describe("refusal strings", () => {
 
 describe("policy shape", () => {
   it("names a refusal string for every role, including the fully-privileged ones", () => {
-    // `refusal` is read only when a capability is missing, but an owner or
-    // editor gaining a capability they lack later must not read `undefined`.
     for (const role of ROLES) {
       expect(["forbidden", "read_only_role"]).toContain(policyFor(role).refusal);
     }

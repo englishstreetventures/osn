@@ -1,18 +1,3 @@
-/**
- * Email service — transactional-only sender for OSN auth flows.
- *
- * The service is an Effect `Context.Service` key; callers yield it and invoke
- * `send({ template, to, data })`. Actual dispatch is determined by the
- * concrete `Layer` provided at boot: `ResendEmailLive` in deployed tiers,
- * `CloudflareEmailLive` as their fallback, `LogEmailLive` in local dev + unit
- * tests.
- *
- * Rendering happens inside the service (template enum + typed `data`
- * object), not at call sites — this keeps subject/body strings out of the
- * business-logic code and makes auditing the complete set of emails the
- * platform sends trivial.
- */
-
 import { Context, Data, Effect } from "effect";
 
 import type { EmailTemplate, EmailTemplateData } from "./templates";
@@ -49,11 +34,6 @@ export type SendEmailInput = {
   };
 }[EmailTemplate];
 
-/**
- * One bare address: something before and after a single `@`, with no
- * whitespace, control, format or line-separator character, and none of
- * `, ; < > "`, any of which could end the header or name a second recipient.
- */
 const REPLY_TO = /^[^\s\p{Cc}\p{Cf}\p{Zl}\p{Zp},;<>"@]+@[^\s\p{Cc}\p{Cf}\p{Zl}\p{Zp},;<>"@]+$/u;
 
 /** Why `replyTo` cannot be a reply-to address, or `null` when it can. Never repeats the value. */

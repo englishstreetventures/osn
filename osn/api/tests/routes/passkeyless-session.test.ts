@@ -1,20 +1,3 @@
-/**
- * An ordinary session of an account that holds no passkey and has no deletion
- * job is no session wherever osn-api turns a session into more access: it
- * neither renews at `/token`, nor signs in at `/authorize`, nor mints from the
- * live-session gate (`POST /profiles/switch`, a cross-device approval). Sign-up
- * and recovery hand such an account only a restricted session, so a row like
- * this was written some other way: by an earlier osn-api (a fixture row here),
- * by a recovery code, or kept by a deletion that was then cancelled. Its first
- * passkey takes a step-up, except within 72 hours of a recovery.
- *
- * Each refusal has a control on the same route: the same session once its
- * account holds a passkey, or while its deletion job stands. A refusal with no
- * control also passes on a broken harness.
- *
- * See `wiki/osn/sessions.md` §An ordinary session needs a passkey.
- */
-
 import { createHash, randomBytes } from "node:crypto";
 
 import { passkeys } from "@osn/db/schema";
@@ -30,7 +13,6 @@ import { holdInertPasskeyIn } from "../helpers/passkey-row";
 import { noneAttestation, type CreationOptions } from "../helpers/soft-authenticator";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-/** Every refusal the two counters record, by where it was made. */
 const counted = vi.hoisted(() => ({ passkeyless: [] as string[], stale: [] as string[] }));
 vi.mock("../../src/metrics", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/metrics")>();
@@ -86,7 +68,6 @@ function harness() {
   const auth = createAuthService(config);
   const svc = <A, E>(eff: Effect.Effect<A, E, Db | EmailService>): Promise<A> =>
     Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
-  // A third-party relying party, so a signed-in visitor stops at consent.
   sqlite.run(
     `INSERT INTO oauth_clients
        (id, client_id, name, logo_url, redirect_uris, client_secret_hash,
@@ -105,14 +86,9 @@ function harness() {
       body: JSON.stringify(body),
     });
 
-  /** An account with no passkey. */
   const account = (handleName: string) =>
     svc(auth.registerProfile(`${handleName}@example.com`, handleName));
 
-  /**
-   * An ordinary session row as an earlier osn-api wrote it, unrestricted and
-   * thirty days long; answers the cookie that names it.
-   */
   const fixtureSession = (accountId: string) => {
     const token = `ses_${randomBytes(20).toString("hex")}`;
     const nowSec = Math.floor(Date.now() / 1000);
@@ -132,7 +108,6 @@ function harness() {
     return `osn_session=${token}`;
   };
 
-  /** An ordinary session through `issueTokens`: its cookie and access token. */
   const signedIn = async (profile: Awaited<ReturnType<typeof account>>) => {
     const tokens = await svc(
       auth.issueTokens(
@@ -193,8 +168,6 @@ describe("an ordinary session of an account with no passkey and no deletion job"
     expect(silent.searchParams.get("error")).toBe("login_required");
     expect(silent.searchParams.get("code")).toBeNull();
 
-    // The parked request's screen reads it as signed out, and its decision,
-    // the call that turns a parked request into a code, refuses it.
     const requestId = locationOf(refused).searchParams.get("request")!;
     const binding = refused.headers.get("set-cookie")!.split(";")[0]!;
     const context = await h.handle(`/authorize/context?request=${requestId}`, {
@@ -215,7 +188,6 @@ describe("an ordinary session of an account with no passkey and no deletion job"
       "session_cookie",
     ]);
 
-    // Control: the same cookie, once the account holds a passkey.
     holdInertPasskeyIn(h.sqlite, profile.accountId);
     expect(locationOf(await h.authorize(cookie)).searchParams.get("reason")).toBe("consent");
     const signedIn = await h.handle(`/authorize/context?request=${requestId}`, {
@@ -244,9 +216,6 @@ describe("an ordinary session of an account with no passkey and no deletion job"
   });
 
   it("renews while its account has a deletion job, onto the pending-deletion audience", async () => {
-    // The migration spared these sessions, and so does the check: a job that
-    // predates the restore record took the account's passkeys and left one
-    // session as its only way to cancel.
     const h = harness();
     const profile = await h.account("pl_job");
     const cookie = h.fixtureSession(profile.accountId);
@@ -386,8 +355,6 @@ describe("the sessions that reach an account with no passkey", () => {
     expect(locationOf(await h.authorize(cookie)).searchParams.get("reason")).toBe("login");
     expect((await h.grant(cookie)).status).toBe(400);
 
-    // The code was the ceremony: within the recovery's 72 hours its session
-    // enrols the account's first passkey with no step-up of its own.
     const headers = { authorization: `Bearer ${accessToken}`, cookie };
     const begun = await h.post("/passkey/register/begin", { profileId: profile.id }, headers);
     expect(begun.status).toBe(200);
@@ -407,7 +374,6 @@ describe("the sessions that reach an account with no passkey", () => {
         .all(profile.accountId),
     ).toEqual([{ provenance: "recovery" }]);
 
-    // With the passkey in, the same session renews.
     expect((await h.grant(cookie)).status).toBe(200);
   });
 

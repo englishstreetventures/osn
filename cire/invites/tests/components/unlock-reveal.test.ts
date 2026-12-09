@@ -1,20 +1,9 @@
-/**
- * The unlock reveal's guarantees that a browser run cannot reach: what the
- * sequence does when a step never ends, ends early, throws, or runs with no
- * stylesheet, and what it leaves behind. How the reveal looks, frame by frame,
- * is `tests/designs/UnlockReveal.browser.test.ts`.
- *
- * jsdom runs no CSS animation, so `getAnimations` is stood in for: an element
- * the sequence has marked with `data-unlock` reports one animation of that
- * step, ending when the stylesheet's step would.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runUnlockReveal, type RevealPack } from "../../src/components/unlock-reveal";
 
 const PACK: RevealPack = { name: "classic", layoutBeatMs: 200 };
 
-/** When each step's animation ends, as classic's block in `global.css` times it. */
 const ENDS: Record<string, (el: HTMLElement) => number> = {
   welcome: () => 500,
   shimmer: () => 1200,
@@ -25,9 +14,7 @@ const ENDS: Record<string, (el: HTMLElement) => number> = {
 type Ending = "finish" | "stall" | "cancel";
 
 let endings: Partial<Record<string, Ending>>;
-/** Every step started, in order, with the element it started on. */
 let started: { step: string; el: HTMLElement }[];
-/** Animations an element carries that are not the reveal's. */
 let unrelated: Map<Element, Animation[]>;
 
 function fakeAnimations(this: HTMLElement): Animation[] {
@@ -71,7 +58,6 @@ function addCards(count: number) {
   return [...eventsSection.querySelectorAll<HTMLElement>("[data-event-card]")];
 }
 
-/** Run the sequence to its end on the fake clock. */
 async function runToEnd(hooks?: Parameters<typeof runUnlockReveal>[3]) {
   const run = runUnlockReveal(PACK, welcomeEl, eventsSection, hooks);
   await vi.advanceTimersByTimeAsync(10_000);
@@ -100,11 +86,6 @@ afterEach(() => {
 });
 
 describe("runUnlockReveal", () => {
-  // The code form holds a live field and button, so it closes at once rather
-  // than fading. `display` on it belongs to SolidJS — an imperative write
-  // desynchronises its style binding for the life of the page — so the
-  // sequence reports the swap, and does so before the welcome's step, which
-  // a hidden welcome could not play.
   it("reports the form hidden once, before any step starts", async () => {
     const stepsWhenReported: string[][] = [];
     const onFormHidden = vi.fn(() => {
@@ -127,7 +108,6 @@ describe("runUnlockReveal", () => {
     welcomeEl.replaceChildren();
     eventsSection.style.display = "none";
     const run = runUnlockReveal(PACK, welcomeEl, eventsSection);
-    // Nothing to wait for but the layout beat.
     await vi.advanceTimersByTimeAsync(PACK.layoutBeatMs);
     await run;
     expect(eventsSection.style.display).toBe("");
@@ -147,13 +127,10 @@ describe("runUnlockReveal", () => {
     expect(cards.map((c) => c.style.opacity)).toEqual(["1", "1"]);
   });
 
-  // Six cards stagger to 150 + 5 × 120 + 450 = 1200ms; a flat one-second cap
-  // would write the end state with the last cards still moving.
   it("waits out the whole stagger before capping a card step that never ends", async () => {
     endings.card = "stall";
     const cards = addCards(6);
     const run = runUnlockReveal(PACK, welcomeEl, eventsSection);
-    // The beat comes first.
     await vi.advanceTimersByTimeAsync(PACK.layoutBeatMs + 2190);
     expect(cards[5]!.style.opacity).toBe("0");
     await vi.advanceTimersByTimeAsync(20);
@@ -176,8 +153,6 @@ describe("runUnlockReveal", () => {
     expect(cards.map((c) => c.style.opacity)).toEqual(["1", "1"]);
   });
 
-  // Only the section carries `opacity-0`, so a card not hidden first shows at
-  // full opacity from the section's first frame until its own delay ends.
   it("hides the cards before the section's step starts", async () => {
     const cards = addCards(2);
     const atSectionStep: string[] = [];
@@ -246,15 +221,11 @@ describe("runUnlockReveal", () => {
     const run = runUnlockReveal(PACK, welcomeEl, eventsSection).finally(() => {
       settled = true;
     });
-    // The beat, then the section's own 500ms step.
     await vi.advanceTimersByTimeAsync(PACK.layoutBeatMs + 510);
     expect(settled).toBe(true);
     await run;
   });
 
-  // `--motion-scale` slows every time in the stylesheet so a reveal can be
-  // judged frame by frame. A beat that kept its own pace would start the
-  // events partway through a slowed welcome, a sequence that never ships.
   it("stretches the layout beat with --motion-scale, as the stylesheet's times stretch", async () => {
     document.documentElement.style.setProperty("--motion-scale", "3");
     const run = runUnlockReveal(PACK, welcomeEl, eventsSection);

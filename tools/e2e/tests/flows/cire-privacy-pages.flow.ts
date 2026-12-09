@@ -1,28 +1,3 @@
-/**
- * Cire: cireweddings.com/privacy is a common page that links to three
- * notices, each its own page — `/privacy/hosts`, `/privacy/guests` and
- * `/privacy/vendors` — through one row of links that marks the current page.
- * The pages need no JavaScript and each prints on its own.
- *
- * The guest notice is one component in `@cire/ui` that both sites render. A
- * step compares its text on the two sites, minus the one part that differs by
- * design: the guest site's button that opens its privacy choices.
- *
- * Every legal page on both sites, the guest site's `/privacy` and `/terms` and
- * the marketing site's `/privacy`, `/terms` and `/refunds`, is `@cire/ui`'s
- * legal layout ending on `@cire/ui`'s footer. A step per page reads the tab's
- * title, the marketing site's line back home, the footer's legal links in
- * order, the version line and, on the guest site, the privacy-choices control
- * in the legal row; it checks the marketing sign-off is italic, that a tap
- * 18px above a link's centre still lands on it (the 44px hit area), and that
- * every word in the footer reads at 4.5:1 on the page — the links, the
- * version, the guest site's control, and the marketing site's sign-off,
- * tagline, section row and small print; and it shoots the top of the page and
- * the footer at 390 and 1280px. The guest footer's sign-off, which only an
- * invitation draws, is measured on every palette by the guest site's
- * `GuestFooter` browser test.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -35,7 +10,6 @@ import { expect, type Flow, test } from "../support/fixtures";
 const PRIVACY = `${ORIGINS.cireLanding}/privacy`;
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-privacy-pages");
 
-/** The four pages, in the order the row of links lists them. */
 const PAGES = [
   { id: "overview", label: "Overview", path: "/privacy", heading: "Privacy at Cire" },
   { id: "hosts", label: "Hosts", path: "/privacy/hosts", heading: "Privacy Notice for Hosts" },
@@ -48,11 +22,9 @@ const PAGES = [
   },
 ] as const;
 
-/** The plus-one sentence an organiser's phone or paper reply relies on. */
 const HOST_RECORDS_PLUS_ONE =
   "One of your hosts may also record your RSVP and dietary requirements";
 
-/** The guest notice's text, whitespace collapsed, without the part that differs by site. */
 async function guestNoticeText(page: Page): Promise<string> {
   return page.locator("[data-guest-notice]").evaluate((root) => {
     const copy = root.cloneNode(true) as HTMLElement;
@@ -61,17 +33,14 @@ async function guestNoticeText(page: Page): Promise<string> {
   });
 }
 
-/** Which link in the row is marked current, by label; empty when none is. */
 async function currentLink(page: Page): Promise<string> {
   const nav = page.getByRole("navigation", { name: "Privacy notices" });
   const marked = nav.locator('a[aria-current="page"]');
   return (await marked.count()) === 1 ? ((await marked.textContent()) ?? "").trim() : "";
 }
 
-/** WCAG 2's minimum contrast for body text. */
 const TEXT_MIN = 4.5;
 
-/** The legal pages each site serves, and the tab title each shows. */
 const LEGAL_PAGES = [
   {
     site: "guest",
@@ -110,7 +79,6 @@ const LEGAL_PAGES = [
   },
 ] as const;
 
-/** What a tap `above` px over `target`'s centre lands on: "the link", or what it hit instead. */
 function hitAbove(target: Locator, above: number): Promise<string> {
   return target.evaluate((el, dy) => {
     el.scrollIntoView({ block: "center", behavior: "instant" });
@@ -125,13 +93,11 @@ function hitAbove(target: Locator, above: number): Promise<string> {
   }, above);
 }
 
-/** The checks one legal page's frame and footer must pass, then its screenshots. */
 async function legalPage(flow: Flow, page: Page, target: (typeof LEGAL_PAGES)[number]) {
   const name = `${target.site} ${target.path}`;
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${target.origin}${target.path}`);
   await expect(page.locator("footer.site-footer")).toBeVisible();
-  // `astro dev` draws its own toolbar over the page; it is not the page.
   await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
   const footer = page.locator("footer.site-footer");
   const legal = footer.locator('nav[aria-label="Legal"]');
@@ -149,7 +115,6 @@ async function legalPage(flow: Flow, page: Page, target: (typeof LEGAL_PAGES)[nu
     ).join(" | "),
   );
   const version = footer.locator(".version");
-  // A local dev server is built from no commit.
   flow.check(
     `${name}: the footer prints the build's version`,
     "Version local",
@@ -158,7 +123,6 @@ async function legalPage(flow: Flow, page: Page, target: (typeof LEGAL_PAGES)[nu
 
   const words = [...(await legal.locator("a").all()), version];
   if (target.site === "guest") {
-    // The standing control, inside the legal row, after the links.
     const choices = legal.getByRole("button", { name: "Privacy choices" });
     await expect(choices).toBeVisible({ timeout: 60_000 });
     flow.check(
@@ -186,8 +150,6 @@ async function legalPage(flow: Flow, page: Page, target: (typeof LEGAL_PAGES)[nu
         .locator(".signoff")
         .evaluate((el) => `${(el.textContent ?? "").trim()} ${getComputedStyle(el).fontStyle}`),
     );
-    // The rest of the marketing footer's words: the sign-off and its tagline,
-    // the section row and the small print.
     words.push(
       footer.locator(".signoff"),
       footer.locator(".tagline"),
@@ -228,7 +190,6 @@ async function legalPage(flow: Flow, page: Page, target: (typeof LEGAL_PAGES)[nu
   }
 }
 
-/** The main text of the page, whitespace collapsed. */
 async function mainText(page: Page): Promise<string> {
   return ((await page.locator("main").textContent()) ?? "").replace(/\s+/g, " ");
 }
@@ -254,8 +215,6 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
       ).join(" "),
     );
     flow.check("/privacy marks Overview as the current page", "Overview", await currentLink(page));
-    // The link in the hosts' line of the list, not the words alone: read
-    // without waiting, so a line with no link records nothing at once.
     flow.check(
       "/privacy links to the hosts' notice",
       "/privacy/hosts/",
@@ -308,8 +267,6 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
       false,
       vendors.includes("Which organiser changed a guest"),
     );
-    // The page is still /privacy/vendors. Headings, not text: the section's
-    // title is also the link text in the page's retention paragraph.
     flow.check(
       "the vendors' notice has a section on the vendor's own account",
       1,
@@ -320,8 +277,6 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
     flow.check(
       "the vendor account section has its four parts, in order",
       "What it holds | Why we keep it | Who sees it | How long we keep it",
-      // The third-level headings that follow the section's heading, up to the
-      // next second-level one: the section's parts, not every h3 on the page.
       await page.locator("#your-vendor-account").evaluate((heading) => {
         const parts: string[] = [];
         for (let at = heading.nextElementSibling; at && at.tagName !== "H2";) {
@@ -369,9 +324,6 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
       1,
       await invites.getByRole("heading", { name: "Who decides what", level: 2 }).count(),
     );
-    // The button is a hydrated island passed through the notice's slot.
-    // The button is SSR markup until its island hydrates, and a click before
-    // that does nothing.
     await expect(invites.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 60_000 });
     await invites.getByRole("button", { name: "Open my privacy choices" }).click();
     const sheet = invites.getByRole("dialog", { name: "Your privacy choices" });
@@ -418,8 +370,6 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
   });
 
   await flow.step("answer the guest site's consent banner", async () => {
-    // On a legal page the prompt is a banner at the foot of the window; answered,
-    // it leaves the footer below it for the checks that follow.
     await page.goto(`${ORIGINS.cireInvites}/privacy`);
     const banner = page.getByRole("region", { name: "Privacy choices" });
     await expect(banner).toBeVisible({ timeout: 60_000 });
@@ -435,13 +385,9 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
 
   await flow.step("screenshot every page at phone and desktop width, light and dark", async () => {
     mkdirSync(SHOTS, { recursive: true });
-    // One arrival per page; the width and the colour scheme change on the live
-    // page. The last shot, the guests' page at 1280 px in light, is the flow's
-    // final state.
     for (const target of [PAGES[0], PAGES[1], PAGES[3], PAGES[2]]) {
       await page.goto(`${ORIGINS.cireLanding}${target.path}`);
       await expect(page.getByRole("heading", { name: target.heading, level: 1 })).toBeVisible();
-      // `astro dev` draws its own toolbar over the page; it is not the page.
       await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
       for (const width of [390, 1280]) {
         for (const colorScheme of ["dark", "light"] as const) {

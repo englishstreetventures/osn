@@ -46,8 +46,6 @@ describe("formatEventDay", () => {
   });
 
   it("does not roll back across the UTC date boundary", () => {
-    // 11pm Sydney on the 18th is still the 18th locally even though it is the
-    // 18th 13:00 UTC — guard the off-by-one a naive UTC formatter would hit.
     const late = { ...base, startAt: "2026-09-18T23:00:00+10:00" };
     expect(formatEventDay(late)).toContain("18 September 2026");
   });
@@ -77,8 +75,6 @@ describe("formatTimeRange across days", () => {
   });
 
   it("reads the days in the event's own zone, not in UTC (F3)", () => {
-    // 5:30 pm – 11:30 pm in Sydney is 06:30 → 12:30 UTC: one day there, one
-    // day here. And 9 am – 11:30 am in Sydney straddles midnight UTC.
     const evening = {
       ...base,
       startAt: "2026-11-14T17:30:00+11:00",
@@ -91,7 +87,6 @@ describe("formatTimeRange across days", () => {
       endAt: "2026-11-14T11:30:00+11:00",
     };
     expect(formatTimeRange(morning)).toBe("9:00 am – 11:30 am");
-    // And an event that is one day in UTC but two in its own zone.
     const late = {
       ...base,
       startAt: "2026-11-14T22:00:00+11:00",
@@ -114,7 +109,6 @@ describe("formatTimeRange across days", () => {
       endAt: "2026-11-21T11:00:00+11:00",
     };
     expect(formatTimeRange(week)).toBe("Fri, 13 Nov 6:00 pm – Sat, 21 Nov 11:00 am");
-    // Exactly a week: "Fri – Fri" would name one day twice.
     const sevenDays = { ...week, endAt: "2026-11-20T11:00:00+11:00" };
     expect(formatTimeRange(sevenDays)).toBe("Fri, 13 Nov 6:00 pm – Fri, 20 Nov 11:00 am");
     const sixDays = { ...week, endAt: "2026-11-19T11:00:00+11:00" };
@@ -179,7 +173,6 @@ describe("invitedNames", () => {
   it("says nothing when everyone the couple invited is invited (F11)", () => {
     const alex = member("Alex", ["e1"]);
     const sam = member("Sam", ["e1"]);
-    // A plus-one is never what makes the list show.
     const jo = member("Jo", [], { plusOneOf: "g-Sam" });
     expect(invitedNames([alex, sam, jo], "e1")).toBeNull();
     expect(invitedNames([alex], "e1")).toBeNull();
@@ -200,13 +193,9 @@ describe("invitedNames", () => {
     const samK = member("Sam", ["e1"], { lastName: "Kaur" });
     const priya = member("Priya", []);
     expect(invitedNames([sam, samK, priya], "e1")).toBe("Sam Sharma and Sam Kaur");
-    // Names as stored can carry stray spaces; " Sam " is still Sam, and a
-    // missing last name leaves no dangling space.
     const padded = member(" Sam ", ["e1"], { lastName: " Kaur " });
     const bare = member("Sam", ["e1"], { lastName: "" });
     expect(invitedNames([padded, bare, priya], "e1")).toBe("Sam Kaur and Sam");
-    // The Sam who is asked is told apart from a Sam who is not: the household
-    // reads the line, and both Sams are in it.
     const samAway = member("Sam", [], { lastName: "Kaur" });
     const priyaHere = member("Priya", ["e1"]);
     expect(invitedNames([sam, samAway, priyaHere], "e1")).toBe("Sam Sharma and Priya");
@@ -232,7 +221,6 @@ describe("venueLocation", () => {
   it("is the name alone when there is no address, and the address alone when there is no name", () => {
     expect(venueLocation(at("The Glasshouse", "  "))).toBe("The Glasshouse");
     expect(venueLocation(at(null, "12 Banksia Lane"))).toBe("12 Banksia Lane");
-    // An API older than the venue name sends none.
     expect(venueLocation(at(undefined, "12 Banksia Lane"))).toBe("12 Banksia Lane");
   });
 
@@ -275,8 +263,6 @@ describe("resolveMapsUrl", () => {
     expect(resolveMapsUrl({ mapsUrl: null, address: null })).toBeNull();
   });
 
-  // The address is the precise place, so it is the query when there is one;
-  // a venue's name alone is still something a map can find.
   it("searches for the address over the venue's name, and for the name when there is no address", () => {
     const both = resolveMapsUrl({ ...base, venueName: "The Glasshouse" });
     expect(both).toContain(`query=${encodeURIComponent("12 Banksia Lane, Strathfield")}`);
@@ -318,13 +304,11 @@ describe("resolveMapsEmbedUrl", () => {
   it("encodes special characters in the address so they cannot break the query", () => {
     const out = resolveMapsEmbedUrl({ ...base, address: "Café & Co, 1 A&B St #2" }, KEY);
     expect(out).toContain(`q=${encodeURIComponent("Café & Co, 1 A&B St #2")}`);
-    // The raw ampersand must not appear unescaped in the query segment.
     expect(out?.split("&q=")[1]).not.toContain("&");
   });
 });
 
 describe("runOfShowLines", () => {
-  /** A 6 pm reception that runs past midnight, in Sydney. */
   const reception = {
     startAt: "2026-11-14T18:00:00+11:00",
     timezone: "Australia/Sydney",
@@ -332,8 +316,6 @@ describe("runOfShowLines", () => {
   const lines = (runOfShow: unknown, event: { startAt: string; timezone: string } = reception) =>
     runOfShowLines({ ...event, runOfShow }).map((l) => `${l.clock} ${l.label}`);
 
-  // The guest reads the list in time order from the start, whatever order the
-  // organiser kept it in; a time earlier than the start is after midnight.
   it("reads the list in time order from the event's start, after-midnight items last", () => {
     expect(
       lines([
@@ -355,15 +337,11 @@ describe("runOfShowLines", () => {
     ).toEqual(["6:00 pm Doors", "7:00 pm Entrées", "7:00 pm Wine"]);
   });
 
-  // The start's clock is the event's own zone's: the stored offset is only
-  // trusted when the zone cannot be read, and then the stored clock is used.
   it("reads the start on the event's own clock, and falls back to the stored clock", () => {
     const items = [
       { time: "08:00", label: "Breakfast" },
       { time: "12:00", label: "Lunch" },
     ];
-    // 11 am Sydney is midnight UTC: an instant read on a UTC clock would start
-    // the day at 00:00 and put breakfast first.
     expect(lines(items, { startAt: "2026-11-14T00:00:00Z", timezone: "Australia/Sydney" })).toEqual(
       ["12:00 pm Lunch", "8:00 am Breakfast"],
     );
@@ -390,7 +368,6 @@ describe("runOfShowLines", () => {
     ).toEqual(["12:00 am Midnight", "12:00 pm Noon", "11:59 pm Late"]);
   });
 
-  // A payload this build cannot read costs the guest the item, never the sheet.
   it("keeps only items with a 24-hour time and a label", () => {
     expect(lines(undefined)).toEqual([]);
     expect(lines("18:00 Doors")).toEqual([]);
@@ -412,8 +389,6 @@ describe("runOfShowLines", () => {
     ).toEqual(["6:30 pm Dinner"]);
   });
 
-  // A start at half past: the minutes count as well as the hours, on the
-  // zone's clock and on the stored one.
   it("orders by the minute from a start at half past", () => {
     const items = [
       { time: "19:10", label: "Toast" },
@@ -464,8 +439,6 @@ describe("guestPolicyLines", () => {
     });
   });
 
-  // The household's own plus-one permission is the truth: "welcome" is said
-  // only to a household with a member, invited to this event, who may bring one.
   it("says plus-ones are welcome only to a household one of whose invited members may bring one", () => {
     const welcome = event({ plusOnePolicy: "welcome" });
     expect(guestPolicyLines(welcome, [member({ plusOneAllowed: true })])?.presets).toEqual([
@@ -473,18 +446,15 @@ describe("guestPolicyLines", () => {
     ]);
     expect(guestPolicyLines(welcome, [member()])).toBeNull();
     expect(guestPolicyLines(welcome, [member({ plusOneAllowed: false })])).toBeNull();
-    // Allowed, but not invited to this event: their plus-one is not either.
     expect(
       guestPolicyLines(welcome, [member({ plusOneAllowed: true, eventIds: ["other"] })]),
     ).toBeNull();
     expect(guestPolicyLines(welcome, undefined)).toBeNull();
-    // "By invitation" stays just that for a household that may bring one.
     expect(
       guestPolicyLines(event({ plusOnePolicy: "by_invitation" }), [
         member({ plusOneAllowed: true }),
       ])?.presets,
     ).toEqual(["Plus-ones by invitation"]);
-    // The note still shows when the preset does not.
     expect(guestPolicyLines({ ...welcome, guestPolicyNote: "Hats." }, [member()])).toEqual({
       presets: [],
       note: "Hats.",

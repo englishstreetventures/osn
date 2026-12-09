@@ -44,22 +44,11 @@ const CARD_VARIANT = {
   dashed: "base:bg-transparent base:border-dashed base:border-ui-hairline-strong",
 } satisfies Readonly<Record<CardVariant, string>>;
 
-/**
- * Whether the card is lifted off the page.
- *
- * A card is told apart by its surface, not a shadow — so `flat` is the default.
- * `raised` is for the one case where a card overlaps content it is not part of
- * and needs to say which is in front.
- */
 const CARD_ELEVATION = {
   flat: "",
   raised: "base:shadow-[var(--ui-elev-2)]",
 } satisfies Readonly<Record<"flat" | "raised", string>>;
 
-/**
- * `md` is for a card nested inside another card, where the outer corner has
- * already been spent and repeating it reads as two competing frames.
- */
 const CARD_RADIUS = {
   md: "base:rounded-ui-md",
   lg: "base:rounded-ui-lg",

@@ -522,7 +522,6 @@ export const Skeletons = () => (
   </div>
 );
 
-/** Each stand-in's size in a column: a line's, a button's or a chip's width, the column's for the rest. */
 const ONE_OF_EACH = {
   line: { width: 48, height: 5 },
   row: { width: "full", height: 12 },
@@ -532,7 +531,6 @@ const ONE_OF_EACH = {
   pill: { width: 16, height: 6 },
 } as const satisfies Record<SkeletonStandIn, { width: number | "full"; height: number }>;
 
-/** One of each stand-in. Not exported. */
 function EveryStandIn() {
   return (
     <For each={STAND_INS}>

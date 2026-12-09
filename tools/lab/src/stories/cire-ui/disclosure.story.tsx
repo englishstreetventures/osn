@@ -23,7 +23,6 @@ function themesFor(choice: ThemeChoice): CireTheme[] {
   return choice === "both" ? ["dark", "light"] : [choice];
 }
 
-/** A wrapper that carries cire's whole `--ui-*` mapping for one theme. */
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   return (
     <div
@@ -52,13 +51,11 @@ interface ThemeArgs extends StoryArgs {
 
 const themeControl = { cireTheme: { kind: "select" as const, options: THEME_OPTIONS } };
 
-/** The marker of the first disclosure inside `wrap`, found as the browser lays it out. */
 function markerIn(wrap: Element | undefined): Element | undefined {
   const summary = wrap?.querySelector("details > summary");
   return summary ? [...summary.children].find((el) => el.getAttribute("aria-hidden")) : undefined;
 }
 
-/** One disclosure, captioned with the turn the browser painted on its marker. */
 function Measured(props: { label: string; children: JSX.Element }) {
   let wrap: HTMLDivElement | undefined;
   return (
@@ -82,7 +79,6 @@ function Measured(props: { label: string; children: JSX.Element }) {
   );
 }
 
-/** Closed beside open, both at the top of their row. */
 function Pair(props: { tone: DisclosureTone; summary: string; children: JSX.Element }) {
   return (
     <div class="grid grid-cols-2 items-start gap-3">

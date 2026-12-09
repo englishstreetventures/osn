@@ -8,37 +8,9 @@ import "../../src/styles/global.css";
 import ImageCropModal from "../../src/components/ImageCropModal";
 import type { ImageCrop } from "../../src/lib/image-crop";
 
-/**
- * The crop editor in real Chromium, with real pointer and wheel input, for what
- * only layout can show: where the crop box opens, how far a drag can take it
- * before the editor refuses the move, and what that costs the page.
- *
- * - A drag of the box reads no layout: the containment check works from image
- *   bounds the editor already holds.
- * - Those bounds follow the image when it zooms, in either direction, so a drag
- *   past the image's edge is refused at the edge the organiser sees.
- * - The box opens over the image, and a saved crop reopens where it was saved,
- *   even while the modal's entry animation is still scaling the dialog and even
- *   when the browser already holds the image.
- * - Nothing the editor adds to `window` outlives it.
- *
- * Fixture: an 800×400 PNG drawn on a canvas, a fresh `blob:` URL per test, in
- * the `hero` slot, whose Original preset is 16:9 — at 1280×900 the image shows
- * at about 622×311 and the box spans its full height with room on both sides.
- * Input goes through CDP, which addresses the test iframe directly because a
- * headless run leaves it unscaled at the page origin.
- *
- * Artifact: `cire/host/.vitest/attachments/image-crop/` — the editor after each
- * refused drag. Same fixture and viewport every run, and every test but the two
- * that need the animation settles it before the image loads, so cropperjs
- * centres the image at full scale and the pictures repeat.
- */
-
 const ARTIFACTS = "../../.vitest/attachments/image-crop";
 
-/** Each drag moves the pointer this many px per event. */
 const STEP = 4;
-/** The editor's own rounding slack at each edge. */
 const EDGE = 1;
 
 const urls: string[] = [];
@@ -50,7 +22,6 @@ afterEach(() => {
   for (const el of document.querySelectorAll("[data-held-image]")) el.remove();
 });
 
-/** A fresh `blob:` URL of an 800×400 two-tone picture with a grid on it. */
 async function fixtureUrl(): Promise<string> {
   const canvas = document.createElement("canvas");
   canvas.width = 800;
@@ -96,21 +67,15 @@ function open(imageUrl: string, initialCrop: ImageCrop | null = null) {
   return { dialog, onSave };
 }
 
-/**
- * The dialog's entry transitions. Reading a layout property first flushes the
- * style change that starts them; without it `getAnimations()` comes back empty.
- */
 function entryAnimations(dialog: HTMLDialogElement): Animation[] {
   void dialog.offsetHeight;
   return dialog.getAnimations({ subtree: true });
 }
 
-/** Jump the entry animation to its end, so the dialog is at full scale. */
 function settle(dialog: HTMLDialogElement) {
   for (const animation of entryAnimations(dialog)) animation.finish();
 }
 
-/** How much smaller than its own layout box the dialog is drawn. */
 const drawnScale = (dialog: HTMLDialogElement) =>
   dialog.getBoundingClientRect().width / dialog.offsetWidth;
 
@@ -119,10 +84,6 @@ const selection = () => document.querySelector("cropper-selection") as CropperSe
 const imageRect = () => image().getBoundingClientRect();
 const boxRect = () => selection().getBoundingClientRect();
 
-/**
- * Wait until the editor has opened the crop box and cropperjs has sized and
- * centred the image, which it marks with an inline `transform`.
- */
 async function boxOpened() {
   await waitFor(() => {
     expect(selection().width).toBeGreaterThan(0);
@@ -149,7 +110,6 @@ async function mouse(
   });
 }
 
-/** Press at `from`, move right `dx` px in `STEP` px moves, release. */
 async function dragRight(from: { x: number; y: number }, dx: number) {
   await mouse("mouseMoved", from);
   await mouse("mousePressed", from);
@@ -159,7 +119,6 @@ async function dragRight(from: { x: number; y: number }, dx: number) {
   await mouse("mouseReleased", { x: from.x + dx, y: from.y });
 }
 
-/** One wheel notch at `at`: negative `deltaY` zooms in, positive zooms out. */
 async function wheel(at: { x: number; y: number }, deltaY: number) {
   await cdp().send("Input.dispatchMouseEvent", {
     type: "mouseWheel",
@@ -170,11 +129,6 @@ async function wheel(at: { x: number; y: number }, deltaY: number) {
   });
 }
 
-/**
- * Zoom by one notch, `dx` px right of the image's centre (left when negative),
- * and wait for the image to change size. cropperjs zooms about the pointer, so
- * off centre the image moves as well as grows or shrinks.
- */
 async function zoom(deltaY: number, dx: number) {
   const before = imageRect();
   const at = centre(before);
@@ -197,7 +151,6 @@ interface DOMNode {
   shadowRoots?: DOMNode[];
 }
 
-/** Whether Chrome's accessibility tree leaves out the element `selector` names. */
 async function hiddenFromAssistiveTechnology(selector: string): Promise<boolean> {
   const session = cdp();
   const { root } = (await session.send("DOM.getDocument", { depth: -1, pierce: true })) as {
@@ -228,7 +181,6 @@ interface Frame {
   childFrames?: Frame[];
 }
 
-/** Chrome's accessibility tree for the frame this test runs in. */
 async function accessibilityTree(): Promise<AXNode[]> {
   const session = cdp();
   const { frameTree } = (await session.send("Page.getFrameTree")) as { frameTree: Frame };
@@ -244,7 +196,6 @@ async function accessibilityTree(): Promise<AXNode[]> {
 
 const midX = (r: DOMRect) => (r.left + r.right) / 2;
 
-/** The box's right edge sits at the image's right edge: within one move, and not past it. */
 function expectStoppedAtRightEdge(box: DOMRect, img: DOMRect) {
   expect(box.right).toBeLessThanOrEqual(img.right + EDGE);
   expect(box.right).toBeGreaterThanOrEqual(img.right - STEP - EDGE);
@@ -261,7 +212,6 @@ describe("ImageCropModal in Chromium", () => {
 
     const rects = vi.spyOn(Element.prototype, "getBoundingClientRect");
     const styles = vi.spyOn(window, "getComputedStyle");
-    // About 34px of room on the right: the first moves land, the rest are refused.
     await dragRight(from, 60);
     const rectReads = rects.mock.calls.length;
     const styleReads = styles.mock.calls.length;
@@ -280,14 +230,12 @@ describe("ImageCropModal in Chromium", () => {
     settle(dialog);
     await boxOpened();
 
-    // Off centre, so the zoom moves the image as well as growing it.
     const { before, after } = await zoom(-100, -200);
     expect(after.right).toBeGreaterThan(before.right + 20);
     expect(Math.abs(midX(after) - midX(before))).toBeGreaterThan(10);
 
     await dragRight(centre(boxRect()), 200);
     const box = boxRect();
-    // Past where the edge was before the zoom, so the bounds followed it.
     expect(box.right).toBeGreaterThan(before.right + STEP + EDGE);
     expectStoppedAtRightEdge(box, after);
     await page.screenshot({ path: `${ARTIFACTS}/zoomed-in-refused.png` });
@@ -299,8 +247,6 @@ describe("ImageCropModal in Chromium", () => {
     settle(dialog);
     await boxOpened();
 
-    // Setup: a small box in the middle of the image, so it still fits once the
-    // image shrinks. The canvas and the box share one pixel space.
     const canvas = document.querySelector("cropper-canvas")!.getBoundingClientRect();
     const img = imageRect();
     const sel = selection();
@@ -333,7 +279,6 @@ describe("ImageCropModal in Chromium", () => {
       expect(Math.abs(boxRect().width - boxRect().height)).toBeLessThanOrEqual(1),
     );
     const box = boxRect();
-    // The largest square in the zoomed image spans its full height.
     expect(Math.abs(box.height - after.height)).toBeLessThanOrEqual(EDGE);
     expect(box.top).toBeGreaterThanOrEqual(after.top - EDGE);
     expect(box.bottom).toBeLessThanOrEqual(after.bottom + EDGE);
@@ -351,7 +296,6 @@ describe("ImageCropModal in Chromium", () => {
       animation.currentTime = 0;
     }
     await boxOpened();
-    // The box was placed while the dialog was drawn at its starting scale.
     expect(drawnScale(dialog)).toBeLessThan(0.99);
     for (const animation of running) animation.finish();
     expect(drawnScale(dialog)).toBeCloseTo(1, 3);
@@ -389,15 +333,12 @@ describe("ImageCropModal in Chromium", () => {
       Math.abs(crop.w - saved.w),
       Math.abs(crop.h - saved.h),
     );
-    // Whole-pixel rounding of the box is worth up to about 0.0016 here; a box
-    // placed at the dialog's starting scale is off by about 0.012.
     expect(drift).toBeLessThanOrEqual(0.003);
   });
 
   it("opens the box over an image the browser already holds, after cropperjs has placed it", async () => {
     await page.viewport(1280, 900);
     const url = await fixtureUrl();
-    // The dashboard shows the same picture before the editor opens.
     const held = new Image();
     held.dataset.heldImage = "";
     held.hidden = true;
@@ -406,8 +347,6 @@ describe("ImageCropModal in Chromium", () => {
     await held.decode();
 
     const { dialog } = open(url);
-    // First, before anything yields: the editor's image is already complete,
-    // which is the path this test exists for.
     expect(image().$image.complete).toBe(true);
     settle(dialog);
     await boxOpened();
@@ -430,7 +369,6 @@ describe("ImageCropModal in Chromium", () => {
     const before = image().$getTransform();
     const at = centre(imageRect());
 
-    // Two touches 120px apart turn 20° and spread to 160px over ten moves.
     const fingers = (spread: number, turn: number) => {
       const dx = Math.cos(turn) * spread;
       const dy = Math.sin(turn) * spread;

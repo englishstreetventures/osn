@@ -1,14 +1,3 @@
-/**
- * Session introspection + revocation client.
- *
- * Drives the Settings → Sessions panel: list the account's active
- * sessions, revoke a specific device, or sign out everywhere else.
- *
- * Revocation uses the server's public "session handle" (16 hex chars),
- * never a full SHA-256 hash — that way a log capture can't be weaponised
- * to forge a DELETE.
- */
-
 import { OsnApiError } from "./api-error";
 import { reach, readJson, responseError } from "./auth-fetch";
 import type { AuthFetch } from "./runtime";
@@ -55,7 +44,6 @@ export interface SessionsClient {
   revokeAllOther(): Promise<{ success: true }>;
 }
 
-// The cookie rides along: it is how the server marks the caller's own sessions.
 const INIT: RequestInit = {
   credentials: "include",
   headers: { "Content-Type": "application/json" },

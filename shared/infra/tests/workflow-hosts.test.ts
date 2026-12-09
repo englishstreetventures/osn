@@ -1,10 +1,3 @@
-// Holds every workflow that reads a host from a step to the command that
-// writes it: every `steps.hosts.outputs.<key>` a dev build, smoke check or
-// probe reads is one the dev-hosts command writes, and every one a production
-// stack job's smoke check reads is one production-hosts writes. GitHub expands
-// an output nobody wrote to an empty string, so a misspelt key builds a site
-// against no API origin, fails a smoke check, or probes nothing, with nothing
-// pointing at the typo.
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +23,6 @@ const WORKFLOWS = `${ROOT}.github/workflows/`;
 
 const HOST_READ = /\bsteps\.hosts\.outputs\.([A-Za-z0-9_]+)/g;
 
-/** Every workflow file that reads a dev-hosts output, sorted. */
 const READERS = readdirSync(WORKFLOWS)
   .filter((file) => /\.ya?ml$/.test(file))
   .filter((file) => /\bsteps\.hosts\.outputs\./.test(readFileSync(`${WORKFLOWS}${file}`, "utf8")))
@@ -38,10 +30,8 @@ const READERS = readdirSync(WORKFLOWS)
 const hostKeysRead = (fragment: unknown): string[] =>
   [...JSON.stringify(fragment ?? {}).matchAll(HOST_READ)].map((match) => match[1] ?? "");
 
-/** A domain the dev layout accepts; the keys do not depend on it. */
 const DOMAIN = "dev-zone.example";
 
-/** The step each reader runs to write the hosts it reads, and what it writes. */
 const DEV_HOSTS = {
   run: "bun run --cwd shared/infra dev-hosts -- --stage dev",
   env: { DEV_DOMAIN: "${{ vars.DEV_DOMAIN }}" },

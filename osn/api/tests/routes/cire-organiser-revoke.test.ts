@@ -1,15 +1,3 @@
-/**
- * Sign out everywhere else, and revoking the cire connection, end the
- * account's cire organiser sessions through cire-api's back-channel
- * (`POST /internal/revoke-organiser-sessions`).
- *
- * The call runs in the background: each request here runs inside
- * `withBackgroundSink`, as the Worker entry runs it, and the test awaits what
- * the request handed to `waitUntil` before it looks at what reached cire.
- * cire itself is a spy on `globalThis.fetch`, which the revoke call uses;
- * the E2E flow `cire-registry-money` drives the real cire route.
- */
-
 import { Logger } from "effect";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -21,7 +9,6 @@ import {
 } from "../../src/services/cire-organiser-revoke";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
-// Wrapped factory (trust XFF under app.handle). See helpers/routes.
 import { registerThroughRoutes } from "../helpers/registration";
 import { createAuthRoutes } from "../helpers/routes";
 
@@ -58,7 +45,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Replaces `globalThis.fetch` with cire answering `respond`, recording each call. */
 function fakeCire(respond: () => Promise<Response> = async () => Response.json({ ok: true })) {
   const calls: CireCall[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -95,7 +81,6 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     cire,
   );
 
-  /** One request, run the way the Worker entry runs it; resolves once its background work settles. */
   async function send(request: Request): Promise<Response> {
     const handed: Promise<unknown>[] = [];
     const response = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>
@@ -105,9 +90,7 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     return response;
   }
 
-  /** Registers an account; returns its cookie, access token, account id and profile id. */
   async function register(emailAddress: string, handle: string) {
-    // With its first passkey, so the session is an ordinary one.
     const done = await registerThroughRoutes(app, () => email.recorded(), emailAddress, handle);
     const cookie =
       done.cookies.map((c) => c.split(";")[0]!).find((c) => c.startsWith("osn_session=")) ?? "";
@@ -126,7 +109,6 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     };
   }
 
-  /** Gives `accountId` another live profile, as `POST /profiles/create` would. */
   function addProfile(accountId: string, id: string, handle: string): void {
     const now = Math.floor(Date.now() / 1000);
     sqlite.run(
@@ -144,7 +126,6 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     );
   }
 
-  /** An authorization code in flight for `accountId`, as `/authorize` would leave it. */
   function mintCode(id: string, accountId: string, profileId: string): void {
     const now = Math.floor(Date.now() / 1000);
     sqlite.run(
@@ -180,7 +161,6 @@ const revokeConnection = (clientId: string, accessToken: string) =>
 const errorLogs = (logs: readonly LogLine[]) => logs.filter((l) => /^error$/i.test(l.level));
 const warnLogs = (logs: readonly LogLine[]) => logs.filter((l) => /^warn/i.test(l.level));
 
-/** What the logs must never carry: the secret and every id of the account. */
 function expectRedacted(logs: readonly LogLine[], ...values: string[]): void {
   const text = JSON.stringify(logs);
   for (const value of [SECRET, ...values]) expect(text).not.toContain(value);
@@ -211,7 +191,6 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     expect(calls.map((c) => (c.body as { osnProfileId: string }).osnProfileId)).not.toContain(
       other.profileId,
     );
-    // Only to the configured origin: a redirect comes back as its status.
     expect(calls.map((c) => c.redirect)).toEqual(["manual", "manual"]);
   });
 
@@ -275,7 +254,6 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   });
 
   it("sends nothing to cire for a token whose session has ended", async () => {
-    // The session check refuses before the OSN revoke, so nothing reaches cire.
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
     h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
@@ -300,9 +278,6 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
     h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
-    // A second session, so the revoke's DELETE has a row to touch, and a
-    // trigger that refuses deleting it — scoped away from the caller's own
-    // row so nothing else this request does can trip it.
     h.sqlite.run(
       `INSERT INTO sessions (id, account_id, family_id, expires_at, created_at)
        VALUES ('other_session_hash', ?, 'sfam_other', ?, ?)`,
@@ -354,8 +329,6 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
 
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
-    // The stand-in follows nothing itself, so "not followed" is the request
-    // asking fetch not to follow: the bearer goes to cire's origin only.
     expect(calls[0]?.redirect).toBe("manual");
     const errors = errorLogs(h.logs);
     expect(errors).toHaveLength(1);
@@ -397,8 +370,6 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     });
     const handed: Promise<unknown>[] = [];
 
-    // If the route waited for cire, this would never resolve: cire answers
-    // only after it does.
     const res = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>
       h.app.handle(signOutEverywhereElse(ada.cookie, ada.accessToken)),
     );

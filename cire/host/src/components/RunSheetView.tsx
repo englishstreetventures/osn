@@ -64,27 +64,19 @@ export interface RunSheetViewProps {
   onOpenChecklist?: () => void;
 }
 
-/** The longest `setTimeout` waits; past it the timer fires at once. */
 const LONGEST_WAIT_MS = 2 ** 31 - 1;
 
-/** What the view says instead of the run sheet: below Gold, or a 402. It
- *  names no plan and offers nothing to buy — a helper cannot buy one. */
 const NOT_AVAILABLE = "The run sheet isn't available for this wedding.";
 
-/** A row, with its times read on its own clock once. */
 interface Row {
   item: RunSheetItem;
-  /** An event's start or a task's run time; null for "any time on the day". */
   when: ZonedTime | null;
-  /** An event's end, when it states one. */
   until: ZonedTime | null;
 }
 
-/** One local date's rows, or the untimed ones. */
 interface Day {
   key: string;
   heading: string;
-  /** The zones the day's times are on, as shown ("AEST", "GMT+5:30"). */
   zones: string[];
   rows: Row[];
 }
@@ -100,12 +92,6 @@ function rowOf(item: RunSheetItem): Row {
   return { item, when: item.runAt ? zonedTime(item.runAt, item.runTimezone) : null, until: null };
 }
 
-/**
- * The rows by the local date each falls on in its own zone, in the API's
- * order — by instant — so a Kolkata task sits between the Sydney rows it
- * happens between, under the date it has in Kolkata. Untimed tasks come last,
- * under "Any time on the day".
- */
 function daysOf(items: readonly RunSheetItem[]): Day[] {
   const byDate = new Map<string, Row[]>();
   const anyTime: Row[] = [];
@@ -163,8 +149,6 @@ export default function RunSheetView(props: RunSheetViewProps) {
   onMount(() => {
     if (offered()) load();
   });
-  // Someone changed the tasks or the seats: read again. The cache waits out
-  // this tab's own task writes and coalesces a burst into two reads.
   createEffect(
     on(
       [useTasksChanged(), useMembersChanged()],
@@ -213,10 +197,7 @@ export default function RunSheetView(props: RunSheetViewProps) {
   );
 }
 
-/** A loaded run sheet. */
 function Sheet(props: { sheet: RunSheet; canEdit: boolean; onOpenChecklist?: () => void }) {
-  // The clock the flags are read against. Not deduplicated: a timer that
-  // fires within the millisecond it was set must still re-arm the next one.
   const [now, setNow] = createSignal(Date.now(), { equals: false });
   createEffect(() => {
     const next = nextComingUpChange(props.sheet.items, now());
@@ -225,8 +206,6 @@ function Sheet(props: { sheet: RunSheet; canEdit: boolean; onOpenChecklist?: () 
     const timer = setTimeout(() => setNow(Date.now()), wait);
     onCleanup(() => clearTimeout(timer));
   });
-  // A background tab's timers are slowed or stopped, and a laptop that slept
-  // ran none: a tab that comes back looks at the clock again.
   const onVisible = () => {
     if (document.visibilityState === "visible") setNow(Date.now());
   };
@@ -272,8 +251,6 @@ function Sheet(props: { sheet: RunSheet; canEdit: boolean; onOpenChecklist?: () 
         />
       }
     >
-      {/* The view measures its own box: in the module shell it sits in the
-          panel, and in a helper's seat in the page itself. */}
       <div data-run-sheet class="@container/run-sheet flex flex-col gap-8">
         <Show when={own() || props.onOpenChecklist}>
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -317,7 +294,6 @@ interface DayProps {
   people: ReadonlyMap<string, RunSheetPerson>;
 }
 
-/** One date's rows as a headed list, on the day's thread. */
 function DaySection(props: DayProps) {
   const headingId = createUniqueId();
   const mixed = () => props.day.zones.length > 1;
@@ -356,8 +332,6 @@ function DaySection(props: DayProps) {
   );
 }
 
-/** The time column: a start, an event's end under it, and the zone when the
- *  day mixes zones. */
 function When(props: {
   when: ZonedTime | null;
   iso: string | null;
@@ -381,7 +355,6 @@ function When(props: {
         {(until) => (
           <span class="text-text-muted text-ui-xs tabular-nums">
             to <time datetime={props.untilIso}>{until().time}</time>
-            {/* An end past midnight names its day. */}
             <Show when={until().date !== props.when?.date}>{` ${until().day.split(" ")[0]}`}</Show>
           </span>
         )}
@@ -393,13 +366,9 @@ function When(props: {
   );
 }
 
-/** An event on the run sheet: a raised band on the thread, marked by a diamond,
- *  holding its run of show. */
 function EventRow(props: { event: RunSheetEventItem; row: Row; showZone: boolean }) {
   const place = () =>
     [props.event.venueName, props.event.address].filter((part) => part !== null).join(" · ");
-  // The order the guest's sheet reads it in: from the event's start, on the
-  // event's clock, an item earlier than the start last and marked.
   const runOfShow = createMemo(() =>
     guestOrder(props.event.runOfShow, props.event.startAt, props.event.timezone),
   );
@@ -433,12 +402,6 @@ function EventRow(props: { event: RunSheetEventItem; row: Row; showZone: boolean
   );
 }
 
-/**
- * An event's run of show inside its band: read-only, on the event's clock,
- * each time as the organiser wrote it. Not rows of the run sheet — no marker
- * on the thread, no flags, nobody holding them — so smaller type on a rule of
- * its own under the event's words.
- */
 function RunOfShow(props: { name: string; lines: readonly GuestOrderLine[] }) {
   return (
     <ol
@@ -478,7 +441,6 @@ interface TaskRowProps {
   people: ReadonlyMap<string, RunSheetPerson>;
 }
 
-/** A task on the run sheet: its time, what it is, its flags and who holds it. */
 function TaskRow(props: TaskRowProps) {
   const done = () => props.task.status === "done";
   const soon = () => isComingUp(props.task, props.now);
@@ -489,9 +451,6 @@ function TaskRow(props: TaskRowProps) {
     const name = props.eventNames.get(eventId);
     return name === undefined ? null : offsetPhrase(runOffsetMinutes, name);
   };
-  // The holders, the reader first. A person OSN named is a face and a name; one
-  // it could not name is a face alone, and the holders' text counts them
-  // rather than naming anyone. A seat the answer does not carry is left out.
   const holders = createMemo((): Holder[] =>
     readerFirst(props.task.assigneeHostIds, props.viewerHostId).flatMap((hostId) => {
       const person = props.people.get(hostId);
@@ -587,12 +546,6 @@ function TaskRow(props: TaskRowProps) {
   );
 }
 
-/**
- * Each flag's chip: the two about the reader and about now are filled, the two
- * that are states are outlined, so "Coming up" and "Event removed" — both warm —
- * are told apart by the fill as well as the word (owner,
- * englishstreetventures/osn#1836).
- */
 const FLAG_CHIP = {
   you: { tone: "accent", variant: "filled" },
   soon: { tone: "pending", variant: "filled" },
@@ -600,7 +553,6 @@ const FLAG_CHIP = {
   removed: { tone: "pending", variant: "outline" },
 } as const satisfies Record<string, { tone: ChipTone; variant: ChipVariant }>;
 
-/** A state a row is in, as a word and a shape: never colour alone. */
 function Flag(props: { tone: keyof typeof FLAG_CHIP; glyph?: JSX.Element; children: string }) {
   return (
     <Chip

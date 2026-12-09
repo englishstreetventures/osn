@@ -12,19 +12,11 @@ import { BG, BORDER, type ColorToken, TEXT } from "./utilities.ts";
 
 export const meta = { title: "design-system/colour", layout: "padded" as const };
 
-/**
- * The eight roles `tokens.css` groups the colours into, each with the rule its
- * comment states. Membership is decided by an ordered predicate list over the
- * contract's own token list rather than typed out, so a token added to the
- * contract lands in a group — or, if none claims it, in a visible `unsorted`
- * row rather than nowhere.
- */
 interface Role {
   name: string;
   claims: (token: string) => boolean;
   kind: SwatchKind;
   rule: () => JSX.Element;
-  /** The token in the thing it becomes. */
   inUse: () => JSX.Element;
 }
 
@@ -307,7 +299,6 @@ interface RoleGroup {
   tokens: string[];
 }
 
-/** Every contract token sorted into a role, plus any that no role claimed. */
 interface RoleSorting {
   groups: RoleGroup[];
   unsorted: string[];
@@ -324,18 +315,15 @@ function roleGroups(): RoleSorting {
   return { groups, unsorted };
 }
 
-/** `ALL_COLOR_TOKENS` is typed `string[]`; the utility tables are keyed by the literal union. */
 function isColorToken(token: string): token is ColorToken {
   return Object.hasOwn(BG, token);
 }
 
-/** The utility to show under a swatch, by the way the role uses the token. */
 function utilityFor(token: string, kind: SwatchKind): string | undefined {
   if (!isColorToken(token)) return undefined;
   return kind === "ink" ? TEXT[token] : kind === "edge" ? BORDER[token] : BG[token];
 }
 
-/** An on-fill ink is shown on the fill it names: `--ui-on-accent` on `--ui-accent`. */
 function groundFor(token: string): string | undefined {
   return token.startsWith("--ui-on-") ? token.replace("--ui-on-", "--ui-") : undefined;
 }
@@ -400,7 +388,6 @@ export const Roles = () => {
   );
 };
 
-/** What the conformance harness asserts about each group — the TSDoc on `CONTRACT_COLOR_TOKENS`, restated. */
 const OBLIGATION = {
   grounds:
     "Backgrounds a reader's eye rests on. Nothing is asserted about them; they are what other tokens are asserted against.",

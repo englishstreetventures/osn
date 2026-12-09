@@ -1,22 +1,15 @@
-// Whether the session's repository is englishstreetventures/osn on
-// github.com, and its root: both worked out once, from the session's directory
-// at `session.start`, and kept for the session. Every spawn runs in that root.
 export type RepoGate = { verdict: "on" | "off"; root: string | null };
 
 export type GateStatus = "pass" | "fail" | "pending" | "info";
 
-// One row of the `## Gates` section of NEW-FEAT.md.
 export type Gate = { label: string; status: GateStatus };
 
 export type ChangesetVerdict = "present" | "missing" | "not-needed" | "unknown";
 
-// What one automatic refresh read from git and NEW-FEAT.md. A count or a ref
-// git could not give is null, never zero.
 export type Snapshot = {
   root: string;
   branch: string;
   head: string | null;
-  // A digest of `git status --porcelain`, null when git status failed.
   statusMark: string | null;
   issue: string | null;
   complexity: string | null;
@@ -33,8 +26,6 @@ export type CheckVerdict = "pass" | "fail" | "not-run" | "timed-out" | "could-no
 
 export type CheckRow = { name: string; verdict: CheckVerdict; detail: string | null };
 
-// The last `/gates` run: the HEAD and working tree it ran on, when, and each
-// check's verdict. Stale once a later tool call or measure says the tree moved.
 export type Checks = {
   head: string | null;
   statusMark: string | null;
@@ -50,7 +41,6 @@ export type ReviewVerdict = "approved" | "changes-requested" | "review-required"
 
 export type PrState = "open" | "merged" | "closed";
 
-// The branch's pull request as `gh` last answered, or why it could not.
 export type PrView =
   | {
       kind: "found";
@@ -58,7 +48,6 @@ export type PrView =
       state: PrState;
       ci: CiVerdict;
       review: ReviewVerdict | null;
-      // Unresolved review threads, `100+` past one page; null when unread.
       threads: string | null;
       url: string;
     }

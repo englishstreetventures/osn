@@ -34,7 +34,6 @@ interface Armed {
 
 type Fn = (...args: unknown[]) => unknown;
 
-/** The SQL a builder would send, or `undefined` for anything that is not one. */
 function sqlOf(node: unknown): string | undefined {
   if (node === null || typeof node !== "object") return undefined;
   const toSQL = (node as { toSQL?: unknown }).toSQL;
@@ -42,7 +41,6 @@ function sqlOf(node: unknown): string | undefined {
   return (toSQL as () => { sql: string }).call(node).sql;
 }
 
-/** Query builders, at every step of their chain; never a built `SQL` or a prepared query. */
 function isBuilder(value: unknown): value is object {
   if (value === null || typeof value !== "object") return false;
   const node = value as Record<string, unknown>;
@@ -52,7 +50,6 @@ function isBuilder(value: unknown): value is object {
 export function holdQueries<T extends object>(db: T): { db: T; hold(pattern: RegExp): Hold } {
   const armed: Armed[] = [];
 
-  /** Takes the first armed hold `sql` matches, if any, and answers its gate. */
   const take = (sql: string | undefined): Promise<void> | undefined => {
     if (sql === undefined) return undefined;
     const index = armed.findIndex((hold) => hold.pattern.test(sql));

@@ -23,7 +23,6 @@ function buf(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
-/** Both seams injected — nothing in this file touches a network or a DNS server. */
 function options(
   body: BodyInit,
   init: ResponseInit = { status: 200, headers: { "content-type": "image/png" } },
@@ -51,12 +50,8 @@ function runFromUrl(url: string, opts: LinkPreviewOptions, stub = createAssetsSt
   );
 }
 
-/** The tag of the failure an exit carries, or `null` if it succeeded. */
 function failureTag(exit: Exit.Exit<unknown, { readonly _tag: string }>): string | null {
   if (!Exit.isFailure(exit)) return null;
-  // v4's Cause is a list of reasons rather than a tagged node, so a typed
-  // failure is read out of it; anything else (a defect, an interrupt) has no
-  // error to name and reports the reason's own tag.
   const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
   return error?._tag ?? exit.cause.reasons[0]?._tag ?? null;
 }
@@ -74,25 +69,18 @@ describe("registryImageService.storeUpload", () => {
       if (!Exit.isSuccess(exit)) continue;
       expect(exit.value.contentType).toBe(type);
       expect(exit.value.imageKey).toStartWith("assets/wed_x/registry-");
-      // The bytes really landed, under the SNIFFED type — not the declared one.
       expect(stub._store.get(exit.value.imageKey)?.contentType).toBe(type);
     }
   });
 
   it("rejects a disallowed format on its signature, whatever the caller declares", async () => {
-    // GIF is a real image and still refused: `detectImageType`'s return type IS
-    // the allowlist, so there is no second list to drift out of step.
     expect(failureTag(await runUpload(buf(GIF), "image/png"))).toBe("RegistryImageUnsupportedType");
-    // A lying Content-Type on HTML — the case that matters, because trusting the
-    // header would put an XSS-capable document in an image slot.
     expect(failureTag(await runUpload(buf(HTML), "image/png"))).toBe(
       "RegistryImageUnsupportedType",
     );
   });
 
   it("rejects a body over the cap even though the route already checked the header", async () => {
-    // `Content-Length` is a claim by the same client sending the body, so the
-    // real length is re-checked here.
     const oversize = new Uint8Array(MAX_IMAGE_BYTES + 1);
     oversize.set(PNG, 0);
     const stub = createAssetsStub();
@@ -112,13 +100,10 @@ describe("registryImageService.storeFromUrl", () => {
     expect(exit.value.imageKey).toStartWith("assets/wed_x/registry-");
     expect(exit.value.contentType).toBe("image/jpeg");
     expect(stub._store.size).toBe(1);
-    // Nothing we hand back carries the third-party origin.
     expect(JSON.stringify(exit.value)).not.toContain("cdn.example");
   });
 
   it("re-runs the SSRF guard: a host resolving inward is blocked", async () => {
-    // The URL came from OUR preview a moment ago and is still not trusted — it
-    // arrived in a client-controlled request body.
     for (const address of ["127.0.0.1", "169.254.169.254", "10.0.0.5", "100.64.0.1", "::1"]) {
       const stub = createAssetsStub();
       const exit = await runFromUrl(
@@ -145,8 +130,6 @@ describe("registryImageService.storeFromUrl", () => {
   });
 
   it("rejects a url that passes the guard but serves a document, not an image", async () => {
-    // The decisive check is the SIGNATURE. This response lies twice — a 200 and
-    // an `image/png` header over HTML.
     const stub = createAssetsStub();
     const exit = await runFromUrl(
       "https://cdn.example/pan.jpg",
@@ -180,9 +163,6 @@ describe("registryImageService.storeFromUrl", () => {
   });
 
   it("re-checks the guard on a redirect hop, not just the first url", async () => {
-    // The classic bypass: a public host that 302s to link-local. `Location` never
-    // passes through the boundary schema, so the per-hop recheck is the only
-    // thing standing between us and the metadata service.
     const hosts: Record<string, string> = {
       "cdn.example": "93.184.216.34",
       "metadata.example": "169.254.169.254",
@@ -209,9 +189,6 @@ describe("registryImageService.storeFromUrl", () => {
   });
 
   it("shares the preview's DNS lookup budget", async () => {
-    // Only reachable through the `maxRedirects` test seam: the default three
-    // redirects touch four hosts. This pins the copy to the same guard, and the
-    // budget reason to a blocked error rather than a crash.
     const fetched: string[] = [];
     const stub = createAssetsStub();
     const exit = await runFromUrl(

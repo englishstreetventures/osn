@@ -36,10 +36,6 @@ export class RevertParseError extends Data.TaggedError("RevertParseError")<{
   readonly reason: string;
 }> {}
 
-/**
- * The change is not `applied`: a `preview` changed nothing and a `reverted`
- * change has already been undone, so neither has anything to undo.
- */
 class ChangeNotApplied extends Data.TaggedError("ChangeNotApplied")<{
   readonly status: string;
 }> {}
@@ -87,16 +83,6 @@ export function revertScopeOf(parsedSummary: unknown): ChangeScope {
 const parseFailed = (sheet: SheetKind) => (e: SpreadsheetParseError) =>
   new RevertParseError({ reason: `${sheet} parse failed: ${e._tag}` });
 
-/**
- * Reconcile the wedding to a stored UPLOAD — the legacy path, which replays the
- * previous import's sheets: parse → diff against the CURRENT DB → apply.
- *
- * BLANK HALF ⇒ UNMANAGED HALF. A single-sheet upload stores `""` in the slot it
- * didn't carry. An empty sheet is therefore read as "this half was not
- * captured", scoping it out of the diff — never as "the wedding had no events /
- * no households", which would reconcile by deleting everything. Both halves
- * blank is not a reconcilable snapshot and fails.
- */
 function reconcileToSnapshot(
   targetImportId: string,
   weddingId: string,
@@ -112,10 +98,6 @@ function reconcileToSnapshot(
     }
     const scope: ChangeScope = !hasEvents ? "guests" : !hasGuests ? "events" : "both";
 
-    // A guests-only snapshot still needs an event list to resolve its attendance
-    // columns; take it from live state, as the guests-only apply path does.
-    // `currentEventsAsParsed` reads DB rows directly and cannot fail, so only the
-    // parse branch needs the error mapping.
     const desiredEvents = hasEvents
       ? yield* parseEventsCsv(eventsCsv).pipe(Effect.mapError(parseFailed("events")))
       : yield* currentEventsAsParsed(weddingId);
@@ -123,15 +105,6 @@ function reconcileToSnapshot(
       ? yield* parseGuestsCsv(guestsCsv, desiredEvents).pipe(Effect.mapError(parseFailed("guests")))
       : [];
 
-    // Revert always reconciles by NAME (`matchByName` defaults on), so the diff's
-    // id-authoritative refusal is unreachable here — a snapshot's dangling id
-    // falls back to name matching by design, which is exactly how a restore
-    // re-attaches rows that were removed and re-created since. `orDie` states
-    // that: if it ever fires it is a bug in the diff, not a revert the caller
-    // could handle.
-    // A revert reads no preview warning: nothing here reads `plan.warnings`.
-    // The replay carries no attestation, so it sets, replaces and clears no
-    // address: they stay as they are.
     const plan = yield* diffAgainstDb(desiredEvents, desiredFamilies, weddingId, {
       scope,
       warnings: false,
@@ -141,15 +114,6 @@ function reconcileToSnapshot(
   });
 }
 
-// ── Before-image restore ────────────────────────────────────────────────────
-
-/**
- * A before-image restore resets each half it covers to the snapshot, so it
- * manages every household and guest, whatever its `source`: a row an editor
- * save added since the checkpoint is `'manual'`, and reverting that save must
- * still remove it. The legacy replay (`reconcileToSnapshot`) keeps the upload
- * default instead, as re-uploading that sheet would.
- */
 const RESTORE_MANAGES_MANUAL = true;
 
 /** One row of a before-image's events sheet: its name and its stored id. */
@@ -158,17 +122,6 @@ interface SnapshotEventKey {
   readonly id: string | undefined;
 }
 
-/**
- * The events a before-image's events sheet names — name and `Event ID`, nothing
- * else — for a guests-scoped revert, which restores no event and only needs to
- * know which event each attendance column meant.
- *
- * Deliberately not `parseEventsCsv`. Those guards exist to vet an untrusted
- * upload (the cell cap, the IANA-timezone and timestamp checks), and the app's
- * own rows need not pass them: the events editor stores values an upload may
- * not carry. A guests revert failing on an events cell it is not restoring is
- * exactly the failure this avoids.
- */
 function readSnapshotEventKeys(
   eventsCsv: string,
 ): Effect.Effect<SnapshotEventKey[], RevertParseError> {
@@ -242,8 +195,6 @@ export function translateAttendance(
     }
   });
 
-  // `parseGuestsCsv` hands back each attendance column as the snapshot event's
-  // own name, so the lookup is by that name.
   const liveNameBySnapshotName = new Map<string, string>();
   snapshotEvents.forEach((snap, i) => {
     const live = resolved[i];
@@ -268,23 +219,6 @@ export function translateAttendance(
   return { families: translated, knownEventIds: claimed };
 }
 
-/**
- * The invitations an events-scoped revert restores: for each event the plan
- * RE-CREATES (it was deleted since the checkpoint), every guest the before-image
- * invited to it who still exists.
- *
- * An events-scoped diff leaves `guest_events` alone, and deleting an event
- * deleted its invitations, so without this an event would come back with nobody
- * invited. Guests are matched by id: a guest deleted and re-added since is a
- * different guest, and one deleted outright stays deleted. An event the diff
- * matched to a live event instead (by id, or by name after being re-created by
- * hand) keeps the invitations it has.
- *
- * Built beside the diff rather than as a diff option, so the diff every preview
- * and apply runs is unchanged. Nothing the diff checks applies to these rows:
- * they add no guest (no capacity check), lose no RSVP (no warning), and are
- * written after the event creates they point at.
- */
 function reinviteToRecreatedEvents(
   plan: ImportPlan,
   snapshotEvents: readonly ParsedEvent[],
@@ -312,9 +246,6 @@ function reinviteToRecreatedEvents(
     }
     if (wanted.length === 0) return [];
 
-    // The wedding's guests, read wedding-wide through `families` (guests carry
-    // no wedding_id) rather than `inArray` over the snapshot's ids, which would
-    // run past D1's bound-parameter limit on a large guest list.
     const db = yield* DbService;
     const live = yield* dbQuery(() =>
       db
@@ -325,9 +256,6 @@ function reinviteToRecreatedEvents(
         .all(),
     );
     const liveIds = new Set(live.map((g) => g.id));
-    // Plus-ones are not in the snapshot (it holds the organiser's sheet), but
-    // one is invited wherever their inviter is, so each re-invitation of an
-    // inviter re-invites their live plus-one too.
     const plusOneOf = new Map(
       live.flatMap((g) => (g.plusOneOf === null ? [] : [[g.plusOneOf, g.id] as const])),
     );
@@ -342,26 +270,6 @@ function reinviteToRecreatedEvents(
   });
 }
 
-/**
- * Reconcile the halves of the wedding a change saved back to its before-image.
- *
- *  - `both` — events, households, guests and invitations, all from the snapshot.
- *  - `events` — the schedule only: events added since are removed (with their
- *    invitations and RSVPs), changed ones are changed back, deleted ones are
- *    re-created and their invitations restored for guests who still exist.
- *    No household or guest row is touched.
- *  - `guests` — households, guests and invitations only, against the live
- *    schedule: attendance is translated to today's event names by `Event ID`,
- *    invitations to events deleted since are dropped, and invitations to events
- *    created since are kept.
- *
- * Each restored half is reset to the snapshot, so a row created in that half
- * since the checkpoint is removed. A row that has to be re-created gets a new
- * id; a household keeps its claim code when the code is still free.
- *
- * The two sheets are fetched only where they are read: an events revert that
- * re-creates no event never reads the guests sheet.
- */
 function restoreBeforeImage(
   changeId: string,
   weddingId: string,
@@ -384,9 +292,6 @@ function restoreBeforeImage(
       const snapshotFamilies = yield* parseGuestsCsv(guestsCsv, snapshotEvents, {
         snapshot: true,
       }).pipe(Effect.mapError(parseFailed("guests")));
-      // One read of the live schedule serves both the attendance translation
-      // and the diff. Ordered as the schedule is, because `translateAttendance`
-      // resolves a name shared by two events to the first one it meets.
       const db = yield* DbService;
       const liveEvents = yield* dbQuery(() =>
         db
@@ -401,8 +306,6 @@ function restoreBeforeImage(
         snapshotEvents,
         liveEvents,
       );
-      // No desired events: a `guests` diff with name matching never reads them.
-      // See `diffAgainstDb` in reconcileToSnapshot for why `orDie` is right.
       const diffed = yield* diffAgainstDb([], desired, weddingId, {
         scope,
         existingEvents: liveEvents,
@@ -488,10 +391,6 @@ export function revertImport(
   return Effect.gen(function* () {
     const db = yield* DbService;
 
-    // The head is read in the same statement as the row, so both come from
-    // one snapshot: a revert of this change that commits after this read moves
-    // the head, and the claim below refuses this one even though the row it
-    // read still said `applied`.
     const [found] = yield* dbQuery(() =>
       db
         .select({ change: imports, head: weddings.changeRev })
@@ -504,21 +403,11 @@ export function revertImport(
       return yield* Effect.fail(new NoPriorImport({ currentImportId: importId }));
     }
     const current = found.change;
-    // Only an applied change has anything to undo. A preview row has no
-    // before-image, so it would fall through to the legacy path and reset the
-    // wedding to an older import; a reverted row would be restored twice.
     if (current.status !== "applied") {
       return yield* Effect.fail(new ChangeNotApplied({ status: current.status }));
     }
     const scope = storedRevertScope(current.summary);
 
-    // Take the wedding before diffing, so the state the restore is computed
-    // against is the state it writes over: no apply or revert commits in
-    // between. The claim's commit and the status flip ride in the reconcile's
-    // FINAL batch (applyImport `finalize`), mirroring the apply route: a crash
-    // can't leave the wedding reconciled while the row still reads `applied`
-    // (which would invite a second, now-wrong revert against the
-    // already-restored state).
     const claim = yield* claimChanges(weddingId, String(found.head));
     const markReverted = [
       commitClaimStatement(db, claim),
@@ -531,7 +420,6 @@ export function revertImport(
     const hasBeforeImage = Boolean(current.beforeEventsR2Key && current.beforeGuestsR2Key);
     const restore = Effect.gen(function* () {
       if (current.beforeEventsR2Key && current.beforeGuestsR2Key) {
-        // ── Before-image path ──────────────────────────────────────────────────
         return yield* restoreBeforeImage(
           current.id,
           weddingId,
@@ -541,13 +429,6 @@ export function revertImport(
         );
       }
 
-      // ── Legacy fallback ────────────────────────────────────────────────────
-      // No before-image: re-apply the most-recent-earlier applied import's
-      // uploaded sheets against current DB state. The predicate + ORDER BY +
-      // LIMIT 1 replace the old select-all-then-JS-find, which dragged every
-      // applied row (incl. the `summary` JSON) out of D1;
-      // `imports_wedding_uploaded_at_idx` serves scope + order, status/id as
-      // residual filters.
       const [prior] = yield* dbQuery(() =>
         db
           .select({
@@ -560,15 +441,6 @@ export function revertImport(
             and(
               eq(imports.weddingId, weddingId),
               eq(imports.status, "applied"),
-              // Only a SPREADSHEET row's slots hold CSV. An `editor` row stores a
-              // DesiredState JSON blob in the events slot and `""` in the guests
-              // slot, which the blank-half inference below would read as a
-              // schedule-only snapshot and feed to `parseEventsCsv`. It happens
-              // to 422 rather than reconcile (no cell normalises to `Event Name`)
-              // — but that is luck, not a type check, and a JSON blob that DID
-              // parse would wipe the schedule. This branch is reachable because
-              // `pruneBeforeImages` NULLs the before-image keys beyond the most
-              // recent 10 changes, pushing ordinary rows onto the legacy path.
               eq(imports.kind, "import"),
               ne(imports.id, current.id),
               lt(imports.uploadedAt, current.uploadedAt),
@@ -582,9 +454,6 @@ export function revertImport(
         return yield* Effect.fail(new NoPriorImport({ currentImportId: importId }));
       }
 
-      // A scoped change replays only its own half. The other slot is passed
-      // blank, which the replay reads as "not captured"; a predecessor that did
-      // not carry the change's half has nothing to put back.
       const eventsCsv = scope === "guests" ? "" : yield* fetchUpload(prior.eventsR2Key);
       const guestsCsv = scope === "events" ? "" : yield* fetchUpload(prior.guestsR2Key);
       const scopedHalf = scope === "events" ? eventsCsv : scope === "guests" ? guestsCsv : null;
@@ -593,8 +462,6 @@ export function revertImport(
       }
       return yield* reconcileToSnapshot(prior.id, weddingId, eventsCsv, guestsCsv, markReverted);
     });
-    // Everything but a failed commit is raised before any data statement is
-    // sent, so only an ImportError (or a defect) moves the head on release.
     const summary = yield* underClaim(claim, restore, (e) => e._tag !== "ImportError");
 
     yield* Effect.logInfo("change reverted", {

@@ -78,10 +78,6 @@ describe("onboarding routes", () => {
     vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_alice"));
   });
 
-  // -------------------------------------------------------------------------
-  // Auth gate
-  // -------------------------------------------------------------------------
-
   it("rejects unauthenticated GET with 401", async () => {
     const res = await get(app, "/me/onboarding");
     expect(res.status).toBe(401);
@@ -91,10 +87,6 @@ describe("onboarding routes", () => {
     const res = await post(app, "/me/onboarding/complete", validBody);
     expect(res.status).toBe(401);
   });
-
-  // -------------------------------------------------------------------------
-  // GET /me/onboarding
-  // -------------------------------------------------------------------------
 
   it("GET returns defaults for a fresh account", async () => {
     const res = await get(app, "/me/onboarding", aliceToken);
@@ -114,10 +106,6 @@ describe("onboarding routes", () => {
     expect(body).not.toHaveProperty("accountId");
     expect(body).not.toHaveProperty("account_id");
   });
-
-  // -------------------------------------------------------------------------
-  // POST /me/onboarding/complete
-  // -------------------------------------------------------------------------
 
   it("POST accepts a valid payload and returns the persisted state", async () => {
     const res = await post(app, "/me/onboarding/complete", validBody, aliceToken);
@@ -142,7 +130,6 @@ describe("onboarding routes", () => {
     const a = (await first.json()) as Record<string, unknown>;
     const b = (await second.json()) as Record<string, unknown>;
     expect(b.completedAt).toBe(a.completedAt);
-    // Original interests preserved.
     expect(b.interests).toEqual(["music", "food"]);
   });
 
@@ -196,10 +183,6 @@ describe("onboarding routes", () => {
     expect(body).not.toHaveProperty("account_id");
   });
 
-  // -------------------------------------------------------------------------
-  // Bridge failure path
-  // -------------------------------------------------------------------------
-
   it("GET 503 when the bridge is unreachable (GraphBridgeError → infra failure)", async () => {
     vi.mocked(bridge.getAccountIdForProfile).mockReturnValueOnce(
       Effect.fail(new bridge.GraphBridgeError({ cause: new Error("upstream") })),
@@ -216,10 +199,6 @@ describe("onboarding routes", () => {
     const res = await get(app, "/me/onboarding", aliceToken);
     expect(res.status).toBe(401);
   });
-
-  // -------------------------------------------------------------------------
-  // Rate limiter
-  // -------------------------------------------------------------------------
 
   it("POST 429 when the rate limiter rejects", async () => {
     const layer = createTestLayer();

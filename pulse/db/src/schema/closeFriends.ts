@@ -21,7 +21,7 @@ import { sqliteTable, text, integer, index, unique } from "drizzle-orm/sqlite-co
 export const pulseCloseFriends = sqliteTable(
   "pulse_close_friends",
   {
-    id: text("id").primaryKey(), // "pcf_" prefix
+    id: text("id").primaryKey(),
     profileId: text("profile_id").notNull(),
     friendId: text("friend_id").notNull(),
     createdAt: integer("created_at", { mode: "timestamp" })

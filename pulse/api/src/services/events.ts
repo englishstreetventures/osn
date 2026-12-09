@@ -74,9 +74,6 @@ const CommsChannelsSchema = Schema.Array(CommsChannelSchema).check(
   ),
 );
 
-// Effect v3's DateFromString allowed Invalid Date, so this was a validated
-// transform. v4's rejects it ("Expected a valid Date"), so the schema is the
-// stock one again.
 const DateFromISOString = Schema.DateFromString;
 
 const ValidUrl = Schema.String.check(Schema.makeFilter((s) => URL.parse(s) !== null));
@@ -84,21 +81,13 @@ const ValidUrl = Schema.String.check(Schema.makeFilter((s) => URL.parse(s) !== n
 const LatitudeSchema = Schema.Number.check(Schema.isBetween({ minimum: -90, maximum: 90 }));
 const LongitudeSchema = Schema.Number.check(Schema.isBetween({ minimum: -180, maximum: 180 }));
 
-// Length caps on user-provided text fields. Without these, an
-// authenticated user can POST an event with a 10MB description and bloat
-// every discovery response that returns it. The numbers are deliberately
-// generous — they cap abuse without constraining real events.
 const TitleString = Schema.NonEmptyString.check(Schema.isMaxLength(200));
 const DescriptionString = Schema.String.check(Schema.isMaxLength(5000));
 const LocationString = Schema.String.check(Schema.isMaxLength(500));
 const VenueString = Schema.String.check(Schema.isMaxLength(500));
 const CategoryString = Schema.String.check(Schema.isMaxLength(100));
 
-// Price input is a major-unit decimal (e.g. 18.50 USD). The service
-// converts to minor units before INSERT. Cap at MAX_PRICE_MAJOR shared
-// across all currencies.
 const PriceAmountMajor = Schema.Number.check(
-  // v4 filter annotations take `message` as a plain string, not a thunk.
   Schema.isBetween(
     { minimum: 0, maximum: MAX_PRICE_MAJOR },
     { message: `price must be between 0 and ${MAX_PRICE_MAJOR}` },
@@ -106,8 +95,6 @@ const PriceAmountMajor = Schema.Number.check(
 );
 const CurrencySchema = Schema.Literals(SUPPORTED_CURRENCIES);
 
-// Enforce "both set or both null" invariant. `undefined` on both is fine
-// (price not being changed); otherwise they must pair up.
 const priceInvariant = <
   T extends { priceAmount?: number | null; priceCurrency?: SupportedCurrency | null },
 >(
@@ -117,7 +104,6 @@ const priceInvariant = <
   const currencyProvided = "priceCurrency" in s && s.priceCurrency !== undefined;
   if (amountProvided !== currencyProvided) return false;
   if (!amountProvided) return true;
-  // Both provided — either both null (clear) or both non-null (set).
   return (s.priceAmount === null) === (s.priceCurrency === null);
 };
 
@@ -197,34 +183,20 @@ interface ListEventsParams {
 }
 
 const deriveStatus = (event: Event, now: Date): Event["status"] => {
-  // Terminal states never transition automatically. "cancelled" and a
-  // manually-set "finished" (organiser closed early) are sticky.
   if (event.status === "cancelled" || event.status === "finished") return event.status;
   const started = event.startTime <= now;
   if (!started) return "upcoming";
 
-  // Explicit-endTime path: a single transition at endTime.
   if (event.endTime !== null) {
     return event.endTime <= now ? "finished" : "ongoing";
   }
 
-  // No-endTime path: soft/hard ladder. The organiser agreed to a
-  // best-effort ceiling by not setting an endTime. Guests see a
-  // "maybe finished" label at 8h, and the event auto-closes at 12h
-  // (see AUTO_CLOSE_NO_END_TIME_HOURS) so open-ended events don't
-  // linger as "ongoing" forever.
   const elapsedMs = now.getTime() - event.startTime.getTime();
   if (elapsedMs >= AUTO_CLOSE_NO_END_TIME_MS) return "finished";
   if (elapsedMs >= MAYBE_FINISHED_AFTER_MS) return "maybe_finished";
   return "ongoing";
 };
 
-/**
- * The WHERE every automatic transition carries: `cancelled` and `finished`
- * are terminal, so a transition derived from a copy read before a cancel (or
- * an organiser's early close) matches nothing instead of overwriting it.
- * Written as a literal so it binds no parameter.
- */
 const notTerminal = sql`${events.status} NOT IN ('cancelled', 'finished')`;
 
 export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseError, Db> => {
@@ -232,13 +204,6 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
   const derived = deriveStatus(event, now);
   if (derived === event.status) return Effect.succeed(event);
 
-  // "maybe_finished" is a display-only projection for no-endTime events
-  // between MAYBE_FINISHED_AFTER_HOURS and AUTO_CLOSE_NO_END_TIME_HOURS
-  // past startTime. We don't persist it so a no-endTime event's
-  // lifecycle path is a single DB write (ongoing → finished at 12h)
-  // instead of two (ongoing → maybe_finished at 8h → finished at 12h).
-  // Callers still see the derived status on read; `status_transitions`
-  // only fires on persisted transitions.
   if (derived === "maybe_finished") {
     return Effect.succeed({ ...event, status: derived });
   }
@@ -255,8 +220,6 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
           .returning({ id: events.id }),
       catch: (cause) => new DatabaseError({ cause }),
     });
-    // The row reached a terminal state after `event` was read. The caller
-    // keeps the copy it read; the next read sees the stored state.
     if (written.length === 0) return event;
     metricEventStatusTransition(previous, derived);
     return { ...event, status: derived, updatedAt: now };
@@ -294,7 +257,6 @@ export const applyTransitions = (
 
   const groups = new Map<string, { from: Event["status"]; to: Event["status"]; ids: string[] }>();
   for (const { event, derived } of derivedRows) {
-    // Display-only projection — see applyTransition for the rationale.
     if (derived === event.status || derived === "maybe_finished") continue;
     const key = `${event.status}→${derived}`;
     const group = groups.get(key) ?? { from: event.status, to: derived, ids: [] };
@@ -302,9 +264,6 @@ export const applyTransitions = (
     groups.set(key, group);
   }
 
-  // `rows` is readonly (shared with callers); in-place mutation is not
-  // acceptable here — the spread copies are the point. A row whose write
-  // matched nothing (it went terminal after it was read) keeps the copy read.
   const project = (written: ReadonlySet<string>): Event[] =>
     // oxlint-disable-next-line no-map-spread
     derivedRows.map(({ event, derived }) => {
@@ -323,18 +282,6 @@ export const applyTransitions = (
       [...groups.values()],
       ({ from, to, ids }) =>
         Effect.tryPromise({
-          // ids.length + 2 (status, updatedAt) bound params on a plain
-          // `inArray` — the cliff is 99 events sharing one (from → to)
-          // transition in a single page. `listTodayEvents` reads up to
-          // TODAY_EVENTS_LIMIT (200, defined further down this file) and
-          // `listEvents` up to 100, so a mass midnight rollover (every
-          // "upcoming" row crossing into "ongoing" at once) can reach it.
-          // `jsonEachIn` drops the id list to one bound parameter, so the
-          // group size no longer matters.
-          //
-          // A transition applies only to the status it was derived from, so
-          // a row cancelled or closed since the read is left as it is. Every
-          // row in a group shares one `from`, so one equality covers it.
           try: () =>
             db
               .update(events)
@@ -353,7 +300,6 @@ export const applyTransitions = (
             attributes: { "event.from": from, "event.to": to },
           }),
         ),
-      // Groups are disjoint id sets (at most a handful of from → to pairs).
       { concurrency: "unbounded" },
     );
     return project(written);
@@ -387,12 +333,6 @@ export const listEvents = (
       filters.push(lte(events.longitude, params.maxLng));
     }
 
-    // Discovery rule: private events are filtered at the SQL layer so
-    // (a) the page size returned to the client is stable (post-filtering
-    // in JS would silently shrink the page), and (b) the
-    // `events_visibility_start_time_idx` index actually gets used.
-    // Shared predicate with `discoverEvents` and `canViewEvent` — any
-    // divergence lets a viewer read private events they cannot see.
     filters.push(buildVisibilityFilter(params.viewerId ?? null));
 
     const results = yield* Effect.tryPromise({
@@ -408,10 +348,6 @@ export const listEvents = (
       catch: (cause) => new DatabaseError({ cause }),
     });
 
-    // Run the batched transition writer and the viewer's close-friends
-    // lookup in parallel — neither depends on the other.
-    // Transitions are grouped into one UPDATE per (from → to) pair
-    // instead of one write per stale row.
     const [transitioned, closeFriendIds] = yield* Effect.all(
       [
         applyTransitions(results),
@@ -422,10 +358,6 @@ export const listEvents = (
       { concurrency: "unbounded" },
     );
 
-    // Feed boost: events organised by a close friend of the viewer surface
-    // first. Stable partition preserves the underlying startTime ordering
-    // within each bucket, so the feed remains chronological within each
-    // group rather than reshuffling the whole list.
     let ranked: Event[];
     if (closeFriendIds.size === 0) {
       ranked = transitioned;
@@ -443,13 +375,6 @@ export const listEvents = (
     return ranked;
   }).pipe(Effect.withSpan("events.list"));
 
-/**
- * DB-level cap on the "today" feed. The route exposes no limit
- * param, so a fixed ceiling bounds the page instead — 200 matches the
- * hard ceiling used by `listRsvps`/`listVenueEvents` and is double
- * `listEvents`' 100 max, since a whole day can legitimately hold more
- * rows than a single discovery page.
- */
 const TODAY_EVENTS_LIMIT = 200;
 
 /**
@@ -487,7 +412,6 @@ export const listTodayEvents = (
       catch: (cause) => new DatabaseError({ cause }),
     });
 
-    // Batched status-transition writer — see applyTransitions.
     const transitioned = yield* applyTransitions(results);
     metricEventsListed("today", transitioned.length);
     return transitioned;
@@ -579,9 +503,6 @@ export const listMyCalendarEvents = (
       { concurrency: "unbounded" },
     );
 
-    // Dedupe by event id. Hosted-arm rows carry no rsvp info; attending-
-    // arm rows carry myStatus — when an event surfaces in both arms (host
-    // RSVP'd to own event), the attending row wins so myStatus survives.
     const byId = new Map<string, { event: Event; myStatus: "going" | "maybe" | null }>();
     for (const event of hostedRows) byId.set(event.id, { event, myStatus: null });
     for (const row of attendingRows) {
@@ -597,10 +518,6 @@ export const listMyCalendarEvents = (
       })
       .slice(0, limit);
 
-    // Apply lifecycle transitions so the calendar shows accurate
-    // ongoing/finished labels. Batched into one UPDATE per (from → to)
-    // group — applyTransitions preserves row order, so the
-    // parallel myStatus array zips back by index.
     const transitionedEvents = yield* applyTransitions(merged.map((m) => m.event));
     const entries = transitionedEvents.map((e, i): CalendarEntry => ({
       event: e,
@@ -667,9 +584,6 @@ export const createEvent = (
       );
     }
 
-    // Serialise the commsChannels array to JSON text for the DB column.
-    // The schema default is `'["email"]'` so only overwrite when the
-    // caller explicitly provided a value.
     const { commsChannels, priceAmount, priceCurrency, ...rest } = validated;
     const priceFields =
       priceAmount != null && priceCurrency != null
@@ -691,10 +605,6 @@ export const createEvent = (
     }
     if (commsChannels) row.commsChannels = JSON.stringify(commsChannels);
 
-    // RETURNING * gives back the full row (incl. column defaults)
-    // in the same round-trip, replacing the previous INSERT + getEvent
-    // pair. applyTransition is kept so a caller-supplied status is still
-    // normalised exactly as the old read-back path did.
     const inserted = yield* Effect.tryPromise({
       try: (): Promise<Event[]> => db.insert(events).values(row).returning() as Promise<Event[]>,
       catch: (cause) => new DatabaseError({ cause }),
@@ -708,7 +618,6 @@ export const createEvent = (
     return result;
   }).pipe(withEventCreateDuration, Effect.withSpan("events.create"));
 
-/** An organiser's change to an event the erasure flow owns. */
 const refuseSystemCancelled = Effect.suspend(() => {
   metricEventValidationFailure("update", "system_cancelled");
   return Effect.fail(
@@ -729,9 +638,6 @@ export const updateEvent = (
       metricEventUpdated("forbidden");
       return yield* Effect.fail(new NotEventOwner({ id }));
     }
-    // The erasure flow owns an event it scheduled for hard delete or cancelled
-    // itself; the organiser does not. Refused here from the row just read; the
-    // UPDATE below carries the same condition for a leave that lands after it.
     if (
       existing.hardDeleteAt !== null ||
       (existing.cancellationReason !== null && existing.cancellationReason !== "organiser")
@@ -743,8 +649,6 @@ export const updateEvent = (
       Effect.tapError(() => Effect.sync(() => metricEventValidationFailure("update", "schema"))),
       Effect.mapError((cause) => new ValidationError({ cause })),
     );
-    // `maybe_finished` is a projection `applyTransition` computes on read and
-    // never stores; an organiser cannot set it.
     if (validated.status === "maybe_finished") {
       metricEventValidationFailure("update", "status_not_settable");
       return yield* Effect.fail(
@@ -752,9 +656,6 @@ export const updateEvent = (
       );
     }
 
-    // Compute the effective times that the event will have after this
-    // patch lands, so that patching only `endTime` still validates
-    // against the stored `startTime` (and vice versa).
     const effectiveStart = validated.startTime ?? existing.startTime;
     const effectiveEnd = validated.endTime ?? existing.endTime;
     if (effectiveEnd && effectiveEnd.getTime() - effectiveStart.getTime() > MAX_EVENT_DURATION_MS) {
@@ -774,8 +675,6 @@ export const updateEvent = (
         : priceAmount === null && priceCurrency === null
           ? { priceAmount: null, priceCurrency: null }
           : {};
-    // If this event is part of a series, flag it as a single-instance
-    // divergence so subsequent series-level bulk updates skip it.
     const overrideFlag = existing.seriesId ? { instanceOverride: true as const } : {};
     const update: SQLiteUpdateSetSource<typeof events> = {
       ...rest,
@@ -784,8 +683,6 @@ export const updateEvent = (
       ...priceFields,
     };
     if (commsChannels) update.commsChannels = JSON.stringify(commsChannels);
-    // The cancellation columns move with the status: cancelling stamps them
-    // (keeping the first cancel's time), any other status clears them.
     if (validated.status === "cancelled") {
       update.cancelledAt = sql`COALESCE(${events.cancelledAt}, ${Math.floor(now.getTime() / 1_000)})`;
       update.cancellationReason = "organiser";
@@ -793,10 +690,6 @@ export const updateEvent = (
       update.cancelledAt = null;
       update.cancellationReason = null;
     }
-    // The organiser owns the row only while the erasure flow does not: not
-    // cancelled because the host left, and not scheduled for hard delete. The
-    // check sits in the WHERE so a host-left cancel landing after `existing`
-    // was read is not overwritten.
     const written = yield* Effect.tryPromise({
       try: (): Promise<Event[]> =>
         db
@@ -813,7 +706,6 @@ export const updateEvent = (
       catch: (cause) => new DatabaseError({ cause }),
     });
     if (written.length === 0) {
-      // Gone, or owned by the erasure flow.
       const still = yield* Effect.tryPromise({
         try: () => db.select({ id: events.id }).from(events).where(eq(events.id, id)).limit(1),
         catch: (cause) => new DatabaseError({ cause }),
@@ -822,7 +714,6 @@ export const updateEvent = (
       return yield* refuseSystemCancelled;
     }
 
-    // applyTransition is still called in case startTime/endTime changed.
     const result = yield* applyTransition(written[0]!);
     metricEventUpdated("ok");
     return result;

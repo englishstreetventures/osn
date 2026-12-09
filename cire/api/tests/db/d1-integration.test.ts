@@ -155,20 +155,9 @@ import {
 } from "../test-helpers/full-wedding";
 import { ownerSeat } from "../test-helpers/wedding";
 
-// Integration tests against a REAL (workerd-backed) D1 database via Miniflare.
-// The rest of the suite runs on synchronous bun:sqlite; these exercise the
-// ASYNCHRONOUS D1 driver path that production actually uses — the `dbQuery`
-// bridge, awaited writes, and the `db.batch([...])` branch of `applyImport`
-// (which bun:sqlite cannot reach). This is the only coverage of that path.
-
-// Schema setup and FK-ordered truncation are inherently sequential here.
 /* eslint-disable no-await-in-loop */
 
-// The migrations written after the baseline, which dev and production apply
-// after the long-lived chain.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
-// The chain dev and production ran: the previous baseline and every migration
-// a squash moved out after it.
 const LONG_LIVED_DIR = join(
   import.meta.dir,
   "..",
@@ -178,35 +167,21 @@ const LONG_LIVED_DIR = join(
   "migrations-archive",
   "long-lived",
 );
-// The live baseline already contains every migration named below, so their
-// data statements are read from the archive, where each one still stands alone.
 const ARCHIVE_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 const MIGRATION_0063 = "0063_invite_section_visibility.sql";
 const MIGRATION_0065 = "0065_invite_sections_switched_on.sql";
 const MIGRATION_0073 = "0073_wedding_tiers.sql";
 const MIGRATION_0076 = "0076_wedding_owners.sql";
-// Long-lived migrations, read from LONG_LIVED_DIR.
 const MIGRATION_0091 = "0091_task_assignees.sql";
 const MIGRATION_TASK_RUN_TIME = "20261021153838_task_run_time.sql";
 const MIGRATION_SEATING_PLANS = "20261026040620_seating_plans.sql";
 const MIGRATION_CONTRIBUTION_CURRENCY = "20261106023546_contribution_currency_check.sql";
 const MIGRATION_GIFT_ACCOUNT = "20261118180052_gifts_keep_their_account.sql";
 
-/**
- * A migration file as the statements wrangler would send: split on drizzle's
- * breakpoint marker, comment lines dropped. Every chunk of the long-lived chain, and
- * of each archived file named above, holds one statement, and D1's `prepare`
- * takes exactly one. Archived files before 0058 do not all keep to that.
- */
 function fileStatements(file: string, dir: string = ARCHIVE_DIR): readonly string[] {
   return migrationStatements(readFileSync(join(dir, file), "utf8"));
 }
 
-/**
- * Every table and index the migration files at `paths` (in that order) leave
- * behind on bun:sqlite, in creation order, tables first: each the SQL SQLite
- * stored for it, one statement apiece.
- */
 function sqliteSchemaStatements(
   paths: readonly string[],
 ): Array<{ type: string; name: string; sql: string }> {
@@ -228,7 +203,6 @@ function sqliteSchemaStatements(
   }
 }
 
-/** {@link sqliteSchemaStatements}, as sorted text to compare D1 against. */
 function sqliteStoredSchema(paths: readonly string[]): string[] {
   return sqliteSchemaStatements(paths)
     .map((o) => `${o.type} ${o.name}: ${o.sql}`)
@@ -246,34 +220,14 @@ let mf: Miniflare;
 let d1: D1Database;
 let db: Db;
 
-// Booting workerd (which backs Miniflare's D1) is a cold-start the first time a
-// CI runner touches it: spawning the runtime + opening the loopback socket can
-// take several seconds on a fresh, network-constrained GitHub Actions box. bun's
-// DEFAULT per-hook timeout is 5_000ms, so a slow boot makes the `beforeAll`
-// (or a `beforeEach` issuing the first real D1 round-trip) blow past it — bun
-// then fails the hook AND tears the suite down, at which point the still-pending
-// workerd D1 call lands on a now-disposed ("poisoned") stub and surfaces as
-// "Unhandled error between tests", failing the whole `bun test` run. Locally the
-// runtime is warm so the hooks finish in ~400ms and never trip the limit; this
-// is the CI-only flake.
-//
-// The same 5_000ms default applies per TEST, and the bodies here are not cheap:
-// every statement is a real round-trip over workerd's loopback socket, so a test
-// that seeds 51 events one at a time takes ~6-9s on a CI box against ~0.4s
-// locally. A test that times out tears the suite down the same way: the 51-pair
-// test timing out at 5_000ms leaves the next test to fail on the poisoned stub.
-// So the budget covers hooks and tests alike: nothing Miniflare-backed races the
-// default.
 const MF_TIMEOUT_MS = 30_000;
 
-// The exports run on the Effect handle over the same Miniflare binding the promise handle uses.
 const runEffect = <A, E>(eff: Effect.Effect<A, E, EffectDbService>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provideService(EffectDbService, effectDbFor(d1, "fetch"))));
 
 const run = <A, E>(eff: Effect.Effect<A, E, DbService>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
 
-/** A deployment that takes money gifts: what the settings' reason is judged on. */
 const PAYING_SITE = { takesPayments: true } as const;
 
 async function seed(): Promise<void> {
@@ -285,7 +239,6 @@ async function seed(): Promise<void> {
     createdAt: now,
     updatedAt: now,
   });
-  // Seated a minute back, so a change made during a test is after the seat.
   await db
     .insert(weddingHosts)
     .values(ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_test", new Date(now.getTime() - 60_000)));
@@ -348,7 +301,6 @@ async function seed(): Promise<void> {
   ]);
 }
 
-/** `n` more guests on the seeded wedding, in a household `fam_fill`. */
 async function fillGuests(n: number): Promise<void> {
   const now = new Date();
   await db.insert(families).values({
@@ -366,7 +318,6 @@ async function fillGuests(n: number): Promise<void> {
     createdAt: now,
     updatedAt: now,
   }));
-  // Under D1's 100-parameter statement limit.
   for (let i = 0; i < filler.length; i += 10) {
     await db.insert(guests).values(filler.slice(i, i + 10));
   }
@@ -395,11 +346,6 @@ function importPlan(parts: Partial<ImportPlan>): ImportPlan {
   };
 }
 
-/**
- * A handle on the same D1 database whose first `batch()` waits while each of
- * `inviters` names a plus-one through the real service: households writing
- * between a caller's reads and its first batch.
- */
 function namingBeforeFirstBatch(inviters: readonly string[]): Db {
   let named = false;
   return createD1Db({
@@ -425,29 +371,17 @@ beforeAll(async () => {
     d1Databases: { DB: ":memory:" },
   });
   d1 = (await mf.getD1Database("DB")) as unknown as D1Database;
-  // Apply the schema statement-by-statement — D1's `exec` splits on newlines,
-  // which breaks multi-line CREATE TABLEs, so prepare/run each full statement.
   for (const stmt of ddlStatements(DDL)) {
     await d1.prepare(stmt).run();
   }
-  // Over the session-routing shim, exactly as `index.ts` builds it, so every
-  // service test in this file exercises the production client path rather than
-  // a raw binding the deployed Worker never uses. With no session in scope the
-  // shim delegates straight to `d1`, which is the point: the shim has to be
-  // transparent to all of this.
   db = createD1Db(createSessionRoutedClient(d1, "fetch"));
 }, MF_TIMEOUT_MS);
 
 afterAll(async () => {
-  // `dispose()` poisons every D1 stub this instance handed out — only call it
-  // once the suite is fully done so no in-flight query can resolve against a
-  // dead stub. (All hooks/tests above `await` their D1 ops, so nothing is
-  // pending here; this stays defensive in case that ever changes.)
   await mf?.dispose();
 }, MF_TIMEOUT_MS);
 
 beforeEach(async () => {
-  // FK-safe truncate, then reseed — keeps each test isolated on the shared D1.
   for (const table of [
     vendorClaims,
     vendors,
@@ -472,8 +406,6 @@ beforeEach(async () => {
     weddingFaqs,
     platformSales,
     unlockCodeRedemptions,
-    // Outside the wedding cascade, so a code left here would carry its hash
-    // and its spent uses into the next test.
     unlockCodes,
     weddings,
   ]) {
@@ -486,9 +418,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "claim.lookup gives the same answer inside a D1 session",
     async () => {
-      // The deployed shape: the whole dispatch runs inside one session, so a
-      // multi-read service call has its reads routed to the session rather than
-      // the binding. Nothing about the result may change.
       const res = await runInD1Session(d1, () => run(claimService.lookup(PUBLIC_ID)));
       expect(res.familyId).toBe(FAMILY_ID);
       expect(res.members).toHaveLength(2);
@@ -522,8 +451,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         }),
       );
 
-      // Record where every query goes: the session, or the raw binding the
-      // routed client falls back to when a query escapes the request's context.
       const onBinding: string[] = [];
       const inSession: string[] = [];
       const fallback: Pick<D1Database, "prepare" | "batch"> = {
@@ -543,8 +470,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       };
       const routed = createD1Db(createSessionRoutedClient(fallback, "fetch"));
 
-      // The flag answers after a timer, as a payload refresh from the CDN would,
-      // so the link reads start from a resumed fiber rather than in step.
       const gate: AccountLinkGate = {
         enabledFor: () => new Promise((resolve) => setTimeout(() => resolve(true), 20)),
         osnSessionToken: token,
@@ -579,9 +504,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const routed = createD1Db(createSessionRoutedClient(d1, "fetch"));
       const eventsRead = () => inSession.some((q) => q.includes('from "events"'));
 
-      // The flag answers only once the invite's events read has gone out. If
-      // the account-link branch sat ahead of that read, the flag would never
-      // answer in time and the payload would report linking off.
       const gate: AccountLinkGate = {
         enabledFor: () =>
           new Promise((resolve) => {
@@ -610,7 +532,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "D1 refuses a vendor status outside the pipeline",
     async () => {
-      // The trigger fires before the foreign-key check, so no wedding is needed.
       let refused = "accepted";
       try {
         await d1
@@ -640,7 +561,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         }
       };
       const REFUSED = "a group gift is a cash fund with a target";
-      // A gift to reserve, a fund with no target, and a flag that is no flag.
       expect(
         await attempt(
           `${columns} VALUES ('reg_gg_product', '${BOOTSTRAP_WEDDING_ID}', 'product', 'Pan', 1, 1000, 90, 1, 1)`,
@@ -656,7 +576,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           `${columns} VALUES ('reg_gg_flag', '${BOOTSTRAP_WEDDING_ID}', 'cash_fund', 'Sofa', 2, 1000, 92, 1, 1)`,
         ),
       ).toContain(REFUSED);
-      // A group gift as the service writes it, and a plain fund with no goal.
       expect(
         await attempt(
           `${columns} VALUES ('reg_gg_ok', '${BOOTSTRAP_WEDDING_ID}', 'cash_fund', 'Sofa', 1, 1000, 93, 1, 1)`,
@@ -667,10 +586,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           `${columns} VALUES ('reg_gg_fund', '${BOOTSTRAP_WEDDING_ID}', 'cash_fund', 'Trip', 0, NULL, 94, 1, 1)`,
         ),
       ).toBe("accepted");
-      // An update of each column the update trigger watches is refused when it
-      // leaves the wrong shape: clearing a group gift's target, turning it into
-      // a gift to reserve, flagging a fund with no target, or a flag that is no
-      // flag. A plain fund's goal may still be cleared.
       expect(
         await attempt("UPDATE registry_items SET target_minor = NULL WHERE id = 'reg_gg_ok'"),
       ).toContain(REFUSED);
@@ -728,7 +643,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ guestId: GUEST_1, eventId: EVENT_A, status: "attending" });
 
-      // Same (guest, event) conflict target → updates the row in place, no dup.
       await run(
         rsvpService.submitRsvp({
           guestId: GUEST_1,
@@ -770,8 +684,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .from(rsvps)
           .where(eq(rsvps.guestId, GUEST_1));
 
-      // Inserted: the INSERT … SELECT … WHERE parses and binds on D1, and
-      // the hand-encoded timestamps read back as the dates they were.
       const before = Date.now() - 1000;
       expect(await run(rsvpService.submitRsvpIfNamed(reply, "Alice Test"))).toBe(true);
       let rows = await stored();
@@ -780,14 +692,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(rows[0]?.createdAt.getTime()).toBeGreaterThanOrEqual(before);
       expect(rows[0]?.at?.getTime()).toBe(rows[0]?.createdAt.getTime());
 
-      // Conflict-updated in place.
       expect(
         await run(rsvpService.submitRsvpIfNamed({ ...reply, status: "maybe" }, "Alice Test")),
       ).toBe(true);
       rows = await stored();
       expect(rows.map((r) => r.status)).toEqual(["maybe"]);
 
-      // Refused: the row carries another name, so nothing is written.
       expect(
         await run(rsvpService.submitRsvpIfNamed({ ...reply, status: "declined" }, "Alex Test")),
       ).toBe(false);
@@ -838,7 +748,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ),
       );
       expect(failure._tag).toBe("ImportError");
-      // The household rode in the same batch as the failed commit statement.
       expect(await db.select().from(families).where(eq(families.id, "fam_lost"))).toHaveLength(0);
       const [row] = await db
         .select({ rev: weddings.changeRev, claim: weddings.changeClaim })
@@ -846,7 +755,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
       expect(row).toEqual({ rev: 0, claim: "someone-else" });
 
-      // Held by its own token, the same statement commits and moves the head.
       await db
         .update(weddings)
         .set({ changeClaim: claim.token })
@@ -922,8 +830,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "applyImport batch is atomic — a mid-batch constraint violation persists nothing",
     async () => {
-      // Two family creates share a publicId; the second trips the UNIQUE index.
-      // On D1 the whole batch is one transaction, so NEITHER row may survive.
       const plan: ImportPlan = {
         eventCreates: [],
         eventUpdates: [],
@@ -952,8 +858,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guest email removal is atomic — a failed address clear leaves no opt-out behind",
     async () => {
-      // An address the hosts added, the only kind whose removal writes an
-      // opt-out: with a guest's own the insert writes nothing to roll back.
       const address = "alice@example.test";
       await db
         .update(guests)
@@ -971,7 +875,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         optOuts: 0,
       };
 
-      // The opt-out insert runs first; failing the guests update must take it down too.
       await d1
         .prepare(
           "CREATE TRIGGER fail_guest_email_clear BEFORE UPDATE OF email ON guests BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -987,7 +890,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         expect(row?.email).toBe(address);
         expect(await db.select().from(emailSuppressions)).toEqual([]);
       } finally {
-        // beforeEach clears rows, not triggers.
         await d1.prepare("DROP TRIGGER IF EXISTS fail_guest_email_clear").run();
       }
     },
@@ -1029,7 +931,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       profileIds: ["usr_d1_rm"],
     });
 
-    // The mark's clear runs first; failing the link delete must take it down too.
     await d1
       .prepare(
         "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -1040,7 +941,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(Exit.isFailure(exit)).toBe(true);
       expect(await state()).toEqual({ viaLink: true, links: 1 });
     } finally {
-      // beforeEach clears rows, not triggers.
       await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
     }
 
@@ -1084,7 +984,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       osnAccountId: "acc_d1_unlink",
     });
 
-    // The mark's clear runs first; failing the link delete must take it down too.
     await d1
       .prepare(
         "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -1095,7 +994,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(Exit.isFailure(exit)).toBe(true);
       expect(await state()).toEqual({ viaLink: true, links: 1 });
     } finally {
-      // beforeEach clears rows, not triggers.
       await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
     }
 
@@ -1109,8 +1007,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const oldAddress = "old@example.test";
       const newAddress = "new@example.test";
       const newHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, newAddress);
-      // The hosts added the old address, so the batch first records it as
-      // corrected away; the failure must take that row down too.
       await db
         .update(guests)
         .set({
@@ -1135,8 +1031,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         optOuts: 1,
       };
 
-      // The correction and the address write run first; failing the opt-out
-      // delete must undo both.
       await d1
         .prepare(
           "CREATE TRIGGER fail_suppression_delete BEFORE DELETE ON email_suppressions BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -1307,9 +1201,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "applyImport writes full runs of show under D1's parameter cap, and the claim and the diff read them back",
     async () => {
-      // 40 items of five columns is 200 values: a plain multi-row insert of
-      // one event's list is over D1's 100 bound parameters, which bun:sqlite
-      // never enforces.
       const list = (tag: string) =>
         Array.from({ length: 40 }, (_, i) => ({
           time: `${String(i % 24).padStart(2, "0")}:${i < 24 ? "00" : "30"}`,
@@ -1361,7 +1252,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(await db.select().from(runOfShowItems)).toHaveLength(120);
 
-      // A changed list replaces the whole of the old one.
       await run(
         applyImport(
           "imp_ros_2",
@@ -1376,12 +1266,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .orderBy(runOfShowItems.sortOrder);
       expect(ceremony.map((r) => r.label)).toEqual(list("Second").map((i) => i.label));
 
-      // The household is invited to the Ceremony: its claim carries the list.
       const claimed = await run(claimService.lookup(PUBLIC_ID));
       expect(claimed.events.find((e) => e.id === EVENT_A)?.runOfShow).toEqual(list("Second"));
 
-      // The diff reads every stored list in one statement and writes none
-      // that is unchanged.
       const diffed = await run(
         diffAgainstDb(
           [
@@ -1404,15 +1291,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "submitRsvps commits a 51-pair batch over D1's per-batch ceiling",
     async () => {
-      // MAX_STATEMENTS_PER_BATCH is 50; a 51-statement submit must be chunked by
-      // commitGroupedBatches rather than sent as one over-ceiling db.batch() call
-      // (which D1 rejects outright). bun:sqlite cannot exercise this: commitBatch
-      // feature-detects `.batch()` and falls back to a sequential loop there, so
-      // only the real (Miniflare-backed) D1 driver proves the chunking.
       const eventIds = Array.from({ length: 51 }, (_, i) => `evt_bulk_${i}`);
-      // One insert per event, not a single 51-row bulk insert — the bulk form
-      // trips D1's own bound-parameter ceiling on a single statement, a
-      // different limit than the per-batch statement ceiling this test targets.
       for (const [i, id] of eventIds.entries()) {
         await db.insert(events).values({
           id,
@@ -1447,11 +1326,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "submitRsvpsAndList sends the tail as its own trailing batch at the chunk ceiling",
     async () => {
-      // MAX_STATEMENTS_PER_BATCH is 50. 50 upsert statements exactly fill the
-      // first chunk, so commitGroupedBatchesReturning must flush it and send the
-      // tail read as its own trailing batch rather than folding it in — proving
-      // the ceiling path (not just the common under-ceiling path above) still
-      // returns the full row set.
       const eventIds = Array.from({ length: 50 }, (_, i) => `evt_ceiling_${i}`);
       for (const [i, id] of eventIds.entries()) {
         await db.insert(events).values({
@@ -1490,10 +1364,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the starter checklist seeds, skips, remembers a removal and follows the wedding date over D1",
     async () => {
-      // The statements only D1 can judge: the INSERT … SELECT FROM json_each …
-      // ON CONFLICT DO NOTHING (bound-parameter cap, parsing), the
-      // tombstone-and-delete batch, and the settings save batched with the
-      // re-dating UPDATE.
       const keys = CHECKLIST_TEMPLATES.starter.map((item) => item.key);
       await run(
         weddingSettingsService.update(
@@ -1564,8 +1434,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(picked.added).toBe(1);
 
-      // The batch's re-dating answers each task it moved, which is what tells
-      // open checklists to read again.
       const saved = await run(
         weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingDate: "2027-09-04" }, "usr_d1"),
       );
@@ -1582,11 +1450,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "a task's holders are seats of its wedding, and go when the seat or the task does, over D1",
     async () => {
-      // The statements only D1 can judge: the guarded INSERT … SELECT and the
-      // DELETE, each batched with the reads that name the answer; the composite
-      // foreign keys that refuse a task and a seat of different weddings; and
-      // both cascades, from the seat delete in hostsService.remove's batch and
-      // from the task delete.
       const now = new Date();
       await db.insert(weddingHosts).values([
         {
@@ -1633,7 +1496,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         task: { assigneeHostIds: ["whost_d1_helper", "whost_d1_viewer"] },
         changed: true,
       });
-      // Already there: unchanged, still one row, and said so.
       expect(await add(BOOTSTRAP_WEDDING_ID, task.id, "whost_d1_helper")).toMatchObject({
         task: { assigneeHostIds: ["whost_d1_helper", "whost_d1_viewer"] },
         changed: false,
@@ -1654,8 +1516,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         await refusal(tasksService.removeAssignee("wed_d1_other", task.id, "whost_d1_helper")),
       ).toMatchObject({ _tag: "TaskNotInWedding" });
 
-      // Past the service, the database itself refuses a row that pairs this
-      // wedding's task with another wedding's seat, whichever wedding it names.
       for (const weddingId of [BOOTSTRAP_WEDDING_ID, "wed_d1_other"]) {
         const written = await db
           .insert(taskAssignees)
@@ -1700,10 +1560,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "tasks.reorder commits its per-row updates over the D1 batch path",
     async () => {
-      // reorder must go through commitBatch, not db.transaction(): the D1 driver
-      // implements a transaction as literal BEGIN/COMMIT (rejected by D1) with
-      // fire-and-forget .run() calls the async driver never awaits. This is the
-      // only D1 coverage of a reorder.
       const created: string[] = [];
       for (const title of ["first", "second", "third"]) {
         const dto = await run(
@@ -1727,8 +1583,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .where(eq(tasks.weddingId, BOOTSTRAP_WEDDING_ID))
         .orderBy(asc(tasks.sortOrder));
       expect(rows.map((r) => r.id)).toEqual(reversed);
-      // D1 reports each UPDATE's change count, so the route can tell a move
-      // from an order the checklist already had.
       expect(moved).toBeGreaterThan(0);
       expect(await run(tasksService.reorder(BOOTSTRAP_WEDDING_ID, "12m", reversed))).toBe(0);
     },
@@ -1738,11 +1592,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "gift export reads both tables in one union and prints every cell in place",
     async () => {
-      // The D1 driver maps a union's rows by POSITION, using the first
-      // branch's fields, so a column out of step shows up here as a value in
-      // the wrong cell. The truncation above clears these rows through the
-      // foreign keys: items cascade from the wedding, claims and cash gifts
-      // from the family.
       const at = (minutes: number) => new Date(Date.UTC(2026, 7, 20, 10, minutes, 0));
       await db.insert(registryItems).values({
         id: "ritem_d1",
@@ -1789,8 +1638,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         "Gift list,Copper Pan,Test,Auntie Ros,2,purchased,Bought the pair,,,,,,2026-08-20T10:05:00.000Z,2026-08-20T10:01:00.000Z",
       ]);
 
-      // A host hides both notes. `UPDATE … RETURNING` and the extra column in
-      // each union branch both run on the D1 driver here, not only on bun:sqlite.
       for (const [kind, giftId] of [
         ["claim", "rclaim_d1"],
         ["contribution", "rcon_d1"],
@@ -1836,14 +1683,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guest registry gate: one joined read decides the list, and the image, on D1",
     async () => {
-      // The correlated subquery columns and the LEFT JOIN's NULL settings run
-      // through the D1 driver's positional row mapping here, not only through
-      // bun:sqlite's.
       const now = new Date();
       const visible = (eff: Effect.Effect<string, unknown, DbService>) =>
         Effect.runPromiseExit(eff.pipe(Effect.provideService(DbService, db)));
       await db.update(weddings).set({ tier: "gold" }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
-      // On Gold, never opened: no settings row reads as unpublished.
       expect(Exit.isFailure(await visible(registryGuestService.visibleWeddingId("w")))).toBe(true);
 
       await db.insert(registrySettings).values({
@@ -1883,8 +1726,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guest registry: a cash fund is offered, given to and never reserved, on D1",
     async () => {
-      // The gate's fund-title and image-kind subqueries, and the claim's kind
-      // predicate, run through the D1 driver here, not only bun:sqlite.
       const now = new Date();
       const tag = async <A, E extends { _tag: string }>(
         eff: Effect.Effect<A, E, DbService>,
@@ -1977,9 +1818,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         "RegistryNotVisible",
       );
 
-      // Whether the account's holder holds an owner seat is read in the same
-      // statement, through the driver's positional mapping: held by nobody on
-      // record, the fund, its picture and the gift all go.
       await db
         .update(registrySettings)
         .set({ stripeConnectedByOsnProfileId: null })
@@ -2010,9 +1848,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guest registry: the host preview household reads the list and every write refuses it, on D1",
     async () => {
-      // The household's kind is read inside the gate's statement, the claim's
-      // INSERT … SELECT and the release's UPDATE, so each runs here through the
-      // D1 driver, with a foreign household beside it for the gate's NULL.
       const now = new Date();
       const HOST = "fam_d1_host";
       const failure = async <A, E extends { _tag: string }>(
@@ -2088,7 +1923,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           displayName: null,
         });
 
-      // Reads stay open, and the household read says it is a preview.
       expect(
         (
           await run(
@@ -2103,8 +1937,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         preview: true,
       });
 
-      // Every write refuses it, and writes nothing: a new claim, and a change
-      // to the one it holds (the statement's update arm).
       expect(await failure(claimAs(HOST))).toBe("RegistryPreviewSession");
       expect(await failure(claimAs(HOST, "ritem_held"))).toBe("RegistryPreviewSession");
       expect(
@@ -2116,8 +1948,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           }),
         ),
       ).toBe("RegistryPreviewSession");
-      // Cash gifts are off, so the order shows too: a guest would hear
-      // `CashGiftsUnavailable`, the preview is refused before that.
       expect(
         await failure(registryService.contributionContext({ slug: "w", familyId: HOST })),
       ).toBe("RegistryPreviewSession");
@@ -2128,8 +1958,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(registryClaims.familyId, HOST)),
       ).toEqual([{ itemId: "ritem_held", status: "reserved" }]);
 
-      // A guest household still writes; a household of another wedding still
-      // fails the gate.
       await run(claimAs(FAMILY_ID));
       expect(
         "preview" in
@@ -2159,7 +1987,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         createdAt: at(0),
         updatedAt: at(0),
       });
-      // The oldest gift is a claim; 51 cash gifts follow it, a second apart.
       await db.insert(registryClaims).values({
         id: "rclaim_log",
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2170,7 +1997,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         createdAt: at(0),
         updatedAt: at(0),
       });
-      // Ten rows per insert: D1 binds at most 100 variables per statement.
       for (let start = 1; start <= 51; start += 10) {
         await db.insert(registryContributions).values(
           Array.from({ length: Math.min(10, 52 - start) }, (_, i) => ({
@@ -2206,9 +2032,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "realtime subscribe budget: one admission per unit, none past the ceiling, a fresh count each UTC day",
     async () => {
-      // The refusal rests on the upsert's `DO UPDATE ... WHERE` returning no
-      // row, and the race on D1's batch running as one transaction, so both
-      // are pinned on D1 as well as on bun:sqlite.
       const morning = new Date("2026-10-20T01:00:00Z");
       const spend = (at: Date) => run(spendRealtimeSubscribe("usr_rt_budget", 2, at));
       const budgetRows = () =>
@@ -2218,7 +2041,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(realtimeSubscribeBudget.osnProfileId, "usr_rt_budget"));
 
       expect(await spend(morning)).toBe(true);
-      // Two at once with one unit left: exactly one is admitted.
       expect((await Promise.all([spend(morning), spend(morning)])).toSorted()).toEqual([
         false,
         true,
@@ -2239,9 +2061,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "registry settings: a stale expected value is refused on D1 and changes nothing",
     async () => {
-      // The refusal rests on the upsert's `DO UPDATE ... WHERE` returning no row
-      // when the WHERE fails — a property of the engine, so it is pinned on D1
-      // as well as on bun:sqlite.
       await run(
         registryService.updateSettings(
           BOOTSTRAP_WEDDING_ID,
@@ -2276,8 +2095,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
         : undefined;
       expect(error).toBeInstanceOf(SettingsChanged);
-      // The row it carries comes from the joined settings-and-currency read:
-      // the stored row on D1, not the defaults.
       const current = (error as SettingsChanged | undefined)?.current;
       expect(current?.published).toBe(true);
       expect(current?.shippingAddress).toBeNull();
@@ -2289,14 +2106,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID));
       expect(row?.shippingAddress).toBeNull();
 
-      // An empty save answers the same read: the row as stored.
       const unchanged = await run(
         registryService.updateSettings(BOOTSTRAP_WEDDING_ID, {}, PAYING_SITE),
       );
       expect(unchanged.published).toBe(true);
       expect(unchanged.shippingAddress).toBeNull();
 
-      // A matching expectation writes.
       const saved = await run(
         registryService.updateSettings(
           BOOTSTRAP_WEDDING_ID,
@@ -2314,9 +2129,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "registry Stripe: a retire records the account and clears the row together or not at all, on D1",
     async () => {
-      // The retire is one batch of an INSERT … SELECT and an UPDATE, each
-      // guarded alike. bun:sqlite runs them one at a time; on D1 they are one
-      // transaction, so an UPDATE that fails takes the record with it.
       const now = new Date();
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2365,7 +2177,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         await d1.prepare("DROP TRIGGER IF EXISTS fail_retire_clear").run();
       }
 
-      // And with nothing in the way, both land, and the reason is the write's.
       const done = await run(retire());
       expect(done.reason).toBe("disconnected");
       expect(done.settings.cashGiftsEnabled).toBe(true);
@@ -2391,9 +2202,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "registry Stripe: a wedding takes the account its owner connected on another, in one statement on D1",
     async () => {
-      // The reuse is one INSERT … SELECT … ON CONFLICT DO UPDATE … WHERE …
-      // RETURNING, whose every rule sits in the SELECT's WHERE. How D1 parses
-      // and binds that is pinned here, on each of its three paths.
       const now = new Date();
       const stamp = new Date(1_700_000_000_000);
       await db.insert(weddings).values({
@@ -2432,8 +2240,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
             .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
         )[0];
 
-      // The insert path: the wedding has no settings row yet. The answer is
-      // the RETURNING row, judged against the wedding's own currency.
       const inserted = await run(adopt());
       expect(inserted.stripeConnected).toBe(true);
       expect(inserted.stripeConnectedByOsnProfileId).toBe("usr_test");
@@ -2441,14 +2247,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(inserted.moneyGiftsBlockedBy).toBe("cash_gifts_off");
       expect((await stored())?.stripeAccountUpdatedAt?.getTime()).toBe(stamp.getTime());
 
-      // The refused path: the wedding now has an account, so nothing is written.
       const exit = await Effect.runPromiseExit(adopt().pipe(Effect.provideService(DbService, db)));
       const error = Exit.isFailure(exit)
         ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
         : undefined;
       expect(error).toBeInstanceOf(StripeAlreadyConnected);
 
-      // The conflict path: a row with no account keeps what it holds.
       await db
         .update(registrySettings)
         .set({ stripeAccountId: null, stripeConnectedByOsnProfileId: null, headline: "Kept" })
@@ -2490,7 +2294,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         { directoryVendorId: "dv_two", category: "catering" },
         { directoryVendorId: "dv_draft", category: "venue" },
       ]);
-      // The wedding's CRM links dv_two only.
       await db.insert(vendors).values({
         id: "ven_two",
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2506,7 +2309,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(two?.name).toBe("Two Categories");
       expect(two?.createdAt).toBe(Math.floor(now.getTime() / 1000) * 1000);
       expect(two?.categories.toSorted()).toEqual(["catering", "venue"]);
-      // D1 returns the EXISTS as an integer; the service hands back a boolean.
       expect(two?.inWedding).toBe(true);
 
       const none = await run(directory.getLiveListingById("dv_none", BOOTSTRAP_WEDDING_ID));
@@ -2550,7 +2352,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         }),
       );
 
-      // A second live token for the same listing, as a couple's enquiry mints.
       const second = await run(
         directory.issueClaimForListing({
           id: directoryVendorId,
@@ -2579,7 +2380,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(row?.claimedByProfileId).toBeNull();
       expect(row?.reviewOrgId).toBe("org_claim");
       expect(row?.reviewProfileId).toBe("usr_claim");
-      // The bind's batch burned the listing's other token too.
       const claims = await db
         .select()
         .from(vendorClaims)
@@ -2648,8 +2448,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .where(eq(vendorClaims.directoryVendorId, "dv_open"));
       expect(open?.consumedAt).toBeNull();
 
-      // The unique owner index, on D1's own SQLite: a second owned row fails.
-      // ddl-lockstep.test.ts checks that migration 0071 builds the same index.
       await expect(
         db
           .insert(directoryVendors)
@@ -2657,7 +2455,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .run(),
       ).rejects.toThrow();
 
-      // The same holds for an org's pending claim (migration 0074).
       await db
         .insert(directoryVendors)
         .values({ id: "dv_pending", reviewOrgId: "org_pending", name: "Pending", ...base });
@@ -2700,7 +2497,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(second.id).toBe(first.id);
       expect(second.name).toBe("Upsert Cakes Renamed");
       expect(second.locationText).toBe("Hobart");
-      // Stored at second precision; the first save answers from memory.
       expect(second.createdAt).toBe(Math.floor(first.createdAt / 1000) * 1000);
       expect(second.categories).toEqual(["cake", "venue"]);
       const stored = await db
@@ -2709,8 +2505,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .where(eq(directoryVendorCategories.directoryVendorId, second.id));
       expect(stored.map((r) => r.category).toSorted()).toEqual(second.categories);
 
-      // A repeated category fails the replace batch on its primary key, and
-      // the batch commits nothing: the stored set is the one saved above.
       const dup = await Effect.runPromiseExit(
         directory
           .upsertListingForOrg("org_upsert", { ...body, categories: ["florals", "florals"] })
@@ -2729,8 +2523,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the retention sweep dates each gift summary notice from its cohort read",
     async () => {
-      // Give the seeded wedding real dates: the final event is open-ended, so
-      // its start is its effective end.
       await db
         .update(events)
         .set({ startAt: "2025-03-01T10:00:00+11:00", endAt: "2025-03-01T12:00:00+11:00" })
@@ -2782,8 +2574,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the retention sweep takes a cohort past D1's 100 bound parameters, weddings and households alike",
     async () => {
-      // 101 expired weddings with a household each: both id lists the sweep
-      // sends to D1 hold more ids than one statement may bind.
       const n = 101;
       const stamp = new Date("2025-01-01T00:00:00.000Z");
       const ids = Array.from(
@@ -2846,7 +2636,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     async () => {
       await db
         .update(events)
-        // Inside the 30-day hold-back, so the batch's failure deletes nothing.
         .set({ startAt: "2025-06-01T10:00:00+11:00", endAt: "2025-06-01T12:00:00+11:00" })
         .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID));
       const stamp = new Date("2025-06-02T00:00:00.000Z");
@@ -2877,8 +2666,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
             .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
         )[0]?.json ?? null;
 
-      // The families delete runs ahead of the summary in the batch; failing it
-      // must take the summary, and the guest deletes before it, down too.
       await d1
         .prepare(
           "CREATE TRIGGER fail_family_delete BEFORE DELETE ON families BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -2892,11 +2679,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
           [],
         );
       } finally {
-        // beforeEach clears rows, not triggers.
         await d1.prepare("DROP TRIGGER IF EXISTS fail_family_delete").run();
       }
 
-      // The next run counts the gift once: nothing of the failed run was kept.
       await run(retentionService.sweepExpiredGuestData(now));
       expect(JSON.parse((await summary()) ?? "{}").contributions).toEqual({
         count: 1,
@@ -2911,9 +2696,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the currency guards hold inside their own statements on D1",
     async () => {
-      // Both rules ride in the write itself — a NOT EXISTS on the weddings
-      // UPDATE, an EXISTS in the settings upsert's conflict WHERE — so the
-      // engine that evaluates them is the one to test them on.
       const stamp = new Date("2026-01-01T00:00:00.000Z");
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2934,7 +2716,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
             .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
         )[0]?.currency;
 
-      // Money gifts on, account settles in AUD: the change is refused.
       const locked = await run(
         Effect.exit(
           weddingSettingsService.update(BOOTSTRAP_WEDDING_ID, { currency: "USD" }, "usr_d1"),
@@ -2946,8 +2727,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       }
       expect(await currency()).toBe("AUD");
 
-      // Off, it goes through; switching back on against an AUD account is then
-      // refused, from the upsert's own check as much as the read before it.
       await db
         .update(registrySettings)
         .set({ cashGiftsEnabled: false })
@@ -2967,15 +2746,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
       if (Exit.isFailure(mismatched)) {
         expect(mismatched.cause.toString()).toContain("CurrencyMismatch");
       }
-      // A save that writes reads the wedding's currency back in the upsert's
-      // own RETURNING, as a subquery on the wedding row. USD here, so the
-      // answer names the mismatch; the "AUD" fallback would say money is off.
       const saved = await run(
         registryService.updateSettings(BOOTSTRAP_WEDDING_ID, { headline: "Ours" }, PAYING_SITE),
       );
       expect(saved.moneyGiftsBlockedBy).toBe("currency_mismatch");
 
-      // Once the two agree, the upsert's EXISTS lets the switch on.
       await run(weddingSettingsService.update(BOOTSTRAP_WEDDING_ID, { currency: "AUD" }, "usr_d1"));
       const enabled = await run(
         registryService.updateSettings(
@@ -2992,9 +2767,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the retention sweep stores a run's summaries across several statements, all with the delete or none",
     async () => {
-      // As many full lists of money gifts as one run takes: more JSON than one
-      // store statement binds, so the batch carries several. All inside the
-      // 30-day hold-back, so a failed batch deletes nothing.
       const n = MAX_LISTED_GIFTS_PER_SWEEP / GIFT_SUMMARY_MAX_LISTED;
       const stamp = new Date("2025-06-02T00:00:00.000Z");
       const ids = Array.from({ length: n }, (_, i) => `wed_d1_chunk_${i}`);
@@ -3074,9 +2846,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .from(families)
           .where(inArray(families.weddingId, jsonEachIn(ids)));
 
-      // Fails the LAST summary row written — by then every earlier store
-      // statement has run inside the batch — so a pass proves the earlier
-      // statements roll back with it.
       await d1
         .prepare(
           `CREATE TRIGGER fail_last_summary BEFORE UPDATE OF gift_summary_json ON registry_settings WHEN (SELECT count(*) FROM registry_settings WHERE gift_summary_json IS NOT NULL AND wedding_id LIKE 'wed_d1_chunk_%') >= ${n - 1} BEGIN SELECT RAISE(ABORT, 'boom'); END`,
@@ -3088,12 +2857,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         expect((await stored()).every((row) => row.json === null)).toBe(true);
         expect(await households()).toHaveLength(n);
       } finally {
-        // beforeEach clears rows, not triggers.
         await d1.prepare("DROP TRIGGER IF EXISTS fail_last_summary").run();
       }
 
-      // Without the fault every summary lands, each with its full list, and
-      // the run did need more than one statement to carry them.
       await run(retentionService.sweepExpiredGuestData(now));
       const rows = await stored();
       expect(rows).toHaveLength(n);
@@ -3112,11 +2878,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it("the retention sweep counts a plus-one with their inviter's household, each row once", async () => {
-    // Real D1 applies the inviter's delete cascade to the plus-one and reports
-    // every row it removed. The plus-one is inserted after the inviter, so the
-    // guests delete meets the inviter first and the cascade takes the plus-one.
-    // The bootstrap wedding holds guests; a recent date keeps them out of this
-    // run whatever the sweep makes of its blank event times.
     await db
       .update(events)
       .set({ startAt: "2026-06-01T10:00:00+00:00", endAt: "2026-06-01T11:00:00+00:00" })
@@ -3177,8 +2938,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the retention sweep deletes a wedding past the 30-day hold-back without its summary, and holds back one inside it",
     async () => {
-      // The bootstrap wedding fell due on 2026-05-01: past the ceiling on
-      // 2026-06-17. A second wedding fell due on 2026-06-01: inside it.
       await db
         .update(events)
         .set({ startAt: "2025-05-01T10:00:00+11:00", endAt: "2025-05-01T12:00:00+11:00" })
@@ -3242,7 +3001,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
             .where(eq(registrySettings.weddingId, weddingId))
         )[0]?.json ?? null;
 
-      // Every summary write fails; the deletes do not.
       await d1
         .prepare(
           "CREATE TRIGGER fail_summary_write BEFORE UPDATE OF gift_summary_json ON registry_settings BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -3253,15 +3011,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
           Effect.exit(retentionService.sweepExpiredGuestData(new Date("2026-06-17T04:00:00.000Z"))),
         );
         expect(Exit.isSuccess(exit)).toBe(true);
-        // Past the ceiling: deleted, with no record.
         expect(await householdsOf(BOOTSTRAP_WEDDING_ID)).toEqual([]);
         expect(await summaryOf(BOOTSTRAP_WEDDING_ID)).toBeNull();
-        // Inside it: the first batch rolled back whole, so it waits for a run
-        // that can write its record.
         expect(await householdsOf(inside)).toHaveLength(1);
         expect(await summaryOf(inside)).toBeNull();
       } finally {
-        // beforeEach clears rows, not triggers.
         await d1.prepare("DROP TRIGGER IF EXISTS fail_summary_write").run();
       }
     },
@@ -3271,14 +3025,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the retention sweep reaches every expired wedding across runs, past its per-run cap",
     async () => {
-      // The bootstrap wedding has a household; a recent date keeps it out of
-      // this run whatever the sweep makes of its blank event times.
       await db
         .update(events)
         .set({ startAt: "2026-06-01T10:00:00+00:00", endAt: "2026-06-01T11:00:00+00:00" })
         .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID));
-      // One more expired wedding than one run takes, each a day later than the
-      // last, so the cap's oldest-first order leaves exactly the newest behind.
       const n = MAX_WEDDINGS_PER_SWEEP + 1;
       const stamp = new Date("2023-01-01T00:00:00.000Z");
       const day = 24 * 60 * 60 * 1000;
@@ -3335,8 +3085,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await run(retentionService.sweepExpiredGuestData(now));
       expect(await householdsLeft()).toEqual([ids[n - 1]]);
 
-      // The swept weddings keep their events but hold nothing left to delete,
-      // so they no longer fill the cap and the next run reaches the newest.
       await run(retentionService.sweepExpiredGuestData(now));
       expect(await householdsLeft()).toEqual([]);
     },
@@ -3346,23 +3094,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the retention sweep keeps and counts weddings whose event Start is not a date, or that have no events, until three years after their creation",
     async () => {
-      // As text, `TBD` sorts after every date and `1st Nov 2026` before every
-      // cutoff, so neither says when the wedding ends. Both are kept, and the
-      // count reaches the log on a run with nothing else due. Two created more
-      // than three years before the run are deleted, one of them with a
-      // readable event still ahead, which does not hold it back; that count
-      // has a line of its own. A wedding with no events is treated the same:
-      // the old one is deleted and counted on a line of its own, the recent
-      // one kept and not counted, and one whose creation time is in
-      // milliseconds kept and counted. Over D1, whose GLOB patterns are capped
-      // at 50 bytes.
       await db
         .update(events)
         .set({ startAt: "2026-06-01T10:00:00+00:00", endAt: "2026-06-01T11:00:00+00:00" })
         .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID));
       const recent = new Date("2024-01-01T00:00:00.000Z");
       const old = new Date("2023-01-01T00:00:00.000Z");
-      // A null Start is a wedding with no events.
       const undated = [
         ["wed_d1_tbd", "TBD", "UNDATED01", recent],
         ["wed_d1_nov", "1st Nov 2026", "UNDATED02", recent],
@@ -3445,10 +3182,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "a double submit over D1 names one plus-one and copies the inviter's invitations once",
     async () => {
       await db.update(guests).set({ plusOneAllowed: true }).where(eq(guests.id, GUEST_1));
-      // Both calls may read "no plus-one yet" before either writes: the loser's
-      // guest insert is skipped by the one-per-guest index, and its invitation
-      // copy — which reaches the new id only through that row — copies nothing
-      // instead of failing the batch on a foreign key.
       const results = await Promise.all([
         run(plusOneService.save(FAMILY_ID, GUEST_1, { firstName: "Sam", lastName: "" })),
         run(plusOneService.save(FAMILY_ID, GUEST_1, { firstName: "Sam", lastName: "" })),
@@ -3462,8 +3195,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .from(guestEvents)
         .where(eq(guestEvents.guestId, rows[0]!.id));
       expect(links.map((l) => l.eventId).toSorted()).toEqual([EVENT_A, EVENT_B]);
-      // The change row rides the batch that names them, so the skipped submit
-      // logs nothing.
       const logged = await db
         .select({ guestId: rsvpChanges.guestId, kind: rsvpChanges.kind })
         .from(rsvpChanges);
@@ -3500,8 +3231,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           recordedByOsnProfileId: "usr_test",
         });
 
-      // The log row rides behind the status in one batch; failing it must take
-      // the status down with it.
       await d1
         .prepare(
           "CREATE TRIGGER fail_change_log BEFORE INSERT ON rsvp_changes BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -3513,12 +3242,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         expect(await status()).toBe("attending");
         expect(await db.select().from(rsvpChanges)).toEqual([]);
       } finally {
-        // beforeEach clears rows, not triggers.
         await d1.prepare("DROP TRIGGER IF EXISTS fail_change_log").run();
       }
 
-      // And the other way round: a status write that fails takes its log row
-      // with it, whatever order the two ride in.
       await d1
         .prepare(
           "CREATE TRIGGER fail_status_write BEFORE UPDATE ON rsvps BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -3553,9 +3279,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "two households naming plus-ones at once over D1 cannot pass the guest cap",
     async () => {
-      // One place left under the cap. Each inviter is a different guest, so the
-      // one-per-guest index cannot stop the second insert: only a cap check
-      // inside the write can.
       const now = new Date();
       await db.insert(families).values({
         id: "fam_fill",
@@ -3572,7 +3295,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         createdAt: now,
         updatedAt: now,
       }));
-      // Under D1's 100-parameter statement limit.
       for (let i = 0; i < filler.length; i += 10) {
         await db.insert(guests).values(filler.slice(i, i + 10));
       }
@@ -3596,8 +3318,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(guests);
       expect(n).toBe(BASE_GUEST_CAP);
       expect(outcomes.toSorted()).toEqual(["CapacityExceeded", "created"]);
-      // The loser's batch copied no invitation either: only the winner's
-      // plus-one exists, with its inviter's invitations and nothing more.
       const named = await db
         .select({ id: guests.id, of: guests.plusOneOfGuestId })
         .from(guests)
@@ -3617,7 +3337,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "an import's batch rolls back over D1 when a plus-one named after its cap check takes the last place",
     async () => {
-      // 99 guests: one place left, and the import adds one guest in a new household.
       await fillGuests(BASE_GUEST_CAP - 3);
       await db.update(guests).set({ plusOneAllowed: true }).where(eq(guests.id, GUEST_1));
       const racing = namingBeforeFirstBatch([GUEST_1]);
@@ -3648,7 +3367,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         requiredTier: "gold",
       });
       expect(await realGuestTotal()).toBe(BASE_GUEST_CAP);
-      // The household rode in the same batch as the refused guest.
       expect(await db.select().from(families).where(eq(families.id, "fam_late"))).toHaveLength(0);
       const named = await db.select().from(guests).where(eq(guests.plusOneOfGuestId, GUEST_1));
       expect(named).toHaveLength(1);
@@ -3696,7 +3414,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(failure._tag).toBe("ImportError");
       expect(failure._tag === "ImportError" ? failure.capacity : undefined).toBeUndefined();
       expect(await db.select().from(guests).where(eq(guests.familyId, "fam_other"))).toEqual([]);
-      // The wedding's own household rode in the same batch as the refused guest.
       expect(await db.select().from(families).where(eq(families.id, "fam_mine"))).toEqual([]);
     },
     MF_TIMEOUT_MS,
@@ -3705,8 +3422,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "every D1 batch of an import's guests checks the cap at its end, not only the last",
     async () => {
-      // 49 guests, and 51 more in batches of 50 and 1. Two plus-ones named
-      // before the first batch make it end at 101.
       await fillGuests(BASE_GUEST_CAP / 2 - 3);
       await db.update(guests).set({ plusOneAllowed: true }).where(eq(guests.familyId, FAMILY_ID));
       const racing = namingBeforeFirstBatch([GUEST_1, GUEST_2]);
@@ -3743,9 +3458,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  // On D1 a failed single statement arrives as drizzle's `DrizzleQueryError`:
-  // its message names only the statement, and the database's reason sits on
-  // its `cause`. Each unique conflict must still reach its documented answer.
   describe("unique conflicts over D1", () => {
     it(
       "a second link for a seat, or for an account already seated, is AccountLinkConflict",
@@ -3759,7 +3471,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           });
         await run(link(GUEST_1, "acc_1"));
 
-        // The same seat again, then the same account on a second seat.
         for (const [guestId, account] of [
           [GUEST_1, "acc_2"],
           [GUEST_2, "acc_1"],
@@ -3779,8 +3490,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     it(
       "a purchase that loses the insert to another press's is UpgradeConflict processing",
       async () => {
-        // Stripe's Price read sits between the opening read and the insert, so
-        // a purchase written there is one the opening read never saw.
         const minted: string[] = [];
         const stripe = {
           retrievePrice: () =>
@@ -3830,8 +3539,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       MF_TIMEOUT_MS,
     );
 
-    // The add route reads the defect `vendorsService.create` dies with; this
-    // proves its reading of the defect D1 really produces.
     it(
       "a second add of one directory listing reads as the listing already in the wedding",
       async () => {
@@ -3903,7 +3610,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       "rolls the whole batch back when its last write fails: nothing is spent",
       async () => {
         await mintCode({ max: 1, used: 0 });
-        // Statements 1 and 2 succeed; raising the tier, statement 3, fails.
         await d1
           .prepare(
             "CREATE TRIGGER fail_tier_update BEFORE UPDATE OF tier ON weddings BEGIN SELECT RAISE(ABORT, 'boom'); END",
@@ -3915,7 +3621,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           const [code] = await db.select({ n: unlockCodes.redeemedCount }).from(unlockCodes);
           expect(code?.n).toBe(0);
         } finally {
-          // beforeEach clears rows, not triggers.
           await d1.prepare("DROP TRIGGER IF EXISTS fail_tier_update").run();
         }
       },
@@ -3961,9 +3666,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const samId = named.plusOne.guestId;
       const dietary = { dietary: "", dietaryPresets: ["nuts"] as const, dietaryConsent: true };
 
-      // The read-back rides as the trailing statement of the real batch, cast
-      // to its row type: the join columns it reads to answer "current" must
-      // not leak into what the invite receives.
       const rows = await run(
         rsvpService.submitRsvpsAndList(
           [
@@ -4000,8 +3702,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ].toSorted(),
       );
 
-      // Renamed by the household: the old person's answers and the
-      // attestation go in the same batch as the name.
       const renamed = await run(
         plusOneService.save(FAMILY_ID, GUEST_1, { firstName: "Alex", lastName: "" }),
       );
@@ -4020,8 +3720,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  /** Names Sam as GUEST_1's plus-one, then renames them Alex the way a second
-   *  device would: the household's open page still says Sam. */
   async function plusOneRenamedSinceRead(): Promise<string> {
     await db.update(guests).set({ plusOneAllowed: true }).where(eq(guests.id, GUEST_1));
     const named = await run(
@@ -4031,7 +3729,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     return named.plusOne.guestId;
   }
 
-  /** A plus-one's reply carrying dietary data, attested for `attestedName`. */
   const attestedReply = (guestId: string, attestedName: string, eventId = EVENT_A) => ({
     guestId,
     eventId,
@@ -4052,7 +3749,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     dietaryConsent: false,
   });
 
-  /** The change-log rows the replies wrote; the plus-one's naming logs its own. */
   const replyChanges = () =>
     db
       .select({ guestId: rsvpChanges.guestId })
@@ -4075,20 +3771,15 @@ describe("cire/api over real D1 (Miniflare)", () => {
         });
       };
 
-      // Attested for the name the page showed: the member's reply rode the same
-      // batch and goes with it, and nothing reaches the change log.
       const refused = await run(Effect.flip(save("Sam", "attending")));
       expect(refused._tag).toBe("PlusOneChanged");
       expect(await db.select().from(rsvps)).toEqual([]);
       expect(await replyChanges()).toEqual([]);
 
-      // Attested for the name the row carries now: both land, both are logged.
       await run(save("Alex", "attending"));
       expect(await db.select({ guestId: rsvps.guestId }).from(rsvps)).toHaveLength(2);
       expect(await replyChanges()).toHaveLength(2);
 
-      // Renamed again. The stale save now meets stored rows — the update path —
-      // and is refused there too, leaving both rows as they were.
       await run(plusOneService.save(FAMILY_ID, GUEST_1, { firstName: "Kit", lastName: "" }));
       const again = await run(Effect.flip(save("Alex", "declined")));
       expect(again._tag).toBe("PlusOneChanged");
@@ -4105,9 +3796,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "a refused RSVP save longer than one D1 batch writes nothing",
     async () => {
-      // 50 member replies fill a batch on their own; the plus-one's reply is the
-      // 51st in the body. It is still checked in the first batch, so the
-      // refusal comes before any reply commits.
       const eventIds = Array.from({ length: 50 }, (_, i) => `evt_long_${i}`);
       for (const [i, id] of eventIds.entries()) {
         await db.insert(events).values({
@@ -4147,9 +3835,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "a refused RSVP save with more attested replies than one D1 batch holds writes nothing",
     async () => {
-      // Pat's 51 attested replies come first in the body, Sam's one last. Each
-      // plus-one's name is tested in the first batch, so Sam's rename refuses
-      // the save before any of Pat's replies commit.
       const eventIds = Array.from({ length: 51 }, (_, i) => `evt_wide_${i}`);
       for (const [i, id] of eventIds.entries()) {
         await db.insert(events).values({
@@ -4219,8 +3904,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  /** A plus-one of `inviterId` in the test household, invited to the inviter's
-   *  events and with a reply, so a delete of them has a cascade to take. */
   async function seedPlusOneOnD1(
     id: string,
     inviterId: string,
@@ -4323,8 +4006,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await seedPlusOneOnD1("g_sam", GUEST_1, { firstName: "Sam", lastName: "Lee" });
       await seedPlusOneOnD1("g_pat", GUEST_2, { firstName: "Pat", lastName: "" });
       const long = "x".repeat(PLUS_ONE_NAME_MAX);
-      // The two real plus-ones, then filler at every field's longest, so the
-      // one bound `json_each` parameter is as large as the schema lets it be.
       const filler = Array.from({ length: PLUS_ONE_REMOVALS_MAX - 2 }, (_, i) => ({
         guestId: `${i}`.padStart(64, "g"),
         firstName: long,
@@ -4392,7 +4073,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "sets and reads the invite's section switches over async D1",
     async () => {
       await db.delete(weddingInviteCustomisations);
-      // No row yet: every switch reads as on (the LEFT JOIN miss).
       expect((await run(inviteService.getForWeddingId(BOOTSTRAP_WEDDING_ID))).visibility).toEqual({
         hero: true,
         story: true,
@@ -4400,11 +4080,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         footer: true,
       });
 
-      // First write inserts the row; a section the body leaves out gets the
-      // column default. A second write updates only what it names. Each write
-      // answers from the row its RETURNING clause handed back, which on D1
-      // comes through the driver's raw path — so it must equal the next read,
-      // booleans included.
       const inserted = await run(
         inviteService.setVisibility(BOOTSTRAP_WEDDING_ID, "w", { story: false }),
       );
@@ -4412,7 +4087,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const updated = await run(
         inviteService.setVisibility(BOOTSTRAP_WEDDING_ID, "w", { footer: false }),
       );
-      // `envelopeEntitled` is the read's alone: no invite write changes it.
       const { envelopeEntitled, ...read } = await run(
         inviteService.getForWeddingId(BOOTSTRAP_WEDDING_ID),
       );
@@ -4425,7 +4099,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         footer: false,
       });
 
-      // The claim payload carries the closing section's switch.
       const claim = (await run(claimService.lookup(PUBLIC_ID))) as {
         closing?: { visible: boolean; message: string | null };
       };
@@ -4437,10 +4110,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "runs migration 0063's backfill on D1's own SQLite",
     async () => {
-      // The suite builds its schema from the test DDL, which already has the
-      // three columns, so only the migration's UPDATE statements are replayed
-      // here: what is being proven is that D1 accepts them (`trim(X, char(...))`
-      // included) and that they switch sections the way the emptiness checks do.
       const migration = readFileSync(join(ARCHIVE_DIR, MIGRATION_0063), "utf8");
       const updates = migration
         .split("--> statement-breakpoint")
@@ -4475,7 +4144,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.insert(weddingInviteCustomisations).values([
         {
           weddingId: "wed_d1_blank",
-          // Whitespace from both ends of JavaScript's trim set, and a label.
           heroTitle: " 　 ﻿",
           storyEyebrow: "Our Story",
           footerMessage: "\t\n",
@@ -4546,7 +4214,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       ]);
 
       const result = await d1.prepare(statements[0]!).run();
-      // Only the row with a switch off is written.
       expect(result.meta.changes).toBe(1);
 
       const rows = await db
@@ -4582,8 +4249,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(a.question).toBe("Parking?");
 
-      // The single-statement INSERT … SELECT … RETURNING binds its timestamps
-      // itself; on D1 they must land in epoch seconds too.
       const [raw] = await db.all<{ created_at: number }>(
         sql`SELECT created_at FROM wedding_faqs WHERE id = ${a.id}`,
       );
@@ -4601,7 +4266,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         a.id,
       ]);
 
-      // The claim carries them in order while the switch is on (no row ⇒ on)…
       const on = await run(claimService.lookup(PUBLIC_ID));
       expect(on.faq).toEqual({
         visible: true,
@@ -4611,7 +4275,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ],
       });
 
-      // …and none once it is off, with the entries kept.
       await run(inviteService.setVisibility(BOOTSTRAP_WEDDING_ID, "w", { faq: false }));
       expect((await run(claimService.lookup(PUBLIC_ID))).faq).toEqual({
         visible: false,
@@ -4624,7 +4287,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         b.id,
       ]);
 
-      // The cap is enforced by the INSERT itself, on D1 as on bun:sqlite.
       for (let i = 1; i < FAQ_LIMITS.maxEntries; i++) {
         await run(
           inviteFaqService.create(BOOTSTRAP_WEDDING_ID, { question: `Q${i}`, answer: "A" }),
@@ -4656,8 +4318,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           inviteFaqService.create(BOOTSTRAP_WEDDING_ID, { question: `Q${i}`, answer: "A" }),
         );
       }
-      // Both in flight at once: a read-then-insert would let both counts see
-      // 29 before either wrote. The count lives inside the INSERT, so one wins.
       const [first, second] = await Effect.runPromise(
         Effect.all(
           [
@@ -4686,15 +4346,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "builds the schema from the long-lived migration chain and the migrations after the baseline on D1's own SQLite, and the gift currency rebuild keeps every gift, column for column, and refuses a four-character currency, and the gift account back-fill and triggers run",
     async () => {
-      // Its own instance: the suite's shared database is built from the test
-      // DDL, and replaying a migration into it would mean dropping a table every
-      // later test needs. Here the whole long-lived chain — the previous
-      // baseline first, then every migration dev and production ran after it —
-      // runs from empty, in order, the way `wrangler d1 migrations apply` ran it.
-      //
-      // The gift currency rebuild is checked inside this replay rather than on
-      // an instance of its own: every extra Miniflare instance is another
-      // workerd process for the suite to start and kill.
       const chainMf = new Miniflare({
         modules: true,
         script: "export default { fetch() { return new Response('ok'); } };",
@@ -4712,9 +4363,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           const currencyRebuild = file === MIGRATION_CONTRIBUTION_CURRENCY;
           const giftAccount = file === MIGRATION_GIFT_ACCOUNT;
           if (giftAccount) {
-            // The wedding of the two gifts above names an account it was
-            // never cleared of, so the back-fill gives that account to the
-            // one with a Checkout session, and leaves the one without NULL.
             await chainD1
               .prepare(
                 "INSERT INTO registry_settings (wedding_id, stripe_account_id, stripe_account_type, created_at, updated_at) VALUES ('wed_c', 'acct_c', 'standard', 1, 1)",
@@ -4723,11 +4371,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           }
           let before: Record<string, unknown>[] = [];
           if (currencyRebuild) {
-            // Two gifts go in just before the rebuild, so its copy and its DROP
-            // TABLE run over stored rows while D1 enforces foreign keys.
-            // `rct_full` sets every column to a value no other column holds;
-            // `rct_sparse` leaves every nullable one NULL. Both stay in the
-            // database for the rest of the chain.
             for (const stmt of [
               "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_c', 'c', 'C', 1, 1)",
               "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_c', 'wed_c', 'GUEST-C', 'Guest', 1, 1)",
@@ -4775,8 +4418,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
               { id: "rct_full", account: "acct_c", type: "standard" },
               { id: "rct_sparse", account: null, type: null },
             ]);
-            // A gift inserted with no account, as a Worker from before the
-            // migration writes one, takes the wedding's.
             await chainD1
               .prepare(
                 "INSERT INTO registry_contributions (id, wedding_id, family_id, amount_minor, currency, created_at, updated_at) VALUES ('rct_old_worker', 'wed_c', 'fam_c', 100, 'AUD', 1, 1)",
@@ -4788,7 +4429,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
             await chainD1
               .prepare("DELETE FROM registry_contributions WHERE id = 'rct_old_worker'")
               .run();
-            // A clear of the account adds one to the generation, once.
             await chainD1
               .prepare(
                 "UPDATE registry_settings SET stripe_account_id = NULL, stripe_account_type = NULL, stripe_connected_at = NULL WHERE wedding_id = 'wed_c'",
@@ -4804,8 +4444,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           }
         }
 
-        // Then every migration written after the baseline, as dev and
-        // production apply them after the long-lived chain.
         const after = listMigrations(MIGRATIONS_DIR).slice(1);
         for (const file of after) {
           for (const stmt of fileStatements(file, MIGRATIONS_DIR)) {
@@ -4813,8 +4451,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           }
         }
 
-        // D1 stores every table and index with the SQL bun:sqlite stores for
-        // the same chain, so what the suite proves on bun:sqlite holds on D1.
         const onD1 = await chainD1
           .prepare(
             "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'",
@@ -4835,8 +4471,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           dflt_value: "1",
         });
 
-        // The service over the migrated database: an entry in, read back for
-        // guests while the switch is at its default.
         const chainDb = createD1Db(createSessionRoutedClient(chainD1, "fetch"));
         const stamp = new Date();
         await chainDb.insert(weddings).values({
@@ -4870,13 +4504,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "runs migration 0076 on D1's own SQLite: owners become seats, nothing cascades",
     async () => {
-      // Its own instance, holding the schema as it stood just before 0076, so
-      // the weddings the migration moves are rows that exist before it runs —
-      // including one whose owner already holds a seat, which takes the upsert
-      // branch. That schema is built on bun:sqlite from the archived chain and
-      // loaded into D1 one stored statement at a time: the archive's early
-      // files are not all one statement per chunk, and what is under test here
-      // is 0076 itself on D1.
       const chainMf = new Miniflare({
         modules: true,
         script: "export default { fetch() { return new Response('ok'); } };",
@@ -4929,7 +4556,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           /^whost_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
         );
         expect(minted).toMatchObject({ added_by_osn_profile_id: "usr_m1", created_at: 100 });
-        // The owner who already held a seat keeps it — its id and history.
         expect(seats.results.find((r) => r.osn_profile_id === "usr_m2")).toMatchObject({
           id: "whost_keep",
           added_by_osn_profile_id: "usr_x",
@@ -4956,9 +4582,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "runs migration 0091 on D1's own SQLite: each assignee becomes a holder, the old column kept",
     async () => {
-      // Its own instance, holding the long-lived chain up to 0090 with tasks
-      // that 0087's single assignee already holds, so the copy runs over rows
-      // that exist before it. That chain is one statement per chunk throughout.
       const chainMf = new Miniflare({
         modules: true,
         script: "export default { fetch() { return new Response('ok'); } };",
@@ -4974,7 +4597,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
             await chainD1.prepare(stmt).run();
           }
         }
-        // `tsk_stray` names the other wedding's seat, which 0087's key allowed.
         for (const stmt of [
           "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_h1', 'h1', 'H1', 1, 1), ('wed_h2', 'h2', 'H2', 1, 1)",
           "INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, created_at) VALUES ('whost_h1_owner', 'wed_h1', 'usr_h1', 'usr_h1', 'owner', 1), ('whost_h1_ed', 'wed_h1', 'usr_ed', 'usr_h1', 'editor', 1), ('whost_h2_owner', 'wed_h2', 'usr_h2', 'usr_h2', 'owner', 1)",
@@ -5006,14 +4628,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
           expect(row.assigned_at).toBeGreaterThanOrEqual(before);
           expect(row.assigned_at).toBeLessThan(before + 60);
         }
-        // The Worker before 0091 still reads the column: every task, and every
-        // value in it, is as it was.
         expect((await chainD1.prepare("SELECT * FROM tasks ORDER BY id").all()).results).toEqual(
           tasksBefore.results,
         );
 
-        // With foreign keys enforced, a removed seat takes its holder row and
-        // clears its old assignee, and the task stays.
         await chainD1.prepare("DELETE FROM wedding_hosts WHERE id = 'whost_h1_ed'").run();
         expect((await holders()).map((r) => r.task_id)).toEqual(["tsk_h2"]);
         expect(
@@ -5031,10 +4649,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "runs migration 20261021153838_task_run_time on D1's own SQLite: tasks keep their rows and holders, and an event delete unlinks",
     async () => {
-      // Its own instance, holding the long-lived chain up to the migration before it
-      // with a task, its holder and an event, so the five ADDs run over rows
-      // that exist. D1 enforces foreign keys, which is where a table rebuild
-      // would cascade.
       const chainMf = new Miniflare({
         modules: true,
         script: "export default { fetch() { return new Response('ok'); } };",
@@ -5086,7 +4700,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           [{ task_id: "tsk_r1" }],
         );
 
-        // Linked, then the event goes: the task and its holder stay, unlinked.
         await chainD1
           .prepare(
             "UPDATE tasks SET event_id = 'evt_r1', run_offset_minutes = -30 WHERE id = 'tsk_r1'",
@@ -5111,9 +4724,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guards the last owner and both seat ceilings over D1's batch path",
     async () => {
-      // On D1 the role change and the removal each ride one atomic batch with
-      // the read that explains a refusal; bun:sqlite runs them one at a time.
-      // These are the results those batches hand back.
       const seatRole = async (osnProfileId: string) =>
         (
           await db
@@ -5132,9 +4742,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(added.role).toBe("owner");
 
-      // Two owners: one may step down, after which the other is the last.
-      // The batch's read runs before its UPDATE, so it reports the role the
-      // seat held before: what tells the route an owner was demoted.
       const stepDown = await run(
         hostsService.setRole({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -5159,7 +4766,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         _tag: "LastOwner",
       });
 
-      // The last owner's removal is refused and keeps their RSVP marker.
       await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_test", false));
       const removal = await Effect.runPromiseExit(
         hostsService
@@ -5174,7 +4780,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         await db.select().from(hostRsvpNotices).where(eq(hostRsvpNotices.osnProfileId, "usr_test")),
       ).toHaveLength(1);
 
-      // A co-host's removal goes through, marker and all.
       await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_second", false));
       expect(
         await run(
@@ -5189,16 +4794,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(hostRsvpNotices.osnProfileId, "usr_second")),
       ).toHaveLength(0);
 
-      // The seat cap, owners counted, inside the INSERT: fill the wedding with
-      // owners, then one more is refused. The people limit stops `add` at 42
-      // seats on any tier, so the fill is written directly, as on a wedding
-      // seeded before either limit existed; the refusal still names the cap.
       const seated = await db
         .select({ id: weddingHosts.id })
         .from(weddingHosts)
         .where(eq(weddingHosts.weddingId, BOOTSTRAP_WEDDING_ID));
-      // One row per statement: a multi-row insert binds a parameter per value,
-      // and D1 refuses more than 100 in a statement.
       for (let i = seated.length; i < MAX_HOSTS_PER_WEDDING; i += 1) {
         await db.insert(weddingHosts).values(ownerSeat(BOOTSTRAP_WEDDING_ID, `usr_owner_${i}`));
       }
@@ -5223,9 +4822,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "reads the run sheet in one D1 batch: a linked task's derived time, and each event's run of show",
     async () => {
-      // The read is one batch of four SELECTs, the events' carrying each
-      // event's run of show as a correlated JSON column. bun:sqlite runs a
-      // batch one statement at a time; these are the rows D1 hands back.
       const now = new Date();
       await db.insert(events).values([
         {
@@ -5295,8 +4891,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       });
       expect(byId.get("evt_rs_dinner")).toMatchObject({ runOfShow: [] });
 
-      // A helper's own read, narrowed in SQL on D1 as on SQLite: their task,
-      // its event and the seat holding it, and nothing else of the day.
       await db.insert(weddingHosts).values({
         id: "whost_rs_helper",
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -5321,8 +4915,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(mine.items.map((item) => item.id)).toEqual(["tsk_rs_rings", "evt_rs_ceremony"]);
       expect(mine.people).toEqual([{ hostId: "whost_rs_helper", osnProfileId: "usr_rs_helper" }]);
 
-      // The checklist reads the same task with its event's time, in the one
-      // statement that reads the tasks.
       const checklist = await run(tasksService.list(BOOTSTRAP_WEDDING_ID));
       expect(checklist.find((task) => task.id === "tsk_rs_rings")).toMatchObject({
         runAt: "2099-06-20T14:30:00+10:00",
@@ -5336,11 +4928,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guards a helper's run-sheet scope on D1, and resets it over the role change's batch",
     async () => {
-      // The scope write is one guarded UPDATE whose RETURNING is the answer,
-      // with a read of the seat after it only when it matched nothing, to name
-      // the refusal. The role change rides one batch with the seat read that
-      // names a refusal; bun:sqlite runs that batch one statement at a time.
-      // These are the results D1 hands back.
       const storedScope = async (osnProfileId: string) =>
         (
           await db
@@ -5383,22 +4970,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(widened).toMatchObject({ role: "helper", runSheetScope: "full", changed: true });
       expect(await storedScope("usr_helper")).toBe("full");
-      // The same scope again matches no row in the UPDATE, and the read that
-      // follows answers it as unchanged, not as a refusal.
       expect(await scopeExit("usr_helper")).toMatchObject({
         _tag: "Success",
         value: { role: "helper", runSheetScope: "full", changed: false },
       });
 
-      // helper → helper keeps it; any move away resets it, so coming back is own.
       expect((await setRole("helper")).runSheetScope).toBe("full");
       expect(await storedScope("usr_helper")).toBe("full");
       await setRole("viewer");
       expect(await storedScope("usr_helper")).toBe("own");
       expect((await setRole("helper")).runSheetScope).toBe("own");
 
-      // The owner's seat exists and is no helper: refused, unchanged. A
-      // profile with no seat here is not found.
       const owner = await scopeExit("usr_test");
       expect(Exit.isFailure(owner) && Cause.squash(owner.cause)).toMatchObject({
         _tag: "NotAHelper",
@@ -5415,8 +4997,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "writes a 200-row change log inside the RSVP batch as one statement",
     async () => {
-      // The change set rides as one JSON parameter; a per-row bind would pass
-      // D1's 100-parameter cap long before 200 rows.
       const changes = Array.from({ length: 200 }, (_, i) => ({
         guestId: `g_${i}`,
         eventId: EVENT_A,
@@ -5549,7 +5129,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         );
       expect((await digest()).sent).toBe(1);
       expect(sent.map((s) => s.to)).toEqual(["usr_test@example.test"]);
-      // The marker landed, so the same change is not mailed twice.
       expect((await digest()).sent).toBe(0);
       const [notice] = await db.select().from(hostRsvpNotices);
       expect(notice).toMatchObject({ osnProfileId: "usr_test", digestEnabled: true, seenSeq: 0 });
@@ -5564,8 +5143,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       for (const statement of fullWeddingStatements(id, { owner: "usr_d1_owner" })) {
         await db.run(statement);
       }
-      // A gift checkout page from an hour ago can still be paid: the batch's
-      // refusal read names it, and nothing is written.
       await db.run(
         sql`UPDATE registry_contributions SET status = 'pending', stripe_checkout_session_id = ${`cs_${id}`}, created_at = ${Math.floor(Date.now() / 1000) - 3600} WHERE wedding_id = ${id}`,
       );
@@ -5610,8 +5187,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "purges a past-window wedding on D1: the real key reads, the cascade, and the R2 reap",
     async () => {
-      // The key reads run against real D1, which allows at most five terms in
-      // a compound SELECT; the purge reads each table once instead.
       const gone = "wed_d1_gone";
       const live = "wed_d1_live";
       const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
@@ -5623,9 +5198,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       }
       const reaped: string[] = [];
       const bucket = { delete: (keys: string | string[]) => void reaped.push(...[keys].flat()) };
-      // The purged wedding retired a Standard account cire still holds: the
-      // batch reads it before the cascade, and one read on D1 finds nothing
-      // else holding it.
       await db.run(
         sql`UPDATE registry_retired_accounts SET stripe_account_type = 'standard' WHERE wedding_id = ${gone}`,
       );
@@ -5654,8 +5226,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .from(weddings)
         .where(eq(weddings.id, gone));
       expect(remaining).toEqual([]);
-      // The cascade ran on D1's enforced foreign keys: no table keeps a row
-      // naming the purged wedding, and the live one is whole.
       for (const table of WEDDING_CHILD_TABLES) {
         const direct = [
           "guests",
@@ -5679,8 +5249,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         sql.raw(`SELECT count(*) AS n FROM guests WHERE family_id = 'fam_${gone}'`),
       );
       expect(orphans!.n).toBe(0);
-      // A seat names no wedding: it hangs off a table and an invitation, and
-      // goes with whichever cascade reaches it first.
       const seatCount = async (weddingId: string) =>
         (
           await db.all<{ n: number }>(
@@ -5705,10 +5273,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "runs migration 0073's data statements on D1's own SQLite",
     async () => {
-      // The schema comes from the test DDL, which already has the tier columns
-      // and the narrowed index, so only the migration's UPDATEs are replayed:
-      // what is proven is that D1 accepts them (`unixepoch()` included) and
-      // that they lift each wedding to the tier its legacy rows paid for.
       const updates = fileStatements(MIGRATION_0073).filter((stmt) => stmt.startsWith("UPDATE"));
       expect(updates).toHaveLength(3);
 
@@ -5777,9 +5341,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "settles an upgrade on D1: the tier grant, the sale and the flip in one batch",
     async () => {
-      // The grant is an UPDATE of `weddings` riding in the same D1 batch as the
-      // sales insert and the RETURNING flip, read back through D1's row
-      // mapping — the shape bun:sqlite chains instead of batching.
       const stripe = {} as StripeClient;
       const upgrades = createUpgradeService({
         stripe,
@@ -5821,7 +5382,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         { id: "upg_d1" },
       ]);
 
-      // A later, lower grant changes nothing on D1 either.
       await run(
         tierService.grant(BOOTSTRAP_WEDDING_ID, "gold", {
           source: "comp",
@@ -5836,8 +5396,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "refunds an upgrade on D1: the claim and its read-back in one batch, no grant, no sale",
     async () => {
-      // The refund claim's UPDATE and the read of the status it left ride in
-      // one D1 batch; the read must see the write for the refund to be made.
       const refunds: string[] = [];
       const stripe = {
         createPlatformRefund: (input: { idempotencyKey: string }) => {
@@ -5891,8 +5449,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .from(weddingUpgradePurchases)
         .where(eq(weddingUpgradePurchases.id, "upg_d1_refund"));
       expect(row).toEqual({ status: "auto_refunded", refundId: "re_d1" });
-      // The record outside the cascade, inserted in the claim's batch from the
-      // row the same batch moved, and moved with the acceptance.
       const [record] = await db
         .select({
           status: platformRefunds.status,
@@ -5918,7 +5474,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  /** Seat a second owner on the seeded wedding. */
   const seatSecondOwner = () =>
     db.insert(weddingHosts).values(ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_second"));
 
@@ -5930,16 +5485,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .where(eq(weddingHosts.role, "owner"))
     ).map((r) => r.id);
 
-  /** Run `effect` against D1 and keep its Exit, so two can race. */
   const exitOf = <E>(effect: Effect.Effect<unknown, E, DbService>) =>
     Effect.runPromiseExit(effect.pipe(Effect.asVoid, Effect.provideService(DbService, db)));
 
   it(
     "the payout account's holder keeps their owner seat and RSVP marker, in the batch on D1",
     async () => {
-      // The holder's rule rides in the notice DELETE, the seat DELETE and the
-      // UPDATE beside the last-owner rule, and the read naming the refusal in
-      // the same batch: D1 runs all of it as one transaction.
       await seatSecondOwner();
       const now = new Date();
       await db.insert(registrySettings).values({
@@ -5978,7 +5529,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(hostRsvpNotices.osnProfileId, "usr_second")),
       ).toHaveLength(1);
 
-      // The other owner, who holds nothing, may go.
       expect(
         await refusal(
           hostsService.setRole({
@@ -5994,8 +5544,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  // The last-owner guard sits inside each writing statement, so it must hold
-  // when two owners act at the same moment, not only one after the other.
   it(
     "two owners demoting each other at once: one succeeds, the other gets LastOwner",
     async () => {
@@ -6058,7 +5606,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  /** Seat `n` viewers on the seeded wedding, one statement each. */
   const seatViewers = async (n: number) => {
     for (let i = 0; i < n; i += 1) {
       await db.insert(weddingHosts).values({
@@ -6077,8 +5624,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       role: "viewer",
     });
 
-  // The people limit is read from the tier and counted inside each writing
-  // statement, so two writes racing for the last place cannot both see it free.
   it(
     "two adds racing for the last place under the people limit: one is seated, the other refused",
     async () => {
@@ -6090,7 +5635,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         _tag: "PeopleLimitReached",
         peopleLimit: { used: 6, limit: 6, tier: "gold" },
       });
-      // The list reads the same count, from its own statement, over D1.
       expect((await run(hostsService.list(BOOTSTRAP_WEDDING_ID))).peopleLimit).toEqual({
         used: TIER_PEOPLE_LIMIT.ivory,
         limit: TIER_PEOPLE_LIMIT.ivory,
@@ -6132,9 +5676,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "reads each batch's count from its own place in D1's batch results",
     async () => {
-      // `commitBatchResults` calls D1's `batch()` here and chains statements on
-      // bun:sqlite, so the index each write reads its count from is pinned on
-      // the driver production runs.
       await seatSecondOwner();
       await seatViewers(TIER_PEOPLE_LIMIT.ivory);
       const demote = await exitOf(
@@ -6184,8 +5725,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         _tag: "HostConflict",
         reason: "already_host",
       });
-      // At the limit the INSERT's WHERE refuses first; the seat read in the
-      // same batch still names the duplicate.
       await seatViewers(TIER_PEOPLE_LIMIT.ivory - 1);
       const atLimit = await exitOf(addViewer("usr_a"));
       expect(Exit.isFailure(atLimit) && Cause.squash(atLimit.cause)).toMatchObject({
@@ -6199,9 +5738,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "a wedding insert and a failing owner-seat insert in one D1 batch leave no wedding behind",
     async () => {
-      // The shape `createForOwner` commits: if the owner seat cannot be
-      // written, the wedding must not exist either. The seat collides with the
-      // seeded owner's on the one-seat-per-person index.
       const [seeded] = await db
         .select({ id: weddingHosts.id })
         .from(weddingHosts)
@@ -6230,9 +5766,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "reconciles cire-sheets on D1: a full page of keys in one bound parameter, exact matches only",
     async () => {
-      // A full run's worth of keys, mostly the longest shape: 333 changes whose
-      // events sheet and before-image are in the bucket, and one orphan. The
-      // lookup sends all of them as one JSON parameter of about 60 KB.
       const ids = Array.from({ length: 333 }, () => crypto.randomUUID());
       const now = Date.now();
       await db.run(
@@ -6289,8 +5822,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "reconciles cire-assets on D1: every invite slot's image is kept, an orphan beside them goes",
     async () => {
-      // The live-key read names each slot's key column by the slot's name across
-      // three UNION ALL arms; D1 must answer it as bun:sqlite does.
       const weddingId = `wed_d1_assets_${crypto.randomUUID()}`;
       const now = new Date();
       await db.insert(weddings).values({
@@ -6335,7 +5866,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       threadBaseUrl: "https://host.test/enquiries",
     });
 
-    /** One enquiry from `weddingId` (created on first use) to `listing`, at epoch second `s`. */
     async function enquiry(id: string, listing: string, weddingId: string, s: number) {
       const now = new Date();
       const [known] = await db.select().from(weddings).where(eq(weddings.id, weddingId));
@@ -6391,8 +5921,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       "walks six listings' inbox page by page, each enquiry once, across ties in one second",
       async () => {
         const now = new Date();
-        // Six listings: two UNION ALL statements, five arms and one, which is
-        // D1's compound-select ceiling exactly.
         for (let n = 0; n < 6; n++) {
           await db.insert(directoryVendors).values({
             id: `dv_inbox_${n}`,
@@ -6463,7 +5991,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
             /SEARCH vendor_enquiries USING INDEX vendor_enquiries_directory_last_msg_idx \(directory_vendor_id=\? AND \(last_message_at,id\)<\(\?,\?\)\)/g,
           ),
         ).toHaveLength(2);
-        // The organisation's arm finds its listing by a probe of the unique index.
         expect(plan).toMatch(
           /SEARCH directory_vendors USING (COVERING )?INDEX directory_vendors_owner_uniq \(owner_org_id=\?\)/,
         );
@@ -6475,7 +6002,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
 });
 
 describe("seating over real D1 (Miniflare)", () => {
-  /** Each event's selected plan, written as the API writes it. */
   const PLAN_A = "spl_a";
   const PLAN_B = "spl_b";
   const plan = async (id: string, eventId: string, selected: boolean) => {
@@ -6557,11 +6083,9 @@ describe("seating over real D1 (Miniflare)", () => {
       expect(await refusal(seatRow("stb_alt", PLAN_A, EVENT_A, GUEST_2))).toContain(
         "FOREIGN KEY constraint failed",
       );
-      // GUEST_2 is not invited to EVENT_B.
       expect(await refusal(seatRow("stb_b1", PLAN_B, EVENT_B, GUEST_2))).toContain(
         "FOREIGN KEY constraint failed",
       );
-      // The same guest in a second plan of the event is a seat of its own.
       expect(await refusal(seatRow("stb_alt", "spl_a_alt", EVENT_A, GUEST_1))).toBe("accepted");
       expect(await seatsAt(EVENT_A)).toEqual([
         { tableId: "stb_a1", guestId: GUEST_1 },
@@ -6576,7 +6100,6 @@ describe("seating over real D1 (Miniflare)", () => {
     async () => {
       await table("stb_small", EVENT_A, 1);
       await table("stb_big", EVENT_A, 8);
-      // A success is read back from the batch's last element — the rows array.
       expect(await run(seat(PLAN_A, GUEST_1, "stb_small"))).toEqual({
         guestId: GUEST_1,
         tableId: "stb_small",
@@ -6595,7 +6118,6 @@ describe("seating over real D1 (Miniflare)", () => {
         { tableId: "stb_small", guestId: GUEST_1 },
         { tableId: "stb_big", guestId: GUEST_2 },
       ]);
-      // A move to a table with room lands, and leaves one seat.
       await run(seat(PLAN_A, GUEST_1, "stb_big"));
       expect(await seatsAt(EVENT_A)).toEqual([
         { tableId: "stb_big", guestId: GUEST_1 },
@@ -6672,8 +6194,6 @@ describe("seating over real D1 (Miniflare)", () => {
         }),
       );
       expect(copy).toMatchObject({ name: "Copy", selected: false });
-      // The day's count took the copy's two tables and two seats, in the same
-      // batch, through its upsert.
       expect(
         await db
           .select({ weddingId: seatingCopyBudget.weddingId, copied: seatingCopyBudget.copied })
@@ -6702,7 +6222,6 @@ describe("seating over real D1 (Miniflare)", () => {
         [GUEST_1, "stb_a1"],
         [GUEST_2, "stb_a2"],
       ]);
-      // The source is as it was.
       expect(
         (await run(seatingService.chart(BOOTSTRAP_WEDDING_ID, EVENT_A))).guests.map((g) => [
           g.id,
@@ -6713,7 +6232,6 @@ describe("seating over real D1 (Miniflare)", () => {
         [GUEST_2, "stb_a2"],
       ]);
 
-      // At the cap, the batch writes no plan, so it writes no table or seat.
       const counts = async () =>
         Promise.all(
           [seatingPlans, seatingTables, seatingAssignments].map(
@@ -6751,7 +6269,6 @@ describe("seating over real D1 (Miniflare)", () => {
   it(
     "makes one plan in use when two first tables are added to an event at once",
     async () => {
-      // EVENT_B's plan comes from the suite's setup; a third event has none.
       await db.insert(events).values({
         id: "evt_c",
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -6815,7 +6332,6 @@ describe("seating over real D1 (Miniflare)", () => {
             .where(eq(seatingAssignments.guestId, GUEST_1))
         ).map((row) => row.planId),
       ).toEqual([PLAN_A]);
-      // Another plan's table is not the plan in use's.
       const wrong = await Effect.runPromiseExit(
         atEvent("stb_alt").pipe(Effect.provideService(DbService, db)),
       );
@@ -6865,7 +6381,6 @@ describe("seating over real D1 (Miniflare)", () => {
     async () => {
       await table("stb_a1", EVENT_A, 8);
       await run(seat(PLAN_A, GUEST_1, "stb_a1"));
-      // D1 allows 100 bound parameters; 150 pairs ride as one.
       const links = [
         { guestId: GUEST_1, eventId: EVENT_A },
         ...Array.from({ length: 149 }, (_, i) => ({ guestId: `g_none_${i}`, eventId: EVENT_B })),
@@ -6880,8 +6395,6 @@ describe("seating over real D1 (Miniflare)", () => {
   it(
     "runs migration 20261026040620_seating_plans on D1's own SQLite: one selected plan per event with tables, seats kept, and the Worker before it adopted",
     async () => {
-      // Its own instance, holding the long-lived chain up to 0091 with a chart that
-      // the chain's seating tables already hold.
       const chainMf = new Miniflare({
         modules: true,
         script: "export default { fetch() { return new Response('ok'); } };",
@@ -6905,7 +6418,6 @@ describe("seating over real D1 (Miniflare)", () => {
           "INSERT INTO guest_events (guest_id, event_id) VALUES ('g_s1', 'evt_s1'), ('g_s2', 'evt_s1'), ('g_s1', 'evt_s2')",
           "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_s1', 'wed_s', 'evt_s1', 'T1', 8, 0, 1, 1)",
           "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at) VALUES ('stb_s1', 'evt_s1', 'g_s1', 5), ('stb_s1', 'evt_s1', 'g_s2', 6)",
-          // A second wedding with its own chart.
           "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_t', 't', 'T', 1, 1)",
           "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, sort_order) VALUES ('evt_t1', 'wed_t', 'a', 'A', '', '', 'UTC', 0)",
           "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_t', 'wed_t', 'CODE-T', 'T', 1, 1)",
@@ -6952,7 +6464,6 @@ describe("seating over real D1 (Miniflare)", () => {
           { table_id: "stb_s1", plan_id: planId, guest_id: "g_s2", created_at: 6 },
           { table_id: "stb_t1", plan_id: theirPlan, guest_id: "g_t1", created_at: 7 },
         ]);
-        // A table naming a plan of another event or wedding is refused.
         for (const stmt of [
           `INSERT INTO seating_tables (id, wedding_id, event_id, plan_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_x', 'wed_s', 'evt_s2', '${planId}', 'X', 8, 0, 9, 9)`,
           `UPDATE seating_tables SET plan_id = '${theirPlan}' WHERE id = 'stb_s1'`,
@@ -6966,8 +6477,6 @@ describe("seating over real D1 (Miniflare)", () => {
           expect(refused).toContain("seating table plan is not a plan of its event");
         }
 
-        // The Worker before the plans migration names no plan: its table at the event with
-        // no plan gets a selected Plan 1, and its seat that table's plan.
         await chainD1
           .prepare(
             "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_s2', 'wed_s', 'evt_s2', 'T1', 8, 0, 9, 9)",
@@ -6986,7 +6495,6 @@ describe("seating over real D1 (Miniflare)", () => {
         expect(adopted.results).toEqual([
           { name: "Plan 1", selected: 1, table_in_plan: 1, seat_in_plan: 1 },
         ]);
-        // And still cannot seat a guest twice in one plan.
         let refusal = "accepted";
         try {
           await chainD1
@@ -7007,9 +6515,6 @@ describe("seating over real D1 (Miniflare)", () => {
 });
 
 describe("the RSVP view and events export over real D1 (Miniflare)", () => {
-  // Alice brings a plus-one to the reception and answers for them; an organiser
-  // records it. The view's aliased inviter and submitter joins, its
-  // `IS NOT NULL` flag and the grouped count all decode on the D1 driver.
   const seedPlusOneReply = async () => {
     const now = new Date();
     await db.insert(guests).values({
@@ -7077,9 +6582,6 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
   it(
     "erases a payout account's holder on D1: the seat delete's RETURNING reads the holder, the preview lists the wedding",
     async () => {
-      // The seat delete returns, per seat, a sub-select of the settings row and
-      // the wedding, which D1 must accept inside RETURNING; the preview reads
-      // the holder rule in one batch beside the sole-owner read.
       const held = "wed_d1_payout_held";
       const theirs = "wed_d1_payout_theirs";
       const erased = "usr_d1_payout_erased";
@@ -7146,9 +6648,6 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
   it("an operator's erasure keeps the payout holder's seat and record on D1, and finishes", async () => {
-    // The first read, the deleter's guard and the seats-left count read the
-    // holder rule against an aliased seat inside a correlated sub-select,
-    // which D1 must bind to the outer row, not the inner table.
     const held = "wed_d1_operator_held";
     const shared = "wed_d1_operator_shared";
     const holder = "usr_d1_operator_holder";
@@ -7196,8 +6695,6 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
   it(
     "erases an account on D1: the preview read, each owned wedding's batch, the clean-up and the purge",
     async () => {
-      // Every statement binds the profile list as one JSON parameter, so a
-      // hundred profiles stay far inside D1's 100-parameter limit.
       const shared = "wed_d1_shared";
       const sole = "wed_d1_sole";
       const erased = "usr_d1_erased";
@@ -7263,8 +6760,6 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         .where(eq(rsvpChanges.weddingId, shared));
       expect(change?.actor).toBe("");
 
-      // The sole-owned wedding was deleted with its owner's seat, and the
-      // purge, finding no owner to restore it, takes it on its next run.
       const result = await run(maintenanceSweeps.purgeDeletedWeddings(new Date()));
       expect(result.purged).toBe(1);
       expect(
@@ -7280,9 +6775,6 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
   it(
     "an erasure on D1 answers a deleted wedding the purge holds as kept, and leaves no deleter naming the account",
     async () => {
-      // The soft delete's deleter sub-select, the held count reading
-      // `purgeHeld` against `weddings`, and the clear, run on Miniflare's D1
-      // across a call that answers not finished and the one that finishes.
       const erased = "usr_d1_held";
       const other = "usr_d1_held_other";
       const held = ["wed_d1_held_a", "wed_d1_held_b", "wed_d1_held_c", "wed_d1_held_d"];
@@ -7332,7 +6824,6 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         ["wed_d1_held_others", false, null],
       ]);
 
-      // The purge holds all four.
       await run(maintenanceSweeps.purgeDeletedWeddings(new Date()));
       expect(
         await db
@@ -7380,7 +6871,6 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       .where(eq(vendorEnquiries.id, "enq_email"));
     expect(stored).toEqual({ routing: "email" });
 
-    // An email may be owed only on an email enquiry.
     await d1.prepare("UPDATE vendor_enquiries SET email_due_at = 1 WHERE id = 'enq_email'").run();
     let owedThread = "accepted";
     try {
@@ -7392,7 +6882,6 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     }
     expect(owedThread).toContain("CHECK constraint failed: vendor_enquiries_email_due_ck");
 
-    // An email that failed for good is neither owed nor sent.
     for (const set of [
       "email_failed_at = 1",
       "email_due_at = NULL, emailed_at = 1, email_failed_at = 1",

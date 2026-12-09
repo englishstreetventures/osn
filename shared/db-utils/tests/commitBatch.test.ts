@@ -2,22 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { commitBatch, commitBatchResults } from "../src/index";
 
-// `commitBatch` sends the statements as one `db.batch([...])` when the driver
-// has one (D1), runs them one at a time in the order given when it does not
-// (bun:sqlite), and does nothing for an empty list. The per-app D1 suites reach
-// only the `batch` branch; the sequential fallback is held here alone.
-
 type AnyDb = Parameters<typeof commitBatch>[0];
 type Statements = Parameters<typeof commitBatch>[1];
 
-/**
- * A statement that runs only when awaited, as a drizzle query builder does:
- * calling its `then` logs `start n`, and it settles one `setImmediate` turn
- * later, logging `end n`. bun:sqlite's builders finish inside `then`, so this
- * stands in for an async driver, where statements run together could land a
- * child row before its parent. A Proxy supplies `then` because an object
- * literal or class carrying one is the thenable lint forbids.
- */
 function lazyStatement(n: number, log: string[]): object {
   return new Proxy(
     {},
@@ -58,7 +45,7 @@ describe("commitBatch", () => {
 
   it("starts each statement only after the one before it has finished, and finishes all before returning (bun:sqlite path)", async () => {
     const log: string[] = [];
-    const db = {} as AnyDb; // no `batch` method → sequential fallback
+    const db = {} as AnyDb;
     const stmts = [1, 2, 3].map((n) => lazyStatement(n, log)) as unknown as Statements;
 
     await commitBatch(db, stmts);
@@ -67,9 +54,6 @@ describe("commitBatch", () => {
   });
 });
 
-// `commitBatchResults` commits the same way and hands back what each statement
-// answered, in statement order: D1's batch results as the driver gives them,
-// or each awaited result on bun:sqlite.
 describe("commitBatchResults", () => {
   it("answers an empty list for an empty statement set (never calls batch)", async () => {
     const batch = vi.fn();

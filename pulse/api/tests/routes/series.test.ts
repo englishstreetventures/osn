@@ -65,7 +65,6 @@ describe("series routes", () => {
   let bobToken: string;
 
   beforeEach(async () => {
-    // OSN knows nobody unless a test says otherwise; no test reaches the network.
     vi.mocked(bridge.getProfileDisplays).mockReset();
     vi.mocked(bridge.getProfileDisplays).mockReturnValue(Effect.succeed(new Map()));
     layer = createTestLayer();
@@ -113,10 +112,6 @@ describe("series routes", () => {
     expect(body.instances.map((i) => i.createdByName)).toEqual(["Alice Renamed", "Alice Renamed"]);
   });
 
-  // The series row and every instance hold the name after the display-name
-  // rule: OSN's @handle when OSN's name is refused (its handle differs from
-  // the token's, so the source shows), and the token's name trimmed when OSN
-  // is silent.
   const createAs = async (token: string) => {
     const res = await post(
       app,
@@ -187,8 +182,6 @@ describe("series routes", () => {
     expect(res.status).toBe(404);
   });
 
-  // A private series' metadata is the organiser's, or a viewer's who can see
-  // one of its instances; anyone else gets the same 404 as an unknown id.
   const createPrivateSeries = async () => {
     const create = await post(
       app,
@@ -227,7 +220,6 @@ describe("series routes", () => {
       aliceToken,
     );
     const created = (await create.json()) as { series: { id: string } };
-    // An instance of the same series that has already happened.
     const past = await Effect.runPromise(
       seedEvent({
         title: "W",

@@ -1,31 +1,3 @@
-/**
- * Buying a plan tier.
- *
- *   GET  /api/organiser/weddings/:weddingId/upgrade/catalogue        (member)
- *   POST /api/organiser/weddings/:weddingId/upgrade/session          (OWNER)
- *   GET  /api/organiser/weddings/:weddingId/upgrade/purchases/:id    (member)
- *
- * **Owner-only for the session route**, matching `registry-stripe.ts`: it names
- * a card. Reads admit any member, so a co-host can see what a module costs
- * without being able to buy it.
- *
- * **NO tier gate anywhere here, deliberately.** Gating the route that SELLS a
- * tier on that tier is a 402 loop. The role gates still read the wedding's
- * tier with the owner, which is what the catalogue prices from — so the
- * catalogue costs no query of its own for it.
- *
- * **Key-optional, and only beside the webhook that grants.** With no
- * `STRIPE_SECRET_KEY`, or no `STRIPE_PLATFORM_WEBHOOK_SECRET` (on a deployed
- * tier, also one equal to `STRIPE_WEBHOOK_SECRET`), these routes are not
- * mounted, so a deployment that could not grant a tier has no purchase surface
- * rather than one that takes money and grants nothing.
- *
- * **Nothing here grants anything.** A 200 from the session route means a
- * payment page exists, never that it was paid. Only a signature-verified
- * webhook delivery grants a tier, which is why the browser's return from
- * Stripe polls the purchase rather than reporting success for itself.
- */
-
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
@@ -57,15 +29,6 @@ export interface UpgradeDeps {
   readonly organiserOrigin: string;
 }
 
-/**
- * Where Stripe returns the organiser.
- *
- * The receipt rides in the QUERY, not the fragment: the portal is hash-routed,
- * so the hash is the route, and a fragment is also the part of a URL this
- * product has never asked Stripe to preserve. `w` and `m` travel the same way
- * so the return handler can set the hash itself once it knows the purchase
- * landed.
- */
 function returnUrl(origin: string, weddingId: string, module: string, purchaseId?: string): string {
   const base = origin.replace(/\/+$/, "");
   const params = new URLSearchParams({ w: weddingId, m: module });
@@ -73,12 +36,6 @@ function returnUrl(origin: string, weddingId: string, module: string, purchaseId
   return `${base}/?${params.toString()}`;
 }
 
-/**
- * The portal modules the organiser may ask to come back to. The return URL
- * carries one as `m`; a value outside this list — or none — lands on Overview,
- * so the request body can never put an arbitrary string into a URL Stripe
- * redirects to.
- */
 const RETURN_MODULES: ReadonlySet<string> = new Set([
   "overview",
   "events",
@@ -96,7 +53,6 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
       group
-        // Reads: any member. NO tier gate — see the header.
         .use(weddingMember(db))
         .use(rateLimitMiddlewareByUser(deps.limiter))
         .get("/upgrade/catalogue", ({ weddingId, weddingTier, set }) => {
@@ -106,15 +62,9 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
           }
           return runCire(
             Effect.gen(function* () {
-              // The tier comes from the role gate's own read, so the only
-              // outbound work here is Stripe's.
               const entries = yield* deps.catalogue.list(weddingTier);
               return {
-                // The wedding's tier, from the same row the nav locks by, so
-                // the dialog and the nav cannot disagree about what is held.
                 tier: weddingTier,
-                // Only tiers above the wedding's own, each priced for the
-                // move from where it is now.
                 upgrades: entries.map((e) => ({
                   tier: e.tier,
                   fromTier: e.fromTier,
@@ -143,8 +93,6 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
           }
           return runCire(
             Effect.gen(function* () {
-              // Wedding-scoped, so a purchase id belonging to another wedding
-              // is not found rather than readable.
               const row = yield* deps.upgrades.purchaseStatus(weddingId, purchaseId);
               if (row === null) {
                 set.status = 404;
@@ -161,8 +109,6 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
           );
         }),
     )
-    // The write is its own group: `weddingOwner` rather than `weddingMember`,
-    // and an Elysia guard would otherwise spread one gate across both.
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingOwner(db))
@@ -177,8 +123,6 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
             const raw: unknown = await request.json().catch(() => null);
             return runCire(
               Effect.gen(function* () {
-                // The whole body is checked here, before the service sees any
-                // of it. A tier this surface does not sell fails the schema.
                 const body = yield* Schema.decodeUnknownEffect(StartUpgradeSessionBody)(raw);
                 const module =
                   body.module !== undefined && RETURN_MODULES.has(body.module)
@@ -194,9 +138,6 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
                 });
               }).pipe(
                 Effect.provideService(DbService, db),
-                // Not a body this surface can sell from. 404 rather than 400: a
-                // tier that exists but is not self-serve is, from here,
-                // indistinguishable from one that does not exist.
                 Effect.catchTag("SchemaError", () => {
                   set.status = 404;
                   return Effect.succeed({ error: "not_purchasable" });
@@ -215,9 +156,6 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
                     reason: e.reason,
                   }).pipe(
                     Effect.andThen(() => {
-                      // Stripe refusing is not this API's fault and not the
-                      // organiser's: 502 lets the portal offer the button again
-                      // rather than reporting a broken account.
                       set.status = 502;
                       return Effect.succeed({ error: "payment_provider_unavailable" });
                     }),
@@ -242,8 +180,6 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
               ),
             );
           },
-          // The body is read by hand and decoded above, so a malformed one
-          // reaches the schema's answer rather than a framework parse error.
           { parse: () => ({}) },
         ),
     );

@@ -16,11 +16,6 @@ const seedScript = readFileSync(
   "utf8",
 );
 
-/**
- * The owner-seat statements `scripts/cire-db-seed.sh` runs for a profile id,
- * one per entry: its `--command` string with the seat id and the profile id
- * substituted.
- */
 function scriptStatements(profileId: string): string[] {
   const seatId = /^\s*OWNER_SEAT_ID="([^"]+)"$/m.exec(seedScript)?.[1];
   const command = /--command \\\n\s*"(DELETE FROM wedding_hosts[^"]+)"/.exec(seedScript)?.[1];
@@ -34,7 +29,6 @@ function scriptStatements(profileId: string): string[] {
   );
 }
 
-/** Each SQL statement in `sql`, trimmed, with `--` comment lines left out. */
 const statements = (sql: string): string[] =>
   sql
     .split("\n")
@@ -50,11 +44,6 @@ interface SeatRow {
   readonly role: string;
 }
 
-/**
- * SQLite migrated through cire/db's migrations, foreign keys on as on D1, and
- * loaded with the dev seed: what the stack's dev database holds before
- * Alchemy imports the owner-seat file after it.
- */
 function seededDb(): Database {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
@@ -91,12 +80,9 @@ describe("ownerSeatSql", () => {
       expect(refused).toMatchObject({ input: "CIRE_DEV_OWNER_PROFILE_ID" });
       messages.add((refused as SeedInputError).message);
     }
-    // The value can carry SQL, so the message is the same whatever it is: it
-    // never repeats it. It names the variable the deploy log should point at.
     expect(messages.size).toBe(1);
     expect([...messages][0]).toMatch(/^CIRE_DEV_OWNER_PROFILE_ID is not a profile id/);
 
-    // An unset GitHub variable reaches the step as an empty string.
     expect(ownerSeatSql(undefined)).toBeNull();
     expect(ownerSeatSql("")).toBeNull();
 
@@ -141,7 +127,6 @@ describe("ownerSeatSql", () => {
     });
     expect(seatsOf(db, "usr_Ab3-x_9")).toEqual([DEV_OWNER_SEAT_ID]);
 
-    // A profile the seed already seats on the wedding gives up that seat for the owner's.
     const cohost = seededDb();
     const [cohostSeat] = seatsOf(cohost, "usr_dev_cohost_partner");
     expect(cohostSeat).toBeDefined();

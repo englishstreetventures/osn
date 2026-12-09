@@ -1,22 +1,3 @@
-/**
- * D1 caps a query at 100 bound parameters
- * (developers.cloudflare.com/d1/platform/limits/). bun:sqlite — every test
- * tier except a real-D1 integration suite — enforces no such cap, so a query
- * that binds one parameter per array element (`inArray(col, ids)`) or one
- * parameter per column per row (`.values(rows)`) looks fine locally and
- * throws `D1_ERROR: too many SQL variables` in production once the input
- * grows past a few dozen rows or a few hundred ids.
- *
- * Both helpers below sidestep the cap by binding the whole array as ONE
- * JSON-encoded parameter and unpacking it inside SQLite with `json_each`, a
- * table-valued function from the json1 extension built into both drivers
- * this repo runs on. Verified against real Miniflare-backed D1 — not
- * bun:sqlite, not assumed from a comment — in `pulse/api`'s
- * `d1-integration.test.ts`: a 1,000-element list binds as 1 parameter on
- * both `jsonEachIn` and `insertManyViaJsonEach`, and the planner flattens
- * `col IN (SELECT value FROM json_each(?))` into a `LIST SUBQUERY` rather
- * than a scan.
- */
 import {
   getTableColumns,
   sql,
@@ -100,14 +81,8 @@ export function insertManyViaJsonEach<TTable extends Table>(
   }
 
   const allColumns = getTableColumns(table);
-  // The first row's own keys decide the column list, so they are keys of the
-  // insert model rather than arbitrary strings — typing them that way is what
-  // lets the value read below index the row directly instead of widening it to
-  // a dictionary of `unknown`.
   const keys = Object.keys(rows[0]!) as (keyof InferInsertModel<TTable> & string)[];
   const columns: Column[] = keys.map((key) => {
-    // An own-property read: the column map is a plain object, so a bare index
-    // would hand back `Object.prototype` members for keys such as `constructor`.
     const column: Column | undefined = Object.hasOwn(allColumns, key) ? allColumns[key] : undefined;
     if (!column) {
       throw new Error(`insertManyViaJsonEach: "${key}" is not a column of this table`);
@@ -120,8 +95,6 @@ export function insertManyViaJsonEach<TTable extends Table>(
     return column;
   });
 
-  // Every row's key set must match the first row's exactly. Checked by size
-  // then by membership, so a row that swaps one key for another is caught too.
   const keySet = new Set<string>(keys);
   for (const [index, row] of rows.entries()) {
     const rowKeys = Object.keys(row);
@@ -134,18 +107,12 @@ export function insertManyViaJsonEach<TTable extends Table>(
     }
   }
 
-  // Mirrors drizzle's own null handling (`sql/sql.ts`: a null value is
-  // bound as SQL NULL directly, never run through the column's encoder —
-  // several encoders, e.g. the timestamp one, call `.getTime()` on the
-  // value and would throw on null).
   const driverRows = rows.map((row) =>
     columns.map((column, i) => {
       const value = row[keys[i]!];
       if (value === null || value === undefined) return null;
       const driverValue: unknown = column.mapToDriverValue(value);
       if (typeof driverValue === "number" && !Number.isSafeInteger(driverValue)) {
-        // Non-integers are fine — a float round-trips through JSON as itself.
-        // An integer past 2^53 does not, and comes back a different number.
         if (Number.isInteger(driverValue)) {
           throw new Error(
             `insertManyViaJsonEach: ${driverValue} is outside ±2^53 and cannot survive a JSON payload intact`,
@@ -156,9 +123,6 @@ export function insertManyViaJsonEach<TTable extends Table>(
     }),
   );
 
-  // The only text spliced in raw: each column's schema `name` and its integer
-  // position. Row keys reach only the error messages above, and row values only
-  // the one bound JSON parameter.
   const columnList = sql.raw(columns.map((c) => `"${c.name}"`).join(", "));
   const selectList = sql.raw(
     columns.map((c, i) => `json_extract(value, '$[${i}]') AS "${c.name}"`).join(", "),

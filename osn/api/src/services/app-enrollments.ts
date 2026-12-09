@@ -15,11 +15,6 @@ class AppEnrollmentDbError extends Data.TaggedError("AppEnrollmentDbError")<{
 
 const enrollmentId = (): string => `aenr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
-/**
- * Returns the active (open) enrollment row for `accountId` × `app`, if any.
- * The active row is the one with `left_at IS NULL`. At most one such row
- * exists at a time per (account, app).
- */
 const getActiveEnrollment = (
   accountId: string,
   app: AppEnrollmentApp,
@@ -108,7 +103,6 @@ export const leaveApp = (
   Effect.gen(function* () {
     const existing = yield* getActiveEnrollment(accountId, app);
     if (!existing) {
-      // Idempotent — emit an "ok" metric so we can still tell signal from noise.
       metricAppEnrollmentLeft(app, "ok");
       return { closed: false };
     }

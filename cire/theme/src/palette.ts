@@ -1,24 +1,3 @@
-/**
- * The invite colour scheme: **five seeds in, the whole page out.**
- *
- * The builder used to ask an organiser for eight independent colours — an
- * accent and a surface for each of hero / story / welcome / events — which is
- * eight chances to pick a set that doesn't hang together, and which still only
- * reached five of the guest site's thirteen design tokens. Everything else
- * (page background, borders, text, muted text, the hero gradient) was locked.
- *
- * A scheme inverts that. The organiser names five colours by their role in the
- * invite, and every other colour is DERIVED here, once, by a pure function that
- * the API, the guest site and the organiser's preview all import. Fewer
- * decisions, wider coverage, and — because derivation is shared — a preview
- * that cannot disagree with what a guest sees.
- *
- * Section identity does not come from per-section colour any more. It comes
- * from {@link SECTION_TONES}: which of the derived surfaces a section sits on.
- * Alternating ground / card down the page is what makes sections read as
- * distinct; eight free colours were never what did that work.
- */
-
 import {
   contrastOklch,
   ensureContrast,
@@ -32,8 +11,6 @@ import {
   WCAG_UI_MIN,
   withAlpha,
 } from "@shared/color";
-
-// ── Seeds ─────────────────────────────────────────────────────────────────────
 
 /**
  * The five colours an organiser actually chooses. Named for their job on the
@@ -65,8 +42,6 @@ export interface PaletteSeeds {
 
 export const PALETTE_SEED_KEYS = ["ground", "card", "ink", "gilt", "bloom"] as const;
 export type PaletteSeedKey = (typeof PALETTE_SEED_KEYS)[number];
-
-// ── Presets ───────────────────────────────────────────────────────────────────
 
 /**
  * Curated schemes, so the common path is one click and zero colour decisions.
@@ -105,12 +80,6 @@ export const PALETTE_PRESETS = {
     card: "oklch(99.2% 0.002 250)",
     ink: "oklch(29% 0.016 255)",
     gilt: "oklch(52% 0.042 250)",
-    // Darkened from 63% (then 60%) — `fog`'s near-white `card`/`raised`
-    // (99.2% L) needs more headroom than `ground` (96.5% L) to clear the UI
-    // floor now that bloom paints the RSVP confirmation fill/tick on
-    // `EventCard`. 60% only cleared `bloom-on-raised` at 3.24:1 — barely
-    // past the 3:1 floor, not comfortably readable — so this went further,
-    // to 50%, landing at ~4.92:1.
     bloom: "oklch(50% 0.072 215)",
   },
   /** Warm and traditional: candle-cream ground, brass, sage. */
@@ -119,8 +88,6 @@ export const PALETTE_PRESETS = {
     card: "oklch(98.5% 0.008 85)",
     ink: "oklch(28% 0.018 70)",
     gilt: "oklch(58% 0.079 76)",
-    // Same headroom problem as `fog`'s bloom: 60% only cleared
-    // `bloom-on-raised` at 3.18:1. Darkened to 50% for ~4.83:1.
     bloom: "oklch(50% 0.058 145)",
   },
   /** Garden party: blush ground, white paper, plum ink, olive bloom. */
@@ -129,10 +96,6 @@ export const PALETTE_PRESETS = {
     card: "oklch(98.8% 0.006 25)",
     ink: "oklch(30% 0.052 350)",
     gilt: "oklch(57% 0.101 15)",
-    // 50% rather than a lighter olive: bloom carries the "RSVP given" label in
-    // the page colour, so it has to clear 4.5:1 against this blush ground
-    // (4.81 here). A lighter seed would be walked darker by `derivePalette`,
-    // and the swatch the builder shows would stop matching what guests see.
     bloom: "oklch(50% 0.068 128)",
   },
 } as const satisfies Record<string, PaletteSeeds>;
@@ -147,8 +110,6 @@ export const DEFAULT_PRESET: PalettePresetKey = "evergreen";
 export function isPalettePresetKey(value: string): value is PalettePresetKey {
   return Object.hasOwn(PALETTE_PRESETS, value);
 }
-
-// ── Section tone ──────────────────────────────────────────────────────────────
 
 /**
  * Which derived surface a section sits on. Replaces the per-section surface
@@ -168,7 +129,6 @@ export function isSectionTone(value: string): value is SectionTone {
   return (SECTION_TONES as readonly string[]).includes(value);
 }
 
-/** The derived token each tone points a section's background at. */
 const TONE_TOKEN = {
   ground: "var(--color-bg)",
   card: "var(--color-surface)",
@@ -184,8 +144,6 @@ export function sectionToneVars(tone: SectionTone | null | undefined) {
   const key = tone && isSectionTone(tone) ? tone : DEFAULT_SECTION_TONE;
   return { "--invite-section-bg": TONE_TOKEN[key] } satisfies Record<string, string>;
 }
-
-// ── Fonts ─────────────────────────────────────────────────────────────────────
 
 /**
  * Closed allow-list of fonts the guest site will load, and the concrete stack
@@ -231,14 +189,10 @@ export function fontChoiceHasStack(choice: FontChoice): boolean {
 /** Resolve a font-choice key to its CSS stack, or `null` to keep the default. */
 export function fontStack(choice: string | null | undefined): string | null {
   if (!choice || choice === "default") return null;
-  // Object.hasOwn so prototype-chain keys ("constructor", …) stay unknown
-  // rather than leaking an inherited function through the closed map.
   return Object.hasOwn(FONT_STACKS, choice)
     ? FONT_STACKS[choice as keyof typeof FONT_STACKS]
     : null;
 }
-
-// ── Derivation ────────────────────────────────────────────────────────────────
 
 /**
  * Every custom property {@link derivePalette} emits. Exported so the guest
@@ -247,7 +201,6 @@ export function fontStack(choice: string | null | undefined): string | null {
  * CSS property) and so a test can assert the two sides agree.
  */
 export const DERIVED_TOKENS = [
-  // Global design tokens the Tailwind utilities consume (mirrors `@theme`).
   "--color-bg",
   "--color-surface",
   "--color-surface-raised",
@@ -263,14 +216,11 @@ export const DERIVED_TOKENS = [
   "--color-bloom-dim",
   "--color-error",
   "--color-success",
-  // Toast tokens. Separate from the pair above because they are measured
-  // against a DIFFERENT surface — see the `--toast-*` block in the return.
   "--toast-surface",
   "--toast-ink",
   "--toast-border",
   "--toast-error",
   "--toast-success",
-  // Invite-specific compositions.
   "--invite-hero-grad-1",
   "--invite-hero-grad-2",
   "--invite-hero-grad-3",
@@ -283,7 +233,6 @@ export const DERIVED_TOKENS = [
 
 export type DerivedToken = (typeof DERIVED_TOKENS)[number];
 
-/** Shortest-arc hue interpolation, so a mix never sweeps the long way round. */
 function mix(a: Oklch, b: Oklch, t: number): Oklch {
   let dh = b.h - a.h;
   if (dh > 180) dh -= 360;
@@ -296,15 +245,6 @@ function mix(a: Oklch, b: Oklch, t: number): Oklch {
   };
 }
 
-/**
- * Parse a seed, falling back to the chosen preset's value for that role (or the
- * default preset's, when no preset was chosen).
- *
- * The fallback has to honour `preset`, not just the default. An organiser who
- * picks a scheme and changes nothing saves the KEY with five null seeds — if a
- * null seed resolved to the default preset here, every preset would render as
- * the built-in look to guests while previewing correctly in the builder.
- */
 function seed(
   value: string | null | undefined,
   role: PaletteSeedKey,
@@ -314,7 +254,6 @@ function seed(
   return parsed ?? (parseColor(PALETTE_PRESETS[preset][role]) as Oklch);
 }
 
-/** The preset a scheme is based on — the default when absent or unrecognised. */
 function basePreset(preset: string | null | undefined): PalettePresetKey {
   return preset && isPalettePresetKey(preset) ? preset : DEFAULT_PRESET;
 }
@@ -326,10 +265,6 @@ function basePreset(preset: string | null | undefined): PalettePresetKey {
  * contrast report all go through it.
  */
 export function resolveSeeds(
-  // A per-role `null` means "not picked, fall back to the preset" — the shape
-  // the organiser's `PaletteState.seeds` actually holds, and what the `??`
-  // below has always done with it. The old `Partial<PaletteSeeds>` said
-  // otherwise and forced a cast at the one real caller.
   seeds: Partial<Record<keyof PaletteSeeds, string | null>> | null | undefined,
   preset?: string | null,
 ): PaletteSeeds {
@@ -343,47 +278,20 @@ export function resolveSeeds(
   };
 }
 
-/**
- * Whether a colour reads as dark: below half lightness in OKLCH. The one place
- * the palette splits light from dark, so the hero scrim and anything that has
- * to match a surface (`toneScheme`) never disagree.
- */
 function isDark(color: Oklch): boolean {
   return color.l < 0.5;
 }
 
-/**
- * The hero scrim at a given alpha: the page's own hue driven to whichever
- * extreme the page itself sits near, so it deepens a dark invite and veils a
- * light one instead of greying it.
- */
 function scrim(ground: Oklch, alpha: number): Oklch {
   const dark = isDark(ground);
   return { l: dark ? 0.08 : 0.97, c: ground.c * 0.4, h: ground.h, a: alpha };
 }
 
-/**
- * A semantic colour (error / success) rebuilt for this palette: the hue is
- * FIXED — red means wrong everywhere, and re-hueing it to match a scheme would
- * be a lie — but its lightness is retargeted so it stays legible on both a
- * near-black ground and a cream one.
- *
- * `darkStart` overrides the starting lightness used on a dark card (still run
- * through `ensureContrast`, so it can only ever end up MORE legible, never
- * less) — success uses a lower one than error's default so the RSVP tick and
- * button fill read as a deeper, less neon green on the built-in dark scheme.
- */
 function semantic(hue: number, chroma: number, card: Oklch, darkStart = 0.72): string {
   const start: Oklch = { l: card.l < 0.5 ? darkStart : 0.48, c: chroma, h: hue, a: 1 };
   return formatOklch(ensureContrast(start, card, WCAG_TEXT_MIN));
 }
 
-/**
- * Whether an OKLCH colour lies inside sRGB: its linear-light channels, before
- * any clamping, all within [0, 1]. The converters `@shared/color` exports
- * clamp, which hides exactly what this asks, so the OKLab → linear sRGB step
- * (Björn Ottosson's matrices, as `oklchToRgb` uses) is written out here.
- */
 function inSrgb(l: number, c: number, hue: Hue): boolean {
   const a = c * hue.cos;
   const b = c * hue.sin;
@@ -399,18 +307,11 @@ function inSrgb(l: number, c: number, hue: Hue): boolean {
   );
 }
 
-/** A hue's cosine and sine, taken once for every gamut probe at that hue. */
 interface Hue {
   cos: number;
   sin: number;
 }
 
-/**
- * The colour with its chroma lowered, if it must be, to the most its
- * lightness and hue hold inside sRGB. A binary search: in-gamut chroma at a
- * fixed lightness and hue is one unbroken range from zero. Floored to the four
- * decimals `formatOklch` writes, so rounding the token cannot push it back out.
- */
 function intoSrgb(colour: Oklch, hue: Hue): Oklch {
   if (inSrgb(colour.l, colour.c, hue)) return colour;
   let inside = 0;
@@ -423,23 +324,7 @@ function intoSrgb(colour: Oklch, hue: Hue): Oklch {
   return { ...colour, c: Math.floor(inside * 1e4) / 1e4 };
 }
 
-/**
- * The label colour for anything painted on the metal: every gold button, and
- * the open RSVP button on an event card.
- *
- * The page colour first, then the ink — the two colours the invite already
- * uses, so a scheme whose gold reads under either keeps its look. When neither
- * reaches 4.5:1 (a mid-tone brass between a cream page and a dark ink), one of
- * them is walked toward black or white, whichever pole contrasts more with the
- * gold, and only as far as the bar. The direction comes from that measurement,
- * not from the gold's lightness: a gold just past the lightness midpoint can
- * still contrast more with white than with black, and `ensureContrast`'s
- * "darker on a light backdrop" rule would walk it to pure black and still miss.
- * The organiser's gold is never moved to make room.
- */
 function onGoldInk(gilt: Oklch, ground: Oklch, ink: Oklch): Oklch {
-  // The gold is the backdrop of every comparison here, so its luminance is
-  // taken once; each candidate costs one conversion.
   const giltY = luminance(oklchToRgb(gilt));
   const ratioTo = (y: number) => (Math.max(y, giltY) + 0.05) / (Math.min(y, giltY) + 0.05);
   const reads = (colour: Oklch) => ratioTo(luminance(oklchToRgb(colour))) >= WCAG_TEXT_MIN;
@@ -448,22 +333,13 @@ function onGoldInk(gilt: Oklch, ground: Oklch, ink: Oklch): Oklch {
     if (reads(colour)) return colour;
   }
   const lighter = ratioTo(1) >= ratioTo(0);
-  // Of the two, the one nearer that pole, so the label keeps the scheme's own
-  // tint: the page's on a light label, the ink's on a dark one.
   const start = ground.l > ink.l === lighter ? ground : ink;
-  // `start` already failed above, so the walk begins one step out. The
-  // stronger pole clears 4.58:1 against any colour, so it always stops on the
-  // bar; fifty steps of 0.02 span the whole lightness range.
   const STEP = 0.02;
   const hr = (start.h * Math.PI) / 180;
   const hue: Hue = { cos: Math.cos(hr), sin: Math.sin(hr) };
   let label = start;
   for (let i = 1; i <= 50; i++) {
     const l = Math.min(1, Math.max(0, start.l + (lighter ? i : -i) * STEP));
-    // The start's own chroma where this lightness can hold it, less where it
-    // cannot: near either pole sRGB holds very little colour, and a label
-    // outside it would be painted as whatever the browser maps it to rather
-    // than the colour measured here.
     label = intoSrgb({ ...start, l }, hue);
     if (reads(label)) break;
   }
@@ -496,80 +372,26 @@ export function derivePalette(
   const giltSeed = seed(seeds?.gilt, "gilt", base);
   const bloomSeed = seed(seeds?.bloom, "bloom", base);
 
-  // A raised surface is one step further from the page than a card is. When an
-  // organiser picks a card on the far side of ground, "away" keeps going that
-  // way; a card on the near side (a dark card on a pale page) keeps going that
-  // way instead — so the three surfaces always stack in a consistent order.
-  //
-  // Unless there's no room. A near-white card on a cream page has nowhere
-  // lighter to go: clamping would land raised ON white, indistinguishable from
-  // the card, and the "raised" tone would silently stop being a third surface.
-  // So when the step would clip, take it the other way — a slightly darker
-  // panel still reads as a distinct surface, which is the whole job.
   const STEP = 0.05;
   const away = card.l >= ground.l ? 1 : -1;
   const clips = card.l + away * STEP > 1 || card.l + away * STEP < 0;
   const raised = shiftLightness(card, (clips ? -away : away) * STEP);
 
-  // Text sits on ground AND card, so it must clear the harder of the two.
   const onCard = ensureContrast(inkSeed, card, WCAG_TEXT_MIN);
   const ink = ensureContrast(onCard, ground, WCAG_TEXT_MIN);
-  // Muted text is ink walked a third of the way toward the page, then held to
-  // the TEXT minimum — legible, clearly secondary, and never the alpha-washed
-  // near-invisible grey a flat 50% opacity produces on a light scheme.
-  //
-  // The text minimum, not the UI floor it used to carry: every
-  // `--color-text-muted` site on the invite is 0.74–0.92rem prose (venue lines,
-  // descriptions, the closed RSVP-by line), which WCAG 1.4.3 puts at 4.5:1 —
-  // the bar `RESIDUAL_PAIRS` has stated for it all along while the derivation
-  // moved it only to 3:1. And against all three surfaces, because those sites
-  // sit inside sections whose tone the organiser picks. Nothing of the
-  // organiser's scheme is spent doing so: `muted` is a derived grey nobody
-  // chose, so walking it back toward `ink` costs subtlety, not identity.
   const muted = [card, raised, ground].reduce(
     (colour, surface) => ensureContrast(colour, surface, WCAG_TEXT_MIN),
     mix(ink, ground, 0.34),
   );
 
-  // The boundary of a control with no fill, and the ring round a dress-code
-  // swatch: a boundary a guest has to see, so 3:1 (WCAG 1.4.11). It starts as
-  // the ink 55% of the way over the card and is walked against all three
-  // surfaces like the prose tokens, because the sheets paint `card` and a
-  // section's tone can be any of them. Solid, not translucent: contrast checks
-  // ignore alpha, so a translucent value would go unmeasured.
   const borderStrong = [card, raised, ground].reduce(
     (colour, surface) => ensureContrast(colour, surface, WCAG_UI_MIN),
     mix(ink, card, 0.45),
   );
 
-  // Gold carries large display text, rules and buttons; hold it to the UI
-  // minimum rather than the text minimum so a genuinely gold gold survives
-  // instead of being bleached into a cream.
   const gilt = ensureContrast(giltSeed, ground, WCAG_UI_MIN);
-  // Bloom fills the answered RSVP button, and the button's label and tick are
-  // written on it in `--color-bg`. That label is normal-size text, so bloom is
-  // held to the text minimum against the page colour — the pair the label
-  // actually makes. A page too close to the midpoint for any bloom to get
-  // there is reported by `label-on-bloom` in `RESIDUAL_PAIRS`.
   const bloom = ensureContrast(bloomSeed, ground, WCAG_TEXT_MIN);
 
-  // Gold that is READ rather than seen. The 3:1 floor above is the right bar
-  // for a rule, a border or a display heading, and the wrong one for a
-  // sentence: the RSVP-by line and the event-card date are normal-size text,
-  // which WCAG 1.4.3 puts at 4.5:1. Holding `gilt` itself to 4.5 would drag
-  // every rule and button along with it (that is what the UI floor exists to
-  // prevent), so gold-as-prose gets its own token instead — the organiser's
-  // hue walked far enough to be legible, while `--color-gold` still paints
-  // their metal exactly as chosen.
-  //
-  // Enforced against all three surfaces, not one: its sites sit inside a
-  // section whose tone the organiser picks (`ground` | `card` | `raised`), so
-  // any of the three can be the backdrop. The walk is sequential, like `ink`'s
-  // — each step only pushes further in the direction the last one chose, so it
-  // settles on every surface whenever they sit on the same side of the
-  // lightness midpoint, which is every coherent scheme. A palette that
-  // straddles (near-black page, near-white cards) can still leave a residue,
-  // and that is what `RESIDUAL_PAIRS` is for.
   const giltInk = [card, raised, ground].reduce(
     (colour, surface) => ensureContrast(colour, surface, WCAG_TEXT_MIN),
     gilt,
@@ -584,7 +406,6 @@ export function derivePalette(
     "--color-text": formatOklch(ink),
     "--color-text-muted": formatOklch(muted),
     "--color-gold": formatOklch(gilt),
-    // The built-in dim gold is gold at 0.35 alpha; keep that exact relationship.
     "--color-gold-dim": formatOklch(withAlpha(gilt, 0.35)),
     "--color-gold-ink": formatOklch(giltInk),
     "--color-on-gold": formatOklch(onGoldInk(gilt, ground, ink)),
@@ -593,44 +414,19 @@ export function derivePalette(
     "--color-error": semantic(21.48, 0.1401, card),
     "--color-success": semantic(146.94, 0.1421, card, 0.64),
 
-    // ── Toast ────────────────────────────────────────────────────────────────
-    // A toast paints on `raised`, not on `card`. The two semantic tokens above
-    // are walked against `card`, and `raised` is derived as `card ± 0.05`
-    // lightness — outside that walk by construction (the same gap
-    // `RESIDUAL_PAIRS` documents for `ink` and `gilt`). Re-using
-    // `--color-error` on a toast therefore had NO contrast guarantee: on a
-    // scheme where the step goes the wrong way it can miss 4.5:1 outright.
-    //
-    // So the toast gets its own pair, identical in hue and chroma to the page's
-    // — an organiser's red is still their red — but walked against the surface
-    // the toast actually sits on. On a well-behaved scheme these come out equal
-    // to the `--color-*` pair and cost nothing.
     "--toast-surface": formatOklch(raised),
     "--toast-ink": formatOklch(ensureContrast(ink, raised, WCAG_TEXT_MIN)),
     "--toast-border": formatOklch(withAlpha(ink, 0.18)),
     "--toast-error": semantic(21.48, 0.1401, raised),
     "--toast-success": semantic(146.94, 0.1421, raised, 0.64),
 
-    // Hero base gradient — three stops walked across the palette's own
-    // surfaces, replacing a hardcoded evergreen `linear-gradient` that ignored
-    // the organiser's colours entirely (and was duplicated in the builder).
     "--invite-hero-grad-1": formatOklch(raised),
     "--invite-hero-grad-2": formatOklch(ground),
     "--invite-hero-grad-3": formatOklch(card),
-    // Scrim over the hero photo — it exists so the title survives whatever
-    // photo is behind it. It therefore has to track the PAGE: a dark scheme
-    // scrims dark (as the built-in invite always has), and a light scheme
-    // scrims LIGHT — a veil that washes the photo toward the page colour so
-    // dark text still reads. A fixed dark scrim turns a cream invite grey,
-    // which is what the first cut of this did.
     "--invite-scrim-from": formatOklch(scrim(ground, 0.3)),
     "--invite-scrim-to": formatOklch(scrim(ground, 0.55)),
-    // The hero title legibility panel. Previously fell back to pure black even
-    // on a light invite; now it is the palette's own card colour.
     "--invite-panel": formatOklch(card),
-    // The lit top edge on raised surfaces (templates' Layer 3).
     "--invite-card-edge": formatOklch(withAlpha(gilt, 0.4)),
-    // Focus ring — must clear 3:1 against the page or it is not an indicator.
     "--invite-focus": formatOklch(ensureContrast(gilt, ground, WCAG_UI_MIN)),
   } satisfies Record<DerivedToken, string>;
 }
@@ -679,62 +475,6 @@ export function paletteAdjustments(
   return out;
 }
 
-// ── Residual contrast warnings ────────────────────────────────────────────────
-
-/**
- * The token pairs that {@link derivePalette} does NOT enforce, and therefore
- * the only places a finished palette can still come out illegible.
- *
- * Enforcement is deliberately uneven, and the split is between what the
- * organiser CHOSE and what we derived for them. `ink` and the metal `gilt` are
- * their seeds, so each is walked against a single backdrop — nudging a chosen
- * colour until it clears every surface it might ever touch drags it to an
- * extreme by the hardest pair, and the palette stops looking like theirs.
- * `muted` and `gold-ink` are not chosen by anyone; they are prose variants we
- * compute, so both are walked against all three surfaces at the text minimum
- * and cost nothing in identity when they move.
- *
- * That leaves two ways to arrive here. `raised` is outside `ink`'s and `gilt`'s
- * walks, and is derived as `card` ± 0.05 lightness, so either can clear against
- * `card` and miss against `raised` by a hair. And a scheme that STRADDLES the
- * lightness midpoint (near-black page, near-white cards) can defeat even a
- * three-surface walk: the step that rescues a token on one surface pushes it
- * the wrong way for the other.
- *
- * **Each entry names the surface it MEASURES.** The first cut of this table got
- * that wrong in both directions — it measured `--color-surface` while its copy
- * said "event cards", and measured `raised` while saying "pop-ups". It is the
- * other way round on the guest site, so the warning could stay silent on the
- * card copy a guest actually reads. Verified against the render sites:
- *
- *   - `--color-surface` — the modal shell (`AnimatedModal`) and the RSVP
- *     sheet's sticky footer. This used to say "everything on it is already
- *     enforced"; that stopped being true when the RSVP sheet's eyebrow, notice,
- *     answer buttons, privacy link and Save button moved onto
- *     `--color-gold-ink`. The prose walk below runs `[card, raised, ground]`,
- *     so only the LAST surface is guaranteed on exit — a later step can push a
- *     colour back off `card`. Both prose tokens therefore have a pair here.
- *   - `--color-surface-raised` — every `EventCard` and the RSVP sheet's notice
- *     block. Carries the card title (`--color-text`), the venue and description
- *     (`--color-text-muted`), and the date line (`--color-gold-ink`).
- *   - `--color-bg` — section backgrounds, carrying muted section copy and the
- *     RSVP-by line. A section's tone is the organiser's pick, so that line can
- *     land on any of the three surfaces — which is why both prose tokens are
- *     walked against all three rather than against this one.
- *
- *   - `--color-bloom` on `--color-surface-raised` — the answered RSVP button's
- *     fill against the event card it sits on. Held to the UI floor like
- *     `gilt-on-raised` below it: here the fill is the shape of a control.
- *
- * Two pairs measure a label on its fill rather than a colour on a surface:
- *
- *   - `--color-bg` on `--color-bloom` — the "RSVP given" label and its tick.
- *     Bloom is walked against the page at the text minimum, so this fires only
- *     where that walk runs out of range: a page close to the lightness midpoint.
- *   - `--color-on-gold` on `--color-gold` — every gold button's label. The
- *     on-gold ink is walked to the text minimum against the gold toward the
- *     stronger pole, so this fires only where neither pole reaches it.
- */
 const RESIDUAL_PAIRS: {
   id: string;
   fg: string;
@@ -750,10 +490,6 @@ const RESIDUAL_PAIRS: {
     message: "Event titles are hard to read on the cards they sit on.",
   },
   {
-    // Both muted pairs are now backstops rather than the primary mechanism:
-    // `--color-text-muted` is walked against all three surfaces at this same
-    // bar, so either can only fire on a straddling scheme. They stay because
-    // that case is real and silence would be a lie about it.
     id: "muted-on-raised",
     fg: "--color-text-muted",
     bg: "--color-surface-raised",
@@ -768,15 +504,6 @@ const RESIDUAL_PAIRS: {
     message: "Secondary text — captions and notes — is hard to read on the page.",
   },
   {
-    // Held to the UI floor, and now correctly so: `--color-gold` no longer
-    // paints any normal-size text on this surface. The event-card date — the
-    // 0.92rem line that made this pair a text pair wearing a UI bar, and the
-    // reason chapel (3.58:1) and garden (3.91:1) would have warned out of the
-    // box at 4.5 — moved to `--color-gold-ink`, which is enforced at the text
-    // minimum against `raised` itself. What is left here is genuinely UI: the
-    // card's outlined buttons, the hairlines and the lit card edge. The bar
-    // still catches the failure this check exists for — gilt enforced against
-    // a near-black page and then landing on a near-white card at under 2:1.
     id: "gilt-on-raised",
     fg: "--color-gold",
     bg: "--color-surface-raised",
@@ -784,10 +511,6 @@ const RESIDUAL_PAIRS: {
     message: "Buttons and rules are hard to see on event cards.",
   },
   {
-    // `bloom` is walked against `ground` only, like `gilt`, so it can miss the
-    // same way on the same straddling schemes. Its one render site, the
-    // answered RSVP button's fill, lives on `EventCard`, i.e.
-    // `--color-surface-raised`.
     id: "bloom-on-raised",
     fg: "--color-bloom",
     bg: "--color-surface-raised",
@@ -809,12 +532,6 @@ const RESIDUAL_PAIRS: {
     message: "Labels on gold buttons are hard to read.",
   },
   {
-    // The pair the first cut of this table missed. The walk is sequential and
-    // ends on `ground`, so `card` is the surface a later step can undo — and
-    // unlike the straddling case below, this fires on ordinary COHERENT schemes
-    // (all three surfaces on one side of the midpoint). A brute-force sweep put
-    // it at roughly 1 in 100 random schemes, silent, with the RSVP sheet
-    // shipping under 4.5:1 while the builder reported the palette as fine.
     id: "gilt-ink-on-surface",
     fg: "--color-gold-ink",
     bg: "--color-surface",
@@ -822,8 +539,6 @@ const RESIDUAL_PAIRS: {
     message: "Text in the RSVP sheet and pop-ups is hard to read.",
   },
   {
-    // Muted is walked in the same order and has the same gap on `card`, which
-    // carries the sheet's closed-RSVP notice and its dismiss button.
     id: "muted-on-surface",
     fg: "--color-text-muted",
     bg: "--color-surface",
@@ -831,9 +546,6 @@ const RESIDUAL_PAIRS: {
     message: "Secondary text in the RSVP sheet and pop-ups is hard to read.",
   },
   {
-    // The control boundary is walked in the same order as the prose tokens, so
-    // it has the same gap on `card` — the surface of the event-details sheet,
-    // where the dress-code swatches wear it as their ring.
     id: "border-strong-on-surface",
     fg: "--color-border-strong",
     bg: "--color-surface",
@@ -841,12 +553,6 @@ const RESIDUAL_PAIRS: {
     message: "Dress-code colour swatches are hard to see in the event details.",
   },
   {
-    // `--color-gold-ink` IS walked against all three surfaces, so this can only
-    // fire when they straddle the lightness midpoint (a near-black page with
-    // near-white cards): the walk that rescues it on one surface pushes it the
-    // wrong way for the other, and something has to say so rather than let a
-    // sentence ship at 2:1. Measured on `raised` — the harder of the two card
-    // surfaces, and the one the event-card date sits on.
     id: "gilt-ink-on-raised",
     fg: "--color-gold-ink",
     bg: "--color-surface-raised",
@@ -897,12 +603,9 @@ export function paletteContrastWarnings(tokens: Record<string, string>): Palette
   return out;
 }
 
-// ── Tone scheme ───────────────────────────────────────────────────────────────
-
 /** Whether a surface reads as light or dark. */
 export type ColorScheme = "light" | "dark";
 
-/** The derived token that holds each tone's surface colour. */
 const TONE_SURFACE = {
   ground: "--color-bg",
   card: "--color-surface",

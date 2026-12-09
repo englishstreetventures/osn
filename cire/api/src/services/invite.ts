@@ -79,11 +79,6 @@ interface InviteTheme {
     story: SectionTone | null;
     details: SectionTone | null;
     welcome: SectionTone | null;
-    // Gift-registry section (migration 0057). Read-only for now: the theme WRITE
-    // body (`InviteThemeBody`) is total, so adding a key there would 400 every
-    // save the host portal already sends. The column exists and is emitted so
-    // the guest site can paint the section; the builder control that sets it is
-    // a separate change.
     registry: SectionTone | null;
   };
 }
@@ -118,13 +113,7 @@ export interface InviteCustomisation {
     title: string | null;
     subtitle: string | null;
     imageUrl: string | null;
-    // Normalised crop rectangle `{x,y,w,h}` (0..1 source fractions) the guest
-    // site applies in CSS, or null for the default centre `object-cover`.
     imageCrop: ImageCrop | null;
-    // Phone-specific hero crop (migration 0046) — applied by the guest site
-    // below its desktop breakpoint. Null ⇒ narrow viewports fall back to
-    // `imageCrop` (today's behaviour). Hero-only: the other images render at a
-    // single aspect and keep one rectangle.
     imageCropMobile: ImageCrop | null;
   };
   story: {
@@ -134,33 +123,18 @@ export interface InviteCustomisation {
     imageUrl: string | null;
     imageCrop: ImageCrop | null;
   };
-  // Events ("details") section header copy (migration 0028). `null` ⇒ the guest
-  // site's built-in "Celebrate With Us" / "Your Events" defaults.
   details: {
     eyebrow: string | null;
     heading: string | null;
   };
-  // Post-claim welcome greeting (migration 0028). `null` ⇒ the built-in
-  // "We are delighted to invite you to celebrate with us." default.
   welcome: {
     message: string | null;
   };
-  // Gift-registry section copy (migration 0057). Same nullable-means-built-in-
-  // default contract as `details` / `story`, and PUBLIC like them: this payload
-  // reaches anyone holding the link, and the gift page renders `eyebrow` and
-  // `heading` in its masthead for a visitor who has not claimed. Section
-  // furniture only, then; the couple's own words about their list travel with
-  // the gated list (`registry_settings.message`). The invite's gift band
-  // renders only once the gated list read answers, never because of this copy.
   registry: {
     eyebrow: string | null;
     heading: string | null;
     body: string | null;
   };
-  // Footer closing note (0049) + its optional image (0050) — a small centred
-  // monogram / motif / signature above the note. Both `null` ⇒ the guest site
-  // renders NEITHER; there is no built-in default here, unlike
-  // `details` / `welcome`, and the two are independent (either alone is valid).
   footer: {
     message: string | null;
     imageUrl: string | null;
@@ -168,21 +142,9 @@ export interface InviteCustomisation {
   };
   heroDisplay: HeroDisplay;
   theme: InviteTheme;
-  // Per-section visibility switches (migration 0063). A section renders only
-  // when its switch is on AND it has content (`sectionState` in `@cire/theme`).
-  // A wedding with no customisation row reads every switch as on.
   visibility: Record<VisibilitySection, boolean>;
-  // Optional host override for the first line of the copyable invite message
-  // (migration 0023). `null` ⇒ the organiser falls back to the built-in default
-  // prose. Surfaced on the organiser GET only (the guest site never reads it).
   inviteMessage: string | null;
-  // Which design pack the invite renders as (0045). Always concrete — a
-  // missing row or a pre-0045 null reads as "classic".
   designId: string;
-  // Which envelope the guest opens first, or `null` for none (the default).
-  // A stored id the `@cire/envelope` catalog does not hold reads as `null`.
-  // The organiser reads the stored choice; the public read also needs the
-  // wedding to have premium templates (`getForSlug`).
   envelopeId: EnvelopeId | null;
 }
 
@@ -199,9 +161,6 @@ const EMPTY_THEME: InviteTheme = {
   tones: { hero: null, story: null, details: null, welcome: null, registry: null },
 };
 
-// The defaults a wedding with no customisation row reports — identical to the
-// NOT-NULL column defaults (0018), so a missing row and a default row render the
-// same. `blur: 28` reproduces the former fixed `VARIANT_BLUR["hero-bg"]` look.
 const DEFAULT_HERO_DISPLAY: HeroDisplay = {
   blur: HERO_BLUR_DEFAULT,
   titleBackdrop: { opacity: 0, blur: 0 },
@@ -244,12 +203,6 @@ type PublicInviteCustomisation = Omit<InviteCustomisation, "visibility" | "invit
   visibility: Omit<InviteCustomisation["visibility"], "footer" | "faq">;
 };
 
-/**
- * Which column backs each section's visibility switch — the one place the
- * `VISIBILITY_SECTIONS` union maps onto storage, as `SLOT_COLUMNS` does for the
- * image slots. The read and the write both go through it, so a section added to
- * the union fails to compile here until it has a column.
- */
 const SECTION_VISIBILITY_COLUMNS = {
   hero: "heroVisible",
   story: "storyVisible",
@@ -260,44 +213,20 @@ const SECTION_VISIBILITY_COLUMNS = {
   keyof typeof weddingInviteCustomisations.$inferSelect
 >;
 
-/** Public path the invite image is served from. Clients prepend the API origin. */
 function imagePath(slug: string, slot: InviteImageSlot, version: string): string {
   return `/api/invite/${encodeURIComponent(slug)}/image/${slot}?v=${version}`;
 }
 
-/** The wedding an organiser-facing image link belongs to. */
 interface WeddingRef {
   readonly id: string;
   readonly slug: string;
 }
 
-/**
- * The link the organiser portal loads a slot's image from. A slot the public
- * route serves to anyone is linked there. A slot the public route keeps for
- * claimed households (`slotRequiresSession`) is linked at the organiser image
- * route, which admits the wedding's members, because the portal holds an
- * organiser session, not a household one.
- *
- * Every image URL in an organiser-facing customisation comes from here. The
- * public read never carries one: `publicView` drops the closing section.
- */
 function organiserImagePath(wedding: WeddingRef, slot: InviteImageSlot, version: string): string {
   if (!slotRequiresSession(slot)) return imagePath(wedding.slug, slot, version);
   return `/api/organiser/weddings/${encodeURIComponent(wedding.id)}/invite/image/${slot}?v=${version}`;
 }
 
-/**
- * Version for the HERO slot's URLs. The hero backdrop blur is applied
- * server-side to the `hero-bg` variant, so a blur-only save changes the bytes we
- * serve WITHOUT changing the R2 key — and the served image carries
- * `max-age=31536000, immutable`, so a guest's browser would hold the old radius
- * forever. Folding the radius into the digest moves the URL when either the
- * bytes or the radius move. The edge cache already keys `blur` separately
- * (`buildTransformCacheKey`); this is the browser's half of the same guarantee.
- * The sharp `hero` variant ignores blur, so it takes one needless re-transform
- * per blur-only save — a rare organiser action, and the alternative (a
- * per-variant version) would leak the variant into a shared URL.
- */
 function heroVersionFromKey(key: string, heroBlur: number | null): string {
   return versionFromKey(`${key}#blur=${heroBlur ?? HERO_BLUR_DEFAULT}`);
 }
@@ -347,17 +276,10 @@ export const SLOT_COLUMNS = {
   footer: { key: "footerImageKey", crop: "footerImageCrop", cropMobile: null },
 } as const satisfies { readonly [S in InviteImageSlot]: SlotColumns<S> };
 
-/** Every column an image slot is stored in, across all slots. */
 type SlotColumn = {
   [S in InviteImageSlot]: NonNullable<SlotColumns<S>[keyof SlotColumns<S>]>;
 }[InviteImageSlot];
 
-/**
- * A write to slot columns. Built by assignment (`write[column] = value`), never
- * with a computed key: an object literal whose computed key is a union widens
- * to an index signature and type-checks whatever the name, while an assignment
- * checks the column name and the value's type.
- */
 type SlotWrite = Partial<Pick<CustomisationInsert, SlotColumn>>;
 
 /**
@@ -399,11 +321,6 @@ export function imageKeyFromRow(row: InviteImageKeys, slot: InviteImageSlot): Sl
   };
 }
 
-/**
- * The crop column(s) to null out when a slot's image is replaced or removed — a
- * fresh image invalidates the previous rectangle (it framed a different photo),
- * so the slot starts full-frame again. For the hero that means BOTH rectangles.
- */
 function cropResetsFor(slot: InviteImageSlot): SlotWrite {
   const cols = SLOT_COLUMNS[slot];
   const resets: SlotWrite = {};
@@ -412,17 +329,12 @@ function cropResetsFor(slot: InviteImageSlot): SlotWrite {
   return resets;
 }
 
-/** Trim, then collapse an all-whitespace/empty override to `null` (use default). */
 function normaliseCopy(value: string | null): string | null {
   if (value === null) return null;
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : trimmed;
 }
 
-/**
- * Map a (possibly absent, via LEFT JOIN) customisation row to the
- * organiser-facing response. Image links come from `organiserImagePath`.
- */
 function toCustomisation(
   wedding: WeddingRef,
   c: {
@@ -445,8 +357,6 @@ function toCustomisation(
     heroImageCropMobile: string | null;
     storyImageCrop: string | null;
     footerImageCrop: string | null;
-    // NOT NULL columns, but a LEFT JOIN miss (no customisation row) yields null —
-    // coalesced to the today's-look default below.
     heroBlur: number | null;
     heroTitleBackdropOpacity: number | null;
     heroTitleBackdropBlur: number | null;
@@ -468,26 +378,17 @@ function toCustomisation(
     detailsTone: string | null;
     welcomeTone: string | null;
     registryTone: string | null;
-    // NOT NULL columns, but a LEFT JOIN miss (no customisation row) yields null —
-    // coalesced to on below, the column default.
     heroVisible: boolean | null;
     storyVisible: boolean | null;
     faqVisible: boolean | null;
     footerVisible: boolean | null;
     inviteMessage: string | null;
-    // NOT NULL column, but a LEFT JOIN miss (no customisation row) yields null.
     designId: string | null;
     envelopeId: string | null;
     updatedAt: Date | null;
     imagesUpdatedAt: Date | null;
   },
 ): InviteCustomisation {
-  // Each slot's ?v= cache-buster is derived from THAT slot's own R2 key
-  // (versionFromKey — mirrors the per-event image path in event-image.ts) —
-  // never the row's `updatedAt`/`imagesUpdatedAt`, which every slot shares and
-  // other saves move. So a copy or colour save keeps the guest image caches
-  // warm, and replacing one slot's image moves only that slot's URL: the key
-  // changes only when THAT slot's bytes change.
   return {
     hero: {
       title: c.heroTitle,
@@ -495,9 +396,6 @@ function toCustomisation(
       imageUrl: c.heroImageKey
         ? organiserImagePath(wedding, "hero", heroVersionFromKey(c.heroImageKey, c.heroBlur))
         : null,
-      // Only surface a crop when there's an image to crop — a stored rectangle on
-      // a since-removed image is inert. `decodeCrop` drops a malformed/legacy
-      // value to null so a bad rectangle never reaches the guest-facing style.
       imageCrop: c.heroImageKey ? decodeCrop(c.heroImageCrop) : null,
       imageCropMobile: c.heroImageKey ? decodeCrop(c.heroImageCropMobile) : null,
     },
@@ -525,9 +423,6 @@ function toCustomisation(
       imageCrop: c.footerImageKey ? decodeCrop(c.footerImageCrop) : null,
     },
     heroDisplay: {
-      // Persisted values already passed the clamp-on-write validation; a null
-      // (no row / LEFT JOIN miss) falls back to the today's-look default so an
-      // un-customised invite is unchanged.
       blur: c.heroBlur ?? DEFAULT_HERO_DISPLAY.blur,
       titleBackdrop: {
         opacity: c.heroTitleBackdropOpacity ?? DEFAULT_HERO_DISPLAY.titleBackdrop.opacity,
@@ -535,8 +430,6 @@ function toCustomisation(
       },
     },
     theme: {
-      // Persisted theme fonts/colours already passed validation on write; the
-      // font is a bounded enum key, the colour an allow-listed CSS string.
       headingFont: c.themeHeadingFont as FontChoice | null,
       bodyFont: c.themeBodyFont as FontChoice | null,
       headingSize: c.themeHeadingSize as HeadingSizeChoice | null,
@@ -567,7 +460,6 @@ function toCustomisation(
   };
 }
 
-/** Each section's switch off the row, a missing row reading as on. */
 function visibilityOf(
   c: Record<(typeof SECTION_VISIBILITY_COLUMNS)[VisibilitySection], boolean | null>,
 ): InviteCustomisation["visibility"] {
@@ -578,22 +470,6 @@ function visibilityOf(
   return out;
 }
 
-/**
- * The public read's view of a customisation. It leaves out what only a
- * switched-off section shows, so those words are not in the page source of an
- * invite that does not show them:
- *
- *  - story off ⇒ every story field is null;
- *  - hero off ⇒ the subtitle is null. The title and image stay, because the tab
- *    title, the site footer and the gift-list page's masthead read them too —
- *    switching the hero off hides the hero section, not the couple's name.
- *
- * This keeps the payload tidy; it is not access control. The story image stays
- * reachable at its public image URL, which the organiser builder's own thumbnail
- * loads, and the hero and story copy were public before they were switched off.
- * The closing section, the FAQ's switch and the organiser-only invite message
- * are left out entirely; the first two ride the claim payload.
- */
 function publicView(full: InviteCustomisation): PublicInviteCustomisation {
   const { visibility, inviteMessage: _organiserOnly, ...rest } = full;
   return {
@@ -605,11 +481,6 @@ function publicView(full: InviteCustomisation): PublicInviteCustomisation {
   };
 }
 
-/**
- * The customisation a write answers with, built from the row its RETURNING
- * clause handed back — so a write never reads the row again. No row means the
- * wedding has no customisation yet, which reads as the defaults.
- */
 function fromWritten(
   slug: string,
   rows: readonly (typeof weddingInviteCustomisations.$inferSelect)[],
@@ -618,11 +489,6 @@ function fromWritten(
   return row ? toCustomisation({ id: row.weddingId, slug }, row) : EMPTY;
 }
 
-/**
- * Every customisation column {@link toCustomisation} reads, for a select that
- * LEFT JOINs `wedding_invite_customisations` onto `weddings`: a wedding with no
- * customisation row reads every column as null, which maps to the defaults.
- */
 const customisationColumns = {
   heroTitle: weddingInviteCustomisations.heroTitle,
   heroSubtitle: weddingInviteCustomisations.heroSubtitle,
@@ -675,17 +541,11 @@ const customisationColumns = {
   imagesUpdatedAt: weddingInviteCustomisations.imagesUpdatedAt,
 };
 
-/**
- * What a read selects beside the customisation to decide premium templates:
- * the wedding's tier, and whether it holds the one-off row, asked of the
- * `weddings` row the select already reads. So the read stays one statement.
- */
 const premiumTemplatesColumns = {
   tier: weddings.tier,
   holdsPremiumTemplates: holdsPremiumTemplatesSql(outerColumn(weddings.id)),
 };
 
-/** {@link mayUsePremiumTemplates} on the columns {@link premiumTemplatesColumns} selected. */
 function premiumTemplatesOf(row: { tier: string; holdsPremiumTemplates: number }): boolean {
   return mayUsePremiumTemplates(normaliseTier(row.tier), Boolean(row.holdsPremiumTemplates));
 }
@@ -746,8 +606,6 @@ export const inviteService = {
   getForSlug(slug: string): Effect.Effect<PublicInviteCustomisation, WeddingNotFound, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // One statement on every guest page load: the wedding, its
-      // customisation and its premium templates come back together.
       const [row] = yield* dbQuery(() =>
         db
           .select({ id: weddings.id, ...customisationColumns, ...premiumTemplatesColumns })
@@ -759,7 +617,6 @@ export const inviteService = {
           .where(and(eq(weddings.slug, slug), weddingIsLive))
           .all(),
       );
-      // A soft-deleted wedding is answered as an unknown slug.
       if (!row) return yield* Effect.fail(new WeddingNotFound({ slug }));
       const view = publicView(toCustomisation({ id: row.id, slug }, row));
       return premiumTemplatesOf(row) ? view : { ...view, envelopeId: null };
@@ -819,9 +676,6 @@ export const inviteService = {
   ): Effect.Effect<SlotImage, WeddingNotFound, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Single LEFT JOIN keyed on the slug: a missing weddings row is a 404; a
-      // present wedding with a null-joined customisation is a legitimate
-      // "no image yet".
       const [row] = yield* dbQuery(() =>
         db
           .select({
@@ -899,12 +753,6 @@ export const inviteService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      // Does this save change the served image bytes? Only `heroBlur` does (it
-      // parameterises the `hero-bg` transform) — fonts/colours are pure CSS.
-      // Bump the IMAGE version (`imagesUpdatedAt`, the ?v= + transform cache
-      // key) only then, so a colour/font-only save leaves the guest image
-      // caches warm instead of forcing fresh per-call-billed transforms. A
-      // missing row counts as changed (first write seeds it).
       const [existing] = yield* dbQuery(() =>
         db
           .select({ heroBlur: weddingInviteCustomisations.heroBlur })
@@ -917,7 +765,6 @@ export const inviteService = {
       const themeValues = {
         themeHeadingFont: fields.headingFont,
         themeBodyFont: fields.bodyFont,
-        // Typography option keys (0048) — pure CSS, never bump the image version.
         themeHeadingSize: fields.headingSize,
         themeHeadingWeight: fields.headingWeight,
         themeHeadingStyle: fields.headingStyle,
@@ -933,12 +780,10 @@ export const inviteService = {
         storyTone: fields.storyTone,
         detailsTone: fields.detailsTone,
         welcomeTone: fields.welcomeTone,
-        // Hero display sliders (already clamped into range by the schema decode).
         heroBlur: fields.heroBlur,
         heroTitleBackdropOpacity: fields.titleBackdropOpacity,
         heroTitleBackdropBlur: fields.titleBackdropBlur,
       };
-      // Conditional image-version bump — see heroBlurChanged above.
       const values: typeof themeValues & { imagesUpdatedAt?: Date } = themeValues;
       if (heroBlurChanged) values.imagesUpdatedAt = new Date();
       const rows = yield* dbQuery(() =>
@@ -1090,9 +935,6 @@ export const inviteService = {
 
       const newKey = yield* storeAsset(weddingId, slot, bytes, contentType);
       const now = new Date();
-      // A fresh image invalidates the previous crop (it framed a different photo),
-      // so reset the slot's crop(s) to the full-frame default on every upload —
-      // for the hero that means BOTH rectangles (desktop + the 0046 mobile one).
       const write = cropResetsFor(slot);
       write[keyColumn] = newKey;
 
@@ -1107,8 +949,6 @@ export const inviteService = {
           .run(),
       );
 
-      // Best-effort: orphaning the old object is recoverable; failing the upload
-      // because cleanup hiccuped is not worth it.
       if (existing?.key) {
         yield* deleteAsset(existing.key).pipe(
           Effect.catch((e) =>
@@ -1139,8 +979,6 @@ export const inviteService = {
       const db = yield* DbService;
       const keyColumn = SLOT_COLUMNS[slot].key;
       const column = weddingInviteCustomisations[keyColumn];
-      // Clear the crop(s) alongside the key — the slot is back to its default,
-      // so a later re-upload starts full-frame, not with a stale crop.
       const write = cropResetsFor(slot);
       write[keyColumn] = null;
 
@@ -1198,8 +1036,6 @@ export const inviteService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const cols = SLOT_COLUMNS[slot];
-      // `mobile` is hero-only and the route has already rejected it elsewhere;
-      // fall back to the slot's single rectangle if one ever slips through.
       const cropColumn = screen === "mobile" ? (cols.cropMobile ?? cols.crop) : cols.crop;
       const write: SlotWrite = {};
       write[cropColumn] = crop ? JSON.stringify(crop) : null;

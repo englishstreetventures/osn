@@ -1,37 +1,3 @@
-/**
- * Musubi's dev profile proves it is itself through a link emailed to its own
- * address, and exports its data with the step-up token that link's claim
- * hands over; the export carries cire's section, fetched from cire-api over
- * ARC, with the profile's seat on the seating flow's wedding. Then it moves to
- * a new address from Settings → Security: a link to the new address proves
- * the inbox, a passkey step-up for `email_change` authorises the move, and the
- * account holds the new address, which Settings → Account then shows.
- *
- * The export half drives osn-api as the export button calls it, with the
- * token Musubi's credentialed `POST /token` hands over, so it can read the
- * link's routes and the poll's answers itself. That tab waits at Musubi's
- * origin on an empty page, for the passkey ceremonies, and lists no profiles,
- * since osn-api takes 10 lists a minute per address across the whole run.
- * The email change then loads Musubi's app in the same tab, signed in by the
- * same session, and reaches osn-api from an address of its own
- * (`EMAIL_CHANGE_ADDRESS`), so the app's profile list spends none of the
- * run's. Each link is opened and confirmed in a second browser on Musubi's
- * `/verify` page, as a person does. A step-up link's reader types the number
- * (the link goes to the account's own address at whoever's asking); an email
- * change's reader picks it.
- *
- * The step-up token reaches only the tab holding the claim secret, once: the
- * browser that confirms holds no session, and the poll after the claim reads
- * `expired`.
- *
- * The first complete of the change reaches osn-api carrying the export's
- * step-up token, minted for another ceremony, and is refused there before
- * the request is claimed. The form goes back to the wait with the refusal,
- * its poll finds the request still confirmed, and a new sheet's passkey
- * step-up sends a new token, which completes the change. Each screen of the
- * change is shot at 320 and 768px, light and dark (`changeEmailShots`).
- */
-
 import {
   CIRE_ORGANISER,
   CLOCK_T0,
@@ -57,20 +23,16 @@ import {
 } from "../support/fixtures";
 import { changeEmailShots } from "../support/musubi-surfaces";
 
-/** The dev principal `/dev/login` signs in as (`DEV_PRINCIPAL` in osn/api/src/routes/auth/dev-login.ts). */
 const DEV = {
   accountId: "acc_dev_bootstrap",
   profileId: "usr_dev_bootstrap_owner",
   email: "dev@seed.osn.dev",
   passkeyUserId: "pku_dev_bootstrap",
-  /** A passkey of the dev account's that this flow writes and its authenticator holds. */
   passkeyId: "pk_e2e_dev",
 } as const;
 
-/** Long, with no space in it, so the shots check the form's column holds it. */
 const NEW_EMAIL = "dev-moved-to-a-longer-mailbox-for-the-wrapping-check@e2e.test";
 
-/** What a step-up or email-change begin answers the tab that began. */
 interface Begun {
   readonly requestId: string;
   readonly claimSecret: string;
@@ -81,7 +43,6 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   const authenticator = await addVirtualAuthenticator(page);
   const token = await signInToMusubiAsDevWithoutApp(flow, page);
 
-  /** The signed-in tab's call to osn-api, with Musubi's token and cookie. */
   const call = async (path: string, data: unknown) => {
     const url = `${ORIGINS.osnApi}${path}`;
     const response = await page.context().request.post(url, {
@@ -92,13 +53,9 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     return response;
   };
 
-  // A second browser: the device the email is opened on.
   const phoneContext = await browser.newContext();
   const phone = await flow.newPage(phoneContext);
 
-  // -------------------------------------------------------------------------
-  // Step-up for the export, through a link to the account's own address.
-  // -------------------------------------------------------------------------
   const stepUp = await flow.step("ask for a step-up link to export the account", async () => {
     const response = await call("/step-up/email/begin", { purpose: "account_export" });
     expect(response.status(), "step-up begin").toBe(200);
@@ -195,16 +152,11 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     exported.some((line) => line.startsWith('{"section":"account"')),
   );
   flow.check("the export runs to its end", '{"end":true}', exported.at(-1) ?? "");
-  // Pulse verifies osn-api's signed call against the key osn-api publishes,
-  // with the kid's MACs checked: a refusal would leave a degraded line here.
   flow.check(
     "Pulse's section arrives undegraded",
     false,
     exported.some((line) => line.includes('"degraded":"pulse"')),
   );
-  // cire-api verifies the same signed call, checking the kid's MAC under
-  // OSN_ARC_KID_SECRET, and answers the dev profile's seats; it owns the
-  // seating flow's wedding.
   flow.check(
     "the export's header lists cire's section",
     true,
@@ -232,16 +184,6 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     String(seatingSeat?.download ?? "missing"),
   );
 
-  // -------------------------------------------------------------------------
-  // Email change, through Settings → Security: a link to the new address,
-  // then a passkey step-up for `email_change`. osn-api refuses the first
-  // complete, and the form steps up again for a new token.
-  // -------------------------------------------------------------------------
-  // The dev account's own passkey. `/dev/login` gives the account one that no
-  // authenticator holds, so another, from Settings, would take a step-up and
-  // be stamped by it, which the email change below refuses for 72 hours. The
-  // flow writes one as an enrolment stamps an account's first passkey, from a
-  // key its authenticator holds (`src/passkey.ts`).
   await flow.step("the browser holds a passkey of the dev account's", async () => {
     const { credentialId, publicKey } = seededPasskey(DEV.passkeyId);
     writeRow(
@@ -256,14 +198,9 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     await authenticator.hold(DEV.passkeyId, DEV.passkeyUserId);
   });
 
-  // Musubi lists the account's profiles on every signed-in load, and the run
-  // has none of osn-api's ten a minute to spare: the app reaches osn-api from
-  // an address of its own. The tab's own calls above went from the suite's.
   flow.check("no profile list before Musubi loads", 0, flow.count("GET osn-api /profiles/list "));
   await callOsnApiFrom(page.context(), EMAIL_CHANGE_ADDRESS);
 
-  // By its markup, not its role: with the step-up sheet open the page behind
-  // leaves the accessibility tree, and the shots still scroll to the form.
   const form = page.locator("section").filter({
     has: page.locator("h2", { hasText: /^Change email$/ }),
   });
@@ -325,11 +262,6 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     (await mailFor(DEV.email)).filter((m) => m.text.includes("/verify/emailchange_")).length,
   );
 
-  // Each complete the page sends, by the step-up token it carried. The first
-  // goes to osn-api with the export's token in place of its own, minted for
-  // another ceremony, so osn-api refuses it before it claims the request,
-  // which stays confirmed. `continue` skips the context's route, so
-  // it carries the address itself. The second waits for `release`.
   const sentTokens: string[] = [];
   let releaseComplete = () => {};
   const completeReleased = new Promise<void>((done) => {
@@ -358,7 +290,6 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   });
   await phoneContext.close();
 
-  // Back to the tab: the wait polls at once when its window takes focus.
   const sheet = page.getByRole("dialog", { name: "Confirm it's you" });
   await flow.step("the tab opens the step-up once the new address is confirmed", async () => {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -374,8 +305,6 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     form,
   );
 
-  // The wait after the refusal polls again in two seconds; held while it is
-  // read and shot, so the sheet does not open over it.
   const statusUrl = `${ORIGINS.osnApi}/account/email/${change.requestId}/status`;
   const heldStatus = holdMethod("POST");
   await page.route(statusUrl, heldStatus.handler);
@@ -418,8 +347,6 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   await changeEmailShots(flow, page, "finishing", finishing, form);
 
   const done = form.getByText(`Your email is now ${NEW_EMAIL}.`);
-  // A change signs every other device out, and the passkey step-up moved its
-  // "Last used": the tab reads both lists again.
   const read = (path: string) =>
     page.waitForResponse(
       (r) => r.url() === `${ORIGINS.osnApi}${path}` && r.request().method() === "GET",
@@ -480,13 +407,10 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     await page.getByRole("textbox", { name: "Email", exact: true }).inputValue(),
   );
 
-  // A new load takes a new token, which names the new address itself.
   await flow.step("a new load of Settings → Account shows the new address", async () => {
     const granted = page.waitForResponse(
       (r) => r.url() === `${ORIGINS.osnApi}/token` && r.request().method() === "POST",
     );
-    // The tab already reads `#account`; a `goto` there would only move the
-    // fragment.
     await page.reload();
     expect((await granted).ok(), "POST /token").toBe(true);
     await expect(page.getByText("Change it in Security.")).toBeVisible();
@@ -498,7 +422,6 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   );
 });
 
-/** The dev account's address, read from osn-api's database. */
 function accountEmail(): string {
   const row = queryOne<{ email: string }>(
     DB_FILES.osn,

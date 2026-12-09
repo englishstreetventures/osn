@@ -1,5 +1,11 @@
 # @cire/guest-email
 
+## 0.0.4
+
+### Patch Changes
+
+- 7434743: Delete prose comments, as `landmines-style/no-comments` requires. One-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and the `@license` header stay. No code changes.
+
 ## 0.0.3
 
 ### Patch Changes

@@ -16,22 +16,8 @@ import { AuthorizeColumn, DialogBench } from "./settings-bench.tsx";
 
 export const meta = { title: "osn/auth-ui/SignIn", layout: "padded" as const };
 
-/**
- * The view in both hosts musubi gives it: the "Sign in" dialog, the real
- * sheet (a bottom sheet below `md`; narrow the window to see it), which the
- * view names through its `AuthHeader`; and `/authorize`'s column, with no
- * frame round the panel. The colours are musubi's, which is the lab's own mapping, so the
- * **light · dark** toggle (or `?theme=dark`) is the theme check.
- *
- * `SignIn` gets every client musubi passes it, with Turnstile off, so every view
- * reachable from here is one musubi ships. Nothing reaches an issuer: the
- * session and the clients are fixed objects in this file, and every call they
- * take never answers.
- */
-
 type AuthValue = ComponentProps<typeof AuthContext.Provider>["value"];
 
-/** A request that never settles: the answer to every call the view can make. */
 function never<T>(): Promise<T> {
   return new Promise<T>(() => {});
 }
@@ -53,11 +39,6 @@ const recoveryClient: RecoveryClient = {
   disown: () => never(),
 };
 
-/**
- * With this and `runPasskeyRegistration` present, the recovery chooser offers
- * the emailed link and the authenticator app beside the recovery code, as it
- * does in musubi.
- */
 const registrationClient: RegistrationClient = {
   checkHandle: () => never(),
   beginRegistration: () => never(),
@@ -69,10 +50,6 @@ const registrationClient: RegistrationClient = {
 
 const runPasskeyRegistration: RunPasskeyRegistration = () => never();
 
-/**
- * Signed out, with no profiles. Built inside a render, so its resources have
- * an owner and go when the story does.
- */
 function signedOut(): AuthValue {
   const [session] = createResource<Session | null>(() => null, { initialValue: null });
   const [profiles] = createResource<PublicProfile[] | null>(() => null, { initialValue: null });
@@ -96,7 +73,6 @@ function signedOut(): AuthValue {
   };
 }
 
-/** `SignIn` as musubi mounts it in `host`, signed out. */
 function MusubiSignIn(props: { host: "dialog" | "page" }) {
   const shared = {
     client: loginClient,
@@ -107,8 +83,6 @@ function MusubiSignIn(props: { host: "dialog" | "page" }) {
   };
   return (
     <AuthContext.Provider value={signedOut()}>
-      {/* A dialog's Cancel is its footer's, and does nothing here; the page's
-          way out is "Create one" under the panel, which the host draws. */}
       <Show when={props.host === "dialog"} fallback={<SignIn host="page" {...shared} />}>
         <SignIn host="dialog" {...shared} onCancel={() => {}} />
       </Show>

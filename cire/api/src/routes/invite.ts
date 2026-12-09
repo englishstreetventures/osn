@@ -46,29 +46,10 @@ import type {
 import { sessionService } from "../services/session";
 import { tierService } from "../services/tiers";
 
-// Sentinel parse hook: stop Elysia consuming the body so handlers parse it by
-// hand (JSON for text, raw bytes for images) — matches the import route.
 const manualParse = { parse: () => ({}) };
 
-/**
- * How a slot's response may be kept outside the Worker. A `public` response is
- * served to anyone, so any cache may keep it for a year. A `gated` one is
- * served only past a gate that can close (a household's code deactivated, an
- * organiser's seat removed, a sign-out), so it is `private` and `revocable`:
- * the browser keeps it for an hour, then asks the gate again.
- */
 type SlotAccess = "public" | "gated";
 
-/**
- * Serve one invite slot's bytes once the calling route's gate has passed. The
- * public route and the organiser route both end here, so they cannot disagree
- * on the cache version, the hero backdrop blur, the cache key or how long a
- * gated response may be kept.
- *
- * Both routes use the cache slot `<slug>:<slot>`, so they share one per-colo
- * Cache API entry for the same bytes. That is safe only because each route runs
- * its own gate before calling this; the cache lookup happens in here.
- */
 function serveSlotImage(args: {
   request: Request;
   slug: string;
@@ -81,25 +62,10 @@ function serveSlotImage(args: {
 }) {
   const { request, slug, slot, image, variant, format, access, images } = args;
   const { key, imageVersion, heroBlur } = image;
-  // Server-derived IMAGE version (a digest of the slot's own R2 key,
-  // `versionFromKey`): a re-upload mints a fresh key ⇒ a fresh version ⇒ a
-  // fresh cache entry, so the new image is never served stale — while
-  // copy/colour saves (same key) and another slot's changes (different column)
-  // both leave it untouched, keeping the transform cache warm.
   const version = imageVersion ?? undefined;
 
-  // Per-wedding hero backdrop blur (migration 0018). It applies ONLY to the
-  // blurred `hero-bg` variant of the `hero` slot; every other slot/variant
-  // renders sharp and passes no override. Server-derived (read off the row in
-  // imageKeyForSlug, NEVER a client query param), so it can be folded into the
-  // cache key without letting an attacker mint arbitrary transforms.
   const blurOverride = slot === "hero" && variant === "hero-bg" ? heroBlur : undefined;
 
-  // Identical Cache-API-short-circuit + Images-binding transform + raw-original
-  // fallback pipeline as the per-event serve route — see `serveTransformedImage`.
-  // The cache version is ALWAYS the server-derived one (here the slot's
-  // key-derived version, NEVER the client `?v=`), so an attacker can't loop
-  // arbitrary `?v=` to mint unbounded per-call-billed transforms.
   return serveTransformedImage({
     request,
     key,
@@ -115,15 +81,6 @@ function serveSlotImage(args: {
   });
 }
 
-/**
- * The public invite payload for one slug, as both public reads answer it. It is
- * personalised and edit-sensitive (hero image URL, theme, copy), so it is never
- * served stale: organiser edits surface on the guest invite's next load. The
- * image *bytes* stay immutable (their URL is version-busted), but this JSON that
- * hands out those URLs is `no-store`. An unknown slug is 404 `Not found`; a
- * database failure is a generic 500. One function, so the path read and the
- * body read cannot drift apart.
- */
 function publicInvite(db: Db, slug: string, set: Context["set"]) {
   set.headers["cache-control"] = "no-store";
   return inviteService.getForSlug(slug).pipe(
@@ -205,29 +162,10 @@ export const createInvitePublicRoutes = (
         return { error: "Not found" };
       }
       const slot = params.slot;
-      // Bounded, allowlisted variant (?variant=) + Accept-negotiated output
-      // format. Both collapse to a fixed value, so the transform-URL/format
-      // cardinality per slot is capped (4 variants × 3 formats) — keeps the edge
-      // cache hot and denies an attacker unbounded distinct transform URLs.
-      // (The client's `?v=` is intentionally NOT read here — the cache version is
-      // derived server-side from the SLOT's own R2 key below.)
       const variant = resolveVariant((query as Record<string, string | undefined>).variant);
       const format = negotiateFormat(request.headers.get("accept"));
       return runCire(
         Effect.gen(function* () {
-          // Resolve the slug → image key + authoritative content version FIRST.
-          // This is a cheap, indexed D1 read and it's required before we can key
-          // the cache: the cache-key version is derived SERVER-SIDE from the
-          // SLOT's own R2 key (`versionFromKey`, NOT the client `?v=`). Slugs are
-          // public, so if we keyed on the raw `?v=` an attacker could loop
-          // ?v=1,2,3… on a valid slug to force unbounded cache-missing, per-call-
-          // billed transforms, defeating the bounded-cardinality cost guarantee.
-          // The client may still SEND `?v=` (the frontend uses it for
-          // browser-cache busting and it equals the key-derived version anyway)
-          // but it MUST NOT influence this key. By design this DB read now runs
-          // on EVERY request — it's cheap and is the source of the authoritative
-          // version; the expensive work (R2 read + Images binding call) is still
-          // skipped on a cache hit below.
           const image = yield* inviteService.imageKeyForSlug(params.slug, slot);
           const { key } = image;
           if (!key) {
@@ -235,19 +173,6 @@ export const createInvitePublicRoutes = (
             return { error: "Not found" };
           }
 
-          // Session gate for the closing section's motif. The note beside it is
-          // withheld from the public `GET /:slug` (see `getForSlug`) because it
-          // is addressed to the invited household; the image has to be held to
-          // the same line or the gate is only half a gate — the URL is derivable
-          // from the public slug. A valid session must ALSO belong to this
-          // wedding, else any guest of any wedding could read this one's motif.
-          //
-          // 404, not 401/403: an unclaimed visitor should not learn whether a
-          // closing image exists, and the route already 404s a slot with no key.
-          //
-          // An organiser session is not a household session, so the portal
-          // links these slots at the organiser image route instead
-          // (`createInviteImageServeRoutes`).
           if (slotRequiresSession(slot)) {
             const token = parseSessionToken(request.headers.get("cookie"));
             const familyId = token
@@ -291,7 +216,6 @@ export const createInvitePublicRoutes = (
           ),
           Effect.catchDefect(() =>
             Effect.gen(function* () {
-              // The slot, never the slug: the slug is the couple's names.
               yield* Effect.logError("invite image serve failed", { slot });
               set.status = 500;
               return { error: "Internal error" };
@@ -301,21 +225,10 @@ export const createInvitePublicRoutes = (
       );
     })
     .get("/:slug/event/:eventId/image", ({ params, query, request, set }) => {
-      // Per-event image serve — the events analogue of `/:slug/image/:slot`.
-      // Bounded, allowlisted variant (?variant=) + Accept-negotiated format, both
-      // collapsing to a fixed value so the transform-URL cardinality stays capped.
-      // Event images render SHARP (no blur override). The cache version is derived
-      // SERVER-SIDE from the event's R2 key (events have no `updatedAt`), NEVER the
-      // client `?v=` — so an attacker can't loop `?v=` to mint unbounded, per-call-
-      // billed transforms.
       const variant = resolveVariant((query as Record<string, string | undefined>).variant);
       const format = negotiateFormat(request.headers.get("accept"));
       return runCire(
         Effect.gen(function* () {
-          // Resolve slug + event id → image key (+ key-derived version) FIRST.
-          // The join scopes the event id to the wedding named by the slug, so a
-          // cross-wedding event id matches no row → EventNotFound → 404 (no tenant
-          // leak). A present event with a null key is a legitimate "no image" → 404.
           const { key, version } = yield* eventImageService.imageKeyForEvent(
             params.slug,
             params.eventId,
@@ -431,7 +344,6 @@ export const createInviteImageServeRoutes = (
                 images: deps.images,
               }).pipe(
                 Effect.provideService(AssetsR2Service, deps.assets as AssetsBucket),
-                // A key that is absent from R2 is a stale reference, not a fault.
                 Effect.catchTag("AssetR2Error", () =>
                   Effect.sync(() => {
                     set.status = 404;
@@ -489,8 +401,6 @@ export const createInviteOrganiserRoutes = (
   designs: readonly DesignMeta[] = DESIGNS,
 ) =>
   new Elysia({ prefix: "/api/organiser" })
-    // Per-IP cap on the invite builder, mounted first: a refused request costs
-    // no session lookup, token verify or role-gate query.
     .use(rateLimitMiddleware(limiter))
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
@@ -499,11 +409,6 @@ export const createInviteOrganiserRoutes = (
           set.status = 500;
           return { error: "Internal error" };
         }
-        // `?include=faqs` adds the FAQ entries, read beside the customisation.
-        // Only the builder's first load asks for them; the other readers of this
-        // route (the getting-started checklist, the guest table) leave them
-        // out, so they pay nothing for a list they never show. The writes answer
-        // without them too.
         const withFaqs = query.include === "faqs";
         return runCire(
           Effect.gen(function* () {
@@ -534,8 +439,6 @@ export const createInviteOrganiserRoutes = (
         );
       }),
     )
-    // Invite WRITES — owner or editor co-host (weddingEditor). Viewers keep the
-    // read above; any mutation answers 403 read_only_role.
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
@@ -585,8 +488,6 @@ export const createInviteOrganiserRoutes = (
                 return yield* inviteService.upsertTheme(weddingId, weddingSlug, body);
               }).pipe(
                 Effect.provideService(DbService, db),
-                // A bad colour (allow-list miss) or unknown font (enum miss) both
-                // surface here as a ParseError → 400, never persisted.
                 Effect.catchTag("SchemaError", () =>
                   Effect.sync(() => {
                     set.status = 400;
@@ -605,11 +506,6 @@ export const createInviteOrganiserRoutes = (
           },
           manualParse,
         )
-        // Which design pack the invite renders as. The id must be in the
-        // catalog (unknown → 422, so a newer organiser build can't half-save)
-        // and a premium design requires Crimson or the wedding's one-off
-        // `premium_templates` entitlement (403 otherwise — the client greys
-        // locked cards out, but the server is the gate).
         .put(
           "/invite/design",
           async ({ request, weddingId, weddingSlug, weddingTier, set }) => {
@@ -627,9 +523,6 @@ export const createInviteOrganiserRoutes = (
                   return { error: "Unknown design" };
                 }
                 if (design.tier === "premium") {
-                  // Crimson includes every premium design; a wedding below it
-                  // needs the one-off `premium_templates` entitlement. The tier
-                  // is the one `weddingEditor` read with the caller's role.
                   const entitled = yield* tierService.hasPremiumTemplates(weddingId, weddingTier);
                   if (!entitled) {
                     set.status = 403;
@@ -657,11 +550,6 @@ export const createInviteOrganiserRoutes = (
           },
           manualParse,
         )
-        // Which envelope guests open before the invite, or none (`null`, which
-        // always saves). An id must be in the catalog (unknown → 422), and
-        // every envelope is premium: it needs Crimson or the wedding's one-off
-        // `premium_templates` entitlement (403 otherwise). The guest read applies
-        // the same rule again, so a wedding that later loses it shows none.
         .put(
           "/invite/envelope",
           async ({ request, weddingId, weddingSlug, weddingTier, set }) => {
@@ -681,7 +569,6 @@ export const createInviteOrganiserRoutes = (
                   set.status = 422;
                   return { error: "Unknown envelope" };
                 }
-                // The tier is the one `weddingEditor` read with the caller's role.
                 const entitled = yield* tierService.hasPremiumTemplates(weddingId, weddingTier);
                 if (!entitled) {
                   set.status = 403;
@@ -708,9 +595,6 @@ export const createInviteOrganiserRoutes = (
           },
           manualParse,
         )
-        // Which sections show on the guest invite. A partial body: each key
-        // present sets that section's switch, and a body naming no section is
-        // a 400. The content of a switched-off section is kept untouched.
         .put(
           "/invite/visibility",
           async ({ request, weddingId, weddingSlug, set }) => {
@@ -756,8 +640,6 @@ export const createInviteOrganiserRoutes = (
             }
             const slot = params.slot;
 
-            // Reject oversized uploads before reading the body (a CDN may strip
-            // Content-Length, so the post-read byte check below is the real cap).
             const declared = request.headers.get("content-length");
             if (declared) {
               const n = Number.parseInt(declared, 10);
@@ -781,7 +663,6 @@ export const createInviteOrganiserRoutes = (
               return { error: "Image too large (max 5MB)" };
             }
 
-            // Trust the bytes, not the declared Content-Type.
             const contentType = detectImageType(bytes);
             if (!contentType) {
               set.status = 415;
@@ -846,16 +727,6 @@ export const createInviteOrganiserRoutes = (
             ),
           );
         })
-        // Save (or reset, with `crop: null`) the crop rectangle for a wedding-slot
-        // image. The rectangle is validated server-side (each value 0..1, w/h > 0,
-        // x+w ≤ 1, y+h ≤ 1) — an out-of-range box is a ParseError → 400, never
-        // persisted (it is interpolated into a guest-facing inline style). The
-        // save bumps the row's `updatedAt`, so the guest invite's next no-store
-        // read picks up the new crop.
-        //
-        // `screen` (optional, default `desktop`) targets the hero's phone
-        // rectangle (migration 0046). Only the hero renders at both viewport
-        // aspects, so `screen: "mobile"` on any other slot is a 400.
         .put(
           "/invite/image/:slot/crop",
           async ({ request, params, weddingId, weddingSlug, set }) => {
@@ -904,12 +775,6 @@ export const createInviteOrganiserRoutes = (
           },
           manualParse,
         )
-        // Per-event image upload (one optional image per event; re-upload
-        // REPLACES). Same controls as the wedding-slot upload above: weddingEditor
-        // gate (owner OR editor co-host), per-IP rate limit, 5 MB cap (declared +
-        // post-read), magic-byte JPEG/PNG/WebP sniff. The service additionally checks
-        // the event belongs to :weddingId (EventNotFound → 404) so an organiser
-        // can't write an image onto another wedding's event.
         .post(
           "/events/:eventId/image",
           async ({ request, params, weddingId, weddingSlug, set }) => {
@@ -919,8 +784,6 @@ export const createInviteOrganiserRoutes = (
             }
             const eventId = params.eventId;
 
-            // Reject oversized uploads before reading the body (a CDN may strip
-            // Content-Length, so the post-read byte check below is the real cap).
             const declared = request.headers.get("content-length");
             if (declared) {
               const n = Number.parseInt(declared, 10);
@@ -944,7 +807,6 @@ export const createInviteOrganiserRoutes = (
               return { error: "Image too large (max 5MB)" };
             }
 
-            // Trust the bytes, not the declared Content-Type.
             const contentType = detectImageType(bytes);
             if (!contentType) {
               set.status = 415;
@@ -1018,11 +880,6 @@ export const createInviteOrganiserRoutes = (
             ),
           );
         })
-        // Save (or reset, with `crop: null`) the crop rectangle for an event's
-        // image. Same validation as the wedding-slot crop route (out-of-range →
-        // 400, never persisted). The service additionally checks the event belongs
-        // to :weddingId (EventNotFound → 404), so an organiser can't write a crop
-        // onto another wedding's event.
         .put(
           "/events/:eventId/image/crop",
           async ({ request, params, weddingId, set }) => {
@@ -1035,8 +892,6 @@ export const createInviteOrganiserRoutes = (
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(ImageCropBody)(raw);
-                // Event images render at a single aspect — only the hero has a
-                // phone rectangle (0046), so a mobile-targeted save here is a 400.
                 if (body.screen === "mobile") {
                   set.status = 400;
                   return { error: "Only the hero image has a phone crop" };

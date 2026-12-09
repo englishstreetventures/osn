@@ -11,7 +11,7 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-09
 ---
 # Identity Model
 
@@ -131,6 +131,7 @@ Never rewrite the file to recover. By then `osn-db-dev` has almost always applie
 **Key invariants:**
 - Multiple profiles from the same account **can be in the same org** — one might be admin, another a member. This is by design.
 - Org ownership is per-profile, and it changes in two places only, both by succession. The hard delete of the owner's account passes each organisation it owns to the successor the person named, else the longest-standing other admin, else the longest-standing other member (made admin), and deletes it when there is none or the person chose `delete` ([[account-deletion#Organisations the person owns]]). And the member it passed to may **decline** it (`POST /organisations/:handle/decline-ownership`, `declineOwnership`) within 30 days of receiving it, as `owner_inherited_at` records (`GET` on the same path answers whether the caller may, and until when, with the same refusals, writing nothing): it passes on by the same order, leaving out the decliner's own account, or is deleted when there is none, and the decliner leaves it. Each new owner by succession gets `owner_inherited_at` = now and an email with the decline link ([[account-deletion#Emails]]). An owner who created the organisation cannot decline it (409 `not_declinable`), and nor can one who received it more than 30 days ago; either can delete it. No route hands an organisation to a member of the owner's choosing, and `deleteProfile` refuses a profile that owns an organisation, and deletes nothing once its profile has become an owner since its read (each statement carries the check).
+- An organisation is never deleted without the forget of its billing queued: the owner's delete, a decline with no one to pass to, and the hard delete each queue it in the batch that deletes the organisation, on the same condition, and osn-api calls the billing Worker's `forget` until it answers `ok: true` ([[account-deletion#Organisation billing]]). That erases what the Worker holds when the forget answers. A checkout cire-api allowed just before the deletion that reaches the Worker afterwards makes a customer nothing forgets, so production checkout stays off until the Worker refuses to create a customer again under a reference it has forgotten ([[account-deletion-laws#What the proofs and the tests do not show]]).
 - The `listMembers` service return **never includes `accountId`** — defence in depth against correlation leakage.
 - Admins add and remove plain members; only the owner grants admin, removes an admin or changes a role, and the owner itself cannot be removed. Each membership write (`addMember`, `removeMember`, `updateMemberRole`, `updateOrganisation` in `osn/api/src/services/organisation.ts`) checks in one statement and writes in another, so the write carries what the checks read: the caller's admin row (a non-owner's add, removal or update), the member's row and, for a non-owner's removal, its plain-member role. A caller demoted, or a member promoted or removed, in between changes nothing, and the write is refused with the message the checks would give now. `ownerId` changes only by succession — the hard delete of the owner's account, or a decline — each in a batch that also deletes the old owner's membership rows (the decline deletes the decliner's row first, while the owner is still the decliner, so the guard every statement carries still holds). So `addMember`'s owner-only admin grant, which inserts from the caller's own admin row, grants nothing after a stale read of the owner; `updateMemberRole` writes only while `organisations.owner_id` is still the caller; and the owner's own `removeMember` and `deleteOrganisation` write only while the caller still owns the organisation: an old owner's write in flight across a decline changes nothing and is refused with the message the checks give now. Tests: `osn/api/tests/services/organisation.test.ts` ("an old owner's removal held across a decline…", "…delete held across a decline…", `declineOwnership`), and on D1 `osn/api/tests/d1/account-hard-delete.test.ts` ("a decline of an organisation received by succession, on D1").
 
@@ -162,6 +163,8 @@ Every one of these values is on the reserved OIDC client-id deny-list (`RESERVED
 Access tokens live only in the page's memory: `@osn/client` writes no token to storage ([[#Client Storage Model]]), so a script that can read `localStorage` finds none to carry off. A 5-minute TTL caps what a token taken from a running page is worth — the companion is the client's `authFetch`, which renews the token through the HttpOnly refresh cookie before it expires and on a 401 ([[sessions#Renewal in the browser]]). Third-party OAuth clients receive `expires_in: 300` in the `/token` response.
 
 **Issuer pinning.** Access and step-up JWTs are signed with `iss = AuthConfig.issuerUrl` and every verify pins `issuer` with a **30s `clockTolerance`** (`signJwt` / `verifyJwt` in `osn/api/src/services/auth/helpers.ts`). A token minted by a different OSN deployment is rejected. The downstream `@shared/osn-auth-client` verifier carries the same contract — rollout is **verifier-first**: the tolerant verifier must deploy before the signer enforces `iss`, or every legacy iss-less token would be rejected the instant the signer rolls out.
+
+The downstream verifier ([verify.ts](../../shared/osn-auth-client/src/verify.ts), [jwks-cache.ts](../../shared/osn-auth-client/src/jwks-cache.ts)) keeps a flood of junk tokens from reaching the issuer. Only a signature that fails against a key it did find forces a fresh JWKS fetch; an unknown `kid` is final, so the negative cache holds. The cache bounds its negative entries, shares one fetch among concurrent callers, times each fetch out, and limits forced refetches per `kid`: kids are public, so without these a caller could drive one upstream fetch per request. The verifier requires `exp` and ignores a trailing slash on `iss`. An expected issuer that is set but empty fails closed; one left undefined is not checked.
 
 ### Server-side sessions (Copenhagen Book C1)
 
@@ -292,6 +295,8 @@ enrol a passkey — see [[recovery-codes]] and [[account-recovery-factors]].
 | ARC S2S | No profile context | Service-to-service only |
 | Login response | `{ session, profile: PublicProfile }` | Wire format + SDK types renamed to match identity model |
 
+Deleting one profile (`osn/api/src/services/profile.ts`) does not reach these rows: Pulse RSVPs and Zap chat memberships that name it stay, keyed on a profile id nothing resolves, and do nothing. Account erasure is different; it fans out to every app ([[account-deletion]]).
+
 ## Privacy Rules
 
 1. **`accountId` never appears in**: API responses, JWT claims (except refresh tokens, which only the account holder sees), log entries (enforced via redaction deny-list), metric attributes, span attributes, or any data sent to other services. Exceptions: the account deletion's erasure call to each app (`POST /internal/account-deleted`, once the deletion window has passed), where it keys the app's record of the erasure so a repeat answers the same, and the data export's call to each app (`account_id` beside the profile ids). No other call to an app carries it: the deletion preview and Pulse's session end send the profile ids alone ([[account-deletion#The app contract]]). An app also reads it back from `/internal/step-up/verify`, for the person who stepped up to that app's own deletion purpose; for a host's removal of their Cire data, that answer adds every profile id of the account, released only to a request the person confirmed on Musubi ([[step-up#App step-up requests]]).
@@ -307,7 +312,7 @@ Settings-surface operations over an account's existing credentials. All routes b
 
 | Endpoint | Purpose | Step-up required? |
 |----------|---------|-------------------|
-| `GET /passkeys` | List credentials with label / created / last-used / backup-eligible flags | No |
+| `GET /passkeys` | List credentials with label / created / last-used / backup-eligible flags. Never the `credentialId`: a bundled dependency could read it and learn which authenticator models a person uses, for targeted phishing | No |
 | `PATCH /passkeys/:id` | Rename (label-only, 1–64 chars trimmed) | No |
 | `DELETE /passkeys/:id` | Remove + invalidate other sessions + write `security_events{kind: "passkey_delete"}` | **Yes** |
 

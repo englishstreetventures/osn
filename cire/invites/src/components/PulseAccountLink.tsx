@@ -60,11 +60,6 @@ interface PulseAccountLinkProps {
   class?: string;
 }
 
-/**
- * The account's picture, or its initial on the account circle when there is
- * none, it is not an absolute https URL, or it will not load: `@cire/ui`'s
- * `PersonAvatar`, which keeps those guards for every cire surface.
- */
 function AccountPicture(props: { account: SignedInAccount }) {
   return (
     <PersonAvatar
@@ -76,11 +71,8 @@ function AccountPicture(props: { account: SignedInAccount }) {
   );
 }
 
-/** Picture, display name and `@handle`, side by side. */
 function AccountCard(props: { account: SignedInAccount }) {
   return (
-    // `min-w-0 max-w-full`: a long name or handle truncates inside the box
-    // rather than pushing it past the panel on a phone.
     <div class="flex max-w-full min-w-0 items-center gap-3">
       <AccountPicture account={props.account} />
       <span class="flex min-w-0 flex-col">
@@ -98,12 +90,10 @@ function AccountCard(props: { account: SignedInAccount }) {
 }
 
 export function PulseAccountLink(props: PulseAccountLinkProps) {
-  // Sends the cire OSN session cookie and throws `AuthExpiredError` on a 401.
   const authFetch = createAuthFetch({ apiBase: props.apiUrl });
 
   const [linking, setLinking] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  // A sign-in that lapsed since the invite loaded: offer sign-in again.
   const [expired, setExpired] = createSignal(false);
 
   const linked = () => props.state.linkedGuestIds.includes(props.member.guestId);
@@ -122,15 +112,11 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
     setError(null);
     setLinking(true);
     try {
-      // No body: the server links the member this session chose. The guest
-      // and OSN cookies ride the same credentialed request.
       const res = await authFetch(`${props.apiUrl}/api/account/link`, {
         method: "POST",
         credentials: "include",
       });
       if (res.status === 201 || res.status === 409) {
-        // 409 already-linked is success-shaped here — unless the server
-        // says no member is chosen, which the page fixes by asking again.
         const code = res.status === 409 ? await failureCode(res) : undefined;
         if (code === "member_required") {
           props.onNotYou();
@@ -201,7 +187,6 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
       </p>
 
       <Switch>
-        {/* Linked, and this browser is signed in as that account. */}
         <Match when={linked() && account()}>
           {(acct) => (
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -218,15 +203,12 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
             </div>
           )}
         </Match>
-        {/* Linked, signed in as someone else: show neither account. */}
         <Match when={linked() && signedIn()}>
           <p class="text-text text-ui-sm mb-3 font-light">
             {props.member.firstName} is linked to a different musubi account.
           </p>
           {notYouButton()}
         </Match>
-        {/* Linked, not signed in on this browser. Only the linked account can
-            release the seat, so managing it starts with signing in. */}
         <Match when={linked()}>
           <div class="flex flex-wrap items-center gap-3">
             <p class="text-text text-ui-sm font-light">
@@ -238,7 +220,6 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
             {notYouButton()}
           </div>
         </Match>
-        {/* Not linked, signed in: name the account before anything is bound. */}
         <Match when={account()}>
           {(acct) => (
             <div class="flex flex-col gap-3">
@@ -260,7 +241,6 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
             </div>
           )}
         </Match>
-        {/* Not linked, not signed in (or signed in with no account to show). */}
         <Match when={true}>
           <Button variant="cta" type="button" onClick={signIn} class="self-start">
             Sign in with musubi
@@ -277,7 +257,6 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
   );
 }
 
-/** The machine-readable `error` code of a refusal, if its body has one. */
 async function failureCode(res: Response): Promise<string | undefined> {
   const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
   return typeof body?.error === "string" ? body.error : undefined;
