@@ -1280,6 +1280,99 @@ describe("a wedding's delete and restore", () => {
     expect(weddingRow(db, "w")?.deletedAt).toEqual(elsewhere);
     expect(bystanderRows(db)).toEqual(bystander);
   });
+
+  it("a restore that finds the wedding deleted after the record's time leaves it deleted and held, live or dry", async () => {
+    const db = makeDb();
+    seedOwned(db);
+    const liveDeleteAt = UNTIL_MS + 10 * MIN;
+    await liveDelete(db, "w", Q, liveDeleteAt);
+    const bystander = bystanderRows(db);
+    const rows = rowsOf(db);
+    const { bucket } = await bucketWith([deleted("w", P, at(10)), restored("w", Q, at(20))]);
+    const neither = { wedding_deleted: { unchanged: 1 }, wedding_restored: { unchanged: 1 } };
+
+    const [dry] = await replayAll(db, bucket, { dryRun: true });
+    expect(tally(dry!.counts)).toEqual(neither);
+    const [result] = await replayAll(db, bucket);
+
+    expect(tally(result!.counts)).toEqual(neither);
+    expect(rowsOf(db)).toEqual(rows);
+    expect(weddingRow(db, "w")).toMatchObject({
+      deletedAt: seconds(liveDeleteAt),
+      deletedByOsnProfileId: Q,
+    });
+    expect(holdsOf(db).map((h) => [h.weddingId, h.deletedAt, h.releasedAt])).toEqual([
+      ["w", seconds(liveDeleteAt), null],
+    ]);
+    expect(await operatorEntries(bucket)).toEqual([]);
+    expect(bystanderRows(db)).toEqual(bystander);
+  });
+
+  it("a second run after a later erasure of the sole owner never restores the wedding, and counts every record unchanged", async () => {
+    const seed = (db: TestDb) => {
+      wedding(db, "w_sole");
+      seat(db, "w_sole", P, "owner");
+      signedIn(db, P);
+      seedBystander(db);
+    };
+    const live = makeDb();
+    seed(live);
+    const records = [
+      await liveDelete(live, "w_sole", P, at(10)),
+      await liveRestore(live, "w_sole", P, at(20)),
+      await liveErase(live, "account_erased", at(30)),
+    ];
+    const db = makeDb();
+    seed(db);
+    const bystander = bystanderRows(db);
+    const { bucket } = await bucketWith(records);
+
+    const first = await replayAll(db, bucket);
+    expect(tallyAll(first)).toEqual({
+      account_erased: { applied: 1 },
+      wedding_deleted: { unchanged: 1 },
+      wedding_restored: { unchanged: 1 },
+    });
+    expect(weddingRow(db, "w_sole")?.deletedAt).toEqual(seconds(at(30)));
+    expect(seatsOf(db, "w_sole")).toEqual([]);
+    const after = rowsOf(db);
+
+    const budget = ERASED_ONCE_COST + CIRE_REPLAY_COST.wedding - 1;
+    const weddingCall = await replay(db, bucket, { budget });
+    expect(weddingCall.cursor).not.toBeNull();
+    expect(tally(weddingCall.counts)).toEqual({
+      wedding_deleted: { unchanged: 1 },
+      wedding_restored: { unchanged: 1 },
+    });
+    expect(weddingRow(db, "w_sole")?.deletedAt).toEqual(seconds(at(30)));
+    const accountCall = await replay(db, bucket, { cursor: weddingCall.cursor });
+    expect(accountCall.cursor).toBeNull();
+
+    expect(tallyAll([weddingCall, accountCall])).toEqual({
+      account_erased: { unchanged: 1 },
+      wedding_deleted: { unchanged: 1 },
+      wedding_restored: { unchanged: 1 },
+    });
+    expect(rowsOf(db)).toEqual(after);
+    expect(holdsOf(db)).toEqual([]);
+    expect(bystanderRows(db)).toEqual(bystander);
+  });
+
+  it("a restore stamped in the same second as the deletion it finds still restores the wedding", async () => {
+    const db = makeDb();
+    seedOwned(db);
+    const bystander = bystanderRows(db);
+    const { bucket } = await bucketWith([deleted("w", P, at(10)), restored("w", Q, at(10) + 100)]);
+    const [result] = await replayAll(db, bucket);
+
+    expect(weddingRow(db, "w")).toMatchObject({ deletedAt: null, deletedByOsnProfileId: null });
+    expect(holdsOf(db)).toEqual([]);
+    expect(tally(result!.counts)).toEqual({
+      wedding_deleted: { unchanged: 1 },
+      wedding_restored: { unchanged: 1 },
+    });
+    expect(bystanderRows(db)).toEqual(bystander);
+  });
 });
 
 describe("a run", () => {

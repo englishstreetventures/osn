@@ -510,7 +510,9 @@ function weddingStep(record: WeddingRecord, state: WeddingState): WeddingStep {
           : state,
     };
   }
-  if (state.deletedAtS === null) return { refused: false, next: state };
+  if (state.deletedAtS === null || state.deletedAtS > sec(record.at)) {
+    return { refused: false, next: state };
+  }
   if (state.deletedAtS <= sec(record.at) - RESTORE_WINDOW_S) return { refused: true, next: state };
   return { refused: false, next: { deletedAtS: null, deletedBy: null } };
 }

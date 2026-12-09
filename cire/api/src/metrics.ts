@@ -1941,7 +1941,7 @@ export const metricDeletionReplayRecord = (
 const deletionReplayHolds = createCounter<{ action: "placed" | "released"; dry_run: boolean }>({
   name: CIRE_METRICS.deletionReplayHolds,
   description:
-    "Weddings a replay after a restore of cire-db held from the purge, and holds the operator released",
+    "Holds a replay after a restore of cire-db placed, or moved to a wedding's new deletion (both placed), and holds the operator released",
   unit: "{wedding}",
 });
 
