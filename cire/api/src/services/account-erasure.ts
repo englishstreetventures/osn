@@ -31,12 +31,7 @@ import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
-import {
-  accountLinksWhere,
-  accountLinkService,
-  clearViaLinkFor,
-  viaLinkRepliesWhere,
-} from "./account-link";
+import { accountLinksWhere, clearViaLinkFor, viaLinkRepliesWhere } from "./account-link";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
 
@@ -1073,6 +1068,8 @@ const countOf = (table: SQLiteTable, where: SQL): SQL =>
 const countIn = <K extends string>(rows: ReadonlyArray<Record<K, number>>, key: K): number =>
   rows.reduce((sum, row) => sum + Number(row[key]), 0);
 
+const restoredBeforeS = (untilMs: number): number => Math.ceil(untilMs / 1_000);
+
 /**
  * Soft-deletes each listed wedding that is live, as the live erasure's
  * per-wedding batch does: `deleted_at` is the record's time (`atMs`, kept in
@@ -1118,11 +1115,14 @@ export function replayDeleteWeddings(input: {
 }
 
 /**
- * Takes each listed seat, with its notice row, and no other seat. A listed
- * owner seat stays when taking the listed seats would leave a live wedding
- * with no owner seat on the restored rows: every owner seat there is listed.
- * The answer names each such wedding, for the operator; seats below owner
- * there still go. A seat already gone is neither taken nor named.
+ * Takes each listed seat the restore wrote, with its notice row, and no other
+ * seat: one whose `created_at` is before the second the restore finished
+ * (`untilMs`, rounded up). A listed seat given since stays and is not named;
+ * it counts as another owner. A listed owner seat stays when taking the
+ * listed seats would leave a live wedding with no owner seat on the restored
+ * rows: every owner seat there goes. The answer names each such wedding, for
+ * the operator; seats below owner there still go. A seat already gone is
+ * neither taken nor named.
  *
  * One batch: the guarded delete, the notice rows of the listed seats now
  * gone, and a read of the listed seats still standing, which after the
@@ -1133,6 +1133,7 @@ export function replayDeleteWeddings(input: {
  */
 export function replayRemoveSeats(input: {
   readonly seats: ReadonlyArray<ReplaySeat>;
+  readonly untilMs: number;
   readonly dryRun: boolean;
 }): Effect.Effect<
   { readonly removed: number; readonly wouldLeaveNoOwner: ReadonlyArray<string> },
@@ -1148,11 +1149,12 @@ export function replayRemoveSeats(input: {
     const listedPairs = sql`(SELECT json_extract(value, '$.weddingId'), json_extract(value, '$.profileId') FROM json_each(${listed}))`;
     const isListed = (wedding: SQL, profile: SQL) =>
       sql`(${wedding}, ${profile}) IN ${listedPairs}`;
-    const seatListed = isListed(
-      outerColumn(weddingHosts.weddingId),
-      outerColumn(weddingHosts.osnProfileId),
+    const restoredS = restoredBeforeS(input.untilMs);
+    const seatListed = allOf(
+      isListed(outerColumn(weddingHosts.weddingId), outerColumn(weddingHosts.osnProfileId)),
+      sql`${outerColumn(weddingHosts.createdAt)} < ${restoredS}`,
     );
-    const seatMayGo = sql`(${weddingHosts.role} <> 'owner' OR NOT EXISTS (SELECT 1 FROM ${weddings} seat_wedding WHERE seat_wedding.id = ${outerColumn(weddingHosts.weddingId)} AND seat_wedding.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM ${weddingHosts} other_owner WHERE other_owner.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND other_owner.role = 'owner' AND (other_owner.wedding_id, other_owner.osn_profile_id) NOT IN ${listedPairs}))`;
+    const seatMayGo = sql`(${weddingHosts.role} <> 'owner' OR NOT EXISTS (SELECT 1 FROM ${weddings} seat_wedding WHERE seat_wedding.id = ${outerColumn(weddingHosts.weddingId)} AND seat_wedding.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM ${weddingHosts} other_owner WHERE other_owner.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND other_owner.role = 'owner' AND ((other_owner.wedding_id, other_owner.osn_profile_id) NOT IN ${listedPairs} OR other_owner.created_at >= ${restoredS})))`;
 
     if (input.dryRun) {
       const rows = yield* replayQuery("removeSeats", () =>
@@ -1324,13 +1326,17 @@ function replayByProfile(
 /**
  * Clears the "signed in" mark on the replies the seats linked to the account
  * sent, then deletes the guest account links naming `accountId` or one of
- * `profileIds`, through the live guest removal (`accountLinkService`), and
- * nothing else: a link the restored rows hold for another account stays.
- * Answers what it removed, or a dry run what it would, in one read.
+ * `profileIds`, and nothing else: a link the restored rows hold for another
+ * account stays, and so does one made since the restore, linked at or after
+ * the second the restore finished (`untilMs`, rounded up), with the mark on
+ * the replies sent through it. One batch, the mark first, as the live guest
+ * removal sends it (`accountLinkService.removeForAccount`). Answers what it
+ * removed, or a dry run what it would, in one read.
  */
 export function replayRemoveGuestLinks(input: {
   readonly accountId: string;
   readonly profileIds: ReadonlyArray<string>;
+  readonly untilMs: number;
   readonly dryRun: boolean;
 }): Effect.Effect<
   { readonly removedLinks: number; readonly clearedReplies: number },
@@ -1338,13 +1344,20 @@ export function replayRemoveGuestLinks(input: {
   DbService
 > {
   return Effect.gen(function* () {
-    if (!input.dryRun) {
-      return yield* accountLinkService
-        .removeForAccount({ accountId: input.accountId, profileIds: input.profileIds })
-        .pipe(Effect.mapError(() => new ReplayErasureError({ stage: "removeGuestLinks" })));
-    }
     const db = yield* DbService;
-    const links = accountLinksWhere(input.accountId, input.profileIds);
+    const links = allOf(
+      accountLinksWhere(input.accountId, input.profileIds),
+      sql`${guestAccountLinks.linkedAt} < ${restoredBeforeS(input.untilMs)}`,
+    );
+    if (!input.dryRun) {
+      const [cleared, deleted] = yield* replayQuery("removeGuestLinks", () =>
+        commitBatchResults(db, [
+          clearViaLinkFor(db, links),
+          db.delete(guestAccountLinks).where(links),
+        ]),
+      );
+      return { removedLinks: rowsChanged(deleted), clearedReplies: rowsChanged(cleared) };
+    }
     const rows = yield* replayQuery("removeGuestLinks", () =>
       db.all<{ removedLinks: number; clearedReplies: number }>(
         sql`SELECT ${countOf(guestAccountLinks, links)} AS removedLinks, ${countOf(rsvps, viaLinkRepliesWhere(db, links))} AS clearedReplies`,

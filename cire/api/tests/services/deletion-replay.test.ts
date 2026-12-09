@@ -844,6 +844,91 @@ describe("the records of one account", () => {
     expect(bystanderRows(db)).toEqual(bystander);
   });
 
+  it("a listed seat given once the restore finished stays, names no wedding, and counts as another owner", async () => {
+    const seatAt = (db: TestDb, w: string, profile: string, atMs: number) =>
+      db
+        .insert(weddingHosts)
+        .values({
+          id: `whost_${w}_${profile}`,
+          weddingId: w,
+          osnProfileId: profile,
+          addedByOsnProfileId: Q,
+          role: "owner",
+          createdAt: new Date(atMs),
+        })
+        .run();
+    const db = makeDb();
+    wedding(db, "w_back");
+    seatAt(db, "w_back", P, UNTIL_MS);
+    wedding(db, "w_edge");
+    seatAt(db, "w_edge", P, UNTIL_MS - S);
+    seat(db, "w_edge", Q, "owner");
+    wedding(db, "w_pair");
+    seatAt(db, "w_pair", P, UNTIL_MS - S);
+    seatAt(db, "w_pair", P2, UNTIL_MS);
+    seedBystander(db);
+    const bystander = bystanderRows(db);
+    const { bucket } = await bucketWith([
+      erasure(
+        "organiser_data_removed",
+        at(30),
+        outcome({
+          removedSeats: [
+            { weddingId: "w_back", profileId: P },
+            { weddingId: "w_edge", profileId: P },
+            { weddingId: "w_pair", profileId: P },
+            { weddingId: "w_pair", profileId: P2 },
+          ],
+        }),
+      ),
+    ]);
+
+    const [result] = await replayAll(db, bucket);
+    expect(tally(result!.counts)).toEqual({ organiser_data_removed: { applied: 1 } });
+    expect(seatsOf(db, "w_back")).toEqual([{ profile: P, role: "owner" }]);
+    expect(seatsOf(db, "w_edge")).toEqual([{ profile: Q, role: "owner" }]);
+    expect(seatsOf(db, "w_pair")).toEqual([{ profile: P2, role: "owner" }]);
+    expect(await operatorEntries(bucket)).toEqual([]);
+    expect(bystanderRows(db)).toEqual(bystander);
+  });
+
+  it("a replayed guest_links_removed leaves a link made once the restore finished, and the mark on the reply sent through it", async () => {
+    const db = makeDb();
+    seedNamed(db, "w_links", Q, P, ACCOUNT);
+    seedNamed(db, "w_linked_later", Q, P, ACCOUNT);
+    const linkedAt = (w: string, atMs: number) =>
+      db.run(
+        sql.raw(
+          `UPDATE guest_account_links SET linked_at = ${Math.floor(atMs / S)} WHERE id = 'gal_${w}'`,
+        ),
+      );
+    linkedAt("w_links", UNTIL_MS - S);
+    linkedAt("w_linked_later", UNTIL_MS);
+    seedBystander(db);
+    const bystander = bystanderRows(db);
+    const marks = () =>
+      db.all<{ id: string; v: number }>(
+        sql.raw(
+          "SELECT id, submitted_via_link AS v FROM rsvps WHERE id IN ('rsvp_w_links', 'rsvp_w_linked_later') ORDER BY id",
+        ),
+      );
+    const { bucket } = await bucketWith([linksRemoved(at(30))]);
+
+    const [dry] = await replayAll(db, bucket, { dryRun: true });
+    expect(tally(dry!.counts)).toEqual({ guest_links_removed: { applied: 1 } });
+    await replayAll(db, bucket);
+    expect(linkCount(db, "w_links")).toBe(0);
+    expect(linkCount(db, "w_linked_later")).toBe(1);
+    expect(marks()).toEqual([
+      { id: "rsvp_w_linked_later", v: 1 },
+      { id: "rsvp_w_links", v: 0 },
+    ]);
+    expect(bystanderRows(db)).toEqual(bystander);
+    expect(tallyAll(await replayAll(db, bucket))).toEqual({
+      guest_links_removed: { unchanged: 1 },
+    });
+  });
+
   it("An unsettled wedding is settled only by a later deletion.", async () => {
     const db = makeDb();
     wedding(db, "w");

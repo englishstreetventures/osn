@@ -35,6 +35,7 @@ const NOW = new Date("2026-12-01T00:00:00.000Z");
 const NOW_S = Math.floor(NOW.getTime() / 1000);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AT_MS = Date.parse("2026-11-28T09:30:15.789Z");
+const UNTIL_MS = NOW.getTime() + DAY_MS;
 const AT = new Date(Math.floor(AT_MS / 1000) * 1000);
 
 const ACCOUNT = "acc_erased";
@@ -294,7 +295,7 @@ describe("replayRemoveSeats", () => {
   ];
 
   const removeListed = (db: TestDb, dryRun: boolean) =>
-    run(db, replayRemoveSeats({ seats: LISTED, dryRun }));
+    run(db, replayRemoveSeats({ seats: LISTED, untilMs: UNTIL_MS, dryRun }));
 
   it("takes each listed seat and no other: beside an owner outside the list, below owner, on a deleted wedding", async () => {
     const db = makeDb();
@@ -323,7 +324,11 @@ describe("replayRemoveSeats", () => {
 
     const result = await run(
       db,
-      replayRemoveSeats({ seats: [{ weddingId: "w_pair", profileId: P }], dryRun: false }),
+      replayRemoveSeats({
+        seats: [{ weddingId: "w_pair", profileId: P }],
+        untilMs: UNTIL_MS,
+        dryRun: false,
+      }),
     );
 
     expect(result).toEqual({ removed: 1, wouldLeaveNoOwner: [] });
@@ -696,7 +701,15 @@ describe("replayRemoveGuestLinks", () => {
   }
 
   const removeLinks = (db: TestDb, dryRun: boolean) =>
-    run(db, replayRemoveGuestLinks({ accountId: ACCOUNT, profileIds: PROFILES, dryRun }));
+    run(
+      db,
+      replayRemoveGuestLinks({
+        accountId: ACCOUNT,
+        profileIds: PROFILES,
+        untilMs: UNTIL_MS,
+        dryRun,
+      }),
+    );
 
   it("clears submitted_via_link on the replies the links' seats sent before it deletes the links naming the account or a profile, and nothing else", async () => {
     const db = makeDb();
@@ -760,6 +773,7 @@ const replayCalls = (dryRun: boolean) => ({
       { weddingId: "w_sole", profileId: P },
       { weddingId: "w_theirs", profileId: P2 },
     ],
+    untilMs: UNTIL_MS,
     dryRun,
   }),
   cleanUpAccount: replayCleanUp({
@@ -782,7 +796,12 @@ const replayCalls = (dryRun: boolean) => ({
   }),
   endSessions: replayEndSessions({ profileIds: PROFILES, dryRun }),
   clearDeleters: replayClearDeleters({ profileIds: PROFILES, dryRun }),
-  removeGuestLinks: replayRemoveGuestLinks({ accountId: ACCOUNT, profileIds: PROFILES, dryRun }),
+  removeGuestLinks: replayRemoveGuestLinks({
+    accountId: ACCOUNT,
+    profileIds: PROFILES,
+    untilMs: UNTIL_MS,
+    dryRun,
+  }),
 });
 
 const STAGE_OF = {
@@ -840,7 +859,7 @@ describe("REPLAY_ERASURE_COST", () => {
         atMs: AT_MS,
         dryRun: false,
       }),
-      removeSeats: replayRemoveSeats({ seats: [], dryRun: false }),
+      removeSeats: replayRemoveSeats({ seats: [], untilMs: UNTIL_MS, dryRun: false }),
       endSessions: replayEndSessions({ profileIds: [], dryRun: false }),
       clearDeleters: replayClearDeleters({ profileIds: [], dryRun: false }),
     };

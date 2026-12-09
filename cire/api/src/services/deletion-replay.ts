@@ -431,7 +431,7 @@ const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) 
     for (const { atMs, weddingIds, profileIds } of plan.deletes) {
       changed += (yield* replayDeleteWeddings({ weddingIds, profileIds, atMs, dryRun })).length;
     }
-    const seats = yield* replayRemoveSeats({ seats: plan.seats, dryRun });
+    const seats = yield* replayRemoveSeats({ seats: plan.seats, untilMs: step.untilMs, dryRun });
     changed += seats.removed;
     const left =
       plan.settledLater.length === 0
@@ -459,6 +459,7 @@ const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) 
       const links = yield* replayRemoveGuestLinks({
         accountId,
         profileIds: plan.linkProfiles,
+        untilMs: step.untilMs,
         dryRun,
       });
       changed += links.removedLinks + links.clearedReplies;
