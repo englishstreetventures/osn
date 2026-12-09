@@ -1,5 +1,14 @@
 # @osn/osn
 
+## 3.63.4
+
+### Patch Changes
+
+- df6ab6c: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [df6ab6c]
+  - @osn/db@0.33.4
+  - @shared/crypto@0.18.2
+
 ## 3.63.3
 
 ### Patch Changes

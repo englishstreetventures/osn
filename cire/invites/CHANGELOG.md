@@ -1,5 +1,19 @@
 # @cire/invites
 
+## 0.35.34
+
+### Patch Changes
+
+- 5d337e7: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [7434743]
+- Updated dependencies [5d337e7]
+  - @cire/dietary@0.1.8
+  - @cire/envelope@0.1.9
+  - @cire/guest-email@0.0.4
+  - @cire/invite-designs@0.2.15
+  - @cire/ui@0.6.20
+  - @cire/theme@0.3.12
+
 ## 0.35.33
 
 ### Patch Changes

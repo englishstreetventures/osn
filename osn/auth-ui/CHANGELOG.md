@@ -1,5 +1,13 @@
 # @osn/ui
 
+## 7.7.11
+
+### Patch Changes
+
+- df6ab6c: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [df6ab6c]
+  - @osn/client@5.1.4
+
 ## 7.7.10
 
 ### Patch Changes

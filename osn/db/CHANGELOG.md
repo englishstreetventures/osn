@@ -1,5 +1,11 @@
 # @osn/db
 
+## 0.33.4
+
+### Patch Changes
+
+- df6ab6c: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+
 ## 0.33.3
 
 ### Patch Changes

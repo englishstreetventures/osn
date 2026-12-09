@@ -1,5 +1,21 @@
 # @cire/api
 
+## 0.70.2
+
+### Patch Changes
+
+- 7434743: Delete prose comments, as `landmines-style/no-comments` requires. One-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and the `@license` header stay. No code changes.
+- Updated dependencies [7434743]
+- Updated dependencies [5d337e7]
+  - @cire/db@0.46.1
+  - @cire/dietary@0.1.8
+  - @cire/envelope@0.1.9
+  - @cire/guest-email@0.0.4
+  - @cire/invite-designs@0.2.15
+  - @cire/theme@0.3.12
+  - @shared/crypto@0.18.2
+  - @shared/osn-auth-client@0.8.20
+
 ## 0.70.1
 
 ### Patch Changes

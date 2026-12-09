@@ -1,5 +1,15 @@
 # @cire/landing
 
+## 0.2.99
+
+### Patch Changes
+
+- 5d337e7: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [7434743]
+- Updated dependencies [5d337e7]
+  - @cire/dietary@0.1.8
+  - @cire/ui@0.6.20
+
 ## 0.2.98
 
 ### Patch Changes

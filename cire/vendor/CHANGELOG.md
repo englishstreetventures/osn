@@ -1,5 +1,14 @@
 # @cire/vendor
 
+## 0.2.43
+
+### Patch Changes
+
+- 5d337e7: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [5d337e7]
+  - @cire/ui@0.6.20
+  - @cire/theme@0.3.12
+
 ## 0.2.42
 
 ### Patch Changes
