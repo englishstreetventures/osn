@@ -1,0 +1,150 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/shared-billing-one-off-purchases",
+    "base_sha": "defeb56723539cc6979a9228d7597a30af5f4406",
+    "head_sha": "75c07acd8259ef846492d3ef3b878433da446273",
+    "generated_at": "2026-12-09T02:28:16.169Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 1180,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "complexity:5",
+      "complexity:unconfirmed"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "unconfirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-08T14:35:41.045Z",
+    "last_ts": "2026-12-09T01:49:39.546Z",
+    "span_seconds": 40439,
+    "active_seconds": 3378,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 20.782330999999992,
+    "tokens": {
+      "input": 472,
+      "output": 267281,
+      "thinking": 188024,
+      "cache_write_5m": 884829,
+      "cache_write_1h": 0,
+      "cache_read": 27526695
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 472,
+          "output": 267281,
+          "thinking": 188024,
+          "cache_write_5m": 884829,
+          "cache_write_1h": 0,
+          "cache_read": 27526695
+        },
+        "usd_equivalent": 20.782330999999992,
+        "messages": 236
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 472,
+          "output": 267281,
+          "thinking": 188024,
+          "cache_write_5m": 884829,
+          "cache_write_1h": 0,
+          "cache_read": 27526695
+        },
+        "usd_equivalent": 20.782330999999992,
+        "messages": 236
+      }
+    },
+    "effort": {
+      "high": 182,
+      "medium": 54
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 0,
+      "test": 0,
+      "docs": 2,
+      "config": 0,
+      "source": 0
+    },
+    "loc": {
+      "generated": {
+        "added": 0,
+        "deleted": 0
+      },
+      "test": {
+        "added": 0,
+        "deleted": 0
+      },
+      "docs": {
+        "added": 160,
+        "deleted": 2
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 0,
+        "deleted": 0
+      }
+    },
+    "packages": [],
+    "touches_migration": false,
+    "commits": 1
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 216,
+      "Read": 36,
+      "SubagentHandback": 5
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 0
+    },
+    "skills": {},
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 236,
+      "with_tools": 236,
+      "with_one_tool": 222,
+      "context_median": 126773,
+      "context_p90": 175759
+    }
+  },
+  "review": null
+}
