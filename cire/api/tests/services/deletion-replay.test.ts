@@ -226,6 +226,18 @@ function rowsOf(
   );
 }
 
+function withSessionsEnded(
+  rows: Record<string, Array<Record<string, unknown>>>,
+  profileIds: ReadonlyArray<string>,
+) {
+  return {
+    ...rows,
+    organiser_sessions: rows.organiser_sessions!.filter(
+      (row) => !profileIds.includes(row.osn_profile_id as string),
+    ),
+  };
+}
+
 function bystanderRows(db: TestDb) {
   return Object.fromEntries(
     TABLE_NAMES(db).map((name) => [
@@ -1255,7 +1267,7 @@ describe("the records of one account", () => {
     expect(bystanderRows(db)).toEqual(bystander);
   });
 
-  it("an account runs when the budget covers its cost exactly, and goes to the operator too_large one statement short", async () => {
+  it("an account runs when the budget covers its cost exactly, and goes to the operator too_large one statement short, its sessions ended", async () => {
     const seed = () => {
       const db = makeDb();
       wedding(db, "w");
@@ -1285,6 +1297,22 @@ describe("the records of one account", () => {
           REPLAY_ERASURE_COST.cleanUp.account +
           REPLAY_ERASURE_COST.clearDeleters +
           REPLAY_ERASURE_COST.endSessions,
+        ends: true,
+      },
+      {
+        records: [
+          erasure(
+            "account_erased",
+            at(10),
+            outcome({ deletedWeddings: ["w"], cleanUp: "not_run", finished: true }),
+          ),
+        ],
+        cost:
+          REPLAY_ERASURE_COST.deleteWeddings +
+          CIRE_REPLAY_COST.holdDeleted +
+          REPLAY_ERASURE_COST.clearDeleters +
+          REPLAY_ERASURE_COST.endSessions,
+        ends: true,
       },
       {
         records: [
@@ -1301,13 +1329,15 @@ describe("the records of one account", () => {
           CIRE_REPLAY_COST.seatsLeft +
           CIRE_REPLAY_COST.holdDeleted +
           REPLAY_ERASURE_COST.endSessions,
+        ends: true,
       },
       {
         records: [erasure("organiser_data_removed", at(10), outcome({ cleanUp: "done" }))],
         cost: REPLAY_ERASURE_COST.cleanUp.host + CIRE_REPLAY_COST.deletersKept,
+        ends: false,
       },
     ];
-    for (const { records, cost } of cases) {
+    for (const { records, cost, ends } of cases) {
       const fits = seed();
       const bystander = bystanderRows(fits);
       const covered = await bucketWith(records);
@@ -1324,7 +1354,7 @@ describe("the records of one account", () => {
       expect((await operatorEntries(bucket)).map((e) => e.reason)).toEqual(
         records.map(() => "too_large"),
       );
-      expect(rowsOf(short)).toEqual(rows);
+      expect(rowsOf(short)).toEqual(withSessionsEnded(rows, ends ? PROFILES : []));
     }
   });
 });
@@ -1759,7 +1789,7 @@ describe("a run", () => {
     expect(bystanderRows(db)).toEqual(bystander);
   });
 
-  it("an account too big for a fresh call goes to the operator too_large and nothing changes", async () => {
+  it("an account too big for a fresh call has its sessions ended, goes to the operator too_large, and nothing else changes", async () => {
     const live = makeDb();
     seedAccount(live);
     const record = await liveErase(live, "account_erased", at(30));
@@ -1767,19 +1797,51 @@ describe("a run", () => {
     seedAccount(db);
     const rows = rowsOf(db);
     const { bucket, keys } = await bucketWith([record, linksRemoved(at(40))]);
-
-    const [result] = await replayAll(db, bucket, {
-      budget: ERASED_ONCE_COST + REPLAY_ERASURE_COST.removeGuestLinks - 1,
-    });
-    expect(tally(result!.counts)).toEqual({
+    const budget = ERASED_ONCE_COST + REPLAY_ERASURE_COST.removeGuestLinks - 1;
+    const tooLarge = {
       account_erased: { needs_operator: 1 },
       guest_links_removed: { needs_operator: 1 },
-    });
+    };
+
+    const statements = recordStatements(db);
+    const [dry] = await replayAll(db, bucket, { budget, dryRun: true });
+    expect(tally(dry!.counts)).toEqual(tooLarge);
     expect(rowsOf(db)).toEqual(rows);
+
+    statements.length = 0;
+    const [result] = await replayAll(db, bucket, { budget });
+    expect(tally(result!.counts)).toEqual(tooLarge);
+    expect(
+      statements.filter((s) => s.sql.startsWith('delete from "organiser_sessions"')),
+    ).toHaveLength(REPLAY_ERASURE_COST.endSessions);
+    expect(rowsOf(db)).toEqual(withSessionsEnded(rows, PROFILES));
     expect(await operatorEntries(bucket)).toEqual([
       { reason: "too_large", subject: ACCOUNT, key: keys[0], kind: "account_erased" },
       { reason: "too_large", subject: ACCOUNT, key: keys[1], kind: "guest_links_removed" },
     ]);
+  });
+
+  it("a too_large account whose sessions cost more than the call has left waits for the next call", async () => {
+    const live = makeDb();
+    seedAccount(live);
+    const record = await liveErase(live, "account_erased", at(30));
+    const db = makeDb();
+    seedAccount(db);
+    const rows = rowsOf(db);
+    wedding(db, "w_first");
+    seat(db, "w_first", Q, "owner");
+    const { bucket, keys } = await bucketWith([deleted("w_first", Q, at(10)), record]);
+    const budget = CIRE_REPLAY_COST.wedding;
+
+    const first = await replay(db, bucket, { budget });
+    expect(first).toMatchObject({ done: false, cursor: keys[1] });
+    expect(rowsOf(db).organiser_sessions).toEqual(rows.organiser_sessions);
+    const last = await replay(db, bucket, { budget, cursor: first.cursor });
+    expect(last.done).toBe(true);
+    expect(tally(last.counts)).toEqual({ account_erased: { needs_operator: 1 } });
+    expect(rowsOf(db).organiser_sessions).toEqual(
+      withSessionsEnded(rows, PROFILES).organiser_sessions,
+    );
   });
 
   const EVERY_KIND_COST =

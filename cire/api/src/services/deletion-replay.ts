@@ -121,8 +121,8 @@ export const CIRE_REPLAY_DRY_COST = {
 /**
  * The least budget a call runs on: a wedding's or a guest's cost, which no
  * call can split. An account costing more than the budget goes to the
- * operator `too_large`, so on this floor the first subject of every call
- * starts or goes to the operator.
+ * operator `too_large`, its sessions ended, so on this floor the first
+ * subject of every call starts or goes to the operator.
  */
 export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(CIRE_REPLAY_COST.wedding, CIRE_REPLAY_COST.guest);
 
@@ -144,7 +144,9 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(CIRE_REPLAY_COST.wedding, CIRE_
  *   holds a seat of the account.
  * - `deleter_kept`: no record says the erasure finished, and a seat no record
  *   lists keeps a wedding's deleter naming the account.
- * - `too_large`: an account whose records cost more than a whole call.
+ * - `too_large`: an account whose records cost more than a whole call;
+ *   nothing of them applied but the end of the sessions they ask for, one
+ *   statement charged to the call that ends them.
  * - `refused`: a wedding's delete or restore, or a guest's removal, the
  *   restored rows refuse.
  * - `raced`: the wedding's row changed between the replay's read and write.
@@ -578,10 +580,22 @@ const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) 
     const plan = planAccount(subject.records);
     yield* Effect.annotateCurrentSpan({ cost: plan.cost });
     if (plan.cost > step.budget) {
+      const ends = plan.sessionProfiles.length > 0;
+      const sessionCharge = !ends
+        ? 0
+        : step.dryRun
+          ? CIRE_REPLAY_DRY_COST.accountStage
+          : REPLAY_ERASURE_COST.endSessions;
+      if (sessionCharge > step.budgetLeft) {
+        return { spent: 0, stoppedAt: subject.records[0]!.key };
+      }
+      if (ends) {
+        yield* replayEndSessions({ profileIds: plan.sessionProfiles, dryRun: step.dryRun });
+      }
       for (const { key, record } of subject.records) {
         step.record(operatorCase(key, record.kind, "needs_operator", "too_large"));
       }
-      return { spent: 0, stoppedAt: null };
+      return { spent: sessionCharge, stoppedAt: null };
     }
     const charge = step.dryRun ? plan.dryCost : plan.cost;
     if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
