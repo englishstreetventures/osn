@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-// Every other test here builds its own fixture, which answers whether a
-// normaliser works on the shape it was written for. These open the two
-// documents that actually ship and assert the properties the pipeline exists
-// to guarantee — so a plugin that starts emitting a shape no normaliser knows
-// about fails with the invariant it broke, rather than as an unexplained diff
-// in the freshness job.
 const documents = ["osn", "pulse"] as const;
 
 const load = async (name: (typeof documents)[number]): Promise<unknown> =>
@@ -39,14 +33,10 @@ const collect = (
 
 describe.each(documents)("the committed %s document", (name) => {
   it("carries no OpenAPI 3.0 `nullable` keyword", async () => {
-    // 3.1 has no such keyword. swift-openapi-generator warns once per
-    // occurrence and falls back, so these are dead weight at best.
     expect(collect(await load(name), (schema) => schema["nullable"] !== undefined)).toEqual([]);
   });
 
   it("expresses nullability as a type array, never an `anyOf` null member", async () => {
-    // OpenAPIKit has no representation for a `null` member of a union: it
-    // warns and omits the whole property from the generated Swift type.
     expect(
       collect(
         await load(name),
@@ -67,8 +57,6 @@ describe.each(documents)("the committed %s document", (name) => {
   });
 
   it("declares an OpenAPI 3.1 version", async () => {
-    // The plugin sets this itself and moved it 3.1.0 -> 3.1.2 in
-    // @elysiajs/openapi 1.4.16, so pin the minor rather than the patch.
     const doc = (await load(name)) as { openapi?: string };
     expect(doc.openapi).toMatch(/^3\.1\.\d+$/);
   });

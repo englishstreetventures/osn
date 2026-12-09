@@ -47,7 +47,6 @@ describe("retainedD1Props", () => {
 });
 
 describe("retainedBucketProps", () => {
-  // The rule `wrangler r2 bucket lifecycle list cire-assets` printed on 2026-10-15; 7 days in seconds.
   const multipartAbort = {
     id: "Default Multipart Abort Rule",
     enabled: true,
@@ -163,8 +162,6 @@ describe("production storage", () => {
 });
 
 describe("deletionRecordsBucket", () => {
-  // The record of each erasure request must outlive D1 Time Travel's 30-day
-  // window, and no longer: it holds the ids of people who asked to be erased.
   test("deletes each record 31 days after it is written, and keeps the bucket private", () => {
     const props = retainedBucketProps(deletionRecordsBucket("osn-deletion-records", "production"));
     expect(props).toMatchObject({

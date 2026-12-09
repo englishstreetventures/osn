@@ -50,9 +50,6 @@ export function OnboardingStepper(props: OnboardingStepperProps) {
   };
 
   const skipAll = () => {
-    // Server-side state stays "not completed" — onboarding will re-prompt
-    // next session. The session-level hint stops the same tab from
-    // looping the redirect after the user lands on the home feed.
     markOnboardingResolvedThisSession();
     navigate("/", { replace: true });
   };
@@ -65,8 +62,6 @@ export function OnboardingStepper(props: OnboardingStepperProps) {
   const handleRequestNotifications = async () => {
     const result = await requestNotificationPermission();
     setNotificationsPerm(result);
-    // Reasonable default: if the user just granted notifications, opt
-    // them into reminders too. They can untick before continuing.
     if (result === "granted") setEventRemindersOptIn(true);
   };
 

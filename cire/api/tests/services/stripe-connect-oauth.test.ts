@@ -8,11 +8,6 @@ import {
   stripeConnectOAuthFromEnv,
 } from "../../src/services/stripe-connect-oauth";
 
-/**
- * The OAuth client's contract with Stripe: what it sends, what it keeps of the
- * token reply, and that a refusal carries Stripe's code and never its words.
- */
-
 interface Sent {
   url: string;
   method: string;

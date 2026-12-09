@@ -1,14 +1,3 @@
-// The wedding's profile (`GET …/settings`), cached per wedding: the date, the
-// guest estimate, the currency and budget total the Overview shows.
-//
-// Settings › Profile reads it again on every visit, through this cache, and
-// never seeds its form from a cached value: its save sends the whole profile
-// with no version, so a form drawn from a value up to a minute old could put
-// back a co-host's newer save. Each read and each save's answer is written in,
-// and the budget total patches it. A co-host's edit shows on the Overview once
-// the value is a minute old.
-//
-// Frontend code: no Effect.
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 
 export interface WeddingSettings {

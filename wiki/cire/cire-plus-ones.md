@@ -12,7 +12,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-rsvp-changes]]"
   - "[[cire-landing]]"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-09
 ---
 # Cire plus-ones
 
@@ -59,6 +59,7 @@ Editor-gated (`weddingEditor()`; a viewer gets `403 read_only_role`), like every
 
 - The household route writes every member's flag and skips the household's plus-ones.
 - **Turning permission off deletes only plus-ones the organiser confirmed.** `removePlusOnes` lists the plus-ones the organiser was shown and agreed to remove, each as `{ guestId, firstName, lastName }` exactly as `GET …/guests` served them (default: none). The write goes through only if **every** plus-one in scope is on that list; they are then deleted, with their replies and invitations, in the same batch as the switch. Otherwise nothing is written and the answer is `409 { error: "plus_one_named", named }`, `named` being how many plus-ones are in scope now. So a plain `allowed: false` over a named plus-one is refused, and so is a confirmation that has gone stale — a plus-one named since, or renamed, since a household can replace its plus-one by renaming the row it has. A confirmed plus-one the household has already taken back does not block the write: everything deleted is still someone the organiser agreed to.
+- **The portal runs one plus-one write at a time across the guest table** (`GuestTable.tsx`), its reload included, so a reload never lands over a write that finished after it read, and a household's write never races one of its members'.
   - The check runs **inside the write batch**, which D1 commits as one transaction: the UPDATE and the DELETE each carry it, and a read of the plus-ones still in scope ends the batch and decides the answer. A plus-one named or renamed while the organiser confirms cannot slip between the check and the delete, and a plain turn-off cannot commit over a plus-one named before it.
   - Why a list and not a flag: this delete sits outside the change history — no preview, no revert — so it must never reach someone the organiser did not see. The portal sends the plus-ones its confirmation showed — see [[#The portal]].
   - The body refuses any key it does not know with a `400`, so a misspelled confirmation is an error rather than "confirms nobody", refused as `plus_one_named` on every retry.

@@ -1,5 +1,3 @@
-// Where the organiser portal listens for changes to a wedding it shows.
-// Frontend code: no Effect.
 import { type FallbackOutcome, formatTopic } from "@shared/realtime";
 import { sendFallbackBeacon } from "@shared/realtime/client";
 

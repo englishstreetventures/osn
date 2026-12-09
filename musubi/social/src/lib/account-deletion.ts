@@ -20,7 +20,6 @@ export function codeOf(err: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/** Hosts plain HTTP reaches only on this machine, where the local and E2E stacks run. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
@@ -34,7 +33,6 @@ export function followableLink(link: string | null): string | null {
   return protocol === "http:" && LOOPBACK_HOSTS.has(hostname) ? link : null;
 }
 
-/** The apps in the order the flow lists them: this one first. */
 const APP_ORDER = ["osn", "cire", "pulse", "zap"];
 
 const APP_NAME = {

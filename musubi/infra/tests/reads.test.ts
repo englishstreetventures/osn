@@ -9,19 +9,18 @@ import { musubiDeclaration } from "../src/declaration";
 
 const osnApiSource = fileURLToPath(new URL("../../../osn/api/src", import.meta.url));
 
-/** `env.NAME`, `env?.NAME` and `env["NAME"]`, `process.env` included. */
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
-/**
- * Names osn-api's source reads that the dev stack deliberately leaves unset,
- * each with why, checked at the read site.
- */
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
+  BILLING_HTTP_URL:
+    "the billing stand-in's origin, read only by src/local.ts, the Bun dev server (lib/local-billing.ts); the Worker binds BILLING instead, and the inventory forbids it on dev",
   CLOUDFLARE_ACCOUNT_ID:
     "the Cloudflare Email Service fallback (lib/email-layer.ts); Resend is the transport whenever RESEND_API_KEY is set, and it is required",
   CLOUDFLARE_EMAIL_API_TOKEN: "the same Cloudflare Email Service fallback",
   NODE_ENV: "read only by src/local.ts, the Bun dev server",
   OSN_ACCESS_TOKEN_TTL: "defaults to 300 seconds (build-deps.ts); production sets none either",
+  OSN_BILLING_FORGET_MAX_PASSES:
+    "dev is on Workers Free: unset, the cron makes one pass of the billing forget queue (services/organisation-billing.ts), inside the 50 D1 queries one cron run may make",
   OSN_CHANGE_NOTICE_SECRET:
     "neither operator run (change notice, display names) runs on dev: unset, both routes answer 501 (routes/change-notices.ts, routes/display-name-sweep.ts)",
   OSN_DELETION_REPLAY_SECRET:

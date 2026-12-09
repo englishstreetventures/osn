@@ -28,16 +28,11 @@ describe("devUrls", () => {
   });
 
   it("does not match the app name inside a longer label", () => {
-    // `apicire` is one label, not a prefix `api` before the name `cire`, so the
-    // caller's own name is not in the URL and siblings fall back.
     const urls = devUrls("@cire/landing", portless("https://apicire.localhost"));
     expect(urls["@cire/api"]).toBe("http://localhost:8787");
   });
 
   it("takes the app name from the right when a worktree prefix repeats it", () => {
-    // A branch called `cire` puts `@cire/landing` on cire.cire.localhost. Read
-    // left to right, the prefix looks like the name and every sibling comes out
-    // as `<name>.cire.cire.localhost`, which resolves nowhere.
     const urls = devUrls("@cire/landing", portless("https://cire.cire.localhost"));
     expect(urls["@cire/api"]).toBe("https://cire.api.cire.localhost");
     expect(urls["@cire/landing"]).toBe("https://cire.cire.localhost");
@@ -81,8 +76,6 @@ describe("devPort", () => {
   });
 
   it("falls back rather than binding somewhere nothing is proxied", () => {
-    // An unusable PORT must not silently become port 0 (a random free port),
-    // which portless would not be forwarding to.
     for (const port of ["", "0", "abc", "-1", "70000", "4321.5"]) {
       expect(devPort(4321, { PORT: port })).toBe(4321);
     }

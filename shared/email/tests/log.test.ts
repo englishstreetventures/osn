@@ -80,18 +80,12 @@ describe("LogEmailLive", () => {
       }).pipe(Effect.provide(layer)),
     );
     expect(exit._tag).toBe("Failure");
-    // v4 flattened `Cause` into an array of reasons, so the old hand-rolled
-    // `{ cause: { error } }` cast no longer describes the shape. Narrow the
-    // Exit and read the failure through the public accessor instead of casting.
     if (!Exit.isFailure(exit)) throw new Error("expected the send to fail");
     const error = Option.getOrThrow(Cause.findErrorOption(exit.cause));
     expect(error).toBeInstanceOf(EmailError);
     expect(error.reason).toBe("render_failed");
   });
 
-  // The ring is capped at MAX_RECORD (256). If the eviction branch
-  // silently flips (`>=` → `>`, or `shift()` drops out of a refactor) the
-  // recorder would grow unbounded in long test runs.
   it("evicts the oldest entry once the ring hits MAX_RECORD", async () => {
     const { layer, recorded } = makeLogEmailLive();
     await Effect.runPromise(
@@ -108,7 +102,6 @@ describe("LogEmailLive", () => {
     );
     const all = recorded();
     expect(all).toHaveLength(256);
-    // The first send (user000@) was evicted; the earliest remaining is user001@.
     expect(all[0].to).toBe("user001@example.com");
     expect(all.at(-1)!.to).toBe("user256@example.com");
   });

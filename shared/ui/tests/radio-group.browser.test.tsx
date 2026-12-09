@@ -1,13 +1,3 @@
-/**
- * The radio group, measured where it is painted, in both of its boxes.
- *
- * `drawn` is Musubi's and pulse's: a visually hidden input beside a painted
- * circle, on the rule all choice controls share
- * (`choice-geometry.browser.test.tsx`). `native` is cire's: the browser's own
- * radio when chosen, a drawn ring when not. Both are native inputs sharing one
- * name, so the keyboard is the platform's.
- */
-
 import { render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { describe, expect, it } from "vitest";
@@ -17,7 +7,6 @@ import { RadioGroup, RadioGroupItem, type RadioOrientation } from "../src/ui/rad
 
 import "./test-support/tailwind.css";
 
-/** Test-palette values (`test-support/tailwind.css`). */
 const FOCUS = "rgb(47, 75, 216)";
 const HAIRLINE_STRONG = "rgb(125, 125, 140)";
 const GROUND = "rgb(255, 255, 255)";
@@ -26,7 +15,6 @@ const ACCENT = "rgb(47, 75, 216)";
 const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLInputElement;
 const circleOf = (name: string) => radio(name).nextElementSibling as HTMLElement;
 
-/** A group whose parent agrees to every choice, or refuses every one. */
 function Choice(props: {
   box?: "drawn" | "native";
   refuse?: boolean;
@@ -132,7 +120,6 @@ describe("RadioGroup, drawn (Musubi's and pulse's circle)", () => {
     const dot = getComputedStyle(circleOf("Email").firstElementChild as HTMLElement);
     expect([dot.width, dot.height, dot.backgroundColor]).toEqual(["8px", "8px", ACCENT]);
     expect(circleOf("SMS").firstElementChild).toBeNull();
-    // 8px from circle to word, as a box's; 16px between items in a row.
     const word = screen.getByText("SMS");
     expect(word.getBoundingClientRect().left - circleOf("SMS").getBoundingClientRect().right).toBe(
       8,

@@ -1,9 +1,3 @@
-// The tests beside this one call the check functions directly and never run
-// the `import.meta.main` block that lists the tracked files with git. These
-// run the script itself, the way `bun run check:alchemy-usage` and the
-// `script-tests` CI job do. CI's "Check Alchemy usage" step runs it on the
-// committed tree.
-
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -99,7 +93,6 @@ test("the CLI exits 1 and names every tracked file with a finding", async () => 
   );
 
   expect(exitCode).toBe(1);
-  // pkg's script runs Alchemy with telemetry on and outside CI mode: two.
   expect(stdout).toBe("check-alchemy-usage: 6 finding(s).\n");
   for (const path of [
     "pkg/package.json scripts.x",

@@ -1,9 +1,3 @@
-// Runs scripts/release-plan.ts the way production-release.yml's `plan` job
-// does: a real process, a real git checkout, and GitHub's API served over
-// HTTP by the fake in ./fake-github. The job's products are the lines it
-// appends to $GITHUB_OUTPUT and $GITHUB_STEP_SUMMARY, and its exit code — a
-// plan that failed but exited 0 would skip every deploy with nothing red.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

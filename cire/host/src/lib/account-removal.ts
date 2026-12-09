@@ -1,19 +1,3 @@
-// A person removing their Cire data and keeping their Musubi account: the
-// calls the "Remove my Cire data" screen makes to cire/api
-// (`cire/api/src/routes/organiser-account.ts`) — a host's preview, the
-// confirmation both parts share, a host's removal, and a guest's preview and
-// removal of their links — and what the screen keeps in `sessionStorage`
-// while the person is on Musubi confirming.
-//
-// The screen sends the person to Musubi in the same tab, so it keeps their
-// answers first, and Musubi sends them back with a code in the address
-// (`#/remove-data?code=…`, read by `parseRoute`). The code alone removes
-// nothing: cire/api also needs the `cire_removal` cookie this browser was given
-// when it asked for the confirmation, which `authFetch` sends with every call.
-//
-// Read by the screen that draws the removal, and by its tests.
-//
-// Effect is deliberately NOT imported (frontend code).
 import type { AuthFetch } from "@shared/rp-auth";
 
 import { apiUrl } from "./api";
@@ -66,17 +50,11 @@ export interface RemovalPlan {
 
 /** Why a call did not get what it asked for. */
 export type RemovalFailure =
-  /** 403: no confirmation from Musubi this browser can use; confirm again. */
   | "confirmation_required"
-  /** 409 on the confirmation: the account cannot be used here (its deletion is pending). */
   | "account_unavailable"
-  /** 503: Cire cannot reach Musubi's identity service now. */
   | "unavailable"
-  /** 429: too many tries; wait a minute. */
   | "limit"
-  /** Anything else, a 500 included. */
   | "server"
-  /** The request never reached cire/api. */
   | "network";
 
 export class RemovalError extends Error {
@@ -89,8 +67,6 @@ export class RemovalError extends Error {
 function failureOf(status: number, error: string | null): RemovalFailure {
   if (status === 403) return "confirmation_required";
   if (status === 409 && error === "account_unavailable") return "account_unavailable";
-  // A removal cire-api could not record erased nothing: the generic retry,
-  // not Musubi out of reach.
   if (status === 503 && error !== "deletion_not_recorded") return "unavailable";
   if (status === 429) return "limit";
   return "server";
@@ -109,13 +85,11 @@ async function send(
       body: JSON.stringify(body),
     });
   } catch (err) {
-    // An expired session is the caller's to handle (`isAuthExpired`).
     if (err instanceof TypeError) throw new RemovalError("network");
     throw err;
   }
 }
 
-/** The `error` code a refusal carried, or null. */
 async function errorOf(res: Response): Promise<string | null> {
   try {
     const { error } = (await res.json()) as { error?: unknown };
@@ -151,19 +125,13 @@ export async function beginRemovalConfirmation(authFetch: AuthFetch): Promise<st
 /** What one removal call did. */
 export type RemovalOutcome =
   | { readonly status: "done" }
-  /** More weddings to go: call again with the same code. */
   | { readonly status: "not_finished" }
-  /** Answers missing, on the rows as they stand: the fresh list to answer. */
   | {
       readonly status: "open_actions";
       readonly openActions: readonly RemovalAction[];
       readonly weddings: readonly RemovalWedding[];
       readonly more: number;
     }
-  /**
-   * Refused: a profile of the account holds a wedding's payout account. The
-   * API's `message` is plain words the screen shows as they are.
-   */
   | {
       readonly status: "holds_payout_account";
       readonly message: string;
@@ -215,7 +183,6 @@ export async function removeGuestLinks(authFetch: AuthFetch, code: string): Prom
   if (!res.ok) throw new RemovalError(failureOf(res.status, await errorOf(res)));
 }
 
-/** What the screen says if a payout refusal came with no words of its own. */
 const HOLDS_PAYOUT_ACCOUNT_FALLBACK =
   "You connected the Stripe account money gifts are paid into on a wedding you own with someone else. Hand money gifts to another owner or disconnect it in that wedding's Money gifts, then remove your data again.";
 
@@ -265,10 +232,6 @@ export async function removeCireData(
   }
   throw new RemovalError(failureOf(res.status, await errorOf(res)));
 }
-
-// ---------------------------------------------------------------------------
-// What the screen keeps while the person is on Musubi
-// ---------------------------------------------------------------------------
 
 const ANSWERS_KEY = "cire.removal.answers";
 const CODE_KEY = "cire.removal.code";

@@ -1,55 +1,13 @@
 #!/usr/bin/env bun
-/**
- * Fail when a pre-push `bun audit --ignore` in `lefthook.yml` has no expiry,
- * has outlived one, or when the audit command could be changed without
- * looking changed.
- *
- * An `--ignore` silences an advisory for every path to the package, not only
- * the paths checked on the day it was added. If a deployed Worker later gains
- * a dependency on the package, or a parent starts calling the flawed function,
- * the audit stays green and nobody looks again. So every ignored id carries a
- * marker in a `lefthook.yml` comment:
- *
- *   # DROP AFTER <GHSA id> <YYYY-MM-DD>
- *
- * dated no more than 90 days out. Once the date passes the hook fails, and
- * someone repeats the reachability check, then removes the flag or moves the
- * date. The shape is the one `scripts/check-release-age-excludes.ts` applies to
- * `bunfig.toml`'s `minimumReleaseAgeExcludes`.
- *
- * A date only holds if the command it dates is the command that runs, so the
- * file around it is held to one shape:
- *
- * - `pre-push.commands.audit.run`, whitespace collapsed, is exactly
- *   `bun audit --audit-level=high` followed by nothing but
- *   `--ignore=<GHSA id>` flags. A quote, `$`, backtick, brace, pipe, `;`, `&`
- *   or `#` would let the shell run something else, or drop flags after a
- *   comment, while the flags still read right; and bun matches `--ignore`
- *   against any part of the advisory URL, so `--ignore=GHSA-` silences every
- *   advisory.
- * - The audit entry carries only `run`, and the `pre-push` hook only
- *   `parallel` and `commands`: lefthook's `skip`, `only`, `glob`, `files`,
- *   `env`, `exclude_tags` and the rest can each stop the audit or change what
- *   it runs.
- * - No top-level `extends`, `remotes`, `rc` or `templates`, each of which can
- *   replace the command from outside this file.
- *
- * Run by the `audit-ignores` pre-push command in `lefthook.yml` and by the
- * `script-tests` job in `.github/workflows/ci.yml`. Tests in
- * `scripts/tests/check-audit-ignores.test.ts` and `.cli.test.ts`.
- */
 
 const MARKER = /^#\s*DROP AFTER\s+(\S+)\s+(\d{4}-\d{2}-\d{2})\s*$/;
 
-/** The one form the audit command may take. GitHub's advisory ids are three
- * groups of four from a 20-character set. */
 const AUDIT_FORM = /^bun audit --audit-level=high( --ignore=GHSA(-[23456789cfghjmpqrvwx]{4}){3})*$/;
 
 const DENIED_TOP_LEVEL = ["extends", "remotes", "rc", "templates"] as const;
 const PRE_PUSH_KEYS = new Set(["parallel", "commands"]);
 const AUDIT_KEYS = new Set(["run"]);
 
-/** A longer exception needs a renewal commit, which is a review point. */
 const MAX_IGNORE_DAYS = 90;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -59,8 +17,6 @@ export type Finding = {
   readonly problem: string;
 };
 
-/** The parts of `lefthook.yml` this check reads. Every value is checked with
- * `isMapping` or `typeof` before it is used. */
 interface AuditEntry {
   readonly run?: unknown;
 }
@@ -71,21 +27,16 @@ interface LefthookFile {
   readonly "pre-push"?: PrePushHook | null;
 }
 
-/** A YAML mapping, as opposed to a list, a scalar or nothing. */
 function isMapping(value: unknown): value is object {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The parsed file, or `null` when it is not a mapping at all. */
 function readLefthook(yamlText: string): LefthookFile | null {
   const parsed: unknown = Bun.YAML.parse(yamlText);
 
   return isMapping(parsed) ? (parsed as LefthookFile) : null;
 }
 
-/** `9999-99-99` matches the marker regex, and `Date` rolls an out-of-range day
- * into the next month rather than rejecting it, so the date must survive a
- * round trip unchanged. */
 function isValidCalendarDate(date: string): boolean {
   const parsed = new Date(`${date}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
@@ -102,9 +53,6 @@ export function auditCommand(yamlText: string): string | null {
   return typeof run === "string" ? run.trim().split(/\s+/).join(" ") : null;
 }
 
-/** Every `# DROP AFTER <id> <date>` marker in the file, keyed by id. Placement
- * is not load-bearing: the markers sit in the comment block above `run:`,
- * because inside the folded block a `#` line is part of the command. */
 function markers(yamlText: string): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
 
@@ -116,7 +64,6 @@ function markers(yamlText: string): ReadonlyMap<string, string> {
   return found;
 }
 
-/** Keys anywhere in the file that could stop or change the audit command. */
 function hookKeyFindings(parsed: LefthookFile | null): Finding[] {
   if (parsed === null) return [{ name: "lefthook.yml", problem: "not a YAML mapping" }];
 
@@ -200,7 +147,6 @@ export function checkAuditIgnores(yamlText: string, now: Date = new Date()): rea
       continue;
     }
 
-    // Valid through the named date, expired the day after.
     if (dropDate < today) {
       findings.push({
         name: id,

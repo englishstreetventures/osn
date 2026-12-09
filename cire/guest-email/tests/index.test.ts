@@ -8,16 +8,11 @@ import {
   parseGuestEmail,
 } from "../src/index";
 
-// One test per way an address can be wrong. Each is an input the API must
-// refuse at both doors (the guest's own entry and the organiser's sheet or
-// editor), so a looser check would store an address no mail could reach, or
-// a string that is not one address at all.
 describe("isValidGuestEmail refuses", () => {
   it("an address with no @", () => {
     expect(isValidGuestEmail("ada.example.com")).toBe(false);
   });
 
-  // Each part would pass on its own, so only the one-@ rule can refuse it.
   it("an address with two @", () => {
     expect(isValidGuestEmail("ada@home.example@example.com")).toBe(false);
   });
@@ -76,11 +71,6 @@ describe("isValidGuestEmail refuses", () => {
   });
 });
 
-// The stored form is the one string the suppression hash and the import diff
-// compare, so one mailbox must have exactly one. Anything outside printable
-// ASCII could store the same mailbox as a second string, or show an organiser
-// a different address from the one held. Each input goes through the stored
-// form first, as every door sends it.
 describe("parseGuestEmail refuses anything outside printable ASCII", () => {
   it("a zero-width space", () => {
     expect(parseGuestEmail("ada\u200b@example.com")).toBeNull();
@@ -105,7 +95,6 @@ describe("parseGuestEmail refuses anything outside printable ASCII", () => {
     expect(parseGuestEmail("ada@example.com\u009f")).toBeNull();
   });
 
-  // Trimming removes one at either end, so only an inner one reaches the rule.
   it("a no-break space inside the address", () => {
     expect(parseGuestEmail("ada\u00a0lovelace@example.com")).toBeNull();
   });
@@ -139,14 +128,6 @@ describe("parseGuestEmail", () => {
 });
 
 describe("the consent wordings", () => {
-  /**
-   * The wording and the version are pinned together on purpose. The API stamps
-   * the version onto every stored address as the evidence of which words were
-   * on screen when the guest consented or the organiser attested, so changing
-   * the words without the version makes that evidence false. If this fails
-   * because the wording changed, change the version in the same commit, then
-   * update both strings here.
-   */
   it("pins the guest's consent to its version", () => {
     expect(GUEST_EMAIL_CONSENT.version).toBe("guest-email-2026-10-21");
     expect(GUEST_EMAIL_CONSENT.text).toBe(
@@ -161,7 +142,6 @@ describe("the consent wordings", () => {
     );
   });
 
-  // A stored version must say whose words it names on its own.
   it("never lets the two versions be confused", () => {
     expect(GUEST_EMAIL_CONSENT.version).not.toBe(ORGANISER_EMAIL_ATTESTATION.version);
     expect(GUEST_EMAIL_CONSENT.version.startsWith("guest-")).toBe(true);

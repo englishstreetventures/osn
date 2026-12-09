@@ -20,11 +20,6 @@ import { fetchVenuePins } from "../lib/venues";
 
 import "../explore/explore.css";
 
-// Default currency for the "Free" filter / price bounds until the Pulse
-// user currency preference ships. Free-events filter uses `priceMax=0`
-// which matches null-priced rows regardless of currency, so this default
-// only ever matters when the user sets an explicit non-zero bound in
-// the More filters drawer.
 const DEFAULT_CURRENCY = "USD";
 
 interface DiscoveryQuery {
@@ -46,9 +41,6 @@ interface DiscoveryResponse {
   series: Record<string, { id: string; title: string }>;
 }
 
-// Translate the filter chip selection into a discovery query fragment.
-// The drawer's advanced filters are merged on top and overwrite any
-// overlaps (e.g. explicit `from`/`to` replace "tonight").
 function chipToQuery(chip: string): DiscoveryQuery {
   if (chip === "all") return {};
   if (chip === "tonight") {
@@ -75,10 +67,6 @@ function mergeAdvanced(base: DiscoveryQuery, v: DiscoveryFilterValues): Discover
     merged.currency ??= DEFAULT_CURRENCY;
   }
   if (v.friendsOnly) merged.friendsOnly = true;
-  // Radius requires a centre point; the user resolves coords explicitly
-  // via the "Use my location" button in the drawer (never implicit).
-  // Without coords we drop the radius silently — the drawer copy makes
-  // the requirement clear.
   if (v.radiusKm != null && v.coords) {
     merged.radiusKm = v.radiusKm;
     merged.lat = v.coords.lat;
@@ -101,15 +89,9 @@ async function fetchDiscovery(q: DiscoveryQuery): Promise<DiscoveryResponse> {
     query.lng = String(q.lng);
     query.radiusKm = String(q.radiusKm);
   }
-  // The session cookie rides on every call; a recognised caller gets the
-  // wider result set without the browser handling a token.
   const { data, error } = await api.events.discover.get({ query });
   if (error) throw error;
   const body = data;
-  // The Eden client types the response as a union of success / error
-  // shapes. Success shape has `events`; error shapes have `error` or
-  // `message`. Treat the narrowed error shapes as a thrown failure so
-  // the resource goes into its error state.
   if (!body || !("events" in body) || !Array.isArray(body.events)) {
     const reason =
       body && "error" in body
@@ -136,22 +118,15 @@ export function ExplorePage() {
 
   const query = createMemo(() => mergeAdvanced(chipToQuery(chip()), advanced()));
 
-  // Keyed on the viewer as well as the filters: signing in or out changes
-  // what discovery returns for the same query.
   const fetchSource = createMemo(() => ({ viewer: viewer(), q: query() }));
   const [discovery, { refetch }] = createResource(fetchSource, ({ q }) => fetchDiscovery(q));
 
-  // Venues feed the Explore map's clickable venue layer. Public surface,
-  // no auth needed. The map neither pans nor zooms, so the viewport is a
-  // constant and the fetch runs once.
   const [venues] = createResource(() => fetchVenuePins(BBOX));
 
   const [searchQuery, setSearchQuery] = createSignal("");
   const [hoveredId, setHoveredId] = createSignal<string | null>(null);
 
-  // Free-text search stays client-side for now — it runs over the page
-  // returned by the server, not the whole catalogue. Server-side search
-  // is a separate open issue (`label:product:pulse`).
+  // DEFER: search filters only the page the server returned until englishstreetventures/osn#504 lands.
   const filtered = createMemo(() => {
     const list = discovery()?.events ?? [];
     const q = searchQuery().toLowerCase().trim();
@@ -209,7 +184,6 @@ export function ExplorePage() {
         class="explore-body grid min-h-[60vh] gap-0"
         style={{ "grid-template-columns": "minmax(0, 1fr) 44%" }}
       >
-        {/* Events pane */}
         <div class="min-w-0 px-4 pt-6 pb-20 md:px-8">
           <FilterRail
             active={chip()}
@@ -227,7 +201,6 @@ export function ExplorePage() {
           </Show>
 
           <Show when={!discovery.loading && !discovery.error}>
-            {/* Happening now */}
             <Show when={liveEvents().length > 0}>
               <div class="mt-6 mb-2.5 flex items-baseline justify-between">
                 <h2
@@ -258,7 +231,6 @@ export function ExplorePage() {
               </div>
             </Show>
 
-            {/* On your radar (featured) */}
             <Show when={featured()}>
               {(feat) => (
                 <>
@@ -287,7 +259,6 @@ export function ExplorePage() {
               )}
             </Show>
 
-            {/* More this week */}
             <Show when={rest().length > 0}>
               <div class="mt-6 mb-2.5 flex items-baseline justify-between">
                 <h2
@@ -318,7 +289,6 @@ export function ExplorePage() {
               </div>
             </Show>
 
-            {/* Empty state */}
             <Show when={filtered().length === 0 && !discovery.loading}>
               <div class="text-muted-foreground py-16 text-center">
                 <div class="text-ui-xl mb-1.5" style={{ "font-family": "var(--font-serif)" }}>
@@ -330,7 +300,6 @@ export function ExplorePage() {
           </Show>
         </div>
 
-        {/* Map pane */}
         <aside class="explore-map-pane border-border bg-background sticky top-0 h-screen border-l">
           <ExploreMap
             events={filtered()}

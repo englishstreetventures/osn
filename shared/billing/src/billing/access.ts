@@ -1,12 +1,3 @@
-/**
- * Deciding access, and applying it through the consumer's `onAccess` hook.
- *
- * Applying runs under the customer's access lease, and the lease holder checks
- * on release that no write landed while it decided (the access version). A
- * write that lands mid-decision bumps the version, so the holder reads again
- * and calls the hook again: the last call always carries the current decision.
- */
-
 import { Duration, Effect } from "effect";
 
 import { AccessBusy, AccessHookError } from "../errors";
@@ -123,7 +114,6 @@ export const readState = (ctx: BillingContext, customerRef: string) =>
     concurrency: 2,
   });
 
-/** Runs the hook under its timeout; a timeout aborts the signal the hook was given. */
 const runHook = (ctx: BillingContext, decision: AccessDecision) => {
   const hook = ctx.onAccess;
   if (!hook) return Effect.void;
@@ -181,8 +171,6 @@ export const applyAccess = (
       const lease = yield* storage.acquireAccess({ customerRef, now, until: token });
       if (lease === null) {
         if (wait === "never") return yield* Effect.fail(new AccessBusy());
-        // A caller after a write reads at once, so the version its write must
-        // see applied is fixed before anyone else's write can raise it.
         let readNow = wait === "write" && target === null;
         for (;;) {
           if (!readNow) {
@@ -211,9 +199,7 @@ export const applyAccess = (
       yield* runHook(ctx, decision).pipe(
         Effect.tapError((error) =>
           error.reason === "timeout"
-            ? // The hook may still be writing: keep the lease until it expires,
-              // so no newer holder's write can land before this one.
-              storage.markAccessDue({ customerRef, ...due })
+            ? storage.markAccessDue({ customerRef, ...due })
             : storage.releaseAccess({ customerRef, token, ...due }),
         ),
       );
@@ -226,7 +212,6 @@ export const applyAccess = (
       if (yield* storage.completeAccess({ customerRef, token, version: lease.version, boundary })) {
         return "applied" as const;
       }
-      // A write landed while deciding: free the lease and decide again.
       yield* storage.releaseAccess({ customerRef, token, dueAt: now, retry: null });
       if (performance.now() >= deadline) return yield* Effect.fail(new AccessBusy());
       yield* backOff;
@@ -282,14 +267,12 @@ export const forgetCustomer = (
     let found = false;
     for (;;) {
       const row = yield* storage.findCustomer(customerRef);
-      // None left: erased, by this call or by one running beside it.
       if (row === null) return found;
       found = true;
       const now = ctx.now();
       const token = after(now, tuning.leaseMs);
       const lease = yield* storage.acquireAccess({ customerRef, now, until: token });
       if (lease !== null) {
-        // Left due, so the sweep applies the real decision again.
         const release = storage.releaseAccess({ customerRef, token, dueAt: now, retry: null });
         const denied = yield* decideStatus(ctx, customerRef, [], [], now);
         yield* runHook(ctx, { ...denied, version: lease.version, decidedAt: now }).pipe(
@@ -306,8 +289,6 @@ export const forgetCustomer = (
             .pipe(Effect.tapError(() => release));
         }
         if (yield* storage.forgetCustomer({ customerRef, token, providerCustomerId })) return true;
-        // The lease was lost, or the row moved under the erasure: free the
-        // lease if it still holds, and go round.
         yield* release;
       }
       if (performance.now() >= deadline) return yield* Effect.fail(new AccessBusy());

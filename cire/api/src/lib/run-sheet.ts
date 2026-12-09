@@ -1,18 +1,3 @@
-/**
- * The day-of run sheet's order and shape: pure, so the route's narrowing and
- * this ordering can each be tested alone.
- *
- * One list, events and tasks together, by the INSTANT each happens:
- *  1. Every item with a time, earliest first. At one instant an event goes
- *     before a task (so a task linked to one event that lands on another's
- *     start reads after that event); two events go by their schedule order,
- *     two tasks by their checklist order, then by id.
- *  2. Every item whose time is there but cannot be read, by id.
- *  3. Untimed tasks — "any time on the day" — by checklist order, then id.
- * Instants, never the text: a Kolkata time sorts between two Sydney times when
- * it happens between them.
- */
-
 import type { DerivedRunTime } from "./run-time";
 
 /** One item of an event's run of show: an `HH:MM` on the event's own clock
@@ -71,8 +56,6 @@ export interface RunSheetTaskItem extends DerivedRunTime {
 
 export type RunSheetItem = RunSheetEventItem | RunSheetTaskItem;
 
-/** What a run-sheet event row answers: every field named, none spread, so a
- *  column added to the read never reaches a helper unseen. */
 function projectEvent(row: RunSheetEventRow): RunSheetEventItem {
   return {
     kind: "event",
@@ -87,7 +70,6 @@ function projectEvent(row: RunSheetEventRow): RunSheetEventItem {
   };
 }
 
-/** What a run-sheet task row answers, every field named. */
 function projectTask(row: RunSheetTaskRow): RunSheetTaskItem {
   return {
     kind: "task",
@@ -105,8 +87,6 @@ function projectTask(row: RunSheetTaskRow): RunSheetTaskItem {
   };
 }
 
-/** Where an item sorts: its band (timed, unreadable, untimed), its instant,
- *  events before tasks, then schedule or checklist order and id. */
 interface Placed {
   band: 0 | 1 | 2;
   at: number;
@@ -127,7 +107,6 @@ const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function compare(a: Placed, b: Placed): number {
   if (a.band !== b.band) return a.band - b.band;
-  // Unreadable times have no instant to go by.
   if (a.band === 1) return byId(a.id, b.id);
   if (a.at !== b.at) return a.at - b.at;
   if (a.kind !== b.kind) return a.kind - b.kind;

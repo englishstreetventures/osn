@@ -7,17 +7,6 @@ import { Miniflare } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-/**
- * Migration 20261119031316_clear_sessions_ip_hash empties `sessions.ip_hash`
- * on real D1 and changes nothing else: no other column of a session, no row
- * count, and not `security_events.ip_hash`, which the security-events banner
- * still reads.
- *
- * The database is built from the migration files up to the one under test,
- * never from `createSchemaSql()`, which does not declare the column. Rows of
- * two accounts are stored before the migration runs, as production holds them.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -25,7 +14,6 @@ const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "drizzle");
 const CLEAR = "20261119031316_clear_sessions_ip_hash.sql";
 
 const CHAIN = listMigrations(MIGRATIONS_DIR);
-/** The chain before the migration: the database it meets. */
 const BEFORE_CLEAR = CHAIN.slice(0, CHAIN.indexOf(CLEAR));
 
 const statementsOf = (file: string): readonly string[] =>
@@ -43,7 +31,6 @@ const addAccount = (d1: D1Database, id: string) =>
     .bind(id, `${id}@example.com`, `pku_${id}`)
     .run();
 
-/** A session with every column set; `ipHash` null for a row that never had one. */
 const addSession = (d1: D1Database, id: string, accountId: string, ipHash: string | null) =>
   d1
     .prepare(

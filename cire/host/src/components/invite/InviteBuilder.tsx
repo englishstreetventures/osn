@@ -1,36 +1,3 @@
-/**
- * Invite builder — lets the signed-in organiser customise the guest invite. It
- * is structured as one card per guest-page section, **in the order a guest
- * scrolls them** (Hero → Our Story → Code Entry & Welcome → Events → FAQ →
- * Closing),
- * and each card owns EVERYTHING about its section: image, copy, colours, and a
- * live preview. Global typography sits first (it applies to every section),
- * the copyable invite message last (it is not part of the guest page). One
- * sticky "Save invite" action persists the lot — the API's text/theme endpoint
- * split is an implementation detail the organiser never sees. The event +
- * guest source of truth stays in the CSV import; this only layers presentation.
- *
- * State shape: ONE `createStore` draft (`model.ts`) plus reactive snapshots of
- * the last server-acknowledged payloads. Dirty state is therefore a memo the
- * UI can render — the save bar shows live "Unsaved changes", the save button
- * disables when clean, `beforeunload` + the dashboard's navigation guard
- * (`lib/unsaved-guard`) protect a dirty draft from being lost.
- *
- * It spans the Invite module's four views (`view`): Template (the design),
- * Style (type and colours), Content (the guest page's sections, one at a time)
- * and Codes (the invite message, beside the owner's codes). One builder stays
- * mounted across them, so moving between views keeps the draft. Content's
- * sections are a second glass strip lent to the module's view bar; on a phone
- * both strips give way to one glass pill naming the place and a menu of every
- * view and section.
- *
- * Two persistence models coexist deliberately: text/theme and the section
- * visibility switches wait for Save;
- * images, crops, the design and envelope selections and the FAQ entries apply immediately (marked with an
- * "applies immediately" badge, and image removal asks first). A draft→publish
- * model that would unify them needs API support — tracked in the cire wiki.
- */
-
 import type { EnvelopeId } from "@cire/envelope";
 import { DEFAULT_DESIGN_ID } from "@cire/invite-designs";
 import {
@@ -169,40 +136,20 @@ interface InviteBuilderProps {
   codesRevision?: number;
 }
 
-/**
- * The builder's wide threshold, mirroring the `@4xl/builder` container query
- * that swaps the inline per-section previews for the composed pane. Container
- * queries have no `matchMedia` equivalent, so the number has to exist in JS as
- * well to decide what to MOUNT — this constant is the only place it appears, and
- * it is compared against the same content box the query measures.
- */
 const WIDE_BUILDER_REM = 56;
 
-/** Below this panel width, in rem, the view bar holds the phone's one pill
- *  and menu in place of both strips. */
 const PHONE_REM = 30;
 
-/** From this panel width, in rem, Content's sections share the views' row;
- *  below it they take a row of their own. Measured in Chromium: four labelled
- *  views (348px), the divider, six sections (471px) and the Preview button
- *  (78px), with the bar's 8px gaps, need 922px. */
 const SAME_ROW_REM = 58;
 
-/** Which preview layer is mounted. `unknown` means "not measured yet, or not
- *  measurable" and mounts both — see {@link watchBuilderWidth}. */
 type PreviewLayer = "unknown" | "narrow" | "wide";
 
-/** The document's root font size, since a `rem` threshold in a container query
- *  resolves against the root, not the container. `global.css` pins this to 16px,
- *  but reading it keeps the two in step if that ever changes. */
 function rootFontPx(): number {
   if (typeof document === "undefined") return 16;
   const size = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
   return Number.isFinite(size) && size > 0 ? size : 16;
 }
 
-/** Content's sections, in guest scroll order. Ids double as the fieldset ids.
- *  One shows at a time. */
 const CONTENT_SECTIONS = [
   { id: "invite-hero", label: "Hero" },
   { id: "invite-story", label: "Our story" },
@@ -214,7 +161,6 @@ const CONTENT_SECTIONS = [
 
 type ContentSectionId = (typeof CONTENT_SECTIONS)[number]["id"];
 
-/** The views' names, as the module's strip and the phone's pill say them. */
 const VIEW_LABEL = {
   template: "Template",
   style: "Style",
@@ -227,34 +173,14 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
   const base = () => weddingPath(props.weddingId, "/invite");
 
-  // The FAQ entries. They arrive once, on the first load (`?include=faqs`), and
-  // from then on `FaqEditor` keeps them current: the write routes' responses
-  // that replace `data` below never carry them. Set before the resource
-  // resolves, so the FAQ card never renders ahead of its list. `undefined`
-  // after the first load means an API older than the FAQ.
   const [faqs, setFaqs] = createSignal<FaqEntry[] | undefined>(undefined);
   let faqsLoaded = false;
-  // An FAQ form with typing in it, or an FAQ order not yet saved. Guarded like a
-  // dirty draft, but kept out of the save bar, which cannot save either.
   const [faqPending, setFaqPending] = createSignal(false);
 
-  // What only `GET /invite` says about envelopes: whether the API has them at
-  // all (an older one sends no `envelopeId` key, and the picker stays hidden)
-  // and whether the wedding may use one now. The write answers that replace
-  // `data` carry neither, so both are set from each read and never from a write.
   const [envelopesOffered, setEnvelopesOffered] = createSignal(false);
   const [envelopeEntitled, setEnvelopeEntitled] = createSignal(false);
 
-  // A read that fails resolves rather than throws: a failed resource throws
-  // wherever it is read, and the builder reads it in many places. The first
-  // read's failure is drawn in place of the builder; a later one keeps what is
-  // on screen and says so beside the save button.
   const [loadFailed, setLoadFailed] = createSignal(false);
-  // Read on every visit, never drawn from the invite cache: each slice saves
-  // whole with no version, so the builder starts from a read taken as it
-  // opens, or a co-host's save within the minute would go back. Every body it
-  // holds still goes into the cache (`invite-store.ts`) for the guest list and
-  // Getting started.
   const [data, { mutate, refetch }] = createResource<InviteCustomisation | undefined>(
     async (_source, info) => {
       const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`));
@@ -263,7 +189,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         throw new Error("unauthorised");
       }
       if (!res.ok) {
-        // Nobody draws the cached invite after a refused read.
         refuseInvite(props.weddingId);
         if (info.value) {
           setError("Could not reload the invite. Try again.");
@@ -287,42 +212,28 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     setEnvelopeEntitled(body.envelopeEntitled === true);
     return body;
   }
-  /** A body the API answered with, into the invite cache with the FAQs this
-   *  builder holds: the write routes' answers carry none. */
   function keep(body: InviteCustomisation) {
     setFreshInvite(props.weddingId, structuredClone({ ...body, faqs: untrack(faqs) }));
   }
-  /** Show a write's answer and keep it for the views that read the cache. */
   function commit(body: InviteCustomisation) {
     mutate(body);
     keep(body);
   }
 
-  // The whole editable state as one draft store (see model.ts), seeded once
-  // when the resource first resolves. Image URLs/crops are NOT drafted — they
-  // save instantly and live on `data`.
   const [draft, setDraft] = createStore(emptyDraft());
   const [seeded, setSeeded] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  // Upload/remove failures surface inside their own section, not the save bar.
   const [slotErrors, setSlotErrors] = createStore<Record<ImageSlot, string | null>>({
     hero: null,
     story: null,
     footer: null,
   });
 
-  // Serialised snapshots of the last state the server has (seeded on load,
-  // refreshed after each successful PUT). REACTIVE signals — the dirty memos
-  // below are what let the save bar render live state; the old non-reactive
-  // `let` snapshots made an "Unsaved changes" indicator impossible.
   const [savedText, setSavedText] = createSignal("");
   const [savedTheme, setSavedTheme] = createSignal("");
   const [savedVisibility, setSavedVisibility] = createSignal("");
 
-  // Seed the draft once, when the resource first resolves (an effect, not a
-  // render-path side effect). Later mutations from image/design saves refresh
-  // `data` but never clobber the organiser's in-progress buffers.
   createEffect(() => {
     const d = data();
     if (!d || seeded()) return;
@@ -334,11 +245,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     setSeeded(true);
   });
 
-  // Live dirty state per half. Each half is compared against the last
-  // server-acknowledged snapshot — a copy-only save must not bump the theme
-  // row's `updatedAt` (it doubles as the guest image-cache version, so a
-  // gratuitous bump busts the per-variant transform cache and makes guests
-  // re-download the hero for zero visual change — see [[free-tier-limits]]).
   const textDirty = createMemo(
     () => seeded() && JSON.stringify(textPayload(draft)) !== savedText(),
   );
@@ -350,11 +256,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   );
   const isDirty = () => textDirty() || themeDirty() || visibilityDirty();
 
-  // A dirty draft is guarded twice: the dashboard's SPA navigation asks before
-  // switching away (unsaved-guard), and the browser asks on tab close/reload.
   onMount(() => {
-    // The builder stays mounted on every Invite view of its wedding, so a move
-    // between them keeps the draft and needs no prompt.
     const unregister = registerUnsavedGuard(
       () => isDirty() || faqPending(),
       (next) =>
@@ -362,9 +264,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     );
     onCleanup(unregister);
   });
-  // The beforeunload listener exists ONLY while dirty — a persistently
-  // registered one makes the page ineligible for the back/forward cache in
-  // Firefox/Safari even with a clean form.
   createEffect(() => {
     if (!isDirty() && !faqPending()) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -375,14 +274,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     onCleanup(() => window.removeEventListener("beforeunload", onBeforeUnload));
   });
 
-  // The live scheme as a CSS-variable map, derived by the SAME function the
-  // guest site uses (`derivePalette` in `@cire/theme`). There is no
-  // organiser-side colour maths any more, so the preview cannot disagree with
-  // what a guest sees. Memoised: many preview readers, and the trigger is a
-  // colour-picker DRAG (pointermove) — without a memo each frame ran the full
-  // derivation once per reader. The seeds + adjustments memos are shared with
-  // PaletteField via props, so the whole builder derives exactly once per
-  // frame.
   const paletteSeeds = createMemo(() => resolvedSeeds(draft.palette));
   const seedAdjustments = createMemo(() => paletteAdjustments(paletteSeeds()));
   const previewTokens = createMemo((): Record<string, string> => {
@@ -391,8 +282,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     if (heading) vars["--font-display"] = heading;
     const body = fontStack(fontOrDefault(draft.bodyFont));
     if (body) vars["--font-body"] = body;
-    // Typography options ride the same token map — resolved by the SAME shared
-    // function the guest site uses, so the preview cannot lie about a weight.
     Object.assign(
       vars,
       typographyVars({
@@ -406,24 +295,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     return vars;
   });
 
-  /**
-   * Which preview layer to mount. A layer only hidden by a container query
-   * would still take every token write on every keystroke and colour-drag
-   * frame — five `style` spreads of ~25 custom properties, landing on subtrees
-   * that render nothing — so the idle layer is not mounted at all.
-   *
-   * Measured off the builder container itself, exactly like the module nav's
-   * rail/sheet swap: a `ResizeObserver`'s `contentRect` IS the content box a
-   * container query evaluates, so the mount crossover cannot drift from the CSS
-   * one.
-   *
-   * `unknown` mounts BOTH. Without a `ResizeObserver`, or before the first
-   * measurement, or while the builder sits in a `display: none` ancestor, we
-   * genuinely don't know which side we're on — and unmounting a layer we can't
-   * measure would leave an organiser with no preview at all. Each layer keeps
-   * its container-query classes as the visual authority, so in a browser the two
-   * never both show, including during that first frame.
-   */
   const [previewLayer, setPreviewLayer] = createSignal<PreviewLayer>("unknown");
   const showInlinePreviews = () => previewLayer() !== "wide";
   const showPreviewPane = () => previewLayer() !== "narrow";
@@ -432,8 +303,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       const width = entry?.contentRect.width ?? 0;
-      // 0 means `display: none` or not laid out — not a measurement, so stay
-      // `unknown` rather than deciding the builder is narrow.
       if (width === 0) return;
       setPreviewLayer(width >= WIDE_BUILDER_REM * rootFontPx() ? "wide" : "narrow");
     });
@@ -441,20 +310,11 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     onCleanup(() => observer.disconnect());
   };
 
-  // Which of Content's sections is showing — one at a time, guest scroll
-  // order, the first by default. Kept across a trip to another view.
   const [activeSection, setActiveSection] = createSignal<ContentSectionId>(CONTENT_SECTIONS[0].id);
-  // Whether Codes has been shown since the builder mounted. The message's
-  // copy action reads the household list, so it mounts on the first visit
-  // rather than with the builder, then stays: the household an organiser
-  // picked survives a trip to another view.
   const messageOpened = createMemo<boolean>((opened) => opened || props.view === "codes", false);
 
-  /** The section on screen: Content's chosen one, none on another view. */
   const shownSection = () => (props.view === "content" ? activeSection() : undefined);
 
-  // The way between the builder's places, read off the module panel's width
-  // the view bar measures (`ViewBar.createCompact`). Alone, `compact` decides.
   const phone = createCompact(
     () => PHONE_REM,
     () => props.compact ?? false,
@@ -464,9 +324,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     () => true,
   ).compact;
 
-  // The composed preview below `@4xl/builder`, where there's no room for the
-  // sticky side pane: opened by the view bar's Preview button with a wave
-  // (`NarrowPreview.tsx`). The button and the wave share one gate.
   const previewable = () => previewLayer() !== "wide" && props.view !== "codes";
   const preview = createNarrowPreview({
     kind: previewWaveFrom(location.search),
@@ -474,7 +331,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     place: () => [activeSection(), props.view],
   });
 
-  /** The surface a section's tone paints, for its preview card. */
   const toneSurface = (section: ThemeSection): string => {
     switch (draft.tones[section]) {
       case "card":
@@ -486,12 +342,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }
   };
 
-  // Live "what a guest will see" states, mirroring the guest invite's state
-  // functions: shown, empty (switched on with no content) or off. Driven by the
-  // draft (so a section's tab and reason line change the instant the organiser
-  // types or flips the switch) plus the loaded image URL (image upload/remove
-  // refetches `data`). A section renders on the live invite only in the `shown`
-  // state — the tabs surface that before the organiser saves.
   const heroSectionState = () =>
     heroState(draft.visibility.hero, {
       imageUrl: data()?.hero.imageUrl,
@@ -504,20 +354,14 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       body: draft.storyBody,
       imageUrl: data()?.story.imageUrl,
     });
-  // The closing section has no defaults, so its content check asks "is there
-  // anything personal here at all?" — a note, an image, or both.
   const footerSectionState = () =>
     footerState(draft.visibility.footer, {
       message: draft.footerMessage,
       imageUrl: data()?.footer?.imageUrl,
     });
 
-  // The FAQ has content once it has an entry. The entries apply at once, so the
-  // state reads the live list; the switch is the draft's, like the others.
   const faqSectionState = () => faqState(draft.visibility.faq, faqs());
 
-  /** Section state per nav item, as each section card has it. `undefined` for
-   *  the sections that cannot be hidden. */
   const navState = (id: string): SectionState | undefined => {
     switch (id) {
       case "invite-hero":
@@ -533,15 +377,11 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }
   };
 
-  /** Whether a section is hidden from guests, and the words for it after its
-   *  name: "(hidden — empty)". Wording from `SECTION_STATE_LABELS`. */
   const hiddenNote = (id: string): string | undefined => {
     const state = navState(id);
     return isHiddenState(state) ? `(${SECTION_STATE_LABELS[state!].toLowerCase()})` : undefined;
   };
 
-  /** Content's sections as the second strip draws them: a hidden one leads
-   *  with its eye-off icon and says so in its name. */
   const sectionItems = createMemo(() =>
     CONTENT_SECTIONS.map((section) => {
       const note = hiddenNote(section.id);
@@ -554,23 +394,12 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }),
   );
 
-  /** Where the organiser is, as the phone's pill names it: a view, or under
-   *  Content the section. */
   const place = () => {
     if (props.view !== "content") return { label: VIEW_LABEL[props.view], note: undefined };
     const section = CONTENT_SECTIONS.find((s) => s.id === activeSection())!;
     return { label: section.label, note: hiddenNote(section.id) };
   };
 
-  /**
-   * The single save. The API keeps three endpoints (`/text`, `/theme`,
-   * `/visibility`) but the organiser sees ONE action. Dirty parts run
-   * sequentially (text, then theme, then visibility); each successful response
-   * refreshes its snapshot and mutates the loaded data immediately (so a text
-   * success followed by a theme failure leaves the UI consistent with what the
-   * server actually saved), and whichever part fails surfaces its own error.
-   * Wired as the form's submit handler so Enter in any field saves too.
-   */
   async function saveInvite(e?: Event) {
     e?.preventDefault();
     if (saving()) return;
@@ -582,8 +411,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     const textIsDirty = textBody !== savedText();
     const themeIsDirty = themeBody !== savedTheme();
     const visibilityIsDirty = visibilityBody !== savedVisibility();
-    // Unreachable via the UI (the button disables when clean) — belt & braces
-    // against a programmatic submit.
     if (!textIsDirty && !themeIsDirty && !visibilityIsDirty) return;
 
     setSaving(true);
@@ -640,13 +467,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }
   }
 
-  // Fires immediately on card click — no dirty-tracking, one PUT per selection.
   const [savingDesign, setSavingDesign] = createSignal(false);
 
-  /** The server-acknowledged design pack. One accessor rather than three
-   *  `?? "classic"` literals: the picker's checked card, the previews' shape and
-   *  the "is this a no-op click?" guard have to be reading the same thing, or a
-   *  preview can show one pack while the radio says another. */
   const currentDesign = () => data()?.designId ?? DEFAULT_DESIGN_ID;
 
   const selectDesign = async (designId: string) => {
@@ -674,10 +496,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }
   };
 
-  // Like the design: one PUT per choice, outside the save bar.
   const [savingEnvelope, setSavingEnvelope] = createSignal(false);
 
-  /** The server-acknowledged envelope, `null` for none. */
   const currentEnvelope = () => data()?.envelopeId ?? null;
 
   const selectEnvelope = async (envelopeId: EnvelopeId | null) => {
@@ -690,8 +510,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         body: JSON.stringify({ envelopeId }),
       });
       if (!res.ok) {
-        // The wedding has lost premium envelopes since this builder read it:
-        // lock the card rather than let the next click fail the same way.
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         if (body.error === "premium_envelope") setEnvelopeEntitled(false);
         throw new Error(`Envelope save failed (${res.status})`);
@@ -711,12 +529,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }
   };
 
-  // The wedding's public guest-invite URL, shared with generated messages.
   const guestBaseUrl = () =>
     `${CIRE_WEB_URL}/cire/invite?slug=${encodeURIComponent(props.weddingSlug)}`;
 
-  /** The "Preview live" link target for a design card — the guest invite URL
-   *  with `?design=<id>` appended (`&` if a query is already present). */
   function designPreviewHref(designId: string): string {
     const url = guestBaseUrl();
     const sep = url.includes("?") ? "&" : "?";
@@ -743,8 +558,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   }
 
   async function removeImage(slot: ImageSlot) {
-    // Removal hits the LIVE invite immediately (no save bar, no undo) — the
-    // one destructive control in the builder, so it asks first.
     if (
       typeof window !== "undefined" &&
       !window.confirm(
@@ -768,12 +581,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }
   }
 
-  // Save (or reset, with `crop: null`) a slot's crop rectangle. `screen` picks
-  // which of the hero's two rectangles a save targets (0046): "desktop" (the
-  // default, and the only option for the story slot) or the hero's "mobile"
-  // phone rectangle. Mutates the loaded data with the returned customisation so
-  // the thumbnail re-renders the new crop. Throws on failure so the modal can
-  // keep itself open and surface a retry.
   async function saveCrop(slot: ImageSlot, crop: ImageCrop | null, screen?: "desktop" | "mobile") {
     const res = await authFetch(apiUrl(`${base()}/image/${slot}/crop`), {
       method: "PUT",
@@ -793,7 +600,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     toast.success(crop ? `${noun} saved` : `${noun} reset`);
   }
 
-  // Per-section resets — draft-only changes (nothing saved), so no confirm.
   const resetLook = () =>
     setDraft({
       headingFont: "default",
@@ -805,8 +611,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       bodyStyle: "default",
       palette: { preset: null, seeds: {} },
     });
-  // Resetting a switchable section also switches it back on — the default a
-  // section starts with.
   const resetHero = () => {
     setDraft({
       heroTitle: "",
@@ -832,22 +636,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     setDraft("tones", "details", null);
   };
 
-  // Props for the composed preview's `hero`/`story`/`welcome`/`events`/
-  // `closing` slots — shared by the sticky side pane (wide layouts) and the
-  // narrow preview (`NarrowPreview.tsx`), so the two presentations can never
-  // drift apart.
-  // Each is wrapped in its own `createMemo` (see `heroSlot` etc. below) at the
-  // call site, so the two consumers share one computed object per slot
-  // instead of each recomputing it.
-  //
-  // Kept as one small function PER SLOT rather than one function returning the
-  // whole `PreviewPaneProps` object spread with `{...}` on each consumer.
-  // Solid's compiler makes an individual JSX prop (`hero={heroSlot()}`)
-  // reactive by wrapping its expression in a getter, so `props.hero`
-  // re-evaluates on every read; a spread of an ALREADY-COMPUTED plain object
-  // loses that — the object is built once, when the enclosing `<Show>`
-  // render-prop runs, and never again, so the preview would freeze at
-  // whatever the form looked like on first render.
   const heroPreviewProps = (d: () => InviteCustomisation): PreviewPaneProps["hero"] => ({
     state: heroSectionState(),
     imageUrl: d().hero.imageUrl,
@@ -882,14 +670,11 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     imageCrop: d().footer?.imageCrop ?? null,
   });
 
-  /** Choose one of Content's sections, from wherever the organiser is. */
   const showSection = (id: ContentSectionId) => {
     setActiveSection(id);
     if (props.view !== "content") props.onView?.("content");
   };
 
-  /** Content's sections as a glass strip. Manual activation, as every strip:
-   *  the arrows move focus and Enter or Space chooses. */
   const sectionStrip = () => (
     <SegmentedTabs
       items={sectionItems()}
@@ -904,8 +689,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     />
   );
 
-  /** The phone's pill and chevron as one button, its own look, which the
-   *  menu's trigger renders as (`as`). Round, so the focus ring is too. */
   function PlaceButton(buttonProps: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
     return (
       <button
@@ -916,15 +699,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     );
   }
 
-  /**
-   * The way between places on a phone: one glass pill naming where the
-   * organiser is, and a round glass chevron, as one button that opens a menu
-   * of every view, with Content's sections under their eyebrow; a choice
-   * moves there and closes the menu, as a way between places does. While it is
-   * mounted the module's own strip is hidden (`ViewBar.replaceTabs`); it
-   * mounts only once the invite has loaded, so until then, or if it never
-   * does, the module's strip is still there to leave by.
-   */
   function PhonePlace() {
     const release = useViewBar()?.replaceTabs();
     onCleanup(() => release?.());
@@ -934,9 +708,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
           as={PlaceButton}
           aria-label={`Invite: ${place().label}${place().note ? ` ${place().note}` : ""}. Choose a view or section`}
         >
-          {/* The chosen choice's glass and its readable gold at medium
-              weight, as on a strip; a contrast theme drops the glass, so the
-              pill draws its own edge there. */}
           <span
             class={`${GLASS_FILL} font-body text-gold-ink text-ui-xs flex h-7 min-w-0 items-center gap-1.5 rounded-full px-3 leading-none font-medium forced-colors:border`}
           >
@@ -955,8 +726,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
           variant="accent"
           class="max-h-[min(28rem,70vh)] min-w-56 overflow-y-auto"
         >
-          {/* The two tiers the strips draw, each one choice: the four views,
-              then Content's sections. On Content both carry a check. */}
           <DropdownMenuRadioGroup
             value={props.view}
             onChange={(view) => props.onView?.(view as InviteView)}
@@ -998,9 +767,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   }
 
   return (
-    // The ref measures the same box `@container/builder` does — see
-    // `watchBuilderWidth`.
-    // Inert while the narrow preview covers it (`preview.away`).
     <section
       ref={(el) => {
         watchBuilderWidth(el);
@@ -1009,7 +775,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       inert={preview.away()}
       class={BUILDER_CLASS}
     >
-      {/* Codes holds the message alone; the owner's codes sit above it. */}
       <Show when={props.view !== "codes"}>
         <header class="flex flex-col gap-1">
           <h2 class="font-display text-text text-ui-lg font-light">Customise your invite</h2>
@@ -1021,7 +786,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         </header>
       </Show>
 
-      {/* A first read that failed says so, rather than loading for ever. */}
       <Show when={loadFailed()}>
         <Notice tone="danger" alert>
           Could not load the invite. Is the API running?
@@ -1036,11 +800,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         }
       >
         {(d) => {
-          // Memoized once per render pass and shared by the sticky side pane
-          // and the narrow preview — without this, the frames where both are
-          // mounted (the initial "unknown" preview-layer measurement, with
-          // the narrow preview open, or Distortion's preview view, which
-          // stays mounted) have each consumer re-deriving every slot.
           const heroSlot = createMemo(() => heroPreviewProps(d));
           const storySlot = createMemo(() => storyPreviewProps());
           const welcomeSlot = createMemo(() => welcomePreviewProps());
@@ -1052,7 +811,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
             <div
               class={`flex min-w-0 flex-1 flex-col gap-8 ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`}
             >
-              {/* ── Design ─────────────────────────────────────────── */}
               <SectionCard id="invite-design" legend="Design" hidden={props.view !== "template"}>
                 <DesignPicker
                   entitlements={props.entitlements}
@@ -1072,7 +830,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
               </SectionCard>
 
-              {/* ── Look (global): typography + the colour scheme ──── */}
               <SectionCard
                 id="invite-look"
                 legend="Look"
@@ -1080,10 +837,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 onReset={resetLook}
                 description="Two fonts and five colours set the whole invite. Each section below picks how light or dark it sits — not its own colours."
               >
-                {/* `auto-grid`, not a `@lg/builder` step: these fields sit in
-        the form column, which is narrower than the builder
-        container once the preview pane appears — an intrinsic grid
-        measures the box the fields are actually in. */}
                 <div class="auto-grid [--auto-grid-min:15rem]">
                   <ChoiceField
                     label="Heading font"
@@ -1104,8 +857,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   tokens={previewTokens()}
                   adjustments={seedAdjustments()}
                 />
-                {/* Most couples pick a preset and stop — the five fine
-        typography knobs stay one click away. */}
                 <Disclosure
                   nested
                   summary={
@@ -1150,7 +901,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Disclosure>
               </SectionCard>
 
-              {/* ── Hero ───────────────────────────────────────────── */}
               <SectionCard
                 id="invite-hero"
                 tabPanel={!phone()}
@@ -1166,13 +916,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 onReset={resetHero}
                 hidden={props.view !== "content" || activeSection() !== "invite-hero"}
               >
-                {/* Preview FIRST — the display sliders below act on it, and
-        on small screens a preview below the sliders scrolls out
-        of view exactly when it's needed. Mounted only when this
-        layer is the visible one (see `previewLayer`) AND this is
-        the active tab — a hidden tab's inline preview
-        would otherwise still re-render on every token edit for
-        no one to see. */}
                 <Show when={showInlinePreviews() && shownSection() === "invite-hero"}>
                   <HeroPreview
                     imageUrl={d().hero.imageUrl}
@@ -1230,7 +973,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     </>
                   }
                 >
-                  {/* The sliders keep the 16px rhythm the builder's fields use. */}
                   <div class="flex flex-col gap-4">
                     <SliderField
                       label="Hero image blur"
@@ -1263,7 +1005,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Disclosure>
               </SectionCard>
 
-              {/* ── Our Story ──────────────────────────────────────── */}
               <SectionCard
                 id="invite-story"
                 tabPanel={!phone()}
@@ -1327,7 +1068,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
               </SectionCard>
 
-              {/* ── Code Entry & Welcome ───────────────────────────── */}
               <SectionCard
                 id="invite-welcome"
                 tabPanel={!phone()}
@@ -1362,7 +1102,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
               </SectionCard>
 
-              {/* ── Events section ─────────────────────────────────── */}
               <SectionCard
                 id="invite-events"
                 tabPanel={!phone()}
@@ -1404,7 +1143,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
               </SectionCard>
 
-              {/* ── FAQ ────────────────────────────────────────────── */}
               <SectionCard
                 id="invite-faq"
                 tabPanel={!phone()}
@@ -1429,8 +1167,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   }}
                   onPendingChange={setFaqPending}
                 />
-                {/* No colour picker of its own — the FAQ sits on the events
-        section's surface, as part of the same block. */}
                 <Show when={showInlinePreviews() && shownSection() === "invite-faq"}>
                   <SectionPreview
                     label="FAQ"
@@ -1444,7 +1180,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
               </SectionCard>
 
-              {/* ── Closing section ────────────────────────────────── */}
               <SectionCard
                 id="invite-closing"
                 tabPanel={!phone()}
@@ -1478,9 +1213,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   maxLength={COPY_CAPS.footerMessage}
                   onInput={(v) => setDraft("footerMessage", v)}
                 />
-                {/* No colour picker of its own — the closing section reuses the
-        Code Entry & Welcome surface, so the couple's two direct
-        addresses to their guests match. */}
                 <Show when={showInlinePreviews() && shownSection() === "invite-closing"}>
                   <SectionPreview
                     label="Closing Section"
@@ -1502,7 +1234,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </p>
               </SectionCard>
 
-              {/* ── Invite message (not on the guest page) ─────────── */}
               <SectionCard
                 id="invite-message"
                 legend="Invite message"
@@ -1536,25 +1267,13 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
           return (
             <form onSubmit={(e) => void saveInvite(e)} class="flex flex-col gap-6">
-              {/* ── The way between the builder's places, lent to the module's
-                  view bar (`ViewBar`), which is already stuck: under Content its
-                  sections as a second glass strip — on the views' own row when
-                  the panel has room, on a row of their own when not — and, below
-                  the composed pane's width, the Preview button. On a phone, one
-                  glass pill naming where the organiser is opens a menu of every
-                  view and section, in place of both strips. ── */}
               <Show
                 when={phone()}
                 fallback={
                   <>
-                    {/* On a row of their own, drawn only under Content: the
-                        bar's height animation brings the row in and out. */}
                     <Show when={stacked() && props.view === "content"}>
                       <ViewBar slot="row2">{sectionStrip()}</ViewBar>
                     </Show>
-                    {/* On the views' row, kept mounted and `hidden` off
-                        Content, so the strip fades and slides out as well as
-                        in (`section-track`, `global.css`). */}
                     <Show when={!stacked()}>
                       <ViewBar slot="end">
                         <div
@@ -1578,14 +1297,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   <PhonePlace />
                 </ViewBar>
               </Show>
-              {/* Hidden once the sticky side pane below can show instead — the
-                  same `@4xl/builder` threshold `showPreviewPane` measures, read
-                  in JS because the bar sits outside the builder's container. */}
-              {/* Codes edits nothing on the guest page, so it offers no preview. */}
               <Show when={previewable()}>
                 <ViewBar slot="end">
-                  {/* The words change when the preview has taken over; no
-                      `aria-pressed`, since the words say which way it goes. */}
                   <Button
                     variant="outline"
                     size="sm"
@@ -1602,16 +1315,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </ViewBar>
               </Show>
 
-              {/* Form and preview side by side from `@4xl/builder` up — a
-                threshold the panel could never actually reach while the page was
-                capped at 1100px, so the composed preview was effectively dead
-                code on the very screens it was written for. */}
               <div class="flex flex-col gap-8 @4xl/builder:flex-row @4xl/builder:items-start @6xl/builder:gap-10">
-                {/* The form column, built once: on Distortion's page it moves
-                    into the wave's first view and back, never rebuilt. Out of
-                    the wave it sits in a `display: contents` box of its own, a
-                    new one each time: the swap replaces that box, never the
-                    column, which is by then inside the other branch. */}
                 <Show when={preview.kind === "distortion"} fallback={formColumn}>
                   <Show
                     when={previewable() ? preview.distortion() : null}
@@ -1661,15 +1365,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   </Show>
                 </Show>
 
-                {/* ── Persistent composed preview (wide layouts) ─────────── */}
-                {/* The miniature earns more room as the builder widens — at 20rem
-                  the hero's type is guesswork; by 24rem the tone rhythm down the
-                  page is legible, which is the whole point of the pane. */}
                 <Show when={showPreviewPane() && props.view !== "codes"}>
                   <aside class="hidden w-80 shrink-0 @4xl/builder:block @6xl/builder:w-96">
-                    {/* Under the stuck chrome (the top bar and the module's
-                        view bar), and no taller than the screen left below
-                        them, so its foot is never out of reach. */}
                     <div class="sticky top-[calc(var(--chrome-h)+var(--bar-h,0px)+1.5rem)] max-h-[calc(100svh-var(--chrome-h)-var(--bar-h,0px)-1.5rem)] overflow-y-auto">
                       <PreviewPane
                         tokens={previewTokens()}
@@ -1687,10 +1384,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
               </div>
 
-              {/* ── The narrow preview's frame (Gilded, or no wave) — the
-                view bar's Preview button, the only way to reach the composed
-                preview below `@4xl/builder`. Portalled to <body>, so outside
-                the form; mounted only while open. ── */}
               <Show when={preview.mounted()}>
                 <PreviewFrame preview={preview}>
                   <PreviewView
@@ -1707,7 +1400,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </PreviewFrame>
               </Show>
 
-              {/* ── Save bar — sticky so it's reachable from any section ── */}
               <div
                 ref={(bar) => trackSaveBarHeight(bar, bar.closest("form")!)}
                 class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-0 z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur"
@@ -1753,29 +1445,15 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   );
 }
 
-/** A control that takes focus in the section cards stops below the stuck stack:
- *  the top bar and the view bar, whose measured height holds Content's
- *  sections, plus half a rem (DESIGN.md §The stuck stack). */
 const CLEAR_OF_STUCK_STACK =
   "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
 
-/** Plain-English names for the three surfaces a section can sit on. */
 const TONE_LABELS = {
   ground: "Page",
   card: "Card",
   raised: "Raised",
 } satisfies Record<SectionTone, string>;
 
-/**
- * Which surface this section sits on — the whole of a section's colour choice
- * now that the scheme is global. Three steps in one family always read as a
- * deliberate rhythm down the page, where three freely-picked colours usually
- * did not; and there is no way to land on an unreadable pairing, because all
- * three surfaces are derived against the same text colour.
- *
- * The buttons render AS their surface (the derived tokens are scoped onto the
- * group), so the choice is visual — these are literally colours, not words.
- */
 function ToneField(props: {
   value: SectionTone | null;
   hint?: string;

@@ -1,8 +1,3 @@
-/**
- * The shaping functions behind every chart. Each one is a place a wrong answer
- * would still render — a null counted as zero, a mean where a median belongs,
- * an unconfirmed rating charted as real — so each rule is pinned here.
- */
 import { describe, expect, it } from "vitest";
 
 import type { Card } from "../../pr-metrics/index.ts";
@@ -185,8 +180,6 @@ describe("correctionRate", () => {
     expect(correctionRate(toRow(card({ turns: 0, corrections: 0 })))).toBeNull();
   });
 
-  // Before schema version 4 the count was every turn after the first tool
-  // call, not the prompts sent mid-turn; the two do not share a scale.
   it("is unknown on a card written before schema version 4", () => {
     const old = { ...card({ turns: 4, corrections: 3 }), schema_version: 3 };
 
@@ -212,9 +205,6 @@ describe("complexity", () => {
   });
 });
 
-// A card that closes several issues declares the sum of their ratings, which
-// can be any whole number. An axis fixed to the Fibonacci scale drops a sum
-// above 8 off the chart without a word.
 describe("complexityAxis", () => {
   it("is the Fibonacci scale when nothing is larger", () => {
     expect(complexityAxis([])).toEqual({ domain: [0.5, 8.5], ticks: [1, 2, 3, 5, 8] });

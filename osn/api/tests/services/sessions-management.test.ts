@@ -24,16 +24,6 @@ import { registerWithPasskey } from "../helpers/passkey-row";
 import { confirmedEmailChange, profileOf } from "../helpers/step-up-link";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * Session list/revoke behaviour:
- *   • Listing returns sessions scoped to the caller's account only; other
- *     accounts' rows never leak across the join.
- *   • Revoke uses the short public handle (first 16 hex of the hash) and
- *     refuses handles that don't belong to the caller's account.
- *   • revokeAllOther keeps the caller's current session alive and kills
- *     the rest — the Settings "sign out everywhere else" surface.
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 let auth: ReturnType<typeof createAuthService>;
 
@@ -69,12 +59,10 @@ describe("listAccountSessions", () => {
       const { sessions } = yield* auth.listAccountSessions(profile.accountId, currentHash);
       expect(sessions).toHaveLength(2);
       expect(sessions.some((s) => s.isCurrent)).toBe(true);
-      // The caller's row is flagged, and no other.
       expect(sessions.filter((s) => s.isCurrent).map((s) => s.id)).toEqual([
         sessionHandleFromHash(currentHash),
       ]);
       expect(sessions.every((s) => /^[0-9a-f]{16}$/.test(s.id))).toBe(true);
-      // Metadata surfaced.
       expect(sessions.map((s) => s.uaLabel).toSorted()).toEqual([
         "Firefox on macOS",
         "Safari on iOS",
@@ -84,8 +72,6 @@ describe("listAccountSessions", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A renewal rewrites `created_at`; the list's sign-in time is the device's
-  // own, carried across renewals.
   it.effect("lists when the device signed in, which a refresh keeps", () =>
     Effect.gen(function* () {
       const { layer, sqlite } = createTestLayerWithSqlite();
@@ -116,8 +102,6 @@ describe("listAccountSessions", () => {
     }),
   );
 
-  // A row written before `authenticated_at` existed holds none: the time the
-  // row was written stands in.
   it.effect("lists a row with no sign-in time by when the row was written", () =>
     Effect.gen(function* () {
       const { layer, sqlite } = createTestLayerWithSqlite();
@@ -142,9 +126,6 @@ describe("listAccountSessions", () => {
     }),
   );
 
-  // "Active sessions": a row past its `expires_at` (a lapsed sign-in, a
-  // cross-device reservation nobody claimed) signs nothing in, so it is not
-  // listed, however long it waits to be deleted.
   it.effect("lists no session past its expiry", () =>
     Effect.gen(function* () {
       const { layer, sqlite } = createTestLayerWithSqlite();
@@ -299,9 +280,7 @@ describe("revokeAccountSession", () => {
       );
       expect(result.revokedSelf).toBe(false);
 
-      // Our session is still valid.
       yield* auth.verifyRefreshToken(me.refreshToken);
-      // Theirs isn't.
       const err = yield* Effect.flip(auth.verifyRefreshToken(other.refreshToken));
       expect(err._tag).toBe("AuthError");
     }).pipe(Effect.provide(createTestLayer())),
@@ -327,9 +306,6 @@ describe("revokeAccountSession", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Idempotent — a handle from another account (or a made-up one)
-  // returns { revokedSelf: false } rather than surfacing "Session not
-  // found", so revoke can't be weaponised as a handle-existence oracle.
   it.effect("silently ignores a handle that doesn't belong to the caller's account", () =>
     Effect.gen(function* () {
       const alice = yield* registerWithPasskey(auth, "rev-a@example.com", "reva");
@@ -344,14 +320,11 @@ describe("revokeAccountSession", () => {
       const bobHandle = auth.hashSessionToken(bobSess.refreshToken).slice(0, 16);
       const result = yield* auth.revokeAccountSession(alice.accountId, bobHandle, null);
       expect(result.revokedSelf).toBe(false);
-      // Bob's session must still be alive.
       yield* auth.verifyRefreshToken(bobSess.refreshToken);
     }).pipe(Effect.provide(createTestLayer())),
   );
 });
 
-// A rotation keeps the uaLabel the session was issued with, so the Settings
-// list names the same device after every refresh.
 describe("session metadata carry-through on rotation", () => {
   it.effect("refreshTokens copies uaLabel to the rotated session row", () =>
     Effect.gen(function* () {
@@ -375,7 +348,6 @@ describe("session metadata carry-through on rotation", () => {
       expect(sessions).toHaveLength(1);
       expect(sessions[0]!.uaLabel).toBe("Firefox on macOS");
       expect(sessions[0]!.isCurrent).toBe(true);
-      // lastUsedAt must be populated on the fresh row (rotation timestamp).
       expect(sessions[0]!.lastUsedAt).not.toBeNull();
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -420,13 +392,6 @@ describe("revokeAllOtherAccountSessions", () => {
   );
 });
 
-/**
- * A revoke answers success only once no session of the device's family is
- * left, whenever the device's refresh lands: between the revoke's read and its
- * delete, between the rotation's own statements, or before the revoke, with a
- * handle the device has since rotated away from. Each test holds one statement
- * with the seam and lands the other request in between.
- */
 describe("revoke holds against a refresh", () => {
   function held() {
     const { db, sqlite, email } = createTestLayerWithSqlite();
@@ -462,7 +427,6 @@ describe("revoke holds against a refresh", () => {
       return { profile, refreshToken };
     });
 
-  /** True when `refreshToken` does not verify. */
   const dead = (refreshToken: string) =>
     Effect.result(auth.verifyRefreshToken(refreshToken)).pipe(
       Effect.map((outcome) => outcome._tag === "Failure"),
@@ -585,14 +549,6 @@ describe("revoke holds against a refresh", () => {
   });
 });
 
-/**
- * The four deletes that revoke every session but the caller's take the
- * caller's session hash from the request. A refresh of that session in
- * another tab, held at any of its statements while the delete runs, completes
- * and keeps the caller's device; every other device goes. A hash no live
- * session holds when the delete runs — one already rotated out — spares
- * nothing, so a stale token cannot shield its family.
- */
 describe("account-wide deletes keep the caller's device across its own refresh", () => {
   function held() {
     const { db, sqlite, email } = createTestLayerWithSqlite();
@@ -606,7 +562,6 @@ describe("account-wide deletes keep the caller's device across its own refresh",
   }
   type Held = ReturnType<typeof held>;
 
-  /** The caller's device and one other, which has refreshed once. */
   const twoDevices = (handle: string) =>
     Effect.gen(function* () {
       const profile = yield* registerWithPasskey(auth, `${handle}@example.com`, handle);
@@ -626,14 +581,8 @@ describe("account-wide deletes keep the caller's device across its own refresh",
 
   type Profile = { readonly accountId: string; readonly email: string };
 
-  /**
-   * Each site, prepared up to the point where it needs the caller's hash:
-   * anything it must do first (a step-up, a mailed code) is done before a
-   * test arms its hold.
-   */
   const sites: ReadonlyArray<{
     readonly name: string;
-    /** Whether the site deletes rotation records outside the caller's family too. */
     readonly records: boolean;
     readonly prepare: (
       profile: Profile,
@@ -690,9 +639,6 @@ describe("account-wide deletes keep the caller's device across its own refresh",
       prepare: (profile) =>
         Effect.succeed((hash: string) =>
           Effect.gen(function* () {
-            // The family the route's live-session check finds for the hash.
-            // A hash no live row holds is refused by the route before it gets
-            // here; a family no row has stands in for it, and spares nothing.
             const { db } = yield* Db;
             const rows = yield* Effect.promise(() =>
               db
@@ -710,7 +656,6 @@ describe("account-wide deletes keep the caller's device across its own refresh",
     },
   ];
 
-  /** True when `refreshToken` does not verify. */
   const dead = (refreshToken: string) =>
     Effect.result(auth.verifyRefreshToken(refreshToken)).pipe(
       Effect.map((outcome) => outcome._tag === "Failure"),
@@ -721,7 +666,6 @@ describe("account-wide deletes keep the caller's device across its own refresh",
       .query("SELECT token_hash FROM rotated_sessions WHERE token_hash = ?")
       .get(auth.hashSessionToken(refreshToken)) !== null;
 
-  /** The statements of a rotation, in the order it runs them. */
   const ROTATION_STEPS: ReadonlyArray<{ readonly step: string; readonly pattern: RegExp }> = [
     { step: "insert of the new session", pattern: /^insert into "sessions"/ },
     { step: "rotation record", pattern: /^insert into "rotated_sessions"/ },
@@ -773,15 +717,6 @@ describe("account-wide deletes keep the caller's device across its own refresh",
   }
 });
 
-/**
- * Logout and the revoke's "was it the caller's own device" answer take the
- * session hash the caller's cookie held. A refresh of that session in another
- * tab can move the device to a new session between the cookie read and the
- * write, or be in flight when the write runs. Logout still ends every session
- * of the device, and a revoke of the device still reports it as the caller's,
- * so the route clears the cookie. Another device is never touched by the one,
- * nor reported as the caller's by the other.
- */
 describe("logout and revoke follow the caller's device across its own refresh", () => {
   function held() {
     const { db, sqlite, email } = createTestLayerWithSqlite();
@@ -804,7 +739,6 @@ describe("logout and revoke follow the caller's device across its own refresh", 
     };
   }
 
-  /** The caller's device and one other, each signed in once. */
   const twoDevices = (handle: string) =>
     Effect.gen(function* () {
       const profile = yield* registerWithPasskey(auth, `${handle}@example.com`, handle);
@@ -821,7 +755,6 @@ describe("logout and revoke follow the caller's device across its own refresh", 
       return { profile, me, other };
     });
 
-  /** True when `refreshToken` does not verify. */
   const dead = (refreshToken: string) =>
     Effect.result(auth.verifyRefreshToken(refreshToken)).pipe(
       Effect.map((outcome) => outcome._tag === "Failure"),
@@ -829,7 +762,6 @@ describe("logout and revoke follow the caller's device across its own refresh", 
 
   const handleOf = (refreshToken: string) => auth.hashSessionToken(refreshToken).slice(0, 16);
 
-  /** The statements of a rotation, in the order it runs them. */
   const ROTATION_STEPS: ReadonlyArray<{ readonly step: string; readonly pattern: RegExp }> = [
     { step: "insert of the new session", pattern: /^insert into "sessions"/ },
     { step: "rotation record", pattern: /^insert into "rotated_sessions"/ },
@@ -972,7 +904,6 @@ describe("logout of a rotated-out token", () => {
     vi.restoreAllMocks();
   });
 
-  /** One device signed in, refreshed once; the database beside it, whose statements a test can hold. */
   const refreshedOnce = (handle: string) => {
     const { db: plain, sqlite, email } = createTestLayerWithSqlite();
     const queries = holdQueries(plain);
@@ -994,7 +925,6 @@ describe("logout of a rotated-out token", () => {
       const current = (yield* auth.refreshTokens(old)).refreshToken;
       return { profile, old, current, familyId };
     });
-    /** Moves every rotation record past the grace window. */
     const ageRecords = () =>
       sqlite
         .query("UPDATE rotated_sessions SET rotated_at = ?")
@@ -1081,8 +1011,6 @@ describe("logout of a rotated-out token", () => {
   });
 
   it.live("replayed by two requests at once, counts reuse once", () => {
-    // The second request reads the record before the first deletes it. The
-    // count goes with the delete that removes the family's records.
     const db = refreshedOnce("si_race");
     const log = capture();
     const reuse = vi.spyOn(metrics, "metricSessionReuseDetected");
@@ -1101,8 +1029,6 @@ describe("logout of a rotated-out token", () => {
       expect(reuse).toHaveBeenCalledTimes(1);
       expect(revoked).toHaveBeenCalledTimes(1);
       expect(yield* dead(current)).toBe(true);
-      // One line from each: the sign-in removed the sessions, the logout the
-      // records.
       expect(log.reuseLines("WARN").map((line) => String(line.message))).toEqual([
         "Session token reuse detected at sign-in — family revoked",
       ]);
@@ -1190,7 +1116,6 @@ describe("logout of a rotated-out token", () => {
     const revoked = vi.spyOn(metrics, "metricSessionFamilyRevoked");
     return Effect.gen(function* () {
       const { profile, old, current } = yield* db.setUp;
-      // Revoked by handle: the family's sessions go, its records stay.
       yield* auth.revokeAccountSession(
         profile.accountId,
         auth.hashSessionToken(current).slice(0, 16),
@@ -1231,8 +1156,6 @@ describe("logout of a rotated-out token", () => {
     const reuse = vi.spyOn(metrics, "metricSessionReuseDetected");
     return Effect.gen(function* () {
       const { profile, current, familyId } = yield* db.setUp;
-      // What a rotation that wrote its record and then failed its swap leaves
-      // on the statement-at-a-time driver: the hash live and recorded.
       db.sqlite
         .query(
           "INSERT INTO rotated_sessions (token_hash, family_id, account_id, rotated_at, expires_at) VALUES (?, ?, ?, 0, ?)",

@@ -50,7 +50,6 @@ describe("fetchEnquiries", () => {
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\?cursor=1784541600\.enq_a%26b$/);
   });
 
-  // The portal can reach production before the API that pages the inbox.
   it("reads a response with no nextCursor as the last page", async () => {
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ enquiries: [] }));
     expect(await fetchEnquiries(authFetch, "wed_1")).toEqual({ enquiries: [], nextCursor: null });

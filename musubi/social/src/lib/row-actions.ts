@@ -15,14 +15,8 @@ import { scopeMark, type PageRead } from "./page-cache";
 export function createRowActions() {
   const [running, setRunning] = createSignal<ReadonlySet<string>>(new Set());
 
-  /** Whether the action named `key` (say `accept:bob`) is running. */
   const busy = (key: string) => running().has(key);
 
-  /**
-   * Runs `action` for `key` once `list` has no read out and `present` finds
-   * its row in it. `action` gets the scope mark taken at the press, for
-   * `update`.
-   */
   async function run<T>(
     key: string,
     list: PageRead<T>,

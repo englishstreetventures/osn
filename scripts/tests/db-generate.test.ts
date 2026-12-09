@@ -8,8 +8,6 @@ import {
   refuseName,
 } from "../db-generate";
 
-// ── the migration's name ─────────────────────────────────────────────────────
-
 test("refuseName accepts snake_case", () => {
   expect(refuseName("event_venue_name")).toBeNull();
   expect(refuseName("seating2")).toBeNull();
@@ -30,12 +28,8 @@ test("refuseName refuses anything a timestamped file name could not carry", () =
 });
 
 test("migrationFileName stamps the UTC time, whatever the local zone", () => {
-  // 00:30 on 1 January in UTC is still 31 December in the Americas and already
-  // the afternoon in Australia; the stamp must be the UTC one either way.
   expect(migrationFileName(new Date("2027-01-01T00:30:05Z"), "x")).toBe("20270101003005_x.sql");
 });
-
-// ── refusals ─────────────────────────────────────────────────────────────────
 
 test("rebuildReason refuses a copy-and-swap table rebuild", () => {
   const rebuild =
@@ -50,8 +44,6 @@ test("rebuildReason refuses a migration that switches foreign keys off on its ow
 test("rebuildReason lets an ordinary ALTER through", () => {
   expect(rebuildReason("ALTER TABLE `users` ADD `bio` text;")).toBeNull();
 });
-
-// ── fix-ups ──────────────────────────────────────────────────────────────────
 
 test("applyFixups makes a text primary key NOT NULL, as SQLite will not on its own", () => {
   expect(applyFixups("CREATE TABLE `t` (\n\t`id` text PRIMARY KEY,\n\t`n` integer\n);")).toBe(
@@ -79,8 +71,6 @@ test("applyFixups leaves a string default that merely contains the word alone", 
   const sql = "ALTER TABLE `t` ADD `a` text DEFAULT 'true';";
   expect(applyFixups(sql)).toBe(sql);
 });
-
-// ── arguments ────────────────────────────────────────────────────────────────
 
 test("parseArgs reads --name, --from, --hints and --custom, and defaults --from to HEAD", () => {
   expect(parseArgs(["cire/db", "--name", "add_bio"])).toMatchObject({

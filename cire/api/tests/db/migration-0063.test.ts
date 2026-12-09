@@ -5,17 +5,6 @@ import { join } from "node:path";
 
 import { databaseBefore } from "../test-helpers/archived-chain";
 
-// Data proof for migration 0063 (the per-section visibility switches).
-// Structural lockstep is ddl-lockstep.test.ts's job; what this replays is what
-// happens to a customisation row that already existed when the columns arrived.
-//
-// Each switch must come out as what that section's emptiness check gave before
-// the migration: content ⇒ on, no content ⇒ off. "Content" is the rule both
-// emptiness modules implement — text with something besides whitespace, or an
-// image key the API would build a URL from.
-//
-// Reads cire/db/migrations-archive/: the live baseline already contains 0063,
-// and replaying history is the point here, so this follows the archived chain.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 
 const MIG_0063 = "0063_invite_section_visibility.sql";
@@ -24,7 +13,6 @@ function apply(db: Database, file: string): void {
   db.exec(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
 }
 
-/** A copy of the archived chain as it stood before 0063. */
 const beforeMigration = (): Database => databaseBefore(MIG_0063, { foreignKeys: false });
 
 type Row = {
@@ -52,7 +40,6 @@ const COLUMNS = [
   "footer_image_key",
 ] as const;
 
-/** Seed one wedding + its customisation row per fixture. */
 function seed(db: Database, rows: Row[]): void {
   for (const row of rows) {
     db.query(
@@ -83,15 +70,11 @@ function migrated(rows: Row[]): Database {
   return db;
 }
 
-// Every character JavaScript's String.prototype.trim removes, derived from
-// JavaScript itself so the set is complete by construction: the migration's five
-// trim lists have to match it, and a list missing a character goes red below.
 const JS_WHITESPACE = Array.from({ length: 0x10000 }, (_, code) => code)
   .filter((code) => (code < 0xd800 || code > 0xdfff) && String.fromCharCode(code).trim() === "")
   .map((code) => String.fromCharCode(code))
   .join("");
 
-/** The five text columns the backfill trims, with the switch each one feeds. */
 const TEXT_COLUMNS = [
   ["hero_title", "hero_visible"],
   ["hero_subtitle", "hero_visible"],
@@ -141,7 +124,6 @@ describe("migration 0063", () => {
     expect(switchesOf(db, "story_heading").story_visible).toBe(1);
     expect(switchesOf(db, "story_image").story_visible).toBe(1);
     expect(switchesOf(db, "footer_image").footer_visible).toBe(1);
-    // Each section is judged on its own fields only.
     expect(switchesOf(db, "hero_image").story_visible).toBe(0);
     expect(switchesOf(db, "story_image").footer_visible).toBe(0);
     db.close();
@@ -150,8 +132,6 @@ describe("migration 0063", () => {
   it("does not count whitespace as content, for any character JavaScript trims, in any column", () => {
     expect(JS_WHITESPACE.length).toBe(25);
     for (const [column, visibleColumn] of TEXT_COLUMNS) {
-      // The whole set at once, and each character on its own: a trim list
-      // missing one would keep a lone copy of it as text.
       const rows: Row[] = [
         { wedding_id: "wed_all", [column]: JS_WHITESPACE },
         ...[...JS_WHITESPACE].map((ch, i) => ({ wedding_id: `wed_${i}`, [column]: ch + ch })),

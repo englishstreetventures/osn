@@ -1,31 +1,3 @@
-/**
- * How the Kobalte-backed overlays move: `Dialog`, `Popover`, `DropdownMenu` in
- * both looks, and `Tooltip`.
- *
- * Every number here is read back from the stylesheet (`--ui-dur-exit`,
- * `--ui-scale-enter`, Kobalte's origin variable), never written into the test,
- * so the guarantees hold whatever values the tokens carry: an exit is shorter
- * and nearer full size than its entry, every panel takes its scale from the
- * shared tokens, an exit runs on `--ui-ease-exit` and an entry on
- * `--ui-ease-out` and neither follows the other's token, with both scale
- * tokens at 1 every panel fades without moving, the anchored panels grow
- * from their trigger, a reader who
- * asked for reduced motion sees none, and closing a panel from the keyboard
- * still hands focus back to its trigger. `Dialog` as a sheet below `md` slides
- * instead: up from its own height on `--ui-dur-slow`, down on `--ui-dur-base`,
- * both on `--ui-ease-sheet`, its scrim fading on the same pace, turning round
- * from wherever it is when closed or reopened part-way, and still the card at
- * `md` and up. Under reduced motion the sheet fades in and out with its scrim
- * on that pace, with no transform on any frame. One guarantee depends on the values:
- * with nothing set, an exit runs the curve its entry does, which keeps the
- * two curve tokens' defaults equal. Only a real engine resolves a
- * computed style or runs an animation, so none of it can sit in the unit tier.
- *
- * A tooltip's open and close timing is in `tooltip-timing.browser.test.tsx`,
- * its own file because Kobalte keeps the tooltips' warm-up state in module
- * scope, which a file of its own isolates.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal, type JSX } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,10 +27,8 @@ import {
 
 import "./test-support/tailwind.css";
 
-/** Past a tooltip's close and its skip window, so the next hover starts cold. */
 const TOOLTIP_COOL = 450;
 
-/** The width every case runs at unless it names one, put back after a case that changes it. */
 const home = { width: innerWidth, height: innerHeight };
 
 async function atWidth(width: number, height = 800) {
@@ -75,20 +45,15 @@ afterEach(async () => {
 interface Overlay {
   name: string;
   view: () => JSX.Element;
-  /** Open it as a pointer would. */
   open: () => Promise<void>;
-  /** The trigger, for the keyboard. */
   trigger: () => HTMLElement;
   panel: () => HTMLElement | null;
-  /** Close it, and wait until it has gone and the next open would start cold. */
   close: () => Promise<void>;
-  /** The viewport width it runs at, where its shape depends on one. */
   width?: number;
 }
 
 const away = () => screen.getByRole("button", { name: "Away" });
 
-/** Laid out with room above and below, so no panel flips or clips. */
 const frame = (overlay: () => JSX.Element) => () => (
   <div style={{ padding: "160px 40px" }}>
     {overlay()}
@@ -176,7 +141,6 @@ const OVERLAYS: Record<"dialog" | "popover" | "menu" | "accent" | "tooltip", Ove
     )),
     open: () => userEvent.hover(screen.getByText("Badge")),
     trigger: () => screen.getByText("Badge"),
-    // `aria-hidden`, so a role query skips it.
     panel: () => document.querySelector<HTMLElement>('[role="tooltip"]'),
     close: async () => {
       await userEvent.hover(away());
@@ -201,11 +165,6 @@ async function openPanel(overlay: Overlay): Promise<HTMLElement> {
   return panel;
 }
 
-/**
- * Open and close one overlay, and say what ran on its panel each way: the
- * card's `ui-enter` and `ui-exit`, or a sheet's `ui-sheet-enter` and
- * `ui-sheet-exit`.
- */
 async function cycle(overlay: Overlay): Promise<{ enter?: Started; exit?: Started }> {
   if (overlay.width) await atWidth(overlay.width);
   render(overlay.view);
@@ -218,12 +177,6 @@ async function cycle(overlay: Overlay): Promise<{ enter?: Started; exit?: Starte
   return { enter: on("ui-enter", "ui-sheet-enter"), exit: on("ui-exit", "ui-sheet-exit") };
 }
 
-/**
- * `Dialog` as the bottom sheet pulse's share dialog, Musubi's dialogs and
- * `@osn/auth-ui`'s step-up take, at a phone width so its `max-md:` classes
- * apply. It slides rather than fades, so "a sheet's slide" below holds its
- * motion, its reduced-motion fade included.
- */
 const DIALOG_SHEET: Overlay = {
   ...OVERLAYS.dialog,
   name: "Dialog, sheet",
@@ -239,7 +192,6 @@ const DIALOG_SHEET: Overlay = {
   )),
 };
 
-/** The same sheet at a desktop width, where it is the card and moves as the card does. */
 const DIALOG_SHEET_WIDE: Overlay = {
   ...DIALOG_SHEET,
   name: "Dialog, sheet at 1440px",
@@ -277,7 +229,6 @@ describe("an overlay's exit", () => {
 });
 
 describe("an overlay's scale", () => {
-  /** Values no component would choose, so one written into a component cannot match them. */
   function oddScales() {
     document.documentElement.style.setProperty("--ui-scale-enter", "0.5");
     document.documentElement.style.setProperty("--ui-scale-exit", "0.7");
@@ -302,17 +253,9 @@ describe("an overlay's scale", () => {
 });
 
 describe("an overlay's curve", () => {
-  /**
-   * A curve neither token carries, so a panel running it can only have read it
-   * from the token it was set on. `--ui-ease-out` times every arrival, and an
-   * app that maps it must not move its overlays' exits too.
-   */
   const ODD_CURVE = "cubic-bezier(0.5, 0, 0.5, 1)";
 
   for (const overlay of EXITING) {
-    // With both tokens on one curve, this case cannot tell which token the
-    // exit reads; the two cases after it can. It holds the two defaults
-    // equal, so a contract that gives exits a curve of their own fails here.
     it(`${overlay.name}: with nothing set, leaves on the curve it arrives on`, async () => {
       const { enter, exit } = await cycle(overlay);
       expect(exit!.easing, "the exit's default curve is not the entry's").toBe(enter!.easing);
@@ -342,12 +285,6 @@ describe("an overlay's curve", () => {
 });
 
 describe("a fade with no scale", () => {
-  /**
-   * The opt-in an app takes for overlays that fade without moving: both scale
-   * tokens at 1. The cases above read the scale property each panel carries;
-   * these read the computed `transform` itself, so a panel that also slides or
-   * a keyframe that also translates fails here though it reads the tokens.
-   */
   function fadeOnly() {
     document.documentElement.style.setProperty("--ui-scale-enter", "1");
     document.documentElement.style.setProperty("--ui-scale-exit", "1");
@@ -358,12 +295,6 @@ describe("a fade with no scale", () => {
     opacity: number;
   }
 
-  /**
-   * Hold the first `name` animation that starts on the panel at `at` (a
-   * fraction of its run), read the panel's computed style there, then let the
-   * run finish. Read inside the `animationstart` listener, while the panel is
-   * certainly there: an 80ms exit unmounts it before a later read.
-   */
   function holdAt(overlay: Overlay, name: "ui-enter" | "ui-exit", at: number) {
     let held: Held | undefined;
     const listen = (event: AnimationEvent) => {
@@ -386,7 +317,6 @@ describe("a fade with no scale", () => {
     };
   }
 
-  /** Open and close `overlay`, holding its `name` run at `at` of the way through. */
   async function heldFrame(overlay: Overlay, name: "ui-enter" | "ui-exit", at: number) {
     if (overlay.width) await atWidth(overlay.width);
     render(overlay.view);
@@ -401,10 +331,6 @@ describe("a fade with no scale", () => {
   }
 
   const identity = (transform: string) => new DOMMatrix(transform).isIdentity;
-
-  // Each case runs a control first: the same hold with no token set catches a
-  // scaled frame, so an identity after it is the tokens' doing and not a
-  // missed frame.
 
   for (const overlay of Object.values(OVERLAYS)) {
     it(`${overlay.name}: fades in with no transform when both scale tokens are 1`, async () => {
@@ -437,9 +363,6 @@ describe("an anchored panel's origin", () => {
     it(`${overlay.name}: grows from its trigger, through Kobalte's origin variable`, async () => {
       render(overlay.view);
       const panel = await openPanel(overlay);
-      // Kobalte writes keywords (`top center`) and a computed origin is
-      // lengths, so resolve the variable on a probe of the panel's size inside
-      // the same positioner and compare the two computed values.
       const positioner = panel.closest<HTMLElement>("[data-popper-positioner]");
       expect(positioner, "no Kobalte positioner").not.toBeNull();
       const style = getComputedStyle(panel);
@@ -457,10 +380,6 @@ describe("an anchored panel's origin", () => {
 });
 
 describe("reduced motion", () => {
-  // The controls for the reduced-motion cases below: an empty list there means
-  // something only if the same overlay animates without reduced motion. These
-  // two hold that for the dialogs; for Popover, both DropdownMenus and Tooltip,
-  // the scale case ("enters from --ui-scale-enter") fails unless an entry runs.
   for (const overlay of [OVERLAYS.dialog, DIALOG_SHEET_WIDE]) {
     it(`${overlay.name}: animates for a reader who has not asked for less`, async () => {
       const { enter } = await cycle(overlay);
@@ -480,10 +399,7 @@ describe("reduced motion", () => {
       await overlay.close();
       watch.stop();
       moved.stop();
-      // Every element, not just the panel: `Dialog`'s overlay fades too.
       expect(watch.started.map((s) => s.name)).toEqual([]);
-      // A sheet's slide and its reduced-motion fade are transitions, not
-      // keyframes, and neither may reach the card.
       const slid = moved.ran.filter((r) =>
         ["transform", "translate", "opacity"].includes(r.property),
       );
@@ -506,8 +422,6 @@ describe("a tooltip leaving", () => {
     });
     nodes.stop();
     watch.stop();
-    // Timed by the page's clock from the pointer leaving. The close is a 0ms
-    // timer; Kobalte's default close delay would hold the panel 300ms.
     const gone = nodes.removed.find((s) => s.node === panel);
     expect(gone, "the panel was never removed").toBeDefined();
     expect(gone!.at - left()).toBeLessThan(150);
@@ -532,7 +446,6 @@ describe("closing from the keyboard", () => {
 });
 
 describe("a sheet's slide", () => {
-  /** A sheet opened and closed through its `open` prop, so a case can act while a run is held. */
   function renderSheet(): (open: boolean) => void {
     const [open, setOpen] = createSignal(false);
     render(() => (
@@ -551,7 +464,6 @@ describe("a sheet's slide", () => {
 
   const sheetPanel = () => document.querySelector<HTMLElement>('[role="dialog"]');
 
-  /** The scrim, which Kobalte draws just before the panel. */
   function scrimOf(panel: HTMLElement): HTMLElement {
     const scrim = panel.previousElementSibling;
     if (!(scrim instanceof HTMLElement) || getComputedStyle(scrim).position !== "fixed") {
@@ -561,7 +473,6 @@ describe("a sheet's slide", () => {
   }
 
   interface SheetFrame {
-    /** How far below its resting place the panel sits: its bottom edge less the window's. */
     shift: number;
     height: number;
     matrix: DOMMatrix;
@@ -581,10 +492,8 @@ describe("a sheet's slide", () => {
     };
   }
 
-  /** A transform that moves the panel up or down and does nothing else. */
   const movesOnly = (m: DOMMatrix) => m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.e === 0;
 
-  /** Where to hold each run, in milliseconds from its start. */
   type Seek = (run: Animation) => number;
   const fraction =
     (at: number): Seek =>
@@ -601,12 +510,6 @@ describe("a sheet's slide", () => {
     runs: Animation[];
   }
 
-  /**
-   * The moment `name` starts on the panel, pause every run on the panel and
-   * its scrim, transitions and keyframes alike, at `seek`, and read the frame.
-   * It all happens inside the `animationstart` listener, before the browser
-   * draws the run, so the read is of the held seen.
-   */
   function holdSheet(name: "ui-sheet-enter" | "ui-sheet-exit", seek: Seek) {
     let caught: Caught | undefined;
     const listen = (event: AnimationEvent) => {
@@ -636,12 +539,10 @@ describe("a sheet's slide", () => {
     };
   }
 
-  /** Let every held run go to its end. */
   function release(runs: Animation[]) {
     for (const run of runs) if (run.playState !== "idle") run.finish();
   }
 
-  /** Every run on the panel and its scrim, finished. */
   async function settled(panel: HTMLElement) {
     const runs = [...panel.getAnimations(), ...scrimOf(panel).getAnimations()];
     await Promise.all(runs.map((run) => run.finished.catch(() => undefined)));
@@ -666,7 +567,6 @@ describe("a sheet's slide", () => {
     await vi.waitFor(() => expect(sheetPanel()).toBeNull(), { timeout: 3000 });
   }
 
-  /** What one open and close moved, on the panel and on the scrim. */
   async function pace() {
     const set = renderSheet();
     const moved = watchTransitions();
@@ -729,7 +629,6 @@ describe("a sheet's slide", () => {
     const curve = rootEasing("--ui-ease-sheet");
     expect(rise.easing).toBe(curve);
     expect(fall.easing).toBe(curve);
-    // Kobalte keeps the panel mounted for the length of its keyframe run.
     expect(enterRun?.duration).toBe(rise.duration);
     expect(exitRun?.duration).toBe(fall.duration);
   });
@@ -776,9 +675,7 @@ describe("a sheet's slide", () => {
       cleanup();
       return seen;
     };
-    // Unset, as pulse leaves them: 0.96 and 0.98.
     const unset = await entryFrame();
-    // Both at 1, as Musubi maps them.
     document.documentElement.style.setProperty("--ui-scale-enter", "1");
     document.documentElement.style.setProperty("--ui-scale-exit", "1");
     const one = await entryFrame();
@@ -824,7 +721,6 @@ describe("a sheet's slide", () => {
         (r) => r.target === panel && ["transform", "translate"].includes(r.property),
       );
       expect(slid).toEqual([]);
-      // The scrim fades with the card's runs too, not the sheet's transition.
       const scrimRuns = runs.started.filter((s) => s.target === scrim).map((s) => s.name);
       expect(scrimRuns).toEqual(["ui-enter", "ui-exit"]);
       expect(moved.ran.filter((r) => r.target === scrim && r.property === "opacity")).toEqual([]);
@@ -935,11 +831,9 @@ describe("a sheet's slide", () => {
       transform: string;
       shift: number;
       opacity: number;
-      /** `NaN` on a frame where the scrim has already gone. */
       scrim: number;
     }
 
-    /** Read the sheet and its scrim on every frame drawn until `stop()`. */
     function everyFrame(): { seen: Painted[]; stop: () => void } {
       const seen: Painted[] = [];
       let on = true;
@@ -1050,8 +944,6 @@ describe("a sheet's slide", () => {
         mine.filter((r) => r.target === target).map((r) => [r.duration, r.easing]);
       expect(fade(panel)).toEqual(sheetPace);
       expect(fade(scrim)).toEqual(sheetPace);
-      // Kobalte keeps the sheet mounted for these runs, which move nothing,
-      // so it is still there while it fades out.
       expect(
         runs.started.filter((s) => s.target === panel).map((s) => [s.name, s.duration]),
       ).toEqual([

@@ -1,64 +1,4 @@
 #!/usr/bin/env bun
-/**
- * The deployable surfaces, and which changed paths redeploy each one.
- *
- * One map for both tiers. `.github/workflows/deploy.yml` runs the CLI below in
- * its `changes` job to decide which dev surfaces, and so which dev stacks, a
- * push redeploys, and `scripts/release-plan.ts` reads the same map to decide
- * which production surfaces a release ships. Two copies of a path list drift:
- * a dependency added to one and not the other leaves a tier that never picks
- * the change up.
- *
- * Every surface belongs to one Alchemy stack (STACKS), and on either tier a
- * stack job deploys all of its surfaces at once. A stack's own paths (its
- * `infra/` directory, and shared/infra/) change how a stack deploys, not what
- * any surface is built from, so they redeploy every surface of the stack: on
- * production they ship the production stack itself, which
- * scripts/release-plan.ts compares with its own job's last deploy, and its
- * surfaces. Production ships only the surfaces with a production deploy
- * (PRODUCTION_SURFACES): every API Worker, and each site PRODUCTION_SITE_MODES
- * does not turn off, each recorded by a record job after its stack's
- * production job.
- *
- * Each cire surface lists every `@cire/*` package it bundles, directly or
- * through another one; scripts/tests/deploy-surface-map.test.ts fails when a
- * package.json gains a `@cire/*` dependency this map lacks. A surface that
- * imports only a package's catalog entry names just that entry and the
- * manifest: cire-api and cire-host read `@cire/envelope`'s `src/index.ts`, and
- * its browser-only scene, seal and boot script ship in the guest site alone. cire-api owns the
- * D1 migrations and the seed scripts, so a change to either redeploys it.
- *
- * Anything every surface builds from — the shared/ packages, the dependency
- * patches, the lockfile, the root build config — redeploys everything, rather
- * than mapping each shared package to its consumers (a mapping that rots the
- * first time an import is added). So does the tier's own workflow file, and
- * this file. On dev, a change to scripts/smoke-check.ts or
- * scripts/worker-deployments.ts, which check every dev deploy, redeploys every
- * dev surface, so a change to the check runs there before a release runs it
- * against production; a change to scripts/guest-route-parity.ts or its Node
- * child, scripts/guest-route-parity-reference.js, which check the guest
- * site's, redeploys that surface. A workspace's Bend law sets,
- * `<workspace>/laws/<topic>/`, redeploy nothing: nothing a Worker or site
- * builds from names them (oxlint refuses an import of one from any `src/`;
- * scripts/tests/law-set-references.test.ts covers the rest), so a change to
- * them alone ships nothing.
- *
- * The job ids and names are load-bearing. A GitHub Deployment record does not
- * say which surface it deployed; the name of the job that made it does, and
- * release-plan.ts reads it to find the commit each surface last deployed:
- * a surface's in `production-records`, where its record job leaves it, and a
- * stack's own in the `production` Environment.
- * scripts/tests/deploy-workflows.test.ts holds both workflows to this map.
- *
- * This file imports only production-sites.ts, which imports nothing, so the
- * workflows run it with no install.
- *
- * Usage, as the `changes` job calls it (repository root as the working
- * directory):
- *   deploy-surfaces.ts --event <github.event_name> --base <github.event.before>
- * Writes `<key>=true|false` for each dev surface, then `stack_<key>=true|false`
- * for each stack, to $GITHUB_OUTPUT, or to stdout when that is unset.
- */
 
 import { appendFileSync } from "node:fs";
 
@@ -117,10 +57,6 @@ export interface Stack {
   readonly paths: RegExp;
 }
 
-/**
- * A site's production record job at its mode in PRODUCTION_SITE_MODES: none
- * while off, so production does not ship it.
- */
 function siteDeploy(key: SiteSurface, record: Job): Job | undefined {
   return PRODUCTION_SITE_MODES[key] === "off" ? undefined : record;
 }
@@ -209,8 +145,6 @@ export const SURFACES: readonly Surface[] = [
   },
   {
     key: "zap_api",
-    // zap/infra/ is the zap stack's, which changes how dev deploys zap-api,
-    // not what it is built from.
     paths: /^zap\/(?!infra\/)/,
     stack: "zap",
     production: { id: "record-zap-api", name: "Record zap/api — production" },
@@ -271,27 +205,13 @@ export const WORKFLOW_FILE = {
   production: ".github/workflows/production-release.yml",
 } as const satisfies Record<Tier, string>;
 
-/** This file. A change to the map redeploys both tiers, as a workflow change does. */
 const SURFACE_MAP_FILE = "scripts/deploy-surfaces.ts";
 
-/**
- * The checks every dev deploy runs: the smoke check, and the deployment
- * snapshot it judges a rollback by. A change to either redeploys the dev
- * surfaces that run them, and nothing else: it changes how a deploy is
- * verified, not what is deployed, so production waits for a release that ships
- * for its own reasons.
- */
 const DEV_CHECK_FILES: ReadonlySet<string> = new Set([
   "scripts/smoke-check.ts",
   "scripts/worker-deployments.ts",
 ]);
 
-/**
- * Checks one surface's stack job runs after its dev deploy, each by the
- * surface it checks: the guest site's route comparison and the Node child it
- * starts Wrangler's runtime through. A change to one redeploys that surface
- * on dev, so the change runs there, and nothing else.
- */
 const SURFACE_CHECK_FILES: ReadonlyMap<string, SurfaceKey> = new Map([
   ["scripts/guest-route-parity.ts", "cire_invites"],
   ["scripts/guest-route-parity-reference.js", "cire_invites"],
@@ -304,20 +224,9 @@ const SURFACE_CHECK_FILES: ReadonlyMap<string, SurfaceKey> = new Map([
  */
 export const SMOKE_CHECKED_ON_DEV: ReadonlySet<SurfaceKey> = new Set(SURFACES.map((s) => s.key));
 
-/**
- * What every surface is built from. shared/infra/ is not: no surface imports
- * it, and every stack's paths name it instead.
- */
 const SHARED_CONTENT =
   /^(shared\/(?!infra\/)|patches\/|bun\.lock$|package\.json$|turbo\.json$|tsconfig\.json$|\.browserslistrc$)/;
 
-/**
- * A workspace's Bend law sets, one topic folder each
- * (`<workspace>/laws/<topic>/`): the laws, their proofs and the model their
- * agreement tests import. No surface builds from them, wherever they sit. A
- * file directly in `laws/` is not a set, the same line bend.sh, the changeset
- * check and CI's `bend` filter draw.
- */
 const LAW_SETS = /^[^/]+\/[^/]+\/laws\/[^/]+\//;
 
 /** Whether a change to `file` can reach anything a surface deploys. */

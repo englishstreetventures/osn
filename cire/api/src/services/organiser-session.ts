@@ -22,30 +22,10 @@ class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWrite
   reason: string;
 }> {}
 
-/**
- * Seven days, against the guest session's thirty.
- *
- * An organiser session carries far more authority than a guest one (it can
- * rewrite a whole wedding), and renewing it costs the user nothing: while their
- * OSN session is alive — thirty days — the OIDC redirect round-trips without a
- * single prompt, so a lapsed cire session is an invisible flicker, not a
- * passkey ceremony. Short window, free renewal.
- */
 const DEFAULT_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-/**
- * How long the row's profile columns are shown before OSN is asked again: an
- * OSN access token's life, so a rename reaches the portal within the window it
- * reaches any other OSN client.
- */
 const PROFILE_FRESH_MS = 5 * 60 * 1000;
 
-/**
- * How long a profile refresh waits for OSN, the same as the account-link
- * member match beside it. Past it the stored columns stand and the lookup is
- * aborted. Chosen, not measured: well above a healthy service-to-service call,
- * well below a stalled page.
- */
 const PROFILE_LOOKUP_WAIT = "1 second";
 
 /**
@@ -67,10 +47,6 @@ export interface ValidatedOrganiserSession extends OrganiserIdentity {
   expiresAt: Date;
 }
 
-/**
- * Run a profile-refresh UPDATE. A failure is logged and swallowed: the answer
- * stands, and the checkpoint not moving means the next request tries again.
- */
 function writeProfile<T>(write: () => T | Promise<T>): Effect.Effect<void> {
   return Effect.tryPromise({
     try: () => Promise.resolve(write()),

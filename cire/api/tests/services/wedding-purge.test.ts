@@ -29,15 +29,6 @@ import {
 } from "../test-helpers/full-wedding";
 import { counterValue } from "../test-helpers/metrics-harness";
 
-/**
- * The daily purge of soft-deleted weddings past their restore window.
- *
- * bun:sqlite runs a batch's statements one at a time; what these tests show is
- * each statement's predicate. That the key reads and the delete commit as one
- * transaction, and that the reads stay inside D1's compound-SELECT limit, is
- * shown on Miniflare D1 in `tests/db/d1-integration.test.ts`.
- */
-
 const NOW = new Date("2026-10-01T04:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY_MS);
@@ -53,7 +44,6 @@ function seedWedding(db: TestDb, id: string, deletedAt: Date | null) {
 }
 
 const countFor = (db: TestDb, table: string, weddingId: string): number => {
-  // Every child table either carries `wedding_id` or hangs off one that does.
   const viaFamily = ["guests", "sessions"];
   const viaGuest = ["guest_events", "rsvps", "seating_assignments"];
   let query: string;
@@ -110,17 +100,13 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       expect({ table, n: countFor(db, table, "wed_gone") }).toEqual({ table, n: 0 });
       expect({ table, n: countFor(db, table, "wed_live") }).toEqual({ table, n: 1 });
     }
-    // The record of money cire took has no foreign key and outlives the purge.
     expect(totalRows(db, "platform_sales")).toBe(2);
-    // So do unlock codes: the redemption went with the wedding, and the use it
-    // spent stays spent.
     expect(totalRows(db, "unlock_codes")).toBe(2);
     expect(
       db.all<{ n: number }>(
         sql.raw("SELECT redeemed_count AS n FROM unlock_codes WHERE id = 'ulc_wed_gone'"),
       )[0]?.n,
     ).toBe(1);
-    // The shared listing an enquiry named is not the wedding's.
     expect(totalRows(db, "directory_vendors")).toBe(2);
 
     const keys = fullWeddingKeys("wed_gone");
@@ -151,7 +137,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
         heldBefore + 2,
       );
 
-      // Two hours later both rows are past the hold.
       const later = new Date(NOW.getTime() + 2 * 3600 * 1000);
       expect((await purge(db, {}, later)).purged).toBe(2);
     });
@@ -167,9 +152,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       expect(exists(db, "wed_disputed")).toBe(true);
     });
 
-    // A refund cire owes holds nothing: its record (`platform_refunds`) is
-    // outside the cascade, and the daily reconciliation completes the refund
-    // from it after the purge has taken the purchase row.
     it("no refund cire owes, and the refund still completes after the purge", async () => {
       const db = makeDb();
       seedWedding(db, "wed_owed", daysAgo(60));
@@ -218,10 +200,8 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       expect(result).toEqual({ read: 1, failed: 0 });
       expect(refunds).toEqual(["pi_owed"]);
       expect(records()).toEqual([{ status: "auto_refunded", refund_id: "re_owed" }]);
-      // The wedding is gone, so there is nobody to tell.
       expect(told).toEqual([]);
 
-      // The bank then returns it: the record alone answers.
       const failed = await Effect.runPromise(
         upgrades
           .refundFailed({ purchaseId: purchase!.id, refundId: "re_owed" })
@@ -235,8 +215,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       expect(logs).toContain("upgrade refunds waiting for a person");
     });
 
-    // Nor does a refund handed to a person or one Stripe accepted: each record
-    // stays, and the wedding goes on schedule.
     it("no refund handed to a person, nor one Stripe accepted", async () => {
       const db = makeDb();
       for (const [weddingId, status] of [
@@ -294,7 +272,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
     const db = makeDb();
     const total = MAX_PURGES_PER_RUN + 2;
     for (let i = 0; i < total; i++) seedWedding(db, `wed_${i}`, daysAgo(20 - i));
-    // A held wedding older than all of them must not take a slot.
     seedWedding(db, "wed_held", daysAgo(40));
     db.update(registryContributions)
       .set({ status: "disputed" })
@@ -328,9 +305,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
   });
 
   it("does not purge a wedding restored after the candidate read", async () => {
-    // The delete re-checks the window itself, so a restore that lands between
-    // the candidate read and the per-wedding batch wins. The restore is made
-    // to land there by running it as the batch's delete is being built.
     const db = makeDb();
     seedWedding(db, "wed_back", daysAgo(8));
     const raced = new Proxy(db, {
@@ -381,7 +355,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings — failures", () => {
     const db = makeDb();
     seedWedding(db, "wed_old", daysAgo(10));
     seedWedding(db, "wed_new", daysAgo(8));
-    // The oldest is taken first; its batch fails as its delete is built.
     let deletes = 0;
     const failing = new Proxy(db, {
       get(target, prop, receiver) {
@@ -409,12 +382,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings — failures", () => {
   });
 });
 
-/**
- * A purged wedding's Standard account — the couple's own, connected through
- * OAuth — is handed back to its holder when no other wedding uses it, so cire
- * keeps no access to an account it no longer uses. An Express account cire
- * created stays, as it always has.
- */
 describe("handing a purged wedding's Standard account back", () => {
   const nameAccount = (
     db: TestDb,
@@ -476,7 +443,6 @@ describe("handing a purged wedding's Standard account back", () => {
     expect(handedBack).toEqual([]);
   });
 
-  /** A row recording that `weddingId` retired `accountId`, still held. */
   const retiredOn = (
     db: TestDb,
     weddingId: string,
@@ -504,8 +470,6 @@ describe("handing a purged wedding's Standard account back", () => {
     seedWedding(db, "wed_gone", daysAgo(9));
     seedWedding(db, "wed_kept", null);
     retiredOn(db, "wed_gone", "acct_retired");
-    // One another wedding still names, one it retired too, one already let go,
-    // and an Express one: none of them is handed back.
     retiredOn(db, "wed_gone", "acct_named");
     nameAccount(db, "wed_kept", "acct_named", "standard");
     retiredOn(db, "wed_gone", "acct_held");
@@ -553,7 +517,6 @@ describe("handing a purged wedding's Standard account back", () => {
     seedWedding(db, "wed_gone", daysAgo(9));
     const day = Math.floor(NOW.getTime() / 1000) - 86_400;
     retiredOn(db, "wed_gone", "acct_first", { at: day - 300 });
-    // Retired twice: one account, one candidate.
     retiredOn(db, "wed_gone", "acct_second", { at: day - 200 });
     retiredOn(db, "wed_gone", "acct_second", { at: day - 150 });
     retiredOn(db, "wed_gone", "acct_third", { at: day - 100 });
@@ -567,8 +530,6 @@ describe("handing a purged wedding's Standard account back", () => {
   });
 
   it("logs every retired Standard account it does not hand back, however many", async () => {
-    // Past the two a purge hands back, each account cire still holds is named
-    // for a hand fix: the cascade then deletes the only rows that knew them.
     const db = makeDb();
     seedWedding(db, "wed_gone", daysAgo(9));
     const day = Math.floor(NOW.getTime() / 1000) - 86_400;
@@ -602,7 +563,6 @@ describe("handing a purged wedding's Standard account back", () => {
   });
 
   it("hands nothing back when it cannot tell what else holds the accounts", async () => {
-    // Unknown is not "nobody": the read that would say fails.
     const db = makeDb();
     seedWedding(db, "wed_gone", daysAgo(9));
     nameAccount(db, "wed_gone", "acct_own", "standard");
@@ -629,7 +589,6 @@ describe("handing a purged wedding's Standard account back", () => {
     });
     expect(run?.purged).toBe(1);
     expect(handedBack).toEqual([]);
-    // Each is named for a hand fix: nothing else records it once the rows go.
     expect(logs).toContain("stripe account not handed back after purge");
     expect(logs).toContain("acct_own");
     expect(logs).toContain("acct_retired");
@@ -650,11 +609,6 @@ describe("handing a purged wedding's Standard account back", () => {
   });
 });
 
-/**
- * A deleted wedding with no owner seat: what an account erasure leaves when it
- * deletes a wedding its only owner's account held. Only an owner can restore a
- * deleted wedding, so one with none waits for nothing.
- */
 describe("maintenanceSweeps.purgeDeletedWeddings — a deleted wedding with no owner", () => {
   const ownerless = (db: TestDb, id: string) =>
     db.run(sql.raw(`DELETE FROM wedding_hosts WHERE wedding_id = '${id}' AND role = 'owner'`));
@@ -690,9 +644,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings — a deleted wedding with no o
   });
 
   it("logs a wedding's deleter only while they hold a seat on it", async () => {
-    // Red on the purge log naming a deleter whose seat an account erasure has
-    // taken: until the erasure's last call clears the column, that profile is
-    // the erased person's. Once with no owner left, once with a co-owner left.
     const db = makeDb();
     seedWedding(db, "wed_owned", daysAgo(8));
     seedWedding(db, "wed_noowner", daysAgo(1));
@@ -713,7 +664,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings — a deleted wedding with no o
     });
     expect(logs).toContain("usr_owner_wed_owned");
     expect(logs).not.toContain("usr_being_erased");
-    // `wed_coowned` keeps its owner's seat; the deleter's seat is gone.
     expect(logs).toContain('"weddingId":"wed_coowned"');
     expect(logs).not.toContain("usr_erased_coowner");
   });

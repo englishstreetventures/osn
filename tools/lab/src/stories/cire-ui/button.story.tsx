@@ -44,7 +44,6 @@ const VARIANTS = [
 
 const SIZES = ["sm", "md", "lg", "form", "icon", "swatch"] as const satisfies readonly ButtonSize[];
 
-/** The groups `wiki/shared/component-library.md` §cire's `Button` names, in its order. */
 const GROUPS: readonly { name: string; variants: readonly ButtonVariant[] }[] = [
   { name: "Commit", variants: ["primary", "cta"] },
   { name: "Secondary", variants: ["outline", "quiet", "bar", "dashed"] },
@@ -56,7 +55,6 @@ const GROUPS: readonly { name: string; variants: readonly ButtonVariant[] }[] = 
   { name: "State and fill", variants: ["choice", "glass", "tile"] },
 ];
 
-/** A label each variant carries somewhere in cire, written as the call site writes it. */
 const LABEL = {
   primary: "Save changes",
   cta: "Enter your code",
@@ -83,7 +81,6 @@ function themesFor(choice: ThemeChoice): CireTheme[] {
   return choice === "both" ? ["dark", "light"] : [choice];
 }
 
-/** One button at one size, with the content that size is for: a word, a glyph, or a picture. */
 function Specimen(props: {
   variant: ButtonVariant;
   size: ButtonSize;
@@ -93,7 +90,6 @@ function Specimen(props: {
   ariaBusy?: boolean;
   class?: string;
   ref?: (el: HTMLButtonElement) => void;
-  /** The group semantics a call site adds: a toggle's `aria-pressed`, a radio's role and `aria-checked`. */
   extra?: { role?: "radio"; "aria-pressed"?: "true" | "false"; "aria-checked"?: "true" | "false" };
 }) {
   const label = () => props.label ?? LABEL[props.variant];
@@ -105,8 +101,6 @@ function Specimen(props: {
       disabled={props.disabled}
       aria-disabled={props.ariaDisabled ? "true" : undefined}
       aria-busy={props.ariaBusy ? "true" : undefined}
-      // Named whatever it holds: a word names itself, so the label only changes
-      // what is heard for a glyph, and a `round` button's type requires one.
       aria-label={label()}
       class={props.class}
       {...props.extra}
@@ -124,7 +118,6 @@ function Specimen(props: {
   );
 }
 
-/** A wrapper that carries cire's whole `--ui-*` mapping for one theme. */
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   return (
     <div
@@ -417,12 +410,6 @@ export const States: Story<ThemeArgs> = {
 const LADDERS = ["desk", "touch"] as const;
 type Ladder = (typeof LADDERS)[number];
 
-/**
- * The apps' motion steps a press reads (`cire/host/src/styles/global.css`):
- * the touch ladder, and the shorter desk ladder a fine pointer gets. The lab
- * declares neither, and `cire/vendor`'s `tests/styles/tokens.test.ts` holds
- * these copies to the host's.
- */
 const LADDER = {
   desk: {
     "--dur-fast": "90ms",
@@ -449,10 +436,6 @@ const pressControls = {
   ladder: { kind: "select" as const, options: LADDERS },
 };
 
-/**
- * A button's computed `scale`, read again whenever a press starts, ends or
- * settles on it, so the caption says what the browser drew while you hold it.
- */
 function ScaleReadout(props: { of: () => HTMLElement | undefined }) {
   const [revision, setRevision] = createSignal(0);
   const EVENTS = [
@@ -477,7 +460,6 @@ function ScaleReadout(props: { of: () => HTMLElement | undefined }) {
   return <Readout of={props.of} property="scale" revision={revision} />;
 }
 
-/** One live specimen, captioned with its `scale` as you press it. */
 function PressSpecimen(props: {
   variant: ButtonVariant;
   label?: string;
@@ -497,8 +479,6 @@ function PressSpecimen(props: {
         disabled={props.disabled}
         ariaDisabled={props.ariaDisabled}
         ariaBusy={props.ariaBusy}
-        // The pressed look itself, drawn without a pointer: the same value
-        // the press rule sets, as a plain class, which a caller's wins over.
         class={props.held ? "scale-97" : undefined}
         extra={props.extra}
         ref={(node) => {
@@ -617,7 +597,6 @@ export const Pressed: Story<PressArgs> = {
   ),
 };
 
-/** A row of the common variants in one unavailable state, live: pressing any changes nothing. */
 function NoPress(props: {
   args: PressArgs;
   title: string;
@@ -747,7 +726,6 @@ export const PressReducedMotion: Story<PressArgs> = {
   },
 };
 
-/** One round button, captioned with its painted box and fill. */
 function RoundSpecimen(props: {
   size: ButtonSize;
   name: string;
@@ -826,7 +804,6 @@ export const Round: Story<ThemeArgs> = {
   ),
 };
 
-/** What a measured corner says about the shape it draws. */
 function verdict(el: Element | undefined): string {
   const width = Number.parseFloat(computed(el, "width"));
   const height = Number.parseFloat(computed(el, "height"));
@@ -838,7 +815,6 @@ function verdict(el: Element | undefined): string {
   return radius === 0 ? "square" : `a ${radius}px corner`;
 }
 
-/** One measured specimen: its size, its corner, and the shape those make. */
 function Measured(props: {
   variant: ButtonVariant;
   size: ButtonSize;

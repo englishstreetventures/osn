@@ -1,24 +1,3 @@
-/**
- * A Pulse leave, cancelled: the restore tells osn-api the account is back.
- *
- * Pulse offers no screen for a leave, which needs an OSN step-up, so the leave
- * is written straight to the stack's databases, as it stands once osn-api has
- * confirmed it: the guest's `pulse_deletion_jobs` row, seven days from the
- * suite's now; osn-api's open `pulse` enrolment closed; and Pulse's enrolment
- * notice reading `left`, settled. Then `POST /account/restore`, through the
- * guest's cookie session with the web app's Origin, which pulse-api's origin
- * guard requires on a cookie-carrying write.
- *
- * The restore answers `{ cancelled }` and nothing else: the account id stays
- * server-side. It deletes the job and, in the same batch, asks osn-api to
- * reopen the enrolment, which it sends at once over ARC; osn-api then holds a
- * new open `pulse` row beside the closed one. The ask stays unsettled, as
- * onboarding's does.
- *
- * `pulse-event-rsvp` runs it at the end of the guest's part of the flow, long
- * after onboarding's own join has landed.
- */
-
 import type { Page } from "@playwright/test";
 
 import { DB_FILES, ORIGINS } from "../../src/config";
@@ -91,7 +70,6 @@ export async function restoreBringsPulseBack(
     )?.n ?? -1,
   );
 
-  // pulse-api sends the join after it answers, so the flow waits for osn-api's row.
   await flow.step("restore: osn-api reopens the account's Pulse enrolment", () =>
     expect.poll(() => pulseEnrolments(account).open, { timeout: 15_000 }).toBe(1),
   );

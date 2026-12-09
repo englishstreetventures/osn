@@ -10,11 +10,9 @@ import {
 
 afterEach(() => {
   cleanup();
-  // Module state outlives each case; put it back.
   setReturningHousehold(false);
 });
 
-/** What a screen reader can reach: text outside every `aria-hidden` subtree. */
 const READABLE = { ignore: "[aria-hidden='true']" };
 
 const slots = () => ({
@@ -22,12 +20,6 @@ const slots = () => ({
   welcome: screen.getByText(WELCOME_BACK),
 });
 
-/**
- * The wiring and class contract. That the two strings share one cell sized by
- * the taller, where the shorter sits in it, and that the swap moves nothing
- * are layout facts jsdom cannot compute; `tests/designs/InviteHeader.browser.test.tsx`
- * measures those in both packs.
- */
 describe("HeroFallbackTitle", () => {
   it("holds both strings in one cell, and a reader reaches only the first-visit one", () => {
     const { container } = render(() => (

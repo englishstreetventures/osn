@@ -50,7 +50,6 @@ export async function markHouseholdShared(
   if (typeof sharedAt === "number") {
     setCachedGuests(
       weddingId,
-      // A copy, never the cached row itself: the cache is replaced, not edited.
       rows.map((row) =>
         row.familyId === familyId ? Object.assign({}, row, { codeSharedAt: sharedAt }) : row,
       ),

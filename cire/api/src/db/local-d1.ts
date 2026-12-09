@@ -2,11 +2,6 @@ import type { Database } from "bun:sqlite";
 
 import type { D1Database, D1DatabaseSession, D1PreparedStatement } from "@cloudflare/workers-types";
 
-/**
- * A member of the D1 binding type that no Effect path calls yet. It throws
- * when reached, so a later stage that starts to use one fails at that call
- * instead of answering wrongly.
- */
 const notYetUsed = (member: string): never => {
   throw new Error(`local D1 binding: ${member} is not implemented; no Effect path calls it yet`);
 };
@@ -46,11 +41,6 @@ export function localD1Binding(sqlite: Database): D1Database {
   };
 }
 
-/**
- * `raw` for a statement: rows as arrays of column values, or, with
- * `columnNames: true`, the column names followed by those rows. Overloaded
- * because the D1 type is.
- */
 const rawArrays = (
   sqlite: Database,
   query: string,
@@ -61,7 +51,5 @@ const rawArrays = (
     const rows = stmt.values(...(params as never[]));
     return options?.columnNames ? [stmt.columnNames, ...rows] : rows;
   };
-  // Safety: `impl` returns the array shapes the two overloads describe; the
-  // overloads cannot be written as one generic arrow.
   return impl as D1PreparedStatement["raw"];
 };

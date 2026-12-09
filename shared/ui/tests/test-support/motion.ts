@@ -130,13 +130,6 @@ export const frames = (n = 2) =>
 export const wait = (msToWait: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, msToWait));
 
-/*
- * A timing bound measured between two of the page's own clock readings starts
- * when the browser acted, not when a Playwright command returned. Command lag
- * on a loaded runner then cannot push a "not yet" check past its moment, or
- * let a wrong delay slip through a wide window.
- */
-
 /** When `type` first fires on `target`, by the page's clock; `NaN` until it has. */
 export function firstEvent(target: Element, type: "pointerenter" | "pointerleave"): () => number {
   let at = Number.NaN;

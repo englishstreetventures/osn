@@ -13,7 +13,6 @@ describe("nextRate", () => {
 });
 
 describe("fitDistance", () => {
-  /** Where the plane's corners land in normalised device coordinates. */
   function projectedCorners(width: number, height: number, fov: number) {
     const camera = new PerspectiveCamera(fov, width / height, 1, 100_000);
     camera.position.set(0, 0, fitDistance(height, fov));

@@ -35,8 +35,6 @@ describe("takenPorts", () => {
   });
 });
 
-// Vite and Astro bind `localhost`, which resolves to `::1` on some hosts; a
-// stale frontend there answers only the IPv6 probe.
 const ipv6Port = await new Promise<number | null>((done) => {
   const probe = createServer();
   probe.once("error", () => done(null));
@@ -101,8 +99,6 @@ describe("networkAddress", () => {
   });
 });
 
-// The launcher's check that every API listens on loopback alone. It needs an
-// address of this machine that is not loopback; a machine with none skips it.
 const here = networkAddress(networkInterfaces());
 
 function listenOn(host: string): Promise<{ port: number; close: () => Promise<void> }> {

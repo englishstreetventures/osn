@@ -1,17 +1,3 @@
-/**
- * The Gilded wave as numbers: every quantity a frame needs, as a pure
- * function of one progress value, so a scrubbed or held frame equals a played
- * one. The front is a circle round the source; the View Transition's mask and
- * the overlay's gold band are both cut from it, so the page and the gold
- * cannot drift apart.
- *
- * The maths (anticipation, an eased front, a swell that ends with it, a rim
- * that lingers on the edges and clears later) follows Jakub Antalik's
- * Distortion Waves (MIT, `../../vendor/LICENSE`); the numbers are the ones the
- * owner approved on the builder's prototype. Lengths are canvas pixels, and
- * every length is a share of the wave's reach, so a phone and a desk read alike.
- */
-
 /** CSS `cubic-bezier()`, solved by halving. */
 export function bezier(x1: number, y1: number, x2: number, y2: number): (x: number) => number {
   return (x) => {
@@ -37,7 +23,6 @@ export function smooth(a: number, b: number, x: number): number {
 const FRONT_EASE = bezier(0.22, 1, 0.36, 1);
 const RIM_EASE = bezier(0.42, 0, 0.58, 1);
 
-/** The wave's timings, in seconds, and its dust. */
 const PHASES = {
   anticipation: 0.42,
   travel: 1.9,
@@ -95,7 +80,6 @@ export interface WaveFrame {
   readonly hairR: number;
 }
 
-/** The farthest corner of the frame from the source, the front's reach. */
 function farthest(s: Stage): number {
   const [sx, sy] = s.src;
   const corners: [number, number][] = [
@@ -115,8 +99,6 @@ export function waveAt(s: Stage, p: number): WaveFrame {
   const x = Math.min(Math.max(since / WAVE.travel, 0), 1);
   const moved = FRONT_EASE(x);
   const reach = farthest(s) / 0.92;
-  // The front overshoots the far corner by the mask's feather and the swell's
-  // bend, so the whole frame is behind it before it stops.
   const launchR = 14 * s.dpr;
   const over = 0.09 * reach;
   const cover = 0.22 * reach;
@@ -135,8 +117,6 @@ export function waveAt(s: Stage, p: number): WaveFrame {
     reach,
     launchR,
     swell: 0.02 * reach * smooth(0, 0.3, moved),
-    // The colour is there as soon as the front moves: the ease-out covers
-    // ground early.
     band: since < 0 ? gathered * 0.33 : (0.33 + 0.67 * smooth(0, 0.015, x)) * fin,
     rimOn: smooth(0, 0.02, x) * fin,
     clearR: clearAt(WAVE.linger, WAVE.rimFade),

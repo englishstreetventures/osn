@@ -46,8 +46,6 @@ const json = (body: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
-/** A route's answer: its body as JSON, or a `Response` it built itself — a
- *  failure, say. */
 async function answer(body: Body): Promise<Response> {
   const value = typeof body === "function" ? await (body as () => unknown)() : body;
   return value instanceof Response ? value : json(value);

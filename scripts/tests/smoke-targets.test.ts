@@ -1,12 +1,3 @@
-// The production hosts scripts/smoke-check.ts probes, and the Worker each
-// check rolls back, are copies of facts that live elsewhere: each Worker's
-// custom-domain route, its Wrangler name, and the marketing origin the guest
-// site's build redirects `/` to. A copy that drifts makes the check ask a host
-// the Worker does not serve, and roll back a healthy deploy. These hold every
-// copy to its source. The stack job passes each check its origin from its
-// production-hosts step, which reads PRODUCTION_HOSTS
-// (shared/infra/src/production-sites.ts).
-
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +24,6 @@ interface Workflow {
   readonly jobs: Record<string, { readonly steps?: readonly Step[] }>;
 }
 
-/** The custom-domain routes `[env.production]` gives a Worker. */
 function envRoutes(cwd: string): string[] {
   const config = Bun.TOML.parse(read(join(cwd, "wrangler.toml"))) as {
     env?: Record<string, { routes?: Route[] }>;
@@ -45,7 +35,6 @@ function envRoutes(cwd: string): string[] {
 
 const workflow = (path: string) => Bun.YAML.parse(read(path)) as Workflow;
 
-/** The env a job passes to the step that builds the guest site. */
 function guestBuildEnv(path: string, job: string): Record<string, string> {
   const step = workflow(path).jobs[job]?.steps?.find((s) =>
     s.run?.includes("--filter=@cire/invites"),
@@ -54,17 +43,12 @@ function guestBuildEnv(path: string, job: string): Record<string, string> {
   return step.env;
 }
 
-/**
- * The origin production-hosts writes for a surface, which its smoke step
- * passes as SMOKE_ORIGIN; a test fails on one it lacks.
- */
 const productionOrigin = (surface: string): string => {
   const origin = productionHostOutputs().get(`${surface}_origin`);
   if (origin === undefined) throw new Error(`production-hosts writes no ${surface}_origin`);
   return origin;
 };
 
-/** The API Workers each Wrangler config named before its stack deployed it. */
 const API_CONFIGS = [
   ["cire_api", "cire/api"],
   ["osn_api", "osn/api"],
@@ -76,7 +60,6 @@ describe("every API Worker's production check asks the host its wrangler.toml ro
     const routes = envRoutes(cwd);
     expect(routes.length).toBe(1);
     expect(productionOrigin(surface)).toBe(`https://${routes[0]}`);
-    // With no `name` of its own, an environment deploys `<name>-production`.
     const config = Bun.TOML.parse(read(join(cwd, "wrangler.toml"))) as { name: string };
     expect(productionTarget(surface)?.worker).toBe(`${config.name}-production`);
   });
@@ -110,10 +93,6 @@ describe("the guest site", () => {
     expect(redirect?.expects).toEqual({ kind: "redirect", to: marketing });
   });
 
-  // The footer prints the commit a guest-site build came from, so a report
-  // from a phone names its build. Each job that builds it hands the build the
-  // commit the workflow runs on, which is also in turbo's hash as a `PUBLIC_*`
-  // variable, so a new commit never replays an old build.
   test.each([
     ["production", WORKFLOW_FILE.production, "sites"],
     ["dev", WORKFLOW_FILE.dev, "stack-cire-dev"],
@@ -126,7 +105,6 @@ describe("the guest site", () => {
 });
 
 test("only the dev browser hosts, which sit behind Cloudflare Access, send the Access token", () => {
-  // A production target has no `access`: no production host sits behind Access.
   const behindAccess = SURFACES.filter((s) => devTarget(s.key)?.access === true).map(
     (s) => `${s.key} dev`,
   );

@@ -7,6 +7,7 @@ import {
   oauthAuthorizationCodes,
   oauthClients,
   oauthConsents,
+  organisationBillingForgets,
   organisationMembers,
   organisations,
   passkeys,
@@ -31,16 +32,12 @@ import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { appStandIns, everyAppDone } from "../helpers/deletion-apps";
 import { holdQueries } from "../helpers/held-query";
 
-/** The digest every route factory's auth service uses when no pepper is set. */
 const digest = makeHeldHandleDigest(undefined);
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/**
- * Helper — seed an account + one profile and return the ids.
- */
 const seedAccountAndProfile = (
   email = "alice@example.com",
   handle = "alice",
@@ -75,10 +72,6 @@ const seedAccountAndProfile = (
     return { accountId, profileId };
   });
 
-/**
- * Helper — seed a passkey, recovery code, TOTP authenticator and 2 sessions
- * for an account.
- */
 const seedCredentials = (
   accountId: string,
 ): Effect.Effect<{ aliveSessionId: string; aliveFamilyId: string }, never, Db> =>
@@ -138,7 +131,6 @@ const seedCredentials = (
     return { aliveSessionId, aliveFamilyId };
   });
 
-/** Helper — one live rotation record for `accountId` in `familyId`, hash `<prefix>1`. */
 const seedRotated = (
   accountId: string,
   familyId: string,
@@ -157,7 +149,6 @@ const seedRotated = (
     );
   });
 
-/** The account's credential rows, by kind. */
 const credentialCounts = (accountId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -171,7 +162,6 @@ const credentialCounts = (accountId: string) =>
     return { passkeys: pk.length, recoveryCodes: rc.length, totp: totp.length };
   });
 
-/** Every `handle_holds` row, ordered by digest. */
 const holdRows = Effect.gen(function* () {
   const { db } = yield* Db;
   return yield* Effect.promise(() =>
@@ -186,7 +176,6 @@ const holdRows = Effect.gen(function* () {
   );
 });
 
-/** A test database whose statements can be held ({@link holdQueries}). */
 function held() {
   const { db, email } = createTestLayerWithSqlite();
   const queries = holdQueries(db);
@@ -196,7 +185,6 @@ function held() {
   };
 }
 
-/** The account's deletion job, if any. */
 const jobRow = (accountId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -206,7 +194,6 @@ const jobRow = (accountId: string) =>
     return rows[0];
   });
 
-/** The account's row, if any. */
 const accountRow = (accountId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -235,68 +222,55 @@ describe("account-erasure: requestErasure", () => {
         expect(result.scheduledFor).toBeGreaterThan(Math.floor(Date.now() / 1_000));
 
         const { db } = yield* Db;
-        // Account row tombstoned.
         const acct = yield* Effect.promise(() =>
           db.select().from(accounts).where(eq(accounts.id, accountId)),
         );
         expect(acct[0].deletedAt).not.toBeNull();
 
-        // Handle redacted.
         const userRows = yield* Effect.promise(() =>
           db.select().from(users).where(eq(users.id, profileId)),
         );
         expect(userRows[0].handle).toMatch(/^deleted_/);
         expect(userRows[0].displayName).toBeNull();
 
-        // Every credential stays until the hard delete, so a person who can
-        // still sign in can cancel.
         expect(yield* credentialCounts(accountId)).toEqual({
           passkeys: 1,
           recoveryCodes: 1,
           totp: 1,
         });
 
-        // Sessions: only the cancel handle survives.
         const remainingSessions = yield* Effect.promise(() =>
           db.select().from(sessions).where(eq(sessions.accountId, accountId)),
         );
         expect(remainingSessions).toHaveLength(1);
         expect(remainingSessions[0].id).toBe(aliveSessionId);
 
-        // Audit row created.
         const events = yield* Effect.promise(() =>
           db.select().from(securityEvents).where(eq(securityEvents.accountId, accountId)),
         );
         expect(events.map((e) => e.kind)).toContain("account_deletion_scheduled");
 
-        // App enrollments closed.
         const enrolled = yield* Effect.promise(() =>
           db.select().from(appEnrollments).where(eq(appEnrollments.accountId, accountId)),
         );
         expect(enrolled[0].leftAt).not.toBeNull();
 
-        // Deletion job persisted with grace window.
         const jobs = yield* Effect.promise(() =>
           db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
         );
         expect(jobs).toHaveLength(1);
         expect(jobs[0].cancelSessionId).toBe(aliveSessionId);
-        // Every app is pending, enrolled (Pulse) or not (Zap): the fan-out
-        // reaches every app for every account.
         expect(jobs[0].pulseDoneAt).toBeNull();
         expect(jobs[0].zapDoneAt).toBeNull();
         expect(jobs[0].deleteEverything).toBe(false);
         expect(jobs[0].appOutcomes).toBeNull();
         expect(result.profileIds).toEqual([profileId]);
-        // What a cancel puts back: the profile as it stood, and the enrolment
-        // the soft delete closed.
         expect(JSON.parse(jobs[0].restore!)).toEqual({
           profiles: [{ id: profileId, handle: "alice", displayName: "Alice", avatarUrl: null }],
           enrollments: [enrolled[0].id],
         });
         expect(jobs[0].choices).toBeNull();
 
-        // One hold per profile, by digest, pending until the hard delete.
         expect(yield* holdRows).toEqual([{ handle: digest("alice"), accountId, releaseAt: null }]);
       }).pipe(Effect.provide(createTestLayer())),
   );
@@ -366,8 +340,6 @@ describe("account-erasure: requestErasure", () => {
   );
 
   it.effect("a released hold on the same handle does not stop the soft delete", () =>
-    // Red on inserting the new hold without first removing the old row: the
-    // primary key refuses the insert and the deletion can never be requested.
     Effect.gen(function* () {
       const { accountId } = yield* seedAccountAndProfile();
       const { db } = yield* Db;
@@ -423,16 +395,11 @@ describe("account-erasure: requestErasure", () => {
   it.effect(
     "keeps the cancel handle's device when its session was renewed after the route's check",
     () =>
-      // Red on sparing by the handle's hash at the delete: another tab's
-      // renewal between the check and the sweep leaves that hash naming no row,
-      // the sweep spares nothing, and the tombstoned account is left with no
-      // session that could cancel the deletion.
       Effect.gen(function* () {
         const { accountId } = yield* seedAccountAndProfile("renewed@example.com", "renewed");
         const { aliveSessionId, aliveFamilyId } = yield* seedCredentials(accountId);
         const { db } = yield* Db;
         const now = Math.floor(Date.now() / 1_000);
-        // The renewal: a new row in the same family replaces the checked one.
         const renewedId = "sha_" + crypto.randomUUID().replace(/-/g, "");
         yield* Effect.promise(() =>
           db.insert(sessions).values({
@@ -481,8 +448,6 @@ describe("account-erasure: requestErasure", () => {
         cancel: null,
         heldHandleDigest: digest,
       });
-      // The stored date moves an hour back, so a second call that worked the
-      // date out afresh would answer another one than the job holds.
       const { db } = yield* Db;
       yield* Effect.promise(() =>
         db
@@ -516,8 +481,6 @@ describe("account-erasure: requestErasure", () => {
   it.effect(
     "a soft delete that fails after its job insert answers the failure, not a pending deletion",
     () => {
-      // On bun:sqlite the job insert has run when the tombstone fails; the job
-      // alone does not mean a deletion was written.
       const { layer, sqlite } = createTestLayerWithSqlite();
       sqlite.run(
         "CREATE TRIGGER refuse_tombstone BEFORE UPDATE OF deleted_at ON accounts BEGIN SELECT RAISE(ABORT, 'refused'); END",
@@ -537,10 +500,6 @@ describe("account-erasure: requestErasure", () => {
   it.effect(
     "a soft delete that fails at its redaction answers the failure, and a retry writes nothing",
     () => {
-      // Red on tombstoning before the redaction: on bun:sqlite the job and the
-      // tombstone stand when the redaction fails, and the re-read answers a
-      // deletion already pending while the profiles keep their names. The
-      // retry meets the job left alone and writes nothing.
       const { layer, sqlite } = createTestLayerWithSqlite();
       sqlite.run(
         "CREATE TRIGGER refuse_redaction BEFORE UPDATE OF handle ON users BEGIN SELECT RAISE(ABORT, 'refused'); END",
@@ -565,8 +524,6 @@ describe("account-erasure: requestErasure", () => {
   it.effect(
     "a profile already holding another's redacted handle does not stop that one's soft delete, and a cancel puts it back",
     () =>
-      // Red on redacting to `deleted_<suffix>` alone: the UNIQUE index on
-      // `users.handle` refuses it, and the account can never be deleted.
       Effect.gen(function* () {
         const { accountId, profileId } = yield* seedAccountAndProfile();
         const suffix = profileId.replace("usr_", "");
@@ -690,12 +647,11 @@ describe("account-erasure: cancelErasure", () => {
       Effect.gen(function* () {
         const { accountId } = yield* seedAccountAndProfile();
         const { db } = yield* Db;
-        // Job whose grace window is already over — fan-out may be in flight.
         yield* Effect.promise(() =>
           db.insert(deletionJobs).values({
             accountId,
             softDeletedAt: 1_000,
-            hardDeleteAt: 2_000, // long past
+            hardDeleteAt: 2_000,
             pulseDoneAt: null,
             zapDoneAt: null,
             reason: "user_request",
@@ -704,7 +660,6 @@ describe("account-erasure: cancelErasure", () => {
         );
         const result = yield* accountErasure.cancelErasure(accountId);
         expect(result.cancelled).toBe(false);
-        // Job row untouched — the sweeper still owns it.
         const jobs = yield* Effect.promise(() =>
           db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
         );
@@ -712,7 +667,6 @@ describe("account-erasure: cancelErasure", () => {
       }).pipe(Effect.provide(createTestLayer())),
   );
 
-  /** The profile's handle, display name and avatar. */
   const profileOf = (profileId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -729,7 +683,6 @@ describe("account-erasure: cancelErasure", () => {
       return row;
     });
 
-  /** The account's enrolments, by app: open (`null`) or the time they closed. */
   const enrolmentsOf = (accountId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -742,7 +695,6 @@ describe("account-erasure: cancelErasure", () => {
       return rows.toSorted((a, b) => a.id.localeCompare(b.id));
     });
 
-  /** A profile row on `accountId`, inserted directly. */
   const insertProfile = (accountId: string, handle: string, displayName: string | null = null) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -775,7 +727,6 @@ describe("account-erasure: cancelErasure", () => {
             .set({ avatarUrl: "https://cdn.example.com/alice.png" })
             .where(eq(users.id, profileId)),
         );
-        // Zap was left before the deletion; only Pulse was open.
         yield* appEnroll.joinApp(accountId, "zap");
         yield* appEnroll.leaveApp(accountId, "zap");
         yield* appEnroll.joinApp(accountId, "pulse");
@@ -791,7 +742,6 @@ describe("account-erasure: cancelErasure", () => {
         });
         expect(yield* enrolmentsOf(accountId)).toEqual(before);
         expect(yield* holdRows).toEqual([]);
-        // The credentials the deletion kept still belong to the account.
         expect(yield* credentialCounts(accountId)).toEqual({
           passkeys: 1,
           recoveryCodes: 1,
@@ -821,8 +771,6 @@ describe("account-erasure: cancelErasure", () => {
           db.select().from(accounts).where(eq(accounts.id, accountId)),
         );
         expect(acct!.deletedAt).toBeNull();
-        // Nothing to put back from: the profile keeps its redacted form and the
-        // enrolment stays closed.
         expect((yield* profileOf(profileId))!.handle).toBe(
           `deleted_${profileId.replace("usr_", "")}`,
         );
@@ -838,8 +786,6 @@ describe("account-erasure: cancelErasure", () => {
         const secondId = yield* insertProfile(accountId, "alicetwo", "Two");
         const thirdId = yield* insertProfile(accountId, "alicethree", "Three");
         yield* accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest });
-        // Taken past the holds, as a profile made between the soft delete's
-        // read and its batch would be.
         const other = yield* seedAccountAndProfile("bob@example.com", "alice");
         const { db } = yield* Db;
         yield* Effect.promise(() =>
@@ -918,8 +864,6 @@ describe("account-erasure: cancelErasure", () => {
         const { db } = yield* Db;
         const closed = yield* enrolmentsOf(accountId);
         const zap = closed.find((e) => e.app === "zap")!;
-        // Zap's row closed again at another time; Pulse has a new open row,
-        // written directly, since joinApp refuses a tombstoned account.
         yield* Effect.promise(() =>
           db.update(appEnrollments).set({ leftAt: 1 }).where(eq(appEnrollments.id, zap.id)),
         );
@@ -945,10 +889,10 @@ describe("account-erasure: cancelErasure", () => {
 
   it.effect(
     "reopens one enrolment of an app whose restore record holds two closed at the deletion's time",
-    () =>
-      // Red on a reopen that reads only that no other row is open: SQLite
-      // reads the WHERE of every row before it changes one, so both reopen.
-      Effect.gen(function* () {
+    () => {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      sqlite.run("DROP INDEX app_enrollments_active_idx");
+      return Effect.gen(function* () {
         const { accountId } = yield* seedAccountAndProfile();
         const { db } = yield* Db;
         yield* Effect.promise(() =>
@@ -967,7 +911,8 @@ describe("account-erasure: cancelErasure", () => {
 
         const open = (yield* enrolmentsOf(accountId)).filter((e) => e.leftAt === null);
         expect(open).toEqual([{ id: "aenr_pulse_early", app: "pulse", leftAt: null }]);
-      }).pipe(Effect.provide(createTestLayer())),
+      }).pipe(Effect.provide(layer));
+    },
   );
 });
 
@@ -998,7 +943,6 @@ describe("account-erasure: hard-delete sweeper", () => {
     Effect.gen(function* () {
       const { accountId, profileId } = yield* seedAccountAndProfile();
       const { db } = yield* Db;
-      // Insert a job that is past hard_delete_at AND has both bridges done.
       yield* Effect.promise(() =>
         db.insert(deletionJobs).values({
           accountId,
@@ -1042,7 +986,7 @@ describe("account-erasure: hard-delete sweeper", () => {
           accountId,
           softDeletedAt: 1_000,
           hardDeleteAt: 2_000,
-          pulseDoneAt: null, // pending
+          pulseDoneAt: null,
           zapDoneAt: 1_500,
           cireDoneAt: 1_500,
           reason: "user_request",
@@ -1084,7 +1028,6 @@ describe("account-erasure: hard-delete sweeper", () => {
         }),
       );
       yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
-      // Account row gone, audit row survives.
       const acct = yield* Effect.promise(() =>
         db.select().from(accounts).where(eq(accounts.id, accountId)),
       );
@@ -1117,8 +1060,6 @@ describe("account-erasure: hard-delete sweeper", () => {
         }),
       );
 
-      // The account row goes in the same batch: a rotation record left behind
-      // would fail it on the foreign key.
       const result = yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
 
       expect(result.purged).toBe(1);
@@ -1135,7 +1076,6 @@ describe("account-erasure: hard-delete sweeper", () => {
     Effect.gen(function* () {
       const { accountId, profileId } = yield* seedAccountAndProfile();
       const { db } = yield* Db;
-      // Consent record + a live authorization code, both account-scoped PII.
       yield* Effect.promise(() =>
         db.insert(oauthConsents).values({
           id: "ocon_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
@@ -1219,8 +1159,6 @@ describe("account-erasure: hard-delete sweeper", () => {
       );
       yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
 
-      // The row survives (other users' consents may reference it) but is
-      // disabled — so it stops authorising — and the ownership link is gone.
       const rows = yield* Effect.promise(() =>
         db.select().from(oauthClients).where(eq(oauthClients.clientId, "cid_owned_by_erased")),
       );
@@ -1269,19 +1207,9 @@ describe("account-erasure: hard-delete sweeper", () => {
   );
 });
 
-/**
- * The organisations an erased account owns, at its hard delete. Each passes to
- * the named successor while that profile is still a member from another
- * account, else to the longest-standing other admin, else to the
- * longest-standing other member (promoted to admin), else it is deleted with
- * its memberships; a `delete` choice deletes it whoever is left. The
- * account's own other profiles are never chosen. Each case goes through the
- * soft delete, so the choices are the ones it stored.
- */
 describe("account-erasure: owned organisations at hard delete", () => {
   type Member = { profileId: string; role: "admin" | "member"; joined: number };
 
-  /** An organisation owned by `ownerId`: the owner's admin row, joined at second 1, then `members`. */
   const seedOrganisation = (ownerId: string, handle: string, members: ReadonlyArray<Member>) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -1310,7 +1238,6 @@ describe("account-erasure: owned organisations at hard delete", () => {
       return orgId;
     });
 
-  /** A second profile on `accountId`. */
   const secondProfile = (accountId: string, handle: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -1330,7 +1257,6 @@ describe("account-erasure: owned organisations at hard delete", () => {
       return id;
     });
 
-  /** The organisation's owner and members, or `null` once it is gone. */
   const orgState = (orgId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -1356,12 +1282,6 @@ describe("account-erasure: owned organisations at hard delete", () => {
   const membersOf = (...members: Array<{ profileId: string; role: "admin" | "member" }>) =>
     members.toSorted((a, b) => a.profileId.localeCompare(b.profileId));
 
-  /**
-   * Soft-deletes the account with `choices`, then hard-deletes it once its
-   * window closes. The account holds a passkey, a recovery code and an
-   * authenticator, as a real one does; the soft delete keeps them, and the
-   * hard delete leaves none.
-   */
   const purge = (accountId: string, choices?: accountErasure.ErasureChoices) =>
     Effect.gen(function* () {
       yield* seedCredentials(accountId);
@@ -1395,12 +1315,10 @@ describe("account-erasure: owned organisations at hard delete", () => {
       const dave = yield* seedAccountAndProfile("dave@example.com", "dave");
       const eve = yield* seedAccountAndProfile("eve@example.com", "eve");
       const orgId = yield* seedOrganisation(alice.profileId, "acme", [
-        // The longest-standing member is passed over for an admin.
         { profileId: bob.profileId, role: "member", joined: 10 },
         { profileId: carol.profileId, role: "admin", joined: 30 },
         { profileId: dave.profileId, role: "admin", joined: 20 },
       ]);
-      // An organisation alice only belongs to keeps its owner.
       const evesOrg = yield* seedOrganisation(eve.profileId, "evecorp", [
         { profileId: alice.profileId, role: "admin", joined: 5 },
       ]);
@@ -1453,8 +1371,6 @@ describe("account-erasure: owned organisations at hard delete", () => {
   );
 
   it.effect("with no choice stored, still passes to the longest-standing member", () =>
-    // The admins who made a choice unnecessary can leave during the window;
-    // the hard delete then applies the same rules, with no one left to ask.
     Effect.gen(function* () {
       const alice = yield* seedAccountAndProfile();
       const bob = yield* seedAccountAndProfile("bob@example.com", "bob");
@@ -1481,6 +1397,38 @@ describe("account-erasure: owned organisations at hard delete", () => {
 
       expect(result).toEqual({ deleted: true, transfers: [], orgsDeleted: 1 });
       expect(yield* orgState(orgId)).toEqual({ gone: true, members: 0 });
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("queues the billing forget of each organisation it deletes, and of no other", () =>
+    Effect.gen(function* () {
+      const alice = yield* seedAccountAndProfile();
+      const bob = yield* seedAccountAndProfile("bob@example.com", "bob");
+      const dave = yield* seedAccountAndProfile("dave@example.com", "dave");
+      const eve = yield* seedAccountAndProfile("eve@example.com", "eve");
+      const alone = yield* seedOrganisation(alice.profileId, "alone", []);
+      const answered = yield* seedOrganisation(alice.profileId, "answered", [
+        { profileId: bob.profileId, role: "member", joined: 10 },
+      ]);
+      const passed = yield* seedOrganisation(alice.profileId, "passed", [
+        { profileId: dave.profileId, role: "admin", joined: 10 },
+      ]);
+      const evesOrg = yield* seedOrganisation(eve.profileId, "evecorp", [
+        { profileId: alice.profileId, role: "admin", joined: 5 },
+      ]);
+
+      const result = yield* purge(alice.accountId, { [action(answered)]: { choice: "delete" } });
+
+      expect(result.orgsDeleted).toBe(2);
+      const { db } = yield* Db;
+      const queued = yield* Effect.promise(() =>
+        db
+          .select({ id: organisationBillingForgets.organisationId })
+          .from(organisationBillingForgets),
+      );
+      expect(queued.map((row) => row.id).toSorted()).toEqual([alone, answered].toSorted());
+      expect(yield* orgState(passed)).toMatchObject({ ownerId: dave.profileId });
+      expect(yield* orgState(evesOrg)).toMatchObject({ ownerId: eve.profileId });
     }).pipe(Effect.provide(createTestLayer())),
   );
 
@@ -1574,18 +1522,14 @@ describe("account-erasure: owned organisations at hard delete", () => {
       const alice = yield* seedAccountAndProfile();
       const aliceWork = yield* secondProfile(alice.accountId, "alicework");
       const bob = yield* seedAccountAndProfile("bob@example.com", "bob");
-      // alice's other profile is the longest-standing admin; bob is the only
-      // member from another account.
       const shared = yield* seedOrganisation(alice.profileId, "acme", [
         { profileId: aliceWork, role: "admin", joined: 5 },
         { profileId: bob.profileId, role: "member", joined: 50 },
       ]);
-      // Owned by the other profile, with no one from another account in it.
       const solo = yield* seedOrganisation(aliceWork, "solo", [
         { profileId: alice.profileId, role: "admin", joined: 5 },
       ]);
 
-      // Named as successor too, past the route's check, and still passed over.
       const result = yield* purge(alice.accountId, {
         [action(shared)]: { choice: "successor", successorProfileId: aliceWork },
       });
@@ -1633,11 +1577,6 @@ describe("account-erasure: owned organisations at hard delete", () => {
   );
 });
 
-/**
- * One account whose hard delete fails does not hold up the rest: the sweep
- * counts and logs the failure, stamps the job, and carries on; the next pass
- * reads jobs that never failed before it.
- */
 describe("account-erasure: hard-delete sweep isolation", () => {
   const capture = () => {
     const lines: { level: string; message: unknown }[] = [];
@@ -1649,7 +1588,6 @@ describe("account-erasure: hard-delete sweep isolation", () => {
     return { lines, layer };
   };
 
-  /** A job past its window with both bridges done, and `choices` as stored. */
   const dueJob = (accountId: string, hardDeleteAt: number, choices: string | null = null) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -1683,7 +1621,6 @@ describe("account-erasure: hard-delete sweep isolation", () => {
       const log = capture();
       return Effect.gen(function* () {
         const completed = vi.spyOn(metrics, "metricAccountDeletionCompleted");
-        // Its window closed first, so a read by window alone meets it first.
         const broken = yield* seedAccountAndProfile("broken@example.com", "broken");
         yield* dueJob(broken.accountId, 2_000, "{not json");
         const fine = yield* seedAccountAndProfile("fine@example.com", "fine");
@@ -1715,7 +1652,6 @@ describe("account-erasure: hard-delete sweep isolation", () => {
           expect(written).not.toContain(id);
         }
 
-        // A job that never failed, whose window closed after the failed one's.
         const later = yield* seedAccountAndProfile("later@example.com", "later");
         yield* dueJob(later.accountId, 4_000);
 
@@ -1731,8 +1667,6 @@ describe("account-erasure: hard-delete sweep isolation", () => {
   it.effect(
     "a pass stops after three hard deletes fail in a row, and says so once, at warning, with no ids",
     () => {
-      // Red on going on after every failure: a cap or an outage would spend a
-      // claim, a stamp and a false failure count on every job left.
       const log = capture();
       return Effect.gen(function* () {
         const completed = vi.spyOn(metrics, "metricAccountDeletionCompleted");
@@ -1803,12 +1737,11 @@ describe("account-erasure: the fan-out sweep waits for the grace window", () => 
       const { accountId } = yield* seedAccountAndProfile();
       const { db } = yield* Db;
       const nowMs = 5_000_000;
-      // Pending fan-out but grace not over: must NOT be dispatched.
       yield* Effect.promise(() =>
         db.insert(deletionJobs).values({
           accountId,
           softDeletedAt: Math.floor(nowMs / 1_000) - 100,
-          hardDeleteAt: Math.floor(nowMs / 1_000) + 600_000, // grace still running
+          hardDeleteAt: Math.floor(nowMs / 1_000) + 600_000,
           pulseDoneAt: null,
           zapDoneAt: null,
           reason: "user_request",
@@ -1820,7 +1753,6 @@ describe("account-erasure: the fan-out sweep waits for the grace window", () => 
         config: NO_DELETION_APPS,
       });
       expect(result.retried).toBe(0);
-      // Bridge columns untouched.
       const job = yield* Effect.promise(() =>
         db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
       );
@@ -1831,7 +1763,6 @@ describe("account-erasure: the fan-out sweep waits for the grace window", () => 
 });
 
 describe("app-enrollments service", () => {
-  /** The apps `accountId` has an open enrolment in. */
   const openApps = (accountId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -1847,19 +1778,15 @@ describe("app-enrollments service", () => {
   it.effect("joinApp + leaveApp lifecycle", () =>
     Effect.gen(function* () {
       const { accountId } = yield* seedAccountAndProfile();
-      // Initially nothing.
       expect(yield* openApps(accountId)).toEqual([]);
-      // Join Pulse (idempotent on second call).
       const r1 = yield* appEnroll.joinApp(accountId, "pulse");
       expect(r1.enrolled).toBe(true);
       const r2 = yield* appEnroll.joinApp(accountId, "pulse");
       expect(r2.enrolled).toBe(false);
       expect(yield* openApps(accountId)).toEqual(["pulse"]);
-      // Leave.
       const left = yield* appEnroll.leaveApp(accountId, "pulse");
       expect(left.closed).toBe(true);
       expect(yield* openApps(accountId)).toEqual([]);
-      // Re-join writes a fresh row (history preserved).
       const r3 = yield* appEnroll.joinApp(accountId, "pulse");
       expect(r3.enrolled).toBe(true);
       const { db } = yield* Db;
@@ -1871,9 +1798,6 @@ describe("app-enrollments service", () => {
   );
 
   it.effect("joinApp writes nothing for an account whose deletion is pending", () =>
-    // Red on inserting with no look at the account: the open row lands after
-    // the soft delete closed the enrolments and marked the bridges, so
-    // neither the job nor a cancel knows of it.
     Effect.gen(function* () {
       const { accountId } = yield* seedAccountAndProfile();
       yield* accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest });
@@ -1899,12 +1823,6 @@ describe("app-enrollments service", () => {
   );
 });
 
-/**
- * A cancel and a purge sweep that meet at the end of the grace window. Once a
- * sweep has claimed the account the cancel is refused, as one past the window
- * is; a cancel that lands first leaves the sweep nothing to purge. The bridges
- * answer from a local server that counts the purges it is sent.
- */
 describe("account-erasure: a cancel and a purge", () => {
   const apps = appStandIns();
   const config = apps.config();
@@ -1916,10 +1834,6 @@ describe("account-erasure: a cancel and a purge", () => {
       (call) => call.path === "/internal/account-deleted" && call.body.accountId === accountId,
     ).length;
 
-  /**
-   * An account scheduled for erasure: every app still pending when
-   * `appsPending`, else every app done, so the hard delete may claim it.
-   */
   const scheduled = (handle: string, appsPending: boolean) =>
     Effect.gen(function* () {
       const { accountId } = yield* seedAccountAndProfile(`${handle}@example.com`, handle);
@@ -1989,7 +1903,6 @@ describe("account-erasure: a cancel and a purge", () => {
     return Effect.gen(function* () {
       const { accountId, pastWindowMs } = yield* scheduled("ce2", true);
 
-      // The fan-out reads the job, then claims it: held at the claim.
       const claim = h.hold(/^update "deletion_jobs" set "purge_started_at"/);
       const sweep = yield* Effect.forkChild(
         accountErasure.runFanOutRetrySweep({ nowMs: pastWindowMs, config }),
@@ -2036,7 +1949,6 @@ describe("account-erasure: a cancel and a purge", () => {
       return Effect.gen(function* () {
         const { accountId, pastWindowMs } = yield* scheduled("ce4", false);
 
-        // The hard delete reads nothing before its claim: held at the claim.
         const claim = h.hold(/^update "deletion_jobs" set "purge_started_at"/);
         const sweep = yield* Effect.forkChild(
           accountErasure.runHardDeleteSweep({ nowMs: pastWindowMs }),
@@ -2051,7 +1963,6 @@ describe("account-erasure: a cancel and a purge", () => {
     },
   );
 
-  /** The account's job as a request one second after this one would have written it. */
   const asIfRequestedLater = (accountId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -2174,7 +2085,6 @@ describe("account-erasure: a cancel and a purge", () => {
     }).pipe(Effect.provide(h.layer));
   });
 
-  /** Runs `effect` with `Date` frozen at one instant, so every write lands in one second. */
   const inOneSecond = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
@@ -2188,9 +2098,6 @@ describe("account-erasure: a cancel and a purge", () => {
   it.live(
     "a cancel that read a job since cancelled and asked for again in the same second leaves the new one",
     () => {
-      // Red on naming the job by its `soft_deleted_at`: the new job shares the
-      // second, so the stale cancel's delete removes it and clears the
-      // tombstone of a deletion the person asked for after that cancel.
       const h = held();
       return inOneSecond(
         Effect.gen(function* () {
@@ -2222,8 +2129,6 @@ describe("account-erasure: a cancel and a purge", () => {
   );
 
   it.live("the cancels of two jobs asked for in the same second each write an event", () => {
-    // Red on deriving the event's id from `soft_deleted_at`: the second job's
-    // cancel finds the first's id taken and records nothing.
     const h = held();
     return inOneSecond(
       Effect.gen(function* () {
@@ -2240,11 +2145,6 @@ describe("account-erasure: a cancel and a purge", () => {
   });
 });
 
-/**
- * The members a deletion's `successor` answer may name: every member of the
- * organisation from another account, best successor first, at most 50 an
- * organisation, so one organisation's roster cannot fill the preview.
- */
 describe("account-erasure: successor candidates", () => {
   it.effect("answers at most 50 an organisation, admins first, never the account's own", () =>
     Effect.gen(function* () {
@@ -2272,7 +2172,6 @@ describe("account-erasure: successor candidates", () => {
           }),
         );
       yield* member(owner.profileId, "admin", 1);
-      // 51 members from other accounts; the last to join is the one admin.
       const others: string[] = [];
       for (let i = 0; i < 51; i++) {
         const other = yield* seedAccountAndProfile(`m${i}@example.com`, `member${i}`);
@@ -2286,11 +2185,8 @@ describe("account-erasure: successor candidates", () => {
       expect(candidates[0]!.profileId).toBe(others[50]);
       expect(candidates[0]!.role).toBe("admin");
       expect(candidates.map((c) => c.profileId)).not.toContain(owner.profileId);
-      // The longest-standing members follow; the 50th is the 49th to join.
       expect(candidates[49]!.profileId).toBe(others[48]);
 
-      // A member past the first 50 may still be named: the check reads the
-      // membership the candidates do not cover.
       const owned = yield* accountErasure.listOwnedOrganisations(owner.accountId);
       const action = accountErasure.organisationActionId(orgId);
       expect(
@@ -2310,9 +2206,6 @@ describe("account-erasure: successor candidates", () => {
 });
 
 describe("account-erasure: a soft delete whose batch committed though its call failed", () => {
-  // On D1 a batch can commit and its call still fail. The standing job is
-  // then this request's own, recognised by its `job_id`: the request
-  // scheduled the deletion, and its record of it stays.
   it.effect("answers the deletion it scheduled, not another request's", () =>
     Effect.gen(function* () {
       const { db } = createTestLayerWithSqlite();
@@ -2352,8 +2245,6 @@ describe("account-erasure: a soft delete whose batch committed though its call f
   );
 
   it.effect("answers another request's deletion that stands after its call failed", () =>
-    // Red on answering every failed call whose deletion stands as this
-    // request's own: it would claim a job it never wrote.
     Effect.gen(function* () {
       const { db, sqlite } = createTestLayerWithSqlite();
       const hardDeleteAt = 2_000_000_000;
@@ -2362,8 +2253,6 @@ describe("account-erasure: a soft delete whose batch committed though its call f
         has: (target, prop) => prop === "batch" || Reflect.has(target, prop),
         get(target, prop, receiver) {
           if (prop !== "batch") return Reflect.get(target, prop, receiver);
-          // Another request's deletion lands whole, and this call fails having
-          // written nothing.
           return async () => {
             sqlite.run(
               "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at, job_id) VALUES (?, ?, ?, 'djob_other')",
@@ -2399,14 +2288,7 @@ describe("account-erasure: a soft delete whose batch committed though its call f
   );
 });
 
-/**
- * On bun:sqlite a cancel runs a statement at a time: its job delete, the
- * put-back, then the tombstone clear. A soft delete that lands among them
- * writes nothing and is refused, and the cancel finishes. A cancel that lands
- * among a soft delete's statements, before its tombstone, is refused.
- */
 describe("account-erasure: a soft delete that meets a cancel", () => {
-  /** Every row of `accountId` a soft delete writes, and every hold. */
   const softDeleteRows = (accountId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -2439,9 +2321,6 @@ describe("account-erasure: a soft delete that meets a cancel", () => {
   it.live(
     "a request that lands before the cancel's put-back writes nothing, and the cancel finishes",
     () => {
-      // Red on a job insert that does not read the tombstone: the request's job
-      // records the redacted profiles, and every later statement of the cancel
-      // finds a job and writes nothing, though it answers cancelled.
       const h = held();
       return Effect.gen(function* () {
         const { accountId } = yield* seedAccountAndProfile("putback@example.com", "putback");
@@ -2474,8 +2353,6 @@ describe("account-erasure: a soft delete that meets a cancel", () => {
 
   for (const arm of ["the requesting device's family", "no requesting device"] as const) {
     it.live(`a request that lands after the cancel's put-back writes nothing, with ${arm}`, () => {
-      // Red on any statement after the job insert that does not ask for this
-      // request's job: the setup gives each one something to change.
       const h = held();
       return Effect.gen(function* () {
         const { db } = yield* Db;
@@ -2486,7 +2363,6 @@ describe("account-erasure: a soft delete that meets a cancel", () => {
           cancel: null,
           heldHandleDigest: digest,
         });
-        // Seeded after the soft delete, which ended every session it found.
         const now = Math.floor(Date.now() / 1_000);
         const device = { sessionId: "sha_device", familyId: "sfam_device" };
         yield* Effect.promise(() =>
@@ -2508,7 +2384,6 @@ describe("account-erasure: a soft delete that meets a cancel", () => {
           ]),
         );
         yield* seedRotated(accountId, "sfam_other", "rot_other_");
-        // A tombstone the request's own would show against.
         yield* Effect.promise(() =>
           db.update(accounts).set({ deletedAt: 1 }).where(eq(accounts.id, accountId)),
         );
@@ -2516,9 +2391,6 @@ describe("account-erasure: a soft delete that meets a cancel", () => {
         const clear = h.hold(/^update "accounts" set "deleted_at"/);
         const cancel = yield* Effect.forkChild(accountErasure.cancelErasure(accountId));
         yield* Effect.promise(() => clear.reached);
-        // A released hold on the handle, which the request's hold delete would
-        // take; only now, since the pending hold had its key until the cancel
-        // released it.
         yield* Effect.promise(() =>
           db.insert(handleHolds).values({
             handle: digest("afterput"),
@@ -2566,9 +2438,6 @@ describe("account-erasure: a soft delete that meets a cancel", () => {
   it.live(
     "a cancel that lands among a request's statements is refused, and the request schedules",
     () => {
-      // Red on a cancel whose job delete does not ask for the tombstone: it
-      // takes the job of a request still part way, after which a new request
-      // records the redacted profiles as what a cancel puts back.
       const h = held();
       return Effect.gen(function* () {
         const { accountId } = yield* seedAccountAndProfile("midbatch@example.com", "midbatch");
@@ -2598,13 +2467,7 @@ describe("account-erasure: a soft delete that meets a cancel", () => {
   );
 });
 
-/**
- * On bun:sqlite a soft delete runs a statement at a time, so another request
- * or a new profile can land between its read and its job insert, or among its
- * statements. The job insert then writes nothing, and nothing after it does.
- */
 describe("account-erasure: a soft delete that meets another write", () => {
-  /** Every row of `accountId` a soft delete writes, and every hold. */
   const rowsOf = (accountId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -2627,8 +2490,6 @@ describe("account-erasure: a soft delete that meets another write", () => {
   it.live(
     "a request that lands among another's statements writes nothing, and the other schedules",
     () => {
-      // Red on a job insert that fails on the account's key: the second
-      // request answers a database error, which keeps its deletion record.
       const h = held();
       return Effect.gen(function* () {
         const { accountId } = yield* seedAccountAndProfile("twice@example.com", "twice");
@@ -2659,9 +2520,6 @@ describe("account-erasure: a soft delete that meets another write", () => {
   it.live(
     "a request whose account gains a profile after its read writes nothing, and a retry holds every handle",
     () => {
-      // Red on a job insert that does not compare the account's profiles with
-      // the ones read: it redacts the new profile and holds no digest of its
-      // handle.
       const h = held();
       return Effect.gen(function* () {
         const { db } = yield* Db;

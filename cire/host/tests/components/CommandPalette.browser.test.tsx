@@ -6,22 +6,6 @@ import { commands, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 import { setThemePreference } from "../../src/lib/preferences";
 
-/**
- * The command palette's arrival, as the engine runs it (`DESIGN.md` §4, The
- * command palette fades up). It fades up through the page from its centre —
- * no sideways offset at any frame, as the nav sheet's slide had — on
- * `--dur-base` with `--ease-out`, and its scrim fades in on the same clock.
- * It has no exit: Kobalte holds a closing dialog mounted only while an
- * animation runs on it, so the palette and its scrim leave in one frame.
- * Under reduced motion it appears at once. happy-dom runs no animation, so
- * none of this is visible to the fast tier.
- *
- * The palette's theme row is a keyboard action, so it changes the theme at once
- * (DESIGN.md §6): only a choice in the account menu cross-fades. Only a real
- * engine has `document.startViewTransition` and answers `matchMedia`, which is
- * what a fade would need, so this runs where one could start.
- */
-
 vi.mock("../../src/lib/touch-feedback", () => ({
   haptic: () => {},
   hapticsAvailable: () => false,
@@ -46,7 +30,6 @@ afterEach(async () => {
   await commands.emulateMedia({ reducedMotion: "no-preference" });
 });
 
-/** Mounts the palette open, with its open state and a setter to close it. */
 function mount(wedding: WeddingSummary | null = RUTH) {
   const [open, setOpen] = createSignal(true);
   render(() => (
@@ -65,16 +48,13 @@ function mount(wedding: WeddingSummary | null = RUTH) {
   return { open, setOpen };
 }
 
-/** The open panel and the scrim drawn behind it. */
 async function parts() {
   const panel = await screen.findByRole("dialog", { name: "Command palette" });
-  // Kobalte's portal holds the overlay, then the centring wrapper round the panel.
   const scrim = panel.parentElement!.previousElementSibling as HTMLElement;
   expect(scrim.hasAttribute("data-expanded")).toBe(true);
   return { panel, scrim };
 }
 
-/** A token resolved through the stylesheet, as an animation longhand reads it. */
 function resolved(property: "animationDuration" | "animationTimingFunction", token: string) {
   const probe = document.createElement("div");
   probe.style[property] = `var(${token})`;
@@ -84,7 +64,6 @@ function resolved(property: "animationDuration" | "animationTimingFunction", tok
   return value;
 }
 
-/** Holds every animation on `element` at its first frame. */
 function firstFrame(element: HTMLElement) {
   const running = element.getAnimations();
   expect(running.length).toBeGreaterThan(0);
@@ -106,7 +85,6 @@ describe("the command palette's arrival", () => {
     expect(matrix.a).toBeLessThan(1);
     expect(matrix.a).toBeGreaterThan(0.95);
     expect(Number.parseFloat(style.opacity)).toBeLessThan(1);
-    // From its own centre: a modal is not anchored to the trigger that opened it.
     const [x, y] = style.transformOrigin.split(" ").map(Number.parseFloat);
     expect(x).toBeCloseTo(panel.offsetWidth / 2, 0);
     expect(y).toBeCloseTo(panel.offsetHeight / 2, 0);
@@ -135,8 +113,6 @@ describe("the command palette's arrival", () => {
   });
 
   it("leaves in one frame when closed while it is still arriving", async () => {
-    // ⌘K then Escape inside the arrival. The scale stretches the arrival to
-    // 1.5s at a desk, so the close lands mid-run on a slow machine too.
     const root = document.documentElement.style;
     root.setProperty("--motion-scale", "10");
     try {
@@ -165,15 +141,12 @@ describe("the command palette's arrival", () => {
     const { panel, scrim } = await parts();
     for (const part of [panel, scrim]) {
       expect(Number.parseFloat(getComputedStyle(part).animationDuration)).toBeLessThan(0.001);
-      // "At once" on the engine's own clock, delay included, which no runner can stretch.
       const running = part.getAnimations();
       expect(running.length).toBeGreaterThan(0);
       for (const animation of running) {
         expect(Number(animation.effect?.getComputedTiming().endTime)).toBeLessThan(1);
       }
     }
-    // Until the engine starts the 0.01ms run, the panel paints its first keyframe,
-    // and a loaded machine can put that start off past any count of frames.
     await vi.waitFor(
       () => {
         for (const part of [panel, scrim]) expect(part.getAnimations(), "an arrival").toEqual([]);

@@ -13,11 +13,6 @@ const THEME_OPTIONS = ["both", "dark", "light"] as const;
 const themesFor = (choice: ThemeChoice): CireTheme[] =>
   choice === "both" ? ["dark", "light"] : [choice];
 
-/**
- * The portals' motion tokens, which the contract does not carry: the desk
- * steps and the spring the send button arrives on, as `cire/host`'s
- * stylesheet declares them.
- */
 const MOTION: JSX.CSSProperties = {
   "--dur-fast": "90ms",
   "--dur-base": "150ms",
@@ -69,14 +64,12 @@ const controls = {
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
-/** A moment `days` before today at the wall-clock time given. */
 function daysAgo(days: number, hour: number, minute: number): number {
   const at = new Date(Date.now() - days * DAY);
   at.setHours(hour, minute, 0, 0);
   return at.getTime();
 }
 
-/** An enquiry from the couple's side: segments across a week, runs on each side. */
 const THREAD: MessageThreadItem[] = [
   {
     id: "1",
@@ -115,10 +108,8 @@ const THREAD: MessageThreadItem[] = [
   { id: "10", from: "me", body: "Perfect, thank you!", sentAt: daysAgo(0, 10, 12) },
 ];
 
-/** The same thread from the vendor's side. */
 const FROM_VENDOR = THREAD.map((m) => ({ ...m, from: m.from === "me" ? "them" : "me" }) as const);
 
-/** Taps the newest message on mount, as a finger would, so the time line shows. */
 function Tapped(props: { children: JSX.Element }) {
   let wrap: HTMLDivElement | undefined;
   onMount(() => {
@@ -130,12 +121,6 @@ function Tapped(props: { children: JSX.Element }) {
   return <div ref={wrap}>{props.children}</div>;
 }
 
-/**
- * Right-clicks a message on mount, once the menu's module has arrived, so the
- * info shows. The menu portals to `<body>`, outside the panel that carries
- * cire's mapping, so the mapping is lent to `<body>` while the story is up; in
- * a portal it is on `:root` already.
- */
 function RightClicked(props: { theme: CireTheme; children: JSX.Element }) {
   let wrap: HTMLDivElement | undefined;
   onMount(() => {

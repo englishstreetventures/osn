@@ -63,9 +63,6 @@ beforeAll(() => {
   seedDb(db);
 });
 
-// Tests simulate the Cloudflare edge by setting `cf-connecting-ip` — the
-// fail-closed limiter denies requests without a resolvable IP, so every
-// rate-limited route needs one in tests.
 const post = (body: unknown) =>
   Effect.promise(() =>
     Promise.resolve(
@@ -126,7 +123,6 @@ describe("POST /api/claim", () => {
         expect(res.status).toBe(200);
         const data = yield* Effect.promise(() => res.json<ClaimOk>());
         expect(data.familyName).toBe("Testfamily");
-        // A guest household's claim, not the host preview.
         expect(data.preview).toBe(false);
         expect(data.members).toHaveLength(1);
         expect(data.members[0]!.firstName).toBe("Ada");
@@ -231,9 +227,6 @@ describe("POST /api/claim", () => {
   );
 });
 
-// The per-IP limiter must gate the real endpoint, not just exist as a
-// plugin — a refactor that drops `.use(rateLimitMiddleware(...))` from
-// `createClaimRoutes` should fail here.
 describe("POST /api/claim rate limiting", () => {
   it("returns 429 with Retry-After once the per-IP limit is exhausted", async () => {
     const rlApp = createApp(db, {
@@ -253,7 +246,7 @@ describe("POST /api/claim rate limiting", () => {
       );
 
     const first = await send();
-    expect(first.status).toBe(401); // unknown code — but it reached the handler
+    expect(first.status).toBe(401);
 
     const second = await send();
     expect(second.status).toBe(429);
@@ -261,14 +254,8 @@ describe("POST /api/claim rate limiting", () => {
   });
 });
 
-// Each EventSummary carries imageUrl — the first-party path to the event's
-// optional image (or null when none). The path's ?v= is the server-derived
-// FNV digest of the R2 key, never the timestamp the wedding-slot images
-// use (events have no updated_at).
 describe("POST /api/claim event imageUrl", () => {
   it("populates imageUrl for an event with a key, null for the rest", async () => {
-    // Point one seeded event at an R2 key directly (no upload needed — the public
-    // claim payload only needs the column populated).
     db.update(events)
       .set({ eventImageKey: "assets/wed_bootstrap/event-1234abcd" })
       .where(eq(events.id, eventsData.catholic.id))
@@ -295,23 +282,15 @@ describe("POST /api/claim event imageUrl", () => {
     );
     expect(withImage?.imageUrl).toMatch(/\?v=[0-9a-f]+$/);
 
-    // An event without a key reports null (graceful no-image collapse).
     const noImage = data.events.find((e) => e.id === eventsData.reception.id);
     expect(noImage?.imageUrl).toBeNull();
 
-    // Cleanup so other tests on the shared db see no image.
     db.update(events)
       .set({ eventImageKey: null })
       .where(eq(events.id, eventsData.catholic.id))
       .run();
   });
 
-  // The claim response is the DELIVERY BOUNDARY for the RSVP deadline — the
-  // guest site reads it from here, not from the public invite payload. The
-  // service's own tests assert what `lookup` returns; this asserts what
-  // actually crosses the wire, so a future reshaping of the route's response
-  // can't silently stop the deadline reaching guests (the invite would go back
-  // to offering an open RSVP form while the server still refused the write).
   it("carries the wedding's RSVP deadline on the claim response", async () => {
     db.update(weddings)
       .set({
@@ -330,13 +309,10 @@ describe("POST /api/claim event imageUrl", () => {
     expect(data.rsvpDeadline).toEqual({
       date: "2999-09-01",
       timezone: "Australia/Sydney",
-      // End of the 1st in Sydney — the instant the guest site locks on.
       closesAt: "2999-09-01T13:59:59.999Z",
       closed: false,
     });
 
-    // Cleanup: the suite shares one db, and a leaked deadline would change what
-    // every later claim reports.
     db.update(weddings)
       .set({ rsvpDeadline: null, rsvpDeadlineTimezone: null, updatedAt: new Date() })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
@@ -347,15 +323,10 @@ describe("POST /api/claim event imageUrl", () => {
     const res = await Effect.runPromise(post({ publicId: "TESTONE-IVY-AA11" }));
     expect(res.status).toBe(200);
     const data = (await res.json()) as { rsvpDeadline: unknown };
-    // Explicitly null on the wire, not absent — the guest site distinguishes
-    // "no deadline" from "an older API that doesn't send the field" and treats
-    // both as open, but only the first is a promise this endpoint makes.
     expect(data.rsvpDeadline).toBeNull();
   });
 });
 
-// The FAQ is written for the invited household, like the events: it rides the
-// claim response and never the public invite read.
 describe("POST /api/claim FAQ", () => {
   const seedFaq = (id: string, question: string, sortOrder: number) =>
     db
@@ -387,8 +358,6 @@ describe("POST /api/claim FAQ", () => {
     return ((await res.json()) as ClaimOk).faq;
   };
 
-  // The suite shares one database, so a failed assertion must not leave entries
-  // or a switched-off FAQ behind for the next test.
   afterEach(() => {
     db.delete(weddingFaqs).where(eq(weddingFaqs.weddingId, BOOTSTRAP_WEDDING_ID)).run();
     setFaqSwitch(true);
@@ -399,7 +368,6 @@ describe("POST /api/claim FAQ", () => {
     seedFaq("faq_route_a", "Children?", 0);
     expect(await claimFaq()).toEqual({
       visible: true,
-      // The text alone: the id is what the builder edits by, not the guest page.
       entries: [
         { question: "Children?", answer: "Children? — yes." },
         { question: "Parking?", answer: "Parking? — yes." },
@@ -427,12 +395,6 @@ describe("POST /api/claim FAQ", () => {
   });
 });
 
-// ── GET /api/claim/session ────────────────────────────────────────────────────
-// The restore read. Its whole job is to hand a household that ALREADY proved
-// membership the same payload `POST /api/claim` gives, without a second code
-// entry — so the tests below pin both halves: it returns the identical view,
-// and it never becomes a second way IN.
-
 describe("GET /api/claim/session", () => {
   const sessionApp = createApp(db, {
     claimLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
@@ -455,8 +417,6 @@ describe("GET /api/claim/session", () => {
     return { body: (await res.json()) as ClaimOk, cookie };
   };
 
-  // The seed wedding's slug — the restore is scoped to the wedding the page is
-  // rendering, so every call names one.
   const SLUG = "cire-wedding";
 
   const getSession = (cookie?: string, slug: string | null = SLUG) =>
@@ -483,12 +443,6 @@ describe("GET /api/claim/session", () => {
   });
 
   it("returns the same invite the claim did — whole payload, not a subset", async () => {
-    // Seed the fields a bare fixture leaves empty, so the comparison below is
-    // not `[] === []` on the parts guests care most about: an existing RSVP
-    // (what pre-fills the modal on a return visit), a deadline (whose banner
-    // must be computed by the same function as the write path's 403) and a
-    // closing note (the credential-gated section whose ONLY delivery point is
-    // this payload). Without the seed a regression that emptied `rsvps` would pass.
     const { body: seedClaim } = await claimFor("TESTONE-IVY-AA11");
     const guestId = seedClaim.members[0]!.guestId;
     const eventId = (seedClaim.events[0] as { id: string }).id;
@@ -535,14 +489,11 @@ describe("GET /api/claim/session", () => {
     expect(res.status).toBe(200);
     const restored = (await res.json()) as ClaimOk;
 
-    // Sanity: the seed actually landed, so the parity assertion is non-vacuous.
     expect(claimed.rsvps.length).toBeGreaterThan(0);
     expect(claimed.rsvpDeadline).not.toBeNull();
     expect(claimed.closing.message).toBe("With love, always");
     expect(claimed.faq.entries).toHaveLength(1);
 
-    // Whole-object, not field-by-field: `buildClaimResponse` exists so the two
-    // entry points cannot drift, and this pins every field ClaimResponse gains.
     expect(restored).toEqual(claimed);
 
     db.delete(rsvps).where(eq(rsvps.id, "rsvp_restore_parity")).run();
@@ -557,9 +508,6 @@ describe("GET /api/claim/session", () => {
     const { cookie } = await claimFor("TESTONE-IVY-AA11");
     const res = await getSession(cookie);
     expect(res.status).toBe(200);
-    // Pinning the absence deliberately: this route runs on every invite page
-    // load, so a sliding-window renewal creeping in here would turn a 30-day
-    // session into an effectively immortal one.
     expect(res.headers.get("Set-Cookie")).toBeNull();
   });
 
@@ -567,8 +515,6 @@ describe("GET /api/claim/session", () => {
     const { body: one } = await claimFor("TESTONE-IVY-AA11");
     const { cookie: cookieFour } = await claimFor("TESTFOR-JOY-DD44");
 
-    // A caller holding family four's session cannot name family one, by query
-    // string or by body: the route reads only the cookie-derived family id.
     const res = await sessionApp.fetch(
       new Request(`http://localhost/api/claim/session?slug=${SLUG}&publicId=TESTONE-IVY-AA11`, {
         headers: { "cf-connecting-ip": "203.0.113.9", Cookie: cookieFour },
@@ -582,7 +528,6 @@ describe("GET /api/claim/session", () => {
 
   it("401s and CLEARS the cookie once the family is deactivated", async () => {
     const { cookie, body } = await claimFor("TESTFOR-JOY-DD44");
-    // Sanity: the session works before the withdrawal.
     expect((await getSession(cookie)).status).toBe(200);
 
     db.update(families)
@@ -596,7 +541,6 @@ describe("GET /api/claim/session", () => {
     expect(setCookie).toContain("cire_session=");
     expect(setCookie).toContain("Max-Age=0");
 
-    // Restore the fixture for any later test in this file.
     db.update(families).set({ deactivatedAt: null }).where(eq(families.id, body.familyId)).run();
   });
 
@@ -604,10 +548,6 @@ describe("GET /api/claim/session", () => {
     const { cookie } = await claimFor("TESTONE-IVY-AA11");
     const res = await getSession(cookie);
     expect(res.status).toBe(200);
-    // The body carries guest names, per-event dietary free text (Art. 9) and the
-    // credential-gated closing note. `no-store` keeps it out of every cache whatever a
-    // future page rule says; `Vary: Cookie` stops any cache that ignores that
-    // from replaying one household's invite to another.
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.get("Vary")).toContain("Cookie");
   });
@@ -625,10 +565,6 @@ describe("GET /api/claim/session", () => {
   });
 
   it("refuses a session belonging to a DIFFERENT wedding, without clearing it", async () => {
-    // The guest site serves every wedding from one origin, so a guest holding
-    // wedding A's session can open wedding B's link. Restoring there would paint
-    // A's events into B's shell — and an RSVP sent from that state writes to A's
-    // events while the guest believes they answered B's.
     const { cookie } = await claimFor("TESTONE-IVY-AA11");
     db.insert(weddings)
       .values({
@@ -643,20 +579,14 @@ describe("GET /api/claim/session", () => {
 
     const res = await getSession(cookie, "someone-elses-wedding");
     expect(res.status).toBe(401);
-    // The session is perfectly valid — just not for this wedding. Clearing it
-    // would sign a guest out of their OWN invite for opening someone else's link.
     expect(res.headers.get("Set-Cookie")).toBeNull();
 
-    // ...and it still restores on its own wedding.
     expect((await getSession(cookie)).status).toBe(200);
 
     db.delete(weddings).where(eq(weddings.id, "wed_other_restore")).run();
   });
 
   it("does not burn the claim endpoint's brute-force budget", async () => {
-    // A tight claim limiter alongside a normal session limiter: the restore
-    // must not be gated by the credential-surface budget, or a household
-    // reloading its invite would 429 itself.
     const tightApp = createApp(db, {
       claimLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
       claimSessionLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
@@ -675,7 +605,6 @@ describe("GET /api/claim/session", () => {
     expect(claimRes.status).toBe(200);
     const cookie = claimRes.headers.get("Set-Cookie")!.split(";")[0]!;
 
-    // The claim budget (1/min) is now spent — the restore is unaffected.
     for (let i = 0; i < 5; i++) {
       const res = await tightApp.fetch(
         new Request(`http://localhost/api/claim/session?slug=${SLUG}`, {
@@ -687,10 +616,6 @@ describe("GET /api/claim/session", () => {
   });
 
   it("restore traffic does not lock a household out of claiming", async () => {
-    // The mirror of the test above. Both directions are needed: a single shared
-    // limiter satisfies the first test (it only ever spends the claim side)
-    // while breaking this one — page-load traffic from a household behind NAT
-    // would exhaust the shared bucket and 429 a legitimate claim.
     const tightApp = createApp(db, {
       claimLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
       claimSessionLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
@@ -780,19 +705,13 @@ describe("POST /api/claim/signout", () => {
 
   it("revokes the session so the restore no longer resolves", async () => {
     const cookie = await claimFor("TESTONE-IVY-AA11");
-    // Precondition: the cookie really does open the invite.
     expect((await getSession(cookie)).status).toBe(200);
 
     const res = await signout(cookie);
     expect(res.status).toBe(204);
-    // The cookie is cleared in the browser…
     expect(res.headers.get("Set-Cookie")).toContain("cire_session=");
     expect(res.headers.get("Set-Cookie")).toContain("Max-Age=0");
 
-    // …and the token is dead SERVER-side, which is the half that matters. A
-    // cleared cookie alone would leave a live credential for anyone who
-    // captured the token; this is what makes the control a real sign-out
-    // rather than a local-state reset.
     expect((await getSession(cookie)).status).toBe(401);
   });
 
@@ -800,9 +719,6 @@ describe("POST /api/claim/signout", () => {
     const cookie = await claimFor("TESTTWO-OAK-BB22");
     expect((await signout(cookie)).status).toBe(204);
 
-    // Deliberately NOT 401. The route mounts no `sessionAuth`: the case that
-    // most needs to succeed is a stale cookie still sitting in a browser, and
-    // answering 401 there would leave it in place.
     const second = await signout(cookie);
     expect(second.status).toBe(204);
     expect(second.headers.get("Set-Cookie")).toContain("Max-Age=0");
@@ -820,7 +736,6 @@ describe("POST /api/claim/signout", () => {
 
     expect((await signout(mine)).status).toBe(204);
 
-    // Signing out is scoped to the token presented — nothing else.
     expect((await getSession(theirs)).status).toBe(200);
   });
 
@@ -837,16 +752,10 @@ describe("POST /api/claim/signout", () => {
       }),
     );
     expect(res.status).toBe(403);
-    // And the session survives a blocked cross-origin attempt.
     expect((await getSession(cookie)).status).toBe(200);
   });
 });
 
-// The account-link state rides both responses so the guest site draws the
-// account-link box in the same pass as the welcome panel, without asking for
-// it. Linking is offered only when the flag is on AND the deployment can
-// complete a link (an ARC resolver); `signedIn` reflects the OSN sign-in cookie
-// a link is made with.
 describe("account-link state on POST /api/claim and GET /api/claim/session", () => {
   const SLUG = "cire-wedding";
   const IP = "203.0.113.21";
@@ -923,7 +832,6 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
   }
 
   it("keeps the claim response out of every cache, as the restore does", async () => {
-    // Both carry the same payload, and it now depends on a second cookie.
     const { linkApp } = buildApp({ flag: true });
     const res = await linkApp.fetch(
       new Request("http://localhost/api/claim", {
@@ -942,10 +850,6 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
   });
 
   it("keeps a slow flag refresh alive past the response that stopped waiting for it", async () => {
-    // The payload stops waiting for the flag after its cap, but the refresh it
-    // started is shared with every later request in the isolate. On Workers a
-    // finished request's outstanding I/O is cancelled unless it was handed to
-    // `waitUntil`, which would leave that shared refresh unsettled for good.
     let release!: (on: boolean) => void;
     const slowFlag = new Promise<boolean>((resolve) => (release = resolve));
     const linkDb = createDb(":memory:");
@@ -974,20 +878,13 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
 
     const res = await linkApp.fetch(request);
     const body = (await res.json()) as ClaimOk;
-    // The response did not wait for the flag.
     expect(body.accountLink).toEqual({ enabled: false });
-    // The flag decides only the link box: the household still says who is
-    // answering.
     expect(body.member).toBeNull();
-    // The flag check was handed to the request's context, and settles later.
     expect(kept).toHaveLength(1);
     release(true);
     expect(await kept[0]).toBe(true);
   });
 
-  // The invite greets a household that replied itself as returning. The flag
-  // must reach the wire on both entry points, through either way the payload
-  // is built: with linking on (the member step's branch) and off.
   it.each([
     ["on", true],
     ["off", false],
@@ -997,7 +894,6 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
     expect(first.body.householdReplied).toBe(false);
     expect((await restore(linkApp, first.household)).householdReplied).toBe(false);
 
-    // One reply the household sent itself (the column's default source).
     const bo = guestNamed(linkDb, "Bo");
     linkDb
       .insert(rsvps)
@@ -1045,11 +941,9 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
     const { body, household } = await claim(linkApp, "TESTTWO-OAK-BB22", osn);
     expect(body.accountLink).toEqual({ enabled: true, signedIn: true, linkedGuestIds: [bo] });
 
-    // The restore carries both cookies, as the browser sends them.
     const restored = await restore(linkApp, `${household}; ${osn}`);
     expect(restored.accountLink).toEqual(body.accountLink);
 
-    // Neither response names the OSN account or profile behind a link.
     expect(JSON.stringify(body)).not.toContain("acc_secret");
     expect(JSON.stringify(body)).not.toContain("usr_secret");
     expect(JSON.stringify(restored)).not.toContain("acc_secret");
@@ -1068,14 +962,11 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
         .ensureForWedding(BOOTSTRAP_WEDDING_ID, SLUG)
         .pipe(Effect.provideService(DbService, linkDb)),
     );
-    // The organiser opening their own preview holds a live OSN session, and
-    // the browser sends it with the preview claim.
     const osn = `cire_org_session=${await seedOrganiserSession(linkDb, "usr_owner")}`;
 
     const { body } = await claim(linkApp, publicId, osn);
     expect(body.preview).toBe(true);
     expect(body.accountLink).toEqual({ enabled: false });
-    // A host is not a guest seat, so the preview has no member step either.
     expect(body).not.toHaveProperty("member");
   });
 });

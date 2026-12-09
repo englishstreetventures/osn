@@ -25,13 +25,10 @@ import type { WeddingSignals } from "../services/realtime";
 import { weddingLifecycleService } from "../services/wedding-lifecycle";
 import type { LifecycleRefusal } from "../services/wedding-lifecycle";
 
-// Sentinel parse hook: the delete handler reads `request.json()` itself so a
-// malformed body is the route's own 400, not Elysia's parse error.
 const manualParse = { parse: () => ({}) };
 
 type SetStatus = { status?: number | string };
 
-/** Each refusal's status and body. The guest-facing paths never see these. */
 const REFUSALS = {
   not_found: { status: 404, error: "wedding_not_found" },
   forbidden: { status: 403, error: "forbidden" },
@@ -56,14 +53,12 @@ const failed = (set: SetStatus, error: string) =>
     return { error };
   });
 
-/** The delete could not be recorded outside the database, so nothing was written: try again. */
 const notRecorded = (set: SetStatus) =>
   Effect.sync(() => {
     set.status = 503;
     return { error: "Could not delete wedding, try again" };
   });
 
-/** A delete or restore the guarded write refused: its record is discarded. */
 const lifecycleRefusal = (error: { readonly _tag: string }): boolean =>
   error._tag === "WeddingLifecycleRefused";
 
@@ -96,12 +91,6 @@ export const createOrganiserWeddingDeleteRoute = (
   limiter: RateLimiterBackend,
   ownerNotices?: OwnerNotices,
   signals?: WeddingSignals,
-  /**
-   * Where the delete is recorded outside the database, once every guard
-   * holds and before it is written (`lib/deletion-records.ts`): a record it
-   * cannot write refuses the delete with 503, and one the guarded write then
-   * refuses is discarded. None given refuses every delete.
-   */
   deletionRecords: DeletionRecordStore = missingDeletionRecordStore(),
 ) =>
   new Elysia({ prefix: "/api/organiser" })
@@ -111,7 +100,6 @@ export const createOrganiserWeddingDeleteRoute = (
     .delete(
       "/weddings/:weddingId",
       async ({ weddingId, osnProfileId, request, set }) => {
-        // The gate guarantees both; the guard narrows the types.
         if (!weddingId || !osnProfileId) {
           set.status = 500;
           return { error: "Internal error" };
@@ -138,8 +126,6 @@ export const createOrganiserWeddingDeleteRoute = (
               accepted: () => true,
               refused: lifecycleRefusal,
             });
-            // Every other owner hears who deleted it and until when it can
-            // be restored.
             if (ownerNotices) {
               yield* dispatchNotice(
                 request,
@@ -202,11 +188,6 @@ export const createOrganiserWeddingRestoreRoute = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
-  /**
-   * Where the restore is recorded outside the database, so a delete it
-   * withdrew is not applied again after a database restore. A record it
-   * cannot write is logged and does not block it (`neverBlocking`).
-   */
   deletionRecords: DeletionRecordStore = missingDeletionRecordStore(),
 ) =>
   new Elysia({ prefix: "/api/organiser" })

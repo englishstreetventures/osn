@@ -75,11 +75,9 @@ function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: 
     .run();
 }
 
-/** `n` buffered enquiries to `dvId`, one per wedding (one thread per wedding and listing). */
 function buffer(db: TestDb, dvId: string, n: number) {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
-    // Seconds apart: timestamps are stored at second precision.
     const now = new Date(Date.now() + i * 1000);
     const wid = `wed_${dvId}_${i}`;
     insertWedding(db, { id: wid, slug: wid, displayName: wid, owners: [COUPLE], createdAt: now });
@@ -250,14 +248,11 @@ describe("claimReviewService.sweep", () => {
 
     expect((await sweep(db, down)).handedOff).toBe(0);
     expect(enquiry(db, id!).pendingBody).not.toBeNull();
-    // The failed run left its chat staged, not delivered: no reader sees a
-    // thread while the first message waits.
     expect(enquiry(db, id!).zapChatId).toBeNull();
     expect(enquiry(db, id!).handoffChatId).toBe("chat_1");
 
     expect((await sweep(db, zap.client)).handedOff).toBe(1);
     expect(enquiry(db, id!).pendingBody).toBeNull();
-    // The retry reused the staged chat rather than provisioning another.
     expect(zap.provisions).toHaveLength(1);
     expect(enquiry(db, id!).zapChatId).toBe("chat_1");
     expect(enquiry(db, id!).handoffChatId).toBeNull();
@@ -327,7 +322,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   const NO_CHAT_LINE = "vendor chat is not configured";
   const ENDED_LINE = "could not be sent and are no longer tried";
 
-  /** The email a conversion sends: the whole enquiry, without the couple's address or a reply-to. */
   const withoutAddress = (dv: string, i = 0): SendEmailInput => ({
     template: "enquiry-new",
     to: `${dv}@vendor.test`,
@@ -339,11 +333,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     },
   });
 
-  /** How many enquiries the sweep has counted as routed `routing`, so far in this run of the suite. */
   const handedTo = (routing: EnquiryRouting) =>
     counterValue(CIRE_METRICS.enquiryRouting, { routing, at: "handoff" });
 
-  /** A binding whose `check` answers vendor_pro for every organisation as `answer` says. */
   const answering = (answer: "yes" | "no" | "unavailable"): Partial<BillingBinding> => ({
     check: async () =>
       answer === "unavailable"
@@ -357,7 +349,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
           },
   });
 
-  /** The couple's address lookup and a transport; the transport refuses every email when `refuses` is set. */
   function delivery(answer: "address" | "down" | "no_address" = "address", refuses = false) {
     const sent: SendEmailInput[] = [];
     const refused: SendEmailInput[] = [];
@@ -384,7 +375,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     };
   }
 
-  /** Puts an enquiry's last attempt an hour back, so a bump is visible at second precision. */
   const age = (db: TestDb, id: string) => {
     const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
     db.update(vendorEnquiries).set({ updatedAt: hourAgo }).where(eq(vendorEnquiries.id, id)).run();
@@ -426,12 +416,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailFailedAt: null,
     });
     expect(enquiry(db, id!).emailedAt).not.toBeNull();
-    // The couple sent it before anything could tell them a vendor would get
-    // their address, so the email goes without it.
     expect(mail.asked).toEqual([]);
     expect(mail.sent).toEqual([withoutAddress("dv_free")]);
 
-    // Done once: the next run finds nothing to hand off or send.
     await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
     expect(mail.sent).toHaveLength(1);
   });
@@ -473,7 +460,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const logs = await captureLogs(async () => {
       await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
     });
-    // Asked once: the next run asks again, so the sweep does not wait on a retry.
     expect(calls).toHaveLength(1);
     expect(await handedTo("fallback")).toBe(fallbacks + 1);
     expect(await handedTo("thread")).toBe(threads);
@@ -519,7 +505,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     });
     expect(enquiry(db, free!).routing).toBe("email");
     expect(mail.sent).toHaveLength(1);
-    // Nothing waits on vendor chat: the one enquiry went by email.
     expect(logs).not.toContain(NO_CHAT_LINE);
 
     const db2 = db0();
@@ -627,13 +612,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     },
   );
 
-  // -- An email still owed: the send failed, so the enquiry waits for a later run.
-
-  /**
-   * Makes `id` an email enquiry whose email is owed, due at `dueAt`: by
-   * default one routed to email as the couple sent it (so it carries their
-   * address), tried once.
-   */
   const owe = (
     db: TestDb,
     id: string,
@@ -652,7 +630,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       .run();
   const hourAgo = () => new Date(Date.now() - 60 * 60 * 1000);
   const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
-  /** Lets an owed email's claim run out, as the next day's run finds it. */
   const expire = (db: TestDb, id: string) =>
     db
       .update(vendorEnquiries)
@@ -671,7 +648,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const emailed = await handedTo("email");
 
     await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
-    // A retry is not a new routing: the enquiry was counted when it became an email.
     expect(await handedTo("email")).toBe(emailed);
     expect(mail.sent).toEqual([
       {
@@ -696,7 +672,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailCarriesAddress: true,
     });
     expect(enquiry(db, id!).emailedAt).not.toBeNull();
-    // The gate chose email when the enquiry was routed; a retry does not ask again.
     expect(calls).toEqual([]);
     expect(zap.provisions).toEqual([]);
 
@@ -733,12 +708,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       zapChatId: null,
       pendingBody: "body dv_free 0",
     });
-    // Not tried again for the 15 minutes the claim holds.
     expect(owed.emailDueAt!.getTime()).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
     expect(zap.provisions).toEqual([]);
 
-    // A later run, once the claim has run out, sends it in the form the
-    // conversion chose: without the couple's address.
     expire(db, id!);
     const up = delivery();
     await sweepWith(db, zap.client, { gate: gated("no").gate, emailOnly: up.emailOnly });
@@ -856,8 +828,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const failing = ["dv_a", "dv_b", "dv_c", "dv_d", "dv_e"].map((dv) => buffer(db, dv, 1)[0]!);
     const [waiting] = buffer(db, "dv_ok", 1);
     for (const id of failing) owe(db, id, hourAgo());
-    // Due after the failing ones will be once they are moved: the old order
-    // (soonest due first) would leave it behind them.
     owe(db, waiting!, new Date(Date.now() - 60 * 1000));
     db.update(vendorEnquiries)
       .set({ updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000) })
@@ -872,19 +842,16 @@ describe("claimReviewService.sweep: the vendor gate", () => {
           return msg.to === "dv_ok@vendor.test";
         }),
     };
-    // The five that fail are the ones tried last time, an hour ago at most.
     for (const id of failing) {
       db.update(vendorEnquiries)
         .set({ updatedAt: new Date(Date.now() - 30 * 60 * 1000) })
         .where(eq(vendorEnquiries.id, id))
         .run();
     }
-    // This run takes the one not tried since, and four of the five.
     await sweepWith(db, null, { gate: gated("no").gate, emailOnly: refusing });
     expect(sent).toHaveLength(5);
     expect(sent).toContain("dv_ok@vendor.test");
     expect(enquiry(db, waiting!).emailDueAt).toBeNull();
-    // The one left out is the next run's first, ahead of the four just tried.
     const left = failing.filter((id) => enquiry(db, id).emailAttempts === 1);
     expect(left).toHaveLength(1);
     const [first] = await owedEmailsQuery(db, new Date(Date.now() + 60 * 60 * 1000), 1).all();
@@ -897,7 +864,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [id] = buffer(db, "dv_free", 1);
     owe(db, id!, hourAgo());
     const mail = delivery();
-    // The other run claims the row between this run's read and its write.
     const lookup: OsnOrganiserEmailLookup = async (ids) => {
       owe(db, id!, inAnHour());
       return mail.emailOnly.lookup(ids);
@@ -939,7 +905,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
         emailFailedAt: null,
       });
       expect(after.updatedAt.getTime()).toBeGreaterThan(before);
-      // Never sent without the address it should carry while osn-api is down.
       expect(mail.sent).toEqual([]);
       expect(logs.split("\n").filter((line) => line.includes(CANNOT_EMAIL_LINE))).toHaveLength(1);
     },
@@ -972,7 +937,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
     expect(mail.sent).toEqual([withoutAddress("dv_free")]);
     expect(mail.asked).toEqual([]);
-    // The row says what the vendor got: no address.
     expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailCarriesAddress: false });
   });
 
@@ -1036,8 +1000,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [free] = buffer(db, "dv_free", 1);
     const [mute] = buffer(db, "dv_mute", 1);
     const [paid] = buffer(db, "dv_paid", 1);
-    // Every write to the two free vendors' enquiries fails: the email claim
-    // for dv_free, and the move to the back for dv_mute, which has no address.
     db.run(
       sql.raw(
         "CREATE TRIGGER d1_down BEFORE UPDATE ON vendor_enquiries WHEN OLD.directory_vendor_id IN ('dv_free', 'dv_mute') BEGIN SELECT RAISE(ABORT, 'D1 is down'); END",
@@ -1092,7 +1054,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [owedTwo] = buffer(db, "dv_e", 1);
     owe(db, owedOne!, hourAgo(), { carriesAddress: false });
     owe(db, owedTwo!, hourAgo(), { carriesAddress: false });
-    // The three buffered enquiries are free vendors' (gate "no"); the owed ones need no gate.
     const mail = delivery();
     const recorded = recordStatements(db);
 
@@ -1127,8 +1088,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
-    // Sent as an email, then a re-open while its vendor subscribed made it a
-    // thread waiting for a claimant; the vendor has since stopped paying.
     const sentAt = hourAgo();
     db.update(vendorEnquiries)
       .set({ emailedAt: sentAt, emailAttempts: 1, emailCarriesAddress: true })
@@ -1145,8 +1104,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailDueAt: null,
       emailedAt: new Date(Math.floor(sentAt.getTime() / 1000) * 1000),
       emailFailedAt: null,
-      // The email that went out carried the couple's address, and the vendor
-      // still holds it.
       emailCarriesAddress: true,
     });
   });
@@ -1304,7 +1261,6 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     const started = Date.now();
     await sweep(db, overlapping);
     expect(overlapped).toBe(true);
-    // The claim holds 15 minutes from when it was taken, not to the next second.
     expect(held!.getTime()).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
     expect(zap.provisions).toHaveLength(1);
     expect(zap.sent).toEqual(["body dv_confirmed 0"]);

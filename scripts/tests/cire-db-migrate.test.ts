@@ -1,12 +1,3 @@
-// The pure half of scripts/cire-db-migrate.ts: the ledger rule, the reading of
-// wrangler's JSON, and the argument check. The CLI half — what reaches
-// wrangler's apply, and the exit code — is in the .cli.test.ts beside this file.
-//
-// The ledger shapes below are the ones cire databases really hold: production
-// applied the original chain file by file, a local database is rebuilt from the
-// baseline by `db:reset` and migrated forward, and a fresh database has no
-// ledger table at all.
-
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -29,8 +20,6 @@ import {
 } from "../cire-db-migrate";
 import { listMigrations } from "../migration-files";
 
-// A small archive with the real one's shape: the original first migration
-// shares the baseline's name, then the chain runs on contiguously.
 const ARCHIVE = [
   "0001_initial.sql",
   "0002_add_rsvp.sql",
@@ -40,8 +29,6 @@ const ARCHIVE = [
   "0006_tiers.sql",
 ] as const;
 
-// Where its chains began: the original one at 0002, and the chain an older
-// baseline (standing for 0001-0003) started at 0004.
 const STARTS = ["0002_add_rsvp.sql", "0004_indices.sql"] as const;
 
 const check = (ledger: readonly string[] | null) => checkLedger(ledger, ARCHIVE, STARTS);
@@ -55,8 +42,6 @@ test("an empty ledger is fresh, and passes", () => {
 });
 
 test("a ledger holding only the baseline passes the ledger rule and asks for the schema check", () => {
-  // The state `db:reset` leaves behind, every time it is checked — and also
-  // what an older baseline leaves, which only the schema can tell apart.
   expect(check([BASELINE])).toMatchObject({ ok: true, baselineOnly: true });
 });
 
@@ -68,19 +53,16 @@ test("a database built from the baseline with live migrations after it passes ou
 });
 
 test("a database that applied the whole original chain passes", () => {
-  // Production's shape once it has caught up.
   expect(check([...ARCHIVE]).ok).toBe(true);
 });
 
 test("a database built from an older baseline that applied everything after it passes", () => {
-  // Dev's shape: the older baseline, then each migration it was given since.
   expect(check([BASELINE, "0004_indices.sql", "0005_hosts.sql", "0006_tiers.sql"])).toMatchObject({
     ok: true,
   });
 });
 
 test("a database part-way through the original chain is refused, naming what it lacks", () => {
-  // Production's shape when its deploys have fallen behind main.
   const verdict = check([
     "0001_initial.sql",
     "0002_add_rsvp.sql",
@@ -89,7 +71,6 @@ test("a database part-way through the original chain is refused, naming what it 
   ]);
   expect(verdict).toMatchObject({ ok: false, missing: ["0005_hosts.sql", "0006_tiers.sql"] });
   expect(verdict.message).toContain("0005_hosts.sql, 0006_tiers.sql");
-  // A local database is rebuilt, never brought level by applying the archive by hand.
   expect(verdict.message).toContain("db:reset");
   expect(verdict.message).not.toContain("db:migrate");
 });
@@ -132,13 +113,10 @@ test("a timestamped migration is live, after numbered ones or alone after the ba
 });
 
 test("a database that applied the whole original chain and live migrations after it passes", () => {
-  // Production's shape from the first migration after the squash on.
   expect(check([...ARCHIVE, "0007_next.sql"])).toMatchObject({ ok: true, baselineOnly: false });
 });
 
 test("a chain whose archived entries begin anywhere but a chain start is refused", () => {
-  // Wrangler applies in name order and stops at a failure, so a ledger never
-  // starts part-way through a chain unless something outside wrangler wrote it.
   expect(check([BASELINE, "0005_hosts.sql", "0006_tiers.sql"])).toMatchObject({
     ok: false,
     missing: ["0004_indices.sql"],
@@ -160,8 +138,6 @@ test("with no chain start at or before its first entry, the whole archive is req
 });
 
 test("an entry numbered within the archive that no archived chain holds is refused", () => {
-  // A migration from an unmerged branch that reused a number, or a hand-edited
-  // ledger: wrangler would skip the baseline over schema nobody can vouch for.
   const beside = check([BASELINE, "0003_myfeature.sql"]);
   expect(beside).toMatchObject({ ok: false, missing: ["0003_myfeature.sql"] });
   expect(beside.message).toContain("db:reset");
@@ -178,8 +154,6 @@ test("an entry with no migration number is refused", () => {
 test("a ledger holding the baseline more than once still asks for the schema check", () => {
   expect(check([BASELINE, BASELINE])).toMatchObject({ ok: true, baselineOnly: true });
 });
-
-// ── the schema behind a baseline-only ledger ─────────────────────────────────
 
 const BASELINE_SQL = [
   "CREATE TABLE `weddings` (\n  `id` text PRIMARY KEY NOT NULL,\n  `tier` text\n);",
@@ -225,8 +199,6 @@ test("checkBaselineSchema refuses an older baseline, naming what differs", () =>
   expect(verdict.message).toContain("older baseline");
   expect(verdict.message).toContain("bun run --cwd cire/db db:reset");
 });
-
-// ── wrangler's JSON ──────────────────────────────────────────────────────────
 
 const RESULT =
   '[\n  {\n    "results": [{ "name": "0001_initial.sql" }],\n    "success": true\n  }\n]\n';
@@ -276,8 +248,6 @@ test("namesOf throws on a row with no readable name, so no ledger entry is lost"
   ).toThrow("no readable name");
 });
 
-// ── arguments ────────────────────────────────────────────────────────────────
-
 test("parseArgs takes the database name and passes every flag through", () => {
   expect(parseArgs(["cire-db", "--local", "--persist-to", ".wrangler/state"])).toEqual({
     database: "cire-db",
@@ -295,8 +265,6 @@ test("parseArgs refuses a call that does not name --local", () => {
   expect(parseArgs(["cire-db", "--env", "production"])).toHaveProperty("error");
 });
 
-// Wrangler migrates no deployed cire database: the cire stack is the one
-// migrator of dev's and production's, through Alchemy.
 test("parseArgs refuses --remote, with --local or without", () => {
   for (const argv of [
     ["cire-db", "--env", "production", "--remote"],
@@ -308,9 +276,6 @@ test("parseArgs refuses --remote, with --local or without", () => {
   }
 });
 
-// Wrangler reads `--local false` and `--no-local` as remote, and `--env` or
-// `--config` can point a local name at another block; the script passes
-// nothing to wrangler but `--local` and a persistence directory.
 test("parseArgs passes only --local and --persist-to, refusing every other flag", () => {
   for (const argv of [
     ["cire-db", "--local", "false"],
@@ -335,11 +300,8 @@ test("parseArgs passes only --local and --persist-to, refusing every other flag"
   });
 });
 
-// ── the real archive ─────────────────────────────────────────────────────────
-
 const archive = archivedMigrations();
 
-/** Where an archived name's file is: the original chain's, else the long-lived chain's. */
 const archivedPath = (name: string): string =>
   existsSync(resolve(ARCHIVE_DIR, name))
     ? resolve(ARCHIVE_DIR, name)
@@ -347,10 +309,6 @@ const archivedPath = (name: string): string =>
 
 const TIMESTAMPED = /^\d{14}_/;
 
-// The rule reads "from the first archived file a ledger holds to the newest",
-// which only means anything if the archive has no holes: 0001 to 0091, the
-// numbered migrations the baseline folds in, then timestamped ones, every live
-// migration after them.
 test("the real archive runs from 0001 to 0091 with no gaps, then timestamped files, below every live migration", () => {
   const numbered = archive.filter((name) => !TIMESTAMPED.test(name));
   expect(numbered.map((name) => Number.parseInt(name, 10))).toEqual(
@@ -363,8 +321,6 @@ test("the real archive runs from 0001 to 0091 with no gaps, then timestamped fil
   expect(live.filter((name) => Number.parseInt(name, 10) <= newest)).toEqual([]);
 });
 
-// A local database built from the October baseline holds 0001_initial.sql and
-// every long-lived migration after it; the new baseline stands for all of them.
 test("the real archive passes a complete ledger from the previous baseline, and refuses one missing a long-lived migration, naming it", () => {
   const longLived = listMigrations(LONG_LIVED_DIR);
   expect(checkLedger(longLived, archive)).toMatchObject({ ok: true, baselineOnly: false });
@@ -382,8 +338,6 @@ test("every chain start is an archived migration, the original chain's first amo
 });
 
 test("the real archive passes a whole-chain ledger and one built from the previous baseline", () => {
-  // Production applied the original chain file by file; a database built from
-  // the previous baseline applied everything after it.
   expect(checkLedger([...archive], archive)).toMatchObject({ ok: true, baselineOnly: false });
   const afterOlderBaseline = archive.slice(archive.indexOf(CHAIN_STARTS[1]!));
   expect(checkLedger([BASELINE, ...afterOlderBaseline], archive)).toMatchObject({ ok: true });
@@ -411,10 +365,6 @@ test("the real archive refuses a stray migration that reused an archived number"
   });
 });
 
-// The ledger read assumes wrangler keeps its ledger in d1_migrations and
-// applies this script's MIGRATIONS_DIR; both come from cire/api/wrangler.toml's
-// top-level block, the local database's. [env.production]'s names no
-// directory: Wrangler is not production's migrator.
 test("cire/api/wrangler.toml's local D1 block uses the ledger table and directory this script reads", () => {
   type D1Block = { migrations_dir?: string; migrations_table?: string };
   const config = Bun.TOML.parse(
@@ -431,7 +381,6 @@ test("cire/api/wrangler.toml's local D1 block uses the ledger table and director
   }
 });
 
-/** What SQLite stores for every table and index after running `files` from `dir`. */
 function storedSql(dir: string, files: readonly string[]): string[] {
   const db = new Database(":memory:");
   try {
@@ -454,9 +403,6 @@ test("the real baseline passes a database it built itself", () => {
 });
 
 test("the real baseline refuses every older baseline since the one before it", () => {
-  // Replaying the archive up to some earlier point leaves the shape an older
-  // baseline built, under the same single ledger entry. One replay, checked
-  // after each file from the previous baseline's point to one short of the end.
   const db = new Database(":memory:");
   try {
     db.exec("PRAGMA foreign_keys = ON;");

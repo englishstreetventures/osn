@@ -19,53 +19,6 @@ import {
 } from "./link-preview";
 import type { BlockReason, LinkPreviewOptions } from "./link-preview";
 
-/**
- * The link picker's thumbnails — one candidate image from a shop page, fetched
- * by cire-api and re-encoded, so the organiser's browser never loads a shop's
- * host and the portal's CSP `img-src` can stay closed to every https origin.
- *
- * The URL arrives in a request body, so it is fully untrusted, whether or not
- * the preview emitted it a moment ago. It goes through the link-preview guard —
- * `createUrlGuard` + `guardedFetch` + `readCappedBytes`, the same functions the
- * preview and `registry-image.ts` run, not a copy: https only, no credentials,
- * every address behind the host range-checked over DoH, manual redirects
- * re-checked per hop, one 5-second budget across all of it.
- *
- * Then, on the bytes:
- *
- *  - a hard cap of {@link MAX_IMAGE_BYTES}, the same as the image save, so
- *    anything an organiser can pick can be shown. `options.maxBytes` is ignored:
- *    the options object is shared with the preview, whose cap is for HTML.
- *  - `detectImageType` on the leading bytes. The declared type is never the
- *    reason to accept; anything that is not JPEG, PNG or WebP is refused.
- *  - the Images binding at the `thumb` width (320px) in the negotiated format.
- *    A failed transform is an error, never a fallback to the shop's bytes.
- *
- * Without the binding the sniffed bytes are served as they arrived — the local
- * path, where `bun run dev` has no Images binding. A deployed tier sets
- * `requireTransform`, and there a missing binding refuses before any fetch, so
- * a deploy that loses `[images]` cannot turn this into a raw image proxy.
- *
- * Every binding call is treated as billed, and the account's Images quota is
- * shared with the invite images guests load, so a transformed thumbnail is
- * stored in the Workers Cache API for 30 days under a synthetic key — the
- * SHA-256 of the URL and the output format — and a repeat is served from there
- * with no fetch and no transform. The key holds no wedding: the bytes are a
- * shop's public product image, the same for every couple who pastes that page,
- * so one transform serves them all. It is looked up only after the route's
- * gates, and the URL never appears in it in plain text.
- *
- * A cache miss also spends from a monthly budget, {@link MONTHLY_THUMB_TRANSFORMS}
- * across every wedding, counted in D1 (`link_thumb_transforms`) because the
- * route's rate limiter counts per minute and per colo and cannot bound a month.
- * The budget is read before the fetch, so a spent month costs no outbound
- * work, and charged with one conditional upsert just before the transform, so
- * two isolates cannot both spend the last one.
- *
- * Logs carry bounded reasons only, never the URL: a registry link names
- * something the couple is buying.
- */
-
 class LinkThumbBlocked extends Data.TaggedError("LinkThumbBlocked")<{
   readonly reason: BlockReason;
 }> {}
@@ -74,9 +27,7 @@ class LinkThumbFetchFailed extends Data.TaggedError("LinkThumbFetchFailed")<{
   readonly reason: "network" | "timeout" | "status" | "too_many_redirects";
 }> {}
 
-/** The bytes are not JPEG, PNG or WebP (magic-byte verdict). */
 class LinkThumbUnsupportedType extends Data.TaggedError("LinkThumbUnsupportedType")<{
-  /** The DECLARED type, for the log line only. */
   readonly declared?: string;
 }> {}
 
@@ -84,16 +35,12 @@ class LinkThumbTooLarge extends Data.TaggedError("LinkThumbTooLarge")<{
   readonly limit: number;
 }> {}
 
-/** The Images binding refused or failed — a spent quota included. */
 class LinkThumbTransformFailed extends Data.TaggedError("LinkThumbTransformFailed") {}
 
-/** A deployed tier with no Images binding: we will not serve unencoded bytes. */
 class LinkThumbUnavailable extends Data.TaggedError("LinkThumbUnavailable") {}
 
-/** This month's share of the Images quota is spent. */
 class LinkThumbBudgetSpent extends Data.TaggedError("LinkThumbBudgetSpent") {}
 
-/** Recent transforms failed, so this one is not attempted (see {@link createTransformBreaker}). */
 class LinkThumbTransformPaused extends Data.TaggedError("LinkThumbTransformPaused") {}
 
 /**
@@ -232,22 +179,10 @@ export function createTransformBreakers(
   };
 }
 
-/**
- * Did the binding refuse the input rather than fail on its own? Such a failure
- * says nothing about the quota, so it does not count toward a pause. 9412 is
- * the Images binding's "input is not an image" code (`ImagesBinding.info` in
- * `@cloudflare/workers-types`).
- */
 function isInputRejection(cause: unknown): boolean {
   return typeof cause === "object" && cause !== null && "code" in cause && cause.code === 9412;
 }
 
-/**
- * Headers on every thumbnail. The bytes came from a host the caller chose, so
- * the response says what it is and nothing else may be made of it: `nosniff`
- * pins the type, and the sandboxing CSP stops it running as a document if it is
- * ever opened as one. `private, no-store`: these are one organiser's picks.
- */
 function thumbHeaders(contentType: string) {
   return {
     "Content-Type": contentType,
@@ -259,7 +194,6 @@ function thumbHeaders(contentType: string) {
   };
 }
 
-/** What the stored copy says, so the Cache API accepts it. Never sent to a client. */
 const STORED_CACHE_CONTROL = "public, max-age=2592000";
 
 async function sha256Hex(value: string): Promise<string> {
@@ -288,7 +222,6 @@ function resultOf(error: LinkThumbError): RegistryLinkThumbResult {
   }
 }
 
-/** One log line per failure, bounded annotations only, never the URL. */
 function logFailure(error: LinkThumbError): Effect.Effect<void> {
   switch (error._tag) {
     case "LinkThumbBlocked":
@@ -322,12 +255,10 @@ function logFailure(error: LinkThumbError): Effect.Effect<void> {
   }
 }
 
-/** The budget's row key: the calendar month, UTC. */
 function currentPeriod(): string {
   return new Date().toISOString().slice(0, 7);
 }
 
-/** Is any of this month's budget left? A read, so a spent month costs no fetch. */
 function budgetLeft(cap: number): Effect.Effect<boolean, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -342,12 +273,6 @@ function budgetLeft(cap: number): Effect.Effect<boolean, never, DbService> {
   });
 }
 
-/**
- * Spend one transform from this month's budget, answering the month it was
- * charged to, or null when the budget is spent. One statement: the upsert only
- * increments while `used` is under the cap, and returns no row when it is not,
- * so concurrent isolates cannot overspend.
- */
 function chargeTransform(cap: number): Effect.Effect<string | null, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -368,11 +293,6 @@ function chargeTransform(cap: number): Effect.Effect<string | null, never, DbSer
   });
 }
 
-/**
- * Give back a transform the binding failed to make for a reason of its own (an
- * outage or a spent account quota), so a failure does not use up the month.
- * Charged to the same month the charge went to, even across a month's turn.
- */
 function refundTransform(period: string): Effect.Effect<void, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -402,7 +322,6 @@ export interface LinkThumbnailArgs {
   readonly breaker?: TransformBreaker;
 }
 
-/** Fetch, check, re-encode and answer one thumbnail. */
 function thumbnail(args: LinkThumbnailArgs): Effect.Effect<Response, LinkThumbError, DbService> {
   const {
     request,
@@ -420,15 +339,11 @@ function thumbnail(args: LinkThumbnailArgs): Effect.Effect<Response, LinkThumbEr
     fetchImpl = fetch,
     resolveHost = createDohResolver(fetchImpl),
   } = options;
-  // Set while this request holds the breaker's trial and has not reached the
-  // transform; a request that stops earlier frees the trial for the next one.
   let unsettledTrial = false;
 
   return Effect.gen(function* () {
     if (!images && requireTransform) return yield* Effect.fail(new LinkThumbUnavailable());
 
-    // Only transformed bytes are ever stored, so the store is consulted only
-    // when the binding is there to produce them.
     const cache =
       images && typeof caches !== "undefined" && caches.default ? caches.default : undefined;
     const cacheKey = cache
@@ -448,7 +363,6 @@ function thumbnail(args: LinkThumbnailArgs): Effect.Effect<Response, LinkThumbEr
       }
     }
 
-    // After a cache miss, so a stored thumbnail is still served while paused.
     const admission = images && breaker ? breaker.admit() : "go";
     if (admission === "paused") return yield* Effect.fail(new LinkThumbTransformPaused());
     unsettledTrial = admission === "trial";
@@ -457,7 +371,6 @@ function thumbnail(args: LinkThumbnailArgs): Effect.Effect<Response, LinkThumbEr
       return yield* Effect.fail(new LinkThumbBudgetSpent());
     }
 
-    // One budget for every hop, the DNS lookups and the body read.
     const signal = AbortSignal.timeout(timeoutMs);
     const guard = createUrlGuard(resolveHost, signal);
     const fetched = yield* Effect.promise(() =>
@@ -484,8 +397,6 @@ function thumbnail(args: LinkThumbnailArgs): Effect.Effect<Response, LinkThumbEr
     const read = yield* Effect.promise(() =>
       readCappedBytes(fetched.response, MAX_IMAGE_BYTES).then(
         (r) => ({ ok: true as const, r }),
-        // A read that rejects mid-stream is the remote hanging up or the
-        // budget running out, not a size verdict.
         () => ({ ok: false as const, r: undefined }),
       ),
     );
@@ -513,8 +424,6 @@ function thumbnail(args: LinkThumbnailArgs): Effect.Effect<Response, LinkThumbEr
     unsettledTrial = false;
     const out = yield* transformAsset(images, { bytes, contentType }, "thumb", format).pipe(
       Effect.tapError((error) => {
-        // An input the binding refused says nothing about Images, so a trial
-        // that hit one goes back for the next request to try.
         if (isInputRejection(error.cause)) {
           return Effect.sync(() => {
             if (trial) breaker?.release();
@@ -538,10 +447,7 @@ function thumbnail(args: LinkThumbnailArgs): Effect.Effect<Response, LinkThumbEr
       const put = Effect.tryPromise({
         try: () => cache.put(cacheKey, stored),
         catch: (cause) => cause,
-      }).pipe(
-        // A refused put is a missed cache, not a failed request.
-        Effect.catch(() => Effect.logWarning("link thumbnail cache put failed")),
-      );
+      }).pipe(Effect.catch(() => Effect.logWarning("link thumbnail cache put failed")));
       const waitUntil = getWaitUntil(request);
       if (waitUntil) waitUntil(Effect.runPromise(put));
       else yield* put;

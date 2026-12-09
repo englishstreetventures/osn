@@ -1,56 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Decide whether a dev stack job deploys its commit.
- *
- * Run by each stack job of .github/workflows/deploy.yml, inside the stack's
- * concurrency group, just before its deploy. The group lets one job deploy a
- * stack at a time, in the order the jobs reached it, which is not the order
- * of their commits: two pushes close together each start a run, and the
- * older commit's job can reach the group after the newer one's has deployed.
- * Deploying then would put older code back on dev until the next push that
- * touches the stack.
- *
- * So this refuses the deploy when the stack has already passed on dev at a
- * commit this one is a strict ancestor of, which it reads from the `dev`
- * Environment's Deployment records as scripts/release-plan.ts reads them (a
- * record counts only when the job it links succeeded at the record's commit,
- * in a deploy.yml run on main in this repository), and only at a commit on
- * `origin/main`, since GitHub reports a run from a tag as on a branch of the
- * tag's name. Either is enough:
- *   - the stack job's own record: it deployed the whole stack, and every
- *     check passed;
- *   - a record from every one of the stack's record jobs: each surface
- *     deployed and passed its check, though the stack job failed after them
- *     (the guest site's route comparison rolls nothing back). One surface is
- *     not enough: after a failed check rolled another back, that one runs
- *     older code, and a deploy lets the next snapshot re-upload it.
- * A record at this commit, at an older one, or at one git cannot place
- * deploys, as does no record at all.
- *
- * When no commit on `origin/main` is newer than this one, it deploys without
- * asking GitHub: a newer commit's stack job cannot succeed while this job
- * holds the group, so any newer record names a commit pushed before this
- * job's checkout. Otherwise it reads the newest page of records (MAX_RECORDS)
- * and their statuses in one GraphQL query, reads the jobs of a run only for a
- * record whose commit is newer than this one, and stops once the evidence is
- * complete. Evidence older than that page is not seen.
- *
- * Usage, from the repository root of a full-history checkout:
- *   dev-deploy-order.ts --stack <musubi|cire|zap|pulse>
- * Inputs, from the environment: GITHUB_TOKEN (deployments and Actions read),
- * GITHUB_REPOSITORY, GITHUB_SHA, and GITHUB_API_URL and GITHUB_SERVER_URL,
- * which default to github.com's.
- * Writes `deploy=true|false` to $GITHUB_OUTPUT (stdout when unset). On a
- * refusal it also appends a line naming both commits to $GITHUB_STEP_SUMMARY
- * and prints a notice.
- *
- * Each request gets REQUEST_TIMEOUT_MS and, after a network error, a timeout,
- * a 429, a 5xx or a rate-limited 403, two more tries (RETRY_DELAYS_MS apart,
- * or what a Retry-After asks, up to MAX_RETRY_AFTER_MS). Then any failure —
- * GitHub's, a shallow checkout, a commit the checkout lacks — exits 1 and
- * writes no output, so the deploy does not run: an unread record cannot show
- * that the commit is not older.
- */
 
 import { appendFileSync } from "node:fs";
 
@@ -76,16 +24,11 @@ export const MAX_RETRY_AFTER_MS = 60_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/**
- * Whether an answer could differ if asked again: a 429, a 5xx, or a 403 that
- * says when to try again, which is how GitHub answers a secondary rate limit.
- */
 const transient = (response: Response) =>
   response.status === 429 ||
   response.status >= 500 ||
   (response.status === 403 && response.headers.has("retry-after"));
 
-/** The wait an answer's Retry-After asks for, capped, or undefined when it asks none. */
 function retryAfterMs(response: Response): number | undefined {
   const seconds = Number(response.headers.get("retry-after"));
   return Number.isFinite(seconds) && seconds > 0
@@ -124,7 +67,6 @@ export function retryingFetch(
       },
     );
     if (answer !== undefined && (delay === undefined || !transient(answer))) return answer;
-    // Here a try is left: an answer with none was returned, an error with none thrown.
     await pause((answer === undefined ? undefined : retryAfterMs(answer)) ?? delay ?? 0);
     return attempt(input, init, rest);
   };
@@ -185,7 +127,6 @@ function parseDeploymentsPage(payload: unknown): DeploymentsPage {
           throw new TypeError("GitHub API: a deployment status has no `state`");
         }
         return {
-          // GraphQL's states are REST's in upper case.
           state: status.state.toLowerCase(),
           log_url: typeof status.logUrl === "string" ? status.logUrl : "",
         };
@@ -254,7 +195,6 @@ export interface OrderDecision {
   readonly reason: string;
 }
 
-/** The surfaces a stack deploys, in map order. */
 const surfacesOf = (key: StackKey): readonly RecordKey[] =>
   SURFACES.filter((s) => s.stack === key).map((s) => s.key);
 
@@ -291,8 +231,6 @@ export async function decideDevDeploy(input: {
     reason: "no dev record in the newest page shows it passed at a newer commit",
   };
 }
-
-// ── the step ────────────────────────────────────────────────────────────────
 
 function git(cwd: string, ...args: string[]) {
   const proc = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
@@ -341,8 +279,6 @@ export async function runDevDeployOrder(options: {
   const token = env.GITHUB_TOKEN ?? "";
   if (token === "") throw new Error("GITHUB_TOKEN is not set; the stack job passes github.token");
 
-  // Ancestry is only as good as the history: a shallow checkout would answer
-  // "not newer" for every record, and so "deploy", with nothing red.
   if (git(cwd, "rev-parse", "--is-shallow-repository").out !== "false") {
     throw new Error("the checkout is shallow or not a repository; check out with fetch-depth: 0");
   }
@@ -352,9 +288,6 @@ export async function runDevDeployOrder(options: {
   const main = git(cwd, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}");
   if (!main.ok) throw new Error("the checkout has no origin/main; check out with fetch-depth: 0");
 
-  // Newer than this commit, and on main: dev deploys only from main, and
-  // GitHub reports a run from a tag as on a branch of the tag's name, so a
-  // record at a commit main never held is no evidence.
   const newer = new Map<string, boolean>();
   const isNewer = (commit: string): boolean => {
     if (!newer.has(commit)) {

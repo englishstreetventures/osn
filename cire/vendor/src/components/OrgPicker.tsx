@@ -12,6 +12,12 @@ import { OSN_ACCOUNT_URL } from "../lib/osn";
 import { listMyOrgs, type OrgSummary } from "../lib/vendor-store";
 interface OrgPickerProps {
   onPick: (org: OrgSummary) => void;
+  /**
+   * The vendor's organisations, when the dashboard has just read them and
+   * found no match for an address; read once, as the picker opens. Without
+   * it the picker reads the list itself.
+   */
+  orgs?: OrgSummary[];
 }
 
 /**
@@ -21,17 +27,17 @@ interface OrgPickerProps {
  * vendor portal. A vendor with no organisation sees the empty state below and
  * must create one in musubi first.
  *
- * The empty state is where the redesign changed behaviour rather than just
- * looks: it used to be two paragraphs telling the vendor to "create one in your
- * OSN account, then return here" with nothing to click — a dead end that named
- * its own exit and didn't open it. `OSN_ACCOUNT_URL` has been sitting in
- * `lib/osn.ts` the whole time, so the exit is now a link.
+ * The empty state links to musubi's organisation settings (`OSN_ACCOUNT_URL`
+ * in `lib/osn.ts`): a page that names its own way out also opens it, rather
+ * than telling the vendor where to go with nothing to click.
  */
 export default function OrgPicker(props: OrgPickerProps) {
   const { authFetch } = useAuth();
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
   const [orgs] = createResource(async () => {
+    const handed = props.orgs;
+    if (handed) return handed;
     try {
       return await listMyOrgs(authFetch);
     } catch (err) {
@@ -40,7 +46,6 @@ export default function OrgPicker(props: OrgPickerProps) {
     }
   });
 
-  // Loaded, no error, and the caller belongs to no organisations.
   const isEmpty = () => !orgs.loading && !loadError() && (orgs() ?? []).length === 0;
 
   return (
@@ -60,17 +65,10 @@ export default function OrgPicker(props: OrgPickerProps) {
       <Show when={(orgs() ?? []).length > 0}>
         <div class="flex flex-col gap-3">
           <Eyebrow as="h2">Your organisations</Eyebrow>
-          {/* One column until there is room for two whole cards. An org row is
-              a name and a handle — short enough that a single column on a
-              widescreen is mostly empty space. */}
           <ul class="auto-grid list-none p-0 [--auto-grid-min:20rem]">
             <For each={orgs()}>
               {(org) => (
                 <li class="contents">
-                  {/* A `<button>` wearing `cardClass`, which is the form
-                      `@cire/ui`'s Card exports its classes FOR: the whole
-                      rectangle is the control, and `<div role="button">` is a
-                      worse answer than either a div or a button. */}
                   <button
                     type="button"
                     onClick={() => props.onPick(org)}

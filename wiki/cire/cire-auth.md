@@ -15,7 +15,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[social-graph]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Cire auth model
@@ -142,7 +142,7 @@ Four routes make up the surface, plus the middleware:
 
 **Why `SameSite=Lax` and not `Strict`.** The callback is a cross-site top-level GET arriving from `musubi.social`; `Strict` would drop the cookie on exactly the navigation that sets it. Lax plus the app-wide `originGuard` is the pair that covers organiser writes — see [CSRF origin guard](#csrf-origin-guard). Both have to stay.
 
-**Open-redirect guard.** Exactly one redirect URI is registered per environment (`…/api/auth/oidc/callback` on the API host), so the issuer's own allowlist is a single value. The real destination rides in the tx cookie, not in the URL, and is re-validated against the CORS allowlist both when it goes in and when it comes back out.
+**Open-redirect guard.** Exactly one redirect URI is registered per environment (`…/api/auth/oidc/callback` on the API host), so the issuer's own allowlist is a single value. The real destination rides in the tx cookie, not in the URL, and is re-validated against the CORS allowlist both when it goes in and when it comes back out. The tx cookie carries an HMAC under a key derived from the client secret with HKDF (`shared/osn-auth-client/src/oidc-rp.ts`), so nobody can plant a transaction that ties a victim's sign-in to the attacker's `state` (login CSRF).
 
 **Client auth is `client_secret_post`, never Basic.** The issuer's token endpoint rejects a request that carries both (RFC 6749 §2.3). `CIRE_OIDC_CLIENT_SECRET` is a wrangler secret; its SHA-256 lives in osn-api's `oauth_clients.client_secret_hash`. Rotating it means changing **both** — see [[production-deploy]].
 
@@ -344,6 +344,8 @@ It merges **two ARC-gated (`graph:read`) sources, in this order**:
 
 A profile in both sets is emitted once, from the connections source (so `connected` is never understated); the caller themselves is filtered out of both (whoever is adding already holds a seat — `POST /hosts` answers 409 `already_host`); the merged list is capped at 8. Neither source suggests someone with a block against the caller, so the list never offers a person `POST /hosts` would refuse; the add still checks, since a handle can be typed rather than picked.
 
+The co-host panel (`HostsPanel.tsx`) aborts a superseded search, since each one costs two upstream S2S calls, and reads the connections list once per mount, since its upstream query scans the organiser's whole connection list. When `GET /hosts` reports more seats than rows it returned, the panel says the list is partial: an owner must not believe it names everyone who can read their guests' data. A re-read sent before one of the panel's own writes started is dropped when it lands, and one read goes out after the last write ends.
+
 An **empty query is valid and is not the same as a missing one**: it returns the organiser's first page of connections and nothing from the global search, which is what lets the portal open its dropdown on focus, before a keystroke. Both sources are **key-optional + fail-soft**, and are caught **independently** so one failing lookup degrades only itself — a missing/malformed ARC key, or an osn-api that is unreachable or takes longer than 5 s, returns `{ profiles: [] }` (or just the surviving half), never a 503/500, and the manual type-and-submit add path on `POST /hosts` is unaffected throughout.
 
 **Enumeration guardrails live in osn-api**, and differ per source because the two have different exposure:
@@ -397,7 +399,7 @@ Three predicates answer the same question, and they are **not** interchangeable:
 
 The printout arm reads `String(err)` and matches `AuthExpiredError` as the error name at its head, bare or behind an optional `(FiberFailure)` prefix that the pattern accepts. It is anchored, so an `EnquiryApiError` whose message is a server's error code verbatim cannot match and sign the organiser out. The organiser portal's errors come from `@shared/rp-auth`'s `AuthExpiredError`, a plain `Error` subclass, not `@osn/client`'s `Data.TaggedError` — same name, different class.
 
-Both printout predicates guard the `String(err)` call. It throws on a null-prototype object, and they run inside `catch` blocks, so an unguarded throw there swaps a recoverable expiry for an unhandled rejection. Pinned by `cire/host/tests/lib/api.test.ts` and `osn/client/tests/errors.test.ts`; the latter fails a real `Effect.runPromise` and checks the rejection is the `AuthExpiredError` instance itself, so an Effect upgrade that wraps rejections fails a test instead of a redirect.
+Both printout predicates guard the `String(err)` call. It throws on a null-prototype object, and they run inside `catch` blocks, so an unguarded throw there swaps a recoverable expiry for an unhandled rejection. Pinned by `cire/host/tests/lib/api.dom.test.ts` and `osn/client/tests/errors.test.ts`; the latter fails a real `Effect.runPromise` and checks the rejection is the `AuthExpiredError` instance itself, so an Effect upgrade that wraps rejections fails a test instead of a redirect.
 
 ## osn-api's ARC calls (account deletion)
 
@@ -511,6 +513,8 @@ One confirmation arms both parts. The guest removal spends it, so the host
 part asks for a fresh one afterwards; a refusal or a failure keeps it for a
 retry. The host removal leaves links alone and says where to remove them.
 
+The portal moves the removal code out of the address into `sessionStorage` as soon as it reads it, before it checks the session (`cire/host/src/lib/removal-code.ts`): a sign-in bounce copies the whole address into `/login/?returnTo=…`, which would put the code in cire-api's request line and the tab's history. The code alone removes nothing, since cire-api also needs the removal cookie. Once the guest-link removal succeeds the code is spent and cire-api clears the cookie, so the portal forgets the code too.
+
 Every path that deletes a link clears the mark first, in the same batch: this
 removal, the unlink on the invite (below) and an account deletion's erasure
 ([[dsar#Cire (wedding-invite) data]]), so none of the three leaves a reply
@@ -531,7 +535,7 @@ Tests: `cire/api/tests/routes/organiser-account.test.ts`,
 `cire/api/tests/services/account-link.test.ts`, the D1 batch in
 `cire/api/tests/db/d1-integration.test.ts`, the query plans in
 `cire/api/tests/db/guest-account-links-index.test.ts`,
-`cire/host/tests/components/RemoveCireData.test.tsx`; end to end,
+`cire/host/tests/components/RemoveCireData.dom.test.tsx`; end to end,
 `tools/e2e/tests/flows/cire-guest-remove-data.flow.ts`.
 
 ## No overlap

@@ -1,11 +1,6 @@
 import { Logger, References } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Key generation is slow under the test runner and beside the point in most
-// tests, so `@shared/crypto` is mocked. The mocks are made once, outside the
-// factory: each test loads a fresh copy of the module under test, which runs
-// the factory again, and every copy must share these same functions. The
-// token names the kid it was signed for, so a header shows which key signed.
 const crypto = vi.hoisted(() => ({
   generateArcKeyPair: vi.fn(),
   exportKeyToJwk: vi.fn(),
@@ -24,17 +19,11 @@ interface Registration {
   publicKeyJwk: string;
   allowedScopes: string;
   expiresAt: number;
-  /** The fake clock when the request left. */
   sentAt: number;
 }
 
 type Answer = number | Error | "hang" | Promise<Response>;
 
-/**
- * Stands in for osn-api's `/graph/internal/register-service`: records each
- * registration and answers the n-th one (from 0) with `answer(n)` — a status,
- * a thrown network error, a pending promise, or no answer until aborted.
- */
 function osnApi(answer: (n: number) => Answer) {
   const sent: Registration[] = [];
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
@@ -62,7 +51,6 @@ interface LogLine {
   annotations: Record<string, unknown>;
 }
 
-/** The lines the lifecycle writes, read back as text with their annotations. */
 function captureLogs() {
   const lines: LogLine[] = [];
   const layer = Logger.layer([
@@ -80,8 +68,6 @@ function captureLogs() {
 
 const silent = Logger.layer([]);
 
-// Each test loads its own copy: the signing key, the lifecycle timer and the
-// attempt count are module state.
 async function load() {
   vi.resetModules();
   return import("../../src/lib/outbound-arc");
@@ -104,8 +90,6 @@ beforeEach(() => {
   crypto.getOrCreateArcToken.mockImplementation(
     async (_key: CryptoKey, claims: { kid: string }) => `token-for-${claims.kid}`,
   );
-  // Set every variable the module reads, so a developer's pulse/api/.env
-  // (loaded by `bun run`) cannot reach these tests.
   vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
   vi.stubEnv("OSN_ENV", "local");
   vi.stubEnv("OSN_API_URL", "https://osn.test");
@@ -118,8 +102,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// workerd fills `process.env` only inside a handler, so osn-api's origin is
-// read at each call: this sets it after the module has loaded.
 it("registers the leave-app key with the OSN_API_URL set after the module loaded", async () => {
   const arc = await load();
   vi.stubEnv("OSN_API_URL", "https://osn.after-load.test");
@@ -141,8 +123,6 @@ it("refuses a plain-http OSN_API_URL on a deployed tier before any request leave
   expect(warnings()[0]!.text).toContain("must use https://");
 });
 
-// The service secret goes to osn-api's configured origin and nowhere else: a
-// redirect, to `http://` or anywhere, comes back as its 3xx status.
 it("does not follow a redirect when it registers the leave-app key", async () => {
   const arc = await load();
   const { spy } = osnApi((n) =>
@@ -168,7 +148,6 @@ describe("rotation", () => {
     const first = await signingKid(arc);
     expect(sent.map((r) => r.keyId)).toEqual([first]);
 
-    // A 24-hour key rotates two hours before it ends.
     await vi.advanceTimersByTimeAsync(22 * HOUR - 1_000);
     expect(sent).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(2_000);
@@ -253,8 +232,6 @@ describe("a failed registration", () => {
     expect(sent[1]!.keyId).not.toBe(sent[0]!.keyId);
     expect(await signingKid(arc)).toBe(sent[1]!.keyId);
 
-    // One rotation chain follows the retry: the next registration is that
-    // key's rotation, 22 hours after it.
     await vi.advanceTimersByTimeAsync(22 * HOUR - 1_000);
     expect(sent).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(2_000);
@@ -284,12 +261,10 @@ describe("a failed registration", () => {
     const { warnings, layer } = captureLogs();
     expect(await arc.registerLeaveAppKeyWithOsnApi(layer)).toBe("pending-retry");
 
-    // Fails at 0 s and 5 s; the third try, 10 s later, is accepted.
     await vi.advanceTimersByTimeAsync(15_000);
     expect(sent).toHaveLength(3);
     expect(await signingKid(arc)).toBe(sent[2]!.keyId);
 
-    // That key's rotation fails, and is tried again 5 s later as attempt 1.
     await vi.advanceTimersByTimeAsync(22 * HOUR);
     expect(sent).toHaveLength(4);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -298,7 +273,6 @@ describe("a failed registration", () => {
     expect(warnings().at(-1)!.annotations).toMatchObject({ attempt: 1, retry_in_ms: 5_000 });
   });
 
-  // Hosts that fail together would otherwise retry together.
   it("spreads each wait by up to a second either way", async () => {
     vi.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(0.9995);
     const arc = await load();
@@ -361,7 +335,6 @@ describe("with INTERNAL_SERVICE_SECRET unset", () => {
   });
 
   it("is refused by the Worker's registration in a deployed bundle, which sends nothing", async () => {
-    // A Worker bundle is deployed by NODE_ENV alone, with OSN_ENV unset.
     vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
     vi.stubEnv("OSN_ENV", "");
     vi.stubEnv("NODE_ENV", "production");
@@ -374,8 +347,6 @@ describe("with INTERNAL_SERVICE_SECRET unset", () => {
   });
 });
 
-// The Worker replaces the key from its requests (`lib/worker-arc-keys.ts`); a
-// new key signs only once osn-api has accepted it.
 describe("the Worker's registration", () => {
   it("leaves the key osn-api accepted signing when the next registration is refused", async () => {
     const arc = await load();
@@ -404,8 +375,6 @@ describe("the Worker's registration", () => {
   });
 });
 
-// PULSE_LEAVE_ARC_KEY_TTL_HOURS is read when each key is made, so each test
-// sets it after the module has loaded.
 describe("the key's lifetime", () => {
   it("is at least 2 hours, rotating 1 hour in", async () => {
     const arc = await load();
@@ -420,8 +389,6 @@ describe("the key's lifetime", () => {
     expect(sent).toHaveLength(2);
   });
 
-  // A timer longer than 2^31-1 ms fires at once, so a longer key would rotate
-  // in a loop.
   it("is at most the longest timer, and such a key does not rotate at once", async () => {
     const arc = await load();
     vi.stubEnv("PULSE_LEAVE_ARC_KEY_TTL_HOURS", "1000");
@@ -445,8 +412,6 @@ describe("the key's lifetime", () => {
   });
 });
 
-// The mocks above cannot tell whether the key that signs is the one whose
-// public half was registered. This test runs the real crypto.
 it("after a rotation, signs with the private half of the key registered under the new kid", async () => {
   const real = await vi.importActual<typeof import("@shared/crypto")>("@shared/crypto");
   crypto.generateArcKeyPair.mockImplementation(real.generateArcKeyPair);

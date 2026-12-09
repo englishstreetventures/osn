@@ -51,11 +51,8 @@ export function VerifyEmailLinkPage() {
   const params = useParams<{ requestId: string }>();
   const requestId = () => params.requestId ?? "";
   const purpose = () => emailLinkPurpose(requestId());
-  // Where the number is typed, there is nothing to read before the confirm.
   const typed = () => purpose() === "recovery" || purpose() === "step-up";
 
-  // One read, after the page mounts; never a confirm. A link with no secret
-  // (opened again after a reload, or cut short) is a dead link here.
   const [read, { refetch }] = createResource(
     () => (purpose() && !typed() ? requestId() : null),
     async (id) => {
@@ -65,32 +62,22 @@ export function VerifyEmailLinkPage() {
     },
   );
 
-  // Set by Try again. The failed card's alert speaks the first failure as it
-  // appears; each later one is said through the live region instead, because
-  // the alert's text does not change between tries.
   const [retried, setRetried] = createSignal(false);
 
-  // What the failed card says: a lost connection, a wait or a server fault,
-  // never the error's own text.
   const failedLine = () => describeAuthError(read.error);
 
-  // A failed read keeps `read.error` until the next try settles, so the
-  // failed card stays up through a retry and its button shows the wait.
   const spoken = () => {
     if (read.loading) return CHECKING_LINE;
     if (read.error && retried()) return failedLine();
     return "";
   };
 
-  // `pick` goes to the client exactly as the page gives it: a number, or
-  // `null` for "I didn't ask for this".
   const confirm = async (pick: string | null): Promise<ConfirmOutcome> => {
     const secret = emailLinkSecret(requestId());
     if (!secret) return "expired";
     return emailLinkClient.confirm(requestId(), { linkSecret: secret, pick });
   };
 
-  // Try again is busy while the read runs: it keeps focus and refuses a press.
   function retry() {
     if (read.loading) return;
     setRetried(true);
@@ -99,8 +86,6 @@ export function VerifyEmailLinkPage() {
 
   return (
     <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-6 py-10">
-      {/* Mounted from the start: a live region added with its text is not
-          reliably read. `<output>` is a polite status. */}
       <output class="sr-only">{spoken()}</output>
       <p class="text-foreground text-title text-center font-medium" translate="no">
         {PRODUCT_NAME}
@@ -136,10 +121,6 @@ export function VerifyEmailLinkPage() {
           </Card>
         </Match>
         <Match when={read.loading || !read()}>
-          {/* The ready card's height with five numbers, on a 360–430px phone
-              and from `md` up, so the name above it stays put when the card
-              replaces it (`DESIGN.md` §Motion). The wrapper goes with the
-              placeholder, and its busy state with it. */}
           <div aria-busy="true">
             <ResponsiveSkeleton standsFor="card" height={140} phoneHeight={147.5} />
           </div>
@@ -156,7 +137,6 @@ export function VerifyEmailLinkPage() {
   );
 }
 
-/** `ConfirmLinkPage` with the numbers read, or opened on the answer the read already gave. */
 function LinkCard(props: {
   purpose: ConfirmLinkPurpose;
   read: EmailLinkCandidates;

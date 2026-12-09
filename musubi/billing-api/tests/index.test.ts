@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import worker, { serviceDepsFor, type Env } from "../src/index";
 
-/** A D1 binding nothing reads: every case here is refused before a query. */
 const unusedDb = {} as D1Database;
 
 const complete: Env = {
@@ -13,7 +12,6 @@ const complete: Env = {
   BILLING_CHECKOUT_ENABLED: "false",
 };
 
-/** No `tracing`: spans fall back to Effect's in-process tracer. */
 const ctx = {};
 
 describe("a Worker missing its configuration", () => {
@@ -69,7 +67,6 @@ describe("BILLING_CHECKOUT_ENABLED", () => {
 });
 
 describe("checkout on production without a live-mode key", () => {
-  // A row that turned the whole Worker off would read undefined, not false.
   it.each([
     ["sk_test_billing_api", "production", false],
     ["rk_test_billing_api", "production", false],

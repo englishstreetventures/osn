@@ -8,7 +8,6 @@ import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
-// See `../helpers/routes` for why the factory is wrapped here.
 import { createProfileRoutes } from "../helpers/routes";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
@@ -28,7 +27,6 @@ describe("profile routes", () => {
     auth = createAuthService(config);
   });
 
-  /** Helper: register + get access token via service layer. */
   async function getAccessToken(email: string, handle: string): Promise<string> {
     const profile = await Effect.runPromise(
       auth.registerProfile(email, handle).pipe(Effect.provide(layer)),
@@ -47,9 +45,6 @@ describe("profile routes", () => {
     return tokens.accessToken;
   }
 
-  // -------------------------------------------------------------------------
-  // POST /profiles/create
-  // -------------------------------------------------------------------------
   describe("POST /profiles/create", () => {
     it("returns 201 on success with profile data", async () => {
       const at = await getAccessToken("pc@test.com", "pcuser");
@@ -150,15 +145,11 @@ describe("profile routes", () => {
         }),
       );
 
-    // A list read before the cap was reached still offers to add a profile;
-    // the answer says why, whatever handle was sent: told "taken", the person
-    // would change the handle and be refused again.
     it("answers a create at or past the account's cap with 400 profile_limit_reached, for a free handle and a taken one, and makes no profile", async () => {
       await getAccessToken("pcother@test.com", "pcother");
       const at = await getAccessToken("pccap@test.com", "pccap");
       expect((await create(at, "pccap_two")).status).toBe(201);
 
-      // Two profiles: at a cap of two, and past a cap lowered to one.
       for (const maxProfiles of [2, 1]) {
         await Effect.runPromise(
           Effect.gen(function* () {
@@ -189,13 +180,9 @@ describe("profile routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // POST /profiles/delete
-  // -------------------------------------------------------------------------
   describe("POST /profiles/delete", () => {
     it("returns 200 on success", async () => {
       const at = await getAccessToken("pd@test.com", "pduser");
-      // Create a second profile first
       const createRes = await profileApp.handle(
         new Request("http://localhost/profiles/create", {
           method: "POST",
@@ -217,8 +204,6 @@ describe("profile routes", () => {
       expect(res.status).toBe(200);
       const json = (await res.json()) as { deleted: boolean; default_profile_id: string };
       expect(json.deleted).toBe(true);
-      // The account's default once the deleted profile is gone: the one it
-      // registered with, which the access token was issued for.
       const registered = (
         JSON.parse(Buffer.from(at.split(".")[1]!, "base64url").toString()) as { sub: string }
       ).sub;
@@ -248,9 +233,6 @@ describe("profile routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // POST /profiles/:profileId/default
-  // -------------------------------------------------------------------------
   describe("POST /profiles/:profileId/default", () => {
     it("returns 200 on success with profile data", async () => {
       const at = await getAccessToken("sd@test.com", "sduser");
@@ -287,11 +269,7 @@ describe("profile routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // PATCH /profiles/:profileId
-  // -------------------------------------------------------------------------
   describe("PATCH /profiles/:profileId", () => {
-    /** Registers an account, with its token and a way to read its profile's name. */
     async function owner(email: string, handle: string, displayName?: string) {
       const p = await Effect.runPromise(
         auth.registerProfile(email, handle, displayName).pipe(Effect.provide(layer)),
@@ -373,8 +351,6 @@ describe("profile routes", () => {
       expect(((await res.json()) as { error: string }).error).toBe("invalid_request");
     });
 
-    // TypeBox answers before the handler runs: no token is read and no
-    // limiter is spent.
     it("refuses a name over 100 characters with 422 and leaves the name alone", async () => {
       const a = await owner("pu5@test.com", "pu5", "Ada");
       const res = await patch(a.profile.id, { display_name: "c".repeat(101) }, a.token);
@@ -382,8 +358,6 @@ describe("profile routes", () => {
       expect(await a.nameNow()).toBe("Ada");
     });
 
-    // Names other people read: one that shows as nothing, or reads as other
-    // text than it holds, is refused at every writer.
     it.each([
       ["a control character", "Ada\u0007"],
       ["a zero-width space", "\u200B"],
@@ -501,14 +475,10 @@ describe("profile routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Rate limiting
-  // -------------------------------------------------------------------------
   describe("rate limiting", () => {
     it("returns 429 after exceeding rate limit on /profiles/create", async () => {
       const freshApp = createProfileRoutes(config, layer);
       const at = await getAccessToken("rl1@test.com", "rl1user");
-      // profileCreate allows 5 req/min
       for (let i = 0; i < 5; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
         await freshApp.handle(
@@ -542,7 +512,6 @@ describe("profile routes", () => {
     it("returns 429 after exceeding rate limit on /profiles/delete", async () => {
       const freshApp = createProfileRoutes(config, layer);
       const at = await getAccessToken("rl2@test.com", "rl2user");
-      // profileDelete allows 5 req/min — fire 5 requests (they may fail as 400, that's fine)
       for (let i = 0; i < 5; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
         await freshApp.handle(
@@ -574,7 +543,6 @@ describe("profile routes", () => {
     it("returns 429 after exceeding rate limit on /profiles/:profileId/default", async () => {
       const freshApp = createProfileRoutes(config, layer);
       const at = await getAccessToken("rl3@test.com", "rl3user");
-      // profileSetDefault allows 10 req/min
       for (let i = 0; i < 10; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
         await freshApp.handle(
@@ -608,7 +576,6 @@ describe("profile routes", () => {
             body: JSON.stringify({ display_name: "x" }),
           }),
         );
-      // profileUpdate allows 10 req/min
       for (let i = 0; i < 10; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
         expect((await send()).status).not.toBe(429);
@@ -619,7 +586,6 @@ describe("profile routes", () => {
     it("rate limits are per-IP — different IPs are independent", async () => {
       const freshApp = createProfileRoutes(config, layer);
       const at = await getAccessToken("rl4@test.com", "rl4user");
-      // Exhaust limit for IP A
       for (let i = 0; i < 5; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
         await freshApp.handle(
@@ -634,7 +600,6 @@ describe("profile routes", () => {
           }),
         );
       }
-      // IP A is blocked
       const blockedA = await freshApp.handle(
         new Request("http://localhost/profiles/create", {
           method: "POST",
@@ -647,7 +612,6 @@ describe("profile routes", () => {
         }),
       );
       expect(blockedA.status).toBe(429);
-      // IP B is not blocked
       const allowedB = await freshApp.handle(
         new Request("http://localhost/profiles/create", {
           method: "POST",

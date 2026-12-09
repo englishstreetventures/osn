@@ -16,7 +16,6 @@ const setup = (options?: Parameters<typeof createFakeStripe>[0]) => {
 const posts = (stripe: ReturnType<typeof createFakeStripe>) =>
   stripe.calls.filter((c) => c.method === "POST");
 
-/** Stripe as a previous sync left it: monthly at AUD 4900 with USD 3500 and GBP 3000. */
 function synced(stripe: ReturnType<typeof createFakeStripe>) {
   for (const plan of PLANS) {
     stripe.products.set(`billing_${plan.id}`, {
@@ -47,7 +46,6 @@ function synced(stripe: ReturnType<typeof createFakeStripe>) {
   );
 }
 
-/** Stripe holding exactly what `monthly` asks for, so a plan that differs shows one change. */
 function matching(stripe: ReturnType<typeof createFakeStripe>) {
   synced(stripe);
   stripe.prices.splice(
@@ -68,7 +66,6 @@ describe("syncPlans", () => {
   it("reports a multi-currency diff on a dry run and sends nothing", async () => {
     const { stripe, request } = setup();
     synced(stripe);
-    // The code now says USD 3500 (same), NZD 5200 (new), and no GBP.
     const report = await Effect.runPromise(syncPlans({ plans: PLANS, request, apply: false }));
     const plan = report.plans.find((p) => p.planId === "monthly")!;
     expect(plan.price.action).toBe("replace");

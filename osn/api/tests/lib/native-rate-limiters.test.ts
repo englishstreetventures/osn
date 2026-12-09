@@ -21,12 +21,6 @@ import {
 import type { AuthRateLimiters } from "../../src/routes/auth";
 import { AUTH_RATE_LIMITS, MINUTE_MS, OSN_RATE_LIMITS } from "../../src/routes/auth/limiters";
 
-/**
- * Build a fresh in-memory fallback bundle (same shape the coordination
- * bundle carries) so the selection logic can be exercised on its own.
- * Every slot is a distinct backend instance so we can assert which one
- * the selector chose by identity / behaviour.
- */
 function fallbackBundle(): AuthRateLimiters {
   const rl = () => createRateLimiter({ maxRequests: 999, windowMs: 60_000 });
   const out = {} as Record<keyof AuthRateLimiters, RateLimiterBackend>;
@@ -34,7 +28,6 @@ function fallbackBundle(): AuthRateLimiters {
   return out;
 }
 
-/** A stub native binding that records every key it was asked to limit. */
 function recordingBinding(success = true): {
   binding: WorkersRateLimitBinding;
   keys: string[];
@@ -109,7 +102,6 @@ describe("selectAuthRateLimiters — limiter routing", () => {
     const fallback = fallbackBundle();
     const selected = selectAuthRateLimiters(bindings, fallback);
 
-    // Drive every 60s endpoint; each must hit a native binding (not the fallback).
     const sixtySecondKeys = (Object.keys(selected) as (keyof AuthRateLimiters)[]).filter(
       (key) => !HOUR_WINDOW_IP_AUTH_LIMITERS.has(key),
     );
@@ -138,12 +130,10 @@ describe("selectAuthRateLimiters — limiter routing", () => {
     const fallback = fallbackBundle();
     const selected = selectAuthRateLimiters(bindings, fallback);
 
-    // The 1-hour slots are returned UNCHANGED (same object identity as fallback).
     for (const key of HOUR_WINDOW_IP_AUTH_LIMITERS) {
       expect(fallback[key]).toBeDefined();
       expect(selected[key]).toBe(fallback[key]);
     }
-    // Sanity: the set is exactly the five 1-hour windows.
     expect([...HOUR_WINDOW_IP_AUTH_LIMITERS].toSorted((a, b) => a.localeCompare(b))).toEqual([
       "emailChangeBegin",
       "oidcClientCreate",
@@ -155,7 +145,6 @@ describe("selectAuthRateLimiters — limiter routing", () => {
 
   it("namespaces native keys per endpoint so distinct endpoints never share a bucket", async () => {
     const rec = recordingBinding();
-    // Two endpoints that share the 10-req tier must produce DISTINCT keys.
     const bindings = {
       RL_AUTH_IP_5_60: recordingBinding().binding,
       RL_AUTH_IP_10_60: rec.binding,
@@ -237,8 +226,6 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
       "profile.update:9.9.9.9",
       "health.coordination:9.9.9.9",
     ]);
-    // Each under its own prefix, so neither shares a bucket with an auth route
-    // on the same tier.
     expect(tiers.RL_AUTH_IP_30_60!.keys).toEqual([
       "account.export_ip:9.9.9.9",
       "account.deletion_status:9.9.9.9",
@@ -288,11 +275,6 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
   });
 });
 
-/**
- * Every `[[ratelimits]]` block in `wrangler.toml`, in every environment, holds
- * the limit the budget table gives the limiters that use it; and every
- * environment declares the `COORDINATION` Durable Object.
- */
 describe("wrangler.toml agrees with the budget table", () => {
   interface RateLimitBlock {
     readonly name: string;
@@ -360,8 +342,6 @@ describe("wrangler.toml agrees with the budget table", () => {
     for (const id of [...ids(config.env.staging), ...ids(config.env.production)]) {
       expect(taken.has(id)).toBe(false);
     }
-    // No two blocks in one environment share a namespace, so no two limiters
-    // share a counter.
     for (const tier of [config.env.staging, config.env.production]) {
       const all = tier.ratelimits.map((block) => block.namespace_id);
       expect(new Set(all).size).toBe(all.length);

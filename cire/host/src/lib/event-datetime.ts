@@ -1,28 +1,3 @@
-// Split / recombine an event's ISO-8601-with-offset timestamp for the drawer
-// form. Events store a single string like `2026-11-14T15:00:00+11:00` (see
-// `lib/import-templates.ts`); the drawer edits it as a calendar date
-// (`YYYY-MM-DD`) plus a wall-clock time (`HH:MM`), with the UTC offset DERIVED
-// from the event's IANA timezone rather than typed (see `lib/timezones.ts`).
-//
-// This is pure string plumbing — no Date maths, so a value round-trips
-// losslessly (we never reinterpret the offset). An unparseable/blank value
-// yields empty parts so a new event starts clean.
-//
-// ## Why a date without a time survives
-//
-// `joinIso` used to collapse to "" whenever EITHER part was missing, and the
-// drawer reads the date back out of the value it just wrote. On a new event
-// (blank start), that made the date picker look broken: pick a day, the join
-// sees no time, emits "", and the picker re-reads "" and goes back to "Pick a
-// date…". Nothing an organiser could do with the picker alone had any effect.
-//
-// So a date with no time now round-trips as the bare `YYYY-MM-DD` — a PARTIAL
-// value. It is deliberately not a valid timestamp: `isIsoTimestamp` rejects it,
-// `validateDraft` reports "Start time is required", and Save stays disabled
-// until the time is filled in. The half-entered state is visible and blocking
-// rather than invisible and silent, and no invented midnight ever reaches the
-// wire.
-
 export interface DateTimeParts {
   /** `YYYY-MM-DD` or "" when unset. */
   date: string;
@@ -43,7 +18,6 @@ export function splitIso(value: string): DateTimeParts {
   if (!m) return { date: "", time: "", offset: "+00:00" };
   const [, date, time, rawOffset] = m;
   let offset = rawOffset ?? "+00:00";
-  // Normalise `+1100` → `+11:00` for the offset field's expectations.
   if (/^[+-]\d{4}$/.test(offset)) offset = `${offset.slice(0, 3)}:${offset.slice(3)}`;
   return { date: date!, time: time ?? "", offset };
 }
@@ -61,8 +35,6 @@ export function joinIso(parts: DateTimeParts): string {
   if (date.trim().length === 0) return "";
   if (time.trim().length === 0) return date.trim();
   const off = offset.trim().length === 0 ? "+00:00" : offset.trim();
-  // Seconds are always `:00` — the editor works to minute precision, matching
-  // the template rows and the guest-facing display.
   return `${date}T${time}:00${off === "Z" ? "Z" : off}`;
 }
 

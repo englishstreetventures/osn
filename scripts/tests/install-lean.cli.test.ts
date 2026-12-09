@@ -1,11 +1,3 @@
-// tools/bend/install-lean.sh, one test per way it can fail. The `bend-proofs`
-// CI job builds the BendTT kernel with the Lean toolchain this script
-// unpacks, so a tarball that is not the pinned release must stop the job
-// before anything is unpacked. Each test runs the whole script with a
-// stub `curl` on its PATH that serves a world's `served` file, or fails as a
-// 504 does when there is none, and a stub `zstd` that decompresses with Bun,
-// since not every machine has zstd.
-
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -37,7 +29,6 @@ afterAll(() => {
 const sha256 = (bytes: Buffer | Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
-/** A real .tar.zst laid out as a Lean release: <dir>/bin/{lean,leanc}, lib/, src/. */
 function tarball(dir: string, bins: readonly string[] = ["lean", "leanc"]): Buffer {
   const at = mkdtempSync(join(scratch, "tar-"));
   for (const sub of ["bin", "lib/lean", "src/lean"])
@@ -48,7 +39,6 @@ function tarball(dir: string, bins: readonly string[] = ["lean", "leanc"]): Buff
   }
   writeFileSync(join(at, dir, "lib/lean/Init.olean"), "olean\n");
   writeFileSync(join(at, dir, "src/lean/Init.lean"), "-- source\n");
-  // COPYFILE_DISABLE: macOS tar would add AppleDouble `._` entries.
   const made = spawnSync("tar", ["-cf", join(at, "lean.tar"), "-C", at, dir], {
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   });
@@ -57,7 +47,6 @@ function tarball(dir: string, bins: readonly string[] = ["lean", "leanc"]): Buff
 }
 
 const GENUINE = tarball(DIR);
-// A valid tarball with another toolchain's bytes: tar would unpack it.
 const SWAPPED = tarball(DIR, ["lean", "leanc", "extra"]);
 const NO_LEANC = tarball(DIR, ["lean"]);
 const PINNED = sha256(GENUINE);
@@ -87,7 +76,6 @@ function world(): World {
       `cp "${dir}/served" "$out"`,
     ].join("\n"),
   );
-  // `zstd -dc <file>`: the only form the script uses.
   writeFileSync(
     join(w.bin, "zstd"),
     [
@@ -103,7 +91,6 @@ function world(): World {
 interface Run {
   readonly status: number | null;
   readonly output: string;
-  /** Each curl call's arguments, one string per call. */
   readonly curl: readonly string[];
 }
 
@@ -145,8 +132,6 @@ describe("install-lean.sh", () => {
     expect(call?.endsWith(` ${URL}`), call).toBe(true);
     expect(call).toContain("--proto =https --tlsv1.2");
     expect(call).toContain("--retry 5 --retry-all-errors");
-    // Ten minutes, not install-bend's two: the tarball is about 580 MB, and
-    // each retry starts it again.
     expect(call).toContain("--retry-max-time 600");
     expect(call).toContain("--max-time 600");
   });

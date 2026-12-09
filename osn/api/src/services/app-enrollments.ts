@@ -1,9 +1,8 @@
-import { accounts, appEnrollments } from "@osn/db/schema";
-import type { AppEnrollment } from "@osn/db/schema";
+import { accounts, appEnrollments, deletionJobs } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
 import type { AppEnrollmentApp } from "@shared/observability/metrics";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { bound } from "../lib/bound";
@@ -16,42 +15,19 @@ class AppEnrollmentDbError extends Data.TaggedError("AppEnrollmentDbError")<{
 const enrollmentId = (): string => `aenr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
 /**
- * Returns the active (open) enrollment row for `accountId` × `app`, if any.
- * The active row is the one with `left_at IS NULL`. At most one such row
- * exists at a time per (account, app).
- */
-const getActiveEnrollment = (
-  accountId: string,
-  app: AppEnrollmentApp,
-): Effect.Effect<AppEnrollment | null, AppEnrollmentDbError, Db> =>
-  Effect.gen(function* () {
-    const { db } = yield* Db;
-    const rows = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .select()
-          .from(appEnrollments)
-          .where(
-            and(
-              eq(appEnrollments.accountId, accountId),
-              eq(appEnrollments.app, app),
-              isNull(appEnrollments.leftAt),
-            ),
-          )
-          .limit(1),
-      catch: (cause) => new AppEnrollmentDbError({ cause }),
-    });
-    return rows[0] ?? null;
-  });
-
-/**
- * Lazy provisioning hook — used by Pulse / Zap on first authenticated call
- * (typically over an ARC bridge with a `app:join` scope, but for now a
- * direct service-layer write since osn-api owns the table).
+ * Records that the account uses `app`. Called by the ARC-gated
+ * `/internal/app-enrollment/join` route (scope `app-enrollment:write`), which
+ * only the app's own service may call for that app.
  *
  * Idempotent: if an open row already exists, no-op. Otherwise inserts a
  * new row with `joined_at = now`. Re-joins after a leave create a fresh
  * row, preserving the closed history rows for audit.
+ *
+ * Opens at most one row per account and app, however many joins overlap:
+ * the insert looks for an open row in the same statement, so of two joins
+ * at once the second finds the first's row and writes nothing. The partial
+ * unique index `app_enrollments_active_idx` holds the same rule in the
+ * schema; the look-first means a join never meets it.
  *
  * Writes no enrolment, and answers `enrolled: false`, for an account whose
  * deletion is pending: the insert reads `accounts.deleted_at` in the same
@@ -65,9 +41,6 @@ export const joinApp = (
   app: AppEnrollmentApp,
 ): Effect.Effect<{ enrolled: boolean }, AppEnrollmentDbError, Db> =>
   Effect.gen(function* () {
-    const existing = yield* getActiveEnrollment(accountId, app);
-    if (existing) return { enrolled: false };
-
     const { db } = yield* Db;
     const now = Math.floor(Date.now() / 1_000);
     const inserted = yield* Effect.tryPromise({
@@ -82,7 +55,24 @@ export const joinApp = (
               leftAt: bound(null, appEnrollments.leftAt),
             })
             .from(accounts)
-            .where(and(eq(accounts.id, accountId), isNull(accounts.deletedAt))),
+            .where(
+              and(
+                eq(accounts.id, accountId),
+                isNull(accounts.deletedAt),
+                notExists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(appEnrollments)
+                    .where(
+                      and(
+                        eq(appEnrollments.accountId, accountId),
+                        eq(appEnrollments.app, app),
+                        isNull(appEnrollments.leftAt),
+                      ),
+                    ),
+                ),
+              ),
+            ),
         ),
       catch: (cause) => new AppEnrollmentDbError({ cause }),
     });
@@ -92,36 +82,56 @@ export const joinApp = (
   });
 
 /**
- * Closes the active enrollment row for `accountId` × `app` by setting
- * `left_at = now`. Idempotent — calling twice with no active row is a no-op.
+ * Closes every open enrollment row for `accountId` × `app` by setting
+ * `left_at = now`, in one statement. Idempotent — calling twice with no
+ * active row is a no-op. Closing them all, not one, means a leave never
+ * leaves an open row behind for that app.
  *
- * Called by:
- *   1. Pulse's leave-Pulse flow via the ARC `/internal/app-enrollment/leave`
- *      callback, after Pulse's local soft-delete commits.
- *   2. The OSN full-account-delete flow when fanning out (records the close
- *      in the same transaction as the OSN soft-delete).
+ * While the account's deletion is pending, its soft delete has already
+ * closed the rows at the job's `soft_deleted_at`, and a cancel reopens the
+ * rows still closed at that time. So the same statement also moves such a
+ * row's `left_at` past that time, at least one second, and the app's leave
+ * outlasts a cancel.
+ *
+ * Called through `recordAppEnrollmentLeft` by the ARC-gated
+ * `/internal/app-enrollment/leave` route, when an app reports the account
+ * left it. An OSN account deletion closes the enrolments with its own
+ * statement in the soft-delete batch, not through this.
  */
 export const leaveApp = (
   accountId: string,
   app: AppEnrollmentApp,
 ): Effect.Effect<{ closed: boolean }, AppEnrollmentDbError, Db> =>
   Effect.gen(function* () {
-    const existing = yield* getActiveEnrollment(accountId, app);
-    if (!existing) {
-      // Idempotent — emit an "ok" metric so we can still tell signal from noise.
-      metricAppEnrollmentLeft(app, "ok");
-      return { closed: false };
-    }
     const { db } = yield* Db;
     const now = Math.floor(Date.now() / 1_000);
-    yield* Effect.tryPromise({
+    const closedByDeletion = inArray(
+      appEnrollments.leftAt,
+      db
+        .select({ at: deletionJobs.softDeletedAt })
+        .from(deletionJobs)
+        .where(eq(deletionJobs.accountId, accountId)),
+    );
+    const closed = yield* Effect.tryPromise({
       try: () =>
-        db.update(appEnrollments).set({ leftAt: now }).where(eq(appEnrollments.id, existing.id)),
+        db
+          .update(appEnrollments)
+          .set({
+            leftAt: sql`CASE WHEN ${appEnrollments.leftAt} IS NULL THEN ${now} ELSE max(${now}, ${appEnrollments.leftAt} + 1) END`,
+          })
+          .where(
+            and(
+              eq(appEnrollments.accountId, accountId),
+              eq(appEnrollments.app, app),
+              or(isNull(appEnrollments.leftAt), closedByDeletion),
+            ),
+          ),
       catch: (cause) => {
-        metricAppEnrollmentLeft(app, "error");
+        metricAppEnrollmentLeft(app, "error", 1);
         return new AppEnrollmentDbError({ cause });
       },
     });
-    metricAppEnrollmentLeft(app, "ok");
-    return { closed: true };
+    const count = rowsChanged(closed);
+    metricAppEnrollmentLeft(app, "ok", count);
+    return { closed: count > 0 };
   });

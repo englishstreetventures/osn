@@ -1,9 +1,3 @@
-// How a time on the day is SHOWN — on the run sheet and on a checklist row's
-// time. Every time is read on its own clock: an event's in the event's zone, a
-// task's in `runTimezone` (the event's, for a linked task). The browser's own
-// zone never enters, so a helper reading the run sheet abroad sees the times
-// the day runs on. Frontend code: no Effect.
-
 import { isDateOnly, splitIso } from "./event-datetime";
 
 /** A moment as the run sheet shows it, on one zone's clock. */
@@ -18,10 +12,6 @@ export interface ZonedTime {
   zone: string;
 }
 
-/** One formatter per zone, built on first use. Keyed on the zone as stored —
- *  the API checks every run-time zone against the tz database, and an event's
- *  is the editor's dropdown's or the import's — as `event-display.ts` keys its
- *  own. `null` marks a zone this runtime cannot resolve. */
 const formatters = new Map<string, Intl.DateTimeFormat | null>();
 
 function formatterFor(zone: string): Intl.DateTimeFormat | null {
@@ -48,7 +38,6 @@ function formatterFor(zone: string): Intl.DateTimeFormat | null {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "14:30" → "2:30 pm", for the fallback that has no formatter. */
 function twelveHour(hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number) as [number, number];
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
@@ -56,7 +45,6 @@ function twelveHour(hhmm: string): string {
 
 let weekdays: Intl.DateTimeFormat | undefined;
 
-/** A day's short name from its date alone, read as a calendar day. */
 function shortDay(date: string): string {
   const at = new Date(`${date}T12:00:00Z`);
   if (Number.isNaN(at.getTime())) return date;
@@ -105,7 +93,6 @@ export function dayHeading(date: string, now = new Date()): string {
   }).format(at);
 }
 
-/** "45 min", "1 hr", "1 hr 30 min". */
 function spanOf(minutes: number): string {
   const abs = Math.abs(minutes);
   const hours = Math.floor(abs / 60);

@@ -109,7 +109,6 @@ describe("the tier ladder", () => {
     });
 
     it("names the wedding's own tier while it has room, never a lower one", () => {
-      // Gold with 3 people: Ivory would hold a fourth, but the wedding holds Gold.
       expect(peopleLimitOf("gold", 3).tier).toBe("gold");
       expect(peopleLimitOf("ivory", 5).tier).toBe("ivory");
       expect(peopleLimitOf("crimson", 0).tier).toBe("crimson");
@@ -121,7 +120,6 @@ describe("the tier ladder", () => {
     });
 
     it("names the lowest tier that holds one more when the wedding is over its limit", () => {
-      // Lowered from Crimson to Ivory with 20 people: Gold's 15 cannot hold 21.
       expect(peopleLimitOf("ivory", 20)).toEqual({ used: 20, limit: 6, tier: "crimson" });
       expect(peopleLimitOf("ivory", 10)).toEqual({ used: 10, limit: 6, tier: "gold" });
     });
@@ -276,12 +274,6 @@ describe("tierService.grant", () => {
 describe("tierService.tierGrantStatement with a condition of its own", () => {
   const grant = { source: "purchase" as const, grantedBy: "stripe:upg_1" };
 
-  /**
-   * The upgrade settle folds the grant into a batch beside the write that
-   * decides whether the purchase was granted or refunded. The grant must
-   * follow that decision inside the batch, so a purchase cire is refunding
-   * never raises a tier however the batch interleaves with another delivery.
-   */
   it("raises nothing while the condition is false, and raises once it holds", () => {
     const db = createDb();
     const w = seedWedding(db, "wed_c", "ivory");
@@ -370,8 +362,6 @@ describe("tierService.premiumTemplateHolders", () => {
   });
 
   it("binds the wedding ids as one parameter, however many the organiser has", async () => {
-    // The organiser wedding list reads up to 200 weddings, and D1 refuses a
-    // statement over 100 parameters.
     const db = createDb();
     const a = seedWedding(db, "wed_a");
     grantPremiumTemplates(db, a);
@@ -383,7 +373,6 @@ describe("tierService.premiumTemplateHolders", () => {
     expect([...holders]).toEqual([a]);
     const reads = statements.filter((s) => s.sql.includes('from "wedding_entitlements"'));
     expect(reads).toHaveLength(1);
-    // The id list, and the entitlement key.
     expect(boundParameterCount(reads[0]!.sql)).toBe(2);
   });
 });
@@ -505,7 +494,6 @@ describe("tierService.assertGuestCapacity", () => {
     expect(Exit.isSuccess(await assert(db, w, 98))).toBe(true);
     expect(statements).toHaveLength(1);
 
-    // The host-preview household still does not count: two real guests.
     const err = await run(db, tierService.assertGuestCapacity(w, 99).pipe(Effect.flip));
     expect({ limit: err.limit, current: err.current }).toEqual({ limit: 100, current: 2 });
   });
@@ -531,9 +519,6 @@ describe("tierService.assertGuestCapacity", () => {
 });
 
 describe("roomForOneMoreGuest", () => {
-  // The cap a write checks inside its own statement. It must agree with
-  // `capForTier` and `countGuests` at every ceiling, or a naming could pass (or
-  // fail) the cap the read before it applied.
   let households = 0;
   function seedGuests(db: TestDb, w: string, count: number, kind: "guest" | "host" = "guest") {
     const now = new Date();
@@ -562,7 +547,6 @@ describe("roomForOneMoreGuest", () => {
     }
   }
 
-  /** 1 when the condition holds, 0 when not — read in a WHERE, where it is used. */
   const room = (db: TestDb, w: string) =>
     db
       .select({ id: weddings.id })

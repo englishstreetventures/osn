@@ -18,17 +18,7 @@ import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { recordStatements } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * A schedule change that removes an event a checklist task is linked to. The
- * preview lists those tasks; the organiser may remove some of them with the
- * event (the apply names their ids); every other one stays on the checklist,
- * unlinked, at the time it last had on the removed event's clock, marked
- * "event removed". Tasks, the template dismissal of a removed seeded task and
- * the event delete commit in one batch per removed event.
- */
-
 const W = BOOTSTRAP_WEDDING_ID;
-/** 01:30 Sydney on the morning the clocks go forward (AEST → AEDT at 02:00). */
 const GAP_MORNING = "evt_gap";
 const RECEPTION = "evt_reception";
 const BRUNCH = "evt_brunch";
@@ -92,7 +82,6 @@ function build(): TestDb {
 
 const layer = (db: TestDb) => Layer.succeed(DbService, db);
 
-/** The plan of a change that keeps only `keep` of the wedding's events. */
 async function planKeeping(db: TestDb, keep: readonly string[]): Promise<ImportPlan> {
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -140,7 +129,6 @@ describe("a schedule change's preview lists the tasks linked to the events it re
         frozenTimezone: "Australia/Sydney",
       },
       {
-        // An hour after 01:30 on the morning the clocks go forward is 03:30.
         id: "t_sunrise",
         title: "Title t_sunrise",
         eventId: GAP_MORNING,
@@ -206,7 +194,6 @@ describe("a schedule change's preview lists the tasks linked to the events it re
     ]);
 
     await apply(db, plan);
-    // Kept, unlinked and marked, with no time rather than a made-up one.
     expect(row(db, "t_tbc")).toMatchObject({
       eventId: null,
       runOffsetMinutes: null,
@@ -240,8 +227,6 @@ describe("applying it", () => {
         Math.floor(before / 1000) * 1000,
       );
     }
-    // Untouched: a task linked to a surviving event, an unlinked one, and
-    // another wedding's.
     expect(row(db, "t_brunch")).toMatchObject({
       eventId: BRUNCH,
       runOffsetMinutes: 0,
@@ -249,7 +234,6 @@ describe("applying it", () => {
     });
     expect(row(db, "t_loose")).toMatchObject({ eventId: null, runAt: null, eventRemovedAt: null });
     expect(row(db, "t_theirs")).toMatchObject({ eventId: "evt_theirs", eventRemovedAt: null });
-    // The cake keeps its holder.
     expect(
       db.select().from(taskAssignees).where(eq(taskAssignees.taskId, "t_cake")).all(),
     ).toHaveLength(1);
@@ -275,7 +259,6 @@ describe("applying it", () => {
         .from(taskTemplateDismissals)
         .all(),
     ).toEqual([{ templateId: "starter", item: "cake" }]);
-    // The rest of the reception's tasks stay, frozen.
     expect(row(db, "t_toast")).toMatchObject({ eventId: null, runAt: "2099-06-20T18:30:00+10:00" });
   });
 
@@ -308,13 +291,10 @@ describe("applying it", () => {
   it("keeps a task linked to a removed event after the preview, unlinked and marked, rather than half-set", async () => {
     const db = build();
     const plan = await planKeeping(db, [BRUNCH]);
-    // At an offset the preview never read: its time cannot be known, so it
-    // keeps none — but it is never left with an offset and no event.
     db.update(tasks)
       .set({ eventId: RECEPTION, runOffsetMinutes: 45 })
       .where(eq(tasks.id, "t_loose"))
       .run();
-    // At an offset the preview did read: the same instant is known.
     db.update(tasks)
       .set({ eventId: RECEPTION, runOffsetMinutes: 30 })
       .where(eq(tasks.id, "t_brunch"))
@@ -338,8 +318,6 @@ describe("applying it", () => {
 
   it("freezes each task at its own event's time and zone when two removed events share an offset", async () => {
     const db = build();
-    // Six in the evening in Kolkata, with a task an hour before it: the same
-    // offset as the cake table's on the Reception, on another clock.
     db.insert(events)
       .values({
         id: "evt_kolkata",
@@ -378,10 +356,6 @@ describe("applying it", () => {
 
   it("removes every event and writes all their tasks in one batch, a statement each, whatever their number", async () => {
     const db = build();
-    // Twelve more events, an hour apart, with a task linked to each at its
-    // start: written an event at a time, their statements would run past one
-    // batch, and each task keeps its own event's time though all share an
-    // offset.
     const now = new Date();
     const hour = (i: number) => `2099-06-20T${12 + i}:00:00+10:00`;
     for (let i = 0; i < 12; i += 1) {
@@ -433,13 +407,10 @@ describe("applying it", () => {
         chunk.filter((s) => s.sql.startsWith(starts)).map((s) => ({ at, params: s.params })),
       );
     const deletes = where('delete from "events"');
-    // One statement each for every removed event and its tasks.
     expect(deletes).toHaveLength(1);
     expect(where('update "tasks"')).toHaveLength(1);
     expect(where('delete from "tasks"')).toHaveLength(1);
     expect(where('insert into "task_template_dismissals"')).toHaveLength(1);
-    // The Reception's delete commits in the batch that removes its chosen
-    // task, leaves that task's dismissal and freezes its kept one.
     expect(JSON.stringify(deletes[0]!.params)).toContain(RECEPTION);
     for (const write of [
       'update "tasks"',
@@ -471,9 +442,6 @@ describe("applying it", () => {
 
   it("checks the guest cap on each batch's last guest insert, with the removed events' group in the first batch", async () => {
     const db = build();
-    // Thirteen removed events, written as one group in the first batch, and
-    // thirty families and guests after them: the guests run across a batch
-    // edge, and the last guest insert on each side of it checks the cap.
     for (let i = 0; i < 11; i += 1) {
       db.insert(events)
         .values({
@@ -522,7 +490,6 @@ describe("applying it", () => {
     const withGuests = chunks.filter((sqls) => guestInserts(sqls).length > 0);
     expect(withGuests.length).toBeGreaterThan(1);
     for (const sqls of withGuests) {
-      // The cap check is the insert that counts the wedding's guests.
       const checks = guestInserts(sqls).filter((i) => sqls[i]!.includes("count(*)"));
       expect(checks).toEqual([guestInserts(sqls).at(-1)!]);
     }

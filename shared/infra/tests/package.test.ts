@@ -8,13 +8,10 @@ import { describe, expect, test } from "vitest";
 import config, { D1_TIER, READS_REPO, RUNS_ALCHEMY } from "../vitest.config";
 import { ASSET_SITES, SOURCES } from "./support/asset-sites";
 
-/** The Alchemy release whose source this package's builders were checked against. */
 const AUDITED_ALCHEMY = "2.0.0-beta.85";
 
-/** Alchemy's core and its Cloudflare provider, released together and pinned at that release. */
 const ALCHEMY_PACKAGES = ["alchemy", "@alchemy.run/cloudflare"];
 
-/** The packages every stack runs Alchemy with; each stack pins them at this package's versions. */
 const PINNED = [
   "alchemy",
   "@alchemy.run/cloudflare",
@@ -34,7 +31,6 @@ type Manifest = {
 
 const readManifest = (path: string): Manifest => JSON.parse(readFileSync(path, "utf8")) as Manifest;
 
-/** The installed package `name` as `fromDir` resolves it: its directory and manifest. */
 function installed(
   name: string,
   fromDir: string,
@@ -56,18 +52,15 @@ const packageDir = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = join(packageDir, "..", "..");
 const own = readManifest(join(packageDir, "package.json"));
 
-/** Every stack package (`<product>/infra`), each of which runs its own `bun alchemy`. */
 const stackDirs = readdirSync(repoRoot, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => join(repoRoot, entry.name, "infra"))
   .filter((dir) => dir !== join(packageDir) && existsSync(join(dir, "package.json")));
 
-/** This package, whose state scripts run Alchemy, and every stack package. */
 const alchemyDirs = [join(packageDir), ...stackDirs];
 
 const named = (dir: string): string => relative(repoRoot, dir);
 
-/** `node_modules/<name>/package.json` from `dir` upwards, as Alchemy finds a dependency's manifest. */
 function dependencyManifest(dir: string, name: string): Manifest | undefined {
   for (let current = dir; ; current = dirname(current)) {
     const candidate = join(current, "node_modules", name, "package.json");
@@ -76,15 +69,6 @@ function dependencyManifest(dir: string, name: string): Manifest | undefined {
   }
 }
 
-/**
- * The installed packages whose modules Alchemy's CLI imports as providers when
- * it starts in `dir`, found as `candidatePackages`, `findDependencyManifest`
- * and `discover` in `alchemy/src/Contributions.ts` find them: the dependency
- * and devDependency names of every package.json from `dir` up to the
- * filesystem root, and every entry of a `node_modules/@alchemy.run` on that
- * path, each resolved from `dir` upwards; those whose manifest declares
- * `alchemy.contributes`.
- */
 function providerPackages(dir: string): string[] {
   const names = new Set<string>();
   for (let current = dir; ; current = dirname(current)) {
@@ -116,12 +100,6 @@ describe("pinned Alchemy", () => {
   });
 
   test("in this package and every stack, the Alchemy CLI and the Cloudflare provider it loads share one installed Alchemy", () => {
-    // The CLI finds the Cloudflare state backend by importing the provider,
-    // which imports Alchemy from its own directory in the store: a second copy
-    // there would hold services the CLI's copy does not know. Bun and Node
-    // resolve a module's imports from its real path, so the lookup starts from
-    // the provider's real directory. From the workspace's link to it, the
-    // lookup would reach the workspace's own `alchemy` and could never differ.
     for (const dir of alchemyDirs) {
       const cli = realpathSync(installed("alchemy", dir).dir);
       const provider = realpathSync(installed("@alchemy.run/cloudflare", dir).dir);
@@ -135,9 +113,6 @@ describe("pinned Alchemy", () => {
   });
 
   test("the lockfile resolves exactly one Effect, one Alchemy and one Cloudflare provider, the ones this package pins", () => {
-    // `bun.lock` names each resolved copy as `"<name>@<version>"`; a second
-    // copy appears as another version under a nested key such as
-    // `"@effect/sql-d1/effect"`.
     const lock = readFileSync(join(repoRoot, "bun.lock"), "utf8");
     for (const name of ["effect", ...ALCHEMY_PACKAGES]) {
       const literal = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -149,9 +124,6 @@ describe("pinned Alchemy", () => {
   });
 
   test("the lockfile resolves every @effect/* package at the Effect version this package pins", () => {
-    // Effect releases `effect` and every `@effect/*` package together, and a
-    // package one release behind can call an export the installed `effect`
-    // no longer has, which fails only when that package's code first runs.
     const lock = readFileSync(join(repoRoot, "bun.lock"), "utf8");
     const resolved = [...lock.matchAll(/"(@effect\/[\w.-]+)@([^"]+)"/g)].map(
       ([, name, version]) => `${name}@${version}`,
@@ -163,23 +135,12 @@ describe("pinned Alchemy", () => {
   });
 
   test("the lockfile resolves neither of the provider's optional Alchemy peers", () => {
-    // Both are optional peers of `alchemy` and the provider that no stack
-    // uses, and the dependency review in wiki/shared/infrastructure-as-code.md
-    // covers only what is installed. The AWS SDK the provider installs is
-    // held to what it runs by tests/state-cli.test.ts (SC7, SC8).
-    // A resolved copy appears as `"<name>@<version>"`; a peer or optional
-    // peer named in another entry's metadata appears without the `@`.
     const lock = readFileSync(join(repoRoot, "bun.lock"), "utf8");
     const barred = ["@alchemy.run/frontend-frameworks", "@alchemy.run/domain"];
     expect(barred.filter((name) => lock.includes(`"${name}@`))).toEqual([]);
   });
 
   test("the lockfile resolves one @distilled.cloud/aws, the one the provider pins, and nothing else depends on it", () => {
-    // The AWS SDK's S3 module declares a schema Effect refuses, and
-    // tests/state-cli.test.ts (SC7, SC8) holds what reaches it to the
-    // provider's two multipart-upload operations. A workspace or another
-    // package depending on it would reach the SDK where neither test looks.
-    /** What a lockfile entry or a workspace declares it depends on. */
     type Declared = {
       readonly [
         field in "dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies"
@@ -214,10 +175,6 @@ describe("pinned Alchemy", () => {
   });
 
   test("Alchemy's CLI, started in this package or any stack, imports exactly one provider package, @alchemy.run/cloudflare", () => {
-    // The CLI imports every installed package that declares
-    // `alchemy.contributes`, into the process that holds the deploy token,
-    // whether or not a stack imports it: any dependency of an infra package or
-    // of the repository root becomes a provider by adding that field.
     expect(stackDirs.length).toBeGreaterThan(0);
     for (const dir of alchemyDirs) {
       expect({ [named(dir)]: providerPackages(dir) }).toEqual({
@@ -258,10 +215,6 @@ const packageTurbo = (): Turbo =>
 
 describe("the vitest projects", () => {
   test("the repo project holds exactly the test files whose paths climb above this package, and the alchemy project exactly those that run one of its Alchemy scripts", () => {
-    // A file in the package project is cached on this package's files alone,
-    // so one that read a workflow or another package from there would pass
-    // from the cache after that file changed.
-    // The D1 tier reads the repository too, and is cached on its own inputs (`test:d1`).
     const files = readdirSync(join(packageDir, "tests"), { recursive: true, encoding: "utf8" })
       .filter((path) => path.endsWith(".test.ts"))
       .map((path) => `tests/${path}`)
@@ -274,15 +227,10 @@ describe("the vitest projects", () => {
       );
       return ups.some((up) => up > depth) || /join\(packageDir,\s*"\.\.",\s*"\.\."/.test(source);
     };
-    // A test file reads what the support modules it imports read.
     const supportOf = (file: string): string[] =>
       [
         ...readFileSync(join(packageDir, file), "utf8").matchAll(/from "\.\/support\/([\w-]+)"/g),
       ].map((match) => `tests/support/${match[1]}.ts`);
-    // A file that runs one of this package's Alchemy scripts runs the whole
-    // installed Alchemy tree: the CLI finds its providers in every installed
-    // package's manifest, and the lockfile, the root manifest and the patches
-    // decide which packages those are.
     const alchemyScripts = Object.entries(own.scripts ?? {})
       .filter(([, command]) => /\balchemy\s/.test(command))
       .map(([name]) => name);
@@ -292,8 +240,6 @@ describe("the vitest projects", () => {
     };
     const reading = files.filter((file) => climbs(file) || supportOf(file).some(climbs));
     const running = files.filter(runsAlchemy);
-    // The alchemy project's inputs name only what the installed tree depends
-    // on, so a file there reads nothing else outside the package.
     expect(running.filter((file) => reading.includes(file))).toEqual([]);
     expect(reading.toSorted()).toEqual(READS_REPO.toSorted());
     expect(running.toSorted()).toEqual(RUNS_ALCHEMY.toSorted());
@@ -312,8 +258,6 @@ describe("the vitest projects", () => {
     expect([...(byName.d1?.include ?? [])].toSorted()).toEqual(D1_TIER.toSorted());
   });
 
-  // turbo replays `test:d1` from its cache unless an input changed, so every
-  // file the D1 tier reads outside this package is one.
   test("the D1 tier runs only under test:d1, and reruns when a migration, a Wrangler config or a stack's migration sources change", () => {
     expect(own.scripts?.["test:d1"]).toBe("INFRA_D1_TIER=1 bunx --bun vitest run --project d1");
     const task = (packageTurbo().tasks["test:d1"] ?? {}) as {
@@ -342,9 +286,6 @@ describe("the vitest projects", () => {
 });
 
 describe("the repo project's cache", () => {
-  // turbo reruns `test:repo` only when one of its inputs changes, and CI
-  // restores its cache, so a file AC6 or AC7 reads that is not an input lets
-  // them pass from the cache after it changed.
   test("PK1: every asset site's public directory, and every stack declaration, is a test:repo input", () => {
     const inputs = packageTurbo().tasks["test:repo"]?.inputs ?? [];
     expect(ASSET_SITES.length).toBeGreaterThan(0);
@@ -356,9 +297,6 @@ describe("the repo project's cache", () => {
 });
 
 describe("the alchemy project's cache", () => {
-  // CI reaches these tests only through `turbo test`, which runs
-  // `test:alchemy` because `test` depends on it, and replays it from the cache
-  // unless one of its inputs changed.
   test("turbo's test task runs test:alchemy, which reruns whenever the installed Alchemy tree or this package can change", () => {
     const { tasks } = packageTurbo();
     expect(tasks.test?.dependsOn).toEqual(expect.arrayContaining(["test:repo", "test:alchemy"]));

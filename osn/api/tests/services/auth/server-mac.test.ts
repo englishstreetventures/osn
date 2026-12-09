@@ -6,12 +6,6 @@ import { createServerMac } from "../../../src/services/auth/server-mac";
 
 const SECRET = "s".repeat(32);
 
-/**
- * A probe key stands in for an account id in a store key. It is derived from
- * the identifier a caller typed — often an email address, and often one that
- * names nobody — so it must not be something anyone with a list of addresses
- * can recompute.
- */
 describe("createServerMac().probeKey", () => {
   it("is the same for the same identifier under the same secret, and account-id shaped", () => {
     const mac = createServerMac(SECRET);
@@ -26,7 +20,6 @@ describe("createServerMac().probeKey", () => {
     const identifier = "someone@example.com";
     const key = createServerMac(SECRET).probeKey(identifier);
     expect(createServerMac("t".repeat(32)).probeKey(identifier)).not.toBe(key);
-    // The unkeyed digest a list of addresses could be run through.
     const unkeyed = createHash("sha256").update(`recovery-probe:${identifier}`).digest("hex");
     expect(key).not.toBe(`prb_${unkeyed.slice(0, 12)}`);
   });
@@ -39,11 +32,6 @@ describe("createServerMac().probeKey", () => {
   });
 });
 
-/**
- * The discoverable passkey challenge carries its own proof: a random nonce,
- * its expiry and a MAC over both, so `begin` stores nothing. Anything the
- * server did not mint, or minted and someone changed, must not open.
- */
 describe("createServerMac() discoverable challenges", () => {
   const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 
@@ -53,7 +41,6 @@ describe("createServerMac() discoverable challenges", () => {
     const challenge = encode(mac.mintChallenge(expiresAt));
     const opened = mac.openChallenge(challenge);
     expect(opened).toEqual({ ok: true, nonce: expect.stringMatching(/^[0-9a-f]{32}$/), expiresAt });
-    // A fresh nonce every time.
     const again = mac.openChallenge(encode(mac.mintChallenge(expiresAt)));
     expect(again.ok && opened.ok && again.nonce !== opened.nonce).toBe(true);
   });

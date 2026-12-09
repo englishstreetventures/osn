@@ -1,10 +1,5 @@
 import { Effect, Schema } from "effect";
 
-/** A seat's assignable role — mirrors `AssignableHostRole` in
- *  `services/hosts.ts`, which the route proves by passing a decoded `role`
- *  straight into `hostsService.add()`. `owner` is accepted: every route that
- *  takes this is `weddingOwner()`, and only an owner makes an owner. The
- *  legacy `host` value is not accepted from clients. */
 const HostRoleSchema = Schema.Literals(["owner", "editor", "viewer", "helper"]);
 type HostRoleSchema = Schema.Schema.Type<typeof HostRoleSchema>;
 
@@ -32,9 +27,6 @@ export const UpdateHostRoleBody = Schema.Struct({
 });
 export type UpdateHostRoleBody = Schema.Schema.Type<typeof UpdateHostRoleBody>;
 
-/** A helper's run-sheet scope as a client may write it — mirrors
- *  `RunSheetScope` in `services/hosts.ts`, which the route proves by passing a
- *  decoded `scope` straight into `hostsService.setRunSheetScope()`. */
 const RunSheetScopeSchema = Schema.Literals(["own", "full"]);
 
 /** Body for `PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/run-sheet-scope`. */

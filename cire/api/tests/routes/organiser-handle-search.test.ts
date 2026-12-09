@@ -22,12 +22,10 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/** One suggestion as the route emits it (bridge shape + the `connected` flag). */
 interface Suggestion extends OsnHandleSuggestion {
   connected: boolean;
 }
 
-/** Global handle namespace: prefix-matched, mirrors osn-api's search shape. */
 const FIXTURES: OsnHandleSuggestion[] = [
   { profileId: "usr_alice", handle: "alice", displayName: "Alice" },
   { profileId: "usr_alina", handle: "alina", displayName: null },
@@ -39,16 +37,10 @@ const stubSearch: OsnHandleSearchResolver = async (prefix) => {
   return FIXTURES.filter((f) => f.handle.startsWith(p));
 };
 
-/**
- * ORGANISER's own connections. `alina` is deliberately in BOTH sets so the
- * dedupe + "connections win" ordering is observable; `zoe` is a connection the
- * global handle search never returns.
- */
 const CONNECTIONS: OsnHandleSuggestion[] = [
   { profileId: "usr_alina", handle: "alina", displayName: "Alina Rao" },
   { profileId: "usr_zoe", handle: "zoe", displayName: "Zoe" },
 ];
-/** Connection stub: empty query ⇒ the whole list (the on-focus case). */
 const stubConnections: OsnConnectionSearchResolver = async (profileId, prefix) => {
   if (profileId !== ORGANISER) return [];
   const p = (prefix.startsWith("@") ? prefix.slice(1) : prefix).trim().toLowerCase();
@@ -58,7 +50,6 @@ const stubConnections: OsnConnectionSearchResolver = async (profileId, prefix) =
   );
 };
 
-/** Resolvers that throw — stand in for osn-api returning a 5xx. */
 const throwingSearch: OsnHandleSearchResolver = async () => {
   throw new Error("osn-api 500");
 };
@@ -72,8 +63,6 @@ function buildApp(overrides: Partial<AppOptions> = {}) {
     osnTestKey: auth.key,
     resolveOsnHandleSearch: stubSearch,
     resolveOsnConnectionSearch: stubConnections,
-    // Its own budget: the module default is shared by every suite in the run,
-    // and refused requests spend it too, since it answers before sign-in.
     handleSearchLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     ...overrides,
   });
@@ -103,14 +92,10 @@ describe("GET /api/organiser/handle-search", () => {
     const res = await req(app, searchPath("al"), ORGANISER);
     expect(res.status).toBe(200);
     const body = await profiles(res);
-    // alina is a connection AND a global match — she leads, marked connected,
-    // and appears exactly once. alice follows from the global search.
     expect(body.map((p) => p.handle)).toEqual(["alina", "alice"]);
     expect(body[0]).toEqual({
       profileId: "usr_alina",
       handle: "alina",
-      // The connection source wins the dedupe, so its display name is the one
-      // surfaced — not the global search's null.
       displayName: "Alina Rao",
       connected: true,
     });
@@ -157,19 +142,14 @@ describe("GET /api/organiser/handle-search", () => {
   });
 
   it("never suggests the caller to themselves", async () => {
-    // The caller IS usr_alice here, and "al" would otherwise match her.
     const { app } = buildApp();
     const res = await req(app, searchPath("al"), "usr_alice");
     const body = await profiles(res);
     expect(body.map((p) => p.handle)).toEqual(["alina"]);
-    // usr_alice is not this caller's connection, so nothing is flagged.
     expect(body[0]!.connected).toBe(false);
   });
 
   it("filters the caller out of the CONNECTIONS source too, not just the global one", async () => {
-    // The test above only exercises the global loop, because the connection
-    // stub returns nothing for a non-ORGANISER caller. Seeding the caller into
-    // the connections result is what proves both loops honour the self-filter.
     const { app } = buildApp({
       resolveOsnConnectionSearch: async () => [
         { profileId: ORGANISER, handle: "organiser", displayName: "Me" },
@@ -194,26 +174,20 @@ describe("GET /api/organiser/handle-search", () => {
         return [];
       },
     });
-    // "@a" normalises to "a" — one character, below osn-api's floor. Calling it
-    // would cost an ARC signature and a round trip to be handed back nothing.
     for (const q of ["a", "@", "@a"]) {
       // eslint-disable-next-line no-await-in-loop -- sequential assertions
       const res = await req(app, searchPath(q), ORGANISER);
       expect(res.status).toBe(200);
     }
     expect(globalCalls).toBe(0);
-    // The connection source has no floor — it searches the caller's own graph.
     expect(connectionCalls).toBe(3);
 
-    // Two characters clears the floor and the global source runs.
     await req(app, searchPath("al"), ORGANISER);
     expect(globalCalls).toBe(1);
   });
 
   it("scopes connections to the calling organiser, not to whoever asks", async () => {
     const { app } = buildApp();
-    // A different signed-in organiser has no connections in the stub — they get
-    // global matches only, none of them flagged as connected.
     const res = await req(app, searchPath("al"), "usr_someone_else");
     const body = await profiles(res);
     expect(body.map((p) => p.handle)).toEqual(["alice", "alina"]);
@@ -221,11 +195,6 @@ describe("GET /api/organiser/handle-search", () => {
   });
 
   it("never suggests someone with a block against the organiser, asking as the signed-in organiser", async () => {
-    // Stands in for osn-api's profile-search, which leaves out anyone with a
-    // block against the requester it is given, either way round; osn-api's own
-    // route tests prove that filter. What this test checks of the route is the
-    // requester it passes: the organiser the token names, so the filter drops
-    // alice. Asked as anyone else, she would be suggested.
     const BLOCKS: [string, string][] = [["usr_alice", ORGANISER]];
     const requesters: string[] = [];
     const { app } = buildApp({
@@ -240,7 +209,6 @@ describe("GET /api/organiser/handle-search", () => {
       },
     });
 
-    // A requester named by the client is ignored: only the token says who asks.
     const res = await req(
       app,
       `${searchPath("al")}&requesterId=usr_someone_else&profileId=usr_someone_else`,
@@ -265,13 +233,10 @@ describe("GET /api/organiser/handle-search", () => {
     const res = await req(app, searchPath("user"), ORGANISER);
     const body = await profiles(res);
     expect(body).toHaveLength(8);
-    // The cap is applied after ranking, so all 6 connections survive it.
     expect(body.filter((p) => p.connected)).toHaveLength(6);
   });
 
   it("caps at 8 when the connections source alone overflows it", async () => {
-    // Exercises the break in the FIRST loop — the branch the mixed test above
-    // never reaches. A cap applied only after merging would pass that one.
     const many: OsnHandleSuggestion[] = Array.from({ length: 10 }, (_, i) => ({
       profileId: `usr_${i}`,
       handle: `user${i}`,
@@ -287,7 +252,6 @@ describe("GET /api/organiser/handle-search", () => {
     const body = await profiles(res);
     expect(body).toHaveLength(8);
     expect(body.every((p) => p.connected)).toBe(true);
-    // The global result is crowded out entirely — connections rank first.
     expect(body.some((p) => p.handle === "userglobal")).toBe(false);
   });
 
@@ -328,8 +292,6 @@ describe("GET /api/organiser/handle-search", () => {
   });
 
   it("FAIL-SOFT: a throwing connection lookup does not lose the global matches", async () => {
-    // One source failing must degrade that source only — the organiser can still
-    // find and add a co-host by typing their handle in full.
     const { app } = buildApp({ resolveOsnConnectionSearch: throwingConnections });
     const res = await req(app, searchPath("al"), ORGANISER);
     expect(res.status).toBe(200);

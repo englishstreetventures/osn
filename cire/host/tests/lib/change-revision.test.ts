@@ -49,8 +49,6 @@ describe("loadHeadRevision", () => {
     expect(redirectSpy).not.toHaveBeenCalled();
   });
 
-  // A draft with no revision cannot be saved, so a body without one is a load
-  // failure — never a revision of "undefined" posted back later.
   for (const [label, body] of [
     ["no revision", {}],
     ["an empty revision", { revision: "" }],

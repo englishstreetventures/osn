@@ -1,8 +1,3 @@
-/**
- * The write a verified WebAuthn assertion makes to its passkey: the
- * signature counter, and `last_used_at` when it is due.
- */
-
 import { type NewPasskey, type Passkey, passkeys } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";

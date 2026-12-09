@@ -66,11 +66,6 @@ interface AnimatedModalProps {
   children: JSX.Element;
 }
 
-/**
- * The sheet's ×: `Button`'s `round` at `lg`, 44px for touch, on the surface
- * fill wherever it sits, because content passes underneath it as the sheet
- * scrolls, in the corner and on the frosted bar alike.
- */
 function CloseButton(props: { onClick: () => void }) {
   return (
     <Button variant="round" size="lg" aria-label="Close" onClick={() => props.onClick()}>
@@ -156,31 +151,11 @@ function CloseButton(props: { onClick: () => void }) {
  * Tab order after it.
  */
 export function AnimatedModal(props: AnimatedModalProps) {
-  /**
-   * The dialog's own open state, separate from whether this component is
-   * mounted.
-   *
-   * Every consumer mounts this inside a `<Show>` and closes it by clearing the
-   * signal that `<Show>` reads, so the component is unmounted the moment the
-   * caller hears about a close. `Modal` needs the element to stay in the
-   * document while its exit runs, and this is what buys that time: the close
-   * button flips this to false, `Modal` plays the exit and fires `onClose` when
-   * it has finished, and only then does the caller unmount us. A close the
-   * platform performs — Escape, a backdrop click — arrives the same way,
-   * without the exit, because the element is already gone from the top layer by
-   * the time anything hears about it.
-   */
   const [open, setOpen] = createSignal(true);
 
   let scroller: HTMLDivElement | undefined;
   let bar: HTMLDivElement | undefined;
 
-  // The bar's own height, border included, as the scrollport's scroll padding
-  // (see the component doc). The border box's layout size, which the sheet's
-  // entry scale does not shrink, and fractional, where `offsetHeight` would
-  // round it. Before the first observation, and in an engine with no
-  // `ResizeObserver`, the padding falls back to the bar's 3.75rem floor; the
-  // first callback lands before the first paint.
   onMount(() => {
     if (!bar || !scroller || typeof ResizeObserver === "undefined") return;
     const port = scroller;
@@ -197,16 +172,9 @@ export function AnimatedModal(props: AnimatedModalProps) {
     const previousOverflow = root.style.overflow;
     const previousGutter = root.style.scrollbarGutter;
     const previousOverscroll = root.style.overscrollBehavior;
-    // Read before the lock, which takes the scrollbar away: a window wider
-    // than its root is one showing a classic (non-overlay) scrollbar.
     const showsScrollbar = window.innerWidth > root.clientWidth;
     root.style.overflow = "hidden";
     root.style.overscrollBehavior = "none";
-    // `hidden` takes that scrollbar away; a gutter of the same width keeps the
-    // invite behind the sheet from shifting sideways as it opens and closes.
-    // Only for a page that shows one, and only while locked: on a short invite
-    // with no scrollbar to give back, the gutter would itself narrow the page
-    // as the sheet opens.
     if (showsScrollbar) root.style.scrollbarGutter = "stable";
     onCleanup(() => {
       root.style.overflow = previousOverflow;
@@ -225,82 +193,15 @@ export function AnimatedModal(props: AnimatedModalProps) {
       label={props.label}
       labelledBy={props.labelledBy}
       frame
-      // Bottom-anchored on a phone, centred above `md`, with the grip radius
-      // the invite's own `--ui-radius-sheet` sets. One choice rather than eight
-      // margin, radius and max-height utilities, because those only mean
-      // anything together: square the bottom corners without the bottom anchor
-      // and the result is a centred card with a corner missing.
       presentation="sheet"
       style={filterThemeVars(props.themeVars)}
-      // Plain utilities, not `base:`-prefixed ones, for everything that
-      // overrides a `Modal` default. `base:` compiles to `:where(&)`, which has
-      // zero specificity by design — so a `base:` class here would tie with the
-      // component's own and be resolved by Tailwind's stylesheet order rather
-      // than by this file. A plain utility simply wins. `md:mb-8` is exactly
-      // that: it lifts the centred desktop panel off the viewport floor, and
-      // has to beat the presentation's own `md:m-auto`.
-      // `max-w-column-md` is the app's own 480px cap, and it must stay in
-      // pixels: `@cire/invites` steps its root font-size to 17px at 1024px, so
-      // every rem-based `max-w-*` step — including the contract's `max-w-ui-*`
-      // — would render this panel 6.25% wider on a laptop than it is on a
-      // phone. The family is named in `no-restyle`'s allow lists because the
-      // rule's grammar cannot classify a `max-w-*` built from a custom
-      // `--container-*` entry; see wiki/shared/design-tokens.md.
-      // One height, whatever the sheet holds (see the component doc), and
-      // below the presentation's own `max-h` cap. On a phone it is 70% of the
-      // screen: low enough that a sparse event's details do not sit over a
-      // tall empty sheet, tall enough for a household of one to answer
-      // "Attending" without scrolling (410px of a 591px sheet on a 390×844
-      // phone, and still whole at 375×667). From `md` it is
-      // the cap, `85vh`, up to 640px, in pixels for the same reason as the
-      // width; at 1280px wide the form for one guest answering "Attending"
-      // then shows every diet and allergy choice above its bar.
       class="max-w-column-md h-[70dvh] md:mb-8 md:h-[min(85vh,640px)]"
     >
       <Show when={!props.toolbar}>
-        {/* `z-10` because tree order alone is not enough. This row is an
-            earlier-in-tree positioned sibling of the scroller, so it outranks
-            the scroller's NON-positioned contents and nothing else — a
-            positioned box further down the sheet paints over it. The dietary
-            pills are exactly that (they carry `relative` so their `sr-only`
-            inputs resolve inside the pill), and content passes underneath this
-            chip as the sheet scrolls, which is what `bg-surface` is for.
-            Measured with `elementFromPoint` at the chip's own corner: without
-            a z-index the pill answers, with one the chip does.
-
-            Not an entry in `lib/z-index.ts`. That module ranks the DOCUMENT's
-            layers against each other and says why a sheet has none: a
-            `showModal()` dialog paints in the top layer, above every stacking
-            context in the page. This number orders two boxes inside one
-            dialog and can never meet those. */}
         <div class="absolute top-2 right-2 z-10 flex items-center gap-1">
           <CloseButton onClick={() => setOpen(false)} />
         </div>
       </Show>
-      {/* `flex-1 min-h-0` makes this flex item exactly the sheet's height:
-          `flex-1` grows it to fill a sheet taller than its content, and
-          `min-h-0` lets it shrink below content taller than the sheet —
-          without that, nothing scrolls and the content overflows the sheet.
-          It is a column itself so its child can grow to fill it in turn,
-          which is how a short RSVP form still ends on the sheet's bottom edge.
-
-          `tabindex="0"` makes the scrollport itself focusable, which is what
-          gives it a keyboard; `autofocus` is what makes `showModal()` land
-          there rather than on the close button. See the component doc.
-
-          The scroll padding keeps focus-driven scrolling clear of whatever
-          sits at the top: tabbing BACKWARDS scrolls a target to the top of
-          the scrollport. Under a toolbar that is the bar, whose height the
-          observer above writes to `--sheet-bar`, falling back to its
-          `min-h-15` floor. Without one it is the close chip's 52px footprint
-          (`scroll-pt-14`, 56px), and `pt-8` starts the content below it; the
-          bar takes its own room in flow and needs no top padding.
-
-          `[-webkit-tap-highlight-color:transparent]`: iOS flashes grey over
-          a tapped element that is focusable or takes pointer events, and this
-          scrollport (focusable, for its keyboard) and the panels' swipe rail
-          inside it (bound to the pointer) are each the size of the sheet. The
-          property is inherited, so this covers everything the sheet holds. */}
       <div
         ref={(el) => {
           scroller = el;
@@ -314,25 +215,6 @@ export function AnimatedModal(props: AnimatedModalProps) {
         } ${props.flushBottom ? "pb-0" : "pb-[max(2.5rem,env(safe-area-inset-bottom))] md:pb-10"}`}
       >
         <Show when={props.toolbar}>
-          {/* The bar: see the component doc. `sticky top-0` over the
-              scrollport, which has no top padding to hold it off the edge;
-              `-mx-6` cancels the scrollport's sides, and `pl-6` puts the title
-              on the content's own 24px edge while `pr-2` keeps the cross 8px
-              in from the sheet's corner, where the chip sits without a bar.
-              `min-h-15` is a floor, not a height: a long title wraps rather
-              than being cut short, and the bar grows with it, `py-2` keeping
-              its lines off the bar's edges; the action and the cross stay
-              centred on it. `shrink-0`, or this column would shrink it to its
-              content once the panels overflow. `mb-5` is the gap above the
-              content at rest.
-
-              Frosted: 75% of the sheet's own surface over a blur of what
-              passes under it, which holds the title at 4.5:1 over pure black
-              or pure white content on every scheme. The action and the cross
-              keep opaque fills of their own (`EventSheet.browser.test.tsx`).
-              `z-10` for the same reason as the close chip above: the dietary
-              pills are positioned boxes later in the tree, and they scroll
-              under this. */}
           <div
             ref={(el) => (bar = el)}
             class="bg-surface/75 border-border/60 sticky top-0 z-10 -mx-6 mb-5 flex min-h-15 shrink-0 items-center gap-1 border-b py-2 pr-2 pl-6 backdrop-blur-md"

@@ -1,11 +1,3 @@
-/**
- * Parser coverage for the shared colour maths. The organiser, the guest site,
- * the API and the design-token conformance harness all read colours through
- * this module, so its parser is the one that must be right.
- *
- * Runs on vitest, not `bun test`: every `shared/*` package does, and this file
- * moved here from `@cire/theme`, which runs `bun test`.
- */
 import { describe, expect, it } from "vitest";
 
 import { contrastRatio, parseCssColor, WCAG_TEXT_MIN } from "../src/color";
@@ -62,8 +54,6 @@ describe("contrastRatio", () => {
   });
 
   it("passes the built-in gold-on-surface defaults (no advisory out of the box)", () => {
-    // The pair an un-themed invite paints: `--color-gold` on `--color-surface`
-    // in cire/invites/src/styles/global.css, pinned above the AA text minimum.
     const ratio = contrastRatio("oklch(74.99% 0.0854 82.08)", "oklch(22.7% 0.0275 152.78)");
     expect(ratio).not.toBeNull();
     expect(ratio!).toBeGreaterThan(WCAG_TEXT_MIN);

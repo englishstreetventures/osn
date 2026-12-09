@@ -9,19 +9,12 @@ import { createFakeNamespace, type RecordedCall } from "../helpers/coordination-
 import { createTestLayer } from "../helpers/db";
 import { createAuthRoutes } from "../helpers/routes";
 
-/**
- * A ceremony `begin` whose entry cannot be stored answers 503 and sends
- * no mail. A code mailed for an entry that was never stored could not be
- * checked, so the user would be sent a code that can only fail.
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/** Routes over a Durable Object bundle whose `failing` store rejects every call. */
 function harness(failing: (call: RecordedCall) => boolean) {
   const fake = createFakeNamespace();
   const stores = createDurableCoordination(fake.ns, () => {});

@@ -1,31 +1,8 @@
 #!/usr/bin/env bun
-/**
- * Guard: an agent that lists its tools can call every MCP tool the skills it
- * reaches tell it to use.
- *
- * A `tools:` line in `.claude/agents/<name>.md` replaces the inherited tool
- * set, and a tool left off it is not an error anywhere: the agent finds the
- * call missing mid-task and falls back, or reports the step as not run. So
- * this reads each agent's body, follows every skill it names in backticks —
- * and every skill those name, through their reference files — and collects
- * each backticked `mcp__<server>__<tool>` name. One is covered by the exact
- * name or by `mcp__<server>__*` on the agent's line.
- *
- * An agent with no `tools:` line inherits everything and is not checked.
- *
- * Tests in scripts/tests/check-agent-tools.test.ts, which also run this
- * against the real tree on every pull request.
- */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-/** Servers every skill that names them also gives a shell fallback for, so an
- * agent without them still finishes the step. */
-const OPTIONAL_SERVERS = new Set([
-  // Obsidian's MCP runs only on the maintainer's Mac with Obsidian open; each
-  // skill that names it says to drop to grep when it is absent.
-  "obsidian-wiki",
-]);
+const OPTIONAL_SERVERS = new Set(["obsidian-wiki"]);
 
 const MCP_NAME = /`(mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*?)__[A-Za-z0-9_*]+)`/g;
 const BACKTICKED = /`([a-z][a-z0-9-]*)`/g;

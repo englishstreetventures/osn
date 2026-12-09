@@ -53,8 +53,6 @@ export function ProfilesSection() {
   const { session, profiles, activeProfileId, deleteProfile, refetchProfiles } = useAuth();
   const all = () => profiles() ?? [];
   const capReached = useProfileCapReached();
-  // `undefined` until the first list lands; `null` when it failed, which the
-  // shell's notice says.
   const loading = () => profiles() === undefined;
   const inUse = createMemo(
     () => activeProfileId() ?? getTokenClaims(session()?.accessToken ?? null).profileId,
@@ -105,7 +103,6 @@ export function ProfilesSection() {
       </p>
       <ul class="flex flex-col gap-2" aria-busy={loading() || undefined}>
         <Show when={loading()}>
-          {/* The profile in use's row: no Delete, so one height at every width. */}
           <li>
             <Skeleton standsFor="row" height={17.5} />
           </li>
@@ -158,7 +155,6 @@ export function ProfilesSection() {
           </Button>
         }
       >
-        {/* The section's own intro line, in the secondary ink. */}
         <p class="text-muted-foreground text-body mt-3">{profileCapLine(capReached()!)}</p>
       </Show>
 
@@ -201,7 +197,6 @@ export function ProfilesSection() {
   );
 }
 
-/** The HTTP status a failed profile call carries, when it carries one. */
 function statusOf(err: unknown): number | undefined {
   if (typeof err !== "object" || err === null || !("status" in err)) return undefined;
   return typeof err.status === "number" ? err.status : undefined;

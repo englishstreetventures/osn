@@ -28,8 +28,6 @@ describe("zap-bridge createZapChatClient", () => {
   });
 
   it("with no fetchImpl, calls the global fetch as it is when the call is made", async () => {
-    // Built first, stubbed after: a default captured at construction would
-    // send this request to the network instead of the stub.
     const client = createZapChatClient({
       zapApiUrl: "https://zap.example",
       arcPrivateKey: await testKey(),
@@ -75,9 +73,6 @@ describe("zap-bridge createZapChatClient", () => {
   });
 
   it("sendC2bMessage POSTs the body + normalizes zap's ISO createdAt to epoch ms", async () => {
-    // REGRESSION GUARD: zap-api wires `createdAt` as an ISO 8601 STRING
-    // (`Date.toISOString()`), but our public contract is epoch-ms `number`.
-    // The bridge must parse the string, not pass it through.
     const iso = "2026-07-21T04:05:06.000Z";
     const { impl, calls } = fakeFetch(201, { messageId: "msg_9", createdAt: iso });
     const client = createZapChatClient({
@@ -121,7 +116,6 @@ describe("zap-bridge createZapChatClient", () => {
     });
     const res = await client.listC2bMessages("cht_123", { limit: 20, before: 999 });
     expect(res.messages).toHaveLength(1);
-    // REGRESSION GUARD: the listed message's createdAt is epoch ms, not the ISO string.
     expect(res.messages[0]!.createdAt).toBe(Date.parse(iso));
     expect(typeof res.messages[0]!.createdAt).toBe("number");
     expect(calls[0].url).toBe(
@@ -163,7 +157,6 @@ describe("zap-bridge createZapChatClient", () => {
     const err = await down.listC2bMessages("cht_1").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(ZapChatRejected);
-    // Provisioning is not about one chat, so a 404 there is a plain failure.
     const prov = await (
       await client(404)
     )

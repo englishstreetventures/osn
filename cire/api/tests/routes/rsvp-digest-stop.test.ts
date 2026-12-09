@@ -36,7 +36,6 @@ function build(options: { secret?: string | null; maxRequests?: number } = {}) {
       .run();
   }
   const app = createApp(db, {
-    // A non-empty allowlist, so the CSRF origin guard is live for this app.
     allowedOrigins: ["https://cireweddings.test"],
     digestStopSecret: options.secret === undefined ? SECRET : options.secret,
     digestStopLimiter: createRateLimiter({
@@ -135,8 +134,6 @@ describe("POST /api/rsvp-digest/stop", () => {
   });
 
   it("is reached with no Origin or a foreign one while the origin guard is live", async () => {
-    // A mail provider's one-click POST has no Origin; the confirm page's form
-    // posts from the API's own origin, which is not a portal origin.
     const { db, app } = build();
     const token = await tokenFor(OWNER);
     expect((await call(app, "POST", token)).status).toBe(200);

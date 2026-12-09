@@ -1,20 +1,3 @@
-/**
- * Write the code-defined plans to Stripe: one product per plan, one price per
- * plan carrying every currency, and the billing portal configuration.
- *
- * Runs from a script, never at request time, and is a dry run unless `apply`
- * is set: it reads Stripe, works out every change, and only then writes. A
- * product or price it would touch that names ANOTHER plan is a conflict, and a
- * conflict stops every write. Plan ids name the products (`billing_<id>`), so
- * they are unique per Stripe account; so is the one portal configuration this
- * manages, found again by `metadata.managed_by`.
- *
- * Prices are never edited. A changed amount, currency, interval or tax
- * behaviour makes a new price that takes the lookup key over
- * (`transfer_lookup_key`); existing subscribers stay on the old one, which
- * still maps to the plan by its `metadata.plan_id`.
- */
-
 import { Effect, Schema } from "effect";
 
 import type { BillingProviderError } from "../errors";
@@ -67,7 +50,6 @@ export interface SyncPlansOptions {
 
 const lower = (currency: string) => currency.toLowerCase();
 
-/** What the price should be, per currency, in minor units. */
 function priceChanges(plan: AnyPlan, price: ProviderPrice): string[] {
   const want = plan.price;
   const diffs: string[] = [];
@@ -119,23 +101,18 @@ function priceForm(plan: AnyPlan): StripeFormParams {
     recurring: { interval },
     tax_behavior: taxBehavior,
     lookup_key: plan.lookupKey,
-    // Also when nothing holds the key yet: an archived price can, and a plain
-    // create would then be refused.
     transfer_lookup_key: true,
     currency_options: options,
     metadata: { plan_id: plan.id },
   };
 }
 
-/** The portal configuration this package manages. */
 const PORTAL_FORM: StripeFormParams = {
   features: {
     customer_update: { enabled: true, allowed_updates: ["address", "tax_id"] },
     invoice_history: { enabled: true },
     payment_method_update: { enabled: true },
     subscription_cancel: { enabled: true, mode: "at_period_end" },
-    // Off: a plan switch here would offer whatever prices the configuration
-    // listed when it was saved, which go stale at the next sync.
     subscription_update: { enabled: false },
   },
   metadata: { managed_by: PORTAL_MANAGED_BY },
@@ -189,7 +166,6 @@ export const syncPlans = (
   Effect.gen(function* () {
     const { request, plans } = options;
 
-    // Read everything first.
     const products = yield* Effect.forEach(
       plans,
       (plan) =>
@@ -241,7 +217,6 @@ export const syncPlans = (
     const managed =
       configurations.find((c) => c.metadata?.managed_by === PORTAL_MANAGED_BY) ?? null;
 
-    // Work out every change.
     const planned = plans.map((plan, i) => {
       const product = products[i] ?? null;
       const productName = product?.metadata?.plan_id;
@@ -295,7 +270,6 @@ export const syncPlans = (
       managed === null ? "create" : portalChangeList.length > 0 ? "update" : "ok";
     const apply = options.apply && conflicts === 0;
 
-    // Then, only when asked and nothing conflicts, write.
     const results: PlanSyncReport[] = [];
     for (const step of planned) {
       const { plan } = step;

@@ -1,10 +1,3 @@
-/**
- * Email change (step-up gated). A link to the NEW address proves the new
- * inbox; then the tab that began, holding a step-up token for `email_change`,
- * moves the account to it. 2-per-7-days hard cap; the move, its audit row and
- * the revocation of every other session commit together.
- */
-
 import { accounts, emailChanges, securityEvents, sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { driverErrorText, rowsChanged } from "@shared/db-utils";
@@ -51,14 +44,8 @@ export type EmailChangeStatus =
 
 const EXPIRED = { status: "expired" } as const;
 
-/**
- * The id of the `email_changed` security event a change records: derived from
- * the change's own id, so a retry that finds the change on record can write a
- * missing event without ever writing a second one.
- */
 const eventIdOf = (changeId: string): string => `sev_${changeId.slice("ech_".length)}`;
 
-/** Every refusal of a request a complete names: unknown, unconfirmed, spent, replaced, another's. */
 const LINK_REFUSED = "Invalid or expired link";
 
 export function createEmailChangeModule(
@@ -83,17 +70,9 @@ export function createEmailChangeModule(
   const EMAIL_CHANGE_WINDOW_SECONDS = 7 * 24 * 60 * 60;
   const linkTtlMinutes = otpTtl / 60;
 
-  /**
-   * The keyed digest of an address: the request's `bound`, and the key wrong
-   * picks count under — the same key sign-up's links to that address use.
-   */
   const addressDigest = (address: string): string =>
     serverMac.probeKey(address.trim().toLowerCase());
 
-  /**
-   * Whether an account holds `address`: one query, projecting the indexed
-   * column alone so UNIQUE(email) answers it from the index.
-   */
   const addressTaken = (address: string): Effect.Effect<boolean, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -109,7 +88,6 @@ export function createEmailChangeModule(
       return rows.length > 0;
     });
 
-  /** Changes on record for `accountId` since `windowStart` (unix seconds). */
   const changesSince = (
     accountId: string,
     windowStart: number,
@@ -133,14 +111,6 @@ export function createEmailChangeModule(
       });
     });
 
-  /**
-   * Mails an email-change link to the new `address`, after the answer: the
-   * caller forks it, so the send adds nothing to the time to answer. No link
-   * goes to an address whose link lockout holds (wrong picks on links to it,
-   * sign-up's and this flow's alike), and a Resend's link counts against the
-   * mailbox's Resends a day; a begin's first link never does. A held-back or
-   * failed send is counted and goes no further; Resend is the retry.
-   */
   const sendEmailChangeLink = (
     address: string,
     url: string,
@@ -175,20 +145,6 @@ export function createEmailChangeModule(
         );
     }).pipe(Effect.withSpan("auth.account.email_change.link_send"));
 
-  /**
-   * `POST /account/email/begin` — opens an email change to `newEmail` and
-   * mails a link there, after the answer.
-   *
-   * Refusals that depend only on the caller come first and say why: a
-   * malformed address, the per-account cap on begins, the account's own
-   * address, the 2-per-7-days cap. Past them, a taken address and a free one
-   * make the same calls and get the same answer — one collision probe, one
-   * request opened, the account's pending change replaced — and only a free
-   * address is mailed. The taken one's link secret goes nowhere, so its
-   * request can never be confirmed; its poll stays `pending` until it expires.
-   * An authenticated caller must not learn whether another account owns an
-   * address, and UNIQUE(email) at complete is the defence against a race.
-   */
   const beginEmailChange = (
     accountId: string,
     newEmail: string,
@@ -204,9 +160,6 @@ export function createEmailChangeModule(
       const normalised = newEmail.toLowerCase();
       const { db } = yield* Db;
 
-      // Per-account cap beneath the per-IP rate limit, so a caller behind
-      // rotating addresses cannot pool their allowance to mail arbitrary
-      // inboxes from the sending domain.
       const emailChangeAllowed = yield* Effect.promise(() => emailChangeBeginCap.check(accountId));
       if (!emailChangeAllowed) {
         return yield* Effect.fail(new AuthError({ message: "Too many email change attempts" }));
@@ -229,8 +182,6 @@ export function createEmailChangeModule(
         return yield* Effect.fail(new AuthError({ message: "New email matches current email" }));
       }
 
-      // Before the collision probe: a capped caller must not be able to tell
-      // a taken address from a free one by which check fails first.
       const windowStart = Math.floor(Date.now() / 1000) - EMAIL_CHANGE_WINDOW_SECONDS;
       if ((yield* changesSince(accountId, windowStart)) >= EMAIL_CHANGE_LIMIT) {
         return yield* Effect.fail(
@@ -250,7 +201,6 @@ export function createEmailChangeModule(
         ),
       );
       if (!taken) {
-        // Inert unless the runtime tier is `local`.
         yield* logDevLink("email-change", opened.url);
         yield* forkBackground(sendEmailChangeLink(normalised, opened.url, linkTtlMinutes, "first"));
       }
@@ -262,14 +212,6 @@ export function createEmailChangeModule(
       };
     }).pipe(withEmailChange("begin"));
 
-  /**
-   * `POST /account/email/:requestId/status` — polled by the tab that began,
-   * signed in as the account that began. `pending` (with the number) until
-   * the new address's link is confirmed, then `confirmed`, which claims
-   * nothing: the tab steps up and completes. A request the link's reader
-   * ended stays `pending` until it expires, as a taken address's does.
-   * `expired` for every refusal.
-   */
   const emailChangeStatus = (
     accountId: string,
     requestId: string,
@@ -284,13 +226,6 @@ export function createEmailChangeModule(
         : ({ status: "pending", pairingCode: polled.pairingCode } as const);
     }).pipe(Effect.withSpan("auth.account.email_change.status"));
 
-  /**
-   * `POST /account/email/:requestId/resend` — another link for the same
-   * request. Answers as begin does whether the address is taken or free: the
-   * pending change and the collision probe are read on every branch, and a
-   * link goes only to a free address the account's pending change still
-   * names for this request, while its link's reader has not ended it.
-   */
   const resendEmailChange = (
     accountId: string,
     requestId: string,
@@ -318,16 +253,6 @@ export function createEmailChangeModule(
       return { status: "sent" } as const;
     }).pipe(withEmailChange("resend"));
 
-  /**
-   * Moves `accountId` from `previousEmail` to `newEmail`: the account row, the
-   * change on record (as `changeId`), the revocation of every session but the
-   * caller's device, and an `email_changed` security event, as one D1 batch;
-   * then a notice to `previousEmail`, off the response path. The new address
-   * is proven and the step-up token verified before this runs. Fails with the
-   * cap's message when two changes are already on record or the account no
-   * longer holds `previousEmail`, and with a refusal when another account
-   * holds the new address.
-   */
   const commitEmailChange = (
     accountId: string,
     previousEmail: string,
@@ -340,12 +265,6 @@ export function createEmailChangeModule(
   ): Effect.Effect<{ email: string }, AuthError | DatabaseError, Db | EmailService> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      // The cap holds at the commit as well as at the preflight: two
-      // different requests — one claimed, then a second begun and completed —
-      // each pass a preflight that counted one change. Every statement below
-      // re-counts the changes in the window inside itself, and SQLite runs
-      // each statement atomically, so once two are on record no statement
-      // writes, whether or not D1 keeps one batch apart from another.
       const recentChanges = sql`(${db
         .select({ n: countFn() })
         .from(emailChanges)
@@ -358,17 +277,10 @@ export function createEmailChangeModule(
           .from(emailChanges)
           .where(eq(emailChanges.id, changeId)),
       );
-      // Every session but the caller's device, which stays through a refresh
-      // of its own session in flight (`outsideFamilyOf`). A hash no live
-      // session holds spares nothing.
       const otherSessions = and(
         eq(sessions.accountId, accountId),
         outsideFamilyOf(db, sessions.familyId, currentSessionHash),
       );
-      // The swap moves only the address the preflight read, which is the one
-      // `previous_email` records and the notice goes to. A change that
-      // committed after that read has moved it, so this swap moves nothing
-      // and the request is refused with the cap's error, as below.
       const swap = db
         .update(accounts)
         .set({ email: newEmail, updatedAt: new Date(nowSec * 1000) })
@@ -379,12 +291,6 @@ export function createEmailChangeModule(
             lt(recentChanges, EMAIL_CHANGE_LIMIT),
           ),
         );
-      // Records the change only while the account holds the address this
-      // request wrote. Where two requests' statements interleave (bun:sqlite
-      // runs them one at a time; D1 might), only the one whose address landed
-      // last finds it here, so the change on record is the address that
-      // stands. The other is refused with the cap's error even when it found
-      // fewer than two changes, since the one that stands records next.
       const record = db.insert(emailChanges).select(
         db
           .select({
@@ -403,12 +309,7 @@ export function createEmailChangeModule(
             ),
           ),
       );
-      // A refused request's sessions stay: the wipe runs only once its own
-      // change is on record.
       const wipe = db.delete(sessions).where(and(otherSessions, ownChangeRecorded));
-      // The security event is selected from this request's own change row, so
-      // it is written exactly when that change is on record, as the wipe is.
-      // Its id is the change's (`eventIdOf`), so it is written once per change.
       const event = db.insert(securityEvents).select(
         db
           .select({
@@ -422,11 +323,6 @@ export function createEmailChangeModule(
           .from(emailChanges)
           .where(eq(emailChanges.id, changeId)),
       );
-      // The notice goes to the address the preflight read, which the swap
-      // above replaced, so it shares `previous_email`'s limit: where two
-      // changes' statements interleave (bun:sqlite runs them one at a time) it
-      // can name the other one's address. Forked with a timeout, so mailer
-      // health never reaches the response.
       const notifyPrevious = forkBackground(
         securityEventsModule
           .notifySecurityEventTo(previousEmail, "email_changed", "email-changed", { newEmail })
@@ -435,12 +331,6 @@ export function createEmailChangeModule(
             Effect.catch(() => Effect.void),
           ),
       );
-      // A commit can report a failure for a change that stands — D1 can fail
-      // a batch it has committed, and bun:sqlite runs the statements one at a
-      // time — so a failed commit still sends the notice when this request's
-      // change is on record or the account holds the address it wrote. The
-      // caller gets the failure either way, and a retry that then finds the
-      // change on record answers it without a second notice.
       const notifyIfChanged = Effect.tryPromise(() =>
         db
           .select({ email: accounts.email, recorded: sql<number>`${ownChangeRecorded}` })
@@ -459,14 +349,6 @@ export function createEmailChangeModule(
       const changed = yield* Effect.tryPromise({
         try: async () => {
           try {
-            // One batch on D1, one statement at a time on bun:sqlite. The
-            // swap goes first, so a UNIQUE(email) conflict throws before
-            // anything is written on either driver. A refused request's swap
-            // can land on bun:sqlite (or on D1, should it interleave batches)
-            // and be overwritten by the swap that stands; its change and its
-            // wipe never run. `previous_email` is the preflight's read, so
-            // with two changes committing together it can name the address
-            // before the other one.
             const [, recorded] = canBatch(db)
               ? await db.batch([swap, record, wipe, event])
               : ([await swap, await record, await wipe, await event] as const);
@@ -475,10 +357,6 @@ export function createEmailChangeModule(
             return { ok: true as const, email: newEmail };
           } catch (e) {
             const msg = driverErrorText(e);
-            // Only a uniqueness violation is a genuine caller-facing conflict
-            // (another account already claimed the address); see
-            // `UNIQUE_CONSTRAINT_ERROR` for the full justification, shared
-            // with `registration.ts`.
             if (UNIQUE_CONSTRAINT_ERROR.test(msg)) {
               return { ok: false as const, reason: "conflict" as const };
             }
@@ -494,12 +372,6 @@ export function createEmailChangeModule(
         );
       }
       if (!changed.ok) {
-        // A UNIQUE(email) conflict: another account holds the address. Map to
-        // a generic error that matches the begin-path enumeration posture.
-        //
-        // The claim has already spent the request, so a retry finds nothing
-        // to complete: the address is held by another account, and a fresh
-        // `begin` is the honest way back in should it ever come free.
         return yield* Effect.fail(
           new AuthError({ message: LINK_REFUSED, metricResult: "conflict" }),
         );
@@ -511,11 +383,6 @@ export function createEmailChangeModule(
       return { email: changed.email };
     });
 
-  /**
-   * The answer for a change already on record under `changeId`, writing its
-   * `email_changed` event if an earlier try's commit failed before it. Sends
-   * no notice: the try that committed the change sent it.
-   */
   const recordedChange = (
     accountId: string,
     newEmail: string,
@@ -555,7 +422,6 @@ export function createEmailChangeModule(
       return { email: newEmail };
     });
 
-  /** Whether the change `changeId` of `accountId` is on record. */
   const changeRecorded = (
     accountId: string,
     changeId: string,
@@ -574,32 +440,6 @@ export function createEmailChangeModule(
       return rows.length > 0;
     });
 
-  /**
-   * `POST /account/email/:requestId/complete` — finishes an email change for
-   * the tab that began, signed in as the account that began. Requires:
-   *   - the request confirmed (its link opened at the new address and the
-   *     right number picked), and still the account's pending change;
-   *   - a step-up token for `email_change` (a passkey, or a link to the
-   *     CURRENT address), checked only once the request is known to be
-   *     completable, so a stale request spends no token;
-   *   - fewer than 2 completed changes in the last 7 days, counted at the
-   *     preflight and again inside every statement of the commit.
-   *
-   * The claim fixes the id the change is recorded under. Of two completes at
-   * once one claims the request; the other is refused. The answer goes out
-   * only once this call has spent the request, so of all the calls that ever
-   * hold it exactly one answers the change. A refusal (the cap, a taken
-   * address) spends it too; any other failure keeps the claim and lets go of
-   * it, so a retry takes over at once and, finding the change already on
-   * record under the claimed id, answers it rather than committing it twice.
-   * The account's pending change is removed after the answer, once the
-   * request is spent, and only while it still names this request, so a
-   * begin since keeps its own.
-   *
-   * `currentSessionHash` is the caller's live session, which the route's
-   * live-session gate resolved: the change revokes every session but that
-   * one's device.
-   */
   const completeEmailChange = (
     accountId: string,
     profileId: string,
@@ -630,9 +470,6 @@ export function createEmailChangeModule(
         return yield* Effect.fail(new AuthError({ message: LINK_REFUSED }));
       }
 
-      // Purpose-bound: a token minted for another ceremony cannot be replayed
-      // here. The verifier also applies the post-recovery cooldown — email
-      // change is the pivot to a permanent, mailbox-independent takeover.
       yield* verifyStepUpForEmailChange(accountId, stepUpToken);
 
       const claimed = yield* links.claim(requestId, entry, {
@@ -643,8 +480,6 @@ export function createEmailChangeModule(
       if (!claimed) {
         return yield* Effect.fail(new AuthError({ message: LINK_REFUSED }));
       }
-      // The request is spent or refused for good: free the account's pending
-      // change after the answer, unless a begin since has replaced it.
       const dropPending = Effect.gen(function* () {
         yield* forkBackground(
           storeCall(stores.pendingEmailChanges, "delete", () =>
@@ -658,10 +493,6 @@ export function createEmailChangeModule(
         if (claimed.claim.accountId !== accountId || changeId === undefined) {
           return yield* Effect.fail(new AuthError({ message: LINK_REFUSED }));
         }
-        // An earlier try that committed this change and never answered it
-        // left its record: answer it rather than commit it twice. That try
-        // sent the notice when it saw the change stand; its event may have
-        // failed after the change, so it is written here if it is missing.
         const result = (yield* changeRecorded(accountId, changeId))
           ? yield* recordedChange(accountId, pending.newEmail, changeId, eventMeta)
           : yield* finishChange(
@@ -671,7 +502,6 @@ export function createEmailChangeModule(
               changeId,
               eventMeta,
             );
-        // Another call took the request over and answers it.
         if (!(yield* links.spend(requestId, claimed))) return null;
         return result;
       }).pipe(
@@ -688,11 +518,6 @@ export function createEmailChangeModule(
       return done;
     }).pipe(withEmailChange("complete"));
 
-  /**
-   * The preflight, then the commit: the account must still exist and hold
-   * fewer than two changes in the window. Read outside the commit so the
-   * write holds the writer lock briefly.
-   */
   const finishChange = (
     accountId: string,
     newEmail: string,

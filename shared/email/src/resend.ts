@@ -1,38 +1,3 @@
-/**
- * `ResendEmailLive` — production email transport (Resend HTTP API).
- *
- * Renders the template in-process and POSTs directly to Resend's REST API
- * (`https://api.resend.com/emails`, or a local emulator named by `apiUrl`). A
- * single bearer-authed call — works on workerd (no SMTP, no paid Workers plan),
- * unlike the Cloudflare Email Service transport.
- *
- * The render path, instrumented fetch, metrics and the non-2xx → tagged-failure
- * semantics match `cloudflare.ts`, so the two transports are interchangeable
- * behind the `EmailService` Tag. Neither sets a timeout; a caller that must not
- * wait wraps the send in its own.
- *
- * Unlike `cloudflare.ts`, this transport logs every failed dispatch, because
- * on a deployed Worker that line is the only record of why mail did not go: the
- * metrics export nothing there, and most callers swallow the failure. See
- * {@link logDispatchFailure} for what the line holds.
- *
- * On Workers, Cloudflare traces each POST as a `fetch` span in the request's
- * trace, beside the `email.resend.dispatch` span. The call carries no trace
- * context: Workers do not propagate it.
- *
- * SECURITY: the Resend API key is a bearer secret. It is only ever placed in
- * the `Authorization` header — never in the URL, never in span/metric
- * attributes or log annotations, never in an `EmailError.cause`. No code path
- * logs or returns it.
- *
- * The destination comes from deployment config only, never from request input,
- * so there is no SSRF surface. An `apiUrl` override can name only a loopback
- * origin (see {@link resendApiUrlProblem}): a loopback literal, or a
- * `*.localhost` name over https, where TLS refuses any host a resolver
- * wrongly sends it to. So a misconfigured Worker cannot send the key or any
- * mail to another host.
- */
-
 import { Effect, Layer } from "effect";
 
 import {
@@ -51,10 +16,8 @@ import {
 } from "./service";
 import { type RenderedEmail, renderTemplate } from "./templates";
 
-/** Resend's API origin, used whenever `apiUrl` is unset or blank. */
 const DEFAULT_RESEND_API_URL = "https://api.resend.com";
 
-/** The loopback addresses, and `localhost`, which hosts files map to them. */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
@@ -92,7 +55,6 @@ export function resendApiUrlProblem(raw: string): string | null {
   return null;
 }
 
-/** The origin to send to: the default when `apiUrl` is unset or blank. */
 function resolveApiOrigin(apiUrl: string | undefined): string {
   const raw = apiUrl?.trim();
   if (!raw) return DEFAULT_RESEND_API_URL;
@@ -104,30 +66,15 @@ function resolveApiOrigin(apiUrl: string | undefined): string {
 /** Resend accepts at most this many emails in one batch call. */
 export const RESEND_BATCH_LIMIT = 100;
 
-/** The most of an error body read for its code. Resend's are a few hundred bytes. */
 const MAX_ERROR_BODY = 4096;
 
-/**
- * A Resend error code as logged. Lower case and underscores only, so a value
- * that passes can hold no address, host or message text.
- */
 const RESEND_ERROR_CODE = /^[a-z][a-z_]{0,63}$/;
 
-/**
- * The `validation_error` messages an operator has to tell apart, each read into
- * a fixed code. Resend sends the same code and status for both, and only the
- * message says which; the message itself can name an address, so it is never
- * logged.
- */
 const RESEND_DETAILS: ReadonlyArray<readonly [RegExp, string]> = [
   [/domain is not verified/i, "domain_not_verified"],
   [/only send testing emails/i, "testing_recipients_only"],
 ];
 
-/**
- * What a refusal's body says, in fixed codes only. A key is present only when
- * its value is, so the type can be annotated onto a log line as it stands.
- */
 type ResendRefusal = {
   resendError?: string;
   resendDetail?: string;
@@ -153,11 +100,6 @@ function readRefusal(text: string): ResendRefusal {
   return refusal;
 }
 
-/**
- * The first `max` bytes of `body`, as text. Stops reading there, and lets the
- * stream go once done or once `signal` aborts, so neither a long body nor a
- * stalled one keeps the response open.
- */
 async function readCapped(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
@@ -170,7 +112,6 @@ async function readCapped(
   let size = 0;
   try {
     while (size < max) {
-      // A stream gives its chunks one read at a time; each read waits on the last.
       // eslint-disable-next-line no-await-in-loop
       const { done, value } = await reader.read();
       if (done) break;
@@ -185,13 +126,6 @@ async function readCapped(
   return new TextDecoder().decode(bytes.subarray(0, size));
 }
 
-/**
- * Read a refusal's body, bounded in size and time: a body that declares more
- * than {@link MAX_ERROR_BODY} bytes is not read at all, one that does not is
- * read no further than that, and the read gives up after two seconds. Anything
- * that goes wrong reading it — too large, too slow, not JSON — leaves the codes
- * out; it never changes the send's own failure.
- */
 const refusalOf = (response: Response): Effect.Effect<ResendRefusal> => {
   const body = response.body;
   if (body === null) return Effect.succeed({});
@@ -206,42 +140,21 @@ const refusalOf = (response: Response): Effect.Effect<ResendRefusal> => {
   );
 };
 
-/**
- * One failed dispatch, as logged: a template name, fixed codes and numbers. A
- * caller leaves out a key it has no value for rather than setting it
- * `undefined`, which a logger would print.
- */
 type DispatchFailure = ResendRefusal & {
   template: string;
   reason: EmailError["reason"];
   status?: number;
-  /** Emails in the batch call that failed; absent for a single send. */
   size?: number;
 };
 
-/**
- * Log one failed dispatch: the template, the failure's reason, the HTTP status,
- * and Resend's error code and detail when the body gave them.
- *
- * Every field is a template name, a fixed code or a number. No recipient, no
- * message text, no body, no key and no fetch error text is ever annotated, so
- * the line is safe under any logger — including Effect's default one, which a
- * caller that provides no redacting logger gets.
- */
 const logDispatchFailure = (failure: DispatchFailure): Effect.Effect<void> =>
   Effect.logError("email.dispatch_failed").pipe(Effect.annotateLogs(failure));
 
-/** A send a caller cut off, as logged. */
 type DispatchInterrupted = {
   template: string;
-  /** Present once Resend had answered. */
   status?: number;
 };
 
-/**
- * Log a send that a caller interrupted — almost always its own timeout — with
- * the status when Resend had already answered.
- */
 const logDispatchInterrupted = (
   template: string,
   status: number | undefined,
@@ -251,11 +164,6 @@ const logDispatchInterrupted = (
   return Effect.logWarning("email.dispatch_interrupted").pipe(Effect.annotateLogs(fields));
 };
 
-/**
- * The error for a refusal Resend answered: the status, and Resend's error name
- * when it passed the code pattern. Only the status and that code — never the
- * body, an address or the key. `cause` keeps the status, as callers read it.
- */
 const refusedAs = (
   reason: "rate_limited" | "dispatch_failed",
   status: number,
@@ -282,7 +190,6 @@ export interface ResendEmailConfig {
   readonly apiUrl?: string;
 }
 
-/** Resend `POST /emails` request payload. */
 interface ResendEmailPayload {
   readonly from: string;
   readonly to: ReadonlyArray<string>;
@@ -290,17 +197,9 @@ interface ResendEmailPayload {
   readonly html?: string;
   readonly text: string;
   readonly headers?: Readonly<Record<string, string>>;
-  /** Resend takes one address or a list; a send names at most one. */
   readonly reply_to?: string;
 }
 
-/**
- * Render every email into its payload. One render per distinct data object:
- * the output depends only on the template and the data, and a caller mailing
- * one record to several recipients (cire's gift summary, to each owner; a
- * change notice, to every account) passes the same object. A render failure
- * fails the whole batch before anything is sent.
- */
 const renderPayloads = (
   config: ResendEmailConfig,
   inputs: readonly SendEmailInput[],
@@ -362,12 +261,6 @@ const renderPayloads = (
 
 type BatchOutcome = "sent" | "failed" | "rate_limited";
 
-/**
- * One POST of `chunk` to the batch endpoint, with `headers` beside the bearer.
- * Succeeds with the response on a 2xx; fails on a network error or any other
- * status, recording every email of the chunk as failed or rate limited and
- * logging the refusal. `record` counts one email's outcome.
- */
 const postChunk = (
   config: ResendEmailConfig,
   batchUrl: string,
@@ -378,14 +271,12 @@ const postChunk = (
 ): Effect.Effect<Response, EmailError> =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise({
-      // The signal aborts the request when a caller's timeout interrupts.
       try: (signal) =>
         fetch(batchUrl, {
           method: "POST",
           headers: {
             ...headers,
             "Content-Type": "application/json",
-            // Bearer secret — header only. Never logged or echoed.
             Authorization: `Bearer ${config.apiKey}`,
           },
           body: JSON.stringify(chunk),
@@ -433,13 +324,6 @@ const postChunk = (
     return response;
   });
 
-/**
- * Render every email, then POST them to the batch endpoint, at most
- * {@link RESEND_BATCH_LIMIT} per call, one call after another. A render failure
- * fails the batch before anything is sent; a failed call fails it too, though
- * calls before it have gone — callers that must not double-send keep a batch
- * within one call, or use {@link sendKeyedBatch}.
- */
 const sendBatch = (
   config: ResendEmailConfig,
   batchUrl: string,
@@ -465,15 +349,8 @@ const sendBatch = (
     }
   }).pipe(Effect.withSpan("email.send_batch", { attributes: { size: inputs.length } }));
 
-/** The most of a keyed batch's 2xx body read for its `errors`. 100 ids are about 6 KB. */
 const MAX_ACCEPTED_BODY = 65_536;
 
-/**
- * The indexes Resend refused on their own in a permissive batch of `size`: the
- * distinct whole-number `errors[].index` values inside the batch. Each entry's
- * `message` can name an address, so it is never read. A body that cannot be
- * read or parsed lists none.
- */
 function refusedIndexes(text: string, size: number): ReadonlySet<number> {
   let body: unknown;
   try {
@@ -497,7 +374,6 @@ function refusedIndexes(text: string, size: number): ReadonlySet<number> {
   return refused;
 }
 
-/** A 2xx body, bounded in size and time; "" when it cannot be read in either. */
 const acceptedBodyOf = (response: Response): Effect.Effect<string> => {
   const body = response.body;
   if (body === null) return Effect.succeed("");
@@ -511,15 +387,6 @@ const acceptedBodyOf = (response: Response): Effect.Effect<string> => {
   );
 };
 
-/**
- * One batch of at most {@link RESEND_BATCH_LIMIT}, in ONE call, under
- * `idempotencyKey`, in permissive validation: Resend queues the valid emails
- * and lists the ones it refused, by index, in `errors`. Resend sends nothing
- * twice for one key within 24 hours, so a caller that did not learn the
- * outcome sends the same batch again under the same key. A batch over the
- * limit would need a second call under one key, so it fails before any
- * request.
- */
 const sendKeyedBatch = (
   config: ResendEmailConfig,
   batchUrl: string,
@@ -570,13 +437,10 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
       sendKeyedBatch(config, batchUrl, inputs, idempotencyKey),
     send: (input) =>
       Effect.suspend(() => {
-        // Set once Resend answers, so a send interrupted while its error body
-        // is being read still logs the status.
         let status: number | undefined;
         return Effect.gen(function* () {
           const started = Date.now();
 
-          // --- render (span: email.render) ---
           const rendered = yield* Effect.try({
             try: () => renderTemplate(input.template, input.data),
             catch: (cause) => new EmailError({ reason: "render_failed", cause }),
@@ -603,7 +467,6 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
             ),
           );
 
-          // --- dispatch (span: email.resend.dispatch) ---
           const message: ResendEmailPayload = {
             from: config.fromAddress ?? "noreply@osn.local",
             to: [input.to],
@@ -615,15 +478,11 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
           const payload = replyTo === undefined ? message : { ...message, reply_to: replyTo };
 
           const response = yield* Effect.tryPromise({
-            // The signal aborts the request when a caller's timeout interrupts:
-            // the wait ends and the connection is freed. A request Resend has
-            // already received may still be delivered.
             try: (signal) =>
               fetch(sendUrl, {
                 method: "POST",
                 headers: {
                   "Content-Type": "application/json",
-                  // Bearer secret — header only. Never logged or echoed.
                   Authorization: `Bearer ${config.apiKey}`,
                 },
                 body: JSON.stringify(payload),
@@ -631,7 +490,6 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
               }),
             catch: (cause) => {
               metricEmailDispatchStatus(input.template, "network");
-              // `cause` is the fetch rejection (network error) — never the key.
               return new EmailError({ reason: "api_unreachable", cause });
             },
           }).pipe(

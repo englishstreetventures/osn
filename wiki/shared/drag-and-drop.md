@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[component-lab]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-09
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns
@@ -177,7 +177,7 @@ dragged, and false again on drop or cancel.
   seating chart uses a Kobalte menu per guest. A touch drag cannot scroll the
   page mid-gesture either, so that menu is also the phone path.
 
-`shared/sortable/tests/droppable.test.tsx` holds one test per way the zone path
+`shared/sortable/tests/droppable.dom.test.tsx` holds one test per way the zone path
 can fail; the lab's **DropZones** story is where the feel is checked.
 
 ## Accessibility — this is the part to not break
@@ -285,6 +285,13 @@ and three things make sure they come off again:
 - **`onCleanup` in `DragDropProvider`**, so an unmount mid-drag tears the
   listeners down rather than leaving them firing into a disposed scope.
 
+A cancelled gesture (`pointercancel`: the OS taking over, a context menu) is not a drop, so it never calls `onDragEnd`; the row eases back to its slot.
+
+Two registrations depend on the node, not only the item:
+
+- **Unregistering checks the node as well as the id** ([context.tsx](../../shared/sortable/src/context.tsx)). An item moving between containers can mount its new node before the old one cleans up; unregistering by id alone would drop the live node, and the item would stop dragging.
+- **Grip nodes are pruned on each move, not through an `onCleanup` in `item()`** ([list.tsx](../../shared/sortable/src/list.tsx)). `item()` runs from a prop getter, so an `onCleanup` there would dispose with whichever scope read the prop and delete grips still in use.
+
 ### A dropped row settles into its slot
 
 A list row let go by a pointer eases from where it was released into the slot
@@ -362,7 +369,7 @@ happy-dom does no layout — every `getBoundingClientRect()` is zeroes, so
 `closestCenter` sees every row's centre at (0,0) and picks a collision
 arbitrarily. **The stub must also add each row's own `translate3d` offset**, the
 way a real browser's rect does: the first cut ignored transforms, which made the
-whole stride-pollution class above structurally invisible to the fast tier. `EventsEditor.reorder.test.tsx` and the package's own tests work
+whole stride-pollution class above structurally invisible to the fast tier. `EventsEditor.reorder.dom.test.tsx` and the package's own tests work
 around this by stubbing `Element.prototype.getBoundingClientRect` to return
 stacked rects derived from each row's _current_ DOM position (so they stay
 correct after a reorder), then dispatching `pointerdown` → `pointermove` × 2 →

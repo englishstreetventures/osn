@@ -10,10 +10,6 @@ import {
   startMinutes,
 } from "../../src/lib/event-guest-details";
 
-// What the drawer and the events list make of an event's run of show and
-// guest policy: the words a time is read as, the preset a select's value is
-// read back as, and which items a guest reads as after midnight.
-
 describe("clockLabel", () => {
   it("reads a 24-hour time on a 12-hour clock, as the guest's sheet does", () => {
     expect(clockLabel("00:30")).toBe("12:30 am");
@@ -52,7 +48,6 @@ describe("the policy selects", () => {
 });
 
 describe("afterMidnight", () => {
-  // 4:00 pm in Sydney, stored with its offset as the drawer stamps it.
   const START = "2026-11-20T16:00:00+11:00";
   const SYDNEY = "Australia/Sydney";
 
@@ -64,8 +59,6 @@ describe("afterMidnight", () => {
   });
 
   it("reads the start in the event's zone, not the stored offset's", () => {
-    // The same instant is 5:00 am UTC, so in London nothing after 5 am is
-    // after midnight.
     expect(afterMidnight("04:59", START, "Europe/London")).toBe(true);
     expect(afterMidnight("06:00", START, "Europe/London")).toBe(false);
   });
@@ -87,13 +80,10 @@ describe("afterMidnight", () => {
     expect(afterMidnight("", START, SYDNEY)).toBe(false);
     expect(afterMidnight("00:30", "", SYDNEY)).toBe(false);
     expect(afterMidnight("00:30", "not a date", SYDNEY)).toBe(false);
-    // A start date with its time not filled in yet is no time to count from.
     expect(afterMidnight("09:00", "2026-11-20", SYDNEY)).toBe(false);
     expect(afterMidnight("09:00", "2026-11-20", "America/Los_Angeles")).toBe(false);
   });
 
-  // A drawer of 40 items reads the start for every row on every render: the
-  // zone's clock is built once, not once a row.
   it("builds the zone's clock once, however often the start is read", () => {
     const zone = "Pacific/Chatham";
     const built = vi.spyOn(Intl, "DateTimeFormat");
@@ -122,7 +112,6 @@ describe("guestOrder", () => {
         { time: "18:00", label: "Canapés" },
       ]),
     ).toEqual(["18:00 Canapés", "21:00 Speeches", "00:30 Carriages (after midnight)"]);
-    // An hour before the start is nearly a day after it.
     expect(
       order([
         { time: "17:00", label: "Last orders" },

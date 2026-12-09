@@ -26,7 +26,6 @@ const row = (id: string, lastMessageAt: number, over: Partial<VendorEnquiryListI
 const page = (enquiries: VendorEnquiryListItem[], nextCursor: string | null = null) =>
   ({ enquiries, nextCursor }) satisfies VendorEnquiryPage;
 
-/** A fetcher answering from a queue of pages, recording the cursor of each call. */
 function scripted(...answers: Array<VendorEnquiryPage | Error>) {
   const cursors: Array<string | undefined> = [];
   const fetchPage = async (cursor?: string) => {
@@ -39,7 +38,6 @@ function scripted(...answers: Array<VendorEnquiryPage | Error>) {
   return { fetchPage, cursors };
 }
 
-/** A fetch the test settles by hand. */
 function held() {
   let resolve!: (p: VendorEnquiryPage) => void;
   const promise = new Promise<VendorEnquiryPage>((r) => (resolve = r));
@@ -73,7 +71,6 @@ describe("createEnquiryInbox", () => {
     const api = scripted(
       page([row("d", 400), row("c", 300)], "300.c"),
       page([row("b", 200), row("a", 100)], "100.a"),
-      // Back from a thread: `b` gained a message, so it is on page one now.
       page([row("b", 500, { status: "quoted" }), row("d", 400)], "400.d"),
       page([row("c", 300), row("a", 100)], "100.a"),
     );
@@ -88,8 +85,6 @@ describe("createEnquiryInbox", () => {
     expect(api.cursors).toEqual([undefined, "300.c", undefined, "400.d"]);
   });
 
-  // An organisation the vendor has left, or a wedding a couple deleted: the API
-  // stops returning its enquiries, and the inbox stops showing them.
   it("drops held rows the API no longer returns when it reads its pages again", async () => {
     const api = scripted(
       page([row("d", 400), row("c", 300)], "300.c"),
@@ -106,7 +101,6 @@ describe("createEnquiryInbox", () => {
   });
 
   it("takes page one as the whole inbox when it says there is no other", async () => {
-    // Removed from the organisation: the API answers an empty last page.
     const api = scripted(
       page([row("b", 200)], "200.b"),
       page([row("a", 100)], "100.a"),

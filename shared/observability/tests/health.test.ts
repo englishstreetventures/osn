@@ -40,10 +40,6 @@ describe("healthRoutes", () => {
     expect(body.status).toBe("not_ready");
   });
 
-  // /ready must NOT leak internal probe error messages. The
-  // response body on a thrown probe must be identical to the response
-  // body on a `return false` probe — no `reason`, no `error`, no
-  // `stack`. Operators see the underlying cause in logs.
   it("GET /ready with throwing probe returns 503 WITHOUT leaking error detail", async () => {
     const app = healthRoutes({
       serviceName: "test-svc",
@@ -56,11 +52,9 @@ describe("healthRoutes", () => {
     const res = await app.handle(new Request("http://localhost/ready"));
     expect(res.status).toBe(503);
     const text = await res.text();
-    // The secret must not appear in the body.
     expect(text).not.toContain("password");
     expect(text).not.toContain("internal-db.local");
     expect(text).not.toContain("connection refused");
-    // Shape is fixed.
     const body = JSON.parse(text) as Record<string, unknown>;
     expect(body.status).toBe("not_ready");
     expect(body.service).toBe("test-svc");

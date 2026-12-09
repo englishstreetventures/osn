@@ -1,11 +1,3 @@
-// `bun run plan:guard` as the production release runs it in musubi/infra: the
-// stack's entry, the `--` before its arguments, and its exit code, over
-// production plans in the shape `deploy --dry-run` logs them, with the live
-// read of osn-api, the billing Worker and their databases, and over a real
-// dev deploy log (shared/infra/tests/fixtures). The billing cases run the
-// same CLI in this process, with the inputs the entry passes it, so they need
-// no process of their own.
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +25,6 @@ const DEV_LOG = fileURLToPath(
   new URL("../../../shared/infra/tests/fixtures/alchemy-dev-musubi.log", import.meta.url),
 );
 
-/** The production plan step's log: Alchemy's records, the plan lines last. */
 const PRODUCTION_LOG = [
   "$ CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --dry-run",
   "[20:17:41.001] INFO: Plan · production",
@@ -47,7 +38,6 @@ const PRODUCTION_LOG = [
   "",
 ].join("\n");
 
-/** The first release that adopts osn-api and its database. */
 const ADOPTION_LOG = [
   "[20:17:45.301] INFO: Plan: 1 to create, 1 to adopted, 1 binding changes",
   "[20:17:45.301] INFO: [MusubiLanding] noop",
@@ -58,11 +48,6 @@ const ADOPTION_LOG = [
   "",
 ].join("\n");
 
-/**
- * The hosts each Worker holds now, as the domains step reads them: each the
- * host the declaration gives it, so no domain changes, whatever
- * PRODUCTION_HOST_HOLDS holds.
- */
 const LIVE_DOMAINS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
   Object.entries(PRODUCTION_DOMAINS).map(([surface, host]) => [
     surface,
@@ -70,10 +55,8 @@ const LIVE_DOMAINS: Readonly<Record<string, readonly string[]>> = Object.fromEnt
   ]),
 );
 
-/** The live read of osn-api, the billing Worker and their databases, each as its declaration states it. */
 const LIVE_STATE: LiveState = matchingLive(PRODUCTION_ADOPTED);
 
-/** The first release that adopts the billing Worker and its database, as the plan step logs it. */
 const BILLING_ADOPTION_LOG = [
   "[20:17:45.301] INFO: Plan: 1 to create, 1 to adopted, 3 to update",
   "[20:17:45.301] INFO: [BillingApi] create",
@@ -85,11 +68,6 @@ const BILLING_ADOPTION_LOG = [
   "",
 ].join("\n");
 
-/**
- * billing-db-prod's counts while nothing has migrated it: no ledger row and no
- * table of its own, every migration to apply. `present` names the ledger table
- * a failed first build leaves, Alchemy's, empty.
- */
 const emptyBillingLedger = (
   objects: number | null = 0,
   present: readonly string[] = [],
@@ -102,7 +80,6 @@ const emptyBillingLedger = (
     files: migrationFiles(BILLING_DB_MIGRATIONS, PACKAGE),
   });
 
-/** The live read before the first billing release: the placeholder Worker and the empty database. */
 const BEFORE_BILLING: LiveState = {
   ...LIVE_STATE,
   databases: {
@@ -111,7 +88,6 @@ const BEFORE_BILLING: LiveState = {
   },
 };
 
-/** The domains step's read with no host on the billing Worker yet. */
 const WITHOUT_BILLING_HOST = { ...LIVE_DOMAINS, billing_api: [] };
 
 interface GuardOptions {
@@ -125,10 +101,6 @@ interface GuardResult {
   readonly record: unknown;
 }
 
-/**
- * Writes the guard step's files for `log` and `state`, hands `run` the
- * arguments the workflow passes, and reads back the record it wrote.
- */
 function withGuardFiles(
   log: string,
   state: LiveState,
@@ -161,7 +133,6 @@ function withGuardFiles(
   }
 }
 
-/** Runs the entry over `log` as the workflow's guard step does, with no step summary file. */
 function guard(log: string, state: LiveState = LIVE_STATE, options: GuardOptions = {}) {
   return withGuardFiles(log, state, options, (args) => {
     const result = Bun.spawnSync(["bun", "run", "plan:guard", "--", ...args], {
@@ -172,7 +143,6 @@ function guard(log: string, state: LiveState = LIVE_STATE, options: GuardOptions
   });
 }
 
-/** The CLI the entry runs, in this process, with the entry's inputs and no step summary file. */
 function judge(log: string, state: LiveState, options: GuardOptions = {}) {
   return withGuardFiles(log, state, options, (args) => {
     const printed: string[] = [];
@@ -245,8 +215,6 @@ describe("plan:guard, the musubi stack's production plan guard", () => {
   }, 30_000);
 
   test("GP4: on a release that adopts nothing, refuses a live Durable Object class no declared binding names", () => {
-    // What a declaration that dropped its binding looks like after the first
-    // release: the plan shows an update, and the live Worker still hosts the class.
     const osnApi = LIVE_STATE.workers.OsnApi!;
     const result = guard(
       [
@@ -289,8 +257,6 @@ describe("plan:guard, the musubi stack's production plan guard", () => {
       ]),
       domains: [],
     });
-    // The host not yet on the placeholder: listed on a release dispatched by
-    // hand, refused on a scheduled one.
     const byHand = judge(BILLING_ADOPTION_LOG, BEFORE_BILLING, { domains: WITHOUT_BILLING_HOST });
     expect(errors(byHand.stdout)).toEqual([]);
     expect(byHand.record).toMatchObject({
@@ -356,8 +322,6 @@ describe("plan:guard, the musubi stack's production plan guard", () => {
   });
 
   test("GP8: after a first migrate step that failed, the next release still builds billing-db-prod while it adopts the billing Worker, and refuses once the Worker is in state", () => {
-    // The failed step left BillingDb's state row behind, so Alchemy plans it as
-    // an update; the deploy never ran, so the Worker is still adopted.
     const retry = BILLING_ADOPTION_LOG.replace(
       "Plan: 1 to create, 1 to adopted, 3 to update",
       "Plan: 1 to create, 4 to update",
@@ -380,8 +344,6 @@ describe("plan:guard, the musubi stack's production plan guard", () => {
       expect(result.stdout).toContain(
         `billing-db-prod is empty: ${present.length === 0 ? "no migration ledger and no schema object" : "an empty __alchemy_migrations and no other schema object"} of its own, so the migrate step builds it from its ${pending === 1 ? "1 migration" : `${pending} migrations`}`,
       );
-      // The Worker in state: a deployment has run against the database, so an
-      // empty one is a database that lost what it held.
       const deployed = judge(
         retry
           .replace("Plan: 1 to create, 4 to update", "Plan: 5 to update")

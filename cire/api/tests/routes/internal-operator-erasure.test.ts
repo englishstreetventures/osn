@@ -22,14 +22,6 @@ import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * An operator erases a payout account holder's Cire data, all but the held
- * seat, without the person signing in: `POST /internal/erase-cire-data`,
- * behind a bearer secret only a run puts on the Worker. Every refusal writes
- * nothing, and a bystander account on the same weddings is never touched.
- */
-
-// A test bearer, long enough to turn the route on; repeated, so no scanner reads it as a key.
 const SECRET = "operator-erasure-".repeat(3);
 const WRONG = "wrong-bearer-".repeat(4);
 const PATH = "/internal/erase-cire-data";
@@ -45,7 +37,6 @@ const BYSTANDER = "usr_bystander";
 
 type Accounts = Readonly<Record<string, string | "fail">>;
 
-/** osn-api's account lookup as the bridge answers it: an account, none, or a failure. */
 function bridge(accounts: Accounts = { [P]: ACCOUNT, [P2]: ACCOUNT }): OsnRemovalBridge {
   return {
     begin: () => Promise.reject(new Error("not asked")),
@@ -60,7 +51,6 @@ function bridge(accounts: Accounts = { [P]: ACCOUNT, [P2]: ACCOUNT }): OsnRemova
   };
 }
 
-/** A limiter whose bucket is already empty, counting what spends it. */
 function exhaustedLimiter(): RateLimiterBackend & { readonly checks: string[] } {
   const checks: string[] = [];
   return {
@@ -95,7 +85,6 @@ function wedding(db: TestDb, id: string, owners: readonly string[]) {
   });
 }
 
-/** `weddingId`'s money gifts are paid into a Stripe account `profile` connected. */
 function holds(db: TestDb, weddingId: string, profile: string) {
   db.insert(registrySettings)
     .values({
@@ -121,11 +110,6 @@ function signedIn(db: TestDb, profile: string) {
     .run();
 }
 
-/**
- * The holder P on `w_held` (owner, connected its account, OTHER owns it too),
- * owner beside OTHER on `w_shared`, editor on `w_edit`; a bystander sits on
- * all three, and both are signed in.
- */
 function seedHolder(db: TestDb) {
   wedding(db, "w_held", [OTHER, P]);
   holds(db, "w_held", P);
@@ -138,7 +122,6 @@ function seedHolder(db: TestDb) {
   signedIn(db, BYSTANDER);
 }
 
-/** Every row of every table, so a refusal that writes anything shows. */
 const everyRow = (db: TestDb) =>
   Object.fromEntries(
     db
@@ -173,7 +156,6 @@ function setup(
   const db = createDb(":memory:");
   seed(db);
   const store = memoryDeletionRecordStore();
-  // Every members-changed signal: its wedding topic, and whose sockets it closes.
   const signalled: { topic: string; revoked: readonly string[] }[] = [];
   const realtimeHub: HubNamespace = {
     getByName: (topic) => ({
@@ -196,7 +178,6 @@ function setup(
   return { db, store, app, signalled };
 }
 
-/** The call, with `headers` in place of the operator's bearer. */
 const send = (
   app: ReturnType<typeof createApp>,
   body: unknown,
@@ -216,7 +197,6 @@ const post = (
 
 const requests = (result: string) => counterValue(CIRE_METRICS.operatorErasureRequests, { result });
 
-/** Runs `call` and returns what it answered and how much the counter for `result` rose. */
 async function counted(result: string, call: () => Promise<Response>) {
   const before = await requests(result);
   const res = await call();
@@ -444,7 +424,6 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
 
   it("keeps a wedding left to the account alone since its answers were read, and asks about it on the next call", async () => {
     const h = setup({}, (db) => wedding(db, "w1", [P, OTHER]));
-    // The other owner steps down after the route's read, before the wedding's batch.
     beforeStatement(h.db, /^update "weddings" set "deleted_at"/i, () => {
       h.db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, OTHER)).run();
     });
@@ -545,8 +524,6 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       { weddingId: "w_shared", role: "viewer" },
     ]);
     expect(await requests("done")).toBe(done + 1);
-    // The weddings the person left close their sockets; the one they still
-    // own is not signalled.
     expect(h.signalled.map((s) => [s.topic.replace(/^\D*:/, ""), s.revoked]).toSorted()).toEqual([
       ["w_edit", [P]],
       ["w_shared", [P]],
@@ -573,7 +550,6 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       finished: true,
     });
 
-    // A second call writes no seat away and names the same wedding.
     const again = await post(h.app, { profileIds: [P] });
     expect(again.status).toBe(200);
     expect(await jsonBody(again)).toMatchObject({
@@ -613,7 +589,6 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
     expect(await jsonBody(second)).toMatchObject({ status: "done", keptSeats: [] });
     expect(seatsOf(h.db, P)).toEqual([]);
 
-    // Each call is its own record; the first says it did not finish.
     const [part, rest] = h.store.records() as Extract<
       DeletionRecord,
       { kind: "cire_data_erased" }
@@ -643,7 +618,6 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
     failing.restore();
     expect(failing.failed()).toBeGreaterThan(0);
     expect(rose).toBe(1);
-    // The failure is logged by the error's tag alone.
     expect(logs).toContain("operator erasure failed");
     expect(logs).toContain("tag: AccountErasureError");
     expect(res.status).toBe(500);
@@ -657,7 +631,6 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       deletedWeddings: [],
       removedSeats: [{ weddingId: "w_shared", profileId: P }],
       unsettledWeddings: [],
-      // The clean-up's batch was sent when the call failed.
       cleanUp: "unsettled",
       finished: false,
     });
@@ -696,7 +669,6 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
     for (const named of [P, P2, ACCOUNT, OTHER, BYSTANDER, "Wedding w_"]) {
       expect(logs).not.toContain(named);
     }
-    // What it does say: the refusal, then the erasure with its kept count.
     expect(logs).toContain("operator erasure refused: open actions");
     expect(logs).toContain("unanswered: 1");
     expect(logs).toContain("operator erasure: done");

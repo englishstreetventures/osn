@@ -6,17 +6,6 @@ import { OsnAuth, type OsnAuthService } from "../src/service";
 import { Storage, createEphemeralStorage } from "../src/storage";
 import { untilSettled } from "./helpers/fake-sleeps";
 
-/**
- * What the client keeps in storage: the stored account, and never a token.
- *
- * Page script can read storage, so a token there is a token any injected
- * script can carry off the page. The stored account holds only what a reload
- * needs that is not a credential — whether a session is held, and the profile
- * the page was on — and a reload gets its token from the HttpOnly cookie
- * (NEW-FEAT.md F39–F42b). A runtime built on storage another runtime used
- * stands for a reload.
- */
-
 const ISSUER = "https://osn.example.com";
 const API = `${ISSUER}/thing`;
 const KEY = "@osn/client:account_session";
@@ -30,7 +19,6 @@ afterEach(() => {
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-/** An unsigned JWT: the client reads `sub`, `iat` and `exp` without verifying. */
 function jwt(claims: { sub: string; n: number; aud?: string }): string {
   const enc = (o: object) =>
     btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
@@ -49,11 +37,9 @@ interface Call {
   init: RequestInit;
 }
 
-/** Every token and ID token the stub issuer handed out, to look for in storage. */
 let issued: string[] = [];
 let grants = 0;
 
-/** `/token`: a fresh access token and ID token for the profile the grant named, else the default. */
 function grant(call: Call): Response {
   grants += 1;
   const sub = new URLSearchParams(String(call.init.body)).get("profile_id") ?? DEFAULT;
@@ -77,7 +63,6 @@ const profile = (id: string) => ({
   avatarUrl: null,
 });
 
-/** Stubs `fetch`: `/token` and the profile routes as osn-api answers them, anything else 200. */
 function stubFetch(token: (call: Call) => Response | Promise<Response> = grant) {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -111,7 +96,6 @@ const namedProfile = (call: Call | undefined) =>
 const bearer = (call: Call | undefined) =>
   call ? new Headers(call.init.headers).get("authorization") : null;
 
-/** A `Storage` over `inner` that records every value written. */
 function recording(inner = createEphemeralStorage()) {
   const writes: string[] = [];
   const layer = Layer.effect(
@@ -153,7 +137,6 @@ describe("the stored account", () => {
     const storage = recording();
     const runtime = page(storage.layer);
 
-    // Sign-in hands the page a session; the page renews, switches, deletes.
     const signIn = jwt({ sub: DEFAULT, n: 0 });
     const signInId = jwt({ sub: DEFAULT, n: 0, aud: "musubi" });
     issued.push(signIn, signInId);
@@ -169,7 +152,6 @@ describe("the stored account", () => {
     await run(runtime, (auth) => auth.switchProfile(OTHER));
     await runtime.authFetch(API);
     await run(runtime, (auth) => auth.deleteProfile(OTHER));
-    // A reload on the same storage.
     const reloaded = page(storage.layer);
     expect(await run(reloaded, (auth) => auth.loadSession())).not.toBeNull();
     await reloaded.authFetch(API);
@@ -256,7 +238,6 @@ describe("the stored account", () => {
   });
 
   it("F42: a reload whose grant is refused is signed out and forgets the stored account", async () => {
-    // A browser with no marker cookie: with no stored account, a load sends nothing.
     vi.stubGlobal("document", { cookie: "" });
     const fetches = stubFetch(() =>
       json(400, { error: "invalid_grant", message: "AuthError: Invalid or expired session" }),
@@ -268,7 +249,6 @@ describe("the stored account", () => {
     expect(read(storage)).toBeNull();
     expect(fetches.to("/token")).toHaveLength(1);
 
-    // The next reload has nothing to redeem and asks for nothing.
     expect(await run(page(storage), (auth) => auth.loadSession())).toBeNull();
     expect(fetches.to("/token")).toHaveLength(1);
   });
@@ -277,18 +257,15 @@ describe("the stored account", () => {
     const fetches = stubFetch(() => json(503, { error: "upstream" }));
     const storage = createEphemeralStorage();
     write(storage, { hasSession: true, activeProfileId: DEFAULT });
-    // `Date` too, so the faked clock's reading shows how long the pause is.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 
     const loading = run(page(storage), (auth) => auth.loadSession());
-    // The first grant has been answered once its retry's pause begins.
     for (let turn = 0; turn < 100 && vi.getTimerCount() === 0; turn++) {
       await vi.advanceTimersByTimeAsync(0);
     }
     expect(fetches.to("/token")).toHaveLength(1);
     const paused = Date.now();
     await vi.advanceTimersToNextTimerAsync();
-    // The retry waits before it sends.
     expect(Date.now() - paused).toBeGreaterThan(0);
 
     expect(await untilSettled(loading)).toBeNull();

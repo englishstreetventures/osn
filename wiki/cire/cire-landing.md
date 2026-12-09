@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-11-18
+last-reviewed: 2026-12-09
 ---
 
 # Cire Landing
@@ -388,6 +388,7 @@ you scroll past them**.
   over CSS `view()` scroll-timelines because SVG sub-elements aren't reliably
   tracked by view-timelines, and the JS map gives exact per-vine document
   positioning. The `lib/vines/` math is unit-tested for determinism.)
+- **Width changes only.** `VineCanvas.tsx` regenerates the field on a real width change. A height-only resize, as when a phone's URL bar shows or hides during a scroll, keeps the field, so nothing rebuilds mid-scroll.
 
 ## Imagery
 
@@ -523,6 +524,7 @@ platform is a product decision, not a migration — see [[cire]].
   `cire/landing/turbo.json` reruns when those files change; `test` runs the rest
   ([[testing-patterns#Tests that read files outside their package]]).
   `test:run` runs both.
+- **happy-dom, not jsdom.** The landing's tests run under happy-dom (`vitest.config.ts`): jsdom has no `<dialog>` and no `showModal`, so the demo's `Modal` cannot open there.
 - **To look at it**, run `CLAUDECODE= bun run dev:cire-landing` (or
   `PORT=<port> bun run --cwd cire/landing dev:app` beside a running E2E stack,
   which holds 4323). `dev:landing` is `@musubi/landing`, a different site.

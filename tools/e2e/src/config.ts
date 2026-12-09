@@ -1,11 +1,3 @@
-/**
- * Every fixed value the suite runs on, in one place: where the artifact lands,
- * the clock, the ports, the seeded identities and the shared secrets.
- *
- * Imported by the launcher (Bun) and by the flows (Playwright, under Node), so
- * it holds plain data and `node:` imports only.
- */
-
 import { resolve } from "node:path";
 
 /** Repository root, from `tools/e2e/src/`. */
@@ -19,17 +11,6 @@ export const TRACE_DIR = resolve(ARTIFACT_DIR, "traces");
 export const LOG_DIR = resolve(ARTIFACT_DIR, "logs");
 export const STATE_DIR = resolve(ARTIFACT_DIR, "state");
 
-/**
- * Where the suite's clock starts: a fixed instant, so seeded deadlines and
- * "must be in the future" checks resolve the same way on every run. Two runs
- * set `E2E_REAL_CLOCK_T0` to their real start before they load this file. The
- * run against Stripe's test mode (`src/stripe-test-mode-launcher.ts`): Stripe
- * refuses a Checkout session that closes before real now plus 30 minutes, and
- * cire-api refuses an event Stripe signed more than five minutes from its own
- * now. The guests-speed timing run (`src/perf-launcher.ts`): its page keeps
- * the real clock, since a faked one would change what is timed, so the
- * servers must agree with it. Read once, here; anything set later is not seen.
- */
 function clockStart(value: string | undefined): number {
   if (value === undefined) return Date.parse("2026-10-01T00:00:00.000Z");
   if (!/^[0-9]+$/.test(value)) {
@@ -167,7 +148,7 @@ export const PORTS = {
    * `throughKeyOnlyCireApi`. Not a dev app.
    */
   cireApiKeyOnly: 4594,
-  /** The billing Worker stand-in cire-api's `BILLING` calls go to (`src/billing.ts`). Not a dev app. */
+  /** The billing Worker stand-in cire-api's and osn-api's `BILLING` calls go to (`src/billing.ts`). Not a dev app. */
   billing: 4595,
   /** The zap-api stand-in cire-api's vendor chat calls go to (`src/zap.ts`). Not a dev app. */
   zap: 4596,
@@ -472,9 +453,6 @@ export const CIRE_ORGANISER = {
     accountId: "acct_e2e_absent",
     kit: { hostId: "whost_wed_e2e_absent_kit", profileId: "usr_e2e_kit" },
   },
-  /** A reception with one seating plan, in use: Ada and Bo Alpha at Table 1,
-   *  Cy Charlie at Table 2, all three having said yes. And an after party,
-   *  inviting Ada, with no plan yet. */
   /**
    * A Gold wedding dated 2099-06-20, for counting what the portal reads as the
    * owner moves between views (`seedE2eCache` in cire/api/src/db/setup.ts): the
@@ -623,9 +601,10 @@ export const CIRE_ORGANISER = {
 
 /**
  * The customer reference the billing Worker knows an organisation by, as
- * cire-api builds it: the OSN issuer's origin, a colon, the organisation id
- * (`cire/api/src/services/billing.ts`). The stack's cire-api trusts the
- * stack's osn-api.
+ * cire-api and osn-api build it: the OSN issuer's origin, a colon, the
+ * organisation id (`cire/api/src/services/billing.ts`,
+ * `osn/api/src/services/organisation-billing.ts`). The stack's cire-api trusts
+ * the stack's osn-api, whose issuer is its own origin.
  */
 export const billingRef = (orgId: string): string => `${ORIGINS.osnApi}:${orgId}`;
 
@@ -848,7 +827,6 @@ export const RECOVERY_PERSON = {
   passkeyUserId: "pku_e2e_recover",
   handle: "e2e_recover",
   name: "Recover E2E",
-  // base64url of "e2e lost phone credential".
   lostPasskey: { id: "pk_e2e_lost", credentialId: "ZTJlIGxvc3QgcGhvbmUgY3JlZGVudGlhbA" },
 } as const;
 
@@ -865,7 +843,6 @@ export const RECOVERY_LEAVE_PERSON = {
   passkeyUserId: "pku_e2e_recleave",
   handle: "e2e_recleave",
   name: "Recover Leave E2E",
-  // base64url of "e2e lost laptop credential".
   lostPasskey: { id: "pk_e2e_lost_laptop", credentialId: "ZTJlIGxvc3QgbGFwdG9wIGNyZWRlbnRpYWw" },
 } as const;
 

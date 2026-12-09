@@ -5,53 +5,18 @@ import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The arriving view's fade in the module panel (`view-arrive`, `global.css`),
- * in the real `ModuleShell` under the real `TopBar`
- * (`test-support/organiser-page.tsx`). The panel keeps its box and moves its
- * height; the view a change of module or sub-tab mounts fades in over it.
- * What is checked, reading the view's computed `opacity` on every frame:
- *
- * - the view the page opens on is at full opacity from its first frame;
- * - a sub-tab press, made deep in a list with the stack stuck, fades the new
- *   view in from below 1 to 1 and never back down, while the view bar stays the
- *   thing painted at its own centre and the view's head row stays at or below
- *   the bar's foot;
- * - a module change to a view with no `Suspense` (Guests to Budget) fades the
- *   new view in the same way;
- * - a view taking over from its `Suspense` fallback fades in too;
- * - the run sheet, whose own root swaps its loading row for the day, shows the
- *   day at once: only the view the change mounted fades;
- * - under reduced motion the new view's first frame is already at 1;
- * - the invite builder, kept mounted across its views, does not fade when the
- *   first change of the session is one of its own sub-tabs;
- * - the guests and events editors' save bars, portalled to `<body>`, are
- *   outside the faded box and drawn at full opacity while the view around
- *   their fields fades.
- *
- * Artifacts: a filmstrip of a sub-tab press at 390 and 1280, light and dark,
- * in `e2e-artifacts/cire-host/view-arrive/` at the repository root: the
- * window just after the press, two pictures mid-fade and one at rest, slowed
- * twentyfold so each lands where it is meant to; and
- * `cire/host/.vitest/view-arrive/results.json`, one pass or fail per named
- * check, with no measured values so a rerun writes the same file. Both are
- * gitignored.
- */
-
 const { authFetch, seatingGate } = vi.hoisted(() => {
   let open: () => void = () => {};
   let reads = 0;
   return {
     authFetch: vi.fn(),
     seatingGate: {
-      /** A read held until `open`: a new one for each mount of the view. */
       next: () => {
         reads += 1;
         return new Promise<true>((resolve) => {
           open = () => resolve(true);
         });
       },
-      /** How many reads the view has made in this page. */
       reads: () => reads,
       open: () => open(),
     },
@@ -86,14 +51,6 @@ vi.mock("@cire/invite-designs", () => ({
   DESIGNS: [{ id: "classic", name: "Classic", tier: "free" }],
   DEFAULT_DESIGN_ID: "classic",
 }));
-// The Seating view suspends on a read made as it mounts, held until a test
-// lets it land, so the module's `Suspense` fallback is on screen first. The
-// hold is the view's read rather than its chunk: `ModuleShell`'s `lazy()`
-// keeps the chunk for the page's life, so a second run of the test in the same
-// page would find it loaded and see no fallback, while a read is made afresh
-// on every mount. The shell's boundary shows its fallback, and the view takes
-// over from it, the same way whichever one suspends. What lands is a plain
-// view: the fade belongs to the shell, not to what the view draws.
 vi.mock("../../src/components/SeatingView", () => ({
   default: () => {
     const [landed] = createResource(seatingGate.next);
@@ -125,11 +82,9 @@ const FULL: PageRoutes = {
   households: HOUSEHOLDS_300,
 };
 
-/** A run sheet with nothing timed: the view draws its empty day. */
 const EMPTY_RUN_SHEET = { scope: "full", viewerHostId: null, items: [], people: [] };
 const EMPTY_DAY = "Nothing is timed for the day yet.";
 
-/** Every invite section empty: the builder's own fixture. */
 const EMPTY_CUSTOMISATION = {
   designId: "classic",
   hero: { title: null, subtitle: null, imageUrl: null },
@@ -144,10 +99,8 @@ const EMPTY_CUSTOMISATION = {
   },
 };
 
-// ── The record ───────────────────────────────────────────────────────────────
 const results: Record<string, "pass" | "fail"> = {};
 
-/** Assert `ok`, and write the outcome under `name` for the artifact. */
 function expectPass(name: string, ok: boolean, detail = "") {
   results[name] = ok ? "pass" : "fail";
   expect(ok, `${name}${detail ? ` — ${detail}` : ""}`).toBe(true);
@@ -180,7 +133,6 @@ afterAll(async () => {
   );
 });
 
-// ── Page helpers ─────────────────────────────────────────────────────────────
 const frames = (n = 2) =>
   new Promise<void>((resolve) => {
     const step = (left: number) =>
@@ -195,13 +147,9 @@ function render(opts: PageOptions, routes: PageRoutes = FULL) {
 
 const rect = (el: Element) => el.getBoundingClientRect();
 const viewBar = () => document.querySelector<HTMLElement>("[data-view-bar]")!;
-/** The panel's measured box: the views are its children. */
 const arrivals = () => document.querySelector<HTMLElement>(".view-arrive")!;
-/** The panel's first child, or `null` before the panel is drawn. */
 const firstView = () => document.querySelector(".view-arrive")?.firstElementChild ?? null;
 const opacity = (el: Element) => Number.parseFloat(getComputedStyle(el).opacity);
-/** How opaque `el` is drawn inside the panel: its opacity times every
- *  ancestor's, up to the view the panel holds. */
 function shown(el: Element): number {
   let product = 1;
   for (let node: Element | null = el; node && node !== arrivals(); node = node.parentElement) {
@@ -210,11 +158,6 @@ function shown(el: Element): number {
   return product;
 }
 
-/**
- * Wait until a Guests tab has drawn its list. The household list and the
- * editor's cards draw only those near the screen, so each is in once a few
- * are drawn, the read is no longer busy, and the page is as long as all 300.
- */
 async function loaded(sub: "list" | "edit") {
   const selector = sub === "list" ? "[data-household-bar]" : "[data-card-head]";
   const drawn = () =>
@@ -226,7 +169,6 @@ async function loaded(sub: "list" | "edit") {
   await frames();
 }
 
-/** A picture of the window, not the whole page, to `SHOTS/<name>.png`. */
 async function screenshotWindow(name: string) {
   const frame = document.createElement("div");
   frame.style.cssText = "position:fixed;inset:0;pointer-events:none";
@@ -235,7 +177,6 @@ async function screenshotWindow(name: string) {
   frame.remove();
 }
 
-/** Whether `el` is the thing painted at its own centre. */
 function onTop(el: Element): boolean {
   const r = rect(el);
   const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -243,19 +184,12 @@ function onTop(el: Element): boolean {
 }
 
 interface Frame {
-  /** The panel's first child this frame; `null` while it has none. */
   view: Element | null;
   opacity: number;
-  /** The view bar is painted at its own centre, where a module has one. */
   barOnTop: boolean;
-  /** The view's head row is at or below the bar's foot, where it has one. */
   headClear: boolean;
 }
 
-/**
- * Read every frame from the next one until `stop()`: the panel's first child,
- * its opacity, and how it sits against the view bar.
- */
 function sampleFrames() {
   const out: Frame[] = [];
   let running = true;
@@ -281,7 +215,6 @@ function sampleFrames() {
   };
 }
 
-/** Wait until the events list is drawn: every event's row. */
 async function eventsListed() {
   await vi.waitFor(
     () => expect(arrivals().textContent).toContain("Sangeet night and welcome dinner"),
@@ -290,7 +223,6 @@ async function eventsListed() {
   await frames();
 }
 
-/** Wait until the events editor has its rows: its actions stay invisible until then. */
 async function eventsEditing() {
   await vi.waitFor(
     () => {
@@ -302,7 +234,6 @@ async function eventsEditing() {
   await eventsListed();
 }
 
-/** The two editors whose save bars portal to `<body>`, and how each is made dirty. */
 const EDITORS = [
   {
     module: "guests",
@@ -323,7 +254,6 @@ const EDITORS = [
   },
 ] as const;
 
-/** The frames from the first one that draws `view`, until it has no running transition. */
 async function framesOf(sampler: ReturnType<typeof sampleFrames>, view: () => Element | null) {
   await vi.waitFor(
     () => {
@@ -340,11 +270,9 @@ async function framesOf(sampler: ReturnType<typeof sampleFrames>, view: () => El
   return sampler.out.filter((f) => f.view === el);
 }
 
-/** Whether the opacity never falls from one frame to the next. */
 const rising = (seen: Frame[]) =>
   seen.every((f, i) => i === 0 || f.opacity >= seen[i - 1]!.opacity);
 
-// ── The fade ─────────────────────────────────────────────────────────────────
 describe("a view arriving in the module panel", () => {
   it("does not fade the view the page opens on", async () => {
     await page.viewport(1280, 800);
@@ -415,8 +343,6 @@ describe("a view arriving in the module panel", () => {
     await loaded("list");
     const reads = seatingGate.reads();
     shell.setModule("seating");
-    // Until the view has mounted and made its read, the fallback on screen can
-    // be the chunk's, which the view's own replaces.
     await vi.waitFor(() => expect(seatingGate.reads()).toBe(reads + 1));
     const fallback = await vi.waitFor(() => {
       const el = arrivals().querySelector('[aria-busy="true"]');
@@ -444,8 +370,6 @@ describe("a view arriving in the module panel", () => {
     await page.viewport(1280, 800);
     const shell = render({ module: "guests", sub: "list" });
     await loaded("list");
-    // The run sheet's read, held until the view is up and showing its own
-    // loading row.
     const routed = authFetch.getMockImplementation()!;
     let release = () => {};
     const held = new Promise<void>((resolve) => {
@@ -533,7 +457,6 @@ describe("a view arriving in the module panel", () => {
       await page.viewport(1280, 800);
       render({ module: editor.module, sub: "list" });
       await editor.listed();
-      // Slowed, so the fade is still running when the editor has its fields.
       document.documentElement.style.setProperty("--motion-scale", "40");
       await userEvent.click(within(viewBar()).getByRole("tab", { name: "Edit" }));
       await editor.editing();
@@ -562,7 +485,6 @@ describe("a view arriving in the module panel", () => {
   }
 });
 
-// ── The pictures ─────────────────────────────────────────────────────────────
 describe("the fade, as a reviewer sees it", () => {
   for (const width of [390, 1280] as const) {
     for (const theme of ["light", "dark"] as const) {
@@ -571,8 +493,6 @@ describe("the fade, as a reviewer sees it", () => {
         document.documentElement.dataset.theme = theme;
         render({ module: "guests", sub: "list" });
         await loaded("list");
-        // Slowed twentyfold, so each picture lands where it is meant to
-        // whatever the machine; the last waits for the fade to end.
         document.documentElement.style.setProperty("--motion-scale", "20");
         const before = arrivals().firstElementChild;
         await userEvent.click(within(viewBar()).getByRole("tab", { name: "RSVPs" }));

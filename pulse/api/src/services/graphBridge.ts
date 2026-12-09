@@ -21,52 +21,19 @@ export interface ProfileDisplay {
   avatarUrl: string | null;
 }
 
-// ---------------------------------------------------------------------------
-// Internal — key management and HTTP helpers
-// ---------------------------------------------------------------------------
-
-// The bridge to the OSN social graph over ARC-authenticated HTTP. Pulse's
-// services make their graph calls through here, so the transport stays in this
-// file; `lib/osn-bridge.ts` makes the leave-app calls, with its own key.
-//
-// Auth: an ephemeral key with self-registration. A fresh P-256 key pair is
-// made per process or Worker isolate, and its public key is registered with
-// `POST /graph/internal/register-service`, authenticated by the shared
-// `INTERNAL_SERVICE_SECRET`. No private key in any file. The Bun host
-// (`local.ts`) keeps the key registered with `startKeyRotation()`; the Worker,
-// whose timers do not outlive a request, with `registerNewGraphKey()` through
-// `lib/worker-arc-keys.ts`.
-//
-// Every call to osn-api goes through `osnFetch()` (`lib/osn-api-url.ts`).
-
-// ---------------------------------------------------------------------------
-// Key-pair singleton — Promise-based so concurrent startup callers collapse
-// onto a single in-flight generation (fixes the async TOCTOU race).
-// ---------------------------------------------------------------------------
-
 const HOUR_MS = 3_600_000;
 const DEFAULT_KEY_TTL_HOURS = 24;
 const DEFAULT_ROTATION_BUFFER_HOURS = 2;
-/** A Worker registration with no answer by then is abandoned. */
 const REGISTRATION_TIMEOUT_MS = 10_000;
 
 interface KeyInit {
   privateKey: CryptoKey;
   publicKey: CryptoKey;
-  /** UUID that becomes the `kid` JWT header field. */
   keyId: string;
-  /** Unix ms when osn-api stops accepting the key. */
   expiresAt: number;
-  /** Unix ms when it is replaced. */
   rotateAt: number;
 }
 
-/**
- * A new key. Its life is `KEY_TTL_HOURS` (default 24) and it is replaced
- * `KEY_ROTATION_BUFFER_HOURS` (default 2) before its end, both read now,
- * since workerd fills `process.env` only inside a handler, and both bounded
- * as `lib/arc-key-life.ts` says.
- */
 async function newKey(): Promise<KeyInit> {
   const pair = await generateArcKeyPair();
   const life = keyLifeMs(process.env.KEY_TTL_HOURS, DEFAULT_KEY_TTL_HOURS);
@@ -92,24 +59,6 @@ function initKeys(): Promise<KeyInit> {
   return _keyInitPromise;
 }
 
-/**
- * Scopes this key's registration carries.
- *
- * ⚠ This is the FULL pulse-api scope union, not just what the graph bridge
- * itself mints (`graph:read` for connections/profile-displays,
- * `graph:resolve-account` for the profileId → accountId lookup).
- * osn-api stores `allowedScopes` PER SERVICE
- * (`service_accounts` row, upsert = full replace) — not per key — and
- * pulse-api registers TWO keys under the same `serviceId` (this one and the
- * leave-app key in `lib/outbound-arc.ts`). If the two registrations carried
- * disjoint scope sets, whichever landed last (boot race, 24h rotation) would
- * clobber the other's grants and fail-close its S2S calls at random. Both
- * call sites therefore register the same union; keep them in lockstep with
- * `lib/outbound-arc.ts` `ALLOWED_SCOPES`.
- *
- * Tokens are still minted with the MINIMAL scope per call (`arcAuthHeader`
- * below defaults to `graph:read`); the union applies only to the registration.
- */
 const REGISTERED_SCOPES = "graph:read,graph:resolve-account,step-up:verify,app-enrollment:write";
 
 async function arcAuthHeader(scope: string = "graph:read"): Promise<string> {
@@ -122,10 +71,6 @@ async function arcAuthHeader(scope: string = "graph:read"): Promise<string> {
   });
   return `ARC ${token}`;
 }
-
-// ---------------------------------------------------------------------------
-// HTTP helpers
-// ---------------------------------------------------------------------------
 
 async function osGet<T>(path: `/${string}`): Promise<T> {
   const res = await osnFetch(path, {
@@ -149,16 +94,6 @@ async function osPost<T>(path: `/${string}`, body: unknown, signal?: AbortSignal
   return res.json() as Promise<T>;
 }
 
-// ---------------------------------------------------------------------------
-// Startup self-registration (ephemeral key path)
-// ---------------------------------------------------------------------------
-
-/**
- * `INTERNAL_SERVICE_SECRET`, or `undefined` when it is unset in local
- * development (`isLocalDevelopment`). Throws when it is unset on a deployed
- * tier, so a misconfigured deploy fails at registration rather than on the
- * first S2S call.
- */
 function serviceSecret(): string | undefined {
   const secret = process.env.INTERNAL_SERVICE_SECRET;
   if (secret) return secret;
@@ -168,10 +103,6 @@ function serviceSecret(): string | undefined {
   );
 }
 
-/**
- * Registers `key` with osn-api under the full scope union. Throws on any
- * answer but 2xx, and when `signal` aborts.
- */
 async function register(secret: string, key: KeyInit, signal?: AbortSignal): Promise<void> {
   const publicKeyJwk = await exportKeyToJwk(key.publicKey);
   const res = await osnFetch("/graph/internal/register-service", {
@@ -194,15 +125,6 @@ async function register(secret: string, key: KeyInit, signal?: AbortSignal): Pro
   }
 }
 
-/**
- * Registers the current public key with osn/api on startup.
- *
- * Returns `false` when `INTERNAL_SERVICE_SECRET` is unset in local
- * development — the caller logs a warning and the process continues so
- * developers can boot pulse-api without a fully wired osn/api. Throws on a
- * deployed tier so misconfiguration is caught immediately at boot rather
- * than failing silently on the first S2S call.
- */
 async function registerWithOsnApi(): Promise<boolean> {
   const secret = serviceSecret();
   if (!secret) return false;
@@ -242,26 +164,13 @@ export async function registerNewGraphKey(): Promise<
   return { expiresAt: key.expiresAt, rotateAt: key.rotateAt };
 }
 
-/** The longest delay `setTimeout` keeps; a longer one fires at once. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-/**
- * Schedules the key's rotation at `rotateAtMs`. On failure, `rotateKey`
- * retries in 5 minutes.
- */
 function scheduleRotation(rotateAtMs: number): void {
   const delay = Math.min(Math.max(rotateAtMs - Date.now(), 0), MAX_TIMER_MS);
   setTimeout(() => void rotateKey(), delay).unref?.();
 }
 
-/**
- * Allowlist of network-level fetch failure codes. Bun (and Node) surface
- * these on the thrown `Error.code` for DNS / TCP failures; our own thrown
- * HTTP-status errors have no `code` field. Keeping this as an explicit
- * allowlist (rather than "any string code") makes the retry-vs-crash
- * decision auditable and prevents an unrelated `code`-bearing error from
- * accidentally landing in the retry bucket.
- */
 const NETWORK_ERROR_CODES = new Set([
   "ConnectionRefused",
   "ECONNREFUSED",
@@ -281,20 +190,8 @@ function isNetworkError(err: unknown): boolean {
   return typeof code === "string" && NETWORK_ERROR_CODES.has(code);
 }
 
-/** Initial delay before the first registration retry. Exposed for tests. */
 const REGISTRATION_RETRY_BASE_MS = 5_000;
-/**
- * Upper bound on the retry delay. Exponential backoff doubles the delay
- * on each failure and caps here — matches the 5-min cadence that
- * `rotateKey` uses for post-boot rotation failures so both retry paths
- * are pressure-consistent.
- */
 const REGISTRATION_RETRY_MAX_MS = 5 * 60 * 1000;
-/**
- * Symmetric jitter applied to each retry delay (±). Prevents retry
- * clustering if multiple pulse-api-like processes start against the
- * same osn/api restart window.
- */
 const REGISTRATION_RETRY_JITTER_MS = 1_000;
 
 let _registrationRetryAttempts = 0;
@@ -311,17 +208,13 @@ async function retryRegistration(): Promise<void> {
   try {
     const registered = await registerWithOsnApi();
     if (!registered) {
-      _registrationRetryAttempts = 0; // secret unset — wait for next startup
+      _registrationRetryAttempts = 0;
       return;
     }
     _registrationRetryAttempts = 0;
     const { rotateAt } = await initKeys();
     scheduleRotation(rotateAt);
   } catch (err) {
-    // Keep retrying while osn/api is still unreachable. Any other failure
-    // is swallowed here — the server is already accepting traffic, so we
-    // let the next real S2S call surface the error via GraphBridgeError
-    // rather than crashing the process long after boot.
     if (isLocalDevelopment() && isNetworkError(err)) scheduleRegistrationRetry();
     else _registrationRetryAttempts = 0;
   }
@@ -330,19 +223,15 @@ async function retryRegistration(): Promise<void> {
 async function rotateKey(): Promise<void> {
   try {
     const secret = process.env.INTERNAL_SERVICE_SECRET;
-    if (!secret) return; // rotation only works with shared secret
+    if (!secret) return;
 
     const key = await newKey();
     await register(secret, key);
 
-    // Swap singleton AFTER successful registration so no requests use the
-    // new key before osn/api knows about it.
     _keyInitPromise = Promise.resolve(key);
 
     scheduleRotation(key.rotateAt);
   } catch {
-    // Back-off 5 min on failure with ±30 s jitter to avoid thundering-herd
-    // when multiple instances fail simultaneously.
     setTimeout(() => void rotateKey(), 5 * 60 * 1000 + Math.random() * 30_000).unref?.();
   }
 }
@@ -381,11 +270,6 @@ export async function startKeyRotation(): Promise<KeyRotationStatus> {
     scheduleRotation(rotateAt);
     return "registered";
   } catch (err) {
-    // In local dev, osn/api may not be up yet when pulse-api boots
-    // (turbo launches both in parallel). Schedule a background retry
-    // instead of crashing so `bun run dev:pulse` is resilient to
-    // startup ordering. Non-local envs still fail fast — a missing
-    // osn/api in deployment is a misconfiguration, not a race.
     if (isLocalDevelopment() && isNetworkError(err)) {
       scheduleRegistrationRetry();
       return "pending-retry";
@@ -393,10 +277,6 @@ export async function startKeyRotation(): Promise<KeyRotationStatus> {
     throw err;
   }
 }
-
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
 
 /**
  * The set of profile IDs `profileId` is connected to (accepted connections only).
@@ -440,17 +320,11 @@ export const getAccountIdForProfile = (
     try: async () => {
       const res = await osnFetch(
         `/graph/internal/profile-account?profileId=${encodeURIComponent(profileId)}`,
-        // Dedicated scope — /profile-account rejects plain graph:read.
         {
           headers: { authorization: await arcAuthHeader("graph:resolve-account") },
         },
       );
       if (res.status === 404) {
-        // Distinguish "profile doesn't exist" from infra failures so the
-        // onboarding service can map cleanly to a 401-equivalent rather
-        // than a 500. The route still has the JWT-verified profileId so
-        // this should be unreachable in practice — surfacing it explicitly
-        // is for defence-in-depth.
         throw new ProfileNotFoundError({ profileId });
       }
       if (!res.ok) {
@@ -465,13 +339,6 @@ export const getAccountIdForProfile = (
     },
   });
 
-/**
- * One entry of osn-api's `/graph/internal/profile-displays` answer, as Pulse
- * accepts it: string `id` and `handle`, and a display name and avatar that are
- * strings or absent. The answer is copied into Pulse's own rows (a web
- * session's profile columns, an event's creator name), so it is checked here
- * rather than trusted.
- */
 const isProfileDisplayWire = Schema.is(
   Schema.Struct({
     id: Schema.String,

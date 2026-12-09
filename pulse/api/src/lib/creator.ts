@@ -11,29 +11,13 @@ export interface Creator {
   createdByAvatar: string | null;
 }
 
-/**
- * How long a create waits for OSN to name its caller. Past it the claims'
- * own name stands in and the lookup is aborted. Chosen, not measured: well
- * above a healthy service-to-service call, well below a stalled request.
- */
 const CREATOR_LOOKUP_WAIT = "1 second";
 
-/**
- * The names the claims carry, in order: a bearer token's own (five minutes old
- * at most), then the handle. Never any part of the email address: the stored
- * name is shown to everyone who can see the event.
- */
 const namesFromClaims = (claims: Claims): readonly (string | null)[] => [
   claims.displayName,
   claims.handle ? `@${claims.handle}` : null,
 ];
 
-/**
- * The first of `names` the display-name rule lets a row hold, trimmed as the
- * rule stores it (`@osn/db/display-name`, which osn-api applies to its own
- * column). A refused name, or one of spaces alone, gives way to the next; null
- * when none is left.
- */
 const firstStorable = (names: readonly (string | null)[]): string | null => {
   for (const name of names) {
     if (name === null || displayNameRefusal(name) !== undefined) continue;

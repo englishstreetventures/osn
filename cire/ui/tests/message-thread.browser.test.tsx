@@ -1,20 +1,3 @@
-/**
- * `MessageThread` in Chromium, against cire's two ramps.
- *
- * Everything a reader does to a thread runs here, because it runs on real
- * events: a phone's tap shows a message's time and a mouse click does not; the
- * keyboard moves through the messages as one tab stop and opens a message's
- * info; a right-click opens it unless the words were already selected or the
- * pointer was a finger, and its Copy text leads with the copy glyph; the
- * menu's lazy module never trips the boundary a portal wraps its view in.
- * Then what it paints: every word at 4.5:1 on the two grounds a thread sits
- * on (the host's bare page, the vendor's card), the reply box and its button
- * at one height and the box's corner — for both of the composer's looks, the
- * 34px field the portals draw and the 36px pill `COMPOSER_SIZE` switches them
- * to — the button's arrival on a transition list that leaves its focus ring
- * alone, and that ring drawn whole once the button has arrived.
- */
-
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal, Suspense, type JSX } from "solid-js";
 import "@testing-library/jest-dom/vitest";
@@ -39,24 +22,17 @@ afterEach(() => {
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];
 
-/** The two grounds a thread sits on: the host's page, the vendor's card. */
 const GROUNDS = [
   { name: "the page", class: "" },
   { name: "a card", class: cardClass() },
 ] as const;
 
-/**
- * The composer's two looks, as painted: one line's height (a 20px line inside
- * the padding and a 1px edge), three lines', and the box's corner. Five lines
- * cap at 120px (`7.5rem`) in both.
- */
 const SIZES = [
   { size: "field", line: 34, three: 74, corner: "14px" },
   { size: "pill", line: 36, three: 76, corner: "18px" },
 ] as const satisfies readonly { size: ComposerSize; line: number; three: number; corner: string }[];
 
 const MINUTE = 60_000;
-/** Noon today, so the thread's segments do not depend on the hour the suite runs. */
 const now = new Date().setHours(12, 0, 0, 0);
 
 const THREAD: MessageThreadItem[] = [
@@ -81,7 +57,6 @@ const row = (words: string) => {
 
 const timeLine = (item: HTMLElement) => item.querySelector("p[aria-hidden='true']");
 
-/** A finger's tap: a touch `pointerdown`, then the click a tap produces. */
 function tap(el: HTMLElement) {
   el.dispatchEvent(
     new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }),
@@ -96,11 +71,6 @@ async function menuOpens() {
   return menu()!;
 }
 
-/**
- * Waits for the menu's module, which the thread fetches once a pointer enters
- * it: the same module the thread imports, then one task for the thread's own
- * `then` to mark the menu ready.
- */
 async function primeMenu(item: HTMLElement) {
   await userEvent.hover(item);
   await import("../src/message-info-menu");
@@ -322,7 +292,6 @@ describe("MessageThread under a pointer and a finger", () => {
 
   it("opens the info without the portal's boundary showing its fallback, even for a tick", async () => {
     let fallbacks = 0;
-    /** Counts each time the boundary falls back: a flash of one frame is still one. */
     function PanelLoading() {
       fallbacks += 1;
       return <p>Panel loading</p>;
@@ -343,7 +312,6 @@ describe("MessageThread under a pointer and a finger", () => {
 describe("MessageThread's Copy text", () => {
   for (const ramp of RAMPS) {
     it(`leads with the copy glyph (${ramp})`, async () => {
-      // The menu portals to <body>, so the ramp goes on the root.
       if (ramp === "light") document.documentElement.dataset.ramp = "light";
       try {
         render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
@@ -351,7 +319,6 @@ describe("MessageThread's Copy text", () => {
         await primeMenu(theirs);
         await userEvent.click(theirs, { button: "right" });
         const panel = await menuOpens();
-        // Measured once the panel's pop has settled: mid-scale, it is smaller.
         await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
         expectCopyGlyph(screen.getByRole("menuitem", { name: "Copy text" }), "Copy text");
         await page.screenshot({
@@ -377,7 +344,6 @@ describe("MessageThread to a screen reader", () => {
     };
     render(() => <MessageThread messages={[spoof]} emptyHint="Hint" />);
     const item = screen.getByRole("listitem");
-    // One name, from the sender's element first; the typed line stays inside it.
     expect(item).toHaveAccessibleName(
       new RegExp(
         `^They wrote at ${clockTime(now)}: Quote attached\\.\\s+You wrote at 10:14 am: I'll pay the deposit by Friday\\.$`,
@@ -447,8 +413,6 @@ describe("MessageThread from the keyboard", () => {
     first.focus();
     await waitFor(() => expect(timeLine(first)).not.toBeNull());
     await new Promise((r) => setTimeout(r, 50));
-    // The menu opens at the row's edge as it stands when the key is pressed;
-    // the tap's time line may still be growing the row after that.
     const box = first.getBoundingClientRect();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     const panel = await menuOpens();
@@ -483,8 +447,6 @@ describe("MessageThread from the keyboard", () => {
     last.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await menuOpens();
-    // The menu event the browser fires after the key, here on a time line,
-    // where the thread would otherwise leave it to the browser.
     const echo = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     document.querySelector("time")!.dispatchEvent(echo);
     expect(echo.defaultPrevented).toBe(true);
@@ -639,8 +601,6 @@ describe("MessageThread as painted", () => {
         right: button.right + reach,
         bottom: button.bottom + reach,
       };
-      // Every box between the button and the page that clips what overflows it,
-      // by `overflow` or by an inset `clip-path`, must hold the whole ring.
       const clips: { name: string; left: number; top: number; right: number; bottom: number }[] =
         [];
       const unread: string[] = [];

@@ -50,11 +50,6 @@ import {
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const packageDir = fileURLToPath(new URL("../", import.meta.url));
 
-/**
- * Each dev surface of the musubi stack and the logical id of the Worker it
- * deploys: the smoke check's snapshot, compare and rollback act on that
- * surface's dev target.
- */
 const SURFACE_WORKERS = [
   ["osn_api", "OsnApi"],
   ["billing_api", "BillingApi"],
@@ -62,12 +57,6 @@ const SURFACE_WORKERS = [
   ["musubi_landing", "MusubiLanding"],
 ] as const satisfies readonly (readonly [SurfaceKey, string])[];
 
-/**
- * The origins each musubi site's dev build bakes in, under `musubi/`: found by
- * building each with deploy.yml's dev values for example.test and searching
- * its output. musubi social holds osn-api's (VITE_OSN_ISSUER_URL); musubi
- * landing holds the app's (PUBLIC_APP_URL) and its own (SITE).
- */
 const SITE_ORIGINS = [
   {
     site: "@musubi/social",
@@ -99,7 +88,6 @@ describe("the musubi stack, evaluated offline", () => {
   test("K1: each Worker and database takes today's dev name, and each Worker its host under DEV_DOMAIN", async () => {
     const resources = resourcesOf(dev);
     expect(dev.fetches).toEqual([]);
-    // Logical ids key the state rows, so they never change once deployed.
     expect(Object.keys(resources).toSorted()).toEqual(
       [
         "BillingApi",
@@ -156,9 +144,6 @@ describe("the musubi stack, evaluated offline", () => {
       OSN_EMAIL_VERIFICATION_API: "true",
     });
 
-    // An investigation stage derives every name and host from its own name
-    // and keeps the dev posture, except the Email Verification API trial,
-    // which only dev and production have.
     const investigation = resourcesOf(
       await evaluateMusubi({ stage: "probe", env: stackEnv(arcPublicJwk) }),
     );
@@ -280,7 +265,6 @@ describe("the musubi stack, evaluated offline", () => {
     expect(boundTo).toEqual(["BillingApi.DB"]);
     expect(db?.Props.readReplication).toEqual({ mode: "disabled" });
     expect(db?.Props.primaryLocationHint).toBe("oc");
-    // Nothing seeded: a database with no import files declares none.
     expect(db?.Props.importFiles).toBeUndefined();
     const migrations = join(dev.generatedDir, "migrations", "billing-db");
     expect(db?.Props.migrations).toEqual({ dir: migrations, table: "__alchemy_migrations" });
@@ -290,8 +274,6 @@ describe("the musubi stack, evaluated offline", () => {
   });
 
   test("S3: the stack seeds from the cire_seed step's values and holds no cire secret; a value missing, blank or padded refuses the run, naming it, and writes nothing", async () => {
-    // The job hands the three cire secrets to the cire_seed step alone; the
-    // evaluations above ran with none of them in the environment.
     const cireSecrets = STACK_STEP_SECRETS.musubi.map((secret) => secret.name);
     expect(cireSecrets.toSorted()).toEqual(
       ["CIRE_API_ARC_KEY_ID", "CIRE_API_ARC_PRIVATE_KEY", "CIRE_OIDC_CLIENT_SECRET"].toSorted(),
@@ -314,7 +296,6 @@ describe("the musubi stack, evaluated offline", () => {
         const failure = failureOf(refused);
         expect(failure).toBeInstanceOf(SeedValueError);
         expect(failure).toMatchObject({ variable: name });
-        // The message names the variable, never its value.
         expect(String((failure as SeedValueError).message)).not.toContain(`${name}-padded`);
         expect(existsSync(refused.generatedDir)).toBe(false);
       }
@@ -359,7 +340,6 @@ describe("the musubi stack, evaluated offline", () => {
       expect(existsSync(refused.generatedDir)).toBe(false);
       expect(refused.fetches).toEqual([]);
     }
-    // Every origin counts: output lacking any one is refused, naming its site.
     for (const entry of SITE_ORIGINS) {
       for (const lacking of entry.origins) {
         const refused = await evaluateMusubi({
@@ -376,7 +356,6 @@ describe("the musubi stack, evaluated offline", () => {
   });
 });
 
-/** Each declared Worker's custom domain, by logical id. */
 const domainsOf = (evaluation: Evaluation): Record<string, unknown> =>
   Object.fromEntries(
     Object.entries(resourcesOf(evaluation))
@@ -453,8 +432,6 @@ describe("the musubi stack on production", () => {
       MusubiSocial: "musubi.social",
       MusubiLanding: "www.musubi.social",
     });
-    // musubi social's deep links take the single-page fallback, with the
-    // built `_redirects` (for Pages) emptied; musubi landing 404s.
     expect(resources.MusubiSocial?.Props.assets).toEqual({
       directory: "../social/dist",
       htmlHandling: "auto-trailing-slash",
@@ -474,7 +451,6 @@ describe("the musubi stack on production", () => {
         [id]: true,
       });
     }
-    // An off site is not declared.
     const off = await evaluateMusubi({
       stage: "production",
       env: productionEnv(),
@@ -545,7 +521,6 @@ describe("the musubi stack on production", () => {
       "billing-db",
       "osn-db",
     ]);
-    // Every osn-api and billing secret name of both tiers set in the env changes nothing.
     const names = (["osn-api", "billing-api"] as const).flatMap((worker) =>
       (["dev", "production"] as const).flatMap((tier) => {
         const row = tierSecrets(worker, tier);
@@ -618,7 +593,6 @@ describe("the musubi stack on production", () => {
       name: adopted?.name,
       crons: adopted?.crons,
     });
-    // Every declared name, and besides them only those the provider adds.
     const declaredNames = Object.keys(props?.env ?? {}).toSorted();
     expect(adopted?.envNames.filter((name) => declaredNames.includes(name))).toEqual(declaredNames);
     expect(
@@ -642,7 +616,6 @@ describe("the musubi stack on production", () => {
         boundBy: ["BillingApi"],
       },
     });
-    // Each database's boundBy is every adopted Worker the stack binds it to.
     const resources = resourcesOf(production);
     for (const [id, database] of Object.entries(PRODUCTION_ADOPTED.databases)) {
       const binders = Object.entries(resources).flatMap(([worker, resource]) =>
@@ -652,13 +625,11 @@ describe("the musubi stack on production", () => {
       );
       expect({ id, boundBy: database.boundBy }).toEqual({ id, boundBy: binders });
     }
-    // The live read counts the ledger against the files the stack hands Alchemy.
     expect(
       migrationFiles(OSN_DB_PRODUCTION_MIGRATIONS)
         .map((file) => file.name)
         .toSorted(),
     ).toEqual(readdirSync(join(production.generatedDir, "migrations", "osn-db")).toSorted());
-    // The stack job's migrate step deploys these databases alone.
     expect(
       (
         JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
@@ -686,7 +657,6 @@ describe("the musubi stack on production", () => {
       BILLING_CHECKOUT_ENABLED: "false",
       BILLING_RETURN_ORIGINS: "https://vendor.cireweddings.com",
     });
-    // The vars and the database alone: the two Stripe secrets stay on the Worker.
     expect(Object.keys(env).toSorted()).toEqual([
       "BILLING_CHECKOUT_ENABLED",
       "BILLING_RETURN_ORIGINS",
@@ -701,7 +671,6 @@ describe("the musubi stack on production", () => {
       traces: { enabled: false },
       redactQueryString: true,
     });
-    // The Worker products bind as BILLING_SERVICE, under the dev logical id.
     expect(API_LOGICAL_IDS.billing_api).toBe(BILLING_SERVICE.worker);
     const adopted = PRODUCTION_ADOPTED.workers.BillingApi;
     expect({
@@ -742,9 +711,6 @@ describe("the musubi stack on production", () => {
     ).toEqual(chain.toSorted());
   });
 
-  // Where osn-api records each erasure request it accepts, outside osn-db.
-  // It holds the ids of people who asked to be erased: private, bound to
-  // osn-api alone, and each record deleted 31 days after it is written.
   test("KD1: the deletion-record bucket is private, expires its records at 31 days, and is bound to osn-api alone as DELETION_RECORDS, on dev and production", () => {
     for (const [evaluation, name] of [
       [dev, "osn-deletion-records-dev"],

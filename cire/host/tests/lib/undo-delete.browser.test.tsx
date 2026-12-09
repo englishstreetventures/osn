@@ -5,18 +5,6 @@ import { commands, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The undo window every one-click delete in the portal shares: the row leaves
- * at once, the toast offers Undo for its life, and only a toast that goes
- * without Undo sends the delete. Run against the real toast store and the
- * portal's own `Toaster` mount, so the window is the toast's own clock — hover
- * included — and the toast's look is the portal's stylesheet.
- *
- * The cases that wait out the window do so on fake timers, installed before the
- * toast is raised so its own clock is the fake one: the window is the thing
- * under test, and no case waits out the real five seconds.
- */
-
 vi.mock("../../src/lib/touch-feedback", () => ({
   haptic: () => {},
   hapticsAvailable: () => false,
@@ -33,7 +21,6 @@ interface Seen {
   raisedAt: number;
 }
 
-/** Delete one made-up row through the helper, and count what it asks of the list. */
 function deleteRow(name: string, click?: MouseEvent): Seen {
   const seen: Seen = { hidden: 0, restored: 0, commits: [], raisedAt: performance.now() };
   deleteWithUndo(
@@ -57,13 +44,6 @@ function deleteRow(name: string, click?: MouseEvent): Seen {
   return seen;
 }
 
-/**
- * A row's ✕, which deletes `name` with the click that pressed it. It carries
- * `data-undo-key`, as every list's ✕ does, so Undo hands focus back to it
- * before the toast goes. A toast hidden with focus still inside restarts its
- * clock, and `resetToasts()` cannot stop that clock, so it would end a later
- * test's toast.
- */
 function mountDeleteButton(name: string, seen: { current?: Seen }) {
   render(() => (
     <>
@@ -80,7 +60,6 @@ function mountDeleteButton(name: string, seen: { current?: Seen }) {
   return screen.getByRole("button", { name: `Delete ${name}` });
 }
 
-/** What a CSS custom property resolves to on a probe, as the engine writes `property`. */
 function resolved(property: "transitionDuration" | "transitionTimingFunction", token: string) {
   const probe = document.createElement("div");
   probe.style[property] = `var(${token})`;
@@ -90,13 +69,11 @@ function resolved(property: "transitionDuration" | "transitionTimingFunction", t
   return value;
 }
 
-/** The toast that names `name`'s delete, or nothing once it has gone. */
 const toastOf = (name: string) =>
   [...document.querySelectorAll<HTMLElement>(".ui-toast")].find(
     (el) => el.querySelector(".ui-toast__message")?.textContent === `Deleted “${name}”`,
   );
 
-/** What `var(--dur-base)` resolves to here, in seconds as the engine writes it. */
 function baseRung(): string {
   const probe = document.createElement("div");
   probe.style.transitionDuration = "var(--dur-base)";
@@ -109,8 +86,6 @@ function baseRung(): string {
 const mountToaster = () => render(() => <Toaster position="bottom-right" topLayer />);
 
 afterEach(async () => {
-  // Ends every toast still up, which settles its delete against this test's
-  // spies rather than the next test's.
   resetToasts();
   cleanup();
   vi.useRealTimers();
@@ -129,15 +104,11 @@ describe("the undo window", () => {
 
     for (const seen of [first, second, third]) expect(seen.hidden).toBe(1);
     expect([first, second, third].map((s) => s.commits.length)).toEqual([0, 0, 0]);
-    // Raise order is queue order, and the three stand apart rather than on top
-    // of one another.
     expect(toasts().map((t) => t.message)).toEqual([
       "Deleted “Book the venue”",
       "Deleted “Order the cake”",
       "Deleted “Send the invitations”",
     ]);
-    // The stack grows up from the bottom edge, oldest nearest it: each toast
-    // stands wholly above the one raised before it.
     const [oldest, middle, newest] = [
       "Book the venue",
       "Order the cake",
@@ -147,7 +118,6 @@ describe("the undo window", () => {
     expect(newest!.bottom).toBeLessThanOrEqual(middle!.top + 0.5);
     expect(isPendingDelete("row:Order the cake")).toBe(true);
 
-    // The third toast's dwell, then its exit.
     vi.advanceTimersByTime(UNDO_MS + EXIT_MS);
     expect(third.commits).toHaveLength(1);
 
@@ -168,7 +138,6 @@ describe("the undo window", () => {
     const seen = deleteRow("Book the venue");
     await userEvent.hover(toastOf("Book the venue")!);
 
-    // Past the dwell and the exit: a toast whose clock ran would have gone.
     vi.advanceTimersByTime(UNDO_MS + 400);
 
     expect(seen.commits).toHaveLength(0);
@@ -197,7 +166,6 @@ describe("the undo window", () => {
 
     expect(seen.current!.restored).toBe(1);
     expect(isPendingDelete("row:Book the venue")).toBe(false);
-    // Undo hands focus back to the row's ✕, not to the page.
     expect(document.activeElement).toBe(cross);
   });
 
@@ -212,22 +180,14 @@ describe("the undo window", () => {
     undo.focus();
     expect(document.activeElement).toBe(undo);
 
-    // No row here carries the ✕ that Undo hands focus back to, so Undo still
-    // holds focus as its toast is dismissed, and the row the Toaster replaces
-    // fires a real `focusout` inside the store's write.
     undo.click();
 
-    // The first toast's removal and the "Restored" toast's dwell, and nothing
-    // else: a dwell restarted by that `focusout` would make three.
     expect(vi.getTimerCount(), "a dwell outlived the dismissed toast").toBe(2);
     vi.advanceTimersByTime(EXIT_MS);
     expect(toastOf("Book the venue")).toBeUndefined();
     resetToasts();
     expect(vi.getTimerCount(), "a timer outlived resetToasts()").toBe(0);
 
-    // `resetToasts()` restarts ids, so this toast takes the first one's id. It
-    // was raised EXIT_MS after the Undo, and keeps its dwell past the point
-    // where a dwell restarted by the Undo would have ended it.
     const second = deleteRow("Order the cake");
     expect(toastOf("Order the cake")!.dataset.toastId).toBe(firstId);
     vi.advanceTimersByTime(UNDO_MS - EXIT_MS + 50);
@@ -257,7 +217,6 @@ describe("the undo window", () => {
     const first = deleteRow("Book the venue");
     const second = deleteRow("Order the cake");
     const third = deleteRow("Send the invitations");
-    // Each Undo names the row it puts back, so a list of buttons tells them apart.
     expect(
       screen.getAllByRole("button", { name: /^Undo/ }).map((b) => b.getAttribute("aria-label")),
     ).toEqual([
@@ -273,7 +232,6 @@ describe("the undo window", () => {
 
     expect([first.restored, second.restored, third.restored]).toEqual([0, 1, 0]);
     expect(isPendingDelete("row:Order the cake")).toBe(false);
-    // The restore is announced through a toast of its own, in its own live region.
     const said = await screen.findByText("Restored “Order the cake”");
     expect(said.closest(".ui-toast")!.getAttribute("role")).toBe("status");
     expect(said.closest(".ui-toast")!.getAttribute("aria-live")).toBe("polite");
@@ -311,9 +269,7 @@ describe("the undo window", () => {
     expect(look.textTransform).toBe("none");
     expect(["normal", "0px"]).toContain(look.letterSpacing);
     expect(look.fontWeight).toBe("500");
-    // 0.72rem, the portal's `xs` type step.
     expect(look.fontSize).toBe("11.52px");
-    // A pill: the corner is at least half the height.
     const { height } = undo.getBoundingClientRect();
     expect(Number.parseFloat(look.borderTopLeftRadius)).toBeGreaterThanOrEqual(height / 2);
     expect(height).toBeGreaterThanOrEqual(24);
@@ -335,14 +291,12 @@ describe("the undo window", () => {
     deleteRow("Book the venue");
 
     toast.dismiss(toasts()[0]!.id);
-    // A leaving toast is a new object, so the Toaster draws it as a new node.
     const leaving = await waitFor(() => {
       const el = toastOf("Book the venue");
       expect(el?.classList.contains("ui-toast--leaving")).toBe(true);
       return el!;
     });
 
-    // Gone in the frame it starts leaving: no fade keeps a live Undo on screen.
     expect(getComputedStyle(leaving).display).toBe("none");
   });
 

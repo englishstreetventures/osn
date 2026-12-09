@@ -1,18 +1,3 @@
-/**
- * The addresses a relying party's registration holds, and the rule a stored
- * "manage your data" link must pass before anyone sees it.
- *
- * The link (`oauth_clients.manage_data_url`) is where a person removes their
- * data from one app; Musubi's Connected apps shows it as "Remove my data from
- * <name>". Only an operator writes it: the musubi stack's dev seed, the E2E
- * seed, or the production operator's `set-cire-manage-data-link` action. No
- * route takes it. The rule
- * below is checked on every read, so a value that fails it is absent, never
- * shown, whoever wrote it.
- *
- * See [[wiki/osn/oidc-provider]].
- */
-
 import type { AppStepUpReturnConfig } from "./app-step-up";
 import { OIDC_CLIENT_URI_MAX_LENGTH } from "./constants";
 
@@ -48,7 +33,6 @@ export interface ManageDataRow {
   readonly disabledAt: number | null;
 }
 
-/** The redirect URIs a stored `redirect_uris` holds, or null when it is no JSON list of strings. */
 function storedRedirectUris(stored: string): readonly string[] | null {
   let parsed: unknown;
   try {

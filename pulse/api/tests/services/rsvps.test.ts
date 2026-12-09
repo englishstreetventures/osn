@@ -23,10 +23,6 @@ import {
   statementKinds,
 } from "../helpers/db";
 
-// graphBridge functions are mocked at the module level so rsvps.ts uses the
-// mocked implementations. Close-friend lookups are NOT bridge calls anymore —
-// they're served by a local Pulse table; tests that need close-friend
-// stamping seed `pulse_close_friends` directly via `seedCloseFriend`.
 vi.mock("../../src/services/graphBridge", () => ({
   GraphBridgeError: class GraphBridgeError {
     _tag = "GraphBridgeError";
@@ -43,14 +39,9 @@ beforeEach(() => {
   vi.mocked(bridge.getProfileDisplays).mockReturnValue(Effect.succeed(new Map()));
 });
 
-// Shorthand: build a ProfileDisplay for a mock user.
 function profile(id: string, handle: string, displayName: string): ProfileDisplay {
   return { id, handle, displayName, avatarUrl: null };
 }
-
-// ---------------------------------------------------------------------------
-// upsertRsvp
-// ---------------------------------------------------------------------------
 
 it.effect("upsertRsvp updates existing RSVP status", () =>
   Effect.gen(function* () {
@@ -110,10 +101,6 @@ it.effect("upsertRsvp ensures pulse_users row is created", () =>
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// ---------------------------------------------------------------------------
-// upsertRsvp share-source attribution
-// ---------------------------------------------------------------------------
-
 it.effect("upsertRsvp persists shareSource as both first- and last-touch on first insert", () =>
   Effect.gen(function* () {
     const event = yield* seedEvent({ title: "Party", startTime: "2030-06-01T10:00:00.000Z" });
@@ -153,7 +140,6 @@ it.effect("upsertRsvp fills in shareSourceFirst on a row that arrived without at
     const after = Math.floor(Date.now() / 1_000);
     expect(updated.shareSourceFirst).toBe("whatsapp");
     expect(updated.shareSourceLast).toBe("whatsapp");
-    // The first-touch time as stored: this call's second, read back as a Date.
     const { db } = yield* Db;
     const [row] = yield* Effect.promise(() =>
       db.select().from(eventRsvps).where(eq(eventRsvps.id, updated.id)),
@@ -204,10 +190,6 @@ it.effect("upsertRsvp rejects an unknown shareSource value", () =>
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// ---------------------------------------------------------------------------
-// inviteGuests
-// ---------------------------------------------------------------------------
-
 it.effect("inviteGuests skips users with existing RSVPs", () =>
   Effect.gen(function* () {
     const event = yield* seedEvent({
@@ -250,10 +232,6 @@ it.effect("invited user can then RSVP 'going' on guest_list event", () =>
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// ---------------------------------------------------------------------------
-// rsvpCounts
-// ---------------------------------------------------------------------------
-
 it.effect("rsvpCounts groups by status", () =>
   Effect.gen(function* () {
     const event = yield* seedEvent({ title: "Party", startTime: "2030-06-01T10:00:00.000Z" });
@@ -268,9 +246,6 @@ it.effect("rsvpCounts groups by status", () =>
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// The routes gate every RSVP read behind loadVisibleEvent
-// and thread the loaded row into the service, which then skips its own
-// event fetch. Same results either way.
 it.effect("rsvpCounts and listRsvps accept a preloaded event and return identical results", () =>
   Effect.gen(function* () {
     const event = yield* seedEvent({ title: "Party", startTime: "2030-06-01T10:00:00.000Z" });
@@ -289,18 +264,8 @@ it.effect("rsvpCounts and listRsvps accept a preloaded event and return identica
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// ---------------------------------------------------------------------------
-// listRsvps — visibility filtering
-// ---------------------------------------------------------------------------
-
-// These tests mock graphBridge functions to control graph data.
-// The mock contract for each test follows the scenario being tested.
-
 it.effect("listRsvps returns all rows for public guest list event", () =>
   Effect.gen(function* () {
-    // Public event: no connection check — visible to everyone.
-    // The Pulse close-friends lookup runs against the local table; without
-    // any seeded rows it returns an empty Set, so isCloseFriend stays false.
     vi.mocked(bridge.getProfileDisplays).mockReturnValue(
       Effect.succeed(
         new Map([
@@ -326,7 +291,6 @@ it.effect(
   "listRsvps returns empty for connections-only event when viewer is not an organiser's connection",
   () =>
     Effect.gen(function* () {
-      // Dan is NOT in Alice's connection set.
       vi.mocked(bridge.getConnectionIds).mockImplementation((profileId) =>
         Effect.succeed(profileId === "usr_alice" ? new Set(["usr_bob"]) : new Set()),
       );
@@ -344,7 +308,6 @@ it.effect(
 
 it.effect("listRsvps returns rows for connections-only event when viewer IS a connection", () =>
   Effect.gen(function* () {
-    // Dan IS in Alice's connection set; Bob IS in Dan's connection set.
     vi.mocked(bridge.getConnectionIds).mockImplementation((profileId) => {
       if (profileId === "usr_alice") return Effect.succeed(new Set(["usr_dan"]));
       if (profileId === "usr_dan") return Effect.succeed(new Set(["usr_bob", "usr_alice"]));
@@ -405,7 +368,6 @@ it.effect("listRsvps returns all rows for private guest list when viewer IS the 
 
 it.effect("listRsvps hides attendee whose own setting is 'no_one'", () =>
   Effect.gen(function* () {
-    // Dan is in Alice's connections (event visible); Bob is in Dan's connections.
     vi.mocked(bridge.getConnectionIds).mockImplementation((profileId) => {
       if (profileId === "usr_alice") return Effect.succeed(new Set(["usr_dan"]));
       if (profileId === "usr_dan") return Effect.succeed(new Set(["usr_bob"]));
@@ -418,7 +380,6 @@ it.effect("listRsvps hides attendee whose own setting is 'no_one'", () =>
       createdByProfileId: "usr_alice",
     });
     yield* upsertRsvp(event.id, "usr_bob", { status: "going" });
-    // Bob sets his attendance visibility to no_one — hides his row from others.
     yield* updateSettings("usr_bob", { attendanceVisibility: "no_one" });
     const rows = yield* listRsvps(event.id, "usr_dan", { status: "going" });
     expect(rows.length).toBe(0);
@@ -441,14 +402,12 @@ it.effect(
       yield* upsertRsvp(event.id, "usr_bob", { status: "going" });
       yield* updateSettings("usr_bob", { attendanceVisibility: "no_one" });
       const rows = yield* listRsvps(event.id, "usr_dan", { status: "going" });
-      // Public guest list wins: by attending a public-list event Bob opted in.
       expect(rows.length).toBe(1);
     }).pipe(Effect.provide(createTestLayer())),
 );
 
 it.effect("viewer always sees their own RSVP", () =>
   Effect.gen(function* () {
-    // Dan is in Alice's connections (event visible).
     vi.mocked(bridge.getConnectionIds).mockImplementation((profileId) => {
       if (profileId === "usr_alice") return Effect.succeed(new Set(["usr_dan"]));
       return Effect.succeed(new Set());
@@ -465,7 +424,6 @@ it.effect("viewer always sees their own RSVP", () =>
     yield* upsertRsvp(event.id, "usr_dan", { status: "going" });
     yield* updateSettings("usr_dan", { attendanceVisibility: "no_one" });
     const rows = yield* listRsvps(event.id, "usr_dan", { status: "going" });
-    // Dan sees himself even though his setting is no_one.
     expect(rows.length).toBe(1);
     expect(rows[0]!.profileId).toBe("usr_dan");
   }).pipe(Effect.provide(createTestLayer())),
@@ -473,14 +431,11 @@ it.effect("viewer always sees their own RSVP", () =>
 
 it.effect("isCloseFriend flag is stamped when the attendee has marked the viewer as a CF", () =>
   Effect.gen(function* () {
-    // Dan in Alice's connections; Bob in Dan's connections.
     vi.mocked(bridge.getConnectionIds).mockImplementation((profileId) => {
       if (profileId === "usr_alice") return Effect.succeed(new Set(["usr_dan"]));
       if (profileId === "usr_dan") return Effect.succeed(new Set(["usr_bob"]));
       return Effect.succeed(new Set());
     });
-    // Bob (attendee) marked Dan (viewer) as a close friend — seeded directly
-    // into the local Pulse table.
     yield* seedCloseFriend("usr_bob", "usr_dan");
     vi.mocked(bridge.getProfileDisplays).mockReturnValue(
       Effect.succeed(new Map([["usr_bob", profile("usr_bob", "bob", "Bob")]])),
@@ -500,14 +455,11 @@ it.effect("isCloseFriend flag is stamped when the attendee has marked the viewer
 
 it.effect("isCloseFriend flag is NOT stamped when only the viewer marked the attendee", () =>
   Effect.gen(function* () {
-    // Dan in Alice's connections; Bob in Dan's connections.
     vi.mocked(bridge.getConnectionIds).mockImplementation((profileId) => {
       if (profileId === "usr_alice") return Effect.succeed(new Set(["usr_dan"]));
       if (profileId === "usr_dan") return Effect.succeed(new Set(["usr_bob"]));
       return Effect.succeed(new Set());
     });
-    // Dan marked Bob — but Bob did NOT mark Dan. The reverse lookup returns
-    // empty because the only seeded row is Dan→Bob.
     yield* seedCloseFriend("usr_dan", "usr_bob");
     vi.mocked(bridge.getProfileDisplays).mockReturnValue(
       Effect.succeed(new Map([["usr_bob", profile("usr_bob", "bob", "Bob")]])),
@@ -527,14 +479,12 @@ it.effect("isCloseFriend flag is NOT stamped when only the viewer marked the att
 
 it.effect("listRsvps surfaces close-friend rows first, newest-within-bucket after", () =>
   Effect.gen(function* () {
-    // Dan is in Alice's connections; Dan is connected to bob, carol, eve.
     vi.mocked(bridge.getConnectionIds).mockImplementation((profileId) => {
       if (profileId === "usr_alice") return Effect.succeed(new Set(["usr_dan"]));
       if (profileId === "usr_dan")
         return Effect.succeed(new Set(["usr_bob", "usr_carol", "usr_eve"]));
       return Effect.succeed(new Set());
     });
-    // Only Eve has marked Dan as a close friend.
     yield* seedCloseFriend("usr_eve", "usr_dan");
     vi.mocked(bridge.getProfileDisplays).mockReturnValue(
       Effect.succeed(
@@ -551,23 +501,17 @@ it.effect("listRsvps surfaces close-friend rows first, newest-within-bucket afte
       guestListVisibility: "connections",
       createdByProfileId: "usr_alice",
     });
-    // Eve RSVPs first; Bob and Carol after — default createdAt-DESC would put Eve last.
     yield* upsertRsvp(event.id, "usr_eve", { status: "going" });
     yield* upsertRsvp(event.id, "usr_bob", { status: "going" });
     yield* upsertRsvp(event.id, "usr_carol", { status: "going" });
     const rows = yield* listRsvps(event.id, "usr_dan", { status: "going" });
     expect(rows.length).toBe(3);
-    // Eve first (close friend), then non-CF rows in createdAt DESC order.
     expect(rows[0]!.profileId).toBe("usr_eve");
     expect(rows[0]!.isCloseFriend).toBe(true);
     expect(rows[1]!.isCloseFriend).toBe(false);
     expect(rows[2]!.isCloseFriend).toBe(false);
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// latestRsvps — default + clamping
-// ---------------------------------------------------------------------------
 
 it.effect("latestRsvps defaults to 5 results when more exist", () =>
   Effect.gen(function* () {
@@ -609,11 +553,6 @@ it.effect("latestRsvps respects an explicit limit", () =>
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-// ---------------------------------------------------------------------------
-// upsertRsvp under concurrency — first-touch is decided by the database row,
-// not by a read the other request may already have overtaken.
-// ---------------------------------------------------------------------------
-
 it.effect("concurrent upserts on a source-less row keep the first writer's shareSourceFirst", () =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -632,7 +571,6 @@ it.effect("concurrent upserts on a source-less row keep the first writer's share
     );
     expect(row.shareSourceFirst).not.toBeNull();
     expect(row.shareSourceFirst).not.toBe(row.shareSourceLast);
-    // First-touch is counted once, for the request that filled it.
     expect(first).toHaveBeenCalledTimes(1);
     expect(first).toHaveBeenCalledWith(row.shareSourceFirst);
     first.mockRestore();
@@ -657,11 +595,6 @@ it.effect("concurrent first upserts for the same pair both succeed and leave one
     expect(rows).toHaveLength(1);
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// RSVPs close on a cancelled event. Replies given before the cancel stay, so
-// an un-cancelled event still has its guest list.
-// ---------------------------------------------------------------------------
 
 it.effect("upsertRsvp refuses a cancelled event and writes no row", () =>
   Effect.gen(function* () {
@@ -705,16 +638,10 @@ it.effect("upsertRsvp refuses a non-invitee on a cancelled guest-list event as u
       joinPolicy: "guest_list",
       status: "cancelled",
     });
-    // The same refusal as on a live guest-list event: the event's state is
-    // not the caller's to learn.
     const err = yield* Effect.flip(upsertRsvp(event.id, "usr_bob", { status: "going" }));
     expect(err._tag).toBe("NotInvited");
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// Invites are RSVP rows, so they close with the event too.
-// ---------------------------------------------------------------------------
 
 it.effect("inviteGuests refuses a cancelled event and writes no row", () =>
   Effect.gen(function* () {
@@ -762,11 +689,6 @@ it.effect("inviteGuests refuses an event scheduled for deletion and writes no ro
     expect(rows).toHaveLength(0);
   }).pipe(Effect.provide(createTestLayer())),
 );
-
-// ---------------------------------------------------------------------------
-// upsertRsvp's database cost. The event and the caller's reply come back in
-// one read; the write is keyed on the (event, profile) pair.
-// ---------------------------------------------------------------------------
 
 it.effect("upsertRsvp changing a reply costs one read and one write", () => {
   const { layer, captured } = createCapturingTestLayer();

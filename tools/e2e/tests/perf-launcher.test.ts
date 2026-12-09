@@ -6,8 +6,6 @@ import { REPO_ROOT } from "../src/config";
 import { OUT_DIR_VAR, PERF_OUT_DIR, perfSpecs } from "../src/perf-launcher";
 import { appSpecs } from "../src/stack";
 
-// The guests-speed run times the portal as it ships: built, and served from
-// the build, never the dev server, whose unbundled modules would be timed.
 describe("perfSpecs", () => {
   const specs = perfSpecs(appSpecs());
   const host = specs.find((spec) => spec.name === "cireHost")!;

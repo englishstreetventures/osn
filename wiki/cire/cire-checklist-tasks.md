@@ -598,7 +598,7 @@ The tests are `cire/api/tests/routes/tasks.test.ts` ("task writes publish
 tasks-changed"), `organiser-settings.test.ts` ("a date move tells open
 checklists"), `organiser-changes.test.ts` ("a schedule change and the checklist
 tasks linked to its events"), `cire/host/tests/lib/tasks-store.test.ts` ("the portal's own
-writes", "a signal's re-read"), `cire/host/tests/components/ChecklistView.test.tsx`
+writes", "a signal's re-read"), `cire/host/tests/components/ChecklistView.dom.test.tsx`
 and, for the undo window, `ChecklistView.undo.browser.test.tsx` beside it. No E2E flow
 reaches the hub ([[realtime#Tests]]).
 

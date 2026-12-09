@@ -13,7 +13,6 @@ import { effWith } from "../test-helpers";
 
 const withDb = effWith(TestDbLayer);
 
-/** A real guest family id + code in the seeded bootstrap wedding. */
 function aFamily(db: Db): Effect.Effect<{ id: string; publicId: string }> {
   return Effect.gen(function* () {
     const rows = yield* Effect.promise(() =>
@@ -111,8 +110,6 @@ describe("familyDeactivateService.setDeactivated", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const fam = yield* aFamily(db);
-        // The family exists, but not under this (different) wedding id — the
-        // scope check finds no row and rejects.
         const error = yield* Effect.flip(
           familyDeactivateService.setDeactivated("wed_other_scope", fam.id, true),
         );
@@ -152,7 +149,6 @@ describe("claimService.lookup rejects a deactivated family like an unknown code"
     "fails with InvalidCredentials once deactivated, claims again once reactivated",
     withDb(
       Effect.gen(function* () {
-        // An active family claims fine.
         const before = yield* claimService.lookup("TESTONE-IVY-AA11");
         expect(before.publicId).toBe("TESTONE-IVY-AA11");
 
@@ -169,12 +165,10 @@ describe("claimService.lookup rejects a deactivated family like an unknown code"
 
         yield* familyDeactivateService.setDeactivated(BOOTSTRAP_WEDDING_ID, fam!.id, true);
 
-        // Deactivated → the SAME generic failure an unknown code returns.
         const error = yield* Effect.flip(claimService.lookup("TESTONE-IVY-AA11"));
         expect(error._tag).toBe("InvalidCredentials");
         expect(error).toBeInstanceOf(InvalidCredentials);
 
-        // Reactivating restores the claim (data was never deleted).
         yield* familyDeactivateService.setDeactivated(BOOTSTRAP_WEDDING_ID, fam!.id, false);
         const after = yield* claimService.lookup("TESTONE-IVY-AA11");
         expect(after.publicId).toBe("TESTONE-IVY-AA11");

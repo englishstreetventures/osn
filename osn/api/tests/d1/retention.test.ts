@@ -14,12 +14,6 @@ import {
   SECURITY_EVENT_RETENTION_SECONDS,
 } from "../../src/services/retention";
 
-/**
- * The 6-hourly cron on real D1 runs the retention sweeps of `security_events`,
- * `email_changes` and `handle_holds`: each deletes the rows past its window
- * through its `rowid` subquery, and keeps the rest.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -100,7 +94,6 @@ describe("the 6-hourly cron's retention sweeps on D1", () => {
 
     expect(await keys("SELECT id AS k FROM security_events")).toEqual(["sev_fresh"]);
     expect(await keys("SELECT id AS k FROM email_changes")).toEqual(["ech_fresh"]);
-    // Each digest is 64 characters (a CHECK): a name padded with spaces.
     expect(await keys("SELECT rtrim(handle) AS k FROM handle_holds")).toEqual([
       "hold_erased",
       "hold_pending",

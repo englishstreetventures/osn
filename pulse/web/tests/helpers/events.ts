@@ -1,13 +1,5 @@
 import type { EventItem } from "../../src/lib/types";
 
-/**
- * A complete `EventItem`, so tests can name only the fields they assert on.
- *
- * `EventItem` is derived from the Eden treaty response type, which carries
- * every column of the events table. A partial literal type-checks nowhere,
- * and before `tests/` was inside `tsconfig.json`'s `include` nothing caught
- * that — the fixtures here were missing 25 fields each.
- */
 const BASE_EVENT: EventItem = {
   id: "evt_1",
   title: "Test Event",

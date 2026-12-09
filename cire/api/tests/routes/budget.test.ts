@@ -61,8 +61,6 @@ function setupDb() {
     updatedAt: now,
     owners: ["usr_bob"],
   });
-  // Budget is a Gold module; every wedding here is on it unless a test says
-  // otherwise.
   setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
   setTier(db, "wed_other", "gold");
   return db;
@@ -73,7 +71,6 @@ function buildApp() {
 }
 type App = ReturnType<typeof buildApp>;
 
-/** The app plus its database, with one event on the other wedding. */
 function buildAppWithDb() {
   const db = setupDb();
   db.insert(events)
@@ -186,7 +183,6 @@ describe("budget routes", () => {
   it("404 patching a payment under the wrong parent item or wrong wedding (tenancy)", async () => {
     const app = buildApp();
 
-    // Create item A with a payment under it.
     const createdA = await req(app, "POST", `${base}/items`, EDITOR, ITEM);
     const { item: itemA } = (await createdA.json()) as { item: { id: string } };
     const payRes = await req(app, "POST", `${base}/items/${itemA.id}/payments`, EDITOR, {
@@ -196,14 +192,12 @@ describe("budget routes", () => {
     });
     const { payment: paymentA } = (await payRes.json()) as { payment: { id: string } };
 
-    // Create item B (same wedding).
     const createdB = await req(app, "POST", `${base}/items`, EDITOR, {
       ...ITEM,
       name: "Catering",
     });
     const { item: itemB } = (await createdB.json()) as { item: { id: string } };
 
-    // PATCH paymentA via item B's path — wrong parent item → 404 payment_not_found.
     const wrongItem = await req(
       app,
       "PATCH",
@@ -214,7 +208,6 @@ describe("budget routes", () => {
     expect(wrongItem.status).toBe(404);
     expect(((await wrongItem.json()) as { error: string }).error).toBe("payment_not_found");
 
-    // PATCH paymentA via wed_other's budget path — wrong wedding → 404 budget_item_not_found.
     const otherPath = `/api/organiser/weddings/wed_other/budget/items/${itemA.id}/payments/${paymentA.id}`;
     const wrongWedding = await req(app, "PATCH", otherPath, "usr_bob", { paid: true });
     expect(wrongWedding.status).toBe(404);
@@ -316,8 +309,6 @@ describe("budget routes — per-head lines", () => {
 
   it("creates a per-head line, returns its headcount, and prices it in the snapshot", async () => {
     const { db, app } = buildAppWithDb();
-    // A fresh event with a known guest list: three seeded guests invited, one
-    // attending, one declined, one yet to reply → 2 expected, 1 confirmed.
     const now = new Date();
     db.insert(events)
       .values({
@@ -375,8 +366,6 @@ describe("budget routes — per-head lines", () => {
     expect(snap.rollup.totals.estimateMinor).toBe(17_000);
   });
 
-  // The portal reaches these writes with the organiser session cookie, so the
-  // cookie path has to hold for them, not only the bearer the tests above send.
   it("accepts a per-head write on a session cookie and refuses a dead one or none", async () => {
     const { db, app } = buildAppWithDb();
     const perHeadBody = JSON.stringify({

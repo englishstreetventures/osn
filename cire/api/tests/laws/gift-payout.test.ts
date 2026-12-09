@@ -22,27 +22,6 @@ import {
   model,
 } from "./gift-payout-model";
 
-/**
- * One wedding's payout account (laws/gift-payout/payout.bend) against
- * cire-api's services. Each trace starts from a wedding its creator owns, with
- * its registry settings saved once, and runs events through the model and
- * through the services on bun:sqlite: the create route's attach (with the
- * generation) and the OAuth attach (without), the retire, the detach,
- * `account.updated`, the money-gifts save, the hosts writes, the wedding's
- * delete and restore, and an account's erasure. After every event the
- * wedding's liveness and seats, its account, holder, Stripe's charges flag,
- * the switch, the account generation, the retired-account rows, why guests
- * cannot give money and whether the holder is absent must agree, and a gated
- * write must reach the service exactly when the wedding is live.
- *
- * Profile `p` is `usr_<p>` and belongs to account `p % 3`; account `n` is
- * `acct_<n>`. Every account settles in the wedding's currency (AUD). The
- * wedding is on the top tier, so the people limit never refuses an add; a role
- * change is the holder's own, so it never refuses a demotion either; a restore
- * is always inside its seven-day window. Updates carry Stripe times above any
- * clock reading, in order, so the time guard never refuses one.
- */
-
 const WEDDING = "w_pay";
 const SLUG = "pay";
 const PROFILES = [0, 1, 2, 3, 4, 5];
@@ -95,21 +74,11 @@ async function created(creator: number): Promise<{ db: TestDb; s: P }> {
 const ownerOf = (s: P): number | undefined =>
   array(s.seats).find((seat) => seat.role.$ === "Owner")?.profile;
 
-/**
- * The organiser routes put the hosts writes and the settings save behind
- * `hostsService.authorize`, which answers null for a deleted wedding; the
- * services themselves do not look. So such a write goes to the service only
- * when the gate lets its caller in.
- */
 const gateOpen = async (db: TestDb, actor: string): Promise<boolean> => {
   const seat = await run(db, hostsService.authorize(WEDDING, actor));
   return seat._tag === "Success" && seat.success !== null;
 };
 
-/**
- * A service's answer: `Success`, its failure's tag, or null when the organiser
- * routes' gate kept the call from the service.
- */
 type Answer = string | null;
 
 const answerOf = (result: { _tag: "Success" } | { _tag: "Failure"; failure: unknown }): string =>
@@ -117,10 +86,6 @@ const answerOf = (result: { _tag: "Success" } | { _tag: "Failure"; failure: unkn
     ? "Success"
     : String((result.failure as { _tag?: unknown } | null)?._tag ?? "untagged");
 
-/**
- * Applies one event to the code. Answers whether the gate let a gated write in
- * (null for an event no gate stands in front of), and the service's answer.
- */
 async function applyToCode(
   db: TestDb,
   s: P,
@@ -172,8 +137,6 @@ async function applyToCode(
         ),
       );
     }
-    // Stripe's webhook passes its own time; cire's OAuth hand-back passes
-    // none. Every other detach takes each shape.
     case "Detach":
       return ungated(
         registryService.detachStripeAccount(
@@ -242,11 +205,6 @@ async function applyToCode(
   }
 }
 
-/**
- * The refusals each service may answer here. Anything else — a write error, a
- * people limit the test's tier and self-only role changes never meet — fails
- * the case: the state could agree while the statement broke.
- */
 const REFUSALS: Record<Ev["$"], ReadonlyArray<string>> = {
   Connect: [],
   Join: [],
@@ -262,12 +220,6 @@ const REFUSALS: Record<Ev["$"], ReadonlyArray<string>> = {
   Erase: [],
 };
 
-/**
- * What the model says the service answers, where it says: a retire succeeds
- * exactly when it clears the account, and a money-gifts save exactly when it
- * turns them off or the holder is seated with charges on, refusing an absent
- * holder before an account that cannot charge.
- */
 function expectedAnswer(before: P, e: Ev, after: P): Answer | undefined {
   switch (e.$) {
     case "Retire":
@@ -282,7 +234,6 @@ function expectedAnswer(before: P, e: Ev, after: P): Answer | undefined {
   }
 }
 
-/** What the database holds, in the model's terms. */
 async function codeState(db: TestDb) {
   const wedding = db.select().from(weddings).where(eq(weddings.id, WEDDING)).all()[0];
   const row = db
@@ -318,7 +269,6 @@ async function codeState(db: TestDb) {
   };
 }
 
-/** The model's state in the same terms. */
 const modelState = (s: P) => {
   const account = valueOf(s.account);
   const holder = valueOf(s.holder);
@@ -342,7 +292,6 @@ const modelState = (s: P) => {
 
 const GATED = new Set<Ev["$"]>(["Gifts", "Add", "Remove", "SetRole"]);
 
-/** Runs `next` until it answers null, each event through both, and compares after every one. */
 async function expectModelAgrees(
   creator: number,
   next: (s: P, i: number) => Ev | null,
@@ -365,8 +314,6 @@ async function expectModelAgrees(
       gate: expectedGate,
       ...modelState(s),
     });
-    // The answer, as well as the state: a refusal the service may give, and
-    // where the model decides it, the very one.
     if (answer !== null && answer !== "Success") {
       const allowed = REFUSALS[e.$].includes(answer);
       expect({ at, answer, allowed }).toEqual({ at, answer, allowed: true });
@@ -378,7 +325,6 @@ async function expectModelAgrees(
   }
 }
 
-/** A fixed list of events. */
 const events =
   (es: ReadonlyArray<Ev>) =>
   (_s: P, i: number): Ev | null =>
@@ -421,15 +367,6 @@ const owners = (s: P): number[] =>
     .filter((seat) => seat.role.$ === "Owner")
     .map((seat) => seat.profile);
 
-/**
- * Events drawn against the model's state, so most reads are fresh and most
- * writes have something to act on. Half the traces start with a second owner
- * and an account the creator connected. A connect or a retire carries the
- * wedding's generation four times in five, and a retire reads the account it
- * names nine times in ten (the route reads the account itself and takes only
- * the generation from the page). The caller is the holder or an owner more
- * often than not, and a hand-over names an owner more often than not.
- */
 function drawer(seed: number): { creator: number; next: (s: P, i: number) => Ev | null } {
   const rand = seeded(seed);
   const creator = rand.pick(PROFILES);
@@ -531,11 +468,6 @@ function drawer(seed: number): { creator: number; next: (s: P, i: number) => Ev 
   };
 }
 
-/**
- * The outcomes the laws turn on, each of which the seeded traces must reach at
- * least once, read off the model alone: a drawer change that stops reaching
- * one fails by name rather than leaving its guard to a single named case.
- */
 const OUTCOMES = [
   "a connect fills the account",
   "a connect on a stale generation is refused",

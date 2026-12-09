@@ -69,13 +69,6 @@ import { createRecommendationService } from "../../src/services/recommendations"
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { completeTotpStepUp, mintStepUpToken } from "../helpers/step-up-session";
 
-// Integration tests against a real (workerd-backed) D1 database via Miniflare.
-// The fast tier runs on bun:sqlite, where `commitBatch` runs statements one at
-// a time; these run the D1 driver, where it sends one `db.batch`.
-
-// `completePasskeyRegistration` runs a real WebAuthn attestation through
-// `@simplewebauthn/server`, which no test can produce. While `stubAttestation`
-// is set, the verifier answers a fresh credential; otherwise it is the real one.
 const realVerifyRegistration = webauthn.verifyRegistrationResponse;
 let stubAttestation = false;
 void mock.module("@simplewebauthn/server", () => ({
@@ -103,15 +96,6 @@ void mock.module("@simplewebauthn/server", () => ({
 
 const ACCOUNT_ID = "acc_d1test";
 
-// Every hook and test in this file runs on this budget instead of bun's
-// 5 000 ms default; `setDefaultTimeout` sets it for this file only. When a
-// Miniflare-backed test outlives its budget, bun kills the file's workerd and
-// every later test fails on the dead runtime, so one late test on a slow
-// runner turns the whole file red. On a 4-core machine the slowest test takes
-// about 0.5 s idle, 1 s with every core busy and under 3 s with four busy
-// processes per core; the budget sits far above all three. The bulk seeds go
-// through `seedInWorkerd`, so no test's time grows with the number of rows it
-// seeds.
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -123,10 +107,6 @@ let rawDb: ReturnType<typeof createD1Db>;
 const run = <A, E>(eff: Effect.Effect<A, E, Db>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provide(layer)));
 
-/**
- * The file's Worker. A POST carries `[{ sql, params }]`, and the Worker runs
- * it as one D1 batch against its own binding: in order, all or nothing.
- */
 const D1_WORKER = `
 export default {
   async fetch(request, env) {
@@ -142,18 +122,6 @@ export default {
 };
 `;
 
-/**
- * Writes `queries` inside workerd, as one D1 batch, in one request.
- *
- * `mf.getD1Database()` hands back a proxy, and each `prepare` and `bind` on it
- * is a synchronous round trip to workerd (Miniflare waits on it with
- * `Atomics.wait` on this thread). A seed of hundreds of rows through it makes
- * thousands of them, and each one slows down when the machine is busy. This
- * sends the SQL and the driver-mapped parameters drizzle built for every
- * statement in one `dispatchFetch` instead, and the Worker prepares and binds
- * them itself. Each statement inserts one row, so it stays far under D1's 100
- * bound parameters per statement.
- */
 const seedInWorkerd = async (
   queries: ReadonlyArray<{ toSQL(): { sql: string; params: unknown[] } }>,
 ): Promise<void> => {
@@ -165,27 +133,6 @@ const seedInWorkerd = async (
   if (!res.ok) throw new Error(`seed batch failed: ${await res.text()}`);
 };
 
-/**
- * Wraps a D1 binding so every `SELECT` whose SQL text contains `tableHint`
- * has its `meta.rows_read` (D1's own read-accounting figure — see
- * developers.cloudflare.com/d1/platform/limits/) added to a running total,
- * readable once every in-flight measurement has resolved.
- *
- * This is the only way this repo can *observe* whether a fan-out's read is
- * actually bounded rather than merely assumed to be: bun:sqlite (every other
- * test in the suite) reports no such figure, and D1 is the driver production
- * runs on.
- *
- * It cannot read `.meta` off the call drizzle itself makes: for a `select({
- * ... })` with an explicit field list, drizzle's D1 driver calls
- * `.raw()`, not `.all()`/`.run()` — `.raw()` returns bare row tuples with no
- * `.meta` at all (`D1PreparedStatement.raw()` in `@cloudflare/workers-types`).
- * So on every matching `bind()`, this fires a second, identically-bound
- * `.all()` purely to read its `meta.rows_read` — safe because every query
- * this test runs through it is a pure `SELECT` — and leaves the statement
- * drizzle actually executes untouched, `.raw()` and all, so the real result
- * path behaves exactly as production does.
- */
 function trackRowsRead(
   base: DrizzleD1,
   tableHint: string,
@@ -228,33 +175,10 @@ function trackRowsRead(
   };
 }
 
-/**
- * Wraps a D1 binding so the first statement whose SQL text contains
- * `sqlHint` does not actually run against the database until `beforeQuery`
- * has resolved.
- *
- * This is the test seam for the race between `suggestConnections`'s step 1
- * (`myEdgeRows`, a snapshot) and step 2 (the FOF fan-out, whose seed subquery
- * reads `connections` live): a real write has to land in the gap between
- * them, a gap with a genuine D1 round trip in it, which a single in-process
- * call cannot reproduce by itself.
- * Racing two real overlapping HTTP requests against the same Miniflare
- * instance would depend on scheduler timing and be flaky by construction;
- * this instead hooks the exact D1 call boundary the race depends on and
- * forces the write to land inside it, deterministically, every run.
- *
- * `.bind()` returns synchronously (`D1PreparedStatement`'s real shape), so
- * the injection can't happen there — it has to happen on the method that
- * actually issues the query. Drizzle's D1 driver calls `.raw()` for an
- * explicit-field-list `select` (see `trackRowsRead`'s doc above), but this
- * wraps `.raw()`, `.all()` and `.run()` alike so it works regardless of
- * which one a given query shape uses.
- */
 function raceInsertBeforeQuery(
   base: DrizzleD1,
   sqlHint: string,
   beforeQuery: () => Promise<void>,
-  /** Told the SQL of the statement the hook fired on. */
   onFire: (query: string) => void = () => {},
 ): DrizzleD1 {
   let armed = true;
@@ -280,7 +204,7 @@ function raceInsertBeforeQuery(
                     ) => unknown
                   ).bind(boundTarget);
                   return async (...args: unknown[]) => {
-                    armed = false; // once only — the seed subquery re-runs inside the same statement, not as a separate prepare
+                    armed = false;
                     onFire(query);
                     await beforeQuery();
                     return orig(...args);
@@ -325,9 +249,6 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  // FK-safe truncation (D1 enforces foreign keys): every table that erasure
-  // OR the recommendations tests below write, and that references `accounts`
-  // or `users`, must be cleared before those parent rows.
   for (const table of [
     deletionJobs,
     handleHolds,
@@ -359,7 +280,6 @@ describe("osn/api account erasure over real D1 (Miniflare)", () => {
     );
     expect(out.newlyScheduled).toBe(true);
 
-    // The batch tombstoned the account and wrote a deletion job.
     const acct = await rawDb.select().from(accounts).where(eq(accounts.id, ACCOUNT_ID));
     expect(acct[0]!.deletedAt).not.toBeNull();
 
@@ -385,13 +305,6 @@ describe("osn/api account erasure over real D1 (Miniflare)", () => {
 });
 
 describe("TOTP blob columns over real D1 (Miniflare)", () => {
-  // The ONLY blob columns in this schema, and the unit suite runs on
-  // bun:sqlite. drizzle normalises the READ side for both drivers
-  // (`SQLiteBlobBuffer.mapFromDriverValue` wraps whatever comes back in
-  // `Buffer.from`), so the untested half is the WRITE: what D1's `bind()` does
-  // with what the service hands it. Each case below writes through the
-  // service and reads the row back, so a driver that mangled the bytes leaves
-  // a secret that does not decrypt.
   const STEP_SECONDS = 30;
   const currentStep = () => Math.floor(Date.now() / 1000 / STEP_SECONDS);
 
@@ -406,10 +319,6 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
   const withEmail = <A, E>(eff: Effect.Effect<A, E, Db | EmailService>): Promise<A> =>
     Effect.runPromise(eff.pipe(Effect.provide(Layer.merge(layer, makeLogEmailLive().layer))));
 
-  /**
-   * Registers an account and enrols TOTP on it through `service`, on D1.
-   * Answers the secret and the step the enrolment code spent.
-   */
   const enrolled = async (
     service: ReturnType<typeof createAuthService>,
     email: string,
@@ -445,8 +354,6 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
     );
 
     const row = await credentialRow(accountId);
-    // Byte-for-byte, not just "truthy": a driver that stringified the buffer
-    // would still return something non-empty here, and it would not decrypt.
     const opened = await decryptTotpSecret(ring, accountId, row);
     expect(Buffer.from(opened.secret).equals(Buffer.from(secret))).toBe(true);
     expect(row.keyVersion).toBe(TOTP_KEY_VERSION);
@@ -454,10 +361,6 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
   });
 
   it("round-trips a re-encrypted ciphertext through a real D1 conditional UPDATE", async () => {
-    // The key rotation re-encrypts a credential inside the conditional UPDATE
-    // that consumes the TOTP step, so an UPDATE writes the blob columns as well
-    // as an INSERT. A driver could take a Buffer in an INSERT and mangle it in
-    // an UPDATE's SET list, and the bun:sqlite unit suite would never see it.
     const k1 = await generateEphemeralTotpEncryptionKey();
     const k2 = await generateEphemeralTotpEncryptionKey();
     const { accountId, secret, step } = await enrolled(
@@ -466,8 +369,6 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
       "d1totprekey",
     );
 
-    // After the rotation: k1 is the previous key, so a right code moves the
-    // row onto k2 in the statement that spends its step.
     await run(
       completeTotpStepUp(
         serviceWith(createTotpKeyRing(k2, k1)),
@@ -479,18 +380,11 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
     const row = await credentialRow(accountId);
     expect(row.keyVersion).toBe(TOTP_KEY_VERSION + 1);
     expect(row.lastUsedStep).toBe(step + 1);
-    // Opened with k2 alone: the bytes D1 stored are the new key's, intact. A
-    // ciphertext that came back as a stringified buffer would decrypt to
-    // nothing, and the owner would lose their second factor while the row
-    // looked perfectly healthy.
     const opened = await decryptTotpSecret(createTotpKeyRing(k2), accountId, row);
     expect(Buffer.from(opened.secret).equals(Buffer.from(secret))).toBe(true);
   });
 
   it("writes no ciphertext when the single-use guard rejects", async () => {
-    // One statement carries both the replay guard and the re-encryption. If a
-    // refused replay could still write its ciphertext, a row would end up
-    // holding one key's bytes under another key's version stamp.
     const k1 = await generateEphemeralTotpEncryptionKey();
     const k2 = await generateEphemeralTotpEncryptionKey();
     const { accountId, secret, step } = await enrolled(
@@ -501,8 +395,6 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
     const before = await credentialRow(accountId);
     expect(before.lastUsedStep).toBe(step);
 
-    // The enrolment's own code, so its step is already spent, sent under a
-    // ring that would re-encrypt the row if the step were still free.
     const spent = await deriveTotpCode(secret, step);
     const verified = spyOn(metrics, "metricTotpVerified");
     let verdicts: unknown[] = [];
@@ -520,9 +412,6 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
     expect(outcome).toMatchObject({
       failure: { _tag: "AuthError", message: "Invalid or expired code" },
     });
-    // Every TOTP refusal answers that same error, so the verdict the check
-    // records names which one fired: the conditional UPDATE found the step
-    // spent. A refusal before that statement records another verdict, or none.
     expect(verdicts).toEqual(["replayed"]);
 
     const row = await credentialRow(accountId);
@@ -555,14 +444,10 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
         .values({ ...base, id: "totp_d1uniq2", confirmedAt: nowSec });
     } catch (e) {
       threw = true;
-      // The partial unique index refused it, not some other constraint. drizzle
-      // wraps the driver's error, so its text is read as the source reads it.
       expect(UNIQUE_CONSTRAINT_ERROR.test(driverErrorText(e))).toBe(true);
     }
     expect(threw).toBe(true);
 
-    // Unconfirmed rows are NOT covered by the index — an abandoned enrolment
-    // must never block a retry.
     await rawDb.insert(totpCredentials).values({ ...base, id: "totp_d1uniq3", confirmedAt: null });
     const all = await rawDb
       .select()
@@ -583,7 +468,6 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
       createdAt: nowSec,
     });
 
-    // D1 enforces foreign keys, so this exercises the real ON DELETE CASCADE.
     await rawDb.delete(sessions).where(eq(sessions.accountId, ACCOUNT_ID));
     await rawDb.delete(users).where(eq(users.accountId, ACCOUNT_ID));
     await rawDb.delete(accounts).where(eq(accounts.id, ACCOUNT_ID));
@@ -600,7 +484,7 @@ describe("UNIQUE_CONSTRAINT_ERROR over real D1 (Miniflare)", () => {
       await commitBatch(rawDb, [
         rawDb.insert(accounts).values({
           id: "acc_d1test_dup",
-          email: "d1@example.com", // already seeded on ACCOUNT_ID
+          email: "d1@example.com",
           passkeyUserId: crypto.randomUUID(),
           createdAt: ts,
           updatedAt: ts,
@@ -636,25 +520,8 @@ describe("UNIQUE_CONSTRAINT_ERROR over real D1 (Miniflare)", () => {
   });
 });
 
-// The two describes below run `services/recommendations.ts` on D1. The fast
-// tier runs it on bun:sqlite, which reports no rows read and does not enforce
-// D1's bound-parameter cap.
 describe("osn/api recommendations co-member fan-out over real D1 (Miniflare)", () => {
   it("stays within the MAX_ORG_COMEMBER_ROWS budget even when one organisation has far more members than its share", async () => {
-    // Each organisation the caller belongs to gets its own even share of the
-    // row budget, rather than one global cap the caller's first (lowest-id)
-    // organisation could fill entirely while every other organisation got
-    // nothing. MAX_ORG_COMEMBER_ROWS (services/recommendations.ts) is 2 000,
-    // split evenly across the caller's organisations, so a caller in one
-    // organisation gives it the whole budget and proving the cap would take
-    // more than 2 000 members.
-    //
-    // Putting the caller in ORG_COUNT organisations shrinks each one's share
-    // to `MAX_ORG_COMEMBER_ROWS / ORG_COUNT`: with 10 organisations the share
-    // is 200, and 500 members in the one oversized organisation is 2.5 times
-    // its share, a clear excess for the fan-out to cap. The other nine
-    // organisations need no extra members; the caller's own membership row
-    // is enough to exercise their arm of the fan-out.
     const callerId = "usr_boundtest_caller";
     const callerAccountId = "acc_boundtest_caller";
     const ts = new Date();
@@ -663,7 +530,6 @@ describe("osn/api recommendations co-member fan-out over real D1 (Miniflare)", (
     const MEMBER_COUNT = 500;
     const memberIndices = Array.from({ length: MEMBER_COUNT }, (_, n) => n);
 
-    // 1 522 rows in FK order, in one request.
     await seedInWorkerd([
       rawDb.insert(accounts).values({
         id: callerAccountId,
@@ -725,8 +591,6 @@ describe("osn/api recommendations co-member fan-out over real D1 (Miniflare)", (
       ),
     ]);
 
-    // The bound below means something only while the oversized organisation
-    // really holds more than its share: its 500 members and the caller.
     const [seeded] = await rawDb
       .select({ members: count() })
       .from(organisationMembers)
@@ -743,31 +607,11 @@ describe("osn/api recommendations co-member fan-out over real D1 (Miniflare)", (
 
     const rowsRead = await total();
     expect(suggestions.length).toBeGreaterThan(0);
-    // 500 members exist in the oversized organisation alone, against a
-    // 200-row share; the read must never approach 500. The other nine
-    // organisations contribute at most one row each (the caller's own
-    // membership), and the caller's own organisation list is a separate,
-    // tiny query against the same table — so 300 comfortably covers the
-    // 200-row share plus that overhead, while still sitting far under both
-    // the oversized organisation's real membership count and the 2 000
-    // global budget.
     expect(rowsRead).toBeLessThanOrEqual(300);
-    // And a floor only a measured fan-out reaches: the oversized
-    // organisation's 200-row share. A fan-out the tracker does not see, or
-    // one that reads short of its share, leaves the total below it.
     expect(rowsRead).toBeGreaterThanOrEqual(200);
   });
 
   it("does not throw for a caller in 6 organisations, one more than D1's compound SELECT allows", async () => {
-    // The co-member fan-out has one `UNION ALL` arm per organisation the
-    // caller belongs to. `bun:sqlite` allows 500 terms in a compound SELECT;
-    // D1 runs on workerd's embedded SQLite, which allows 5
-    // (`MAX_ORG_COMEMBER_ARMS_PER_QUERY`, see its comment in
-    // services/recommendations.ts), and a single statement for a caller in 6
-    // or more organisations fails with `D1_ERROR: too many terms in compound
-    // SELECT`. This seeds exactly that caller, 6 organisations with one arm
-    // each, and asserts `suggestConnections` succeeds: the batching in
-    // services/recommendations.ts is what keeps it green.
     const callerId = "usr_sixorg_caller";
     const callerAccountId = "acc_sixorg_caller";
     const ts = new Date();
@@ -808,8 +652,6 @@ describe("osn/api recommendations co-member fan-out over real D1 (Miniflare)", (
         role: "admin",
         createdAt: ts,
       });
-      // A co-member per organisation, so the fan-out has a real candidate to
-      // surface — not merely a query that returns nothing without throwing.
       // eslint-disable-next-line no-await-in-loop
       await rawDb.insert(accounts).values({
         id: memberAccountId,
@@ -845,26 +687,10 @@ describe("osn/api recommendations co-member fan-out over real D1 (Miniflare)", (
 
 describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
   it("suggestConnections answers for a caller with 60 accepted connections, past D1's 100-bound-parameter cap at two binds per id", async () => {
-    // D1 caps a statement at 100 bound parameters, inside a batch as well
-    // (developers.cloudflare.com/d1/platform/limits/: "Maximum bound
-    // parameters per query | 100"). A FOF fan-out that bound the caller's
-    // connection ids once per edge direction, in
-    // `inArray(requesterId, ids) OR inArray(addresseeId, ids)`, would bind 120
-    // for this caller and fail with `D1_ERROR: too many SQL variables`. The
-    // query in services/recommendations.ts reads the caller's accepted edges
-    // through a correlated `IN (<subquery>)` bound by `profileId` alone, so its
-    // bind count does not grow with the caller's connections; its comment
-    // says why a correlated `EXISTS` was measured and not used. Miniflare
-    // enforces the same cap, so this proves the call succeeds over real D1 and
-    // returns real friend-of-friend suggestions.
     const callerId = "usr_bindtest_caller";
     const callerAccountId = "acc_bindtest_caller";
     const ts = new Date();
     const FRIEND_COUNT = 60;
-    // A handful of the caller's friends each have one connection of their
-    // own beyond the caller: real friend-of-friend candidates, so this proves
-    // the query returns correct suggestions, not merely that it avoids
-    // throwing.
     const FOF_CANDIDATE_COUNT = 3;
     const person = (accountId: string, id: string, handle: string) => [
       rawDb.insert(accounts).values({
@@ -886,7 +712,6 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
         updatedAt: ts,
       });
 
-    // 191 rows in FK order, in one request.
     await seedInWorkerd([
       ...person(callerAccountId, callerId, "bindtest_caller"),
       ...Array.from({ length: FRIEND_COUNT }, (_, i) => [
@@ -895,7 +720,6 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
       ]).flat(),
       ...Array.from({ length: FOF_CANDIDATE_COUNT }, (_, i) => [
         ...person(`acc_bindtest_fof${i}`, `usr_bindtest_fof${i}`, `bindtestfof${i}`),
-        // `usr_bindtest_f${i}` is one of the caller's direct friends.
         accepted(`conn_bindtest_fof_${i}`, `usr_bindtest_f${i}`, `usr_bindtest_fof${i}`),
       ]).flat(),
     ]);
@@ -907,34 +731,12 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
     for (let i = 0; i < FOF_CANDIDATE_COUNT; i++) {
       expect(suggestedHandles).toContain(`bindtestfof${i}`);
     }
-    // None of the caller's own 60 direct friends should ever come back as a
-    // suggestion — they are already connections, not candidates.
     for (const s of suggestions) {
       expect(s.handle.startsWith("bindtestf") && !s.handle.startsWith("bindtestfof")).toBe(false);
     }
   });
 
   it("does not suggest a connection the caller accepted, in a second in-flight request, between step 1 and the FOF fan-out", async () => {
-    // `suggestConnections` reads the caller's own context in two separate,
-    // un-transacted D1 round trips: step 1 (`myEdgeRows`, a snapshot) and
-    // step 2 (the FOF fan-out, whose seed subquery reads `connections` live,
-    // as the test above relies on). If the caller accepts a new connection in
-    // the gap between them — the same account, a second request in flight
-    // from another tab or device — step 1's snapshot never saw it, so it is
-    // in neither `myConnectionIdSet` nor `excludeIds`, but the live seed
-    // subquery sees it. The service must still not classify the fan-out row
-    // for that brand-new edge as a candidate: otherwise the caller's own
-    // newest connection comes back as "someone you may know."
-    //
-    // Reproducing the race with two real overlapping HTTP requests would
-    // depend on scheduler timing and be flaky by construction. Instead this
-    // uses `raceInsertBeforeQuery` (above) as a test seam: it hooks the
-    // exact D1 statement the race depends on — the FOF fan-out SELECT,
-    // identified by its compiled SQL text, confirmed against this Miniflare
-    // version rather than guessed — and forces the caller's new connection
-    // to commit immediately before that statement actually runs. That lands
-    // the write inside the real gap `suggestConnections` leaves open,
-    // deterministically, without touching the service under test.
     const callerId = "usr_racetest_caller";
     const callerAccountId = "acc_racetest_caller";
     const ts = new Date();
@@ -953,9 +755,6 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
       updatedAt: ts,
     });
 
-    // An existing accepted friend, seeded before the race — this is what
-    // keeps `myConnectionIds` non-empty at step 1, so the FOF fan-out branch
-    // actually runs rather than being skipped for an empty seed set.
     const friendId = "usr_racetest_friend";
     await rawDb.insert(accounts).values({
       id: "acc_racetest_friend",
@@ -980,9 +779,6 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
       updatedAt: ts,
     });
 
-    // The user who becomes a connection mid-flight. The user/account rows
-    // must already exist — only the `connections` row is inserted during
-    // the race, since that edge is the thing the race actually creates.
     const lateId = "usr_racetest_late";
     await rawDb.insert(accounts).values({
       id: "acc_racetest_late",
@@ -1002,10 +798,6 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
     let firedOn = "";
     const racedD1 = raceInsertBeforeQuery(
       d1,
-      // The FOF fan-out SELECT (services/recommendations.ts) — confirmed
-      // against this Miniflare version's actual compiled SQL. Distinct from
-      // step 1's `myEdgeRows` select, which also selects `"status"` and so
-      // does not contain this exact substring.
       '"requester_id", "addressee_id" from "connections"',
       async () => {
         await rawDb.insert(connections).values({
@@ -1028,40 +820,23 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
       recs.suggestConnections(callerId, 50).pipe(Effect.provide(racedLayer)),
     );
 
-    // The hook fired on the fan-out, whose seed subquery reads `connections`
-    // live, and not on step 1's snapshot: only there does the edge land in
-    // the gap between the two.
     expect(firedOn.startsWith('select "requester_id", "addressee_id" from "connections"')).toBe(
       true,
     );
     expect(firedOn).toContain("in (select");
 
-    // The race landed for real — this is not a no-op fixture.
     const lateEdge = await rawDb
       .select()
       .from(connections)
       .where(eq(connections.id, "conn_racetest_late"));
     expect(lateEdge).toHaveLength(1);
 
-    // The caller's own brand-new connection must never come back as
-    // "someone you may know".
     const suggestedHandles = suggestions.map((s) => s.handle);
     expect(suggestedHandles).not.toContain("racetest_late");
   });
 });
 
 describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
-  // A passkey enrolled from a restricted recovery session over the ceiling
-  // deletes a credential this recovery lent and inserts its replacement in ONE
-  // `commitBatch`, and that is the only thing standing between a recovering
-  // user and an account left a credential down.
-  //
-  // No test on the ordinary tier can see it. `commitBatch` falls back to running
-  // statements sequentially on `bun:sqlite` (there is no batch), so the whole
-  // vitest suite would stay green on a delete that committed while its insert
-  // failed. Only this tier reaches `db.batch`, so these cases drive the real
-  // registration through it.
-
   let auth: ReturnType<typeof createAuthService>;
   beforeAll(async () => {
     auth = createAuthService(await makeTestAuthConfig());
@@ -1074,7 +849,6 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
   const withEmail = <A, E>(eff: Effect.Effect<A, E, Db | EmailService>) =>
     eff.pipe(Effect.provide(Layer.merge(layer, makeLogEmailLive().layer)));
 
-  /** This test's recovery episode: `accounts.last_recovered_at`, a minute ago. */
   const recoveredAtSec = () => Math.floor(Date.now() / 1000) - 60;
 
   const seedPasskey = (
@@ -1100,11 +874,6 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
       updatedAt: Math.floor(Date.now() / 1000),
     });
 
-  /**
-   * An account on the recovery ceiling: the ordinary cap of its own
-   * credentials and one this recovery episode lent (`pk_d1_lent`), with a
-   * restricted recovery session. Answers the account and the session's hash.
-   */
   const onTheCeiling = async (handle: string) => {
     const user = await run(auth.registerProfile(`${handle}@example.com`, handle));
     const recoveredAt = recoveredAtSec();
@@ -1137,7 +906,6 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
     };
   };
 
-  /** One whole recovery enrolment ceremony, through the service, on D1. */
   const enrol = (accountId: string, sessionHash: string) =>
     Effect.runPromise(
       Effect.result(
@@ -1174,8 +942,6 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
 
     const ids = await passkeyIds(accountId);
     expect(ids).not.toContain("pk_d1_lent");
-    // The count is unchanged: one out, one in. That is what keeps the ceiling a
-    // ceiling rather than a ratchet.
     expect(ids).toHaveLength(RECOVERY_ENROLMENT_PASSKEY_CEILING);
     for (let i = 0; i < MAX_PASSKEYS_PER_ACCOUNT; i++) expect(ids).toContain(`pk_d1_own${i}`);
 
@@ -1189,9 +955,6 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
   it("rolls the delete back when a statement beside it fails", async () => {
     const { accountId, sessionHash } = await onTheCeiling("d1rollback");
 
-    // Every security-event insert aborts, so the batch fails on the
-    // `passkey_reclaimed` row written beside the delete. D1 batches are atomic,
-    // so the delete must not survive it.
     await d1
       .prepare(
         "CREATE TRIGGER d1_refuse_security_events BEFORE INSERT ON security_events BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
@@ -1201,28 +964,17 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
       d1.prepare("DROP TRIGGER IF EXISTS d1_refuse_security_events").run(),
     );
     expect(outcome._tag).toBe("Failure");
-    // The batch's own failure: a database error carrying the trigger's abort,
-    // which only the batch's security-event rows can meet. A refusal earlier
-    // in the ceremony stops before the batch runs, and would leave the rows
-    // below as they are for a reason that is not atomicity.
     const failure = outcome._tag === "Failure" ? outcome.failure : null;
     expect(failure?._tag).toBe("DatabaseError");
     expect(driverErrorText(failure)).toContain("refused by the test");
 
     const ids = await passkeyIds(accountId);
-    // The credential is still there. Without atomicity the account would be one
-    // credential down with nothing to show for it.
     expect(ids).toContain("pk_d1_lent");
     expect(ids).toHaveLength(RECOVERY_ENROLMENT_PASSKEY_CEILING);
   });
 });
 
 describe("a sign-up's first passkey and its session's lift over real D1 (Miniflare)", () => {
-  // The first passkey and the lift of the restricted session that enrolled it
-  // commit in ONE `commitBatch`, so no account ever holds a passkey beside a
-  // session still restricted as a sign-up's. On bun:sqlite `commitBatch` runs
-  // its statements one at a time, so only this tier can see the batch hold.
-
   let auth: ReturnType<typeof createAuthService>;
   beforeAll(async () => {
     auth = createAuthService(await makeTestAuthConfig());
@@ -1232,7 +984,6 @@ describe("a sign-up's first passkey and its session's lift over real D1 (Minifla
     stubAttestation = false;
   });
 
-  /** A new account with a restricted session that records `signup`, as a sign-up leaves it. */
   const signedUp = async (handle: string) => {
     const user = await run(auth.registerProfile(`${handle}@example.com`, handle));
     const restricted = await run(
@@ -1253,7 +1004,6 @@ describe("a sign-up's first passkey and its session's lift over real D1 (Minifla
     return { accountId: user.accountId, sessionHash };
   };
 
-  /** One whole enrolment ceremony, through the service, on D1. */
   const enrol = (accountId: string, sessionHash: string) =>
     Effect.runPromise(
       Effect.result(
@@ -1300,16 +1050,12 @@ describe("a sign-up's first passkey and its session's lift over real D1 (Minifla
     const row = await sessionRow(sessionHash);
     expect(row?.restrictedUntil).toBeNull();
     expect(row?.restrictedAmr).toBeNull();
-    // An ordinary session's sliding lifetime, past the 15-minute deadline.
     expect(row!.expiresAt - Math.floor(Date.now() / 1000)).toBeGreaterThan(15 * 60);
   });
 
   it("adds no passkey when the lift cannot commit, so no session stays restricted beside one", async () => {
     const { accountId, sessionHash } = await signedUp("d1signupatomic");
 
-    // Every update of a session aborts, so the lift fails inside the batch
-    // that inserts the passkey. D1 batches are atomic, so the passkey must not
-    // survive it.
     await d1
       .prepare(
         "CREATE TRIGGER d1_refuse_session_updates BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
@@ -1330,7 +1076,6 @@ describe("a sign-up's first passkey and its session's lift over real D1 (Minifla
   });
 });
 
-/** `total` profiles on the seeded account, handles `<prefix>000`…, written in one request. */
 const seedProfiles = async (prefix: string, total: number): Promise<string[]> => {
   const ts = new Date();
   const ids = Array.from({ length: total }, (_, i) => `usr_${prefix}_${i}`);
@@ -1391,8 +1136,6 @@ describe("id lists past D1's 100-parameter cap, over real D1 (Miniflare)", () =>
   });
 
   it("searchProfiles answers at limit 20 when the handle prefix matches 60 profiles", async () => {
-    // The prefix pass returns 60 candidates at limit 20, and the block and
-    // connection probes name the candidate list twice.
     const [caller] = await seedProfiles("caller", 1);
     await seedProfiles("pat", 61);
 
@@ -1402,8 +1145,6 @@ describe("id lists past D1's 100-parameter cap, over real D1 (Miniflare)", () =>
   });
 });
 
-// The renewal is one UPDATE whose WHERE holds an EXISTS over the service's
-// keys, with RETURNING: the shape D1 has to run, not only bun:sqlite.
 describe("service scope renewal over real D1 (Miniflare)", () => {
   const SECRET = "d1-internal-secret";
   const OLD = new Date(1_700_000_000_000);

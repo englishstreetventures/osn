@@ -1,28 +1,3 @@
-/**
- * Shared TypeBox response schemas for the route groups that answer with a bare
- * `{ error }`: graph, organisations and recommendations.
- *
- * The other file, `routes/auth/response-schemas.ts`, serves everything that
- * funnels failures through `publicError`. The split is by envelope, not by
- * folder — account erasure, account export and profiles live outside
- * `routes/auth/` and still belong there, because `publicError`'s envelope
- * carries an optional human-readable `message` while these routes' `error`
- * field IS the human-readable string. One shared const would have had to be a
- * superset of both, which would document a `message` field that half the API
- * never sends.
- *
- * The same two rules apply here as there.
- *
- * 1. Elysia VALIDATES and CLEANS against `response:` at runtime. A key the
- *    schema doesn't declare is deleted from the body before it is sent, and a
- *    value that doesn't type-check 500s the route. A wrong schema here is a
- *    silent data-loss bug, not a docs bug. Model what the handler actually
- *    returns, not what you wish it returned.
- * 2. The schema is checked against the PRE-serialisation value. A `Date` never
- *    satisfies `t.String({ format: "date-time" })` — the handler has to
- *    `.toISOString()` first.
- */
-
 import { t } from "elysia";
 
 /**

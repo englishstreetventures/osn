@@ -46,26 +46,18 @@ export const DISABLED_CIRE_ORGANISER_REVOKE: CireOrganiserRevokeConfig = {
   clientId: null,
 };
 
-/**
- * The shortest secret either side accepts. cire-api refuses a shorter one
- * too (503), so a short value is reported here as unset rather than sent.
- */
 const MIN_REVOKE_SECRET_LENGTH = 32;
 
 const REVOKE_PATH = "/internal/revoke-organiser-sessions";
-/** Per request. Five profiles at five at a time stay well inside `waitUntil`'s 30 seconds. */
 const REQUEST_TIMEOUT_MS = 5_000;
-/** Accounts start with a cap of five profiles (`services/auth/registration.ts`). */
 const CONCURRENCY = 5;
 
-/** Plain HTTP is accepted only to this machine, where the local and E2E stacks run. */
 const isLoopbackHost = (hostname: string): boolean =>
   hostname === "localhost" ||
   hostname.endsWith(".localhost") ||
   hostname === "127.0.0.1" ||
   hostname === "[::1]";
 
-/** `raw` when it is an `https:` origin, or `http:` to a loopback host; otherwise `null`. */
 const usableUrl = (raw: string): string | null => {
   if (!URL.canParse(raw)) return null;
   const { protocol, hostname } = new URL(raw);
@@ -106,13 +98,11 @@ export function revokeReachesCire(config: CireOrganiserRevokeConfig, clientId: s
 const record = (trigger: CireSessionRevokeTrigger, result: CireSessionRevokeResult) =>
   Effect.sync(() => metricCireSessionRevocation(trigger, result));
 
-/** A thrown fetch's class, for the log: `TimeoutError`, `TypeError`, … Never its message. */
 const errorName = (cause: unknown): string =>
   cause instanceof Error || (typeof cause === "object" && cause !== null && "name" in cause)
     ? String((cause as { name: unknown }).name)
     : typeof cause;
 
-/** One request to cire for one profile. Never fails: every outcome is logged and counted. */
 const revokeOne = (
   url: string,
   secret: string,
@@ -125,12 +115,9 @@ const revokeOne = (
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
         body: JSON.stringify({ osnProfileId }),
-        // The bearer goes to the configured origin and nowhere else: a
-        // redirect comes back as its 3xx status, counted `rejected`.
         redirect: "manual",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      // The body carries nothing this caller uses; release it rather than hold the connection.
       await res.body?.cancel();
       return res.status;
     },
@@ -183,9 +170,6 @@ export const revokeCireOrganiserSessions = (
 
   return Effect.gen(function* () {
     const { db } = yield* Db;
-    // cire's sign-in always records a consent row for its client before the
-    // code that opens a cire session, and only account erasure deletes one, so
-    // an account with none holds no cire session. A revoked row still counts.
     const signedInToCire = exists(
       db
         .select({ id: oauthConsents.id })

@@ -22,7 +22,6 @@ const sydneyEvent: EventSummary = {
 const SITE_URL = "https://invite.example.com/abc-123";
 
 async function blobText(b: Blob): Promise<string> {
-  // jsdom Blob.text() exists; fall back to FileReader-style if not.
   if (typeof b.text === "function") return b.text();
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
@@ -65,7 +64,6 @@ describe("googleCalendarUrl", () => {
 
   it("falls back to a zero-duration entry when endAt is the '' no-stated-end sentinel", () => {
     const url = new URL(googleCalendarUrl({ ...sydneyEvent, endAt: "" }, SITE_URL));
-    // end == start — never an Invalid Date / NaN in the dates param.
     expect(url.searchParams.get("dates")).toBe("20260918T060000Z/20260918T060000Z");
   });
 });
@@ -80,14 +78,11 @@ describe("foldLine", () => {
     const s = "X".repeat(200);
     const folded = foldLine(s);
     const physicals = folded.split("\r\n");
-    // First segment is 75 chars, subsequent each start with a space + 74 chars.
     expect(physicals[0].length).toBe(75);
     for (let i = 1; i < physicals.length; i++) {
       expect(physicals[i].startsWith(" ")).toBe(true);
-      // Each physical line, including the leading space, must be <= 75 octets.
       expect(new TextEncoder().encode(physicals[i]).length).toBeLessThanOrEqual(75);
     }
-    // Reconstruct the original payload.
     const reconstructed =
       physicals[0] +
       physicals
@@ -98,13 +93,9 @@ describe("foldLine", () => {
   });
 
   it("does not split a multi-byte UTF-8 codepoint across a fold", () => {
-    // 🎉 (U+1F389) is a 4-byte UTF-8 sequence. Pad with single-byte chars so a
-    // naive byte-cut at offset 75 would land mid-emoji.
     const s = "X".repeat(73) + "🎉".repeat(20);
     const folded = foldLine(s);
-    // No U+FFFD replacement char anywhere — would mean a split codepoint.
     expect(folded).not.toContain("�");
-    // Round-trip cleanly.
     const physicals = folded.split("\r\n");
     const reconstructed =
       physicals[0] +
@@ -119,7 +110,6 @@ describe("foldLine", () => {
 describe("icsBlob", () => {
   it("contains all required VCALENDAR/VEVENT markers", async () => {
     const text = await blobText(icsBlob(sydneyEvent, SITE_URL));
-    // Unfold continuation lines before asserting on logical content.
     const unfolded = text.replace(/\r\n /g, "");
     expect(unfolded).toContain("BEGIN:VCALENDAR");
     expect(unfolded).toContain("VERSION:2.0");
@@ -140,10 +130,8 @@ describe("icsBlob", () => {
 
   it("uses CRLF line endings throughout", async () => {
     const text = await blobText(icsBlob(sydneyEvent, SITE_URL));
-    // No bare LF that isn't preceded by CR.
     const bareLfMatches = text.match(/(^|[^\r])\n/g);
     expect(bareLfMatches).toBeNull();
-    // And CRLF must actually appear between lines.
     expect(text.includes("\r\n")).toBe(true);
   });
 
@@ -155,7 +143,6 @@ describe("icsBlob", () => {
       address: "1 Main, Suite 2; Floor \\ 3",
     };
     const text = await blobText(icsBlob(tricky, SITE_URL));
-    // Pull each logical line out (unfold continuations first, then split CRLF).
     const unfolded = text.replace(/\r\n /g, "");
     const lines = unfolded.split("\r\n");
     const summary = lines.find((l) => l.startsWith("SUMMARY:"))!;
@@ -178,9 +165,7 @@ describe("icsBlob", () => {
     for (const line of physicals) {
       expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
     }
-    // At least one continuation line exists.
     expect(physicals.some((l) => l.startsWith(" "))).toBe(true);
-    // Unfolding restores the original text.
     const unfolded = text.replace(/\r\n /g, "");
     expect(unfolded).toContain(`DESCRIPTION:${"A".repeat(200)}`);
   });

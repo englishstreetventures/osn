@@ -1,77 +1,29 @@
 #!/usr/bin/env bun
-/**
- * Which of the files that differ between two commits hold nothing but what a
- * release wrote: the package versions `changeset version` bumps, the
- * changelogs it writes, and the workspace `version` lines the next
- * `bun install` rewrites in bun.lock. After every merge that carries a
- * changeset, .github/workflows/release.yml pushes those to main as bot
- * commits.
- *
- * No surface is built from a package's version or its changelog: no file a
- * surface or stack builds from names a package.json, an npm_package_ variable
- * or a CHANGELOG in its code, and nothing sets the service version
- * (scripts/tests/version-bump.test.ts fails when one does; a read it cannot
- * see, such as a path assembled from parts, is the author's to report). So
- * scripts/release-plan.ts sets these files aside in every diff
- * before the surface map sees it, in the production check and the dev gate
- * alike: a surface whose only change is a version is unchanged, and dev's run
- * of the merge counts as a run of the version commits after it.
- *
- * The call is made from the two copies of each file, never from who wrote
- * the commit. A file is set aside when it is
- *   - a CHANGELOG.md in a workspace's own directory (a key of `workspaces` in
- *     the release commit's bun.lock; "" is the root);
- *   - a package.json, or the root bun.lock, present at both commits, whose two
- *     copies pass both checks: their texts are equal once each
- *     `"version": "…"` line has its value masked, so any other byte, a moved
- *     line or a repeated key is a change; and their parsed forms are equal once
- *     the top-level `version` (package.json) or each workspace entry's
- *     `version` (bun.lock) is deleted, so a `version` anywhere else, such as a
- *     dependency of that name, is a change.
- * A file that does not parse, or that git cannot return, is a change, and so
- * is every other file; whether a change redeploys a surface is the map's
- * call (scripts/deploy-surfaces.ts).
- *
- * Imports only Node built-ins: the plan job runs it with no install, and dev's
- * stack jobs load it through scripts/dev-deploy-order.ts.
- *
- * Usage, to see what the planner compares (repository root as the working
- * directory):
- *   bun scripts/version-bump.ts <from-sha> <to-sha>
- */
 
 import { posix } from "node:path";
 
-/** A parsed JSON object's members, in its own order. */
 type Members = readonly (readonly [string, unknown])[];
 
-/** The members of a JSON object; undefined for null, an array or a scalar. */
 const membersOf = (value: unknown): Members | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? Object.entries(value)
     : undefined;
 
-/** The members of a parsed bun.lock's `workspaces` object, when it has one. */
 const workspacesOf = (lockfile: Members): Members | undefined =>
   membersOf(lockfile.find(([key]) => key === "workspaces")?.[1]);
 
-/** A `"version": "…"` line, alone on its line, as changesets and bun write one. */
 const VERSION_LINE = /^([ \t]*"version": )"[^"\n]*"(,?)$/gm;
 
-/** The text with every version line's value masked. */
 const masked = (text: string): string => text.replace(VERSION_LINE, '$1"*"$2');
 
-/** Members less `version`. */
 const withoutVersion = (members: Members): Members => members.filter(([key]) => key !== "version");
 
-/** A package.json's parsed form without its own `version`. Throws on anything but an object. */
 function manifestForm(text: string): string {
   const manifest = membersOf(JSON.parse(text));
   if (manifest === undefined) throw new TypeError("a package.json that is not an object");
   return JSON.stringify(withoutVersion(manifest));
 }
 
-/** bun.lock's parsed form without each workspace's `version`. Throws on any other shape. */
 function lockfileForm(text: string): string {
   const lockfile = membersOf(Bun.JSONC.parse(text));
   const workspaces = lockfile === undefined ? undefined : workspacesOf(lockfile);
@@ -137,13 +89,6 @@ const RAW_HEADER = /^:(\d{6}) (\d{6}) ([0-9a-f]{40,64}) ([0-9a-f]{40,64}) [A-Z]\
 const GITLINK = "160000";
 const absent = (oid: string): boolean => /^0+$/.test(oid);
 
-/**
- * The paths that differ between two commits' trees and the object each side
- * holds, or undefined when git cannot compare them or its answer does not
- * parse. It compares the same two commits as deploy-surfaces.ts's
- * changedFiles, with the same `--no-renames` and `-z`, so the two list the
- * same paths, each as written.
- */
 function rawDiff(from: string, to: string, cwd: string): readonly Change[] | undefined {
   if (!/^[0-9a-f]{4,40}$/i.test(from) || !/^([0-9a-f]{4,40}|HEAD)$/i.test(to)) return undefined;
   const proc = Bun.spawnSync(
@@ -177,10 +122,6 @@ export function parseRawDiff(output: string): readonly Change[] | undefined {
   return changes;
 }
 
-/**
- * Each named object's text, by name, in one `git cat-file --batch`. A name
- * git cannot return as a blob is missing from the answer.
- */
 function readBlobs(names: readonly string[], cwd: string): ReadonlyMap<string, string> {
   const texts = new Map<string, string>();
   if (names.length === 0) return texts;
@@ -233,7 +174,6 @@ export function splitDiff(head: string, cwd: string): (from: string) => Split | 
   const split = (from: string): Split | undefined => {
     const changes = rawDiff(from, head, cwd);
     if (changes === undefined) return undefined;
-    // Only a package.json and bun.lock are judged by their contents.
     const compared = new Set(
       changes.filter(
         (c) => c.blobs && (posix.basename(c.path) === "package.json" || c.path === "bun.lock"),
@@ -245,7 +185,6 @@ export function splitDiff(head: string, cwd: string): (from: string) => Split | 
     ]);
     workspaces ??= workspaceDirs(texts.get(headLockfile));
     const known = workspaces;
-    /** A side's text; null when git holds the object but could not return it. */
     const text = (oid: string | undefined): string | undefined | null =>
       oid === undefined ? undefined : (texts.get(oid) ?? null);
     const aside = (c: Change): boolean => {

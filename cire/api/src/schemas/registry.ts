@@ -11,21 +11,9 @@ const MAX_DISPLAY_NAME_CHARS = 120;
 const MAX_CATEGORY_CHARS = 60;
 const MAX_ADDRESS_CHARS = 500;
 const MAX_URL_CHARS = 2048;
-/** Sanity cap on quantity — a registry line is a gift, not a wholesale order. */
 const MAX_QUANTITY = 99;
-// Same sanity ceiling the budget schema uses (~9 trillion in minor units): SQLite
-// INTEGER is 64-bit, so this only stops a fat-fingered paste from reaching the UI.
 const MAX_MINOR = 9_000_000_000_000;
 
-/**
- * Parse an absolute `https:` URL, or `null` if the string is not one.
- *
- * Embedded credentials are rejected outright. `https://host.example@evil.example/`
- * is a valid URL whose authority is `evil.example`, and every UI that shows an
- * item's link shows a truncated form of it — so the one part a guest reads is
- * exactly the part the syntax lets an attacker choose. Nothing legitimate puts a
- * userinfo section in a gift-registry link.
- */
 function parseHttpsUrl(value: string): URL | null {
   let parsed: URL;
   try {
@@ -38,19 +26,6 @@ function parseHttpsUrl(value: string): URL | null {
   return parsed;
 }
 
-/**
- * An absolute `https:` URL, stored in its parsed form.
- *
- * Scheme-checked, not merely shape-checked. `external_url` is rendered into an
- * `<a href>` on the guest site, and an unvalidated URL there is a same-origin
- * script sink: a `javascript:` value there runs when a guest clicks it.
- * The guest renderer re-checks rather than trusting this, because a row can also
- * arrive from a migration or a fixture.
- *
- * The transform stores `URL.href` rather than the raw input, so what the
- * column holds is what the parser saw — one normal form per link, and no gap
- * between the string that passed validation and the string that gets rendered.
- */
 const HttpsUrl = Schema.String.check(
   Schema.isMaxLength(MAX_URL_CHARS),
   Schema.makeFilter((value) =>
@@ -62,8 +37,6 @@ const HttpsUrl = Schema.String.check(
   Schema.decodeTo(
     Schema.String,
     SchemaTransformation.transform({
-      // The filter above already rejected anything unparseable, so the fallback is
-      // unreachable — it exists only to keep this total.
       decode: (value) => parseHttpsUrl(value)?.href ?? value,
       encode: (value) => value,
     }),
@@ -78,16 +51,6 @@ const Note = Schema.String.check(Schema.isMaxLength(MAX_NOTE_CHARS));
 const DisplayName = Schema.String.check(Schema.isMaxLength(MAX_DISPLAY_NAME_CHARS));
 const Category = Schema.String.check(Schema.isMaxLength(MAX_CATEGORY_CHARS));
 const ShippingAddress = Schema.String.check(Schema.isMaxLength(MAX_ADDRESS_CHARS));
-/**
- * A calendar date (`YYYY-MM-DD` from a date input), stored as text.
- *
- * Checked as a real date, not merely a bounded string. This column gates
- * when the couple's HOME ADDRESS becomes visible to guests, and the comparison
- * that reads it treats an unparseable value as "no embargo" — so a garbage date
- * publishes the address immediately. Mirrors `CalendarDate` in `schemas/settings.ts`:
- * the pattern admits impossible days (2026-02-31), so the filter round-trips
- * through `Date` and requires the same calendar day back.
- */
 const IsoDate = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/),
   Schema.makeFilter((s) => {
@@ -98,25 +61,6 @@ const IsoDate = Schema.String.check(
   }),
 );
 
-/**
- * R2 object key for an image already uploaded through the assets pipeline.
- *
- * Shape-checked here and OWNERSHIP-checked in the service. Every other
- * cire image key is minted server-side — `services/invite-assets.ts` builds
- * `assets/<weddingId>/<slot>-<uuid>` and the client never names one — so this is
- * the first key a client gets to choose. A free-form string would let an editor
- * of wedding A point an item at wedding B's object, which the serve path would
- * then honour. The pattern pins the namespace, the SLOT and a safe charset (no
- * `..`, no slashes past the two segments); `registryService` additionally
- * requires the middle segment to be the caller's own `weddingId`.
- *
- * The slot half matters as much as the wedding half. Without it, an
- * editor could name their own wedding's invite hero here and have deleting the
- * item reap the hero's object — same wedding, so the ownership check passes.
- * {@link REGISTRY_IMAGE_KEY} is the one definition of that shape, exported from
- * the module that mints these keys, so the schema, the ownership check and the
- * serve route cannot drift apart.
- */
 const ImageKey = Schema.String.check(Schema.isMaxLength(512), Schema.isPattern(REGISTRY_IMAGE_KEY));
 
 const Minor = Schema.Number.check(
@@ -128,10 +72,6 @@ const Quantity = Schema.Number.check(
   Schema.isInt(),
   Schema.isBetween({ minimum: 1, maximum: MAX_QUANTITY }),
 );
-/**
- * A cash fund's goal, in the wedding's minor units. At least one unit: a goal
- * of nothing is no goal, and the couple say that by leaving it empty (null).
- */
 const TargetMinor = Schema.Number.check(
   Schema.isInt(),
   Schema.isGreaterThanOrEqualTo(1),
@@ -276,16 +216,6 @@ export type SetNoteHiddenBody = Schema.Schema.Type<typeof SetNoteHiddenBody>;
 
 export const GiftKindSchema = Schema.Literals(["claim", "contribution"]);
 
-/**
- * A money gift, in the wedding's own minor units.
- *
- * The floor exists because Stripe's own minimum charge is around 50 cents and a
- * fee-eaten gift helps nobody; the ceiling because a guest fat-fingering an
- * extra zero should hit a validation error rather than a card charge. Both are
- * in MINOR units of whatever the wedding's currency is — 500 is $5.00 in a
- * two-exponent currency and ¥500 in yen, and that asymmetry is deliberate: the
- * alternative is a per-currency table nobody would keep current.
- */
 const MIN_CONTRIBUTION_MINOR = 500;
 const MAX_CONTRIBUTION_MINOR = 1_000_000;
 
@@ -318,8 +248,6 @@ export type ContributeBody = Schema.Schema.Type<typeof ContributeBody>;
 
 export const ClaimItemBody = Schema.Struct({
   quantity: Quantity.pipe(Schema.withDecodingDefaultType(Effect.succeed(1))),
-  // `purchased` is the "I already bought it elsewhere" path; `reserved` is the
-  // intent to. Both hold quantity, so both count against `quantity_wanted`.
   status: Schema.Literals(["reserved", "purchased"]).pipe(
     Schema.withDecodingDefaultType(Effect.succeed("reserved" as const)),
   ),

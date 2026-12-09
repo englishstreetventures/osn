@@ -3,6 +3,7 @@
 
 import Base
 import ./account.bend as Account
+import ./billing.bend as Billing
 import ./choices.bend as Choices
 import ./holds.bend as Holds
 import ./succession.bend as Succession
@@ -248,3 +249,13 @@ def any_other(+gone: Nat, ms: +List<Succession.Mem>) -> Bool:
       False{}
     case Succession.Mem{p, a, r} <> rest:
       Bool.not(Nat.is_eq(a, gone)) || any_other(gone, rest)
+
+# Billing
+# -------
+
+# A deleted organisation's billing is gone from the Worker, or its forget is
+# queued.
+def billing_forgotten(s: Billing.Org) -> Bool:
+  match s:
+    case Billing.Org{live, billed, queued}:
+      imp(Bool.not(live), queued || Bool.not(billed))

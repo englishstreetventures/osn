@@ -46,7 +46,7 @@ describe("cross-device login", () => {
     return Effect.gen(function* () {
       const result = yield* svc.beginCrossDeviceLogin({ uaLabel: "Chrome on macOS" });
       expect(result.requestId).toMatch(/^cdl_[a-f0-9]{12}$/);
-      expect(result.cdlSecret).toHaveLength(64); // 32 bytes hex
+      expect(result.cdlSecret).toHaveLength(64);
       expect(result.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000));
     });
   });
@@ -80,10 +80,8 @@ describe("cross-device login", () => {
 
   it.effect("full lifecycle: begin → approve → poll returns session", () => {
     const { captured, layer } = makeAuth();
-    // A pepper, so the approval's security event can hash device A's IP.
     const svc = createAuthService({ ...config, sessionIpPepper: "x".repeat(32) });
     return Effect.gen(function* () {
-      // Register a user first
       yield* registerThroughService(svc, captured.recorded, "cdl@example.com", "cdl_user", {
         sessionMeta: {
           uaLabel: "Device A",
@@ -92,13 +90,10 @@ describe("cross-device login", () => {
       const profile = yield* svc.findProfileByEmail("cdl@example.com");
       expect(profile).not.toBeNull();
 
-      // Device B begins CDL
       const { requestId, cdlSecret: secret } = yield* svc.beginCrossDeviceLogin({
         uaLabel: "Device B",
       });
 
-      // Device A approves; the notice goes out in the background, and
-      // `settle` waits for it.
       captured.reset();
       yield* settle(
         svc.approveCrossDeviceLogin(requestId, secret, profile!.accountId, {
@@ -107,7 +102,6 @@ describe("cross-device login", () => {
         }),
       );
 
-      // Device B polls and gets session
       const result = yield* svc.getCrossDeviceLoginStatus(requestId, secret);
       expect(result.status).toBe("approved");
       if (result.status === "approved") {
@@ -116,15 +110,10 @@ describe("cross-device login", () => {
         expect(result.profile.handle).toBe("cdl_user");
       }
 
-      // The approve path records a cross_device_login audit row in the
-      // same request (synchronous — no daemon race).
-      // It keeps a peppered hash of device A's IP, never the IP.
       const events = yield* svc.listUnacknowledgedSecurityEvents(profile!.accountId);
       const approval = events.events.find((e) => e.kind === "cross_device_login");
       expect(approval?.ipHash).toMatch(/^[a-f0-9]{64}$/);
 
-      // Pin the notice's template, so the shared notify helper's
-      // per-call-site wiring is asserted for this flow too.
       expect(captured.lastTemplate).toBe("cross-device-login");
     }).pipe(Effect.provide(layer));
   });
@@ -138,11 +127,9 @@ describe("cross-device login", () => {
       const { requestId, cdlSecret: secret } = yield* svc.beginCrossDeviceLogin();
       yield* svc.approveCrossDeviceLogin(requestId, secret, profile!.accountId);
 
-      // First poll: get session
       const first = yield* svc.getCrossDeviceLoginStatus(requestId, secret);
       expect(first.status).toBe("approved");
 
-      // Second poll: request consumed → expired
       const second = yield* svc.getCrossDeviceLoginStatus(requestId, secret);
       expect(second.status).toBe("expired");
     }).pipe(Effect.provide(layer));
@@ -203,21 +190,9 @@ describe("cross-device login", () => {
   });
 });
 
-/**
- * An approval reserves a session row for device B and parks who approved,
- * which profile, and the reserved row's id — never a token. The poll that
- * takes the approved entry replaces the reserved row with device B's session,
- * minted from the account and profile as they are then, and refuses when a
- * revocation has removed the row or the account or profile has gone. Run on
- * the Durable Object bundle over a stand-in namespace. A race case holds one
- * request's store call (`hold`) until the other request has made its own, so
- * the two overlap the same way on every run.
- */
 describe("cross-device login on the shared store", () => {
-  /** A store call a test holds until it lets it go. */
   interface Held {
     readonly ops: readonly CoordinationOp[];
-    /** `before`: held before the call runs. `after`: it ran, and its answer is held. */
     readonly when: "before" | "after";
     readonly arrived: () => void;
     readonly gate: Promise<void>;
@@ -235,11 +210,6 @@ describe("cross-device login on the shared store", () => {
     "swap",
   ];
 
-  /**
-   * `ns` with calls on a request's `cross_device` object held as `armed`
-   * says: each call is held by the first armed hold that names its op at that
-   * point, which it then uses up. Every other call goes straight through.
-   */
   const holdingCalls = (ns: CoordinationNamespace, armed: Held[]): CoordinationNamespace => ({
     getByName(name, options) {
       const stub = ns.getByName(name, options);
@@ -271,11 +241,6 @@ describe("cross-device login on the shared store", () => {
     const bundle = createDurableCoordination(holdingCalls(fake.ns, armed), () => {});
     const svc = createAuthService({ ...config, ceremonyStores: bundle.ceremonyStores });
     const layer = Layer.merge(createTestLayer(), makeLogEmailLive().layer);
-    /**
-     * Holds the next call to any of `ops` on a request's entry, before it
-     * runs or after (its answer). `reached` waits until that call is held;
-     * `release` lets it go on.
-     */
     const hold = (ops: readonly CoordinationOp[], when: Held["when"]) => {
       let arrived!: () => void;
       let release!: () => void;
@@ -291,15 +256,6 @@ describe("cross-device login on the shared store", () => {
     return { svc, layer, fake, hold, store: bundle.ceremonyStores.crossDeviceRequests };
   }
 
-  /**
-   * `first` and `second`, each deciding the same request with one `swap`:
-   * `first` is held at its swap, `second` reads the pending entry, reserves
-   * what it reserves and is held at its own swap; then `first` swaps and runs
-   * to its end, and only then `second` swaps. Both read the pending entry,
-   * both have reserved before either decides, and the winner's writes land
-   * while the loser's reservation is still there. Answers both outcomes,
-   * `first`'s first.
-   */
   const twoDecisionsAtOnce = <A, B, E1, E2, R1, R2>(
     hold: ReturnType<typeof harness>["hold"],
     first: Effect.Effect<A, E1, R1>,
@@ -318,7 +274,6 @@ describe("cross-device login on the shared store", () => {
       return [oneResult, yield* Fiber.join(two)] as const;
     });
 
-  /** While set, every `swap` on the cross-device store rejects, as an unreachable object does. */
   const failSwaps = (fake: ReturnType<typeof createFakeNamespace>) =>
     fake.failWhen((call) => call.store === "cross_device" && call.op === "swap");
 
@@ -331,11 +286,6 @@ describe("cross-device login on the shared store", () => {
       return rows.map((row) => row.id);
     });
 
-  /**
-   * Signs `profile` in on MAX_SESSIONS_PER_ACCOUNT devices, and makes one of
-   * them the least recently used by a clear margin. Answers every session's
-   * id and that one's.
-   */
   const fillToCap = (
     svc: ReturnType<typeof createAuthService>,
     profile: {
@@ -389,14 +339,8 @@ describe("cross-device login on the shared store", () => {
   const successes = (results: readonly { readonly _tag: string }[]) =>
     results.filter((r) => r._tag === "Success").length;
 
-  /**
-   * Rewrites the request's entry as an osn-api from before this one stored
-   * it, with device B's IP hash in it, so a decision made across a deploy
-   * meets that shape.
-   */
   const asEarlierWorkerStoredIt = (store: ReturnType<typeof harness>["store"], requestId: string) =>
     Effect.promise(async () => {
-      // The earlier shape's key order: device B's hash came after its label.
       const { expiresAt, createdAt, ...head } = (await store.get(requestId))!;
       const earlier = { ...head, ipHash: "a".repeat(64), expiresAt, createdAt };
       await store.set(requestId, earlier, 60_000);
@@ -456,7 +400,6 @@ describe("cross-device login on the shared store", () => {
         ]);
         const stored = JSON.stringify(entry);
         expect(stored).not.toMatch(/ses_|eyJ|accessToken|refreshToken|cdl-store@example\.com/);
-        // The reserved row is the only session, and it lasts no longer than the request.
         const { db } = yield* Db;
         const rows = yield* Effect.promise(() =>
           db.select().from(sessions).where(eq(sessions.accountId, profile.accountId)),
@@ -467,7 +410,6 @@ describe("cross-device login on the shared store", () => {
     },
   );
 
-  /** An account, a request it approved, and the poll that follows `between`. */
   const approvedThen = <E>(
     handle: string,
     between: (
@@ -542,8 +484,6 @@ describe("cross-device login on the shared store", () => {
       Effect.gen(function* () {
         const other = yield* svc.registerProfile("cdlmoved-other@example.com", "cdlmovedother");
         const { db } = yield* Db;
-        // Not the default there: the other account has its own, and an
-        // account holds one.
         yield* Effect.promise(() =>
           db
             .update(users)
@@ -594,7 +534,6 @@ describe("cross-device login on the shared store", () => {
             handle: "cdlrenamednow",
             email: "cdlrenamed-now@example.com",
           });
-          // The reserved row was replaced by device B's session, not added to.
           expect(live).toBe(1);
         }),
       ),
@@ -667,9 +606,6 @@ describe("cross-device login on the shared store", () => {
       const { requestId, cdlSecret } = yield* svc.beginCrossDeviceLogin();
       yield* svc.approveCrossDeviceLogin(requestId, cdlSecret, profile.accountId);
 
-      // Both polls read the approved entry before either takes it, and each
-      // poll's take (whatever store calls it makes, read first) answers only
-      // once the other's has run too.
       const poll = svc.getCrossDeviceLoginStatus(requestId, cdlSecret);
       const reads = [hold(["read"], "after"), hold(["read"], "after")];
       const fibers = [yield* Effect.forkChild(poll), yield* Effect.forkChild(poll)];
@@ -751,9 +687,6 @@ describe("cross-device login on the shared store", () => {
         yield* svc.approveCrossDeviceLogin(requestId, cdlSecret, profile.accountId);
         const survivors = seeded.filter((id) => id !== oldest);
 
-        // The approval left the account at the cap. One device is now clearly
-        // the least recently used, and another request's approval has
-        // reserved its row and not yet decided.
         const { db } = yield* Db;
         yield* Effect.promise(() =>
           db.update(sessions).set({ lastUsedAt: 2 }).where(eq(sessions.id, survivors[11]!)),
@@ -816,10 +749,6 @@ describe("cross-device login on the shared store", () => {
     return Effect.gen(function* () {
       const profile = yield* svc.registerProfile("cdl-sbs@example.com", "cdlsbs");
       const { requestId, cdlSecret } = yield* svc.beginCrossDeviceLogin();
-      // The request read is held before it runs, and the profile read once it
-      // starts. Were the profile read to wait on the request read, it would
-      // never start; the bound only ends that wait, and a passing run never
-      // reaches it.
       const requestRead = hold(["read"], "before");
       const profileRead = queries.hold(/from "users"/);
       const approval = yield* Effect.forkChild(
@@ -837,7 +766,6 @@ describe("cross-device login on the shared store", () => {
   });
 
   describe("an answer that does not wait on tidying the entry away", () => {
-    /** Rewrites the request's entry as past its own expiry, while the store still holds it. */
     const pastItsExpiry = (store: ReturnType<typeof harness>["store"], requestId: string) =>
       Effect.promise(async () => {
         const entry = await store.get(requestId);
@@ -906,14 +834,10 @@ describe("cross-device login on the shared store", () => {
       const profile = yield* svc.registerProfile("cdl-evict-fail@example.com", "cdlevictfail");
       yield* fillToCap(svc, profile);
       const { requestId, cdlSecret } = yield* svc.beginCrossDeviceLogin();
-      // At the cap the approval's eviction deletes a row; nothing else in an
-      // approval that lands deletes one.
       sqlite.run(`
         CREATE TRIGGER refuse_session_eviction BEFORE DELETE ON sessions
         BEGIN SELECT RAISE(ABORT, 'eviction refused'); END;
       `);
-      // `settle` waits for the notice the approval sends in the background,
-      // failed or not.
       const error = yield* Effect.flip(
         settle(svc.approveCrossDeviceLogin(requestId, cdlSecret, profile.accountId)),
       );

@@ -1,26 +1,4 @@
 /**
- * The dietary-requirement vocabulary: one closed list, shared by everything that
- * reads or writes `rsvps.dietary_presets`.
- *
- * ## Why this is a package and not a file
- *
- * Four consumers, and they cannot reach each other. `@cire/api` validates and
- * serialises; `@cire/ui` renders the picker for the guest sheet, the host editor
- * and the marketing demo. An API that imported the UI package would pull Solid
- * into a Worker, and a UI package cannot be imported by a Worker's schema layer,
- * so the vocabulary is the thing they share and nothing else. That is also why
- * this package has no dependencies at all: adding one puts it in four bundles.
- *
- * ## The data is special-category, including the keys
- *
- * A preset is no less protected than the free text beside it — `halal` and
- * `kosher` reveal religious belief, `nuts` and `shellfish` reveal health. Every
- * gate that covers `rsvps.dietary` covers this too: the Art. 9(2)(a) consent
- * record, the erasure sweep, and the log-redaction deny-list. See
- * `wiki/compliance/dpia/cire-guest-data.md`.
- */
-
-/**
  * Every preset, in canonical order.
  *
  * This order is load-bearing twice: {@link serialisePresets} emits in it, so one
@@ -33,7 +11,6 @@
  * guest's answer silently changes — so a removal needs a migration, not an edit.
  */
 export const DIETARY_PRESETS = [
-  // Diet — what the kitchen is asked to cook.
   "vegetarian",
   "vegan",
   "pescatarian",
@@ -43,14 +20,12 @@ export const DIETARY_PRESETS = [
   "no_beef",
   "jain",
   "no_alcohol",
-  // Allergies — what the kitchen is asked to keep away from a plate.
   "nuts",
   "gluten",
   "dairy",
   "shellfish",
   "egg",
   "sesame",
-  // The escape hatch, which reveals the free-text box.
   "other",
 ] as const;
 
@@ -212,15 +187,10 @@ export function parsePresets(stored: string): DietaryPreset[] {
  * never pays for the second pass.
  */
 export function presetLabels(keys: readonly string[]): string[] {
-  // The empty case first, and it is the common one: a guest with prose and no
-  // presets, and every non-responder row on the organiser's dashboard. Without
-  // the guard an empty selection still walks all sixteen keys.
   if (keys.length === 0) return [];
   const chosen = new Set(keys);
   const labels: string[] = [];
   for (const key of DIETARY_PRESETS) if (chosen.has(key)) labels.push(DIETARY_PRESET_LABEL[key]);
-  // Every known key pushed one label, so fewer labels than distinct keys means
-  // at least one key is outside the vocabulary.
   if (labels.length < chosen.size) {
     for (const key of chosen) {
       if (isDietaryPreset(key)) continue;

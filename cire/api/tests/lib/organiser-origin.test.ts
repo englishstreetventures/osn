@@ -2,11 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import { DEFAULT_ORGANISER_ORIGIN, organiserOriginFrom } from "../../src/lib/organiser-origin";
 
-// `WEB_ORIGIN` is a comma list — guest invite, organiser portal, vendor portal —
-// and every organiser-facing link the cron mails (the RSVP digest's "See who")
-// is built on its second entry. A slip to the first would send organisers to
-// the guest site with nothing else failing.
-
 describe("organiserOriginFrom", () => {
   it("takes the second entry, trimmed", () => {
     expect(organiserOriginFrom("https://invite.test,https://host.test")).toBe("https://host.test");

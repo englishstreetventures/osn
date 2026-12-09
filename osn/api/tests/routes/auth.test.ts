@@ -18,8 +18,6 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settledHandle } from "../helpers/background";
 import { createTestLayer } from "../helpers/db";
 import { beginRecoveryThroughRoutes, recoveryStatusThroughRoutes } from "../helpers/recovery-link";
-// Route factory wrapped to trust XFF + default a loopback IP under
-// `app.handle(...)`. See `../helpers/routes` for the rationale.
 import {
   beginThroughRoutes,
   confirmThroughRoutes,
@@ -37,12 +35,10 @@ import {
 } from "../helpers/step-up-link";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-/** Builds a `LogEmailLive` + merged test layer and the mails it recorded. */
 function buildEmailCapture(baseLayer: ReturnType<typeof createTestLayer>) {
   const rec = makeLogEmailLive();
   return {
     layer: Layer.merge(baseLayer, rec.layer),
-    /** Every mail sent, for reading a sign-up link back. */
     recorded: () => rec.recorded(),
   };
 }
@@ -53,13 +49,6 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/**
- * A sign-up through the routes with its first passkey added, read the way the
- * completing status answer is read: its body, with the ordinary session the
- * passkey earns in place of the restricted one the answer carried, and that
- * session's `Set-Cookie` lines. For the tests that use the session rather than
- * test the answer.
- */
 async function signedUp(
   app: ReturnType<typeof createAuthRoutes>,
   recorded: () => readonly RecordedEmail[],
@@ -81,7 +70,6 @@ async function signedUp(
   };
 }
 
-/** Drive the whole sign-up through the emailed link and return an access token. */
 async function registerAndGetAccessToken(
   freshApp: ReturnType<typeof createAuthRoutes>,
   captured: { recorded: () => readonly RecordedEmail[] },
@@ -92,12 +80,10 @@ async function registerAndGetAccessToken(
   return accessToken;
 }
 
-// Step-up `jti`s are single-use, so each ack call needs its own token.
 async function mintStepUp(
   freshApp: ReturnType<typeof createAuthRoutes>,
   accessToken: string,
   recorded: () => readonly RecordedEmail[],
-  /** Binds the token to one gate — required by `/recovery/generate`. */
   purpose: StepUpPurpose,
 ): Promise<string> {
   return stepUpThroughRoutes(freshApp, accessToken, recorded, purpose);
@@ -112,13 +98,6 @@ describe("auth routes", () => {
     app = createAuthRoutes(config, layer);
   });
 
-  // -------------------------------------------------------------------------
-  // Registration
-  //
-  // No route makes an account without a confirmed address: sign-up proves the
-  // address with an emailed link (begin, confirm, status), and
-  // `registerProfile` is a test seeder only.
-  // -------------------------------------------------------------------------
   describe("POST /register", () => {
     it("answers 404: no route makes an account without a confirmed address", async () => {
       const res = await app.handle(
@@ -136,10 +115,6 @@ describe("auth routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Sign-up through the emailed link: what the route layer adds. The link's
-  // refusals are in registration-link.test.ts.
-  // -------------------------------------------------------------------------
   describe("sign-up routes", () => {
     it("the completing status poll sets the session cookie and keeps the refresh token out of the body", async () => {
       const capture = buildEmailCapture(layer);
@@ -168,7 +143,6 @@ describe("auth routes", () => {
       expect(json.handle).toBe("verifyme");
       expect(json.email).toBe("verify-me@example.com");
       expect(json.session.access_token.length).toBeGreaterThan(0);
-      // refresh_token is carried in the HttpOnly cookie, not the response body
       expect(json.session.refresh_token).toBeUndefined();
       expect(json.session.token_type).toBe("Bearer");
       expect(json.session.expires_in).toBeGreaterThan(0);
@@ -214,7 +188,6 @@ describe("auth routes", () => {
       const json = (await res.json()) as { error: string; message?: string };
       expect(json.error).toBe("age_restricted");
       expect(json.message).toBe("You must be 13 or older to create an account");
-      // Nothing was mailed to the under-13 registrant.
       expect(capture.recorded()).toEqual([]);
     });
 
@@ -227,11 +200,10 @@ describe("auth routes", () => {
           body: JSON.stringify({
             email: "baddob-route@example.com",
             handle: "baddobroute",
-            birthdate: "2021-02-30", // not a real calendar date
+            birthdate: "2021-02-30",
           }),
         }),
       );
-      // Format failure is a ValidationError → 400, distinct from the under-13 422.
       expect(res.status).toBe(400);
     });
 
@@ -295,9 +267,6 @@ describe("auth routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Reserved handles via /handle/:handle
-  // -------------------------------------------------------------------------
   describe("GET /handle/:handle (reserved)", () => {
     it("returns available:false for a reserved handle", async () => {
       const res = await app.handle(new Request("http://localhost/handle/admin"));
@@ -307,9 +276,6 @@ describe("auth routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Handle availability
-  // -------------------------------------------------------------------------
   describe("GET /handle/:handle", () => {
     it("returns available:true for a free handle", async () => {
       const res = await app.handle(new Request("http://localhost/handle/freehandle"));
@@ -335,9 +301,6 @@ describe("auth routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Token endpoint
-  // -------------------------------------------------------------------------
   describe("POST /token", () => {
     it("returns 400 for unsupported grant_type", async () => {
       const res = await app.handle(
@@ -352,8 +315,6 @@ describe("auth routes", () => {
       expect(json.error).toBe("unsupported_grant_type");
     });
 
-    // RFC 6749 §5.1 / RFC 6750 §5.3 make no-store mandatory on
-    // token-endpoint responses. Set first, so even this rejection carries it.
     it("sets cache-control: no-store, including on the unsupported_grant_type rejection", async () => {
       const res = await app.handle(
         new Request("http://localhost/token", {
@@ -367,10 +328,6 @@ describe("auth routes", () => {
     });
 
     it("replaying a rotated-out refresh cookie within grace is rejected but keeps the family alive", async () => {
-      // Route-layer integration test for reuse detection. Service-level
-      // coverage already exercises the detector in isolation; this one
-      // locks in the Elysia derive + cookie-reader glue so a change in cookie
-      // handling or rate-limit ordering cannot silently weaken reuse detection.
       const capture = buildEmailCapture(layer);
       const verifiedApp = createAuthRoutes(config, capture.layer);
 
@@ -384,7 +341,6 @@ describe("auth routes", () => {
       const originalCookie = completeRes.headers.get("set-cookie")!;
       const originalSession = originalCookie.match(/osn_session=([^;]+)/)![1]!;
 
-      // Rotate once — the server-issued Set-Cookie carries the new token.
       const rotateRes = await verifiedApp.handle(
         new Request("http://localhost/token", {
           method: "POST",
@@ -400,8 +356,6 @@ describe("auth routes", () => {
       const rotatedSession = rotatedCookie.match(/osn_session=([^;]+)/)![1]!;
       expect(rotatedSession).not.toBe(originalSession);
 
-      // Replay the original (rotated-out) cookie — the losing grant is still
-      // rejected (it can't mint a token; its session is gone).
       const replayRes = await verifiedApp.handle(
         new Request("http://localhost/token", {
           method: "POST",
@@ -414,11 +368,6 @@ describe("auth routes", () => {
       );
       expect(replayRes.status).toBe(400);
 
-      // But because the replay landed WITHIN the rotation grace window, it is
-      // treated as a benign concurrent grant — NOT reuse — so the family is
-      // preserved: the legitimate rotated cookie still works (the user is not
-      // logged out). Genuine reuse OUTSIDE the grace window still revokes the
-      // family (covered in the service-level auth.test.ts).
       const rotatedAfterReuse = await verifiedApp.handle(
         new Request("http://localhost/token", {
           method: "POST",
@@ -433,8 +382,6 @@ describe("auth routes", () => {
     });
 
     it("rejects refresh_token supplied in the body (cookie-only contract)", async () => {
-      // A refresh_token outside the HttpOnly cookie fails with invalid_request,
-      // whether or not it is valid.
       const capture = buildEmailCapture(layer);
       const cookieOnlyApp = createAuthRoutes(config, capture.layer);
 
@@ -448,7 +395,6 @@ describe("auth routes", () => {
       const cookie = completeRes.headers.get("set-cookie")!;
       const refreshToken = cookie.match(/osn_session=([^;]+)/)![1]!;
 
-      // No cookie, token in body — must 400 with invalid_request.
       const res = await cookieOnlyApp.handle(
         new Request("http://localhost/token", {
           method: "POST",
@@ -472,7 +418,6 @@ describe("auth routes", () => {
         "markergrant",
       );
       expect(completeRes.status).toBe(201);
-      // Registration itself arms the marker alongside the session cookie.
       const registerCookies = completeRes.headers.getSetCookie();
       expect(registerCookies.some((c) => c.startsWith("osn_session="))).toBe(true);
       expect(registerCookies.some((c) => c.startsWith("osn_has_session=1"))).toBe(true);
@@ -504,10 +449,7 @@ describe("auth routes", () => {
       );
       expect(res.status).toBe(400);
       const cookies = res.headers.getSetCookie();
-      // Marker cleared, so a browser that keeps a stale marker stops
-      // re-arming this pointless grant on every page load.
       expect(cookies.some((c) => c.startsWith("osn_has_session=;"))).toBe(true);
-      // The session cookie is not touched: it is already absent.
       expect(cookies.some((c) => c.startsWith("osn_session="))).toBe(false);
     });
 
@@ -522,22 +464,10 @@ describe("auth routes", () => {
       expect(res.status).toBe(400);
       const cookies = res.headers.getSetCookie();
       expect(cookies.some((c) => c.startsWith("osn_has_session=;"))).toBe(true);
-      // Clearing the session cookie here would harden a storage blip into a
-      // permanent logout — a client holding local account state must be able
-      // to retry the grant.
       expect(cookies.some((c) => c.startsWith("osn_session="))).toBe(false);
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Direct-session login (/login/*)
-  //
-  // WebAuthn is the only primary login factor. An emailed link proves an
-  // address and signs nobody in: its confirm never mints a session, and only
-  // the sign-up's own status poll, from the tab holding the claim secret,
-  // gets one; a step-up link's poll gets a step-up token, never a session.
-  // Neither an OTP nor a magic-link login route may come back.
-  // -------------------------------------------------------------------------
   describe("OTP / magic-link primary-login surface (absent)", () => {
     for (const path of [
       "/login/otp/begin",
@@ -591,8 +521,6 @@ describe("auth routes", () => {
     }
 
     it("a step-up link's claim yields a token with the step-up audience", async () => {
-      // The step-up link is confirmed on any device and signs nobody in; the
-      // tab that began, already signed in, gets a token only gates accept.
       const capture = buildEmailCapture(layer);
       const linkApp = createAuthRoutes(config, capture.layer);
       const accessToken = await registerAndGetAccessToken(
@@ -625,9 +553,6 @@ describe("auth routes", () => {
     });
 
     it("a recovery link's confirm mints no session; its claim yields only the restricted session", async () => {
-      // An emailed recovery link verifies the mailbox and signs no one in: the
-      // device that opens it gets nothing, and the tab that began gets a
-      // session whose audience every ordinary verifier refuses.
       const capture = buildEmailCapture(layer);
       const linkApp = createAuthRoutes(config, capture.layer);
       const auth = createAuthService(config);
@@ -663,13 +588,6 @@ describe("auth routes", () => {
   });
 
   describe("POST /login/passkey/begin", () => {
-    // Begin is enumeration-safe. Unknown identifier, known-with-
-    // zero-passkeys, and known-with-passkeys all return 200 with the same
-    // envelope shape `{ options: { …, allowCredentials: [...] } }`. An
-    // attacker cannot probe the handle / email namespace through this
-    // endpoint. (A subsequent /login/passkey/complete on the synthetic
-    // branches fails at the challenge-lookup guard, indistinguishable
-    // from a legitimate timeout.)
     it("returns 200 with synthetic options for an unknown identifier", async () => {
       const res = await app.handle(
         new Request("http://localhost/login/passkey/begin", {
@@ -708,8 +626,6 @@ describe("auth routes", () => {
 
   describe("POST /login/passkey/complete", () => {
     it("returns 400 when no login challenge has been issued", async () => {
-      // Call /login/passkey/complete without a preceding /login/passkey/begin —
-      // the service's in-memory challenge guard rejects before any DB work.
       const res = await app.handle(
         new Request("http://localhost/login/passkey/complete", {
           method: "POST",
@@ -744,9 +660,6 @@ describe("auth routes", () => {
           );
         }).pipe(Effect.provide(layer)),
       );
-      // A real begin parks the account's challenge, so the complete below
-      // gets past the challenge lookup and the credential lookup, and the
-      // assertion itself is what is refused.
       const begun = await app.handle(
         new Request("http://localhost/login/passkey/begin", {
           method: "POST",
@@ -773,7 +686,6 @@ describe("auth routes", () => {
       expect(res.headers.getSetCookie()).toEqual([]);
     });
 
-    // Identifier ⊕ challengeId — exactly one must be present.
     it("returns 400 invalid_request when both identifier and challengeId are present", async () => {
       const res = await app.handle(
         new Request("http://localhost/login/passkey/complete", {
@@ -807,8 +719,6 @@ describe("auth routes", () => {
     });
   });
 
-  // Identifier-less (discoverable) /login/passkey/begin — emits a
-  // challengeId the client must round-trip to /login/passkey/complete.
   describe("POST /login/passkey/begin (discoverable)", () => {
     it("returns { options, challengeId } with no identifier in the body", async () => {
       const res = await app.handle(
@@ -826,9 +736,6 @@ describe("auth routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // OIDC discovery
-  // -------------------------------------------------------------------------
   describe("GET /.well-known/openid-configuration", () => {
     it("returns OIDC discovery document", async () => {
       const res = await app.handle(
@@ -851,27 +758,16 @@ describe("auth routes", () => {
       expect(json.token_endpoint).toBe("http://localhost:4000/oidc/token");
       expect(json.grant_types_supported).toEqual(["authorization_code", "refresh_token"]);
       expect(json.response_types_supported).toEqual(["code"]);
-      // PKCE `plain` is never offered — a downgrade to it defeats the exchange.
       expect(json.code_challenge_methods_supported).toEqual(["S256"]);
       expect(json.subject_types_supported).toEqual(["pairwise"]);
-      // Relying parties key off this list — auth_time in particular backs the
-      // max_age/prompt=login behaviour and must stay advertised.
       expect(json.claims_supported).toEqual(
         expect.arrayContaining(["sub", "auth_time", "email", "email_verified"]),
       );
-      // Nothing serves this, so nothing may advertise it.
       expect(json.userinfo_endpoint).toBeUndefined();
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Authorization gating on /passkey/register/*
-  // -------------------------------------------------------------------------
   describe("POST /passkey/register/begin (Authorization gating)", () => {
-    /**
-     * A `passkey_register` step-up for `accountId`: an ordinary caller enrols
-     * every passkey behind one, the account's first included.
-     */
     const stepUpFor = (accountId: string) =>
       Effect.runPromise(
         mintStepUpToken(createAuthService(config), accountId, "otp", "passkey_register").pipe(
@@ -879,12 +775,6 @@ describe("auth routes", () => {
         ),
       );
 
-    /**
-     * Helper: register a user, then mint an access token directly via the
-     * service. The UI uses the access token the completing sign-up poll returns
-     * for the same purpose — this helper covers both that path and the
-     * "existing user adding another passkey" path.
-     */
     async function setupProfileAndAccessToken(): Promise<{
       profileId: string;
       accountId: string;
@@ -927,11 +817,6 @@ describe("auth routes", () => {
       expect(res.status).toBe(401);
     });
 
-    // Authorization is bound to the access token's own `sub`, not to a
-    // client-echoed `body.profileId`. A mismatching profileId is therefore
-    // IGNORED rather than rejected: the begin still proceeds for the token's
-    // own account. The companion "foreign body.profileId" test below proves a
-    // profileId on another account cannot redirect the enrolment there.
     it("ignores a body.profileId that mismatches the token sub (proceeds for the token's account)", async () => {
       const { accountId, accessToken } = await setupProfileAndAccessToken();
       const res = await app.handle(
@@ -969,13 +854,6 @@ describe("auth routes", () => {
       expect(json.challenge).toBeTruthy();
     });
 
-    // The route declares a `response` schema, and Elysia DELETES any key the
-    // schema doesn't declare. A ceremony stripped of `rp`, `user` or
-    // `pubKeyCredParams` fails in the browser, not in a test that only looks
-    // at `challenge` — so assert the whole options object survives. The
-    // `credProps` extension matters most: @simplewebauthn/server injects it
-    // unconditionally, the route never passes it, and nothing else here would
-    // notice it vanishing.
     it("returns the full creation options, including the injected credProps extension", async () => {
       const { profileId, accountId, accessToken } = await setupProfileAndAccessToken();
       const res = await app.handle(
@@ -1022,8 +900,6 @@ describe("auth routes", () => {
       expect(res.status).toBe(401);
     });
 
-    // A token of type `passkey-enroll` with no `osn-access` audience is
-    // refused; `verifyAccessToken`'s claim check must not admit it.
     it("rejects a JWT of type passkey-enroll", async () => {
       const svc = createAuthService(config);
       const profile = await Effect.runPromise(
@@ -1053,9 +929,6 @@ describe("auth routes", () => {
       expect(res.status).toBe(401);
     });
 
-    // Begin requires a step-up token once the account has ≥1
-    // passkey. A bare access token is insufficient — a stolen token
-    // (XSS) cannot silently enroll a new authenticator.
     it("rejects when account has ≥1 passkey and no step-up token", async () => {
       const svc = createAuthService(config);
       const profile = await Effect.runPromise(
@@ -1072,7 +945,6 @@ describe("auth routes", () => {
           )
           .pipe(Effect.provide(layer)),
       );
-      // Seed one passkey: the refusal below is the gate on a second one.
       const { passkeys: passkeysTable } = await import("@osn/db/schema");
       await Effect.runPromise(
         Effect.gen(function* () {
@@ -1106,28 +978,14 @@ describe("auth routes", () => {
           body: JSON.stringify({ profileId: profile.id }),
         }),
       );
-      // The service throws AuthError("Step-up required"); publicError maps
-      // it to a 400 with a masked body. 400 or 403 are both acceptable
-      // shapes for "missing step-up"; we care that it's NOT 200.
       expect([400, 403]).toContain(res.status);
     });
 
-    // -----------------------------------------------------------------------
-    // The enrol principal is the access token's own `sub`; a `body.profileId`
-    // naming another profile on the same account is ignored, and one on
-    // another account cannot move the enrolment there. A signed-in caller can
-    // present a token whose `sub` is one profile while `profileId` names
-    // another profile on the same account (e.g. a stale `activeProfileId`
-    // after a silent token refresh re-issues for the account's default
-    // profile); the enrolment belongs to the caller's own account either way,
-    // so it proceeds.
-    // -----------------------------------------------------------------------
     it("proceeds when body.profileId names another profile on the caller's own account", async () => {
       const svc = createAuthService(config);
       const profile = await Effect.runPromise(
         svc.registerProfile("wendy@example.com", "wendy").pipe(Effect.provide(layer)),
       );
-      // Mint a token for the (default) profile the caller signed in as.
       const tokens = await Effect.runPromise(
         svc
           .issueTokens(
@@ -1139,7 +997,6 @@ describe("auth routes", () => {
           )
           .pipe(Effect.provide(layer)),
       );
-      // Seed a SECOND, non-default profile on the SAME account.
       const { users: usersTable } = await import("@osn/db/schema");
       const secondProfileId = "usr_wendysecond0";
       await Effect.runPromise(
@@ -1159,8 +1016,6 @@ describe("auth routes", () => {
         }).pipe(Effect.provide(layer)),
       );
 
-      // Token sub = profile.id (default), body.profileId = secondProfileId.
-      // Same account, so the caller's own step-up lets the begin proceed.
       const res = await app.handle(
         new Request("http://localhost/passkey/register/begin", {
           method: "POST",
@@ -1179,10 +1034,6 @@ describe("auth routes", () => {
       expect(json.challenge).toBeTruthy();
     });
 
-    // A caller MUST NOT be able to drive enrolment onto a DIFFERENT account by
-    // supplying a foreign `body.profileId`. The principal is the token's own account; the foreign
-    // profileId must be ignored, and the begin options must carry the
-    // CALLER'S passkey user handle (their account), never the victim's.
     it("a foreign body.profileId never enrols on another account", async () => {
       const svc = createAuthService(config);
       const caller = await Effect.runPromise(
@@ -1206,7 +1057,6 @@ describe("auth routes", () => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${tokens.accessToken}`,
           },
-          // Foreign profileId: the victim's profile on a DIFFERENT account.
           body: JSON.stringify({
             profileId: victim.id,
             step_up_token: await stepUpFor(caller.accountId),
@@ -1214,16 +1064,12 @@ describe("auth routes", () => {
         }),
       );
 
-      // The begin proceeds for the CALLER'S own account, behind its step-up.
       expect(res.status).toBe(200);
       const json = (await res.json()) as {
         challenge?: string;
         user?: { id?: string };
       };
       expect(json.challenge).toBeTruthy();
-      // The WebAuthn user handle in the options must be the caller's account
-      // passkey user id — proving enrolment is bound to the caller, not the
-      // victim. Resolve both account passkeyUserIds and assert.
       const { accounts: accountsTable } = await import("@osn/db/schema");
       const { Db: Db2 } = await import("@osn/db/service");
       const [callerAcct, victimAcct] = await Effect.runPromise(
@@ -1238,21 +1084,14 @@ describe("auth routes", () => {
           return [c[0]!, v[0]!] as const;
         }).pipe(Effect.provide(layer)),
       );
-      // WebAuthn options encode `user.id` as base64url of the account's
-      // passkeyUserId. Decode and compare against the raw account ids.
       const decodedUserId = Buffer.from(json.user?.id ?? "", "base64url").toString("utf8");
       expect(decodedUserId).toBe(callerAcct.passkeyUserId);
       expect(decodedUserId).not.toBe(victimAcct.passkeyUserId);
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Rate limiting
-  // -------------------------------------------------------------------------
   describe("rate limiting", () => {
     it("returns 429 after exceeding rate limit on /handle/:handle", async () => {
-      // The handle check limiter allows 30 req/min. Create a fresh app
-      // so the limiter is clean.
       const freshApp = createAuthRoutes(config, layer);
       for (let i = 0; i < 30; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
@@ -1261,10 +1100,8 @@ describe("auth routes", () => {
             headers: { "x-forwarded-for": "1.2.3.4" },
           }),
         );
-        // May be 200 or 400 depending on user existence — doesn't matter
         expect(res.status).not.toBe(429);
       }
-      // the next request (over the 30/min cap) should be rate-limited
       const blocked = await freshApp.handle(
         new Request("http://localhost/handle/test99", {
           headers: { "x-forwarded-for": "1.2.3.4" },
@@ -1277,7 +1114,6 @@ describe("auth routes", () => {
 
     it("rate limits are per-IP — different IPs are independent", async () => {
       const freshApp = createAuthRoutes(config, layer);
-      // Exhaust the limit for IP A (handle-check allows 30/min)
       for (let i = 0; i < 30; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
         await freshApp.handle(
@@ -1286,7 +1122,6 @@ describe("auth routes", () => {
           }),
         );
       }
-      // IP A is blocked
       const blockedA = await freshApp.handle(
         new Request("http://localhost/handle/y", {
           headers: { "x-forwarded-for": "10.0.0.1" },
@@ -1294,7 +1129,6 @@ describe("auth routes", () => {
       );
       expect(blockedA.status).toBe(429);
 
-      // IP B is not blocked
       const allowedB = await freshApp.handle(
         new Request("http://localhost/handle/y", {
           headers: { "x-forwarded-for": "10.0.0.2" },
@@ -1305,7 +1139,6 @@ describe("auth routes", () => {
 
     it("returns 429 on /register/begin when rate-limited", async () => {
       const freshApp = createAuthRoutes(config, layer);
-      // register/begin allows 5 req/min
       for (let i = 0; i < 5; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
         await settledHandle(
@@ -1338,7 +1171,6 @@ describe("auth routes", () => {
 
     it("returns 429 on /login/passkey/begin when rate-limited", async () => {
       const freshApp = createAuthRoutes(config, layer);
-      // passkey_login_begin allows 60 req/min
       for (let i = 0; i < 60; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
         await freshApp.handle(
@@ -1361,13 +1193,7 @@ describe("auth routes", () => {
       expect(json.error).toBe("rate_limited");
     });
 
-    // -----------------------------------------------------------------------
-    // Client-IP hardening. These use the RAW factory (no default-XFF
-    // wrapper) so they observe the production fail-closed behaviour.
-    // -----------------------------------------------------------------------
     it("denies (429) a header-less request under a trusted-proxy policy (fail-closed)", async () => {
-      // trustedProxyCount:1 but no x-forwarded-for and no socket peer under
-      // app.handle → UNRESOLVED → deny rather than sharing an "unknown" bucket.
       const freshApp = createAuthRoutesRaw(config, layer, Layer.empty, undefined, undefined, {
         trustedProxyCount: 1,
       });
@@ -1378,8 +1204,6 @@ describe("auth routes", () => {
     });
 
     it("denies (429) in direct mode when there is no socket peer (fail-closed)", async () => {
-      // Default direct mode ({}). Under app.handle there is no server peer, so
-      // even a populated (untrusted) XFF must not resolve a key.
       const freshApp = createAuthRoutesRaw(config, layer);
       const res = await freshApp.handle(
         new Request("http://localhost/handle/nobody", {
@@ -1390,10 +1214,6 @@ describe("auth routes", () => {
     });
 
     it("keys off the right-most XFF entry under one trusted proxy (spoof-resistant)", async () => {
-      // Raw factory, trustedProxyCount:1. A spoofed left-hand entry is ignored;
-      // the real (right-most) IP is what gets rate-limited. Exhaust that IP,
-      // then prove a *different* right-most IP (with the SAME spoofed prefix)
-      // is still allowed — i.e. the left entry never keyed the bucket.
       const freshApp = createAuthRoutesRaw(config, layer, Layer.empty, undefined, undefined, {
         trustedProxyCount: 1,
       });
@@ -1411,7 +1231,6 @@ describe("auth routes", () => {
         }),
       );
       expect(blocked.status).toBe(429);
-      // Same spoofed left entry, different real right entry → fresh bucket.
       const allowed = await freshApp.handle(
         new Request("http://localhost/handle/s99", {
           headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.8" },
@@ -1421,17 +1240,8 @@ describe("auth routes", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Rate limiter dependency injection
-  //
-  // Verifies the `RateLimiterBackend` abstraction: createAuthRoutes accepts
-  // an injected rate limiter bundle, sync and async backends both work, and
-  // the endpoint-to-limiter wiring inside the route factory is stable. This
-  // is the contract the coordination store and native bindings rely on.
-  // -------------------------------------------------------------------------
   describe("rate limiter dependency injection", () => {
     it("uses the injected rate limiter bundle instead of the default", async () => {
-      // An "always reject" limiter — every check returns false.
       const rejectAll: RateLimiterBackend = { check: () => false };
       const limiters = { ...createDefaultAuthRateLimiters(), handleCheck: rejectAll };
 
@@ -1447,7 +1257,6 @@ describe("auth routes", () => {
     });
 
     it("supports async rate limiter backends (Promise<boolean>)", async () => {
-      // A backend that answers through a Promise, as the store does.
       const asyncBackend: RateLimiterBackend = {
         check: () => Promise.resolve(false),
       };
@@ -1470,7 +1279,6 @@ describe("auth routes", () => {
     });
 
     it("fails closed when the backend rejects", async () => {
-      // A store outage where check() rejects.
       const failing: RateLimiterBackend = {
         check: () => Promise.reject(new Error("store unreachable")),
       };
@@ -1482,7 +1290,6 @@ describe("auth routes", () => {
           headers: { "x-forwarded-for": "4.4.4.4" },
         }),
       );
-      // Must return 429 (fail-closed), not 500 (unhandled rejection).
       expect(res.status).toBe(429);
     });
 
@@ -1497,8 +1304,6 @@ describe("auth routes", () => {
       const limiters = { ...createDefaultAuthRateLimiters(), handleCheck: allowAll };
 
       const freshApp = createAuthRoutes(config, layer, Layer.empty, limiters);
-      // One more request than the default limiter allows from one IP: every
-      // one passes, and each is asked of the injected limiter.
       const burst = AUTH_RATE_LIMITS.handleCheck.maxRequests + 1;
       for (let i = 0; i < burst; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
@@ -1512,10 +1317,6 @@ describe("auth routes", () => {
       expect(checks).toBe(burst);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Profile switching
-  // -------------------------------------------------------------------------
 
   describe("GET /profiles/list", () => {
     async function getAccessToken(): Promise<{ accessToken: string; profileId: string }> {
@@ -1549,11 +1350,9 @@ describe("auth routes", () => {
       };
       expect(json.profiles).toHaveLength(1);
       expect(json.profiles[0]!.handle).toBe("profilelist");
-      // Sign-up gives every account five.
       expect(json.maxProfiles).toBe(5);
     });
 
-    // The cap is the account's own row, so an account given more reads more.
     it("answers the account's own cap once it is raised", async () => {
       const { accessToken, profileId } = await getAccessToken();
       await Effect.runPromise(
@@ -1576,7 +1375,6 @@ describe("auth routes", () => {
       expect(((await res.json()) as { maxProfiles: number }).maxProfiles).toBe(8);
     });
 
-    // per-user profile list — never cached or stored.
     it("sets cache-control: private, no-store", async () => {
       const { accessToken } = await getAccessToken();
       const res = await app.handle(
@@ -1667,8 +1465,6 @@ describe("auth routes", () => {
           }),
         }),
       );
-      // The caller's session is live, so the refusal is the switch's own: no
-      // such profile, answered as any other refused switch.
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: "invalid_request" });
     });
@@ -1729,8 +1525,6 @@ describe("auth routes", () => {
       };
       const accessToken = json.session.access_token;
 
-      // `/recovery/generate` requires a step-up token; drive the emailed link
-      // so the caller can attach it.
       const stepUpToken = await stepUpThroughRoutes(
         verifiedApp,
         accessToken,
@@ -1765,8 +1559,6 @@ describe("auth routes", () => {
       }
     });
 
-    // the plaintext codes cross the wire here and only here —
-    // never cached or stored.
     it("POST /recovery/generate sets cache-control: no-store", async () => {
       const { accessToken, stepUpToken } = await registerForRecovery();
       const res = await app.handle(
@@ -1794,8 +1586,6 @@ describe("auth routes", () => {
       expect(res.status).toBe(401);
     });
 
-    // An access token alone is not enough; a step-up ceremony must have
-    // completed.
     it("POST /recovery/generate without a step-up token returns 403", async () => {
       const { accessToken } = await registerForRecovery();
       const res = await app.handle(
@@ -1862,15 +1652,11 @@ describe("auth routes", () => {
       expect(res.headers.get("cache-control")).toBe("no-store");
     });
 
-    // Counts only, no secret — but still the caller's own account, so an
-    // anonymous read must not resolve to anybody's numbers.
     it("GET /recovery/status without an access token returns 401", async () => {
       const res = await app.handle(new Request("http://localhost/recovery/status"));
       expect(res.status).toBe(401);
     });
 
-    // The header is the first statement, so the 401 carries it too — the
-    // rejection path a 200-only test cannot see.
     it("GET /recovery/status sets cache-control: no-store even on the 401 rejection", async () => {
       const res = await app.handle(new Request("http://localhost/recovery/status"));
       expect(res.status).toBe(401);
@@ -1972,14 +1758,6 @@ describe("auth routes", () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // Step-up (sudo) ceremonies
-  //
-  // Service-layer behaviour is exercised in services/step-up.test.ts; these
-  // tests pin the HTTP wire contract: Bearer-auth gate, rate-limiter wiring,
-  // response shape (snake_case `step_up_token` + `expires_in`), and the
-  // begin-needs-passkeys failure mode.
-  // ---------------------------------------------------------------------------
   describe("step-up routes", () => {
     function appWithCapturingEmail(): {
       app: ReturnType<typeof createAuthRoutes>;
@@ -2017,7 +1795,6 @@ describe("auth routes", () => {
       );
       expect(stepUpToken).toMatch(/^eyJ/);
 
-      // The minted token now satisfies the /recovery/generate gate.
       const recoveryRes = await freshApp.handle(
         new Request("http://localhost/recovery/generate", {
           method: "POST",
@@ -2032,9 +1809,6 @@ describe("auth routes", () => {
     });
 
     it("POST /step-up/passkey/begin rejects accounts without passkeys", async () => {
-      // An account with no passkey and an ordinary session: no sign-up makes
-      // one any more (its session stays restricted until the passkey is in),
-      // so the store seeds it, as an account from before that held one.
       const { app: freshApp } = appWithCapturingEmail();
       const svc = createAuthService(config);
       const accessToken = await Effect.runPromise(
@@ -2052,7 +1826,6 @@ describe("auth routes", () => {
           headers: { Authorization: `Bearer ${accessToken}` },
         }),
       );
-      // Service surfaces "No passkeys registered" → 400 via publicError mapping.
       expect([400, 404]).toContain(res.status);
     });
 
@@ -2075,9 +1848,6 @@ describe("auth routes", () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // Session introspection + revocation
-  // ---------------------------------------------------------------------------
   describe("session routes", () => {
     async function setup(): Promise<{
       app: ReturnType<typeof createAuthRoutes>;
@@ -2095,8 +1865,6 @@ describe("auth routes", () => {
       const json = (await completeRes.json()) as {
         session: { access_token: string };
       };
-      // Extract the session cookie so follow-up requests can identify
-      // themselves as the "current" device.
       const setCookie = completeRes.headers.get("set-cookie") ?? "";
       const cookieName = setCookie.split("=")[0]!;
       const cookieValue = setCookie.split("=")[1]!.split(";")[0]!;
@@ -2129,8 +1897,6 @@ describe("auth routes", () => {
       expect(json.sessions).toHaveLength(1);
       expect(json.sessions[0]!.isCurrent).toBe(true);
       expect(json.sessions[0]!.id).toMatch(/^[0-9a-f]{16}$/);
-      // Exactly these keys: the sign-in time comes through, and nothing more
-      // about the session (its full hash, an address, the row's `created_at`).
       expect(Object.keys(json.sessions[0]!).toSorted()).toEqual([
         "expiresAt",
         "id",
@@ -2141,8 +1907,6 @@ describe("auth routes", () => {
       ]);
     });
 
-    // per-user session metadata, direct sibling of
-    // GET /account/security-events.
     it("GET /sessions sets cache-control: private, no-store", async () => {
       const { app: freshApp, accessToken, cookieHeader } = await setup();
       const res = await freshApp.handle(
@@ -2193,9 +1957,6 @@ describe("auth routes", () => {
           headers: { Authorization: `Bearer ${accessToken}` },
         }),
       );
-      // Elysia returns 422 when the param fails its schema. Either that or
-      // a 400/404 is acceptable — the point is the route doesn't mistake
-      // a garbage handle for a valid target.
       expect([400, 404, 422]).toContain(res.status);
     });
 
@@ -2214,9 +1975,6 @@ describe("auth routes", () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // Email change
-  // ---------------------------------------------------------------------------
   describe("email change routes", () => {
     async function setupWithStepUp(): Promise<{
       app: ReturnType<typeof createAuthRoutes>;
@@ -2236,7 +1994,6 @@ describe("auth routes", () => {
       };
     }
 
-    /** Begins a change to `newEmail` and confirms the link mailed there. */
     async function confirmedChange(
       freshApp: ReturnType<typeof createAuthRoutes>,
       accessToken: string,
@@ -2287,7 +2044,6 @@ describe("auth routes", () => {
     it("end-to-end: begin → confirm → step-up → complete swaps the email", async () => {
       const { app: freshApp, accessToken, captured } = await setupWithStepUp();
 
-      // 1. Begin — mails a link to the new address; its page confirms.
       const request = await confirmedChange(
         freshApp,
         accessToken,
@@ -2302,7 +2058,6 @@ describe("auth routes", () => {
       );
       expect(await status.json()).toEqual({ status: "confirmed" });
 
-      // 2. Mint a step-up token for the complete step.
       const stepUpToken = await mintStepUp(
         freshApp,
         accessToken,
@@ -2310,7 +2065,6 @@ describe("auth routes", () => {
         "email_change",
       );
 
-      // 3. Complete — atomic swap.
       const completeRes = await completeEmailChangeThroughRoutes(
         freshApp,
         accessToken,
@@ -2473,21 +2227,13 @@ describe("auth routes", () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // Security events
-  // ---------------------------------------------------------------------------
   describe("security events routes", () => {
     async function setupWithRecovery(): Promise<{
       app: ReturnType<typeof createAuthRoutes>;
       accessToken: string;
-      /** Every mail sent, for reading a step-up link back. */
       recorded: () => readonly RecordedEmail[];
       generatedEventId: string;
     }> {
-      // Drive the full register → step-up → /recovery/generate ceremony so
-      // there's exactly one unacked recovery_code_generate event on the
-      // account by the time we hit GET /account/security-events, beside the
-      // `passkey_register` event the sign-up's first passkey recorded.
       const cap = buildEmailCapture(layer);
       const freshApp = createAuthRoutes(config, cap.layer);
 
@@ -2508,7 +2254,6 @@ describe("auth routes", () => {
         "recovery_generate",
       );
 
-      // Generate recovery codes — this records the security_events row.
       await freshApp.handle(
         new Request("http://localhost/recovery/generate", {
           method: "POST",
@@ -2520,7 +2265,6 @@ describe("auth routes", () => {
         }),
       );
 
-      // Fetch to capture the event id.
       const listRes = await freshApp.handle(
         new Request("http://localhost/account/security-events", {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -2540,8 +2284,6 @@ describe("auth routes", () => {
     it("GET /account/security-events requires Bearer auth", async () => {
       const res = await app.handle(new Request("http://localhost/account/security-events"));
       expect(res.status).toBe(401);
-      // the header is set above the guards, so it lands on the
-      // rejections too — not only on the 200.
       expect(res.headers.get("cache-control")).toBe("private, no-store");
     });
 
@@ -2568,10 +2310,6 @@ describe("auth routes", () => {
       ]);
       const generated = json.events.find((e) => e.kind === "recovery_code_generate")!;
       expect(generated.id).toMatch(/^sev_[a-f0-9]{12}$/);
-      // The route's `response` schema deletes any key it doesn't declare, so
-      // pin the whole `SecurityEventSummary` key set: dropping `createdAt` or
-      // `uaLabel` would quietly leave the banner unable to say when the event
-      // happened or which device caused it.
       expect(Object.keys(generated).toSorted()).toEqual([
         "createdAt",
         "id",
@@ -2582,8 +2320,6 @@ describe("auth routes", () => {
       expect(typeof generated.createdAt).toBe("number");
     });
 
-    // the list is per-user and names auth events — nothing may
-    // cache or store it.
     it("GET /account/security-events sets cache-control: private, no-store", async () => {
       const { app: freshApp, accessToken } = await setupWithRecovery();
       const res = await freshApp.handle(
@@ -2594,8 +2330,6 @@ describe("auth routes", () => {
       expect(res.headers.get("cache-control")).toBe("private, no-store");
     });
 
-    // An access-token-only ack would let an XSS silently dismiss the
-    // very banner that warns about its own compromise.
     it("POST /account/security-events/:id/ack without a step-up token returns 403", async () => {
       const { app: freshApp, accessToken, generatedEventId } = await setupWithRecovery();
       const ackRes = await freshApp.handle(
@@ -2628,7 +2362,6 @@ describe("auth routes", () => {
       expect(ackRes.status).toBe(200);
       expect((await ackRes.json()) as { acknowledged: boolean }).toEqual({ acknowledged: true });
 
-      // List again — only the sign-up's own passkey event is left.
       const listAfter = await freshApp.handle(
         new Request("http://localhost/account/security-events", {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -2652,8 +2385,6 @@ describe("auth routes", () => {
           body: JSON.stringify({ step_up_token: stepUpToken }),
         }),
       );
-      // Elysia returns 422 when the param fails its schema — other status
-      // codes would indicate the service silently accepted a garbage id.
       expect([400, 404, 422]).toContain(res.status);
     });
 
@@ -2676,8 +2407,6 @@ describe("auth routes", () => {
 
     it("POST /account/security-events/ack-all dismisses every unacked event in one call", async () => {
       const { app: freshApp, accessToken, recorded } = await setupWithRecovery();
-      // Generate two more events so there are 4 unacked rows: three
-      // generates and the sign-up's first passkey.
       for (const _ of [1, 2]) {
         // eslint-disable-next-line no-await-in-loop -- each step-up reads its own mailed link
         const freshStepUp = await mintStepUp(freshApp, accessToken, recorded, "recovery_generate");

@@ -17,13 +17,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * GET /api/organiser/weddings/:weddingId/run-sheet — the day's events and
- * timed tasks, narrowed on the server to what the reader's scope entitles them
- * to. This is a permissions test: every case here is a disclosure a helper
- * scoped to their own tasks must never receive, or a gate that must refuse.
- */
-
 const WED = "wed_rs";
 const PATH = `/api/organiser/weddings/${WED}/run-sheet`;
 
@@ -51,22 +44,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/**
- * One Gold wedding. Events: arrival 14:30, speeches 16:00, first dance 20:00,
- * all Sydney (+10:00 in June). Tasks:
- *  - `programmes`: arrival −30, held by the helper;
- *  - `rings`: arrival +0, held by the helper and gus;
- *  - `cue`: speeches −10, held by gus and the editor;
- *  - `candles`: `day_of`, untimed, held by nobody;
- *  - `flowers`: `week_of`, fixed 12:00 Kolkata, held by nobody;
- *  - `cake`: `6m`, frozen at 17:00 Sydney when its event was removed;
- *  - `stray`: linked (by raw SQL, which no writer does) to another wedding's
- *    event, held by the helper;
- *  - `thanks`: `1m`, untimed: never on the run sheet.
- * Runs of show, each stored in an order that is not clock order: arrival
- * (14:45 "Welcome drinks", 14:35 "Valet opens"), speeches (16:20 "Best man",
- * 16:05 "Father of the bride"); the first dance has none.
- */
 function build(tier: "ivory" | "gold" = "gold") {
   const db = createDb(":memory:");
   const now = new Date();
@@ -177,7 +154,6 @@ function build(tier: "ivory" | "gold" = "gold") {
       task("thanks", "1m"),
     ])
     .run();
-  // A link to another wedding's event: no API path writes one.
   db.$client.run(
     `INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at, event_id, run_offset_minutes) VALUES ('stray', '${WED}', 'Title stray', 'day_of', 1, 'evt_theirs', 5)`,
   );
@@ -240,7 +216,6 @@ describe("GET /run-sheet: what each reader is given", () => {
       const sheet = await sheetFor(who);
       expect(sheet.scope).toBe("full");
       expect(sheet.viewerHostId).toBe(seat);
-      // Kolkata's noon is 16:30 in Sydney: after the speeches, by instant.
       expect(sheet.items.map((i) => i.id)).toEqual([
         "programmes",
         "evt_arrival",
@@ -274,9 +249,6 @@ describe("GET /run-sheet: what each reader is given", () => {
       [SEAT.helper, SEAT.gus].toSorted(),
     );
 
-    // Nothing of what they do not hold: not another seat's task, an event
-    // their tasks do not link, a person who holds none of theirs, an unheld
-    // day-of task, or another wedding's event a stray link names.
     for (const secret of [
       "Speeches",
       "First dance",
@@ -292,8 +264,6 @@ describe("GET /run-sheet: what each reader is given", () => {
       "Their secret",
       SEAT.editor,
       EDITOR,
-      // No one's OSN profile id, theirs and their co-holder's included: a seat
-      // is named by its seat id and the names OSN gives.
       HELPER,
       GUS,
       SEAT.viewer,
@@ -301,7 +271,6 @@ describe("GET /run-sheet: what each reader is given", () => {
       SEAT.idle,
       "description",
       "dress code",
-      // Only the runs of show of the events their tasks link to.
       "Best man",
       "Father of the bride",
       "Their secret toast",
@@ -327,7 +296,6 @@ describe("GET /run-sheet: what each reader is given", () => {
         timezone: "Australia/Sydney",
         venueName: "Guest arrival venue",
         address: "Guest arrival address",
-        // The organiser's order, as stored: the portal orders it from the start.
         runOfShow: [
           { time: "14:45", label: "Welcome drinks" },
           { time: "14:35", label: "Valet opens" },
@@ -368,7 +336,6 @@ describe("GET /run-sheet: what each reader is given", () => {
       eventRemoved: false,
       assigneeHostIds: [SEAT.helper],
     });
-    // Another wedding's event never shows through a stray link.
     expect(sheet.items.find((i) => i.id === "stray")).toMatchObject({
       eventId: null,
       anchored: false,
@@ -442,7 +409,6 @@ describe("GET /run-sheet: names", () => {
       displayName: "rs_gus name",
       avatarUrl: "https://photos.example/gus.png",
     });
-    // No photo, no key.
     expect(sheet.people.find((p) => p.hostId === SEAT.helper)).toEqual({
       hostId: SEAT.helper,
       handle: "rs_helper",
@@ -474,8 +440,6 @@ describe("GET /run-sheet: names", () => {
     const second = (await (await get(app, HELPER)).json()) as Sheet;
     expect(asked).toHaveLength(1);
     expect(second.people).toEqual(first.people);
-    // A reader who holds a task with someone not yet looked up asks for them
-    // alone.
     await get(app, GUS);
     expect(asked.slice(1)).toEqual([[EDITOR]]);
   });
@@ -504,8 +468,6 @@ describe("GET /run-sheet: gates", () => {
     }
   });
 
-  // A helper's phone reads the run sheet on the session cookie, and the seat
-  // it narrows to is that cookie's account's.
   it("reads the run sheet on the session cookie, narrowed to that seat, and refuses a dead one", async () => {
     const db = build();
     const app = buildApp(db);
@@ -543,7 +505,6 @@ describe("GET /run-sheet: gates", () => {
     expect(refused.status).toBe(429);
     expect(refused.headers.get("retry-after")).toBe("60");
     expect((await get(app, OWNER)).status).toBe(200);
-    // A refusal from the gates spends nothing.
     expect((await get(app, STRANGER)).status).toBe(403);
     expect((await get(app, STRANGER)).status).toBe(403);
   });
@@ -607,7 +568,6 @@ describe("GET /run-sheet: failure and counting", () => {
 });
 
 describe("GET /run-sheet: what it reads", () => {
-  /** The SQL and the rows of each of the run sheet's four reads. */
   async function readsFor(who: string) {
     const db = build();
     const app = buildApp(db);
@@ -634,8 +594,6 @@ describe("GET /run-sheet: what it reads", () => {
 
   it("reads, for a helper scoped to their own tasks, only rows they could be shown", async () => {
     const reads = await readsFor(HELPER);
-    // Programmes, rings and the stray link; their four holder rows; the one
-    // event of this wedding those tasks link to; the two seats holding them.
     expect([reads.tasks.rows, reads.holders.rows, reads.events.rows, reads.seats.rows]).toEqual([
       3, 4, 1, 2,
     ]);

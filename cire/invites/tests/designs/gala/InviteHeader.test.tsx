@@ -17,8 +17,6 @@ const EMPTY_THEME = {
   tones: null,
 } as const;
 
-// Today's-look hero display defaults — every fixture spreads this unless a test
-// is specifically exercising a non-default option.
 const DEFAULT_HERO_DISPLAY = { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } } as const;
 
 describe("gala InviteHeader render", () => {
@@ -38,11 +36,6 @@ describe("gala InviteHeader render", () => {
       <InviteHeader apiUrl="https://api.test" slug="s" initial={initial} />
     ));
 
-    // The organiser's heading options reach the guest only through these var()
-    // references (0048) — a refactor back to `font-light`/`italic` literals or
-    // a typo'd var name silently kills the feature while everything else stays
-    // green, so pin the class contract here. happy-dom can't compute the
-    // calc(clamp()*var()) value, so assert the references, not resolved pixels.
     await waitFor(() => {
       const title = Array.from(container.querySelectorAll("span")).find(
         (el) => el.textContent === "A & B",
@@ -70,7 +63,6 @@ describe("gala InviteHeader render", () => {
       <InviteHeader apiUrl="https://api.test" slug="s" initial={initial} />
     ));
 
-    // Both hero and story are empty here, so no <section> renders at all.
     await waitFor(() => expect(container.querySelector(".animate-pulse")).toBeNull());
     expect(container.querySelector("section")).toBeNull();
   });
@@ -81,7 +73,6 @@ describe("gala InviteHeader render", () => {
         title: "Anita & Ben",
         subtitle: null,
         imageUrl: "/api/invite/s/image/hero?v=1",
-        // Desktop focal centre (50%, 30%); phone focal centre (75%, 45%).
         imageCrop: { x: 0.25, y: 0.1, w: 0.5, h: 0.4 },
         imageCropMobile: { x: 0.6, y: 0, w: 0.3, h: 0.9 },
       },
@@ -103,8 +94,6 @@ describe("gala InviteHeader render", () => {
       img = container.querySelector("section img") as HTMLImageElement;
       expect(img).not.toBeNull();
     });
-    // The crop layers wait for the backdrop as the plain <img> does: hidden
-    // until it has loaded, then shown.
     const layers = () => [
       ...container.querySelectorAll<HTMLDivElement>(
         "section div.md\\:block, section div.md\\:hidden",
@@ -114,9 +103,6 @@ describe("gala InviteHeader render", () => {
     img.dispatchEvent(new Event("load"));
     await waitFor(() => expect(layers().map((layer) => layer.style.opacity)).toEqual(["1", "1"]));
 
-    // The wide layer (hidden below md:) carries the desktop focal point; the
-    // narrow layer (md:hidden) carries the phone one. Both cover-render the same
-    // hero-bg source.
     const wide = container.querySelector("section div.md\\:block") as HTMLDivElement;
     const narrow = container.querySelector("section div.md\\:hidden") as HTMLDivElement;
     expect(wide).not.toBeNull();
@@ -126,8 +112,6 @@ describe("gala InviteHeader render", () => {
     expect(narrow.style.backgroundPosition).toBe("75% 45%");
     expect(wide.style.backgroundImage).toContain("variant=hero-bg");
     expect(narrow.style.backgroundImage).toContain("variant=hero-bg");
-    // With a wide layer present every breakpoint is covered — the plain <img>
-    // stays hidden everywhere, even once loaded.
     await waitFor(() => expect(img.className).toContain("opacity-0"));
   });
 
@@ -152,19 +136,14 @@ describe("gala InviteHeader render", () => {
       <InviteHeader apiUrl="https://api.test" slug="s" initial={initial} />
     ));
 
-    // The story <img> is identified by its lazy-loading attribute (unique to the
-    // story photo path — the hero backdrop is eager).
     let img!: HTMLImageElement;
     await waitFor(() => {
       img = container.querySelector('img[loading="lazy"]') as HTMLImageElement;
       expect(img).not.toBeNull();
     });
     expect(img.classList.contains("hidden")).toBe(false);
-    // Nor does classic's exact `hidden md:block` mobile-hiding pattern appear
-    // anywhere in the story section's markup.
     const storySection = img.closest("section") as HTMLElement;
     expect(storySection.innerHTML).not.toMatch(/\bhidden md:block\b/);
-    // No eyebrow of the couple's own: the section's label is the neutral one.
     expect(storySection.textContent).toContain("Our Story");
   });
 
@@ -229,19 +208,12 @@ describe("gala InviteHeader render", () => {
     expect(container.querySelector("section")).toBeNull();
   });
 
-  // ── Hero title backdrop sliders (opacity + blur) ───────────────────────────
-  // Gala's equivalents of classic's two panel cases, plus the clamp neither
-  // pack covered: `clampNum` (designs/gala/InviteHeader.tsx) bounds opacity to
-  // [0,100] and blur to [0,20] and drops a non-number to the default, against a
-  // stale or garbage payload.
-
   const offline = () =>
     vi.stubGlobal(
       "fetch",
       vi.fn(() => Promise.reject(new Error("offline"))),
     );
 
-  /** The legibility panel is the title span's wrapper — no panel ⇒ no styles. */
   const panelFor = (title: HTMLElement) => title.parentElement as HTMLElement;
 
   it("renders the title legibility panel when opacity > 0, with a frosted blur", async () => {
@@ -260,9 +232,6 @@ describe("gala InviteHeader render", () => {
     const panel = panelFor(await waitFor(() => getByText("A & B")));
     expect(panel.style.getPropertyValue("background-color")).toContain("60%");
     expect(panel.style.getPropertyValue("backdrop-filter")).toBe("blur(8px)");
-    // The component emits the Safari-prefixed `-webkit-backdrop-filter` twin as
-    // well, but jsdom drops a vendor-prefixed property from the inline style
-    // attribute, so it cannot be asserted here.
   });
 
   it("renders NO title panel by default (titleBackdrop opacity 0)", async () => {
@@ -302,10 +271,6 @@ describe("gala InviteHeader render", () => {
   });
 
   it("drops a non-numeric opacity to the default, so no panel renders", async () => {
-    // The fixture is the NUMERIC STRING "60", not "abc": a garbage word compares
-    // `> 0` as false, so a pass-through (clamp deleted) would render no panel
-    // either and the test could not fail. "60" renders a 60% panel without the
-    // clamp and nothing with it.
     const initial = {
       hero: { title: "A & B", subtitle: null, imageUrl: null },
       story: { eyebrow: null, heading: null, body: null, imageUrl: null },
@@ -324,9 +289,6 @@ describe("gala InviteHeader render", () => {
   });
 
   it("drops a non-numeric blur to the default, keeping the panel unfrosted", async () => {
-    // Opacity has to be valid, or the style block is never emitted and the blur
-    // assertion would pass with any clamp at all. "8" is a numeric string for
-    // the same reason as above.
     const initial = {
       hero: { title: "A & B", subtitle: null, imageUrl: null },
       story: { eyebrow: null, heading: null, body: null, imageUrl: null },
@@ -405,8 +367,6 @@ describe("gala InviteHeader fallback title for a returning household", () => {
     };
   }
 
-  // Both strings are always in the hero, the one not shown `aria-hidden`, so
-  // "what the guest is shown" is the text outside every `aria-hidden` subtree.
   const READABLE = { ignore: "[aria-hidden='true']" };
 
   it("welcomes back the household the panel found, and goes back once it signs out", async () => {
@@ -416,7 +376,6 @@ describe("gala InviteHeader fallback title for a returning household", () => {
     expect(getByText("You're Invited", READABLE)).toBeTruthy();
     expect(getByText("Welcome back to your invite").getAttribute("aria-hidden")).toBe("true");
 
-    // The welcome panel is another island; it publishes what it found.
     setReturningHousehold(true);
     await waitFor(() => expect(getByText("Welcome back to your invite", READABLE)).toBeTruthy());
     expect(queryByText("You're Invited", READABLE)).toBeNull();
@@ -433,7 +392,6 @@ describe("gala InviteHeader fallback title for a returning household", () => {
       <InviteHeader apiUrl="https://api.test" slug="s" initial={hero("Anita & Ben")} />
     ));
     expect(getByText("Anita & Ben")).toBeTruthy();
-    // Not even held hidden: the couple's title draws no fallback at all.
     expect(queryByText("Welcome back to your invite")).toBeNull();
     expect(queryByText("You're Invited")).toBeNull();
   });

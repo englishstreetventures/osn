@@ -1,47 +1,14 @@
 import { importKeyFromJwk, signArcToken } from "@shared/crypto/jwk";
 
-/**
- * Server-to-server bridge to zap-api for the vendor enquiry c2b chat flow.
- * The ONLY file in cire/api that makes an outbound S2S call to zap-api.
- *
- * Mirrors `osn-bridge.ts` exactly: same base-URL trim, same `signArcToken` mint
- * per call, same plain `fetch` default, same `fromEnv` key-import → null
- * on missing/corrupt pattern. The deltas: audience `"zap-api"`, scope
- * `"chat:c2b"`, three methods (provisionC2bChat / sendC2bMessage /
- * listC2bMessages) instead of one.
- *
- * Key distribution: cire reuses its existing ES256 private key
- * (`CIRE_API_ARC_PRIVATE_KEY` wrangler secret + `CIRE_API_ARC_KEY_ID`) — same
- * issuer key, new audience + scope. No new key env vars are added.
- *
- * `fetchImpl` on `createZapChatClient` exists ONLY so tests can inject a fake
- * fetch; production callers pass nothing and the client uses the global `fetch`.
- * `createZapChatClientFromEnv` returns `null` (never throws) when any required
- * piece is absent or the JWK is corrupt — a missing config disables the feature,
- * never crashes boot.
- */
-
 const ARC_ISSUER = "cire-api";
 const ARC_AUDIENCE = "zap-api";
 const ARC_SCOPE = "chat:c2b";
 
-/**
- * zap-api serializes message `createdAt` as an ISO 8601 **string**
- * (`Date.toISOString()`); our public contract is epoch **milliseconds** (a
- * `number`, consumed downstream by PR C). Normalize at this bridge boundary so
- * `MessageDto.createdAt` genuinely holds a number. A wire value that is already
- * numeric is passed through defensively; anything unparseable falls back to
- * `0` rather than leaking a `NaN` into the DTO.
- */
 function toEpochMs(value: unknown): number {
   if (typeof value === "number") return value;
   const parsed = Date.parse(String(value));
   return Number.isNaN(parsed) ? 0 : parsed;
 }
-
-// ---------------------------------------------------------------------------
-// Public interface
-// ---------------------------------------------------------------------------
 
 /** A chat zap-api has just provisioned for a vendor enquiry. */
 export interface ProvisionedChat {
@@ -67,7 +34,6 @@ export interface ChatMessagePage {
   messages: ChatMessage[];
 }
 
-/** Request body for `POST /internal/chats` — `title` is sent only when given. */
 interface ProvisionC2bChatRequest {
   class: "c2b";
   memberProfileIds: string[];
@@ -108,17 +74,6 @@ export class ZapChatRejected extends Error {
 
 const CHAT_REJECTED_STATUSES = new Set([403, 404, 409, 410]);
 
-// ---------------------------------------------------------------------------
-// Wire parsing
-// ---------------------------------------------------------------------------
-
-/**
- * zap-api's JSON is genuinely external input, so every response is parsed at
- * this boundary into one of the domain types above rather than asserted into
- * shape. A payload missing a field we depend on throws here — at the bridge,
- * naming the endpoint — instead of surfacing as an `undefined` chat id three
- * layers up in a route handler.
- */
 function isObject(value: unknown): value is object {
   return typeof value === "object" && value !== null;
 }
@@ -136,8 +91,6 @@ function parseProvisionedChat(raw: unknown): ProvisionedChat {
 
 function parseSentMessage(raw: unknown): SentMessage {
   if (isObject(raw) && "messageId" in raw && typeof raw.messageId === "string") {
-    // `createdAt` is tolerated in either wire form (zap sends an ISO string; a
-    // numeric one is passed through) — `toEpochMs` owns that normalisation.
     return {
       messageId: raw.messageId,
       createdAt: toEpochMs("createdAt" in raw ? raw.createdAt : undefined),
@@ -190,10 +143,6 @@ interface ZapChatClientConfig {
   fetchImpl?: typeof fetch;
 }
 
-// ---------------------------------------------------------------------------
-// Factory
-// ---------------------------------------------------------------------------
-
 export function createZapChatClient(config: ZapChatClientConfig): ZapChatClient {
   const base = config.zapApiUrl.replace(/\/+$/, "");
   const doFetch: (
@@ -210,12 +159,6 @@ export function createZapChatClient(config: ZapChatClientConfig): ZapChatClient 
     });
   }
 
-  /**
-   * One S2S call, mint → fetch → parse. `parse` is what makes the return type
-   * real: the caller supplies the boundary parser for that endpoint, so `send`
-   * hands back a domain type (never a raw payload for the caller to assert
-   * into shape).
-   */
   async function send<T>(
     method: "GET" | "POST",
     path: string,
@@ -254,7 +197,6 @@ export function createZapChatClient(config: ZapChatClientConfig): ZapChatClient 
     },
 
     async sendC2bMessage(chatId, input) {
-      // zap wires `createdAt` as an ISO string — the parser normalizes it.
       return send(
         "POST",
         `/internal/chats/${encodeURIComponent(chatId)}/messages`,
@@ -270,15 +212,10 @@ export function createZapChatClient(config: ZapChatClientConfig): ZapChatClient 
       if (opts?.before !== undefined) params.set("before", String(opts.before));
       const qs = params.toString();
       const path = `/internal/chats/${encodeURIComponent(chatId)}/messages${qs ? `?${qs}` : ""}`;
-      // zap wires each `createdAt` as an ISO string — the parser normalizes it.
       return send("GET", path, parseChatMessagePage, undefined, true);
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Env-based factory (boot-safe)
-// ---------------------------------------------------------------------------
 
 /**
  * Builds a {@link ZapChatClient} from raw env material (JWK string + kid +
@@ -302,9 +239,6 @@ export async function createZapChatClientFromEnv(env: {
   if (!env.zapApiUrl || !env.arcPrivateKeyJwk || !env.arcKeyId) {
     return null;
   }
-  // Present-but-INVALID key ⇒ degrade like absent (vendor chat disabled, route
-  // answers 503) instead of throwing on every request. Same pattern as
-  // createAccountResolverFromEnv's `.catch(() => null)`.
   const arcPrivateKey = await importKeyFromJwk(env.arcPrivateKeyJwk).catch(() => null);
   if (!arcPrivateKey) return null;
   return createZapChatClient({

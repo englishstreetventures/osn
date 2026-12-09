@@ -1,11 +1,3 @@
-/**
- * Email account recovery through the emailed link, the way a person does it:
- * begin from the tab that has lost its passkey, read the link out of the mail,
- * confirm it on any device by picking the number that tab shows, then claim
- * the restricted session from that tab. Tests that need a recovered account
- * drive this rather than a shortcut into the store.
- */
-
 import type { RecordedEmail } from "@shared/email";
 import { Effect } from "effect";
 

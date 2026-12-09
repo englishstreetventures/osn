@@ -1,17 +1,3 @@
-/**
- * `jsonEachIn` and `insertManyViaJsonEach` exist to keep a variable-length
- * `IN (...)` or a multi-row `INSERT` under D1's 100-bound-parameter cap
- * (developers.cloudflare.com/d1/platform/limits/) by binding the whole
- * array as one JSON parameter instead of one parameter per element.
- * bun:sqlite enforces no such cap, so these tests can't reproduce the
- * failure the helpers fix — they pin the contract that makes the fix work
- * (constant parameter count regardless of input size, correct round-trip
- * data) via `.toSQL()`, which never executes a query. The real-D1 proof —
- * that json_each is accepted and returns the right rows on Miniflare/
- * workerd D1, not just bun:sqlite — lives in `pulse/api`'s
- * `d1-integration.test.ts`.
- */
-
 import { Database } from "bun:sqlite";
 
 import { inArray } from "drizzle-orm";
@@ -21,8 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import { insertManyViaJsonEach, jsonEachIn } from "../src/jsonEach";
 
-// A throwaway 4-column fixture table — enough columns to prove the
-// per-column, per-row math without dragging in a real app schema.
 const widgets = sqliteTable("widgets", {
   id: text("id").primaryKey(),
   label: text("label").notNull(),
@@ -30,16 +14,12 @@ const widgets = sqliteTable("widgets", {
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 });
 
-/** A second table for the guard tests: `widgets` has no plain integer column
- *  to push past 2^53, and a blob column would break its other tests. */
 const guardTable = sqliteTable("guard_rows", {
   id: text("id").primaryKey(),
   label: text("label").notNull(),
   count: integer("count"),
 });
 
-/** A buffer blob cannot ride inside the JSON payload, so its table gets its
- *  own fixture rather than a column on `guardTable`. */
 const blobTable = sqliteTable("blob_rows", {
   id: text("id").primaryKey(),
   payload: blob("payload", { mode: "buffer" }),
@@ -152,10 +132,6 @@ describe("insertManyViaJsonEach", () => {
     ).toThrow(/not a column/);
   });
 
-  // The column map is a plain object, so these names resolve to members of
-  // `Object.prototype` on it. Each must still be refused as a non-column.
-  // `JSON.parse` is how a row carries `__proto__` as an own key; an object
-  // literal would set the prototype instead.
   for (const key of ["constructor", "toString", "hasOwnProperty", "valueOf", "__proto__"]) {
     it(`throws on a "${key}" key holding null, rather than naming a prototype member as a column`, () => {
       const row = JSON.parse(`{"id":"a","label":"A","${key}":null}`) as never;
@@ -169,10 +145,6 @@ describe("insertManyViaJsonEach", () => {
   }
 });
 
-// Three guards: a row whose key set differs from the first row's, an integer
-// outside the safe range, and a buffer blob column. The helper lives in
-// @shared/db-utils, so any package may call it with such rows. Without each
-// guard the insert would write wrong data rather than fail.
 describe("insertManyViaJsonEach guards", () => {
   it("throws when a row omits a key the first row has", () => {
     expect(() =>
@@ -201,7 +173,6 @@ describe("insertManyViaJsonEach guards", () => {
     ).toThrow(/different key set from row 0/);
   });
 
-  // JSON numbers are IEEE-754 doubles: 2^53 + 1 comes back as 2^53.
   it("throws on an integer outside the safe range rather than truncating it", () => {
     expect(() =>
       insertManyViaJsonEach(guardTable, [

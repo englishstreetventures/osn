@@ -202,7 +202,7 @@ from under it.
 >
 > Fixed by threading `VITE_TURNSTILE_SITEKEY` through the production build, now the
 > release's `sites` job, into all three call sites. Guarded by
-> `musubi/social/tests/components/turnstile-wiring.test.tsx`, which fails if any
+> `musubi/social/tests/components/turnstile-wiring.dom.test.tsx`, which fails if any
 > ceremony call site drops the prop, and by a non-empty check on the variable in
 > the `sites` job — the test proves the prop is threaded, only the build check
 > can prove a real value reached it. (The osn-social preview workflow was deleted

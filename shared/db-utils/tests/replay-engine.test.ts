@@ -10,15 +10,6 @@ import {
 } from "../src/deletion-replay";
 import { type ReplayCallInput, type ReplayProduct, runReplayCall } from "../src/replay-engine";
 
-// The ways a replay call can go wrong that no product's route test reaches,
-// because neither osn nor zap can do them: a product that makes no progress
-// at all, and a product that sends entries to the operator through
-// `toOperator`. A call that does nothing would answer the same cursor each
-// time, and the operator's script would call again until its call limit, so
-// the engine dies instead, before it writes the operator list. An entry sent
-// to the operator must name a record of its own subject, is listed once
-// however often it is sent, and counts as progress.
-
 const SINCE = 1_790_000_000_000;
 const UNTIL = SINCE + 3_600_000;
 const RUN = SINCE + 7_200_000;
@@ -36,7 +27,6 @@ const erased = (bucket: DeletionRecordBucket, accountId: string, at: number) =>
     }),
   );
 
-/** A product that takes `account_erased` records; the case supplies the rest. */
 const product = <Ctx>(
   rest: Pick<ReplayProduct<Erased, "account_erased", Ctx>, "context" | "apply">,
 ): ReplayProduct<Erased, "account_erased", Ctx> => ({
@@ -72,7 +62,6 @@ describe("runReplayCall", () => {
     await erased(bucket, "acc_stuck", SINCE);
     const stuck = product({
       context: () => Effect.succeed(null),
-      // Cannot afford even its first step, on every call.
       apply: ({ subject, fromIndex }) =>
         Effect.succeed({ spent: 0, stoppedAt: subject.records[fromIndex]!.key }),
     });
@@ -80,7 +69,6 @@ describe("runReplayCall", () => {
     const exit = await Effect.runPromiseExit(runReplayCall(stuck, live(bucket)));
 
     expect(dies(exit)).toBe(true);
-    // The check runs before the live call's list write.
     const lists = await bucket.list({ prefix: "operator/" });
     expect(lists.objects).toEqual([]);
   });
@@ -118,7 +106,6 @@ describe("runReplayCall", () => {
     await erased(bucket, "acc_a", SINCE);
     await erased(bucket, "acc_b", SINCE + 1);
     const foreign = product({
-      // Every record key in the call, so a subject can name another's.
       context: ({ pending }) =>
         Effect.succeed(pending.flatMap(({ subject }) => subject.records.map((r) => r.key))),
       apply: ({ subject, ctx, record, toOperator }) =>
@@ -147,8 +134,6 @@ describe("runReplayCall", () => {
     await erased(bucket, "acc_a", SINCE + 1);
     const send = (toOperator: (entry: OperatorEntry) => void, key: string, reason: string) =>
       toOperator({ key, kind: "wedding", reason, subject: "wed_kept" });
-    // The first call takes the subject's first record and stops at its
-    // second; the next call takes the second and sends the first's entry again.
     const twice = product({
       context: () => Effect.succeed(null),
       apply: ({ subject, fromIndex, record, toOperator }) =>

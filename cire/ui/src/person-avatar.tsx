@@ -64,7 +64,6 @@ type PersonAvatarProps = ({ fallback: "blank" } | { fallback: "initial"; name: s
 
 const ROOT = "base:@container base:relative base:flex base:shrink-0 base:rounded-full";
 
-/** An account's circle: the hairline, and the edge under the trigger's pointer. No fill of its own. */
 const ACCOUNT_FRAME =
   "base:border base:border-ui-hairline " +
   "base:group-hover/avatar-trigger:border-ui-accent-soft " +
@@ -73,7 +72,6 @@ const ACCOUNT_FRAME =
 
 const RING = "base:ring-2 base:ring-ui-ground";
 
-/** The empty avatar's disc: faint ink laid over the page's colour, so it is opaque. */
 const BLANK =
   "base:size-full base:bg-ui-ground base:bg-[linear-gradient(var(--ui-ink-tertiary),var(--ui-ink-tertiary))] " +
   "base:text-ui-ground";
@@ -88,7 +86,6 @@ function markFailed(url: string) {
   setFailed((before) => new Set(before).add(url));
 }
 
-/** `url` when it is an absolute https URL, else null. */
 function httpsOnly(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
@@ -98,13 +95,6 @@ function httpsOnly(url: string | null | undefined): string | null {
   }
 }
 
-/**
- * The first letter of the trimmed name as a reader sees it, or `?`. A letter
- * can be several code points — an accent typed after its letter, a flag — so
- * it is the first grapheme where the browser can segment one, and the first
- * code point where it cannot (Firefox before 125). Upper-cased only when that
- * keeps it one letter: `ß` would become `SS`.
- */
 function initialOf(name: string): string {
   const first = firstGrapheme(name.trim());
   if (!first) return "?";
@@ -112,7 +102,6 @@ function initialOf(name: string): string {
   return Array.from(upper).length === Array.from(first).length ? upper : first;
 }
 
-/** One segmenter for the page, made on the first initial that needs it. */
 let graphemes: Intl.Segmenter | undefined;
 
 function firstGrapheme(text: string): string | undefined {
@@ -132,8 +121,6 @@ function BlankFigure() {
 }
 
 export default function PersonAvatar(props: PersonAvatarProps) {
-  // A photo this face has already drawn stays drawn when the same URL fails
-  // for another face later; the store only stops faces that have not.
   const [drawn, setDrawn] = createSignal<string | null>(null);
   const photo = () => {
     const url = httpsOnly(props.url);

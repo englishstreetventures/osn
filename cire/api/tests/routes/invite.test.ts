@@ -34,7 +34,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-// Fixed local dev owner of the seeded sample wedding (DEV_OWNER_PROFILE_ID).
 const BOOTSTRAP_OWNER = "usr_dev_bootstrap_owner";
 const SLUG = "cire-wedding";
 const PNG = new Uint8Array([
@@ -59,24 +58,16 @@ function buildApp(opts?: {
     osnTestKey: auth.key,
     assets,
     images: opts?.images,
-    // Generous per-test limiter so the shared module default can't bleed across
-    // tests; the rate-limit test below injects a tight one.
     inviteLimiter:
       opts?.inviteLimiter ?? createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
-    // The same for the claim limiter: its default is 5 a minute for the whole
-    // process, and the gate tests here claim a code to get a household session.
     claimLimiter: createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
     inviteDesigns: opts?.inviteDesigns,
   });
   return { db, app, assets };
 }
 
-// Distinct bytes from the uploaded PNG so a test can tell a transformed serve
-// apart from the raw-original fallback.
 const TRANSFORMED = new Uint8Array([0xaa, 0xbb, 0xcc]);
 
-/** Stub Images binding. Echoes the requested format as content-type, records the
- *  transform widths, and can be made to throw to exercise the fallback path. */
 function createImagesStub(opts?: { fail?: boolean }): ImagesBindingLike & {
   widths: (number | undefined)[];
   blurs: (number | undefined)[];
@@ -141,14 +132,8 @@ async function authHeaders(profileId: string): Promise<Record<string, string>> {
 
 const orgBase = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/invite`;
 
-// The catalog's one envelope, premium like every envelope.
 const WAX_SEAL = ENVELOPES[0].id;
 
-/**
- * Claim a seeded household's code and return its `cire_session` cookie header.
- * The closing section's image is delivered only to a claimed session, so
- * the serve tests need a real one rather than a hand-made token.
- */
 async function guestCookie(
   app: ReturnType<typeof buildApp>["app"],
   publicId = "TESTONE-IVY-AA11",
@@ -192,8 +177,6 @@ describe("GET /api/invite/:slug (public)", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  // Every guest page load runs this read, so the wedding and its customisation
-  // come back from one statement, image links on the slug's public route.
   it("reads the wedding and its customisation in one statement", async () => {
     const { app, db } = buildApp();
     db.insert(weddingInviteCustomisations)
@@ -234,10 +217,6 @@ describe("POST /api/invite/resolve (fixed-path guest lookup)", () => {
     expect(await jsonBody(res)).toEqual(await jsonBody(viaGet));
   });
 
-  // The guest site's server render calls this route from a Worker, which sends
-  // no `Origin`. `appRequest` always adds one, so this goes through `app.fetch`
-  // directly; `createApp`'s default allowlist is not empty, so the CSRF origin
-  // guard is live here exactly as it is in a deployed tier.
   it("answers the guest site's server-side call, which carries no Origin", async () => {
     const { app } = buildApp();
     const res = await app.fetch(
@@ -258,8 +237,6 @@ describe("POST /api/invite/resolve (fixed-path guest lookup)", () => {
     expect(await jsonBody(unknown)).toEqual({ error: "Not found" });
   });
 
-  // A body that cannot name a wedding is answered as an unknown slug: the guest
-  // site then renders its 404, and no request can write an error log line.
   it.each([
     ["an empty slug", JSON.stringify({ slug: "" })],
     ["a slug longer than 128 characters", JSON.stringify({ slug: "x".repeat(129) })],
@@ -298,7 +275,7 @@ describe("PUT /invite/text (organiser)", () => {
     heroSubtitle: null,
     storyEyebrow: null,
     storyHeading: "Where it started",
-    storyBody: "  ", // whitespace ⇒ cleared to default
+    storyBody: "  ",
     detailsEyebrow: null,
     detailsHeading: null,
     welcomeMessage: null,
@@ -342,7 +319,6 @@ describe("PUT /invite/text (organiser)", () => {
     };
     expect(body.hero.title).toBe("Anita & Ben");
     expect(body.story.heading).toBe("Where it started");
-    // Whitespace-only body normalised back to the default (null).
     expect(body.story.body).toBeNull();
   });
 
@@ -365,7 +341,7 @@ describe("PUT /invite/text (organiser)", () => {
         ...payload,
         detailsEyebrow: "Join The Celebration",
         detailsHeading: "The Festivities",
-        welcomeMessage: "  So happy you're here!  ", // trimmed on save
+        welcomeMessage: "  So happy you're here!  ",
       }),
     });
     expect(put.status).toBe(200);
@@ -392,14 +368,6 @@ describe("PUT /invite/text (organiser)", () => {
     expect(body.welcome.message).toBeNull();
   });
 
-  /**
-   * The registry copy columns. Written straight to the row because no write
-   * path reaches them — `InviteTextBody` / `InviteThemeBody` have no field for
-   * them, and adding one would change what the host portal PUTs. This pins the
-   * READ half: the columns reach the guest payload, shaped like the other
-   * section copy, and are NOT redacted (the section header is invite furniture,
-   * same as details/story — the gift list itself lives behind its own gate).
-   */
   it("surfaces the registry section copy + tone on the public read", async () => {
     const { app, db } = buildApp();
     db.insert(weddingInviteCustomisations)
@@ -458,9 +426,6 @@ describe("PUT /invite/text (organiser)", () => {
     expect(body.footer.message).toBe("No boxed gifts please");
   });
 
-  // The delivery point for the closing section. Pinned here (beside the
-  // redaction test below) so the pair reads as one contract: withheld from the
-  // public payload, handed to a session that claimed a code.
   it("delivers the footer note in the claim response instead", async () => {
     const { app } = buildApp();
     await appRequest(app, `${orgBase}/text`, {
@@ -479,11 +444,6 @@ describe("PUT /invite/text (organiser)", () => {
     expect(body.closing.message).toBe("No boxed gifts please");
   });
 
-  // The closing section is addressed to the invited household, so it is
-  // delivered ONLY in the claim response. `GET /api/invite/:slug` is
-  // unauthenticated — anything it returns is readable by anyone with the slug,
-  // so the note must not be in it. Asserted on the RAW body, not a parsed field:
-  // the point is that the string never crosses the wire.
   it("withholds the footer note from the unauthenticated public read", async () => {
     const { app } = buildApp();
     await appRequest(app, `${orgBase}/text`, {
@@ -496,13 +456,9 @@ describe("PUT /invite/text (organiser)", () => {
     const raw = await pub.text();
     expect(raw).not.toContain("No boxed gifts please");
     expect((JSON.parse(raw) as { footer: { message: null } }).footer.message).toBeNull();
-    // The public shell (hero/story/welcome copy) is unaffected — it is public by
-    // design and paints the invite before any code is entered.
     expect(raw).toContain("Anita & Ben");
   });
 
-  // The footer note is the first copy field with NO built-in default: null must
-  // survive to the guest site so it renders nothing, rather than falling back.
   it("reports a null footer note for an uncustomised wedding (segment hidden)", async () => {
     const { app } = buildApp();
     const org = await appRequest(app, orgBase, { headers: await authHeaders(BOOTSTRAP_OWNER) });
@@ -572,8 +528,6 @@ describe("PUT /invite/text (organiser)", () => {
     expect(res.status).toBe(200);
   });
 
-  // Per-field caps are arguments to the shared copyField factory — pin each new
-  // field's specific cap so a transposed/typo'd limit can't slip through.
   it("rejects an over-long details eyebrow with 400 (cap 80)", async () => {
     const { app } = buildApp();
     const res = await appRequest(app, `${orgBase}/text`, {
@@ -602,11 +556,9 @@ describe("PUT /invite/text (organiser)", () => {
       body: JSON.stringify({ ...payload, inviteMessage: "  Come celebrate with us in Goa!  " }),
     });
     expect(put.status).toBe(200);
-    // The PUT echoes the saved customisation, trimmed.
     const putBody = (await put.json()) as { inviteMessage: string | null };
     expect(putBody.inviteMessage).toBe("Come celebrate with us in Goa!");
 
-    // And the organiser GET reflects it (the guest public read never exposes it).
     const got = await appRequest(app, orgBase, { headers: await authHeaders(BOOTSTRAP_OWNER) });
     const gotBody = (await got.json()) as { inviteMessage: string | null };
     expect(gotBody.inviteMessage).toBe("Come celebrate with us in Goa!");
@@ -743,18 +695,15 @@ describe("invite image upload + serve + remove", () => {
     const { imageUrl } = (await up.json()) as { imageUrl: string };
     expect(imageUrl).toContain(`/api/invite/${SLUG}/image/hero`);
 
-    // Public read now reports the hero image URL.
     const pub = await appRequest(app, `/api/invite/${SLUG}`);
     const body = (await pub.json()) as { hero: { imageUrl: string | null } };
     expect(body.hero.imageUrl).toContain("/image/hero");
 
-    // Serving endpoint returns the bytes with the sniffed content type.
     const img = await appRequest(app, imageUrl);
     expect(img.status).toBe(200);
     expect(img.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(PNG);
 
-    // Remove resets the slot.
     const del = await appRequest(app, `${orgBase}/image/hero`, {
       method: "DELETE",
       headers: await authHeaders(BOOTSTRAP_OWNER),
@@ -764,8 +713,6 @@ describe("invite image upload + serve + remove", () => {
     expect(((await after.json()) as { hero: { imageUrl: null } }).hero.imageUrl).toBeNull();
   });
 
-  // Slot isolation: a service that branched `slot === "hero" ? … : …` would
-  // write a third slot into the story's columns. These pin each slot to its own.
   it("uploads a footer image, serves it, and surfaces it on the organiser read", async () => {
     const { app } = buildApp();
 
@@ -785,12 +732,9 @@ describe("invite image upload + serve + remove", () => {
       hero: { imageUrl: string | null };
     };
     expect(body.footer.imageUrl).toContain("/image/footer");
-    // The footer's key must NOT have landed in a sibling slot's column.
     expect(body.story.imageUrl).toBeNull();
     expect(body.hero.imageUrl).toBeNull();
 
-    // The organiser's link needs the organiser's credentials; the guest route
-    // and its claimed-session gate are covered below.
     const img = await appRequest(app, imageUrl, { headers: await authHeaders(BOOTSTRAP_OWNER) });
     expect(img.status).toBe(200);
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(PNG);
@@ -854,8 +798,6 @@ describe("invite image upload + serve + remove", () => {
     expect(body.story.imageCrop).toBeNull();
   });
 
-  // `mobile` is a hero-only second rectangle (0046). The footer renders at one
-  // aspect, so it must be refused rather than silently written to its only crop.
   it("400s a mobile-screen crop on the footer slot", async () => {
     const { app } = buildApp();
     const headers = await authHeaders(BOOTSTRAP_OWNER);
@@ -879,7 +821,6 @@ describe("invite image upload + serve + remove", () => {
     expect(body.footer.imageCrop).toBeNull();
   });
 
-  // ── The closing motif is session-gated ──────────────────────────────
   it("404s the footer image without a claimed session", async () => {
     const { app } = buildApp();
     await appRequest(app, `${orgBase}/image/footer`, {
@@ -888,20 +829,15 @@ describe("invite image upload + serve + remove", () => {
       body: PNG,
     });
 
-    // No cookie at all — the same 404 an absent image gives, so an unclaimed
-    // visitor cannot even learn whether a closing image exists.
     const anon = await appRequest(app, `/api/invite/${SLUG}/image/footer`);
     expect(anon.status).toBe(404);
 
-    // A garbage cookie is no better than none.
     const bogus = await appRequest(app, `/api/invite/${SLUG}/image/footer`, {
       headers: { Cookie: "cire_session=not-a-real-token" },
     });
     expect(bogus.status).toBe(404);
   });
 
-  // A live session that belongs to a different wedding is the one input that
-  // tells "this household is invited here" apart from "some session is valid".
   it("404s the closing image to a household claimed at another wedding", async () => {
     const { app, db } = buildApp();
     for (const statement of fullWeddingStatements("wed_lateral")) db.run(statement);
@@ -931,14 +867,10 @@ describe("invite image upload + serve + remove", () => {
     });
     expect(res.status).toBe(200);
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
-    // No shared cache may keep a copy of session-gated bytes, and the browser
-    // asks the gate again after an hour, so a deactivated code stops showing it.
     expect(res.headers.get("cache-control")).toBe("private, max-age=3600");
     expect(res.headers.get("etag")).toBeTruthy();
   });
 
-  // The revalidation answers 304 only past the gate: a browser that kept the
-  // bytes but lost its session gets the same 404 as anyone else.
   it("revalidates the footer image through the session gate", async () => {
     const { app } = buildApp();
     await uploadSlot(app, "footer");
@@ -961,8 +893,6 @@ describe("invite image upload + serve + remove", () => {
 
   it("logs a failed guest image serve by slot, never by slug", async () => {
     const { app, db } = buildApp();
-    // A D1 error reaches the handler as a defect; dropping the table is the
-    // cheapest way to raise one here. Hero needs no session, so the lookup runs.
     db.$client.exec("DROP TABLE wedding_invite_customisations");
     let res: Response | undefined;
     const logs = await captureLogs(async () => {
@@ -975,8 +905,6 @@ describe("invite image upload + serve + remove", () => {
     expect(logs).not.toContain(SLUG);
   });
 
-  // The public slots must NOT have been dragged behind the gate — the hero and
-  // story paint the invite shell before any code is entered.
   it("still serves hero and story images with no session, publicly cacheable", async () => {
     const { app } = buildApp();
     for (const slot of ["hero", "story"]) {
@@ -987,7 +915,6 @@ describe("invite image upload + serve + remove", () => {
       });
       const res = await appRequest(app, `/api/invite/${SLUG}/image/${slot}`);
       expect(res.status).toBe(200);
-      // A year, never revalidated: every upload mints a fresh URL.
       expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     }
   });
@@ -997,12 +924,11 @@ describe("invite image upload + serve + remove", () => {
     const res = await appRequest(app, `${orgBase}/image/hero`, {
       method: "POST",
       headers: await authHeaders(BOOTSTRAP_OWNER),
-      body: new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c]), // "<html"
+      body: new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c]),
     });
     expect(res.status).toBe(415);
   });
 
-  // Any name outside INVITE_IMAGE_SLOTS is rejected rather than silently mapped.
   it("400s for an unknown slot", async () => {
     const { app } = buildApp();
     const res = await appRequest(app, `${orgBase}/image/banner`, {
@@ -1020,15 +946,6 @@ describe("invite image upload + serve + remove", () => {
   });
 });
 
-/**
- * The portal's copy of the invite images: `GET …/weddings/:weddingId/invite/image/:slot`.
- *
- * The guest route withholds the closing image from anyone without a claimed
- * household session for the wedding, and an organiser holds an organiser
- * session instead, so the builder's thumbnail, crop editor and previews link
- * the closing image here. The gate is the organiser read's own: `osnAuth` and
- * `weddingMember`.
- */
 describe("organiser read of invite images", () => {
   const orgImage = (slot: string) => `${orgBase}/image/${slot}`;
 
@@ -1085,8 +1002,6 @@ describe("organiser read of invite images", () => {
     expect(raw).not.toContain("/api/organiser/");
   });
 
-  // The portal reaches the API with the organiser session cookie, never a
-  // bearer token, so the cookie is the credential that has to work.
   it("serves the closing image to the owner's session cookie, private and for an hour", async () => {
     const { app, db } = buildApp();
     await uploadFooter(app);
@@ -1106,8 +1021,6 @@ describe("organiser read of invite images", () => {
     expect(res.headers.get("etag")).toBeTruthy();
   });
 
-  // After the hour the browser asks again. The gate answers before the 304, so a
-  // removed seat or a signed-out browser stops being shown the kept copy.
   it("revalidates through the member gate", async () => {
     const { app, db } = buildApp();
     await uploadFooter(app);
@@ -1132,8 +1045,6 @@ describe("organiser read of invite images", () => {
     expect(helper.status).toBe(403);
   });
 
-  // The gate's own query carries the image keys, so the read costs the one
-  // statement that finds the caller's seat, and the wedding row is read once.
   it("reads the image key in the gate's query", async () => {
     const { app, db } = buildApp();
     await uploadFooter(app);
@@ -1216,8 +1127,6 @@ describe("organiser read of invite images", () => {
     }
   });
 
-  // A claimed household of THIS wedding may read the closing image through the
-  // guest route, but its session is not an organiser credential.
   it("401s a guest session, even one claimed at this wedding", async () => {
     const { app } = buildApp();
     await uploadFooter(app);
@@ -1242,8 +1151,6 @@ describe("organiser read of invite images", () => {
     expect(res.status).toBe(403);
   });
 
-  // The run sheet is all a helper may touch; the closing image is guest-facing
-  // invite content.
   it("403s a helper co-host", async () => {
     const { app, db } = buildApp();
     await uploadFooter(app);
@@ -1266,8 +1173,6 @@ describe("organiser read of invite images", () => {
     expect((await appRequest(app, orgImage("footer"), { headers })).status).toBe(404);
   });
 
-  // A key whose object is gone (an orphaned delete, a failed put) is a stale
-  // reference: the portal shows no image rather than an error.
   it("404s a closing image whose object is gone from R2", async () => {
     const { app, assets } = buildApp();
     await uploadFooter(app);
@@ -1303,8 +1208,6 @@ describe("organiser read of invite images", () => {
     });
   });
 
-  // The guest route's gate is not widened: an organiser session is not a
-  // claimed household, so the guest URL still answers as if there were no image.
   it("still 404s the guest route for an organiser session alone", async () => {
     const { app, db } = buildApp();
     await uploadFooter(app);
@@ -1315,8 +1218,6 @@ describe("organiser read of invite images", () => {
     expect(res.status).toBe(404);
   });
 
-  // The two routes share one Cache API entry per slot, variant, format and
-  // version. That is safe only while each route's gate runs before the lookup.
   describe("shared Cache API entry", () => {
     it("an organiser read that warms the entry does not open the guest route", async () => {
       const cache = createCacheStub();
@@ -1404,8 +1305,6 @@ describe("organiser read of invite images", () => {
 });
 
 describe("event image upload + serve + remove", () => {
-  // A seeded event id under the bootstrap wedding — every seeded event is scoped
-  // to BOOTSTRAP_WEDDING_ID / SLUG, so this id is owned by that wedding.
   const EVENT_ID = eventsData.catholic.id;
   const eventImagePath = (eventId: string) =>
     `/api/invite/${SLUG}/event/${encodeURIComponent(eventId)}/image`;
@@ -1423,10 +1322,8 @@ describe("event image upload + serve + remove", () => {
     expect(up.status).toBe(200);
     const { imageUrl } = (await up.json()) as { imageUrl: string };
     expect(imageUrl).toContain(`/api/invite/${SLUG}/event/${EVENT_ID}/image`);
-    // The cache version is the key-derived FNV digest, not a timestamp.
     expect(imageUrl).toMatch(/\?v=[0-9a-f]+$/);
 
-    // The organiser events list now reports the image URL.
     const eventsRes = await appRequest(
       app,
       `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/events`,
@@ -1437,14 +1334,12 @@ describe("event image upload + serve + remove", () => {
     const row = rows.find((e) => e.id === EVENT_ID);
     expect(row?.imageUrl).toContain(`/api/invite/${SLUG}/event/${EVENT_ID}/image`);
 
-    // Serving endpoint returns the bytes with the sniffed content type.
     const img = await appRequest(app, imageUrl);
     expect(img.status).toBe(200);
     expect(img.headers.get("content-type")).toBe("image/png");
     expect(img.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(PNG);
 
-    // Remove clears the event image.
     const del = await appRequest(app, orgEventImagePath(EVENT_ID), {
       method: "DELETE",
       headers: await authHeaders(BOOTSTRAP_OWNER),
@@ -1496,7 +1391,6 @@ describe("event image upload + serve + remove", () => {
 
   it("404s serving an event from ANOTHER wedding (ownership scoping)", async () => {
     const { app, db } = buildApp();
-    // A second wedding with its own event, with an image uploaded directly.
     insertWedding(db, {
       id: "wed_other",
       slug: "other-wedding",
@@ -1518,8 +1412,6 @@ describe("event image upload + serve + remove", () => {
       })
       .run();
 
-    // Requesting the other wedding's event id under THIS slug must 404 — the
-    // join scopes the event id to the slug's wedding, so it matches no row.
     const res = await appRequest(app, eventImagePath("other-event"));
     expect(res.status).toBe(404);
   });
@@ -1546,9 +1438,6 @@ describe("event image upload + serve + remove", () => {
       })
       .run();
 
-    // The bootstrap owner tries to upload onto wed_other2's event via the
-    // bootstrap wedding's organiser path — the service's event∈wedding check
-    // rejects it (EventNotFound → 404), and nothing is written.
     const res = await appRequest(app, orgEventImagePath("other-event-2"), {
       method: "POST",
       headers: await authHeaders(BOOTSTRAP_OWNER),
@@ -1562,7 +1451,7 @@ describe("event image upload + serve + remove", () => {
     const res = await appRequest(app, orgEventImagePath(EVENT_ID), {
       method: "POST",
       headers: await authHeaders(BOOTSTRAP_OWNER),
-      body: new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c]), // "<html"
+      body: new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c]),
     });
     expect(res.status).toBe(415);
   });
@@ -1599,8 +1488,6 @@ describe("event image upload + serve + remove", () => {
 
 describe("invite image transforms (Cloudflare Images)", () => {
   it("falls back to the original bytes when no IMAGES binding is present", async () => {
-    // No `images` ⇒ the serve route serves the raw R2 original (today's
-    // behaviour), unchanged — the critical local-dev / test path.
     const app = buildApp().app;
     await uploadHero(app);
     const img = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero`);
@@ -1618,11 +1505,9 @@ describe("invite image transforms (Cloudflare Images)", () => {
       headers: { accept: "image/avif,image/webp,*/*" },
     });
     expect(img.status).toBe(200);
-    // AVIF negotiated from Accept; transformed bytes (not the original PNG).
     expect(img.headers.get("content-type")).toBe("image/avif");
     expect(img.headers.get("vary")).toBe("Accept, Origin");
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(TRANSFORMED);
-    // `hero` variant ⇒ 1600px render width, served SHARP (no blur).
     expect(images.widths).toEqual([1600]);
     expect(images.blurs).toEqual([undefined]);
   });
@@ -1636,7 +1521,6 @@ describe("invite image transforms (Cloudflare Images)", () => {
       headers: { accept: "image/webp,*/*" },
     });
     expect(img.status).toBe(200);
-    // hero-bg ⇒ hero width (1600) WITH the server-chosen blur radius applied.
     expect(images.widths).toEqual([1600]);
     expect(images.blurs).toEqual([VARIANT_BLUR["hero-bg"]]);
     expect(images.blurs[0]).toBeGreaterThan(0);
@@ -1652,7 +1536,6 @@ describe("invite image transforms (Cloudflare Images)", () => {
     });
     expect(img.status).toBe(200);
     expect(img.headers.get("content-type")).toBe("image/webp");
-    // No ?variant ⇒ default `card` (800px).
     expect(images.widths).toEqual([800]);
   });
 
@@ -1665,17 +1548,11 @@ describe("invite image transforms (Cloudflare Images)", () => {
       headers: { accept: "image/avif,*/*" },
     });
     expect(img.status).toBe(200);
-    // Transform threw ⇒ raw R2 original, with its stored content-type.
     expect(img.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(PNG);
   });
 });
 
-// ── Cache API short-circuit (Worker edge cache) ──────────────────────────────
-
-/** Map-backed `caches.default` stub. Records put/match calls so a test can assert
- *  the binding only ran on a miss. Matches by the cache key's URL (what the real
- *  Cache API keys on). */
 function createCacheStub() {
   const store = new Map<string, Response>();
   const calls = { match: 0, put: 0 };
@@ -1695,7 +1572,6 @@ function createCacheStub() {
   return { calls, store, caches: { default: def } as unknown as CacheStorage };
 }
 
-/** Install a stub `globalThis.caches` for the duration of `fn`, restoring after. */
 async function withCaches<T>(stub: CacheStorage, fn: () => Promise<T>): Promise<T> {
   const original = (globalThis as { caches?: CacheStorage }).caches;
   (globalThis as { caches?: CacheStorage }).caches = stub;
@@ -1716,25 +1592,23 @@ describe("invite image transforms — Cache API short-circuit", () => {
 
       const accept = { accept: "image/avif,image/webp,*/*" };
 
-      // First request → miss → binding runs once + result cached.
       const first = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero`, {
         headers: accept,
       });
       expect(first.status).toBe(200);
       expect(first.headers.get("content-type")).toBe("image/avif");
       expect(new Uint8Array(await first.arrayBuffer())).toEqual(TRANSFORMED);
-      expect(images.widths).toEqual([1600]); // binding called once
-      expect(cache.calls.put).toBe(1); // cached on miss
+      expect(images.widths).toEqual([1600]);
+      expect(cache.calls.put).toBe(1);
 
-      // Second identical request → hit → served from cache, binding NOT called again.
       const second = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero`, {
         headers: accept,
       });
       expect(second.status).toBe(200);
       expect(second.headers.get("content-type")).toBe("image/avif");
       expect(new Uint8Array(await second.arrayBuffer())).toEqual(TRANSFORMED);
-      expect(images.widths).toEqual([1600]); // still one call — no re-invocation
-      expect(cache.calls.put).toBe(1); // no second write
+      expect(images.widths).toEqual([1600]);
+      expect(cache.calls.put).toBe(1);
     });
   });
 
@@ -1748,7 +1622,6 @@ describe("invite image transforms — Cache API short-circuit", () => {
       await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero`);
       await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=thumb`);
 
-      // Two distinct variants ⇒ two binding invocations + two cache entries.
       expect(images.widths).toEqual([1600, 320]);
       expect(cache.store.size).toBe(2);
     });
@@ -1770,12 +1643,9 @@ describe("invite image transforms — Cache API short-circuit", () => {
 
       expect(avif.headers.get("content-type")).toBe("image/avif");
       expect(webp.headers.get("content-type")).toBe("image/webp");
-      // Same variant, different format ⇒ two binding calls + two cache entries.
       expect(images.widths.length).toBe(2);
       expect(cache.store.size).toBe(2);
 
-      // A WebP-only client must NOT get the AVIF entry: repeat WebP hits cache,
-      // binding count unchanged.
       const webp2 = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=card`, {
         headers: { accept: "image/webp,*/*" },
       });
@@ -1794,31 +1664,23 @@ describe("invite image transforms — Cache API short-circuit", () => {
 
       const accept = { accept: "image/avif,image/webp,*/*" };
 
-      // First request → miss → binding runs once, one cache entry written under
-      // the current server-derived version.
       const first = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero`, {
         headers: accept,
       });
       expect(first.status).toBe(200);
-      expect(images.widths).toEqual([1600]); // binding ran once
+      expect(images.widths).toEqual([1600]);
       expect(cache.store.size).toBe(1);
 
-      // A real re-upload: `storeAsset` mints a fresh uuid-suffixed R2 key, and
-      // the cache version is a digest of that key (NOT the client ?v=), so
-      // the new bytes can never be served the stale cached transform.
       await uploadHero(app);
 
-      // Same request URL (same ?variant, same Accept) → because the server
-      // version changed, this is a MISS against a new key → binding re-runs and a
-      // SECOND cache entry is created.
       const second = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero`, {
         headers: accept,
       });
       expect(second.status).toBe(200);
       expect(second.headers.get("content-type")).toBe("image/avif");
       expect(new Uint8Array(await second.arrayBuffer())).toEqual(TRANSFORMED);
-      expect(images.widths).toEqual([1600, 1600]); // binding ran a second time
-      expect(cache.store.size).toBe(2); // new version ⇒ distinct cache entry
+      expect(images.widths).toEqual([1600, 1600]);
+      expect(cache.store.size).toBe(2);
     });
   });
 
@@ -1831,7 +1693,6 @@ describe("invite image transforms — Cache API short-circuit", () => {
 
       const accept = { accept: "image/avif,image/webp,*/*" };
 
-      // First request primes the cache (server-derived version).
       const first = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero&v=1`, {
         headers: accept,
       });
@@ -1839,10 +1700,6 @@ describe("invite image transforms — Cache API short-circuit", () => {
       expect(images.widths).toEqual([1600]);
       expect(cache.store.size).toBe(1);
 
-      // An attacker loops distinct ?v= values on the same valid slug. The cache
-      // is already primed (above), so each MUST hit the SAME server-derived entry
-      // — the binding never re-runs and no new entries are minted, so the
-      // per-(slug,slot,variant,format) live transform count stays at exactly 1.
       const responses = await Promise.all(
         [2, 3, 4, 5].map((v) =>
           appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero&v=${v}`, {
@@ -1853,8 +1710,8 @@ describe("invite image transforms — Cache API short-circuit", () => {
       const bodies = await Promise.all(responses.map((r) => r.arrayBuffer()));
       for (const res of responses) expect(res.status).toBe(200);
       for (const body of bodies) expect(new Uint8Array(body)).toEqual(TRANSFORMED);
-      expect(images.widths).toEqual([1600]); // still exactly one transform
-      expect(cache.store.size).toBe(1); // no extra cache entries
+      expect(images.widths).toEqual([1600]);
+      expect(cache.store.size).toBe(1);
     });
   });
 });
@@ -1870,14 +1727,10 @@ describe("invite write rate limiting", () => {
         headers: { "Content-Type": "application/json" },
         body,
       });
-    // No token needed — the limiter runs before auth, so a second hit from the
-    // same IP is rejected with 429 regardless of credentials.
     expect((await put(emptyText)).status).not.toBe(429);
     expect((await put(emptyText)).status).toBe(429);
   });
 
-  // A builder view loads the closing image three or four times; on the write
-  // limiter those loads would spend the organiser's budget for saves.
   it("does not count the organiser's image loads against the write limit", async () => {
     const { app } = buildApp({
       inviteLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
@@ -1892,7 +1745,6 @@ describe("invite write rate limiting", () => {
   });
 });
 
-/** The theme block as the public invite endpoint returns it. */
 interface ThemeShape {
   headingFont: string | null;
   bodyFont: string | null;
@@ -1976,8 +1828,6 @@ describe("PUT /invite/theme (organiser)", () => {
     expect(body.theme.headingFont).toBe("cormorant");
     expect(body.theme.bodyFont).toBe("system-sans");
     expect(body.theme.palettePreset).toBe("jewel");
-    // Each seed round-trips in the exact format the organiser picked — the API
-    // stores the string, the guest site derives from it.
     expect(body.theme.palette.ground).toBe("#1b172a");
     expect(body.theme.palette.card).toBe("oklch(25.5% 0.052 300)");
     expect(body.theme.palette.gilt).toBe("rgb(212, 175, 55)");
@@ -1988,13 +1838,8 @@ describe("PUT /invite/theme (organiser)", () => {
       story: "card",
       details: null,
       welcome: "raised",
-      // Not writable through `PUT /invite/theme` (the column has no field on
-      // the total `InviteThemeBody`), so it reads back null even after a full
-      // theme save.
       registry: null,
     });
-    // Typography option keys (0048) round-trip as keys — the guest site
-    // resolves them to CSS values, the API never stores a raw value.
     expect(body.theme.headingSize).toBe("large");
     expect(body.theme.headingWeight).toBe("bold");
     expect(body.theme.headingStyle).toBe("italic");
@@ -2008,7 +1853,6 @@ describe("PUT /invite/theme (organiser)", () => {
     const body = (await pub.json()) as { theme: ThemeShape };
     expect(body.theme.headingFont).toBeNull();
     expect(body.theme.palettePreset).toBeNull();
-    // Every seed null ⇒ the guest site derives the built-in `evergreen` look.
     expect(body.theme.palette).toEqual({
       ground: null,
       card: null,
@@ -2037,7 +1881,6 @@ describe("PUT /invite/theme (organiser)", () => {
       headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
       body: JSON.stringify({
         ...validTheme,
-        // url() would be a CSS-injection / exfil vector if it ever reached a style.
         paletteGilt: "red; background:url(https://evil.example/x)",
       }),
     });
@@ -2069,9 +1912,6 @@ describe("PUT /invite/theme (organiser)", () => {
     const res = await appRequest(app, `${orgBase}/theme`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-      // Omits the tones (and everything after them) — the body is total, so this
-      // must be a 400, not a partial update (guards against an accidental
-      // Schema.optional refactor).
       body: JSON.stringify({
         headingFont: "default",
         bodyFont: "default",
@@ -2088,8 +1928,6 @@ describe("PUT /invite/theme (organiser)", () => {
     const { app } = buildApp();
     for (const patch of [
       { headingSize: "huge" },
-      // A raw CSS value where a key belongs — the enum must reject it even
-      // though it LOOKS like what the key resolves to.
       { headingWeight: "700" },
       { headingStyle: "oblique 14deg" },
       { bodyWeight: "semibold" },
@@ -2129,8 +1967,6 @@ describe("PUT /invite/theme (organiser)", () => {
     const res = await appRequest(app, `${orgBase}/theme`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-      // Pattern-shaped (rgb(...)) but 64+ chars — exercises the length guard, not
-      // just the character allow-list.
       body: JSON.stringify({
         ...validTheme,
         paletteGilt: `rgb(${" ".repeat(80)}0, 0, 0)`,
@@ -2148,7 +1984,6 @@ describe("PUT /invite/theme (organiser)", () => {
     });
     expect(bad.status).toBe(400);
 
-    // The valid fields in the same body must NOT have leaked through.
     const pub = await appRequest(app, `/api/invite/${SLUG}`);
     const body = (await pub.json()) as { theme: { headingFont: string | null } };
     expect(body.theme.headingFont).toBeNull();
@@ -2238,7 +2073,6 @@ describe("hero display sliders", () => {
     const put = await appRequest(app, `${orgBase}/theme`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-      // Over the max on every slider — each is clamped, not rejected.
       body: JSON.stringify({
         ...validTheme,
         heroBlur: 999,
@@ -2252,9 +2086,9 @@ describe("hero display sliders", () => {
     const body = (await pub.json()) as {
       heroDisplay: { blur: number; titleBackdrop: { opacity: number; blur: number } };
     };
-    expect(body.heroDisplay.blur).toBe(40); // clamped to HERO_BLUR_MAX
-    expect(body.heroDisplay.titleBackdrop.opacity).toBe(100); // clamped to 100
-    expect(body.heroDisplay.titleBackdrop.blur).toBe(0); // clamped up to 0
+    expect(body.heroDisplay.blur).toBe(40);
+    expect(body.heroDisplay.titleBackdrop.opacity).toBe(100);
+    expect(body.heroDisplay.titleBackdrop.blur).toBe(0);
   });
 
   it("rejects a non-integer slider with 400 (ParseError)", async () => {
@@ -2283,7 +2117,6 @@ describe("hero display sliders", () => {
     const { app } = buildApp({ images });
     await uploadHero(app);
 
-    // Set a non-default per-wedding blur.
     const put = await appRequest(app, `${orgBase}/theme`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
@@ -2295,7 +2128,6 @@ describe("hero display sliders", () => {
       headers: { accept: "image/webp,*/*" },
     });
     expect(img.status).toBe(200);
-    // hero-bg ⇒ 1600px width WITH the stored blur (7), not VARIANT_BLUR default.
     expect(images.widths).toEqual([1600]);
     expect(images.blurs).toEqual([7]);
   });
@@ -2308,7 +2140,6 @@ describe("hero display sliders", () => {
       await uploadHero(app);
       const accept = { accept: "image/webp,*/*" };
 
-      // Capture the image URL (?v=) and prime the transform cache.
       const before = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as {
         hero: { imageUrl: string };
       };
@@ -2319,7 +2150,6 @@ describe("hero display sliders", () => {
       expect(images.widths.length).toBe(1);
       expect(cache.store.size).toBe(1);
 
-      // A copy-only save — it writes no image key, so no slot's version moves…
       const put = await appRequest(app, `${orgBase}/text`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
@@ -2327,8 +2157,6 @@ describe("hero display sliders", () => {
       });
       expect(put.status).toBe(200);
 
-      // …must leave the image URL version unchanged (guests keep their browser
-      // cache) and the next serve a cache HIT (no re-billed transform).
       const after = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as {
         hero: { imageUrl: string };
       };
@@ -2338,8 +2166,8 @@ describe("hero display sliders", () => {
         headers: accept,
       });
       expect(second.status).toBe(200);
-      expect(images.widths.length).toBe(1); // still exactly one transform
-      expect(cache.store.size).toBe(1); // no new cache entry
+      expect(images.widths.length).toBe(1);
+      expect(cache.store.size).toBe(1);
     });
   });
 
@@ -2360,7 +2188,6 @@ describe("hero display sliders", () => {
       };
       const before = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as Urls;
 
-      // Prime the hero transform cache.
       const primed = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero`, {
         headers: accept,
       });
@@ -2368,10 +2195,6 @@ describe("hero display sliders", () => {
       expect(images.widths.length).toBe(1);
       expect(cache.store.size).toBe(1);
 
-      // Re-upload the STORY slot only. Under the old per-wedding
-      // `images_updated_at` this bumped the version every slot shared, throwing
-      // away hero (including the preloaded `hero-bg` LCP variant) and footer in
-      // every colo and format.
       await uploadSlot(app, "story");
 
       const after = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as Urls;
@@ -2379,8 +2202,6 @@ describe("hero display sliders", () => {
       expect(after.hero.imageUrl).toBe(before.hero.imageUrl);
       expect(after.footer.imageUrl).toBe(before.footer.imageUrl);
 
-      // …and the hero's primed transform is still a HIT: no re-billed transform,
-      // no second cache entry.
       const heroAgain = await appRequest(app, `/api/invite/${SLUG}/image/hero?variant=hero`, {
         headers: accept,
       });
@@ -2405,8 +2226,6 @@ describe("hero display sliders", () => {
       expect(images.widths.length).toBe(1);
       expect(cache.store.size).toBe(1);
 
-      // Theme save with the SAME heroBlur (28, the seeded default) — colours
-      // are pure CSS, so the served bytes are unchanged.
       const put = await appRequest(app, `${orgBase}/theme`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
@@ -2418,7 +2237,7 @@ describe("hero display sliders", () => {
         headers: accept,
       });
       expect(second.status).toBe(200);
-      expect(images.widths.length).toBe(1); // cache hit — binding not re-run
+      expect(images.widths.length).toBe(1);
       expect(cache.store.size).toBe(1);
     });
   });
@@ -2468,7 +2287,6 @@ describe("hero display sliders", () => {
       await uploadHero(app);
       const accept = { accept: "image/webp,*/*" };
 
-      // Prime the cache at the default blur, and capture the guest-facing URL.
       const beforeBlur = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as {
         hero: { imageUrl: string };
       };
@@ -2479,7 +2297,6 @@ describe("hero display sliders", () => {
       expect(images.blurs).toEqual([VARIANT_BLUR["hero-bg"]]);
       expect(cache.store.size).toBe(1);
 
-      // Change the blur (bumps updatedAt AND adds blur to the key) → MISS.
       const put = await appRequest(app, `${orgBase}/theme`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
@@ -2491,16 +2308,9 @@ describe("hero display sliders", () => {
         headers: accept,
       });
       expect(second.status).toBe(200);
-      // Binding re-ran with the new blur; a distinct cache entry was minted.
       expect(images.blurs).toEqual([VARIANT_BLUR["hero-bg"], 5]);
       expect(cache.store.size).toBe(2);
 
-      // …and the GUEST-facing ?v= moved too. The edge cache folds `blur` into
-      // its own key, but the response is `max-age=31536000, immutable`, so a
-      // browser that already holds the old backdrop would keep it forever unless
-      // the URL changes. The hero slot folds the radius into its version for
-      // exactly this (`heroVersionFromKey`) — the R2 key alone does not move on
-      // a blur-only save.
       const afterBlur = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as {
         hero: { imageUrl: string };
       };
@@ -2523,7 +2333,7 @@ describe("image crop", () => {
       const bad = await appRequest(app, `${orgBase}/image/hero/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: { x: 0.8, y: 0, w: 0.5, h: 0.5 } }), // x+w = 1.3
+        body: JSON.stringify({ crop: { x: 0.8, y: 0, w: 0.5, h: 0.5 } }),
       });
       expect(bad.status).toBe(400);
 
@@ -2555,11 +2365,6 @@ describe("image crop", () => {
       const { app } = buildApp();
       await uploadHero(app);
 
-      // The invite JSON is served `no-store` (asserted elsewhere), so every guest
-      // page load re-reads it — a crop edit is reflected on the
-      // very next read with no stale cache. (Under the CSS-render path the served
-      // image BYTES never change with a crop, so there is no image-bytes cache to
-      // bust; the crop travels in this always-fresh JSON.)
       const before = await appRequest(app, `/api/invite/${SLUG}`);
       expect(((await before.json()) as { hero: { imageCrop: unknown } }).hero.imageCrop).toBeNull();
 
@@ -2584,7 +2389,6 @@ describe("image crop", () => {
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
         body: JSON.stringify({ crop: VALID_CROP }),
       });
-      // A fresh upload frames a different photo → crop resets to full.
       await uploadHero(app);
       const pub = await appRequest(app, `/api/invite/${SLUG}`);
       const body = (await pub.json()) as { hero: { imageCrop: unknown } };
@@ -2593,7 +2397,6 @@ describe("image crop", () => {
 
     it("does not surface a crop when the slot has no image", async () => {
       const { app, db } = buildApp();
-      // A crop still stored for a slot with no image is inert: the read is null.
       db.insert(weddingInviteCustomisations)
         .values({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2628,8 +2431,6 @@ describe("image crop", () => {
       const { app } = buildApp();
       await uploadHero(app);
 
-      // Desktop rectangle via a body with no `screen`, phone via
-      // `screen: "mobile"` — the two must not clobber each other.
       expect((await putCrop(app, { crop: VALID_CROP })).status).toBe(200);
       expect((await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" })).status).toBe(200);
 
@@ -2637,7 +2438,6 @@ describe("image crop", () => {
       expect(pub.hero.imageCrop).toEqual(VALID_CROP);
       expect(pub.hero.imageCropMobile).toEqual(MOBILE_CROP);
 
-      // Organiser read (so the builder re-opens the saved phone crop) too.
       const org = await appRequest(app, orgBase, { headers: await authHeaders(BOOTSTRAP_OWNER) });
       const orgBody = (await org.json()) as HeroCrops;
       expect(orgBody.hero.imageCrop).toEqual(VALID_CROP);
@@ -2662,7 +2462,6 @@ describe("image crop", () => {
       expect((await putCrop(app, { crop: null, screen: "mobile" })).status).toBe(200);
       const pub = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as HeroCrops;
       expect(pub.hero.imageCropMobile).toBeNull();
-      // The desktop rectangle survives the phone reset.
       expect(pub.hero.imageCrop).toEqual(VALID_CROP);
     });
 
@@ -2705,9 +2504,6 @@ describe("image crop", () => {
       await putCrop(app, { crop: VALID_CROP });
       await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" });
 
-      // The remove path is a separate UPDATE from the upload upsert — it must
-      // clear the phone rectangle too, or a later re-upload would resurrect a
-      // crop framed for a different photo.
       const del = await appRequest(app, `${orgBase}/image/hero`, {
         method: "DELETE",
         headers: await authHeaders(BOOTSTRAP_OWNER),
@@ -2725,7 +2521,6 @@ describe("image crop", () => {
       await uploadHero(app);
       await putCrop(app, { crop: VALID_CROP });
       await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" });
-      // A fresh upload frames a different photo → both crops reset to full.
       await uploadHero(app);
       const pub = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as HeroCrops;
       expect(pub.hero.imageCrop).toBeNull();
@@ -2734,7 +2529,6 @@ describe("image crop", () => {
 
     it("does not surface a phone crop when the hero has no image", async () => {
       const { app, db } = buildApp();
-      // A phone crop still stored for a hero with no image is inert.
       db.insert(weddingInviteCustomisations)
         .values({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2814,7 +2608,6 @@ describe("image crop", () => {
         })
         .run();
 
-      // The owner of the bootstrap wedding can't crop another wedding's event.
       const res = await appRequest(
         app,
         `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/events/other-event/image/crop`,
@@ -2847,9 +2640,6 @@ describe("image crop", () => {
   });
 });
 
-// Test-only catalog: a second free design (so the happy path can change the
-// stored value) and a premium design (so the dormant entitlement gate is
-// exercised — the launch catalog is all-free).
 const TEST_CATALOG = [
   ...DESIGNS,
   { id: "test-free", name: "Test Free", tier: "free" },
@@ -2937,9 +2727,6 @@ describe("PUT /invite/design (organiser)", () => {
   });
 
   it("answers a Crimson wedding's premium save from the tier the role gate read", async () => {
-    // The editor gate already read the wedding's tier with the caller's role,
-    // so on Crimson nothing is left to look up: no entitlement probe, and no
-    // second read of the wedding row.
     const { app, db } = buildApp({ inviteDesigns: TEST_CATALOG });
     setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
     const headers = {
@@ -2979,7 +2766,6 @@ describe("PUT /invite/design (organiser)", () => {
 
   it("saves a premium design below Crimson when the wedding holds premium_templates", async () => {
     const { app, db } = buildApp({ inviteDesigns: TEST_CATALOG });
-    // Grant the entitlement directly — columns match `weddingEntitlements`.
     db.insert(weddingEntitlements)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -3023,7 +2809,6 @@ describe("PUT /invite/design (organiser)", () => {
   });
 });
 
-/** The one-off `premium_templates` row, as a comp grants it. */
 function grantPremiumTemplates(db: ReturnType<typeof buildApp>["db"], weddingId: string): void {
   db.insert(weddingEntitlements)
     .values({
@@ -3036,14 +2821,12 @@ function grantPremiumTemplates(db: ReturnType<typeof buildApp>["db"], weddingId:
     .run();
 }
 
-/** Store `envelopeId` on the sample wedding directly, past the save's gate. */
 function storeEnvelope(db: ReturnType<typeof buildApp>["db"], envelopeId: string): void {
   db.insert(weddingInviteCustomisations)
     .values({ weddingId: BOOTSTRAP_WEDDING_ID, envelopeId, updatedAt: new Date() })
     .run();
 }
 
-/** What the guest read and the organiser read say about the sample wedding's envelope. */
 async function envelopeReads(app: ReturnType<typeof buildApp>["app"]) {
   const guest = await appRequest(app, `/api/invite/${SLUG}`);
   expect(guest.status).toBe(200);
@@ -3116,8 +2899,6 @@ describe("PUT /invite/envelope (organiser)", () => {
     }
   });
 
-  // The builder reaches this route with the organiser session cookie, not a
-  // bearer token, so the cookie path is the one that has to hold.
   it("saves for an organiser session cookie", async () => {
     const { app, db } = buildApp();
     setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
@@ -3167,7 +2948,6 @@ describe("PUT /invite/envelope (organiser)", () => {
         .from(weddingInviteCustomisations)
         .all()[0]!.imagesUpdatedAt;
     storeEnvelope(db, WAX_SEAL);
-    // A version from long ago, so a save that stamps a new one cannot match it.
     db.update(weddingInviteCustomisations)
       .set({ imagesUpdatedAt: new Date("2026-01-01T00:00:00.000Z") })
       .run();
@@ -3225,8 +3005,6 @@ describe("PUT /invite/envelope (organiser)", () => {
 
   it("answers a failed write with a plain 500", async () => {
     const { app, db } = buildApp();
-    // A D1 error reaches the handler as a defect; dropping the table is the
-    // cheapest way to raise one here.
     db.$client.exec("DROP TABLE wedding_invite_customisations");
     const res = await putEnvelope(app, { envelopeId: null });
     expect(res.status).toBe(500);
@@ -3248,7 +3026,6 @@ describe("the envelope on the invite reads", () => {
       envelopeEntitled: true,
     });
 
-    // `grant-tier.ts --lower`, with no premium_templates row to fall back on.
     setTier(db, BOOTSTRAP_WEDDING_ID, "ivory");
     expect(await envelopeReads(app)).toEqual({
       guest: null,
@@ -3384,8 +3161,6 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
     expect((await organiserInvite(app)).visibility.story).toBe(true);
   });
 
-  // The builder reaches this route with the organiser session cookie, not a
-  // bearer token, so the cookie path is the one that has to hold.
   it("saves for an organiser session cookie", async () => {
     const { app, db } = buildApp();
     const token = await seedOrganiserSession(db, BOOTSTRAP_OWNER);
@@ -3417,8 +3192,6 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
 
   it("answers a failed write with a plain 500", async () => {
     const { app, db } = buildApp();
-    // A D1 error reaches the handler as a defect; dropping the table is the
-    // cheapest way to raise one here.
     db.$client.exec("DROP TABLE wedding_invite_customisations");
     const res = await putVisibility(app, { story: false });
     expect(res.status).toBe(500);
@@ -3524,7 +3297,6 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
   it("bumps updatedAt but never the image version", async () => {
     const { app, db } = buildApp();
     await putText(app, { heroTitle: "A & B" });
-    // A version from long ago, so a save that stamps a new one cannot match it.
     db.update(weddingInviteCustomisations)
       .set({ imagesUpdatedAt: new Date("2026-01-01T00:00:00.000Z") })
       .run();
@@ -3535,7 +3307,6 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
       })
       .from(weddingInviteCustomisations)
       .all()[0]!;
-    // updatedAt is stored in whole seconds: the save lands two seconds later.
     setSystemTime(new Date(Date.now() + 2_000));
     try {
       await putVisibility(app, { hero: false });
@@ -3562,7 +3333,6 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
       return (await res.json()) as PublicInvite;
     }
 
-    // The line an organiser copies to send a household is organiser-only.
     it("never sends the organiser-only invite message", async () => {
       const { app } = buildApp();
       await putText(app, { inviteMessage: "See you in Goa!" });
@@ -3618,8 +3388,6 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
       expect((await publicInvite(app)).hero.subtitle).toBe("Save the date");
     });
 
-    // The couple's title names the tab and the site footer, and the hero photo
-    // heads the gift-list page — switching the hero off hides the section only.
     it("keeps a switched-off hero's title and image, and leaves out its subtitle", async () => {
       const { app } = buildApp();
       await uploadHero(app);
@@ -3678,9 +3446,6 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
 });
 
 describe("invite writes answer from the row they wrote", () => {
-  // Each write answers with what `GET /invite` returns next, and reads the
-  // wedding row once: the editor gate's own read, which also supplies the slug
-  // the image URLs carry. The writes never read the row back.
   const THEME = {
     headingFont: "cormorant",
     bodyFont: null,
@@ -3725,7 +3490,6 @@ describe("invite writes answer from the row they wrote", () => {
     });
   }
 
-  /** Runs one write, then checks its answer and what it cost against the next read. */
   async function expectAnswerFromWrite(
     built: ReturnType<typeof buildApp>,
     method: "PUT" | "DELETE",
@@ -3744,8 +3508,6 @@ describe("invite writes answer from the row they wrote", () => {
       headers: await authHeaders(BOOTSTRAP_OWNER),
     });
     expect(next.status).toBe(200);
-    // `envelopeEntitled` is the read's alone: it comes from the wedding's tier
-    // and entitlements, which no invite write changes, so a write leaves it out.
     const { envelopeEntitled, ...read } = (await jsonBody(next)) as Record<string, unknown>;
     expect(typeof envelopeEntitled).toBe("boolean");
     expect(answer).toEqual(read as typeof answer);

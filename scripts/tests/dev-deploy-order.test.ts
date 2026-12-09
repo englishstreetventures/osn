@@ -1,17 +1,9 @@
-// The order check's fetch, alone: every dev stack job that is not at main's
-// newest commit depends on api.github.com before it deploys, and fails
-// closed when it cannot read it. A blip must not cost a deploy, and a hung
-// request must not hold the stack's concurrency group for the job's whole
-// time limit. The CLI tier (dev-deploy-order.cli.test.ts) cannot wait out
-// real delays and timeouts, so these run with short ones.
-
 import { expect, test } from "bun:test";
 
 import { retryingFetch } from "../dev-deploy-order";
 
 const FAST = { timeoutMs: 50, delays: [1, 1] } as const;
 
-/** A fetch that answers each call with the next of `answers`: a status, or "hang". */
 function scripted(answers: readonly (number | "hang" | "network")[]) {
   const calls: (AbortSignal | undefined)[] = [];
   const fetcher = (async (_input: string | URL | Request, init?: RequestInit) => {

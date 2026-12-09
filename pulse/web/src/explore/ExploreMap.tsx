@@ -19,9 +19,6 @@ function proj(lat: number, lng: number, w: number, h: number): [number, number] 
   return [x, y];
 }
 
-// Category → pin color
-// Keyed by a value that is open at runtime (see the `??` fallback at the
-// read site), so the contract is an index signature, not a closed union.
 interface CategoryTable {
   readonly [category: string]: string;
 }
@@ -54,12 +51,6 @@ function fmtTime(d: Date) {
   return `${h}:${m.toString().padStart(2, "0")} ${ampm}`;
 }
 
-/**
- * Reactive dark-mode signal. Reads the root/body classList once and
- * keeps a signal in sync via `MutationObserver`, so theme-derived styles are
- * O(1) signal reads that re-run reactively on theme flips instead of
- * re-touching the DOM on every access.
- */
 function useIsDark() {
   const read = () =>
     document.documentElement.classList.contains("dark") || document.body.classList.contains("dark");
@@ -71,7 +62,6 @@ function useIsDark() {
   return dark;
 }
 
-// Stylized SVG map background
 function StyleMap(props: { width: number; height: number }) {
   const w = () => props.width;
   const h = () => props.height;
@@ -84,8 +74,6 @@ function StyleMap(props: { width: number; height: number }) {
   const minorStroke = () => (isDark() ? "oklch(0.26 0.008 60)" : "oklch(0.95 0.006 70)");
   const labelColor = () => (isDark() ? "oklch(0.6 0.005 60)" : "oklch(0.55 0.01 60)");
 
-  // Grid lines are memoised on the (already resize-debounced) size so the
-  // arrays rebuild once per size change instead of on every access.
   const vLines = createMemo(() => {
     const lines: number[] = [];
     for (let x = 60; x < w() - 40; x += 34) lines.push(x);
@@ -106,23 +94,19 @@ function StyleMap(props: { width: number; height: number }) {
       viewBox={`0 0 ${w()} ${h()}`}
       style={{ display: "block", background: landFill() }}
     >
-      {/* Water: east river */}
       <path
         d={`M ${w() * 0.82} 0 C ${w() * 0.78} ${h() * 0.25} ${w() * 0.9} ${h() * 0.5} ${w() * 0.82} ${h()} L ${w()} ${h()} L ${w()} 0 Z`}
         fill={waterFill()}
       />
-      {/* Water: harbor */}
       <path
         d={`M 0 ${h() * 0.78} C ${w() * 0.2} ${h() * 0.86} ${w() * 0.35} ${h() * 0.82} ${w() * 0.42} ${h()} L 0 ${h()} Z`}
         fill={waterFill()}
       />
-      {/* Park */}
       <path
         d={`M ${w() * 0.22} ${h() * 0.45} Q ${w() * 0.28} ${h() * 0.4} ${w() * 0.36} ${h() * 0.44} Q ${w() * 0.42} ${h() * 0.5} ${w() * 0.4} ${h() * 0.62} Q ${w() * 0.3} ${h() * 0.68} ${w() * 0.22} ${h() * 0.62} Z`}
         fill={parkFill()}
         opacity="0.9"
       />
-      {/* Minor streets */}
       <For each={hLines()}>
         {(y) => (
           <line x1="0" y1={y} x2={w() * 0.82} y2={y + 12} stroke={minorStroke()} stroke-width="1" />
@@ -131,7 +115,6 @@ function StyleMap(props: { width: number; height: number }) {
       <For each={vLines()}>
         {(x) => <line x1={x} y1="0" x2={x + 6} y2={h()} stroke={minorStroke()} stroke-width="1" />}
       </For>
-      {/* Major roads */}
       <For each={streets()}>
         {(y) => (
           <line
@@ -147,7 +130,6 @@ function StyleMap(props: { width: number; height: number }) {
       <For each={avenues()}>
         {(x) => <line x1={x} y1="0" x2={x + 6} y2={h()} stroke={roadStroke()} stroke-width="2.2" />}
       </For>
-      {/* Labels */}
       <g
         fill={labelColor()}
         font-size="10"
@@ -209,7 +191,6 @@ function EventPin(props: { category: string; glyph: string }) {
   );
 }
 
-/** Canvas-based heatmap overlay. Intensity derived from event coordinates. */
 function HeatmapCanvas(props: {
   events: EventItem[];
   width: number;
@@ -382,8 +363,6 @@ export function ExploreMap(props: {
   let wrapRef: HTMLDivElement | undefined;
   const [size, setSize] = createSignal({ w: 700, h: 900 });
   const [hour, setHour] = createSignal(new Date().getHours());
-  // The DOM zoom cluster's "Zoom in"/"Layers" buttons have never had a click
-  // handler and stay inert — this signal has no way to change, unchanged.
   const [zoom] = createSignal(1);
   const [hoveredPin, setHoveredPin] = createSignal<{
     event: EventItem;
@@ -393,10 +372,6 @@ export function ExploreMap(props: {
 
   onMount(() => {
     if (!wrapRef) return;
-    // Trailing-edge ~100ms debounce so the canvas heatmap + SVG map redraw
-    // once per resize burst instead of on every observer frame. The
-    // very first measurement applies immediately so the initial paint isn't
-    // delayed behind the debounce window.
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     let measured = false;
     const ro = new ResizeObserver((entries) => {
@@ -422,26 +397,18 @@ export function ExploreMap(props: {
     props.events.filter((e) => e.latitude != null && e.longitude != null),
   );
 
-  // Map of venueId → venue summary so an event pin at a known venue can
-  // upgrade itself into a clickable venue link.
   const venueById = createMemo(() => {
     const m = new Map<string, VenuePin>();
     for (const v of props.venues ?? []) m.set(v.id, v);
     return m;
   });
 
-  // Venue ids already represented by a visible event pin. We hide the
-  // standalone venue pin in that case so we don't double-stack symbols at
-  // the same coordinates — the event pin itself carries the venue link.
   const venueIdsWithEvent = createMemo(() => {
     const s = new Set<string>();
     for (const e of geoEvents()) if (e.venueId) s.add(e.venueId);
     return s;
   });
 
-  // The server already scoped the venues to BBOX, so all that's left here
-  // is dropping venues that share a pin with an event — something the
-  // server knows nothing about. The `!= null` guards narrow the type.
   const geoVenues = createMemo(() =>
     (props.venues ?? []).filter(
       (v) => v.latitude != null && v.longitude != null && !venueIdsWithEvent().has(v.id),
@@ -454,9 +421,6 @@ export function ExploreMap(props: {
     y: number;
   } | null>(null);
 
-  // Grace timer so the cursor can travel from the event pin to the
-  // popover without instantly dismissing it. ~180 ms ≈ comfortable for
-  // a 14 px gap.
   let dismissTimer: ReturnType<typeof setTimeout> | undefined;
   const cancelDismiss = () => {
     if (dismissTimer) {
@@ -472,20 +436,16 @@ export function ExploreMap(props: {
 
   return (
     <div class="relative h-full w-full overflow-hidden" ref={wrapRef}>
-      {/* Map layer — scaled by the native zoom buttons (event-path proof) */}
       <div
         class="absolute inset-0"
         style={{ transform: `scale(${zoom()})`, "transform-origin": "center" }}
       >
-        {/* SVG base map */}
         <div class="absolute inset-0">
           <StyleMap width={size().w} height={size().h} />
         </div>
 
-        {/* Heatmap overlay */}
         <HeatmapCanvas events={geoEvents()} width={size().w} height={size().h} hour={hour()} />
 
-        {/* Event pins */}
         <For each={geoEvents()}>
           {(e) => {
             const pos = () => proj(e.latitude!, e.longitude!, size().w, size().h);
@@ -498,10 +458,6 @@ export function ExploreMap(props: {
               scheduleDismiss();
               props.onHoverEvent?.(null);
             };
-            // A real <button> so keyboard + touch users can reach the
-            // popover (and its "See venue" link) \u2014 the hover-only div made
-            // venues with a co-located event pin unreachable without a
-            // pointer (WCAG 2.1.1).
             return (
               <button
                 type="button"
@@ -538,7 +494,6 @@ export function ExploreMap(props: {
           }}
         </For>
 
-        {/* Venue pins — clickable to the venue page */}
         <For each={geoVenues()}>
           {(v) => {
             const pos = () => proj(v.latitude!, v.longitude!, size().w, size().h);
@@ -569,7 +524,6 @@ export function ExploreMap(props: {
         </For>
       </div>
 
-      {/* Hovered venue popup */}
       <Show when={hoveredVenue()}>
         {(pin) => (
           <div
@@ -593,7 +547,6 @@ export function ExploreMap(props: {
         )}
       </Show>
 
-      {/* Hovered event pin popup */}
       <Show when={hoveredPin()}>
         {(pin) => {
           const linkedVenue = () => {
@@ -649,16 +602,12 @@ export function ExploreMap(props: {
         }}
       </Show>
 
-      {/* Controls overlay */}
       <div class="absolute top-4 right-4 left-4 z-3">
         <TimeScrubber hour={hour()} onHourChange={setHour} />
       </div>
 
-      {/* Legend */}
       <Legend />
 
-      {/* Zoom controls. The "Zoom in" and "Layers" buttons have never had a
-          click handler and stay inert — the map itself is not zoomable. */}
       <div class="bg-card border-border absolute right-4 bottom-4 z-3 flex flex-col overflow-hidden rounded-lg border shadow-sm">
         <button
           type="button"

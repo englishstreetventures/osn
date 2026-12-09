@@ -14,13 +14,6 @@ import {
   statusCounts,
 } from "../../src/lib/rsvp-filter";
 
-/**
- * The RSVP list's search + status filter. The payload arrives split in two —
- * `guests` (replied) and `unresponded` (invited, silent) — and the view shows
- * them as one list, so the merge and the predicate live here rather than in the
- * component.
- */
-
 const CEREMONY: RsvpFilterEvent = {
   guests: [
     {
@@ -30,8 +23,6 @@ const CEREMONY: RsvpFilterEvent = {
       familyName: "Sharma",
       familyCode: "SHARMA-WIDGET-AB3K9",
       status: "attending",
-      // Preset-only: nothing typed. The row a substring search over free text
-      // could never find, which is the case this whole column exists for.
       dietary: "",
       dietaryPresets: ["gluten"],
       consentSource: "guest",
@@ -54,7 +45,6 @@ const CEREMONY: RsvpFilterEvent = {
       familyName: "Rao",
       familyCode: "RAO-EMBER-51X8",
       status: "maybe",
-      // Preset plus an "Other" note that narrows it — both have to be findable.
       dietary: "Severe (airborne is fine, contact is not)",
       dietaryPresets: ["nuts", "other"],
       consentSource: "guest",
@@ -87,12 +77,7 @@ describe("mergeRows", () => {
 
   it("builds each row's search text once, lower-cased, over every matchable field", () => {
     const rows = mergeRows(CEREMONY);
-    // Preset LABELS, not keys — `gluten` is stored, "Gluten / coeliac" is what
-    // a host sees, says and therefore types. The trailing space is this row's
-    // empty "Other" text.
     expect(rows[0]?.search).toBe("ada sharma sharma sharma-widget-ab3k9 gluten / coeliac ");
-    // A silent guest has no dietary data at all, but is still searchable by
-    // household.
     expect(rows[3]?.search).toBe("cleo jones jones jones-kite-77q2  ");
   });
 
@@ -107,11 +92,6 @@ describe("mergeRows", () => {
   });
 });
 
-/**
- * A plus-one is a guest row like any other; the API adds who brought them
- * (`plusOneOf`, and that guest's name). The row carries both, and a search
- * finds a plus-one by the words the row shows beside their name.
- */
 const WITH_PLUS_ONES: RsvpFilterEvent = {
   guests: [
     {
@@ -157,7 +137,6 @@ const WITH_PLUS_ONES: RsvpFilterEvent = {
       lastName: "",
       familyName: "Sharma",
       familyCode: "SHARMA-WIDGET-AB3K9",
-      // An inviter the API could not name.
       plusOneOf: "g1",
       plusOneOfName: null,
     },
@@ -167,7 +146,6 @@ const WITH_PLUS_ONES: RsvpFilterEvent = {
       lastName: "",
       familyName: "Okafor",
       familyCode: "OKAFOR-REED-90Z1",
-      // An API that sends the link but predates the name: the key is absent.
       plusOneOf: "g5",
     },
   ],
@@ -187,7 +165,6 @@ describe("mergeRows — plus-ones", () => {
   });
 
   it("reads an API that does not send the fields as no plus-one at all", () => {
-    // The portal can deploy before the API that adds them.
     const rows = mergeRows(CEREMONY);
     expect(rows.every((r) => r.plusOneOf === null && r.plusOneOfName === null)).toBe(true);
   });
@@ -195,7 +172,6 @@ describe("mergeRows — plus-ones", () => {
   it("finds a plus-one by the words beside their name, and by who brought them", () => {
     const rows = mergeRows(WITH_PLUS_ONES);
     expect(ids(filterRows(rows, "plus-one", "all"))).toEqual(["p1", "p2", "p3", "p4"]);
-    // An unnamed inviter is found by the words the row shows in their place.
     expect(ids(filterRows(rows, "another guest", "all"))).toEqual(["p3", "p4"]);
     expect(ids(filterRows(rows, "bo", "all"))).toEqual(["g2", "p1"]);
     expect(ids(filterRows(rows, "rao dev", "all"))).toEqual(["p2"]);
@@ -212,8 +188,6 @@ describe("mergeRows — plus-ones", () => {
   });
 
   it("shortens the marker to +1 and the inviter's first name for the eye", () => {
-    // The row shows "+1 · Bo"; the full marker above is what a screen reader
-    // and the search read. With no inviter named there is no name to show.
     const rows = mergeRows(WITH_PLUS_ONES);
     expect(rows.slice(1).map(plusOneShort)).toEqual(["+1 · Bo", "+1 · Dev", "+1", "+1"]);
     expect(plusOneShort({ plusOneOfName: "  Maximilian-Alexander  Wolfe " })).toBe(
@@ -264,16 +238,11 @@ describe("filterRows", () => {
   });
 
   it("matches a preset a guest never typed, which free text alone could not", () => {
-    // g1 picked "Gluten / coeliac" from the list and typed nothing. Before the
-    // presets column there was no string on this row for "coeliac" to land on.
     expect(ids(filterRows(rows, "coeliac", "all"))).toEqual(["g1"]);
     expect(ids(filterRows(rows, "gluten", "all"))).toEqual(["g1"]);
   });
 
   it("matches a preset key this build does not know, by the words in it", () => {
-    // The portal can be a build older than the API, so a stored answer can carry
-    // a key missing from this build's vocabulary. It is labelled from the key
-    // ("lupin_flour" reads "Lupin flour"), and that label is what a search lands on.
     const withUnknown = mergeRows({
       guests: [
         {
@@ -294,8 +263,6 @@ describe("filterRows", () => {
   });
 
   it("matches a preset and its Other note on the same row", () => {
-    // g4 is `nuts` + `other`, with the note narrowing it. Both halves are one
-    // haystack, so either word finds the row and neither shadows the other.
     expect(ids(filterRows(rows, "nuts airborne", "all"))).toEqual(["g4"]);
   });
 
@@ -351,12 +318,6 @@ describe("statusCounts", () => {
   });
 });
 
-/**
- * The two sortable columns. Guest sorts by surname, so a family reads together
- * the way the Household column groups it; Household sorts whole households and
- * leaves each one in the order the API gave it, which is the couple's own order
- * with every plus-one after the guest who brought them.
- */
 describe("sortRows", () => {
   const invited = (
     guestId: string,
@@ -399,8 +360,6 @@ describe("sortRows", () => {
       invited("g4", "Niamh", "Ó Súilleabháin"),
       invited("g5", "Ines", "Nguyen"),
     );
-    // "de Vries" and "De Vries" are one surname, so first names order them;
-    // "Ó" files with the Os, between Nguyen and Park.
     expect(ids(sortRows(rows, guestAsc))).toEqual(["g3", "g1", "g5", "g4", "g2"]);
   });
 
@@ -416,8 +375,6 @@ describe("sortRows", () => {
   });
 
   it("sorts a name stored with spaces round it as the name itself", () => {
-    // A space pasted in from a spreadsheet would otherwise rank before every
-    // letter and put " Zane" at the head of the list.
     const guests = rowsOf(
       invited("g1", "Ada", " Zane"),
       invited("g2", "Bo", "Adams"),
@@ -444,25 +401,17 @@ describe("sortRows", () => {
   });
 
   it("sorts whole households by name, each kept in the order it was given", () => {
-    // Bo brought Sam, so the API put Sam straight after Bo. A surname sort
-    // inside the household would put Lee before Young and part them.
     const rows = rowsOf(
       invited("g1", "Bo", "Young", "Jones", "JONES-2"),
       invited("g2", "Sam", "Lee", "Jones", "JONES-2"),
       invited("g3", "Zoe", "Adams", "Adams", "ADAMS-1"),
       invited("g4", "Al", "Jones", "Jones", "JONES-1"),
     );
-    // Two households both called Jones stay apart, by their codes.
     expect(ids(sortRows(rows, householdAsc))).toEqual(["g3", "g4", "g1", "g2"]);
     expect(ids(sortRows(rows, householdDesc))).toEqual(["g1", "g2", "g4", "g3"]);
   });
 
   it("keeps a household's replies before its guests still to answer", () => {
-    // The API orders the replies and the silent guests as two lists, each by
-    // household with every plus-one after the guest who brought them, and the
-    // merge puts the replies first. Inside a household the sort keeps that, so
-    // a plus-one whose reply a host recorded comes before the silent guest
-    // who brought them.
     const rows = mergeRows({
       guests: [
         {

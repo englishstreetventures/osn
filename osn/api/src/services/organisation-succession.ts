@@ -1,11 +1,3 @@
-/**
- * Who an organisation passes to when its owner goes: at the hard delete of the
- * owner's account (`account-erasure.ts`), and when a member who received it by
- * succession declines it (`organisation.ts`, `declineOwnership`). Both read the
- * same order, so a decline hands the organisation on exactly as the hard
- * delete would have without the decliner.
- */
-
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";

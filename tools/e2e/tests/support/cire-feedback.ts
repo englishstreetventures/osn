@@ -1,27 +1,3 @@
-/**
- * Cire's feedback parts, read from computed style and pictured: the error line
- * and the standing note `@shared/ui`'s `Notice` draws, and the outlined badge
- * `Chip` draws (`cire/host/DESIGN.md` §7). Shots go to
- * `screenshots/cire-feedback/`.
- *
- * Two places the `cire-soft-shapes` flow already stands, so it signs in no more
- * than it did:
- *
- * - the marketing site's demo RSVP, open on a phone with one guest answered:
- *   "Send RSVP" then fails for the other, which puts the inline error line on
- *   screen in the sheet's sticky bar, uncovered — an alert led by a hidden
- *   icon, no border, no fill — and the "Interactive preview" note is the
- *   accent box at the 6px step;
- * - the host's invite builder on its Hero section at a desktop width, where the
- *   card carries the "Show on the invite" switch, no state pill and a visually
- *   hidden live region for the state, and the image field's "Applies
- *   immediately" marker is an outlined pill.
- *
- * And one the `cire-event-details` flow stands in: the invitation opened from
- * "Preview invite" on a phone, where the welcome's preview note is the accent
- * box with no fill, so its gold words sit on the welcome's own ground.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -35,12 +11,10 @@ const PHONE = { width: 390, height: 844 } as const;
 const DESKTOP = { width: 1440, height: 900 } as const;
 type Scheme = "light" | "dark";
 
-/** One computed property of `target`. */
 function computed(target: Locator, property: string): Promise<string> {
   return target.evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property);
 }
 
-/** Shoots `view` at `size` in both schemes, with `settle` after each change. */
 async function shoot(
   page: Page,
   view: string,
@@ -62,7 +36,6 @@ async function shoot(
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-/** A box is a pill when its corner is at least half its height. */
 async function isPill(target: Locator): Promise<boolean> {
   const [radius, height] = await Promise.all([
     computed(target, "border-top-left-radius"),
@@ -121,8 +94,6 @@ export async function landingFeedback(flow: Flow, landing: Page, demo: Locator):
     0,
     await note.locator("[aria-hidden='true']").count(),
   );
-  // In view and not under the sheet's sticky footer: the point at its middle
-  // is the line itself.
   const uncovered = () =>
     alert.evaluate((el) => {
       el.scrollIntoView({ block: "center" });
@@ -156,8 +127,6 @@ export async function builderFeedback(flow: Flow, page: Page): Promise<void> {
     await expect(visibilitySwitch).toBeVisible();
     await expect(badge).toBeVisible();
   });
-  // The switch is the card's one visible visibility control: the tab names the
-  // state, and the state's words live only in a visually hidden live region.
   const stateWords = panel.getByText(/^(Shown|Hidden — empty|Hidden — switched off)$/);
   flow.check("feedback: the Hero card's state words appear once", 1, await stateWords.count());
   flow.check(

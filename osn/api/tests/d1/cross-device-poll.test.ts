@@ -15,15 +15,6 @@ import { hashSessionToken } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { registerWithPasskey } from "../helpers/passkey-row";
 
-/**
- * The cross-device poll on real D1. It turns the reserved row into device B's
- * session in one batch with the profile read, which D1 runs as one
- * transaction and answers with each statement's result. bun:sqlite runs the
- * statements one by one and shapes their results its own way, so what depends
- * on D1 is proven here: the batch's change count and the joined profile row
- * read as the poll expects, and the guard refuses a deleted account.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -54,7 +45,6 @@ afterAll(async () => {
   await mf?.dispose();
 });
 
-/** An account and a cross-device request it has approved. */
 async function approved(email: string, handle: string) {
   return run(
     Effect.gen(function* () {

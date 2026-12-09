@@ -20,15 +20,6 @@ import {
 import { stepUpThroughService } from "../helpers/step-up-link";
 import { mintingSession, mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * Step-up tokens must:
- *   • Be scoped to a specific account (`sub` match).
- *   • Carry an `amr` claim the verifier checks against a caller-supplied
- *     allow-list (so /recovery/generate can accept webauthn+otp).
- *   • Be single-use (jti replay guard) so a log leak doesn't grant two
- *     bites at a sensitive action.
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 let auth: ReturnType<typeof createAuthService>;
 
@@ -37,7 +28,6 @@ beforeAll(async () => {
   auth = createAuthService(config);
 });
 
-/** Fresh email recorder + merged test layer. */
 function makeEmailCapture() {
   const email = makeLogEmailLive();
   return {
@@ -52,12 +42,6 @@ const registered = (email: string, handle: string) =>
     return profile;
   });
 
-/**
- * Runs `verify`, which must fail, with `metricStepUpVerified` spied on, and
- * answers the error and every outcome the verifier counted, in order. Five
- * refusals share the message "Invalid step-up token", so the outcome is what
- * names the check that refused.
- */
 const refusedWith = <A, E, R>(verify: Effect.Effect<A, E, R>) =>
   Effect.suspend(() => {
     const verified = vi.spyOn(metrics, "metricStepUpVerified");
@@ -83,7 +67,6 @@ describe("step-up by emailed link", () => {
       );
       expect(stepUpToken).toMatch(/^eyJ/);
 
-      // Accepted by the /recovery/generate gate.
       yield* auth.verifyStepUpForRecoveryGenerate(profile.accountId, stepUpToken);
     }).pipe(Effect.provide(cap.layer));
   });
@@ -101,7 +84,6 @@ describe("step-up by emailed link", () => {
         cap.recorded,
       );
 
-      // Alice's token must NOT pass when Bob is the caller.
       const { error: err, outcomes } = yield* refusedWith(
         auth.verifyStepUpForRecoveryGenerate(bob.accountId, stepUpToken),
       );
@@ -123,9 +105,7 @@ describe("step-up by emailed link", () => {
 
       const { error: err, outcomes } = yield* refusedWith(
         Effect.gen(function* () {
-          // First verification succeeds.
           yield* auth.verifyStepUpForRecoveryGenerate(profile.accountId, stepUpToken);
-          // Second verification on the same jti fails.
           return yield* auth.verifyStepUpForRecoveryGenerate(profile.accountId, stepUpToken);
         }),
       );
@@ -173,8 +153,6 @@ describe("step-up by emailed link", () => {
     const cap = makeEmailCapture();
     return Effect.gen(function* () {
       const profile = yield* registered("su-amr@example.com", "suamr");
-      // Narrow the recovery-generate allow-list to webauthn only so an
-      // OTP-amr token must be refused.
       const strictAuth = createAuthService({
         ...config,
         recoveryGenerateAllowedAmr: ["webauthn"],
@@ -194,15 +172,10 @@ describe("step-up by emailed link", () => {
     }).pipe(Effect.provide(cap.layer));
   });
 
-  // A token is refused once `exp` is past the verifier's 30 s clock tolerance.
-  // The forged token is 120 s past `exp` and otherwise valid (correct
-  // iss/aud/sub/amr/jti), so expiry is the only check that refuses it.
   it.effect("expired token is rejected (beyond clockTolerance)", () => {
     const verified = vi.spyOn(metrics, "metricStepUpVerified");
     return Effect.gen(function* () {
       const profile = yield* registered("su-expiry@example.com", "suexpiry");
-      // A live minting session and the gate's own purpose, so expiry is the
-      // only check left that can refuse it.
       const { familyId } = yield* mintingSession(profile.accountId);
       const { SignJWT } = yield* Effect.tryPromise(() => import("jose"));
       const nowSec = Math.floor(Date.now() / 1000);
@@ -217,7 +190,6 @@ describe("step-up by emailed link", () => {
         })
           .setProtectedHeader({ alg: "ES256", kid: config.jwtKid })
           .setIssuer(config.issuerUrl)
-          // iat + exp both 120s in the past — clear of the 30s tolerance.
           .setIssuedAt(nowSec - 120)
           .setExpirationTime(nowSec - 120)
           .sign(config.jwtPrivateKey),
@@ -234,8 +206,6 @@ describe("step-up by emailed link", () => {
   });
 });
 
-// The verifier accepts a token for a clock tolerance past its `exp`, so the
-// claim on its id must still stand then, or a used token verifies again.
 describe("a used step-up token stays used for as long as it verifies", () => {
   const guards = [
     ["the in-memory guard", () => ({})],
@@ -280,8 +250,6 @@ describe("a used step-up token stays used for as long as it verifies", () => {
   }
 });
 
-// Generating codes burns the account's whole set, so the gate takes only a
-// token minted for that ceremony.
 describe("verifyStepUpForRecoveryGenerate: purpose binding", () => {
   it.effect("rejects a purposeless token", () => {
     const cap = makeEmailCapture();
@@ -315,9 +283,6 @@ describe("verifyStepUpForRecoveryGenerate: purpose binding", () => {
   });
 });
 
-// Account deletion is the highest-stakes step-up consumer (full account
-// erasure). It shares the recovery AMR allow-list, so pin both directions of
-// the confused-deputy guard.
 describe("verifyStepUpForAccountDelete: purpose binding", () => {
   it.effect("accepts a token minted with purpose account_delete", () => {
     const cap = makeEmailCapture();
@@ -329,10 +294,6 @@ describe("verifyStepUpForAccountDelete: purpose binding", () => {
         "account_delete",
         cap.recorded,
       );
-      // Accepting the token must also CONSUME its jti, so a replay fails.
-      // Asserting the replay proves both halves at once — a bare success
-      // check would stay green if acceptance ever stopped consuming, leaving
-      // a single-use step-up token replayable.
       yield* auth.verifyStepUpForAccountDelete(profile.accountId, stepUpToken);
       const err = yield* Effect.flip(
         auth.verifyStepUpForAccountDelete(profile.accountId, stepUpToken),
@@ -345,8 +306,6 @@ describe("verifyStepUpForAccountDelete: purpose binding", () => {
     const cap = makeEmailCapture();
     return Effect.gen(function* () {
       const profile = yield* registered("su-del-noplan@example.com", "sudelnop");
-      // Minted without a purpose — still valid for the legacy passkey gates,
-      // but the account-delete verifier must refuse it.
       const stepUpToken = yield* mintStepUpToken(auth, profile.accountId, "otp");
       const { error: err, outcomes } = yield* refusedWith(
         auth.verifyStepUpForAccountDelete(profile.accountId, stepUpToken),
@@ -375,11 +334,7 @@ describe("verifyStepUpForAccountDelete: purpose binding", () => {
   });
 });
 
-// The cross-service verifier (`/internal/step-up/verify` for Pulse /
-// Zap) accepts any account (`expectedAccountId = null`) but requires a
-// matching purpose, and must return the accountId from the verified sub.
 describe("verifyStepUpForExternalPurpose", () => {
-  /** A passkey the account has held for a month. */
   const HELD_PASSKEY = {
     id: "pk_aaaaaaaaaaaa",
     provenance: "webauthn",
@@ -390,7 +345,6 @@ describe("verifyStepUpForExternalPurpose", () => {
     const cap = makeEmailCapture();
     return Effect.gen(function* () {
       const profile = yield* registered("su-ext@example.com", "suext");
-      // Removing an app's data takes a passkey, past its hold.
       const stepUpToken = yield* mintStepUpToken(
         auth,
         profile.accountId,
@@ -411,7 +365,6 @@ describe("verifyStepUpForExternalPurpose", () => {
     const cap = makeEmailCapture();
     return Effect.gen(function* () {
       const profile = yield* registered("su-ext-x@example.com", "suextx");
-      // A passkey's, so the factor passes and the purpose is what refuses it.
       const stepUpToken = yield* mintStepUpToken(
         auth,
         profile.accountId,
@@ -428,12 +381,7 @@ describe("verifyStepUpForExternalPurpose", () => {
   });
 });
 
-// A step-up token names the session family that minted it, and every gate
-// refuses it once that family has no live, unrestricted, unexpired session —
-// before the token's single-use id is claimed, so a refusal spends nothing.
-// Each test names the edit to the verifier's lookup that turns it red.
 describe("a step-up token is bound to the session family that minted it", () => {
-  /** A service whose single-use guard records every id it is asked to claim. */
   const recording = () => {
     const claimed: string[] = [];
     const store = createInMemoryJtiStore();
@@ -451,7 +399,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
 
   const nowSec = () => Math.floor(Date.now() / 1000);
 
-  /** A session row of `accountId` in family `familyId`, shaped by `row`. */
   const insertSession = (
     accountId: string,
     familyId: string,
@@ -474,8 +421,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
     });
 
   it.effect("refuses a token whose family's only session is restricted, and spends nothing", () => {
-    // Red on dropping `restricted_until IS NULL` from the lookup. A restricted
-    // recovery session may enrol a passkey and nothing else.
     const { svc } = recording();
     return Effect.gen(function* () {
       const profile = yield* svc.registerProfile("bind-r@example.com", "bindr");
@@ -505,8 +450,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
       expect(refused.message).toBe("Invalid step-up token");
       expect(outcomes).toEqual(["session_ended"]);
 
-      // Lifting the restriction makes the family live: the same token now
-      // verifies, so the refusal did not claim its single-use id.
       const { db } = yield* Db;
       yield* Effect.promise(() =>
         db
@@ -521,8 +464,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
   it.effect(
     "refuses a token whose family's only session is past its expiry, and spends nothing",
     () => {
-      // Red on dropping `expires_at > now` from the lookup. Nothing deletes a
-      // row the moment it lapses.
       const { svc } = recording();
       return Effect.gen(function* () {
         const profile = yield* svc.registerProfile("bind-x@example.com", "bindx");
@@ -551,8 +492,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
   );
 
   it.effect("refuses a token that names no family, and claims nothing", () => {
-    // Red on reading a missing `osn_fam` as allowed: a token minted before
-    // the claim existed, or by anything but this service's mints.
     const { svc, claimed } = recording();
     return Effect.gen(function* () {
       const profile = yield* svc.registerProfile("bind-n@example.com", "bindn");
@@ -591,8 +530,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
   });
 
   it.effect("refuses a token whose family is another account's, and claims nothing", () => {
-    // Red on dropping `account_id = sub` from the lookup: a live family of
-    // one account must not carry another account's token.
     const { svc, claimed } = recording();
     return Effect.gen(function* () {
       const mine = yield* svc.registerProfile("bind-a@example.com", "binda");
@@ -612,9 +549,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
   });
 
   it.effect("refuses a used token as session_ended once its family has ended", () => {
-    // Red on moving the family check after the claim: the replay would then
-    // count as `jti_replay`. A used token's family ending before it is
-    // presented again is a refusal of the session, and spends nothing more.
     const { svc } = recording();
     return Effect.gen(function* () {
       const profile = yield* svc.registerProfile("bind-u@example.com", "bindu");
@@ -644,9 +578,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
   });
 
   it.effect("finds the family through its own index, not the account's", () => {
-    // Red on a lookup the family index cannot serve — the index gone, or the
-    // family no longer an equality in the WHERE — which would walk the
-    // account's sessions, up to the cap, on every spend.
     const { svc } = recording();
     const { layer, db, captured } = createCapturingTestLayer();
     return Effect.gen(function* () {
@@ -669,8 +600,6 @@ describe("a step-up token is bound to the session family that minted it", () => 
   });
 
   it.effect("fails, claiming nothing, when the family cannot be read", () => {
-    // Red on checking the family after the claim, or on reading a failed
-    // lookup as a live family.
     const { svc, claimed } = recording();
     const { layer, sqlite } = createTestLayerWithSqlite();
     return Effect.gen(function* () {

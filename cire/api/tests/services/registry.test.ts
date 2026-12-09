@@ -52,10 +52,8 @@ function db0() {
 
 type Db0 = ReturnType<typeof db0>;
 
-/** A deployment that takes money gifts: what the settings' reason is judged on. */
 const PAYING_SITE = { takesPayments: true } as const;
 
-/** An account the bootstrap wedding's owner holds: with charges and a currency, money may open. */
 const HELD_ACCOUNT = {
   stripeAccountId: "acct_ready",
   stripeConnectedByOsnProfileId: DEV_OWNER_PROFILE_ID,
@@ -64,14 +62,12 @@ const HELD_ACCOUNT = {
 const run = <A, E>(db: Db0, eff: Effect.Effect<A, E, DbService>) =>
   Effect.runPromiseExit(eff.pipe(Effect.provideService(DbService, db)));
 
-/** Unwrap a success, failing loudly (with the cause) when the Effect failed. */
 async function ok<A, E>(db: Db0, eff: Effect.Effect<A, E, DbService>): Promise<A> {
   const exit = await run(db, eff);
   if (Exit.isFailure(exit)) throw new Error(`expected success, got: ${JSON.stringify(exit.cause)}`);
   return exit.value;
 }
 
-/** Two seeded households on the bootstrap wedding, for claim contention. */
 function twoFamilies(db: Db0): [string, string] {
   const rows = db
     .select({ id: families.id })
@@ -93,7 +89,6 @@ const newItem = (over: Partial<{ title: string; quantityWanted: number }> = {}) 
   category: null,
 });
 
-/** A succeeded contribution, written directly rather than through Stripe. */
 function seedContribution(
   db: Db0,
   over: Partial<{
@@ -104,12 +99,10 @@ function seedContribution(
     refundedAmountMinor: number | null;
     status: "pending" | "succeeded" | "failed" | "refunded" | "disputed";
     familyId: string;
-    /** Explicit `null` is meaningful: an attempt that never got a page. */
     sessionId: string | null;
     paymentIntentId: string | null;
     message: string | null;
     createdAt: Date;
-    /** The account the gift was paid into; left out, the insert trigger fills the wedding's. */
     stripeAccountId: string | null;
   }> = {},
 ) {
@@ -146,8 +139,6 @@ function seedContribution(
 }
 
 describe("the parting gift summary", () => {
-  /** Put a summary on the bootstrap wedding's settings row the way the retention
-   *  sweep does — blob and timestamp together, in one write. */
   function writeSummary(db: Db0, json: string | null, at: Date | null = new Date()) {
     const now = new Date();
     db.insert(registrySettings)
@@ -181,7 +172,6 @@ describe("the parting gift summary", () => {
     },
   };
 
-  /** A summary written before gifts were listed or totals carried a count. */
   const KEPT_BEFORE_LISTS = {
     sweptOn: "2026-06-17",
     firstGiftOn: "2025-05-11",
@@ -204,8 +194,6 @@ describe("the parting gift summary", () => {
   });
 
   it("reads a summary kept before gifts were listed as an empty list, totals uncounted", async () => {
-    // The count still says how many gifts there were; the portal says how many
-    // it cannot list one by one.
     const db = db0();
     writeSummary(db, JSON.stringify(KEPT_BEFORE_LISTS));
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
@@ -249,14 +237,10 @@ describe("the parting gift summary", () => {
       { on: "2025-05-12", amountMinor: 1_000, currency: "AUD" },
       KEPT.contributions.gifts[2],
     ]);
-    // Copied field by field: a stray key on an entry never reaches the portal.
     expect(JSON.stringify(snap.giftSummary)).not.toContain("Ashworth");
   });
 
   it("drops keys the summary never had rather than passing them through", async () => {
-    // This blob is the one part of the response not built from typed columns.
-    // Anything extra in it — a name, a note, a stray debug field — must not
-    // reach the portal merely because it was in the row.
     const db = db0();
     writeSummary(db, JSON.stringify({ ...KEPT, displayName: "The Ashworths" }));
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
@@ -265,8 +249,6 @@ describe("the parting gift summary", () => {
   });
 
   it("reads a damaged or half-written summary as no summary at all", async () => {
-    // A throw here would take the whole registry screen down; absent costs one
-    // band on a page. Run in parallel — a loop with an await in it is banned.
     const cases: [string, Date | null][] = [
       ["}{ not json", new Date()],
       [JSON.stringify({ sweptOn: "2026-06-17" }), new Date()],
@@ -275,7 +257,6 @@ describe("the parting gift summary", () => {
         JSON.stringify({ ...KEPT, contributions: { count: 1, totals: [{ currency: "AUD" }] } }),
         new Date(),
       ],
-      // A per-currency count that is not a number is a damaged total.
       [
         JSON.stringify({
           ...KEPT,
@@ -286,7 +267,6 @@ describe("the parting gift summary", () => {
         }),
         new Date(),
       ],
-      // JSON with no `gift_summary_at` is a half-written row, not a record.
       [JSON.stringify(KEPT), null],
     ];
     const snaps = await Promise.all(
@@ -317,8 +297,6 @@ describe("registry settings", () => {
     expect(first.published).toBe(true);
     expect(first.headline).toBe("Our registry");
 
-    // A patch that names only `message` must not reset `published` back to the
-    // insert-arm default — the bug an upsert makes easy to write.
     const second = await ok(
       db,
       registryService.updateSettings(
@@ -333,8 +311,6 @@ describe("registry settings", () => {
   });
 
   it("reads the Stripe status of a wedding that is gone as no account, not a failure", async () => {
-    // The refresh route reads this after its gate: a wedding deleted in
-    // between answers "not connected" rather than a 500.
     const db = db0();
     const { accountId, status } = await ok(
       db,
@@ -352,11 +328,9 @@ describe("registry settings", () => {
 });
 
 describe("registry settings from two organisers at once", () => {
-  /** The typed error an Exit failed with, or undefined for a success or a defect. */
   const failureOf = <A, E>(exit: Exit.Exit<A, E>): E | undefined =>
     Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
 
-  /** A saved row, as both organisers loaded it. */
   async function opened(db: Db0) {
     await ok(
       db,
@@ -392,13 +366,11 @@ describe("registry settings from two organisers at once", () => {
   it("refuses a change to a field someone else has saved since, and writes nothing", async () => {
     const db = db0();
     await opened(db);
-    // The other organiser clears the address.
     await ok(
       db,
       registryService.updateSettings(BOOTSTRAP_WEDDING_ID, { shippingAddress: null }, PAYING_SITE),
     );
 
-    // This one still sees the old address, edits it, and changes the heading too.
     const exit = await run(
       db,
       registryService.updateSettings(
@@ -413,12 +385,10 @@ describe("registry settings from two organisers at once", () => {
     );
     const error = failureOf(exit);
     expect(error).toBeInstanceOf(SettingsChanged);
-    // The refusal carries the row as it now is, so the caller can show it.
     if (error instanceof SettingsChanged) {
       expect(error.current.shippingAddress).toBeNull();
       expect(error.current.headline).toBe("Our list");
     }
-    // Neither field moved: the refusal is the whole write, not half of it.
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(snap.settings.shippingAddress).toBeNull();
     expect(snap.settings.headline).toBe("Our list");
@@ -456,8 +426,6 @@ describe("registry settings from two organisers at once", () => {
       ),
     );
     expect(saved.published).toBe(true);
-    // A caller that still sees it unpublished, and wants it unpublished, is
-    // asking to undo a change it never saw — refused.
     const stale = await run(
       db,
       registryService.updateSettings(
@@ -475,7 +443,6 @@ describe("registry settings from two organisers at once", () => {
   it("lets two organisers make the same change, and a retried save go through", async () => {
     const db = db0();
     await opened(db);
-    // One organiser publishes.
     await ok(
       db,
       registryService.updateSettings(
@@ -487,8 +454,6 @@ describe("registry settings from two organisers at once", () => {
         PAYING_SITE,
       ),
     );
-    // The other, still seeing it unpublished, publishes too — or the first
-    // retries after losing the answer. The row already holds what they want.
     const again = await ok(
       db,
       registryService.updateSettings(
@@ -511,7 +476,6 @@ describe("registry settings from two organisers at once", () => {
       registryService.updateSettings(BOOTSTRAP_WEDDING_ID, { published: true }, PAYING_SITE),
     );
 
-    // The caller changes the heading on condition the list is still a draft.
     const refused = await run(
       db,
       registryService.updateSettings(
@@ -554,7 +518,6 @@ describe("registry settings from two organisers at once", () => {
     expect(saved.shippingAddress).toBe("1 Example St");
     expect(db.select().from(registrySettings).all()[0]!.updatedAt).toEqual(before);
 
-    // And a wedding with no row yet gets the defaults, and still no row.
     const fresh = db0();
     const defaults = await ok(
       fresh,
@@ -583,7 +546,6 @@ describe("registry settings from two organisers at once", () => {
   it("sends the organiser a connected flag, never the account id or the payouts flag", async () => {
     const db = db0();
     await opened(db);
-    // No account on the row yet: not connected, on the read and on a save.
     expect(
       (await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE))).settings
         .stripeConnected,
@@ -615,7 +577,6 @@ describe("registry settings from two organisers at once", () => {
     expect(Object.keys(saved)).not.toContain("stripeAccountId");
     expect(Object.keys(saved)).not.toContain("stripePayoutsEnabled");
 
-    // The server-side readers still get the whole row.
     const record = await ok(db, registryService.settingsOnly(BOOTSTRAP_WEDDING_ID));
     expect(record.stripeAccountId).toBe("acct_live");
   });
@@ -632,7 +593,6 @@ describe("registry items", () => {
 
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(snap.items.map((i) => i.title)).toEqual(["Pan", "Kettle"]);
-    // The wedding's primary currency — every authored price is in it.
     expect(snap.currency).toBe("AUD");
   });
 
@@ -646,7 +606,6 @@ describe("registry items", () => {
     expect(Exit.isFailure(update)).toBe(true);
     const remove = await run(db, registryService.removeItem(OTHER, item.id));
     expect(Exit.isFailure(remove)).toBe(true);
-    // Still there, untouched.
     const rows = db.select().from(registryItems).all() as { title: string }[];
     expect(rows).toHaveLength(1);
     expect(rows[0]!.title).toBe("Copper pan");
@@ -658,7 +617,6 @@ describe("registry items", () => {
     const b = await ok(db, registryService.createItem(newItem({ title: "B" })));
     const c = await ok(db, registryService.createItem(newItem({ title: "C" })));
     await ok(db, registryService.reorderItems(BOOTSTRAP_WEDDING_ID, [c.id, a.id, b.id]));
-    // Another wedding naming these items moves none of them.
     await ok(db, registryService.reorderItems(OTHER, [b.id, a.id, c.id]));
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(snap.items.map((i) => i.title)).toEqual(["C", "A", "B"]);
@@ -667,10 +625,6 @@ describe("registry items", () => {
 
 describe("registryService.claim", () => {
   it("stores timestamps in the same unit a drizzle insert would", async () => {
-    // The claim path writes created_at/updated_at through a raw conditional
-    // statement, so it can silently disagree with `mode: "timestamp"` (epoch
-    // SECONDS). Milliseconds would still write — and date every gift to the year
-    // 58000 — so pin the unit against a row drizzle itself wrote.
     const db = db0();
     const [famA] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem()));
@@ -692,7 +646,6 @@ describe("registryService.claim", () => {
     const [itemRaw] = db.all("SELECT created_at FROM registry_items") as unknown as Array<{
       created_at: number;
     }>;
-    // Same order of magnitude as the drizzle-written row, and close in time.
     expect(Math.abs(claimRaw!.created_at - itemRaw!.created_at)).toBeLessThan(5);
     expect(claimRaw!.created_at).toBeCloseTo(toEpochSeconds(new Date()), -1);
   });
@@ -746,16 +699,10 @@ describe("registryService.claim", () => {
     if (Exit.isFailure(exit)) {
       expect(exit.cause.toString()).toContain(new ItemFullyClaimed()._tag);
     }
-    // The refused claim wrote nothing.
     expect(db.select().from(registryClaims).all()).toHaveLength(1);
   });
 
   it("survives two households racing for the last one", async () => {
-    // The guard lives in the INSERT's WHERE, so the check and the write are one
-    // statement and cannot interleave. bun:sqlite is synchronous, so this can't
-    // reproduce a true race — but issuing both without awaiting in between is the
-    // closest the unit tier gets, and it pins the outcome the guard exists for:
-    // exactly one winner, never two rows against a single-quantity item.
     const db = db0();
     const [famA, famB] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem({ quantityWanted: 1 })));
@@ -792,15 +739,11 @@ describe("registryService.claim", () => {
     } as const;
     await ok(db, registryService.claim({ ...base, familyId: famA, quantity: 1 }));
     await ok(db, registryService.claim({ ...base, familyId: famB, quantity: 1 }));
-    // A raises its own 1 → 2. Against others' 1 that is 3 of 3: allowed. If the
-    // guard counted A's own existing row it would read 4 and refuse.
     await ok(db, registryService.claim({ ...base, familyId: famA, quantity: 2 }));
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(snap.items[0]!.quantityClaimed).toBe(3);
-    // Still one row per household — a re-claim updates, never stacks.
     expect(db.select().from(registryClaims).all()).toHaveLength(2);
 
-    // One more would be 4 of 3.
     const exit = await run(db, registryService.claim({ ...base, familyId: famA, quantity: 3 }));
     expect(Exit.isFailure(exit)).toBe(true);
   });
@@ -837,8 +780,6 @@ describe("registryService.claim", () => {
   });
 
   it("re-claiming after releasing your own row is not mistaken for a refusal", async () => {
-    // The released row still satisfies (item, family), so a "did it write?" check
-    // that re-read that pair would report success for a claim the guard refused.
     const db = db0();
     const [famA, famB] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem({ quantityWanted: 1 })));
@@ -861,8 +802,6 @@ describe("registryService.claim", () => {
     );
     await ok(db, registryService.claim({ ...base, familyId: famB }));
 
-    // A now wants it back, but B holds the only one. Must FAIL, not silently
-    // report success off the stale released row.
     const exit = await run(db, registryService.claim({ ...base, familyId: famA }));
     expect(Exit.isFailure(exit)).toBe(true);
     const rows = db.select().from(registryClaims).all() as { familyId: string; status: string }[];
@@ -870,9 +809,6 @@ describe("registryService.claim", () => {
   });
 
   it("fails 404-class for an item on another wedding", async () => {
-    // The household DOES belong to the wedding here; the item does not. That is
-    // the only order in which the item-shaped failure may be reached — see the
-    // test below for why.
     const db = db0();
     const [famA] = twoFamilies(db);
     const exit = await run(
@@ -893,14 +829,6 @@ describe("registryService.claim", () => {
     }
   });
 
-  /**
-   * THE ORDER IS THE SECURITY PROPERTY. A `cire_session` names a
-   * household, not a wedding, so a holder of any valid cookie can aim it at any
-   * slug. Checking the ITEM first told them whether the id they guessed exists
-   * on a wedding they cannot read; checking the FAMILY first tells them only
-   * what they already knew, and the route maps it to the same
-   * `registry_not_found` an invisible registry gives.
-   */
   it("fails family-shaped, not item-shaped, for a household of another wedding", async () => {
     const db = db0();
     const [famA] = twoFamilies(db);
@@ -950,29 +878,22 @@ describe("gift log", () => {
     const claim = gifts.find((g) => g.kind === "claim")!;
     expect(claim.itemTitle).toBe("Copper pan");
     expect(claim.note).toBe("congrats!");
-    // A household name, so the couple knows who to thank.
     expect(claim.familyName.length).toBeGreaterThan(0);
   });
 
   it("sums contributions in the primary currency, using the snapshot for foreign ones", async () => {
     const db = db0();
-    // Same-currency gift: no FX snapshot, contributes its as-given amount.
     seedContribution(db, { amountMinor: 10_000, currency: "AUD" });
-    // Foreign gift: the as-given figure is GBP, and only the snapshotted primary
-    // equivalent can be added to an AUD total.
     seedContribution(db, {
       amountMinor: 5_000,
       currency: "GBP",
       primaryAmountMinor: 9_700,
       primaryCurrency: "AUD",
     });
-    // Pending money is not money yet.
     seedContribution(db, { amountMinor: 99_999, currency: "AUD", status: "pending" });
 
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(snap.contributionsPrimaryMinor).toBe(10_000 + 9_700);
-    // Both rows land in AUD once the snapshot is taken into account, so nothing
-    // is left out of the figure.
     expect(snap.contributionsOtherCurrencyCount).toBe(0);
 
     const foreign = snap.gifts.find((g) => g.currency === "GBP")!;
@@ -984,8 +905,6 @@ describe("gift log", () => {
   it("counts an unconverted foreign gift instead of adding it to the total", async () => {
     const db = db0();
     seedContribution(db, { amountMinor: 10_000, currency: "AUD" });
-    // No primary snapshot, so there is no honest way to add this to an AUD
-    // total. Adding yen to dollars produces a number that is not money.
     seedContribution(db, { amountMinor: 300_000, currency: "JPY" });
     seedContribution(db, { amountMinor: 4_000, currency: "USD" });
 
@@ -996,8 +915,6 @@ describe("gift log", () => {
 
   it("does not split one currency in two over the case Stripe writes it in", async () => {
     const db = db0();
-    // Authored rows are upper case; the settle path writes whatever Stripe sent,
-    // which is lower case. Both are the wedding's own currency.
     seedContribution(db, { amountMinor: 10_000, currency: "AUD" });
     seedContribution(db, { amountMinor: 2_500, currency: "aud" });
 
@@ -1028,8 +945,6 @@ describe("gift log", () => {
 
     await ok(db, registryService.removeItem(BOOTSTRAP_WEDDING_ID, item.id));
 
-    // Money someone actually sent survives the listing being removed — the FK is
-    // ON DELETE SET NULL, not CASCADE.
     const { entries: gifts } = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID));
     expect(gifts).toHaveLength(1);
     expect(gifts[0]!.itemId).toBeNull();
@@ -1100,8 +1015,6 @@ describe("gift log", () => {
         targetMinor: 500_000,
       }),
     );
-    // One gift that arrived, and one that went back: the couple keep both in
-    // their log, and both still say where the guest meant the money to go.
     const now = Date.now();
     for (const [status, at] of [
       ["succeeded", now - 2_000],
@@ -1196,7 +1109,6 @@ describe("gift log", () => {
     const { entries: thanked } = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID));
     expect(thanked.every((g) => g.thankedAt !== null)).toBe(true);
 
-    // Un-thank clears the attribution too.
     await ok(
       db,
       registryService.setThanked({
@@ -1234,14 +1146,11 @@ describe("hiding a gift note", () => {
     expect(giftNoteView("Thank you!", null)).toEqual({ note: "Thank you!", noteHidden: false });
     expect(giftNoteView(null, null)).toEqual({ note: null, noteHidden: false });
     expect(giftNoteView("Thank you!", hiddenAt)).toEqual({ note: null, noteHidden: true });
-    // Nothing to hide: the portal shows no note for these either way, so it
-    // must not say one was hidden.
     expect(giftNoteView(null, hiddenAt)).toEqual({ note: null, noteHidden: false });
     expect(giftNoteView("", hiddenAt)).toEqual({ note: null, noteHidden: false });
     expect(giftNoteView("", null)).toEqual({ note: "", noteHidden: false });
   });
 
-  /** One claim and one contribution on the bootstrap wedding, both with a note. */
   async function seedNotes(db: Db0) {
     const [famA] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem()));
@@ -1305,8 +1214,6 @@ describe("hiding a gift note", () => {
       const row = hiddenColumns(db, kind, giftId);
       expect(row.at).toBeInstanceOf(Date);
       expect(row.by).toBe("usr_editor");
-      // The guest's words are still in the row: a hide is the couple's view of
-      // their log, not an erasure.
       expect(row.text).toBe(text);
     }
 
@@ -1328,7 +1235,6 @@ describe("hiding a gift note", () => {
         actorOsnProfileId: "usr_owner",
       }),
     );
-    // Unhide answers with the text, since the portal holds none for a hidden row.
     expect(shown).toEqual({ note: "Something rude", noteHidden: false });
     expect(hiddenColumns(db, "claim", claimId)).toMatchObject({ at: null, by: null });
     const { entries: after } = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID));
@@ -1355,7 +1261,6 @@ describe("hiding a gift note", () => {
         actorOsnProfileId: "usr_editor",
       }),
     );
-    // A re-claim is an upsert on the same row; the guest cannot un-hide by editing.
     await ok(db, registryService.claim({ ...claimInput, note: "Something ruder" }));
     const { entries } = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID));
     expect(entries.find((g) => g.kind === "claim")).toMatchObject({
@@ -1433,7 +1338,6 @@ describe("hiding a gift note", () => {
 });
 
 describe("gift log paging", () => {
-  /** `n` succeeded contributions, oldest first, one second apart. */
   function seedRun(db: Db0, n: number, startSecondsAgo = n) {
     for (let i = 0; i < n; i += 1) {
       seedContribution(db, {
@@ -1447,7 +1351,6 @@ describe("gift log paging", () => {
     const db = db0();
     seedRun(db, 55);
     const first = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID));
-    // GIFT_LOG_PAGE is 50 — a page, not the table.
     expect(first.entries).toHaveLength(50);
     expect(first.hasMore).toBe(true);
 
@@ -1455,7 +1358,6 @@ describe("gift log paging", () => {
     expect(second.entries).toHaveLength(5);
     expect(second.hasMore).toBe(false);
 
-    // The two pages are disjoint and jointly complete.
     const ids = new Set([...first.entries, ...second.entries].map((g) => g.id));
     expect(ids.size).toBe(55);
   });
@@ -1463,7 +1365,6 @@ describe("gift log paging", () => {
   it("clamps a nonsense limit or offset instead of trusting it", async () => {
     const db = db0();
     seedRun(db, 3);
-    // Negative offset reads as 0; an over-page limit is capped at GIFT_LOG_PAGE.
     const back = await ok(
       db,
       registryService.giftLog(BOOTSTRAP_WEDDING_ID, { offset: -5, limit: 10_000 }),
@@ -1471,11 +1372,9 @@ describe("gift log paging", () => {
     expect(back.entries).toHaveLength(3);
     expect(back.hasMore).toBe(false);
 
-    // NaN reads as the floor rather than producing an empty, silent page.
     const nan = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID, { offset: Number.NaN }));
     expect(nan.entries).toHaveLength(3);
 
-    // A limit of 0 would be a page nobody can advance past.
     const zero = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID, { limit: 0 }));
     expect(zero.entries).toHaveLength(1);
     expect(zero.hasMore).toBe(true);
@@ -1485,8 +1384,6 @@ describe("gift log paging", () => {
     const db = db0();
     const [famA] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem()));
-    // Older money, then a newer claim: the merge must interleave by time, not
-    // concatenate one table after the other.
     seedContribution(db, { createdAt: new Date(Date.now() - 60_000) });
     await ok(
       db,
@@ -1506,9 +1403,6 @@ describe("gift log paging", () => {
   });
 
   it("puts a claim before a cash gift made in the same second", async () => {
-    // `created_at` is whole seconds, so a tie is ordinary. The order within one
-    // must be the same on every read, or a gift could move across a page
-    // boundary between two "load more" clicks.
     const db = db0();
     const [famA] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem()));
@@ -1531,8 +1425,6 @@ describe("gift log paging", () => {
   });
 
   it("reads a page in one statement that returns the page and one row more", async () => {
-    // Both tables in one UNION ALL, cut in SQLite: a deep page hands the
-    // Worker 51 rows, not up to 501 from each table to sort and slice.
     const db = db0();
     seedRun(db, 560);
     const statements = recordStatements(db);
@@ -1544,8 +1436,6 @@ describe("gift log paging", () => {
     expect(statements[0]!.sql).toContain('from "registry_contributions"');
     expect(statements[0]!.rowCounts).toEqual([51]);
 
-    // The last page that may be asked for already knows it has no successor,
-    // so it reads no row past itself.
     const last = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID, { offset: 500 }));
     expect(last.entries).toHaveLength(50);
     expect(last.hasMore).toBe(false);
@@ -1554,8 +1444,6 @@ describe("gift log paging", () => {
 
   it("totals ALL succeeded money, not just the money on the first page", async () => {
     const db = db0();
-    // 60 gifts of 1_000 — more than one page. A total summed off the page would
-    // under-report by 10_000, which is the bug the SQL aggregate exists to stop.
     for (let i = 0; i < 60; i += 1) seedContribution(db, { amountMinor: 1_000 });
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(snap.gifts).toHaveLength(50);
@@ -1564,13 +1452,8 @@ describe("gift log paging", () => {
   });
 
   it("stops at the offset cap instead of serving the last page again", async () => {
-    // The portal asks for `offset = rows already held`. Past the cap, clamping
-    // the offset back to it handed out the page the portal already had, still
-    // marked `hasMore`, so every "load more" appended the same fifty rows.
     const db = db0();
     seedRun(db, 560);
-    // The page before the last still leads on to it: the cap is the deepest
-    // offset that may be asked for, not the last row that may be shown.
     const penultimate = await ok(
       db,
       registryService.giftLog(BOOTSTRAP_WEDDING_ID, { offset: 450 }),
@@ -1580,7 +1463,6 @@ describe("gift log paging", () => {
 
     const last = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID, { offset: 500 }));
     expect(last.entries).toHaveLength(50);
-    // More rows exist, but no page after this one can be asked for.
     expect(last.hasMore).toBe(false);
 
     for (const offset of [501, 550]) {
@@ -1606,7 +1488,6 @@ describe("registry ownership + range guards", () => {
       expect(create.cause.toString()).toContain(new ImageKeyNotInWedding()._tag);
     }
 
-    // The wedding's OWN key is fine, and the same check guards the update path.
     const item = await ok(
       db,
       registryService.createItem({
@@ -1626,9 +1507,6 @@ describe("registry ownership + range guards", () => {
   });
 
   it("refuses a key naming another SLOT of the same wedding", async () => {
-    // The wedding matches, so ownership alone would wave it through. What
-    // an item may name is an object minted for the `registry` slot — anything
-    // else would let a delete reap an invite or event image.
     const db = db0();
     for (const name of ["hero-0000", "story-0000", "event-0000", "registry_0000"]) {
       const exit = await run(
@@ -1646,8 +1524,6 @@ describe("registry ownership + range guards", () => {
   });
 
   it("reports an image key as orphaned only when the deleted item was its last holder", async () => {
-    // Two items may carry the same key (duplicate an item, or paste the
-    // same picture twice). Reaping on the first delete would blank the survivor.
     const db = db0();
     const first = await ok(db, registryService.createItem({ ...newItem(), imageKey: ownKey }));
     const second = await ok(db, registryService.createItem({ ...newItem(), imageKey: ownKey }));
@@ -1691,8 +1567,6 @@ describe("registry ownership + range guards", () => {
     );
     expect(Exit.isFailure(update)).toBe(true);
 
-    // A claim is bounded on both sides — the CHECK constraint says 1..99, and a
-    // service that let 1e9 through would write a row SQLite then rejects.
     const base = {
       weddingId: BOOTSTRAP_WEDDING_ID,
       itemId: item.id,
@@ -1756,12 +1630,9 @@ describe("registry ownership + range guards", () => {
     if (Exit.isFailure(blocked)) {
       expect(blocked.cause.toString()).toContain("StripeNotReady");
     }
-    // The refused write created no settings row to half-enable.
     const snap = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(snap.settings.cashGiftsEnabled).toBe(false);
 
-    // Charges recorded on a row that names no account are not an account that
-    // can take a charge.
     await ok(
       db,
       registryService.updateSettings(BOOTSTRAP_WEDDING_ID, { published: true }, PAYING_SITE),
@@ -1781,8 +1652,6 @@ describe("registry ownership + range guards", () => {
     const unnamed = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(unnamed.settings.cashGiftsEnabled).toBe(false);
 
-    // Once an account held by an owner reports charges enabled, in the
-    // wedding's own currency, the same patch goes through.
     db.update(registrySettings)
       .set(HELD_ACCOUNT)
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
@@ -1800,8 +1669,6 @@ describe("registry ownership + range guards", () => {
       db,
       registryService.updateSettings(BOOTSTRAP_WEDDING_ID, { published: true }, PAYING_SITE),
     );
-    // Charges work, but the account settles in dollars while the wedding prices
-    // everything in Australian dollars. Checkout would convert or refuse.
     db.update(registrySettings)
       .set({ ...HELD_ACCOUNT, stripeChargesEnabled: true, stripeDefaultCurrency: "USD" })
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
@@ -1818,7 +1685,6 @@ describe("registry ownership + range guards", () => {
     const refused = await ok(db, registryService.get(BOOTSTRAP_WEDDING_ID, PAYING_SITE));
     expect(refused.settings.cashGiftsEnabled).toBe(false);
 
-    // The same patch goes through once the two agree.
     db.update(registrySettings)
       .set({ stripeDefaultCurrency: "AUD" })
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
@@ -1831,9 +1697,6 @@ describe("registry ownership + range guards", () => {
   });
 
   it("refuses cash gifts while Stripe has not said which currency it settles in", async () => {
-    // Guests are charged in the wedding's currency. An account whose settlement
-    // currency is unknown may convert every gift on Stripe's terms, so the
-    // switch waits until Stripe names it.
     const db = db0();
     await ok(
       db,
@@ -1857,9 +1720,6 @@ describe("registry ownership + range guards", () => {
   });
 
   it("refuses cash gifts when the wedding's currency changes between the check and the write", async () => {
-    // The check reads the two currencies, then the upsert writes. A currency
-    // change landing between them must not leave cash gifts on against an
-    // account that settles in the old currency, so the write re-checks.
     const db = db0();
     await ok(
       db,
@@ -1890,11 +1750,8 @@ describe("registry ownership + range guards", () => {
     Reflect.deleteProperty(client, "query");
     expect(Exit.isFailure(blocked)).toBe(true);
     if (Exit.isFailure(blocked)) {
-      // The true reason, not "someone else saved these settings".
       expect(blocked.cause.toString()).toContain("CurrencyMismatch");
     }
-    // It carries the row as it stands, judged against the new currency, from
-    // the one read after the refused write.
     const refusal = Exit.isFailure(blocked)
       ? Option.getOrUndefined(Cause.findErrorOption(blocked.cause))
       : undefined;
@@ -1914,8 +1771,6 @@ describe("registry ownership + range guards", () => {
   });
 
   it("refuses cash gifts when Stripe stops naming the currency between the check and the write", async () => {
-    // The refresh route writes whatever Stripe says, and Stripe can send no
-    // settlement currency at all. The re-check inside the write names that.
     const db = db0();
     await ok(
       db,
@@ -1951,8 +1806,6 @@ describe("registry ownership + range guards", () => {
   });
 
   it("still tells a stale tab that turned cash gifts on that someone else saved", async () => {
-    // The currencies agree, so the refusal is the field that moved, and the
-    // caller gets the row as it stands rather than a Stripe message.
     const db = db0();
     await ok(
       db,
@@ -1989,7 +1842,6 @@ describe("registry ownership + range guards", () => {
   it("stops a wedding adding items past the ceiling", async () => {
     const db = db0();
     const now = new Date();
-    // Fill to the cap in one statement — 500 service calls would be 500 aggregates.
     db.insert(registryItems)
       .values(
         Array.from({ length: 500 }, (_, i) => ({
@@ -2010,7 +1862,6 @@ describe("registry ownership + range guards", () => {
     if (Exit.isFailure(exit)) {
       expect(exit.cause.toString()).toContain(new RegistryItemLimitReached()._tag);
     }
-    // The ceiling is per wedding, not global.
     await ok(db, registryService.createItem({ ...newItem(), weddingId: OTHER }));
   });
 });
@@ -2021,12 +1872,10 @@ describe("registryService.hasRows", () => {
     expect(await ok(db, registryService.hasRows(BOOTSTRAP_WEDDING_ID))).toBe(false);
     await ok(db, registryService.createItem(newItem()));
     expect(await ok(db, registryService.hasRows(BOOTSTRAP_WEDDING_ID))).toBe(true);
-    // Scoped: the other wedding is still clean.
     expect(await ok(db, registryService.hasRows(OTHER))).toBe(false);
   });
 });
 
-/** Point the wedding's settings row at a connected account. */
 function ownAccount(db: Db0, accountId: string, weddingId = BOOTSTRAP_WEDDING_ID) {
   const now = new Date();
   db.insert(registrySettings)
@@ -2040,7 +1889,6 @@ function ownAccount(db: Db0, accountId: string, weddingId = BOOTSTRAP_WEDDING_ID
 
 const ACCOUNT = "acct_connected";
 
-/** The one row the contribution tests read back. */
 function contribution(db: Db0, id: string) {
   return db.select().from(registryContributions).where(eq(registryContributions.id, id)).get() as {
     status: string;
@@ -2069,12 +1917,6 @@ describe("failContribution", () => {
     expect(contribution(db, id).status).toBe("failed");
   });
 
-  /**
-   * THE ONE THAT MATTERS. `checkout.session.expired` is a plausible thing for a
-   * hostile connected account to send, and a service that could turn
-   * `succeeded` into `failed` on receipt of it would be a way to make a
-   * couple's gift vanish.
-   */
   it("cannot un-settle a gift somebody actually gave", async () => {
     const db = db0();
     ownAccount(db, ACCOUNT);
@@ -2208,8 +2050,6 @@ describe("refundContribution", () => {
   it("never matches a pending row, which has no intent to refund", async () => {
     const db = db0();
     ownAccount(db, ACCOUNT);
-    // A pending row carrying an intent is not a state the settle path writes,
-    // but the guard is what keeps a forged refund off a gift still in flight.
     const id = seedContribution(db, { status: "pending", paymentIntentId: "pi_1" });
 
     const outcome = await ok(
@@ -2229,9 +2069,6 @@ describe("refundContribution", () => {
   it("refuses to guess when two gifts share one payment intent", async () => {
     const db = db0();
     ownAccount(db, ACCOUNT);
-    // Not a shape the settle path writes today — the point is that the column
-    // is an index and not a UNIQUE, so nothing at the database stops it, and
-    // the refund must not pick one of them by accident of row order.
     const first = seedContribution(db, { status: "succeeded", paymentIntentId: "pi_1" });
     const second = seedContribution(db, { status: "succeeded", paymentIntentId: "pi_1" });
 
@@ -2251,8 +2088,6 @@ describe("refundContribution", () => {
   });
 
   it("refuses to guess which of two gifts a dispute names", async () => {
-    // Same undecidable read the refund path has, and the same answer: nothing
-    // is written, and the log is what wants a human.
     const db = db0();
     ownAccount(db, ACCOUNT);
     const first = seedContribution(db, { status: "succeeded", paymentIntentId: "pi_1" });
@@ -2295,8 +2130,6 @@ describe("refundContribution", () => {
     ownAccount(db, ACCOUNT);
 
     const first = await ok(db, registryService.detachStripeAccount({ accountId: ACCOUNT }));
-    // The second delivery — Stripe sends every event at least once — matches
-    // nothing, because the id it names is already gone.
     const second = await ok(db, registryService.detachStripeAccount({ accountId: ACCOUNT }));
 
     expect(first).toBe(true);
@@ -2371,8 +2204,6 @@ describe("refundContribution", () => {
 
     expect(outcome).toBe("partial");
     const row = contribution(db, id);
-    // The couple kept the rest, so the gift is still a gift — but the row no
-    // longer claims the whole amount survived.
     expect(row.status).toBe("succeeded");
     expect(row.refundedAmountMinor).toBe(2_500);
   });
@@ -2412,9 +2243,6 @@ describe("refundContribution", () => {
       refundedAmountMinor: 4_000,
     });
 
-    // Stripe's `amount_refunded` is the running total across every refund on the
-    // charge, and deliveries can arrive out of order, so a smaller figure is an
-    // older event and not news.
     const outcome = await ok(
       db,
       registryService.refundContribution({
@@ -2451,8 +2279,6 @@ describe("refundContribution", () => {
     expect(outcome).toBe("partial");
     const row = contribution(db, id);
     expect(row.status).toBe("succeeded");
-    // NULL reads as "not recorded", which is the truth — falling back to the
-    // row's own amount would invent a figure Stripe never sent.
     expect(row.refundedAmountMinor).toBeNull();
   });
 
@@ -2512,8 +2338,6 @@ describe("what the couple sees of a gift that failed", () => {
     const db = db0();
     seedContribution(db, { amountMinor: 10_000, status: "succeeded" });
     seedContribution(db, { amountMinor: 7_000, status: "refunded", paymentIntentId: "pi_1" });
-    // Money that never moved is not a gift, and a guest who abandoned checkout
-    // never meant to tell the couple anything.
     seedContribution(db, { amountMinor: 99_999, status: "failed" });
 
     const { entries } = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID));
@@ -2521,18 +2345,10 @@ describe("what the couple sees of a gift that failed", () => {
     expect(entries.map((g) => g.amountMinor).toSorted((a, b) => (a ?? 0) - (b ?? 0))).toEqual([
       7_000, 10_000,
     ]);
-    // A refund is a thing that HAPPENED to the couple's record, so it stays
-    // visible — out of the total, still in the log.
     expect(entries.some((g) => g.status === "refunded")).toBe(true);
   });
 });
 
-/**
- * The gift row now exists BEFORE Stripe is asked for a payment page, so its
- * session id starts NULL and is attached afterwards. What
- * follows is every way that window can end: the page arrives and is attached,
- * the same page arrives twice, two rows race for one page, and the row is gone.
- */
 describe("createPendingContribution", () => {
   const pending = (db: Db0, id: string) => ({
     id,
@@ -2549,9 +2365,6 @@ describe("createPendingContribution", () => {
   });
 
   it("keeps the account and type the gate approved, whatever the settings row says by then", async () => {
-    // The wedding's account can change between the gate's read and this
-    // insert; the session is made on the account the gate read, so the gift
-    // must record that one, not the one the insert trigger would copy.
     const db = db0();
     ownAccount(db, ACCOUNT);
     const id = `rct_${crypto.randomUUID()}`;
@@ -2587,11 +2400,6 @@ describe("createPendingContribution", () => {
     expect(row.stripeCheckoutSessionId).toBeNull();
   });
 
-  /**
-   * The id is minted fresh per request, so a second insert under the same id is
-   * a UUID collision, not a retry. The honest answer is `false` — and no
-   * payment page — rather than silently handing the guest somebody else's gift.
-   */
   it("refuses to write over a gift that already has that id", async () => {
     const db = db0();
     const id = `rct_${crypto.randomUUID()}`;
@@ -2603,7 +2411,6 @@ describe("createPendingContribution", () => {
     );
 
     expect(second).toBe(false);
-    // The first gift is untouched — the collision wrote nothing.
     expect(
       db
         .select({ amountMinor: registryContributions.amountMinor })
@@ -2628,7 +2435,6 @@ describe("attachCheckoutSession", () => {
     expect(contribution(db, id).stripeCheckoutSessionId).toBe("cs_1");
   });
 
-  /** A retry of the same attach is the same answer, not a second write. */
   it("is idempotent when the row already holds that session", async () => {
     const db = db0();
     const id = seedContribution(db, { status: "pending", sessionId: "cs_1" });
@@ -2642,11 +2448,6 @@ describe("attachCheckoutSession", () => {
     expect(contribution(db, id).stripeCheckoutSessionId).toBe("cs_1");
   });
 
-  /**
-   * One session id belongs to exactly one gift. A row that loses the race has
-   * no page of its own and never will, so it is closed rather than left
-   * `pending` for an organiser to wait on.
-   */
   it("closes the loser when a session already belongs to another gift", async () => {
     const db = db0();
     const winner = seedContribution(db, { status: "pending", sessionId: "cs_1" });
@@ -2660,7 +2461,6 @@ describe("attachCheckoutSession", () => {
     expect(outcome).toBe("duplicate");
     expect(contribution(db, loser).status).toBe("failed");
     expect(contribution(db, loser).stripeCheckoutSessionId).toBeNull();
-    // The gift that got there first keeps the page.
     expect(contribution(db, winner).status).toBe("pending");
     expect(contribution(db, winner).stripeCheckoutSessionId).toBe("cs_1");
   });
@@ -2688,11 +2488,6 @@ describe("abandonPendingContribution", () => {
     expect(contribution(db, id).status).toBe("failed");
   });
 
-  /**
-   * The guard is three clauses, and this is the one that matters: a row that
-   * DID get a session is a live payment page, and a late failure on the request
-   * that opened it must not close a gift the guest may already be paying.
-   */
   it("leaves a gift that already has a payment page alone", async () => {
     const db = db0();
     const id = seedContribution(db, { status: "pending", sessionId: "cs_1" });
@@ -2717,8 +2512,6 @@ describe("findReusableContribution", () => {
   });
 
   it("hands back no page opened in another currency", async () => {
-    // The gate approves this request's currency; a page priced before a
-    // currency change would charge in the old one.
     const db = db0();
     seedContribution(db, { status: "pending", sessionId: "cs_1", stripeAccountId: ACCOUNT });
     expect(
@@ -2735,11 +2528,6 @@ describe("findReusableContribution", () => {
     });
   });
 
-  /**
-   * A NULL session is an attempt that never reached Stripe —
-   * there is no page to send anyone back to, so reuse must skip it. Returning
-   * it would hand the guest a `null` URL.
-   */
   it("skips an attempt that never got a page", async () => {
     const db = db0();
     seedContribution(db, { status: "pending", sessionId: null, stripeAccountId: ACCOUNT });
@@ -2770,12 +2558,10 @@ describe("settling a gift whose session was never attached", () => {
     expect(outcome).toBe("settled");
     const row = contribution(db, id);
     expect(row.status).toBe("succeeded");
-    // The window closes here: the gift is paid AND now names its own session.
     expect(row.stripeCheckoutSessionId).toBe("cs_1");
     expect(row.stripePaymentIntentId).toBe("pi_1");
   });
 
-  /** Adoption is guarded: a session another gift already holds is not free. */
   it("refuses to adopt a session another gift already holds", async () => {
     const db = db0();
     ownAccount(db, ACCOUNT);
@@ -2799,7 +2585,6 @@ describe("settling a gift whose session was never attached", () => {
     });
 
     expect(outcome).toBe("rejected");
-    // An error, named for the clash: another gift holds the session.
     expect(logs).toContain("ERROR");
     expect(logs).toContain("settle lost the race to adopt a checkout session");
     expect(contribution(db, orphan).status).toBe("pending");
@@ -2807,11 +2592,6 @@ describe("settling a gift whose session was never attached", () => {
     expect(contribution(db, holder).status).toBe("succeeded");
   });
 
-  /**
-   * The other end of the same window: the guest walked away, the session
-   * expired, and the expiry event is the first thing that ever names the
-   * session. The row is closed and stamped with the session it was.
-   */
   it("closes an orphan on expiry, and records which session expired", async () => {
     const db = db0();
     ownAccount(db, ACCOUNT);
@@ -2834,7 +2614,6 @@ describe("settling a gift whose session was never attached", () => {
 });
 
 describe("attaching an account at a generation the row has left", () => {
-  /** The bootstrap wedding's settings row, as stored. */
   const settingsRow = (db: Db0) =>
     db
       .select()
@@ -2845,9 +2624,6 @@ describe("attaching an account at a generation the row has left", () => {
   const made = { id: "acct_made", chargesEnabled: false, payoutsEnabled: false };
 
   it("writes nothing once the account it read past has been connected and cleared", async () => {
-    // Read at generation 0; meanwhile acct_made was connected and cleared, so
-    // the row is at generation 1 with no account. Stripe replays acct_made to
-    // the slow request, which must not store it.
     const db = db0();
     ownAccount(db, "acct_made");
     db.update(registrySettings)
@@ -2870,7 +2646,6 @@ describe("attaching an account at a generation the row has left", () => {
       await ok(db, registryService.stripeAttachRefusal(BOOTSTRAP_WEDDING_ID, DEV_OWNER_PROFILE_ID)),
     ).toBe("account_changed");
 
-    // At the generation the row holds, the same attach writes.
     const current = await ok(
       db,
       registryService.attachStripeAccount(BOOTSTRAP_WEDDING_ID, made, DEV_OWNER_PROFILE_ID, {
@@ -2882,7 +2657,6 @@ describe("attaching an account at a generation the row has left", () => {
 });
 
 describe("registryService.retireStripeAccount", () => {
-  /** A hand-over rule that holds, for a refusal read where every rule does. */
   const alwaysTrue = sqlFragment`1`;
 
   const OWNER = DEV_OWNER_PROFILE_ID;
@@ -2939,7 +2713,6 @@ describe("registryService.retireStripeAccount", () => {
   });
 
   it("writes neither statement for a generation the row has left", async () => {
-    // The same account, cleared and connected again since the read.
     const db = db0();
     held(db);
     const error = await failureOf(db, retire({ generation: 1 }));
@@ -2951,7 +2724,6 @@ describe("registryService.retireStripeAccount", () => {
   it("writes nothing for a caller who no longer owns the wedding, and says only that", async () => {
     const db = db0();
     held(db);
-    // usr_bob owns the other wedding, not this one; the account changed too.
     const error = await failureOf(db, retire({ osnProfileId: "usr_bob", accountId: "acct_stale" }));
     expect(error).toBeInstanceOf(StripeRetireForbidden);
     expect(settingsRow(db)?.stripeAccountId).toBe("acct_held");
@@ -2959,8 +2731,6 @@ describe("registryService.retireStripeAccount", () => {
   });
 
   it("says the account changed before it judges the hand-over, for a stale account or generation", async () => {
-    // A hand-over to someone who holds no owner seat, on a read gone stale:
-    // the change is what the caller is told.
     for (const stale of [{ accountId: "acct_stale" }, { generation: 1 }]) {
       const db = db0();
       held(db);
@@ -3001,8 +2771,6 @@ describe("registryService.retireStripeAccount", () => {
   });
 
   it("tells a caller to look again when every rule holds at the refusal read", async () => {
-    // The batch refused, then the row came back to what the caller read:
-    // nothing was written, and the answer carries the settings as they stand.
     const db = db0();
     held(db);
     const error = await failureOf(

@@ -8,17 +8,12 @@ const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = dirname(dirname(dirname(packageDirectory)));
 const pluginEntry = join(packageDirectory, "index.ts");
 
-/** One oxlint diagnostic, cut down to the fields these tests assert on. */
 type Diagnostic = {
   message: string;
   code: string;
   filename: string;
 };
 
-/**
- * Fixtures, keyed by file name. The rule is purely syntactic, so a fixture only
- * has to parse — nothing here is type-checked or executed.
- */
 const fixtures = {
   "top-level-const.ts": `
 export const ttl = Number(process.env.TTL ?? "24");
@@ -97,7 +92,6 @@ export const ttl = settings.env.TTL;
 
 let fixtureDirectory: string;
 
-/** Run oxlint over `target` with the given config, from `cwd`. */
 function lint(configPath: string, cwd: string, target: string): Diagnostic[] {
   const result = Bun.spawnSync({
     cmd: ["bunx", "--bun", "oxlint", "-c", configPath, "--format=json", target],
@@ -109,7 +103,6 @@ function lint(configPath: string, cwd: string, target: string): Diagnostic[] {
   return parsed.diagnostics ?? [];
 }
 
-/** The fixture file names the rule reported, deduplicated and sorted. */
 function reportedFiles(diagnostics: Diagnostic[]): string[] {
   return [...new Set(diagnostics.map((d) => d.filename.split("/").at(-1) ?? ""))].toSorted();
 }
@@ -139,8 +132,6 @@ describe("house/no-module-scope-process-env", () => {
   });
 
   it("reports every read that runs while the module loads", () => {
-    // `iife.ts` is absent on purpose: an immediately invoked function runs at
-    // load, but the rule stops at the first function it meets.
     expect(reportedFiles(diagnostics)).toEqual([
       "computed-key.ts",
       "destructured.ts",
@@ -160,13 +151,6 @@ describe("house/no-module-scope-process-env", () => {
   });
 });
 
-// The rule is only worth anything where the root config turns it on. These
-// run oxlint with the repository's own oxlintrc.json, the way `bun run lint`
-// does, against files inside the scoped tree. Each starts oxlint with the full
-// root config and its JS plugins, and the last lints all of cire/api/src: on a
-// CI runner busy with the rest of the suite that takes about as long as bun's
-// 5 s default, so they carry a 30 s budget and a slow run cannot read as a
-// failing rule.
 describe("house/no-module-scope-process-env, as the repository configures it", () => {
   const rootConfig = join(repoRoot, "oxlintrc.json");
   const workerDirectory = join(repoRoot, "cire/api/src/lib");

@@ -21,7 +21,6 @@ export function eyebrowOver(heading: Element): string {
   const above = heading.previousElementSibling;
   if (!above) return "";
   const style = getComputedStyle(above);
-  // `normal` parses to NaN, which is not small caps.
   const ratio = Number.parseFloat(style.letterSpacing) / Number.parseFloat(style.fontSize);
   return style.textTransform === "uppercase" && ratio >= 0.09
     ? (above.textContent ?? "").trim()

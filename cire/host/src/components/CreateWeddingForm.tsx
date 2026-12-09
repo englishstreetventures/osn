@@ -22,10 +22,7 @@ export interface WeddingSummary {
    *  is `surfacesFor()` in `lib/wedding-roles` — the only place the portal
    *  decides anything from this field. */
   role: WeddingRole;
-  /** The wedding's plan tier, from the `/api/organiser/weddings` list. Never
-   *  read directly: `tierOf()` in `lib/tiers` narrows it, and stands in for it
-   *  from `entitlements` when the API sent none. */
-  // Optional until englishstreetventures/osn#1315 lands: an API that predates tiers omits it.
+  // DEFER: optional for APIs that predate tiers until englishstreetventures/osn#1315 lands.
   tier?: Tier;
   /** Entitlement keys on this wedding, from the same list: the legacy keys its
    *  tier implies, plus `premium_templates` where that is held. The invite
@@ -73,8 +70,6 @@ export type CodeStyle = "simple" | "secure";
  *  in UTF-16 units, as `maxLength` counts them. */
 export const MAX_DISPLAY_NAME = 120;
 
-/** Friendly, non-technical labels for the two code styles. `secure` is the
- *  recommended default; `simple` trades guess-resistance for shorter codes. */
 const CODE_STYLE_OPTIONS: { value: CodeStyle; label: string; hint: string }[] = [
   {
     value: "secure",
@@ -200,9 +195,6 @@ export default function CreateWeddingForm(props: {
           {busy() ? "Creating…" : "Create wedding"}
         </Button>
         <Show when={props.onCancel}>
-          {/* Not a Button: cancelling out of a form the host has not committed
-              to is a link's worth of weight, and giving it a border would put
-              it in the same tier as the thing it backs out of. */}
           <Button
             variant="subtle"
             type="button"

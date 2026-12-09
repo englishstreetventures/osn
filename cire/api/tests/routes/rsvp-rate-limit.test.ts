@@ -10,11 +10,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { parseSessionToken } from "../../src/lib/cookie";
 import { appRequest } from "../test-helpers";
 
-// `POST /api/rsvp` sits behind the household cookie and a per-IP limiter, like
-// the other guest writes. Each submit can write a row per changed reply to the
-// change log, so the limiter is what bounds how fast one household code can
-// spend the account's daily D1 write budget.
-
 const ORIGIN = "http://localhost:4321";
 
 async function setup(rsvpLimit: number) {

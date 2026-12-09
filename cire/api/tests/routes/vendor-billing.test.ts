@@ -13,13 +13,6 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, OSN_TEST_ISSUER } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-/**
- * The vendor billing routes: an organisation's billing state, a Checkout
- * session and a customer-portal session, each over the billing Worker. Every
- * case is one way a request can be refused or answered, listed before the
- * routes were written.
- */
-
 const ORG = "org_bloom";
 const ADMIN = "usr_admin";
 const MEMBER = "usr_member";
@@ -36,7 +29,6 @@ const membership: OsnOrgMembershipResolver = async (orgId, profileId) => {
 
 const at = (iso: string) => new Date(iso);
 
-/** What the Worker holds for ORG: one subscription and one comp grant. */
 const statusAnswer: BillingBinding["status"] = async (ref) => ({
   ok: true,
   customerRef: ref,
@@ -109,7 +101,6 @@ const catalogueAnswer: BillingBinding["catalogue"] = async () => ({
   ],
 });
 
-/** A Worker that answers every call. */
 const answering = (over: Partial<BillingBinding> = {}) =>
   fakeBillingBinding({
     status: statusAnswer,
@@ -126,7 +117,6 @@ beforeAll(async () => {
 
 type App = ReturnType<typeof createApp>;
 
-/** The app over a fresh database, with the database too, for a case that seeds a session. */
 function buildWithDb(options: Partial<AppOptions> = {}) {
   const db = createDb(":memory:");
   seedDb(db);
@@ -165,7 +155,6 @@ const BILLING = `/api/vendor/orgs/${ORG}/billing`;
 const CHECKOUT = `${BILLING}/checkout`;
 const PORTAL_SESSION = `${BILLING}/portal`;
 
-/** The three routes, each with a body a valid admin request would send. */
 const ALL = [
   ["GET", BILLING, undefined],
   ["POST", CHECKOUT, { plan: "vendor_pro_monthly", currency: "AUD" }],
@@ -195,7 +184,6 @@ describe("vendor billing routes: when they exist", () => {
 });
 
 describe("vendor billing routes: who may call them", () => {
-  /** A portal-session POST carrying exactly `headers`, as a browser would send it. */
   const portalWith = (app: App, headers: Record<string, string>) =>
     appRequest(app, PORTAL_SESSION, {
       method: "POST",
@@ -289,14 +277,12 @@ describe("vendor billing routes: who may call them", () => {
     expect((await req(app, "POST", PORTAL_SESSION, ADMIN, {})).status).toBe(429);
     expect(methodsOf(calls)).not.toContain("checkout");
     expect(methodsOf(calls)).not.toContain("portal");
-    // Another caller has their own budget.
     expect((await req(app, "GET", BILLING, MEMBER)).status).toBe(200);
   });
 
   it("limits each caller to ten requests a minute unless told otherwise", async () => {
     const { binding } = answering();
     const app = build({ billingBinding: binding, vendorBillingLimiter: undefined });
-    // A profile no other case uses: the default limiter lives as long as the module.
     const caller = "usr_default_limit";
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) statuses.push((await req(app, "GET", BILLING, caller)).status);
@@ -390,6 +376,76 @@ describe("GET /api/vendor/orgs/:orgId/billing", () => {
     ]);
   });
 
+  it("answers whether the enquiry gate is enforced, from VENDOR_BILLING_ENFORCED", async () => {
+    const enforced = async (flag: boolean | undefined) => {
+      const { binding } = answering();
+      const res = await req(
+        build({ billingBinding: binding, vendorBillingEnforced: flag }),
+        "GET",
+        BILLING,
+        MEMBER,
+      );
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { enforced: unknown }).enforced;
+    };
+    expect(await enforced(true)).toBe(true);
+    expect(await enforced(false)).toBe(false);
+    expect(await enforced(undefined)).toBe(false);
+  });
+
+  it("answers exactly the read the vendor portal's fixture holds", async () => {
+    const trialStart = at("2026-12-01T00:00:00Z");
+    const trialEnd = at("2026-12-15T00:00:00Z");
+    const { binding } = answering({
+      status: async (ref) => ({
+        ok: true,
+        customerRef: ref,
+        subscriptions: [
+          {
+            subscriptionId: "sub_secret_2",
+            planId: "vendor_pro_monthly",
+            group: "vendor",
+            status: "trialing",
+            interval: "month",
+            currency: "AUD",
+            currentPeriod: { start: trialStart, end: trialEnd },
+            trialEnd,
+            cancelAtPeriodEnd: false,
+            pastDueSince: null,
+            paidPeriod: null,
+            currentPeriodPaid: false,
+          },
+        ],
+        grants: [],
+        features: {
+          vendor_pro: {
+            allowed: true,
+            reason: "trial",
+            status: "trialing",
+            until: at("2026-12-17T00:00:00Z"),
+          },
+        },
+      }),
+    });
+    const res = await req(
+      build({
+        billingBinding: binding,
+        vendorBillingInrEnabled: true,
+        vendorBillingEnforced: false,
+      }),
+      "GET",
+      BILLING,
+      ADMIN,
+    );
+    expect(res.status).toBe(200);
+    const fixture: unknown = JSON.parse(
+      await Bun.file(
+        new URL("../../../vendor/tests/fixtures/billing-read.json", import.meta.url),
+      ).text(),
+    );
+    expect(await res.json()).toEqual(fixture);
+  });
+
   it("answers 503 billing_unavailable when the Worker cannot say", async () => {
     const { binding } = answering({ status: async () => ({ ok: false, error: "unavailable" }) });
     const res = await req(build({ billingBinding: binding }), "GET", BILLING, ADMIN);
@@ -415,8 +471,8 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
             ref: REF,
             plan: "vendor_pro_annual",
             currency,
-            successUrl: `${PORTAL}/billing?checkout=done`,
-            cancelUrl: `${PORTAL}/billing?checkout=cancelled`,
+            successUrl: `${PORTAL}/?billing=done`,
+            cancelUrl: `${PORTAL}/?billing=cancelled`,
           },
         },
       ]);
@@ -516,11 +572,49 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
         ref: REF,
         plan: "vendor_pro_monthly",
         currency: "AUD",
-        successUrl: `${PORTAL}/billing?checkout=done`,
-        cancelUrl: `${PORTAL}/billing?checkout=cancelled`,
+        successUrl: `${PORTAL}/?billing=done`,
+        cancelUrl: `${PORTAL}/?billing=cancelled`,
       },
-      { ref: REF, returnUrl: `${PORTAL}/billing` },
+      { ref: REF, returnUrl: `${PORTAL}/?billing=return` },
     ]);
+  });
+
+  it("names no organisation in any return URL, raw or encoded", async () => {
+    const id = "org_x&billing=evil#billing=done=";
+    const { binding, calls } = answering();
+    const app = build({
+      billingBinding: binding,
+      orgMembership: async (_orgId, profileId) => (profileId === ADMIN ? "admin" : null),
+    });
+    for (const orgId of [ORG, id]) {
+      const base = `/api/vendor/orgs/${encodeURIComponent(orgId)}/billing`;
+      expect(
+        (
+          await req(app, "POST", `${base}/checkout`, ADMIN, {
+            plan: "vendor_pro_monthly",
+            currency: "AUD",
+          })
+        ).status,
+      ).toBe(200);
+      expect((await req(app, "POST", `${base}/portal`, ADMIN, {})).status).toBe(200);
+    }
+
+    const urls = calls.flatMap((call) => {
+      if (call.method === "checkout") return [call.input.successUrl, call.input.cancelUrl];
+      if (call.method === "portal") return [call.input.returnUrl];
+      return [];
+    });
+    expect(urls).toEqual(
+      [ORG, id].flatMap(() =>
+        ["done", "cancelled", "return"].map((how) => `${PORTAL}/?billing=${how}`),
+      ),
+    );
+    for (const url of urls) {
+      for (const orgId of [ORG, id, "org_x"]) {
+        expect(url).not.toContain(orgId);
+        expect(url).not.toContain(encodeURIComponent(orgId));
+      }
+    }
   });
 });
 
@@ -534,7 +628,6 @@ describe("POST /api/vendor/orgs/:orgId/billing/portal", () => {
 });
 
 describe("vendor billing routes: the Worker's refusals", () => {
-  // [Worker reason, status, code, logged as a misconfiguration]
   const table = [
     ["already_subscribed", 409, "already_subscribed", false],
     ["checkout_in_flight", 409, "checkout_in_flight", false],

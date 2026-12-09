@@ -56,29 +56,15 @@ interface BudgetViewProps {
   canManage?: boolean;
 }
 
-/** Format minor units as major with the wedding currency, e.g. 1250000 → "$12,500.00".
- *  Delegates to the shared `lib/money` formatter: it memoises the `Intl` instance
- *  (this one built a fresh formatter per cell, inside a `<For>`) and it knows the
- *  currency's real minor-unit exponent, which a fixed `/ 100` gets wrong for JPY
- *  and the three-decimal currencies. */
 const fmtMinor = (minor: number, currency: string): string => formatMinor(minor, currency);
 
-/** The `step` of every money input. `any`, not `0.01`: how many decimals an
- *  amount may carry depends on the wedding's currency (KWD has three, JPY none),
- *  and a hundredths step makes a valid KWD amount invalid, which stops the add
- *  forms submitting. `parseMinor` rounds to the currency's own minor unit. */
 const MONEY_STEP = "any";
 
-/** A category with nothing in it. One shared array, so `sameRows` sees an empty
- *  category as unchanged from one write to the next. */
 const NO_ITEMS: BudgetItemRow[] = [];
 
-/** Same rows, same order, same objects: a write elsewhere in the budget left this
- *  category alone, so nothing that reads it needs to run again. */
 const sameRows = <T,>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((row, k) => row === b[k]);
 
-/** A budget line's name in `undo-delete`. */
 const budgetKey = (itemId: string) => `budget:${itemId}`;
 
 export default function BudgetView(props: BudgetViewProps) {
@@ -91,15 +77,12 @@ export default function BudgetView(props: BudgetViewProps) {
   const [newPerHead, setNewPerHead] = createSignal(false);
   const [expanded, setExpanded] = createSignal<string | null>(null);
   const [perHeadOpen, setPerHeadOpen] = createSignal<string | null>(null);
-  /** The view's own element: where `closePerHead` finds a line's toggle. */
   let root!: HTMLDivElement;
 
   const budgetUrl = () => apiUrl(weddingPath(props.weddingId, "/budget"));
   const currency = () => snapshot()?.currency ?? "AUD";
   const rsvpsClosed = () => snapshot()?.rsvpsClosed ?? false;
   const weddingEvents = () => snapshot()?.events ?? [];
-  // Only an API that sends the event list stores per-head settings; an older
-  // one would drop them from a write and still answer 200.
   const perHeadSupported = () => snapshot()?.events !== undefined;
 
   const load = async (): Promise<BudgetSnapshot> => {
@@ -110,7 +93,6 @@ export default function BudgetView(props: BudgetViewProps) {
     }
     if (!res.ok) throw new Error(`Failed to load budget (${res.status})`);
     const snap = (await res.json()) as BudgetSnapshot;
-    // A line waiting on its undo toast is still on the server; it stays off screen.
     return {
       ...snap,
       items: snap.items.filter((it) => !isPendingDelete(budgetKey(it.id))),
@@ -135,14 +117,11 @@ export default function BudgetView(props: BudgetViewProps) {
     }
   };
 
-  // Convenience: mutate the cached snapshot with a producer.
   const patchSnap = (fn: (s: BudgetSnapshot) => BudgetSnapshot) => {
     const cur = peekCachedBudget(props.weddingId);
     if (cur) setCachedBudget(props.weddingId, fn(cur));
   };
 
-  // Each category's items in order. A map of fresh arrays holding the SAME item
-  // objects, so a category untouched by a write compares equal (`sameRows`).
   const itemsByCategory = createMemo(() => {
     const byCategory = new Map<string, BudgetItemRow[]>();
     for (const item of snapshot()?.items ?? []) {
@@ -153,7 +132,6 @@ export default function BudgetView(props: BudgetViewProps) {
     for (const category of byCategory.values()) category.sort((a, b) => a.sortOrder - b.sortOrder);
     return byCategory;
   });
-  /** Whether any item sits in a category this view shows. */
   const hasItems = createMemo(() =>
     SERVICE_CATEGORIES.some((c) => (itemsByCategory().get(c.key)?.length ?? 0) > 0),
   );
@@ -167,13 +145,11 @@ export default function BudgetView(props: BudgetViewProps) {
     return items.reduce((sum, it) => sum + itemSpend(it, closed), 0);
   });
 
-  // ── Item writes ──────────────────────────────────────────────────────────
   const addItem = async (e: Event) => {
     e.preventDefault();
     const name = newName().trim();
     if (!name) return;
     setError(null);
-    // A per-head line sends its price instead of an estimate.
     const perHead = newPerHead() && perHeadSupported();
     const raw = newEstimate().trim();
     const minor = raw === "" ? null : parseMinor(raw, currency());
@@ -182,7 +158,6 @@ export default function BudgetView(props: BudgetViewProps) {
       setError("A per-head line needs a price per head.");
       return;
     }
-    // Empty means no estimate; anything else `parseMinor` refused is an error.
     if (raw !== "" && minor === null) {
       haptic("reject");
       setError(belowSmallestUnitError(raw, currency()) ?? "Estimate must be a positive amount.");
@@ -217,14 +192,12 @@ export default function BudgetView(props: BudgetViewProps) {
     field: "estimateMinor" | "quotedMinor" | "actualMinor",
     raw: string,
   ) => {
-    // A cleared cell saves as no amount; anything else `parseMinor` refused is an error.
     const minor = raw.trim() === "" ? null : parseMinor(raw, currency());
     if (raw.trim() !== "" && minor === null) {
       haptic("reject");
       setError(belowSmallestUnitError(raw, currency()) ?? "Amounts must be positive.");
       return;
     }
-    // Optimistic.
     patchSnap((s) => ({
       ...s,
       items: s.items.map((it) => (it.id === item.id ? { ...it, [field]: minor } : it)),
@@ -253,8 +226,6 @@ export default function BudgetView(props: BudgetViewProps) {
     }
   };
 
-  /** Send a per-head patch and fold the row the server returns: it carries the
-   *  headcount, which only the server can count. */
   const patchPerHead = async (
     item: BudgetItemRow,
     body: { perHead: PerHeadChange | null; estimateMinor?: number | null },
@@ -285,12 +256,6 @@ export default function BudgetView(props: BudgetViewProps) {
     }
   };
 
-  /** Closes a line's per-head panel. When that takes the focused control out of
-   *  the document (Cancel, Save, "Use a fixed amount", or a save rebuilding the
-   *  line), the browser drops focus to the page; it goes back to the line's
-   *  toggle instead. A save rebuilds the line, toggle and all, so the toggle is
-   *  found by item id. Focus the organiser moved elsewhere while a save was out
-   *  stays put. */
   const closePerHead = (itemId: string) => {
     setPerHeadOpen(null);
     if (document.activeElement !== document.body) return;
@@ -300,7 +265,6 @@ export default function BudgetView(props: BudgetViewProps) {
   const savePerHead = (item: BudgetItemRow, perHead: PerHeadChange) =>
     patchPerHead(item, { perHead }, "Couldn't save the price per head.");
 
-  /** Back to a fixed line, keeping the figure it came to as its estimate. */
   const useFixedAmount = (item: BudgetItemRow) =>
     patchPerHead(
       item,
@@ -308,14 +272,6 @@ export default function BudgetView(props: BudgetViewProps) {
       "Couldn't switch that line to a fixed amount.",
     );
 
-  /**
-   * Undo puts back the line and its payments as the budget holds them now,
-   * since the row's own object can lag a move; the `DELETE` goes only once the
-   * toast has gone (`deleteWithUndo`). Until then `load` leaves the line out of
-   * any read, so a reload meanwhile does not bring it back. A session that has
-   * expired by then sends the organiser to sign in, the line still on the
-   * server.
-   */
   const deleteItem = (item: BudgetItemRow, click: MouseEvent) => {
     const cur = peekCachedBudget(props.weddingId);
     const kept = cur?.items.find((it) => it.id === item.id) ?? item;
@@ -353,7 +309,6 @@ export default function BudgetView(props: BudgetViewProps) {
               { method: "DELETE", keepalive },
             );
             if (!res.ok) throw new Error(`delete ${res.status}`);
-            // A read that does not filter (the Overview's) may have carried it back.
             drop();
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();
@@ -367,14 +322,6 @@ export default function BudgetView(props: BudgetViewProps) {
     );
   };
 
-  /**
-   * Move an item within its category, then save the category's new order. A drag
-   * can move it several places at once. Only items whose stored `sortOrder`
-   * changes get a new object, and the rows are keyed by id and ignore an
-   * order-only change, so every row — an open payments panel included — keeps
-   * its DOM. `onFailure` withdraws the move's announcement, since the reload
-   * that follows puts the old order back.
-   */
   const move = async (
     category: ServiceCategory,
     from: number,
@@ -411,9 +358,6 @@ export default function BudgetView(props: BudgetViewProps) {
     }
   };
 
-  // ── Payment writes ───────────────────────────────────────────────────────
-  /** Checks the payment before sending it, and says whether it was accepted, so
-   *  the form keeps what was typed when it was not. */
   const addPayment = (
     item: BudgetItemRow,
     label: string,
@@ -521,12 +465,10 @@ export default function BudgetView(props: BudgetViewProps) {
     }
   };
 
-  // ── Cap (owner only) ─────────────────────────────────────────────────────
   const [capDraft, setCapDraft] = createSignal<string | null>(null);
   const saveCap = async () => {
     const draft = capDraft();
     if (draft == null) return;
-    // Cleared means no budget total; anything else `parseMinor` refused is an error.
     const minor = draft.trim() === "" ? null : parseMinor(draft, currency());
     if (draft.trim() !== "" && minor === null) {
       haptic("reject");
@@ -543,7 +485,6 @@ export default function BudgetView(props: BudgetViewProps) {
       });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`cap ${res.status}`);
-      // The wedding's profile holds the same total.
       patchBudgetTotal(props.weddingId, minor);
       haptic("commit");
     } catch {
@@ -561,7 +502,6 @@ export default function BudgetView(props: BudgetViewProps) {
         </Notice>
       </Show>
 
-      {/* Summary — spent vs cap, owner cap editor. */}
       <div class={SUMMARY_CLASS}>
         <div class="flex flex-col gap-1">
           <Eyebrow as="span" tone="muted">
@@ -628,7 +568,6 @@ export default function BudgetView(props: BudgetViewProps) {
         </Show>
       </div>
 
-      {/* Add item (editor). */}
       <Show when={props.canEdit}>
         <form onSubmit={addItem} class={FIELD_BAR_CLASS}>
           <Field label="Category">
@@ -703,15 +642,6 @@ export default function BudgetView(props: BudgetViewProps) {
           />
         }
       >
-        {/* Categories pair up on a wide panel. The minimum is generous (32rem)
-            because a budget row carries a name plus three money cells and the
-            payments toggle — below that it wraps and stops being a table-like
-            row, so the grid keeps one column until two really fit.
-
-            Over the fixed category list, not over a memo of groups: each
-            category's sortable list holds its grips (focus goes back to one
-            after a move) and its live region, so it has to outlive every write
-            to the budget. An empty category renders nothing. */}
         <div class="auto-grid items-start [--auto-grid-gap:1.5rem] [--auto-grid-min:32rem]">
           <For each={SERVICE_CATEGORIES}>
             {(category) => {
@@ -723,8 +653,6 @@ export default function BudgetView(props: BudgetViewProps) {
               const count = createMemo(() => categoryItems().length);
               const ids = createMemo(() => categoryItems().map((it) => it.id));
               const itemById = createMemo(() => new Map(categoryItems().map((it) => [it.id, it])));
-              // One list per category: an item only moves within its own
-              // category, because moving it to another changes what it is.
               const reorder = createSortableList({
                 ids,
                 labelFor: (id) => untrack(() => itemById().get(String(id))?.name) ?? "item",
@@ -754,10 +682,6 @@ export default function BudgetView(props: BudgetViewProps) {
                         <SortableProvider ids={ids()}>
                           <For each={ids()}>
                             {(id, i) => {
-                              // By id, so a move moves this row's node rather than rebuilding
-                              // it; `sameButOrder` keeps the old object when only the stored
-                              // order changed, and the keyed `Show` rebuilds the row when
-                              // anything else did, as an edit always has.
                               const row = createMemo(() => itemById().get(id), undefined, {
                                 equals: sameButOrder,
                               });
@@ -765,7 +689,6 @@ export default function BudgetView(props: BudgetViewProps) {
                                 <Show when={row()} keyed>
                                   {(item) => {
                                     const sortable = createSortable(item.id);
-                                    // Non-null: rendered inside the DragDropProvider above.
                                     const [dndState] = useDragDropContext()!;
                                     const sortableItem = reorder.item(item.id, i, count);
                                     return (
@@ -785,20 +708,6 @@ export default function BudgetView(props: BudgetViewProps) {
                                             returned(budgetKey(item.id));
                                         }}
                                       >
-                                        {/* Each part of the line carries 4px above,
-                                            below and to its right, and the line's own
-                                            padding is 4px less, so a line reads 8px in
-                                            from its top and bottom and 12px from its
-                                            sides, with 8px between its parts, as the
-                                            `px-3 py-2` row it replaced did, and a
-                                            payment's ✕ stays under the line's ✕.
-                                            The room sits inside each part because a
-                                            `Reveal` clips: there it holds the focus
-                                            ring (2px wide, 2px out) of a control at the
-                                            panel's edge. A closed `Reveal` stays in
-                                            the line at no height and adds nothing,
-                                            since the line has no gap; an opening
-                                            panel's own room grows with it. */}
                                         <div class="flex flex-wrap items-center gap-3 py-1 pr-1">
                                           <Show when={props.canEdit}>
                                             <ReorderControls
@@ -809,7 +718,6 @@ export default function BudgetView(props: BudgetViewProps) {
                                           <span class="text-text text-ui-base min-w-32 flex-1">
                                             {item.name}
                                           </span>
-                                          {/* A per-head line's estimate is computed, so its cell is read-only. */}
                                           <MoneyCell
                                             label="Est"
                                             minor={lineEstimate(item, rsvpsClosed())}
@@ -934,8 +842,6 @@ export default function BudgetView(props: BudgetViewProps) {
   );
 }
 
-/** One editable money figure. Read-only shows the formatted value or "—";
- *  editable renders a number input committing on change. */
 function MoneyCell(props: {
   label: string;
   minor: number | null;
@@ -969,13 +875,11 @@ function MoneyCell(props: {
   );
 }
 
-/** The expandable payment schedule for one item. */
 function PaymentPanel(props: {
   item: BudgetItemRow;
   payments: PaymentRow[];
   currency: string;
   canEdit?: boolean;
-  /** Whether the payment was accepted; the form clears only then. */
   onAdd: (item: BudgetItemRow, label: string, amount: string, dueAt: string) => boolean;
   onTogglePaid: (item: BudgetItemRow, payment: PaymentRow) => void;
   onDelete: (item: BudgetItemRow, payment: PaymentRow) => void;
@@ -991,9 +895,6 @@ function PaymentPanel(props: {
     setAmount("");
     setDue("");
   };
-  /** Deleting a payment removes the row its ✕ sits in. If focus is in that
-   *  row, it moves first to what follows: the next payment's box, or the label
-   *  field once no payment follows. */
   const remove = (p: PaymentRow, cross: HTMLElement) => {
     const row = cross.closest("[data-payment]");
     if (row?.contains(document.activeElement)) {
@@ -1018,8 +919,6 @@ function PaymentPanel(props: {
               disabled={!props.canEdit}
               onChange={() => props.canEdit && props.onTogglePaid(props.item, p)}
             />
-            {/* `wrap-anywhere`: a label may be one 80-character word, such as a
-                pasted link, and the panel clips what runs past its edge. */}
             <span class="text-text min-w-0 flex-1 wrap-anywhere">
               {p.label} · {fmtMinor(p.amountMinor, props.currency)}
               <Show when={p.dueAt}>

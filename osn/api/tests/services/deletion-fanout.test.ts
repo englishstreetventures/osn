@@ -20,14 +20,6 @@ import {
 } from "../helpers/db";
 import { appStandIns, arcClaims, type AppAnswer, type AppCall } from "../helpers/deletion-apps";
 
-/**
- * The fan-out at the end of the window: every app, for every account, with the
- * person's answers to that app's actions, their email address and whether they
- * chose to delete everything; what each app kept is stored on the job in the
- * statement that marks it done. An app that does not finish leaves its mark
- * pending and its job behind the ones that never failed.
- */
-
 const NOW = 2_000_000_000;
 const nowMs = NOW * 1_000;
 
@@ -40,7 +32,6 @@ let answer: (call: AppCall) => AppAnswer | undefined = () => undefined;
 const apps = appStandIns((call) => answer(call));
 afterAll(() => apps.stop());
 
-/** Every structured log line written while `effect` runs. */
 const logLines = () => {
   const lines: { level: string; message: unknown }[] = [];
   const layer = Logger.layer([
@@ -54,7 +45,6 @@ const erasures = (accountId: string) =>
     (call) => call.path === "/internal/account-deleted" && call.body.accountId === accountId,
   );
 
-/** An account with one profile and a job past its window, with `job` on top. */
 const dueAccount = (
   name: string,
   job: Partial<typeof deletionJobs.$inferInsert> = {},
@@ -135,8 +125,6 @@ describe("the deletion fan-out", () => {
         const calls = erasures(accountId);
         expect(calls.map((call) => call.app).toSorted()).toEqual(["cire", "pulse", "zap"]);
         const pulse = calls.find((call) => call.app === "pulse")!;
-        // No app keeps data a person may ask about by email, so none is sent
-        // the address.
         expect(pulse.body).toEqual({
           accountId,
           profileIds: [profileId],
@@ -175,9 +163,6 @@ describe("the deletion fan-out", () => {
   );
 
   it.effect("names the account's own profiles to every app, and no other account's", () =>
-    // Red on a profile read whose correlation binds to its own table: every
-    // profile in the database would be sent, and each app would erase what
-    // every other account has there.
     Effect.gen(function* () {
       const { db } = yield* Db;
       const now = new Date();
@@ -315,8 +300,6 @@ describe("the deletion fan-out", () => {
     () => {
       const log = logLines();
       return Effect.gen(function* () {
-        // Each answer carries the account's address, as an app's error text
-        // might, so a warning that passed the answer on would log it.
         const cases: ReadonlyArray<readonly [string, AppAnswer]> = [
           ["error", { status: 500, body: { error: "no account baderror@example.com" } }],
           ["shape", { body: { ok: true, email: "badshape@example.com" } }],
@@ -353,9 +336,6 @@ describe("the deletion fan-out", () => {
           });
           expect(job.pulseDoneAt).toBeGreaterThan(0);
         }
-        // The fan-out's own warnings, one for each refused answer: each pass
-        // also retries every earlier job, whose zap mark is still pending, so
-        // 1 + 2 + 3 + 4 of them. None names the address or the account.
         const failures = log.lines.filter((line) =>
           JSON.stringify(line).includes("fan-out to an app failed"),
         );
@@ -408,8 +388,6 @@ describe("the deletion fan-out", () => {
 
         yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
 
-        // Read before the pass: every app is 3 days behind on "stuck"; the job
-        // still inside its window does not count.
         expect(age.mock.calls.toSorted()).toEqual([
           ["cire", 3 * 86_400],
           ["pulse", 3 * 86_400],
@@ -443,7 +421,6 @@ describe("the deletion fan-out", () => {
     };
     answer = (call) => {
       if (call.app === "zap" && call.path === "/internal/account-deleted") {
-        // Another pass finishes with Zap while this one waits on its answer.
         sqlite.run(
           `UPDATE deletion_jobs SET zap_done_at = 1700000000,
              app_outcomes = json_set(coalesce(app_outcomes, '{}'), '$.zap', json(?))
@@ -473,9 +450,6 @@ describe("the deletion fan-out", () => {
     () =>
       Effect.gen(function* () {
         const counted = vi.spyOn(metrics, "metricAccountDeletionFanout");
-        // The timeout is a real `AbortSignal.timeout`, shared by every app, so
-        // only zap is called: the local tier skips an app with no URL. No
-        // prompt answer then has to beat 50 ms on a loaded machine.
         answer = (call) => (call.app === "zap" ? { delayMs: 500 } : undefined);
         const { accountId } = yield* dueAccount("slow");
         const config = apps.config({ fanoutTimeoutMs: 50 });
@@ -486,8 +460,6 @@ describe("the deletion fan-out", () => {
         const job = yield* jobOf(accountId);
         expect(job.zapDoneAt).toBeNull();
         expect(job.fanoutFailedAt).toBe(NOW);
-        // Pulse, with no URL, is skipped rather than called: zap's timeout
-        // leaves the skip it recorded in the same pass as it was.
         expect(erasures(accountId).map((call) => call.app)).toEqual(["zap"]);
         expect(JSON.parse(job.appOutcomes!).pulse).toEqual({ status: "skipped" });
         expect(counted).toHaveBeenCalledWith("zap", "timeout");
@@ -583,9 +555,7 @@ describe("the deletion fan-out", () => {
       captured.filter(
         (statement) => statement.sql.startsWith(verb) && statement.sql.includes(`"deletion_jobs"`),
       );
-    // The job read and the oldest-pending aggregate, whatever the job count.
     expect(onJobs("select")).toHaveLength(2);
-    // Per job: the claim, which marks Pulse skipped, then Zap's and cire's marks.
     expect(onJobs("update")).toHaveLength(6);
   });
 });

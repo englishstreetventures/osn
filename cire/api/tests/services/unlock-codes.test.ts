@@ -169,8 +169,6 @@ describe("unlockCodeService.redeem", () => {
       seedWedding(db, "wed_a");
       seedWedding(db, "wed_b");
       seedCode(db, { max: 3 });
-      // Another wedding's redemption first, so the lookup must read the code's
-      // own rows for THIS wedding and not merely any row.
       expect(await redeem(db, "wed_b")).toMatchObject({ ok: true });
       expect(await redeem(db, "wed_a")).toMatchObject({ ok: true });
       setTier(db, "wed_a", "ivory");
@@ -189,8 +187,6 @@ describe("unlockCodeService.redeem", () => {
       expect(spent(db)).toBe(0);
     });
 
-    // A paid wedding typing a bad code gets the 404 too, never "already on
-    // Gold": the tier-held answer is only for a code that is live.
     it.each([
       ["an unknown code", {}, OTHER_CODE],
       ["an expired code", { expiresAt: NOW }, CODE],
@@ -354,8 +350,6 @@ describe("unlockCodeService.redeem", () => {
   });
 
   describe("when a write fails", () => {
-    /** Make raising the tier fail as a driver error would, after the code's
-     *  row has been read. */
     function failTierWrites(db: TestDb) {
       db.$client.exec(
         "CREATE TRIGGER fail_tier_update BEFORE UPDATE OF tier ON weddings BEGIN SELECT RAISE(ABORT, 'boom'); END;",

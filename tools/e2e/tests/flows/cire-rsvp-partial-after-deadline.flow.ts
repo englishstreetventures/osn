@@ -1,15 +1,3 @@
-/**
- * Cire: once the RSVP deadline has passed, a household that answered only in
- * part can still see what it sent — "RSVP given" on plain gold, with no fill
- * and no tick, because those mean every member answered.
- *
- * Bo answers the Hindu ceremony for himself while RSVPs are open; Cleo and Dot
- * do not. Then the browser's clock moves past the deadline and the invite
- * reloads, as in `cire-rsvp-after-deadline`. Sampleton is the seed's one
- * household where "someone replied" and "everyone replied" disagree, which is
- * what tells the any-reply rule from the all-replies one.
- */
-
 import {
   CIRE_GUEST,
   CIRE_PART_GUEST,
@@ -19,12 +7,10 @@ import {
 } from "../../src/config";
 import { expect, onSuiteClock, queryOne, test } from "../support/fixtures";
 
-/** The seeded Hindu ceremony (`cire/db/seed/data/events.ts`). */
 const HINDU_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000003";
 
 type Reply = { first_name: string; status: string; created_at: number };
 
-/** The Sampleton household's rows for the Hindu ceremony, by first name. */
 function hinduReplies(): Record<string, Reply> {
   const rows: Reply[] = [];
   for (const name of [CIRE_PART_GUEST.answering, ...CIRE_PART_GUEST.silent]) {
@@ -47,7 +33,6 @@ test("cire-rsvp-partial-after-deadline", async ({ page, flow }) => {
   const hindu = page
     .getByRole("article")
     .filter({ has: page.getByRole("heading", { name: "Hindu Ceremony" }) });
-  // Chromium reads the hidden comma in each panel heading as its own piece.
   const sheet = page.getByRole("dialog", { name: /Hindu Ceremony$/ });
   const member = (name: string) => sheet.getByRole("group", { name: new RegExp(`^${name} `) });
 
@@ -70,7 +55,6 @@ test("cire-rsvp-partial-after-deadline", async ({ page, flow }) => {
   });
 
   await flow.step(`say ${CIRE_PART_GUEST.answering} is answering`, async () => {
-    // A household of several says who is at the keyboard before it replies.
     const whoAreYou = page.getByRole("group", { name: "Who are you?" });
     await whoAreYou.getByRole("button", { name: CIRE_PART_GUEST.answering, exact: true }).click();
     await expect(page.getByText(`Answering as ${CIRE_PART_GUEST.answering}`)).toBeVisible();
@@ -83,7 +67,6 @@ test("cire-rsvp-partial-after-deadline", async ({ page, flow }) => {
       .click();
     await sheet.getByRole("button", { name: "Save" }).click();
     await expect(sheet.getByRole("button", { name: "Saved" })).toBeVisible();
-    // A part reply before the deadline still asks for the rest.
     await expect(hindu.getByRole("button", { name: "Respond" })).toBeVisible();
   });
 
@@ -139,5 +122,4 @@ test("cire-rsvp-partial-after-deadline", async ({ page, flow }) => {
     0,
     await sheet.getByRole("button", { name: "Save" }).count(),
   );
-  // The sheet stays open: it is the flow's final screenshot.
 });

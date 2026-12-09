@@ -22,14 +22,6 @@ import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createFakeNamespace } from "../helpers/coordination-namespace";
 
-/**
- * The replay of deletion records through the Worker's own `fetch`, on D1 and
- * R2 as Miniflare runs them: the route reads the bucket bound as
- * `DELETION_RECORDS` and its secret from `env`, R2's own listing pages the
- * window, and D1 gives each held job its own random key. Every other replay
- * test runs on bun:sqlite and a bucket in memory.
- */
-
 setDefaultTimeout(30_000);
 
 const SECRET = "replay-secret-for-d1-tests-0123456789abcdef";
@@ -62,8 +54,6 @@ beforeAll(async () => {
     OSN_JWT_PUBLIC_KEY: b64(await exportJWK(publicKey)),
     TRUSTED_PROXY_COUNT: "1",
     OSN_CORS_ORIGIN: "http://localhost:5173",
-    // Read from `env` when the Worker builds its app, once an isolate; the
-    // route's refusals with it unset or short are in tests/routes.
     OSN_DELETION_REPLAY_SECRET: SECRET,
   } as Env;
 });
@@ -96,8 +86,6 @@ describe("the Worker entry's deletion replay", () => {
     const auth = createAuthService(await makeTestAuthConfig());
     const register = (name: string) =>
       run(auth.registerProfile(`${name}@example.com`, name).pipe(Effect.provide(layer)));
-    // Two jobs the restored database holds, and an account whose request the
-    // restore undid.
     const restored = [await register("restoredone"), await register("restoredtwo")];
     for (const profile of restored) {
       // eslint-disable-next-line no-await-in-loop -- one job each
@@ -110,7 +98,6 @@ describe("the Worker entry's deletion replay", () => {
       );
     }
     const asker = await register("asker");
-    // The restore point a few seconds ago, and the restore finished since.
     const since = Date.now() - 5_000;
     const at = since + 1;
     await run(
@@ -129,7 +116,6 @@ describe("the Worker entry's deletion replay", () => {
 
     const started = Date.now();
     const res = await replay(
-      // The restore finished after the two jobs were written: they stood at it.
       { since, restoredAt: Date.now(), run: since + 2_000, dryRun: false },
       env,
     );

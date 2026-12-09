@@ -33,9 +33,6 @@ export class DbService extends Context.Service<DbService, Db>()("DbService") {}
  * whole Elysia app graph is built with this handle baked in.
  */
 export function createD1Db(client: D1QueryClient): Db {
-  // The driver only ever reaches for `prepare` and `batch`, which is exactly
-  // what `D1QueryClient` guarantees; the cast just satisfies the wider binding
-  // type Drizzle's signature asks for, and is confined to this one call.
   return drizzleD1(client as D1Database);
 }
 
@@ -90,26 +87,8 @@ export const unionColumn = <T extends AnyColumn>(column: T) =>
     T["_"]["notNull"] extends true ? T["_"]["data"] : T["_"]["data"] | null
   >;
 
-/**
- * A non-empty statement list — the shape `batch()` demands (D1 rejects an empty
- * batch), so callers filter out the empty case before building one.
- */
 type BatchStatements = [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]];
 
-/**
- * The `.batch()` half of a Drizzle handle, as an OPTIONAL member — only the D1
- * driver has it, bun:sqlite does not, so every caller feature-detects it (see
- * {@link commitBatch}). Kept here as one named type rather than re-declared at
- * each call site (`commitBatch`, `commitGroupedBatchesReturning`, the importer's
- * write-set commit, session rotation).
- *
- * The result is one element per statement, in statement order. Write-only
- * callers ignore it — what a batch guarantees them is that every statement
- * committed together, which you get by awaiting. A caller that ends its batch
- * with a SELECT reads the last element for that SELECT's rows (see
- * {@link commitGroupedBatchesReturning}); Drizzle's D1 session maps a SELECT
- * result to rows for us, so the element is already the row array.
- */
 type BatchableDb = {
   batch?: (statements: BatchStatements) => Promise<unknown[]>;
 };
@@ -129,10 +108,6 @@ export async function commitBatch(db: Db, statements: BatchItem<"sqlite">[]): Pr
     await batchable.batch(statements as BatchStatements);
     return;
   }
-  // bun:sqlite (tests/local): no `.batch()`. Callers hand these over in FK
-  // order — children before parents — so the statements are chained rather
-  // than gathered with `Promise.all`, which would run a parent's write
-  // alongside the child's and lose the ordering the caller relies on.
   await statements.reduce<Promise<unknown>>(
     (chain, stmt) => chain.then(() => stmt),
     Promise.resolve<unknown>(undefined),
@@ -162,7 +137,6 @@ export async function commitBatchResults(
   if (typeof batchable.batch === "function") {
     return batchable.batch(statements as BatchStatements);
   }
-  // Chained, not gathered, for the same FK ordering as commitBatch's fallback.
   return statements.reduce<Promise<unknown[]>>(
     (chain, stmt) => chain.then(async (out) => [...out, await stmt]),
     Promise.resolve<unknown[]>([]),
@@ -188,16 +162,6 @@ export function startsNewChunk(fill: number, size: number): boolean {
   return fill > 0 && fill + size > MAX_STATEMENTS_PER_BATCH;
 }
 
-/**
- * Pack groups into chunks of at most `MAX_STATEMENTS_PER_BATCH` statements,
- * never splitting a group across two chunks. Shared by
- * {@link commitGroupedBatches} and {@link commitGroupedBatchesReturning} so the
- * two cannot drift. The final chunk is always returned, even when empty — the
- * grouped-batch caller hands an empty chunk to {@link commitBatch}, which no-ops
- * on it, and the returning caller pops it to decide where the tail read rides.
- * A single group larger than the ceiling becomes its own oversized chunk rather
- * than being silently split; D1 rejects it, which is the correct loud failure.
- */
 function chunkGroups(groups: BatchItem<"sqlite">[][]): BatchItem<"sqlite">[][] {
   const chunks: BatchItem<"sqlite">[][] = [];
   let chunk: BatchItem<"sqlite">[] = [];
@@ -225,8 +189,6 @@ function chunkGroups(groups: BatchItem<"sqlite">[][]): BatchItem<"sqlite">[][] {
  * correct loud failure for an unshaped caller.
  */
 export async function commitGroupedBatches(db: Db, groups: BatchItem<"sqlite">[][]): Promise<void> {
-  // Chained, not gathered: chunk N+1 may depend on rows chunk N wrote, which
-  // is exactly why the set was split in the first place.
   await chunkGroups(groups).reduce<Promise<void>>(
     (chain, chunk) => chain.then(() => commitBatch(db, chunk)),
     Promise.resolve(),
@@ -244,7 +206,6 @@ export async function commitGroupedBatchResults(
   db: Db,
   groups: BatchItem<"sqlite">[][],
 ): Promise<unknown[]> {
-  // Chained, not gathered, for the same reason as commitGroupedBatches.
   return chunkGroups(groups).reduce<Promise<unknown[]>>(
     (chain, chunk) => chain.then(async (out) => [...out, ...(await commitBatchResults(db, chunk))]),
     Promise.resolve<unknown[]>([]),
@@ -289,13 +250,9 @@ export async function commitGroupedBatchesReturning<T>(
   groups: BatchItem<"sqlite">[][],
   tail: ReturningTail<T>,
 ): Promise<T[]> {
-  // Bound and captured before the guard, so the narrowing survives into the
-  // closure below — a property read off a mutable object does not — and so the
-  // driver method keeps its receiver.
   const batchable = db as BatchableDb;
   const batch = typeof batchable.batch === "function" ? batchable.batch.bind(batchable) : null;
   if (!batch) {
-    // Same FK ordering as commitBatch's fallback, so the same chain.
     await groups
       .flat()
       .reduce<Promise<unknown>>(
@@ -313,8 +270,6 @@ export async function commitGroupedBatchesReturning<T>(
     chunks.push(last, [tail]);
   }
 
-  // Chained for the same reason as commitGroupedBatches, and because only the
-  // LAST batch's result is wanted: the tail read rides in it by construction.
   return await chunks.reduce<Promise<T[]>>(
     (chain, c) =>
       chain.then(async () => {

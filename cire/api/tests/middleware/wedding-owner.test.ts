@@ -44,7 +44,6 @@ function buildDb(): Db {
   return db;
 }
 
-/** Stands in for the upstream osnAuth() plugin by resolving a fixed profile. */
 function buildApp(profileId?: string) {
   const db = buildDb();
   return new Elysia({ aot: false })
@@ -77,8 +76,6 @@ describe("weddingOwner", () => {
   });
 
   it("refuses every seat below owner with the plain forbidden a stranger gets", async () => {
-    // Never a role's own refusal string: a viewer's `read_only_role` tells the
-    // portal to ask for editor access, which would not open this surface.
     for (const caller of ["usr_editor", "usr_viewer", "usr_helper"]) {
       const res = await appRequest(buildApp(caller), `/weddings/${WEDDING_ID}/probe`);
       expect(res.status).toBe(403);

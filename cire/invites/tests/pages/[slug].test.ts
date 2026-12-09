@@ -3,14 +3,6 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * Drift guard for the invitation's path route, `/<slug>`.
- *
- * New links use `/cire/invite?slug=…`, but every invitation already sent says
- * `/<slug>` and cannot be recalled, so this route has to keep answering them.
- * Nothing else in the suite names the path shape any more, so this guard is
- * what fails if the route is deleted or its answers change.
- */
 describe("pages/[slug].astro (existing invitation links)", () => {
   const source = readFileSync(join(import.meta.dirname, "../../src/pages/[slug].astro"), "utf8");
   const code = source.replaceAll(/^\s*\/\/.*$/gm, "");

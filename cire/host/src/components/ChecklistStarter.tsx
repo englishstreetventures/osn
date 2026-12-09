@@ -56,11 +56,9 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
 
   const path = () => apiUrl(weddingPath(props.weddingId, `/tasks/templates/${TEMPLATE}`));
 
-  // The organiser's own calendar day, as the Overview agenda counts overdue.
   const isPast = (item: PreviewItem) =>
     item.dueAt !== null && item.dueAt < toLocalDateKey(Date.now())!;
 
-  /** Show a preview, ticking every item still to add whose date is ahead. */
   function choose(loaded: Preview) {
     setPicked(
       new Set(
@@ -70,13 +68,8 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     setPreview(loaded);
   }
 
-  /** Numbers each opening: a read acts only for the newest one, so a read
-   *  from an opening the organiser has since closed and opened again leaves
-   *  the dialog, and what they ticked in it, alone. */
   let opening = 0;
 
-  /** The preview, read unless the cache holds a fresh one (`starter-store.ts`):
-   *  a dialog opened again shows it at once. */
   async function show(retried = false) {
     const mine = ++opening;
     setOpen(true);
@@ -100,8 +93,6 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
       if (mine !== opening || !open()) return;
       const value = cached();
       if (loaded && value) choose(value);
-      // A change to the tasks dropped the read while it was out: read the
-      // preview again, once, rather than leave the dialog loading.
       else if (!loaded && !retried) await show(true);
       else if (!loaded) setLoadError("Couldn't load the starter checklist. Try again in a moment.");
     } catch (err) {
@@ -112,9 +103,6 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     }
   }
 
-  // Every close — Cancel, Escape, the backdrop, even while an apply is in
-  // flight — goes through here, so the signal never says open about a dialog
-  // the browser has closed (which would stop the next `show()` reopening it).
   function close() {
     setOpen(false);
   }
@@ -127,7 +115,6 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   }
 
   const items = () => preview()?.items ?? [];
-  // The items still to add, under their buckets in the checklist's order.
   const groups = createMemo(() =>
     TIMEFRAME_BUCKETS.map((bucket) => ({
       label: bucket.label,
@@ -151,7 +138,6 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`apply ${res.status}`);
       const { added, tasks } = (await res.json()) as { added: number; tasks: TaskWire[] };
-      // The answer is the whole checklist after the apply, so it is the list.
       setFreshTasks(props.weddingId, tasks.map(readTaskRow));
       haptic("commit");
       toast.success(
@@ -164,7 +150,6 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
       if (isAuthExpired(err)) return redirectToLogin();
       haptic("reject");
       const message = "Couldn't add those tasks. Try again in a moment.";
-      // Closed while the apply was in flight: the dialog is not there to say so.
       if (open()) setApplyError(message);
       else toast.error(message);
     } finally {
@@ -221,8 +206,6 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
         </Show>
       </Show>
 
-      {/* `frame`: the list scrolls under a title and an action bar that stay
-          put, so "Add" is always in reach however long the list runs. */}
       <Modal open={open()} onClose={close} labelledBy={TITLE_ID} frame class="w-full max-w-lg">
         <div class="flex flex-col gap-1 px-6 pt-6 pb-3">
           <h2 id={TITLE_ID} class="font-display text-text text-ui-md font-light">

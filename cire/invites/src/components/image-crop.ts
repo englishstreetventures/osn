@@ -37,12 +37,10 @@ import type { ImageCrop } from "./types";
 
 export type { ImageCrop };
 
-/** A finite number in [0,1]; anything else (NaN/∞/out-of-range) is treated as absent. */
 function inUnit(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
 }
 
-/** A finite, strictly-positive number (used to validate the optional source dims). */
 function isPositiveFinite(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n) && n > 0;
 }
@@ -58,21 +56,10 @@ export function isRenderableCrop(crop: ImageCrop | null | undefined): crop is Im
   if (![x, y, w, h].every((n) => inUnit(n))) return false;
   if (w <= 0 || h <= 0) return false;
   if (x + w > 1.0001 || y + h > 1.0001) return false;
-  // A full-frame crop is the identity — nothing to transform.
   if (w >= 0.9999 && h >= 0.9999) return false;
   return true;
 }
 
-/**
- * The range a crop's pixel aspect may land in. `natW`/`natH` are captured in the
- * browser and stored as plain JSON, and the API validates only that they are
- * positive and finite — so a wedding editor can persist `natW: 1e308,
- * natH: 1e-300`, whose ratio stringifies to `"1e+308"`. CSS rejects exponential
- * notation, the `aspect-ratio` declaration is dropped, and the band renders as a
- * zero-height box for every guest of that wedding. Clamping at the point the
- * value is produced covers the guest band and the organiser preview together
- * (S-L1); anything outside the range falls back to the slot default.
- */
 const MIN_CROP_ASPECT = 0.05;
 const MAX_CROP_ASPECT = 20;
 
@@ -96,17 +83,10 @@ export function cropAspectRatio(crop: ImageCrop | null | undefined, fallback: nu
   return aspect;
 }
 
-/**
- * Escape a URL for interpolation inside a CSS `url("…")` string context
- * (S-L1): backslash + double-quote are escaped and control characters
- * stripped, so the value can never terminate the string no matter where a
- * caller sourced it. Today every caller passes a server-built path, but the
- * helper's contract is "any string" — the sink defends itself.
- */
 function cssUrlValue(imageUrl: string): string {
   let out = "";
   for (const ch of imageUrl) {
-    if (ch.charCodeAt(0) < 0x20) continue; // strip control characters
+    if (ch.charCodeAt(0) < 0x20) continue;
     if (ch === "\\" || ch === '"') out += "\\";
     out += ch;
   }
@@ -127,13 +107,7 @@ export function cropBackgroundStyle(
 ): Record<string, string> | null {
   if (!isRenderableCrop(crop)) return null;
   const { x, y, w, h } = crop;
-  // SINGLE-value background-size: the image scales uniformly to `size%` of the box
-  // width with height `auto` (the browser keeps the image's intrinsic ratio). With
-  // the box at the crop's pixel aspect, `size = 100/w` makes the crop region fill
-  // the box on both axes with ONE scale factor — the anti-distortion invariant.
   const size = (100 / w).toFixed(4);
-  // When an axis is full (w or h = 1) the denominator is 0 — position is then
-  // irrelevant (the axis can't pan), so pin it to 0%.
   const posX = w >= 1 ? "0" : ((x / (1 - w)) * 100).toFixed(4);
   const posY = h >= 1 ? "0" : ((y / (1 - h)) * 100).toFixed(4);
   return {
@@ -160,9 +134,6 @@ export function heroCropBackgroundStyle(
 ): Record<string, string> | null {
   if (!isRenderableCrop(crop)) return null;
   const { x, y, w, h } = crop;
-  // The crop region's centre in source fractions → a CSS focal `background-position`
-  // (the classic object-position focal-point technique). Clamped to [0,1] so a
-  // rounding hair can't push it out of range.
   const cx = clamp01(x + w / 2);
   const cy = clamp01(y + h / 2);
   return {
@@ -173,7 +144,6 @@ export function heroCropBackgroundStyle(
   };
 }
 
-/** Clamp a fraction into [0,1]. */
 function clamp01(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.min(1, Math.max(0, n));
@@ -203,8 +173,6 @@ export function cropBackgroundImageSetDeclaration(
   twoXUrl: string,
   crop: ImageCrop | null | undefined,
 ): string | null {
-  // Crop maths is never re-derived here — it is read back off the object
-  // helper, so the two can't drift apart under a later edit to one of them.
   const base = cropBackgroundStyle(oneXUrl, crop);
   if (!base) return null;
   const oneX = cssUrlValue(oneXUrl);

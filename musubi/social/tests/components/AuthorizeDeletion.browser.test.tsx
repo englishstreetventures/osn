@@ -6,30 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { page } from "vitest/browser";
 
 import "../../src/App.css";
-// `?no-inline`: Vite would inline a file this small as a `data:` address,
-// which the client card refuses; a logo is drawn only from an http(s) one.
 import appLogo from "../test-support/app-logo.svg?no-inline";
-
-/**
- * The deletion screen on Musubi's `/authorize`, for an app's sign-in by an
- * account whose deletion is pending: the app's `Layout` at `/authorize`, the
- * real page, the real island and the real window, Musubi's stylesheet, a real
- * Chromium. Only the clients, the session and the step-up sheet are stand-ins.
- *
- * Holds the look `DESIGN.md` §Layout gives it: the app's name the page's one
- * `h1` and the card's heading an `h2`; the line naming the app last above the
- * buttons; the four buttons in their order, each as wide as the card, on one
- * line, 44px tall below `md` and 40px from it, and an app's long name cut
- * short in its button while the line breaks it; nothing scrolls sideways at
- * 320px. And that nothing moves as it loads: the placeholder the page draws
- * while the screen's code loads is the screen's own shape, so neither the
- * app's card above it nor the card itself moves when the screen lands, nor
- * again when the date does.
- *
- * Screenshots of each state go to `__screenshots__/` beside this file
- * (gitignored), named `<state>-<width>-<theme>.png`, in light and dark at
- * 390px and 1280px.
- */
 
 const mocks = vi.hoisted(() => {
   let open = () => {};
@@ -41,7 +18,6 @@ const mocks = vi.hoisted(() => {
     status: vi.fn(),
     cancel: vi.fn(),
     renewSession: vi.fn(),
-    /** Holds the screen's chunk until `open()`, so the page draws its placeholder. */
     chunk: { gate, open: () => open() },
   };
 });
@@ -57,8 +33,6 @@ vi.mock("../../src/components/AuthorizeDeletionWindow", async (importOriginal) =
   await mocks.chunk.gate;
   return importOriginal();
 });
-// The island's provider bootstraps a session over the network; this one hands
-// the window a pending session at once.
 vi.mock("@osn/client/solid", async () => {
   const actual = await vi.importActual<typeof import("@osn/client/solid")>("@osn/client/solid");
   const resource = <T,>(value: T) =>
@@ -111,13 +85,8 @@ import { AuthorizePage } from "../../src/pages/AuthorizePage";
 
 const REQUEST_ID = "oar_0123456789ab";
 
-/** 23 November 2026, 09:00 UTC. */
 const SCHEDULED_FOR = 1_795_424_400;
 
-/**
- * Wednesday 30 September 2026, 12:00 in the reader's zone: the year's longest
- * day in en-US, "Wednesday, September 30, 2026".
- */
 const LONGEST = new Date(2026, 8, 30, 12, 0).getTime() / 1_000;
 
 const LOGO = new URL(appLogo, location.origin).href;
@@ -136,7 +105,6 @@ const PULSE: AuthorizeClientInfo = {
   firstParty: true,
   redirectDomain: "pulse.musubi.social",
 };
-/** A name with no space in it, longer than a button holds at any width. */
 const LONG: AuthorizeClientInfo = {
   ...CIRE,
   name: "Weddingplanningstudioforeveryorganiserandeveryguesttheyinvite",
@@ -187,7 +155,6 @@ function nextFrame() {
   return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-/** Laid out, painted, its fonts and images in, and every animation that ends ended. */
 async function painted() {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await nextFrame();
@@ -222,7 +189,6 @@ function openPage() {
   ));
 }
 
-/** The page at `viewport`, once `ready` holds: by default, the date is in. */
 async function openScreen(
   viewport: Viewport,
   ready: () => unknown = () => document.querySelector("time"),
@@ -233,12 +199,10 @@ async function openScreen(
   await painted();
 }
 
-/** The window card's place under the app's card: the card, or its placeholder. */
 function region(): HTMLElement {
   return screen.getByRole("heading", { level: 2 }).closest("main > *") as HTMLElement;
 }
 
-/** The card inside `region()`, and the width its contents get. */
 function card() {
   const box = region().firstElementChild as HTMLElement;
   const style = getComputedStyle(box);
@@ -247,7 +211,6 @@ function card() {
   return { box, inner: rect.width - 2 * side, left: rect.left + side, right: rect.right - side };
 }
 
-/** Where the app's name sits and how tall the window's card is: what must not move. */
 function measure() {
   return {
     name: screen.getByRole("heading", { level: 1 }).getBoundingClientRect().top,
@@ -255,10 +218,6 @@ function measure() {
   };
 }
 
-/**
- * The line naming the app, inside `element`. Its name is a span of its own
- * (`translate="no"`), so the line is found by its whole text.
- */
 function appLine(element: Element): HTMLElement {
   const lines = [...element.querySelectorAll<HTMLElement>("p")].filter((p) =>
     p.textContent?.startsWith("You're not signed in to "),
@@ -267,7 +226,6 @@ function appLine(element: Element): HTMLElement {
   return lines[0]!;
 }
 
-/** The blocks a reader sees inside `element`: a block hidden at this width takes no box. */
 function shownBlocks(element: Element): HTMLElement[] {
   return [...element.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter(
     (block) => block.getClientRects().length > 0,
@@ -293,15 +251,12 @@ afterEach(() => {
   setTheme("light");
 });
 
-// First in the file: the screen's chunk is held only until its first import.
 describe("while the screen's code loads", () => {
   it("draws the screen's shape, and nothing moves as the screen and then its date land", async () => {
     let land!: (value: unknown) => void;
     mocks.status.mockReset().mockReturnValue(new Promise((resolve) => (land = resolve)));
     await openScreen(PHONE, () => document.querySelector("[aria-busy='true']"));
 
-    // The placeholder: the heading as the screen draws it, the line naming the
-    // app, and a block for the date and for each of the four buttons.
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([
       "Cire",
     ]);
@@ -345,16 +300,13 @@ describe("while the screen's code loads", () => {
 });
 
 describe("the deletion screen on /authorize", () => {
-  // Run alone, this describe must not wait on the held chunk.
   beforeAll(() => mocks.chunk.open());
 
   for (const viewport of [NARROW, PHONE, DESKTOP]) {
     it(`stacks four one-line buttons the card's width at ${viewport.width}px, under the line naming the app`, async () => {
       await openScreen(viewport);
       expect(document.documentElement.scrollWidth).toBe(viewport.width);
-      // The app's card as every screen on the page draws it, logo included.
       expect(document.querySelector<HTMLImageElement>("main img")?.naturalWidth).toBeGreaterThan(0);
-      // One `h1`, the app's name; the card's heading under it.
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([
         "Cire",
       ]);
@@ -367,12 +319,10 @@ describe("the deletion screen on /authorize", () => {
         const rect = button.getBoundingClientRect();
         expect(rect.height).toBe(viewport.width < 768 ? 44 : 40);
         expect(rect.width).toBe(inner);
-        // Whole on one line: the label is not cut short.
         const label = button.querySelector("span.truncate") ?? button;
         expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
       }
 
-      // The line naming the app comes after the keep offer, just above the buttons.
       const offer = within(box).getByText(/^Before that day, you can keep it\./);
       const line = appLine(box);
       expect(line.textContent).toBe(
@@ -392,7 +342,6 @@ describe("the deletion screen on /authorize", () => {
       expect(document.documentElement.scrollWidth).toBe(viewport.width);
       const { box, inner, left, right } = card();
 
-      // The button cuts the name short, on one line; a screen reader hears it whole.
       const back = within(box).getByRole("button", { name: `Back to ${LONG.name}` });
       const rect = back.getBoundingClientRect();
       expect(rect.width).toBe(inner);
@@ -401,14 +350,12 @@ describe("the deletion screen on /authorize", () => {
       expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
       expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(rect.right);
 
-      // The line breaks it, inside the card.
       const line = appLine(box);
       const lineRect = line.getBoundingClientRect();
       expect(lineRect.left).toBeGreaterThanOrEqual(left - 0.5);
       expect(lineRect.right).toBeLessThanOrEqual(right + 0.5);
       expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
 
-      // A Back that fails says so naming the app, and breaks the name too.
       mocks.decline.mockRejectedValueOnce(
         new AuthorizeError("unknown", 0, "Could not reach the server."),
       );

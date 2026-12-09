@@ -1,36 +1,5 @@
-/**
- * STRIPE CONNECT, as much of it as cire touches.
- *
- * WHAT THIS IS FOR. A guest gives money to a couple. The couple are the merchant
- * of record — direct charges on their own connected account — so the money goes
- * from the guest's card to the couple's bank and cire never holds it. That is
- * the whole reason the integration is Connect rather than a platform checkout:
- * holding gift funds, even in transit, is money transmission, and this product
- * is not going anywhere near it.
- *
- * WHY THERE IS NO `stripe` PACKAGE HERE. Three endpoints and one signature check
- * do not justify the official SDK on a Worker: it is built around Node's http
- * stack, and cire-api ships inside a 1MB compressed Worker budget it already
- * shares with Elysia, Drizzle and Effect (see `wiki/shared/free-tier-limits`).
- * The REST API is form-encoded POSTs and JSON replies; `fetch` is the whole
- * client. If this file ever grows past the handful of calls the gift flow needs,
- * that trade is worth re-running — it is a trade, not a principle.
- *
- * KEY-OPTIONAL, AND FAIL-CLOSED. `createStripeClientFromEnv` returns `null`
- * without a secret key, exactly as `@shared/turnstile` does: a deployment with
- * no Stripe configuration exposes no payment surface at all rather than a broken
- * one. What it must never do is the other failure — a missing key silently
- * meaning "allowed".
- *
- * WHAT NEVER REACHES A LOG. The secret key, obviously; but also Stripe's raw
- * error bodies, which can echo request parameters back. `StripeError` carries a
- * fixed reason, the HTTP status and Stripe's own machine-readable `code`, and
- * nothing else.
- */
-
 import { Data, Effect } from "effect";
 
-/** Stripe's live API origin. Overridable so tests never need the network. */
 const STRIPE_API_BASE = "https://api.stripe.com";
 
 /**
@@ -62,7 +31,6 @@ export class StripeError extends Data.TaggedError("StripeError")<{
   readonly code?: string;
 }> {}
 
-/** A webhook body that did not come from Stripe, or came too long ago. */
 class StripeSignatureError extends Data.TaggedError("StripeSignatureError")<{
   readonly reason: "malformed" | "no-match" | "too-old" | "unconfigured";
 }> {}
@@ -284,11 +252,6 @@ export interface StripeClient {
    */
   retrievePlatformCheckoutSession(
     sessionId: string,
-    /**
-     * `withPayment` asks for the PaymentIntent and its charge too, so a
-     * complete session says whether it has been refunded since. Only the
-     * reconciliation needs it; a press of Upgrade reads the state alone.
-     */
     options?: { withPayment?: boolean },
   ): Effect.Effect<PlatformSessionState, StripeError>;
   /**
@@ -363,7 +326,6 @@ export function encodeStripeForm(params: StripeFormParams, prefix = ""): string 
   return parts.join("&");
 }
 
-/** Read the fields this product needs off a Stripe account payload. */
 function toAccount(raw: unknown): StripeAccount | null {
   const account = raw as {
     id?: unknown;
@@ -379,8 +341,6 @@ function toAccount(raw: unknown): StripeAccount | null {
     chargesEnabled: account.charges_enabled === true,
     payoutsEnabled: account.payouts_enabled === true,
     detailsSubmitted: account.details_submitted === true,
-    // Stripe sends this lower-case; every currency in this product is compared
-    // and stored upper-case, so it is normalised once, here, at the boundary.
     defaultCurrency:
       typeof account.default_currency === "string" && account.default_currency.length > 0
         ? account.default_currency.toUpperCase()
@@ -425,31 +385,18 @@ export function createStripeTransport(config: {
     path: string,
     params: StripeFormParams = {},
     idempotencyKey?: string,
-    /**
-     * Act AS a connected account (`Stripe-Account`), which is what makes a
-     * charge direct: the money is the couple's from the moment it is taken, and
-     * the platform never appears in the balance it lands in.
-     */
     stripeAccount?: string,
   ): Effect.Effect<unknown, StripeError> {
     return Effect.gen(function* () {
-      // A `Headers` rather than an object literal: the set is conditional
-      // (content-type only with a body, idempotency-key only on the calls that
-      // must not repeat), and an optional-property record is not a header map.
       const headers = new Headers({
         authorization: `Bearer ${config.secretKey}`,
         "stripe-version": STRIPE_API_VERSION,
       });
       const body = method === "POST" ? encodeStripeForm(params) : undefined;
       if (body !== undefined) headers.set("content-type", "application/x-www-form-urlencoded");
-      // An idempotency key makes a retried POST return the FIRST result rather
-      // than creating a second connected account. Stripe keys them for 24h.
       if (idempotencyKey) headers.set("idempotency-key", idempotencyKey);
       if (stripeAccount) headers.set("stripe-account", stripeAccount);
 
-      // One controller for the whole call. Aborting the signal a fetch started
-      // with also errors its response body, so a single abort releases the
-      // subrequest whether it is still waiting for headers or for the body.
       const controller = new AbortController();
 
       const { res, payload } = yield* Effect.gen(function* () {
@@ -460,18 +407,11 @@ export function createStripeTransport(config: {
         });
         const json: unknown = yield* Effect.tryPromise({
           try: () => response.json(),
-          // A non-JSON body from Stripe means something in front of it answered —
-          // a proxy error page, a gateway. Not a Stripe error, but not a success.
           catch: () => new StripeError({ reason: "unreadable", status: response.status }),
         });
         return { res: response, payload: json };
       }).pipe(
         Effect.onInterrupt(() => Effect.sync(() => controller.abort())),
-        // One bound over the headers AND the body: a response whose headers
-        // arrive and whose body then stalls would otherwise hold a Worker
-        // request open for the full subrequest limit, which turns one slow
-        // Stripe into a queue of stuck isolates. Ten seconds is far past
-        // Stripe's own p99 and far short of anything a person waits through.
         Effect.timeoutOrElse({
           duration: STRIPE_CALL_TIMEOUT,
           orElse: () => Effect.fail(new StripeError({ reason: "timeout" })),
@@ -486,9 +426,6 @@ export function createStripeTransport(config: {
           new StripeError({
             reason: "rejected",
             status: res.status,
-            // The CODE only. Stripe's `message` (and the OAuth endpoints'
-            // `error_description`) is written for a developer's console and
-            // can quote back the parameters of the request.
             code:
               typeof error === "string"
                 ? error
@@ -524,24 +461,12 @@ export function createStripeClient(config: StripeConfig): StripeClient {
           type: "express",
           country: input.country,
           email: input.email ?? undefined,
-          // Card payments and transfers are what a gift needs; asking for
-          // nothing else keeps the couple's onboarding as short as Stripe will
-          // allow, which is the difference between a form they finish and one
-          // they abandon.
           capabilities: {
             card_payments: { requested: true },
             transfers: { requested: true },
           },
-          // The couple pay the Stripe fee on their own gifts, and see the
-          // charge on their own statement — they are the merchant here.
           metadata: { weddingId: input.weddingId },
         },
-        // Keyed on the wedding: a double-submitted "connect" button cannot mint
-        // two accounts for one couple, which is the failure that would need a
-        // human at Stripe to unpick. And on how many times its account has
-        // been cleared: Stripe replays a key's first answer for at least a
-        // day, so a key without it would hand a Connect press after a clear
-        // the cleared account back. No personal identifier, as Stripe asks.
         `cire-account-${input.weddingId}-${input.generation}`,
       ).pipe(
         Effect.flatMap((payload) => {
@@ -577,9 +502,6 @@ export function createStripeClient(config: StripeConfig): StripeClient {
           mode: "payment",
           success_url: input.successUrl,
           cancel_url: input.cancelUrl,
-          // One line item, priced inline: there is no catalogue behind a gift,
-          // and a `price_data` avoids creating a Product per contribution on
-          // the couple's own account.
           line_items: {
             0: {
               quantity: 1,
@@ -593,9 +515,6 @@ export function createStripeClient(config: StripeConfig): StripeClient {
           client_reference_id: input.clientReferenceId,
           expires_at: input.expiresAt,
           metadata: input.metadata,
-          // The same metadata on the PaymentIntent, so a couple looking at the
-          // charge in their own Stripe dashboard can see which wedding and
-          // which gift it belongs to without the session in front of them.
           payment_intent_data: { metadata: input.metadata },
         },
         input.idempotencyKey,
@@ -620,9 +539,6 @@ export function createStripeClient(config: StripeConfig): StripeClient {
       ).pipe(
         Effect.map((payload) => {
           const session = payload as { id?: unknown; url?: unknown; status?: unknown };
-          // Only an OPEN session is somewhere a guest can still pay. A complete
-          // or expired one is history, and its `url` — if Stripe even still
-          // returns one — leads to a page that cannot take a card.
           if (session?.status !== "open") return null;
           return typeof session.id === "string" && typeof session.url === "string"
             ? { id: session.id, url: session.url }
@@ -639,23 +555,12 @@ export function createStripeClient(config: StripeConfig): StripeClient {
           mode: "payment",
           success_url: input.successUrl,
           cancel_url: input.cancelUrl,
-          // A configured Price, not an inline `price_data`: the amount lives at
-          // Stripe, so changing what an upgrade costs is a dashboard change and
-          // a var, never a deploy of new source.
           line_items: { 0: { quantity: 1, price: input.priceId } },
-          // Card only. A delayed debit (BECS here, SEPA in Europe) completes
-          // the session in seconds and settles days later, which would mean a
-          // `completed` event whose money has not moved — a tier this
-          // product would have to grant provisionally and claw back. Nothing
-          // about an upgrade needs that, so the option is closed rather than
-          // handled. The settle path still refuses an unpaid session.
           payment_method_types: { 0: "card" },
           client_reference_id: input.clientReferenceId,
           metadata: input.metadata,
         },
         input.idempotencyKey,
-        // NO `stripeAccount`. Its absence is what makes this the platform's
-        // charge rather than a couple's.
       ).pipe(
         Effect.flatMap((payload) => {
           const session = payload as { id?: unknown; url?: unknown };
@@ -677,16 +582,8 @@ export function createStripeClient(config: StripeConfig): StripeClient {
           if (session?.status === "open") {
             return typeof session.id === "string" && typeof session.url === "string"
               ? { status: "open", id: session.id, url: session.url }
-              : // Open but with no URL left is somewhere nobody can pay, which
-                // is the same practical answer as an expired session.
-                { status: "expired", stripeStatus: "open" };
+              : { status: "expired", stripeStatus: "open" };
           }
-          // Anything Stripe does not call `open` or `complete` is over and
-          // replaceable. Defaulting the UNKNOWN case to `expired` rather than
-          // `complete` is deliberate and is the safe direction only because the
-          // caller checks the wedding's tier first: the cost of a wrong
-          // `expired` is a second session for a tier the wedding does not hold,
-          // while a wrong `complete` would park a paying customer forever.
           const text = (value: unknown) =>
             typeof value === "string" && value !== "" ? value : null;
           if (session?.status !== "complete") {
@@ -698,9 +595,6 @@ export function createStripeClient(config: StripeConfig): StripeClient {
             currency?: unknown;
             payment_intent?: unknown;
           };
-          // Expanded, the PaymentIntent is an object carrying its charge; a
-          // bare id means the expansion did not happen, so nothing is known
-          // about refunds and none is assumed.
           const intent =
             typeof paid.payment_intent === "object" && paid.payment_intent !== null
               ? (paid.payment_intent as { id?: unknown; latest_charge?: unknown })
@@ -716,7 +610,6 @@ export function createStripeClient(config: StripeConfig): StripeClient {
               amountMinor: typeof paid.amount_total === "number" ? paid.amount_total : null,
               currency: text(paid.currency),
               paymentIntentId: intent ? text(intent.id) : text(paid.payment_intent),
-              // In full only: a part refund (goodwill, say) still bought the tier.
               refunded: charge?.refunded === true,
             },
           };
@@ -729,9 +622,6 @@ export function createStripeClient(config: StripeConfig): StripeClient {
         "POST",
         `/v1/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
         {},
-        // Expiring is idempotent at Stripe, and keying it means a retried call
-        // reads back the first answer rather than a refusal for a session the
-        // first call already closed.
         `cire-upgrade-expire-${sessionId}`,
       ).pipe(
         Effect.flatMap((payload) => {
@@ -747,10 +637,8 @@ export function createStripeClient(config: StripeConfig): StripeClient {
       return request(
         "POST",
         "/v1/refunds",
-        // No `amount`: a full refund of whatever the PaymentIntent took.
         { payment_intent: input.paymentIntentId, metadata: input.metadata },
         input.idempotencyKey,
-        // NO `stripeAccount`: the charge is the platform's, so its refund is.
       ).pipe(
         Effect.flatMap((payload) => {
           const refund = payload as { id?: unknown; status?: unknown };
@@ -786,9 +674,6 @@ export function createStripeClient(config: StripeConfig): StripeClient {
       return request("GET", `/v1/prices/${encodeURIComponent(priceId)}`).pipe(
         Effect.flatMap((payload) => {
           const price = payload as { unit_amount?: unknown; currency?: unknown };
-          // `unit_amount` is null on a tiered or metered price, which is not
-          // something an upgrade can be priced with — a misconfigured Price id
-          // is a failure, not a zero.
           return typeof price?.unit_amount === "number" && typeof price.currency === "string"
             ? Effect.succeed({
                 unitAmountMinor: price.unit_amount,
@@ -820,7 +705,6 @@ export function createStripeClient(config: StripeConfig): StripeClient {
  */
 export function createStripeClientFromEnv(
   env: { STRIPE_SECRET_KEY?: string },
-  /** The local stand-in's API origin; only `local.ts` passes one. */
   local: { apiBase?: string } = {},
 ): StripeClient | null {
   const key = env.STRIPE_SECRET_KEY?.trim();
@@ -828,7 +712,6 @@ export function createStripeClientFromEnv(
   return createStripeClient({ secretKey: key, apiBase: local.apiBase });
 }
 
-/** Parsed `Stripe-Signature`: the timestamp it was signed at, and the v1 digests. */
 interface ParsedSignatureHeader {
   timestamp: number;
   signatures: string[];
@@ -843,15 +726,12 @@ function parseSignatureHeader(header: string): ParsedSignatureHeader | null {
       const parsed = Number.parseInt(value, 10);
       if (Number.isFinite(parsed)) timestamp = parsed;
     }
-    // v0 is the test-mode scheme and is deliberately ignored: only v1 is
-    // computed over the payload we are about to trust.
     if (key?.trim() === "v1" && value) signatures.push(value.trim());
   }
   if (timestamp === null || signatures.length === 0) return null;
   return { timestamp, signatures };
 }
 
-/** Length-independent, value-independent comparison of two hex digests. */
 function timingSafeEqualHex(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -891,9 +771,6 @@ export function verifyStripeWebhook(input: {
 }): Effect.Effect<unknown, StripeSignatureError> {
   return Effect.gen(function* () {
     if (!input.secret) {
-      // No signing secret configured ⇒ nothing can be verified, so nothing is
-      // accepted. The alternative — trusting the body — is how a webhook
-      // endpoint becomes an unauthenticated write API.
       return yield* Effect.fail(new StripeSignatureError({ reason: "unconfigured" }));
     }
     if (!input.signatureHeader) {
@@ -924,9 +801,7 @@ export function verifyStripeWebhook(input: {
       ),
     );
     const expected = toHex(digest);
-    // Stripe sends several v1 digests while a secret is being rotated; any one
-    // matching is a valid delivery. Every candidate is compared — no early
-    // return on the first match — so the loop's timing says nothing about which.
+    // WARNING: compare every signature with no early exit, so the loop's timing never shows which one matched.
     let matched = false;
     for (const candidate of parsed.signatures) {
       if (timingSafeEqualHex(candidate, expected)) matched = true;
@@ -935,8 +810,6 @@ export function verifyStripeWebhook(input: {
 
     return yield* Effect.try({
       try: () => JSON.parse(input.payload) as unknown,
-      // A signed body that is not JSON cannot happen from Stripe; treating it
-      // as malformed rather than throwing keeps the route's failure set closed.
       catch: () => new StripeSignatureError({ reason: "malformed" }),
     });
   });

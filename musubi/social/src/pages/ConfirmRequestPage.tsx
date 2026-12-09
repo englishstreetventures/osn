@@ -20,7 +20,6 @@ import { createStepUp } from "../lib/step-up";
 
 const TITLE = "Confirm a request";
 
-/** What each purpose an app may ask for says, on the page and on the sheet. */
 const PURPOSE_COPY = {
   cire_app_delete: {
     app: "Cire",
@@ -34,7 +33,6 @@ const PURPOSE_COPY = {
   Record<
     StepUpPurpose,
     {
-      /** The app's name, where the page sends the person back to start again. */
       app: string;
       heading: string;
       asks: string;
@@ -47,17 +45,10 @@ const PURPOSE_COPY = {
 
 type CopiedPurpose = keyof typeof PURPOSE_COPY;
 
-/**
- * The placeholder's height in spacing steps: the ready card's, measured in
- * `tests/pages/ConfirmRequestPage.browser.test.tsx` (DESIGN.md §Layout, An
- * app's step-up request).
- */
 const CARD_HEIGHT = { desktop: 70, phone: 94.5 } as const;
 
-/** Why the last press of Confirm did not go through. */
 type Problem =
   | { readonly kind: "refused" }
-  /** A passkey added by emailed link, authenticator code or recovery, inside its hold. */
   | { readonly kind: "held"; readonly holdEndsAt: number }
   | { readonly kind: "line"; readonly text: string };
 
@@ -89,16 +80,13 @@ export function ConfirmRequestPage() {
   const [phase, setPhase] = createSignal<"idle" | "confirming" | "leaving">("idle");
   const [problem, setProblem] = createSignal<Problem | null>(null);
 
-  /** What the read answered, once it has: a request, or null for none. */
   const read = () => (request.state === "ready" ? request() : undefined);
   const known = (value: AppStepUpRequest): value is AppStepUpRequest & { purpose: CopiedPurpose } =>
     Object.hasOwn(PURPOSE_COPY, value.purpose);
-  /** The request on screen, once read and still open. */
   const open = () => {
     const value = read();
     return !ended() && value && known(value) ? value : null;
   };
-  /** No such request is open for this account: used, run out, or another's. */
   const gone = () => {
     const value = read();
     return ended() || value === null || (value !== undefined && !known(value));
@@ -132,7 +120,6 @@ export function ConfirmRequestPage() {
         return;
       }
       setPhase("leaving");
-      // The tab leaves for the app; the button stays busy until it has.
       if (!returnTo(answer.returnTo)) {
         setPhase("idle");
         setEnded(true);
@@ -172,8 +159,6 @@ export function ConfirmRequestPage() {
                 <p class="text-muted-foreground text-body">
                   {PURPOSE_COPY[current().purpose].does}
                 </p>
-                {/* Removing an app's data takes a passkey past its hold, so a
-                    person without one learns here how to get one. */}
                 <p class="text-muted-foreground text-body">
                   Confirming needs a passkey you added at least 3 days ago, or one you made when you
                   signed up. If you have none, add one in{" "}
@@ -240,7 +225,6 @@ export function ConfirmRequestPage() {
   );
 }
 
-/** The request's card: its heading, why the last press failed, then the rest. */
 function RequestCard(props: {
   heading: string;
   app: string;
@@ -275,11 +259,6 @@ function RequestCard(props: {
   );
 }
 
-/**
- * When a passkey's hold ends, as a day and a clock time in the reader's
- * locale and zone: the hold ends at an instant, so a day alone could send the
- * person back too early on it.
- */
 function HoldEnd(props: { at: number }) {
   const when = () => new Date(props.at * 1_000);
   return (
@@ -289,7 +268,6 @@ function HoldEnd(props: { at: number }) {
   );
 }
 
-/** The copy map's sentence after the lead, only when it adds something: a wait, or the connection. */
 function loadDetail(err: unknown): string {
   const status = err instanceof StepUpError ? err.status : undefined;
   return status === 429 || status === 0 ? ` ${describeAuthError(err)}` : "";

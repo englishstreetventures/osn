@@ -1,6 +1,6 @@
 {
   "name": "@shared/ui",
-  "version": "0.24.2",
+  "version": "0.24.3",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -53,8 +53,8 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
-    "test": "bunx --bun vitest --project unit",
-    "test:run": "bunx --bun vitest run --project unit",
+    "test": "bunx --bun vitest --project 'unit*'",
+    "test:run": "bunx --bun vitest run --project 'unit*'",
     "test:browser": "bunx --bun vitest run --project browser"
   },
   "dependencies": {

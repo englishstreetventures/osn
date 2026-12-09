@@ -8,19 +8,6 @@ import { hardDeleteAccount } from "../../src/services/account-erasure";
 import { createTestLayer } from "../helpers/db";
 import { type Answer, type Mem, list, model, seeded } from "./model";
 
-/**
- * Who an organisation passes to at its owner's hard delete
- * (laws/account-deletion/succession.bend) against hardDeleteAccount on
- * bun:sqlite. Each case seeds one organisation owned by a profile of the
- * account being erased, its members in order of joining (the owner's own
- * membership first, the account's other profiles among them), and the answer
- * stored on the job, then compares the organisation's owner after the hard
- * delete with the model's heir: the same profile, or the organisation gone.
- *
- * Profiles are numbered; profile `p` of account `a` is `usr_<p>` of
- * `acc_<a>`, and account 0 is the one erased.
- */
-
 const NOW = 2_000_000_000;
 const GONE = 0;
 
@@ -47,10 +34,6 @@ const stored = (orgId: string, ans: Answer): string | null => {
   }
 };
 
-/**
- * Whether the hard delete ran, and the organisation's owner after it, as a
- * profile number, or null when the organisation went.
- */
 async function throughHardDelete(
   members: Mem[],
   ans: Answer,

@@ -1,9 +1,3 @@
-// Pure-function tests for countWarnings() — no oxlint invocation, no
-// subprocess, no bun install required (matches every other file under
-// scripts/: bun:test, Bun/Node built-ins, and lint-warning-count.ts itself).
-// See .cli.test.ts for the import.meta.main CLI entry point this file's
-// functions feed.
-
 import { describe, expect, test } from "bun:test";
 
 import { countWarnings, type OxlintReport } from "../lint-warning-count";
@@ -26,11 +20,6 @@ describe("countWarnings", () => {
     expect(countWarnings(report).total).toBe(2);
   });
 
-  // The whole reason to filter on the `severity` field rather than grepping
-  // the word "warning": a diagnostic's own rule code (or message, which this
-  // type does not model) can contain that word without being
-  // warning-severity, and vice versa. This asserts the field, not the text,
-  // decides.
   test("does not match on the word 'warning' appearing in a rule code", () => {
     const report: OxlintReport = {
       diagnostics: [
@@ -65,11 +54,6 @@ describe("countWarnings", () => {
     expect(countWarnings({ diagnostics: [] }).total).toBe(0);
   });
 
-  // A report shaped unexpectedly (missing/non-array `diagnostics`) is not
-  // this function's job to reject — the CLI entry point already validated
-  // the JSON parsed at all. Treating it as zero diagnostics rather than
-  // throwing keeps this function total, which the CLI test covers by giving
-  // it exactly this shape.
   test("a missing diagnostics field counts zero rather than throwing", () => {
     expect(countWarnings({}).total).toBe(0);
   });

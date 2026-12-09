@@ -5,17 +5,6 @@ import { authFetchSpy, expectAllThroughAuthFetch } from "./helpers/auth-fetch-sp
 
 const authFetch = authFetchSpy();
 
-/**
- * Wire-contract tests for `createPasskeysClient`. Mirrors the
- * stubFetch harness used in `login.test.ts`. Catches silent drift on:
- *   • HTTP verb + path
- *   • no Authorization of its own (authFetch supplies it); X-Step-Up-Token on delete
- *   • `credentials: "include"` flag (HttpOnly session cookie)
- *   • request / response bodies
- *   • error shape propagation as PasskeysError
- *   • :id path encoding
- */
-
 const config = { issuerUrl: "https://osn.example.com", authFetch };
 
 interface FetchCall {
@@ -207,8 +196,6 @@ describe("createPasskeysClient", () => {
       expect(calls[0]!.init?.credentials).toBe("include");
     });
 
-    // A 2xx with no string `passkeyId` still surfaces as PasskeysError. The
-    // refusal before it (`!res.ok`) is client-errors' "P1 passkeys.registerComplete".
     it("throws PasskeysError on 2xx when passkeyId is absent / wrong type", async () => {
       stubFetch(() => jsonResponse({ ok: true }, { status: 200 }));
       await expect(

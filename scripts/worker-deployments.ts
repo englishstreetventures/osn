@@ -1,55 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Record each Worker's newest deployment before a stack deploy, and name the
- * deployment the deploy made after it.
- *
- * Alchemy reports no version id for a normal deploy, and uploads nothing for a
- * Worker it finds unchanged. So each stack job in .github/workflows/deploy.yml
- * and .github/workflows/production-release.yml snapshots its Workers' newest
- * deployments before the deploy and compares after; each smoke step takes the
- * answer as SMOKE_DEPLOYMENT, and scripts/smoke-check.ts rolls back only that
- * deployment, and never a Worker the deploy left unchanged.
- *
- * `--tier production` (anywhere after the command) reads the production
- * Workers the production stacks deploy (SMOKE_TARGETS' `production`);
- * without it, the dev Workers.
- *
- *   bun run scripts/worker-deployments.ts snapshot <file> <surface>...
- *     Writes {"<surface>": "<newest deployment id>" | null} to <file>; null for
- *     a Worker that does not exist yet or has no deployment. Writes
- *     `force=true` to $GITHUB_OUTPUT when any listed Worker's newest
- *     deployment is a smoke check's rollback, naming each such Worker, and
- *     `force=false` otherwise. Alchemy plans against its own state, which
- *     still names the version a rollback replaced, so it would leave that
- *     Worker as it is; with `force=true` the stack job deploys with --force,
- *     re-uploading what the commit declares.
- *   bun run scripts/worker-deployments.ts compare <file> <surface>...
- *     Writes `<surface>_deployment=<value>` to $GITHUB_OUTPUT for every
- *     surface: the newest deployment's id, `unchanged` when that is the one
- *     <file> recorded, or `unknown` when the Worker cannot be read or has no
- *     deployment after the deploy. Every line is written before it exits 1
- *     for an `unknown`.
- *   bun run scripts/worker-deployments.ts domains <file> --tier production <surface>...
- *     Writes {"<surface>": ["<host>", ...]} to <file>: the custom domains
- *     each production Worker holds now, sorted; none for a Worker that
- *     does not exist yet. The plan guard (`plan:guard -- --domains <file>`)
- *     reads it to show and judge the domain change a plan makes, which the
- *     plan's own text does not show. Production only. On any read that fails
- *     it writes nothing and exits 1.
- *
- * Environment:
- *   CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
- *                       the tier's account's credentials, sent only to
- *                       api.cloudflare.com to list each Worker's deployments.
- *                       No message carries either.
- *   GITHUB_OUTPUT       receives the output lines (stdout when unset).
- *
- * Each read of a Worker's deployments or domains is tried up to three times,
- * 1 s then 2 s apart, after a network error, a timeout, a 429 or a 5xx.
- *
- * Exit codes: 0 done; 1 the Cloudflare API failed (snapshot then writes
- * nothing); 2 a usage error, before any request.
- */
 
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -68,7 +17,6 @@ import {
   workerDomains,
 } from "./smoke-check";
 
-/** The Worker a stack deploys for `surface` on `tier`, or undefined when it deploys none. */
 function stackWorker(surface: string, tier: "dev" | "production"): string | undefined {
   if (!isSurfaceKey(surface)) return undefined;
   return tier === "production" ? productionTarget(surface)?.worker : devTarget(surface)?.worker;
@@ -85,7 +33,6 @@ export function redact(text: string, token: string): string {
 
 type Newest =
   | { readonly kind: "found"; readonly deployment: Deployment }
-  /** The Worker does not exist, or has no deployment. */
   | { readonly kind: "none" }
   | { readonly kind: "failed"; readonly reason: string };
 
@@ -104,7 +51,6 @@ async function newestOf(api: Cloudflare, worker: string): Promise<Newest> {
   return { kind: "found", deployment: newest };
 }
 
-/** The snapshot `snapshot` wrote, or undefined when the file is not one. */
 function readSnapshot(file: string): ReadonlyMap<string, string | null> | undefined {
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8")) as object | null;

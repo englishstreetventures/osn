@@ -1,17 +1,3 @@
-/**
- * The invite builder's shared form primitives: labelled text inputs and
- * textareas (with live character counters against the server caps), closed-set
- * dropdowns, range sliders, the per-section visibility switch, and
- * the section-card chrome every builder section shares. `EventTable`'s image field
- * imitates patterns from here — if a primitive grows a second consumer, move
- * it to the shared component library rather than copying it again.
- *
- * Label styling: field labels are sentence-case at a readable size — the
- * tracked micro-caps treatment is reserved for the fieldset legends
- * (`SectionCard`), where it is chrome rather than the primary label of an
- * input the organiser is actively filling in.
- */
-
 import type { SectionState } from "@cire/theme";
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
@@ -25,11 +11,6 @@ import { createUniqueId, For, type JSX, Show } from "solid-js";
 
 const LABEL_CLASS = "font-body text-text-muted text-ui-sm";
 
-/**
- * Live length counter against a field's server cap (`COPY_CAPS`). Textareas
- * show it always; single-line inputs only once the value nears the cap, so
- * short fields aren't cluttered by a counter nobody needs.
- */
 function CapCounter(props: { length: number; max: number; always?: boolean }) {
   const visible = () => (props.always ?? false) || props.length >= props.max * 0.7;
   return (
@@ -56,8 +37,6 @@ export function TextField(props: {
    *  `maxlength` and surfaced as a counter when the value nears it. */
   maxLength?: number;
 }) {
-  // Explicit for/id (not a wrapping label): the counter shares the label row,
-  // and inside a wrapping <label> its text would pollute the accessible name.
   const id = createUniqueId();
   return (
     <div class="flex flex-col gap-1.5">
@@ -108,11 +87,6 @@ export function TextAreaField(props: {
         value={props.value}
         maxlength={props.maxLength}
         onInput={(e) => props.onInput(e.currentTarget.value)}
-        // The invite builder is a module view, and every module view renders
-        // inside `ModuleShell`'s auto-sized frame, whose reflow guard keys
-        // on width only — a user-resizable textarea in here would have a
-        // height-only drag misread as a content swap and trigger continuous
-        // relayout, so this must stay resize-none.
         resize="none"
       />
       <Show when={props.hint}>
@@ -230,17 +204,9 @@ interface SectionVisibility {
   offNote?: string;
 }
 
-// The last sentence is deliberate: the invite stops showing the section, but a
-// photo already uploaded to it keeps serving at its own address, which the
-// builder's thumbnail uses too. Switching off must not read as making it private.
 const DEFAULT_OFF_NOTE =
   "Switched off. Guests won't see this section on the invite; everything in it is kept for when you switch it back on. Switching off hides the section — it does not make its photo private.";
 
-/**
- * The reason a switchable section is hidden, in words, under its switch: switched
- * on but empty says what to add; switched off says the content is kept. Nothing
- * while the section is shown.
- */
 function VisibilityReason(props: { visibility: SectionVisibility }) {
   return (
     <Show when={props.visibility.state !== "shown"}>
@@ -300,8 +266,6 @@ export function SectionCard(props: {
       data-state={props.visibility?.state}
       class="border-border flex flex-col gap-4 rounded-sm border p-4"
     >
-      {/* The legend's side padding opens the gap in the fieldset's border; the
-          label inside it is the eyebrow. */}
       <legend class="px-2">
         <Eyebrow as="span" tone="muted">
           {props.legend}
@@ -329,9 +293,6 @@ export function SectionCard(props: {
         <Show when={props.visibility}>
           {(visibility) => (
             <>
-              {/* Screen readers hear the state change while the organiser
-                  types (WCAG 4.1.3): a live region present from first render,
-                  visually hidden, since the tab and the switch already show it. */}
               <output data-section-status class="sr-only">
                 {SECTION_STATE_LABELS[visibility().state]}
               </output>

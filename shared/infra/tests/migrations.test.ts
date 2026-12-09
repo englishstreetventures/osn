@@ -17,11 +17,9 @@ import {
 } from "../src/migrations";
 import { cloudflareDir } from "./support/cloudflare-dir";
 
-// CRLF line endings and a multi-byte character, so a copy that rewrites text fails M3.
 const FIRST = "CREATE TABLE a (id INTEGER);\r\n-- café\r\n";
 const SECOND = "CREATE TABLE b (id INTEGER);\n--> statement-breakpoint\n";
 
-/** A Drizzle-shaped migrations directory, and a target an earlier run left a file in. */
 function fixture(): { readonly source: string; readonly target: string } {
   const root = mkdtempSync(join(tmpdir(), "migrations-"));
   const source = join(root, "drizzle");
@@ -104,7 +102,6 @@ describe("flattenMigrations", () => {
   });
 });
 
-/** A live directory and an archive beside it, as cire/db lays them out. */
 function archived(): {
   readonly source: string;
   readonly archive: string;
@@ -116,8 +113,6 @@ function archived(): {
   mkdirSync(source);
   mkdirSync(archive);
   writeFileSync(join(source, "0001_initial.sql"), "CREATE TABLE baseline (id INTEGER);\n");
-  // A byte-order mark and CRLF line endings: the inputs where reading the text
-  // and copying the bytes could disagree about a file's hash.
   writeFileSync(join(source, "0082_live.sql"), "﻿ALTER TABLE baseline ADD COLUMN b TEXT;\r\n");
   writeFileSync(join(source, "20261021132850_late.sql"), "CREATE INDEX i ON baseline (b);\n");
   writeFileSync(join(archive, "0001_initial.sql"), "CREATE TABLE original (id INTEGER);\n");
@@ -127,7 +122,6 @@ function archived(): {
   return { source, archive, target: join(root, ".generated", "migrations", "cire-db") };
 }
 
-/** The installed provider's own `@alchemy.run/sql/SqlFile`, the module a deploy lists and hashes with. */
 interface SqlFileModule {
   readonly listSqlFiles: (
     dir: string,
@@ -159,7 +153,6 @@ describe("production's migrations: the archive and the freeze", () => {
       );
       expect(archivedPlaceholder(name)).toBe(readFileSync(join(target, name), "utf8"));
     }
-    // Never the archived SQL itself: 0002 deletes rows, 0010 drops a table.
     expect(readFileSync(join(target, "0002_two.sql"), "utf8")).not.toContain("DELETE");
     expect(readFileSync(join(target, "0010_ten.sql"), "utf8")).not.toContain("DROP");
   });
@@ -207,8 +200,6 @@ describe("production's migrations: the archive and the freeze", () => {
     flattenMigrations({ source, target });
     expect(listing(target)).not.toContain(FREEZE_MIGRATION.name);
     flattenMigrations({ source, freeze: true, target });
-    // After every numbered chain, before every timestamped file: it applies
-    // first among the files a conversion release finds waiting.
     expect(FREEZE_MIGRATION.name).toBe("1000_freeze_wrangler_ledger.sql");
     const files = migrationFiles({ source, freeze: true }).map((file) => file.name);
     expect(files).toEqual([
@@ -228,11 +219,6 @@ describe("production's migrations: the archive and the freeze", () => {
   });
 });
 
-/**
- * cire/db after a squash: the live directory holds a new baseline and what
- * followed it; the archive's `long-lived/` holds the chain the squash moved out,
- * under the names and with the bytes dev's and production's ledgers recorded.
- */
 function squashed(): {
   readonly source: string;
   readonly longLived: string;
@@ -242,7 +228,6 @@ function squashed(): {
   const { source, archive, target } = archived();
   const longLived = join(archive, "long-lived");
   mkdirSync(longLived);
-  // The chain the squash moved: the previous baseline and the files after it.
   for (const name of ["0001_initial.sql", "0082_live.sql", "20261021132850_late.sql"]) {
     writeFileSync(join(longLived, name), readFileSync(join(source, name)));
   }
@@ -282,7 +267,6 @@ describe("a long-lived database's migrations after a squash", () => {
 
   test("M13: production's directory keeps every name and byte it held before the squash, placeholders only for names neither chain holds", () => {
     const { source, longLived, archive } = squashed();
-    // Before the squash production's live directory was what long-lived/ holds now.
     const before = byName(migrationFiles({ source: longLived, archive, freeze: true }));
     const after = byName(migrationFiles({ source, longLived, archive, freeze: true }));
     for (const [name, sql] of Object.entries(before))
@@ -298,8 +282,6 @@ describe("a long-lived database's migrations after a squash", () => {
 
   test("M14: a name both chains hold other than the live directory's first file is refused before the target is touched", () => {
     const { source, longLived, target } = squashed();
-    // A moved file put back into the live directory: dev and production would
-    // never run it, while a new database would.
     writeFileSync(join(source, "0082_live.sql"), "ALTER TABLE baseline ADD COLUMN b TEXT;\n");
     mkdirSync(target, { recursive: true });
     writeFileSync(join(target, "kept.sql"), "SELECT 1;\n");
@@ -310,8 +292,6 @@ describe("a long-lived database's migrations after a squash", () => {
 
   test("M16: a live directory whose baseline is not named as the long-lived chain's first file is refused, so the baseline never reaches a long-lived database as a new migration", () => {
     const { source, longLived, target } = squashed();
-    // The new baseline under another name: dev and production would apply
-    // the whole schema as a pending migration.
     rmSync(join(source, "0001_initial.sql"));
     writeFileSync(
       join(source, "0002_baseline.sql"),

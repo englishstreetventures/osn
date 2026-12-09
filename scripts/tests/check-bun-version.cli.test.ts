@@ -1,14 +1,3 @@
-// A local Bun that differs from `.bun-version` can fail a test that is green
-// in CI, which installs the pinned version, and the failure looks like a
-// regression. The SessionStart hook in .claude/settings.json runs
-// scripts/check-bun-version.sh so a session hears about the skew before it
-// trusts such a failure.
-//
-// These run the hook's command exactly as settings.json holds it, so a hook
-// that no longer reaches the script (its `|| true` would hide that) fails here.
-// A stand-in `bun` on PATH prints whatever version a test needs; the pin is
-// the real `.bun-version`.
-
 import { expect, test } from "bun:test";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,7 +25,6 @@ async function pinned(): Promise<string> {
   return (await readFile(join(REPO_ROOT, ".bun-version"), "utf8")).trim();
 }
 
-/** Runs the hook with only `binDir`, /usr/bin and /bin on PATH. */
 async function withBin(
   bunVersion: string | null,
   run: (env: Record<string, string>) => Promise<void>,
@@ -88,8 +76,6 @@ test("the hook prints nothing when the Bun on PATH is the pinned one", async () 
 test("the hook says Bun is missing, and still exits 0, when no bun is on PATH", async () => {
   const pin = await pinned();
   await withBin(null, async (env) => {
-    // A host with /usr/bin/bun cannot show this case; the test must not pass
-    // there for the wrong reason.
     const probe = await runShell("command -v bun", env);
     expect(probe.exitCode).not.toBe(0);
 

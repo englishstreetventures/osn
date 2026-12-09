@@ -18,10 +18,6 @@ class NotEventOwner extends Data.TaggedError("NotEventOwner")<{
   readonly eventId: string;
 }> {}
 
-// ---------------------------------------------------------------------------
-// Schemas
-// ---------------------------------------------------------------------------
-
 export const CommsChannelSchema = Schema.Literals(["sms", "email"]);
 type CommsChannel = Schema.Schema.Type<typeof CommsChannelSchema>;
 
@@ -38,10 +34,6 @@ const SendBlastSchema = Schema.Struct({
   channels: CommsChannelsSchema,
   body: Schema.NonEmptyString.check(Schema.isMaxLength(1600)),
 });
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 const genCommId = () => "evtcomm_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
 
@@ -75,15 +67,9 @@ export const parseCommsChannels = (raw: string | null): CommsChannel[] => {
     ) {
       return parsed as CommsChannel[];
     }
-  } catch {
-    // fall through
-  }
+  } catch {}
   return ["email"];
 };
-
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
 
 /**
  * Records a blast in the append-only log. The actual sending is STUBBED —
@@ -129,14 +115,6 @@ export const sendBlast = (
       catch: (cause) => new DatabaseError({ cause }),
     });
 
-    // STUB: when SMS/email providers land, dispatch here. Intentionally
-    // no logging — blast bodies frequently contain venue codes,
-    // addresses, or codes that should not land in stdout / log
-    // aggregation systems. Tests cover the contract directly via the
-    // returned `blasts` array.
-
-    // One counter increment per channel — a multi-channel blast counts
-    // as one write per channel in dashboards.
     const bodyBytes = new TextEncoder().encode(validated.body).length;
     for (const row of rows) {
       metricCommsBlastSent(row.channel, bodyBytes, "ok");
@@ -154,7 +132,7 @@ export const listBlasts = (
   limit = 10,
 ): Effect.Effect<EventComm[], EventNotFound | DatabaseError, Db> =>
   Effect.gen(function* () {
-    yield* loadEvent(eventId); // 404 if missing
+    yield* loadEvent(eventId);
     const { db } = yield* Db;
     const clamped = Math.min(Math.max(1, limit), 50);
     return yield* Effect.tryPromise({

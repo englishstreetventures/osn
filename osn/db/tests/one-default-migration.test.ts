@@ -7,11 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import { listMigrations, migrationStatements } from "../../../scripts/migration-files";
 
-// The migration that adds `users_one_default_per_account`, applied over rows
-// an older database can hold: it settles each account to exactly one default
-// before it builds the index, so it applies whatever the rows say, and the
-// index then refuses a second default.
-
 const MIGRATIONS_DIR = join(fileURLToPath(new URL(".", import.meta.url)), "..", "drizzle");
 const FILE = "20261115121831_users_one_default_per_account.sql";
 
@@ -21,7 +16,6 @@ function apply(db: Database, file: string) {
   }
 }
 
-/** A database migrated up to, not including, the file under test. */
 function before(): Database {
   const db = new Database(":memory:");
   for (const file of listMigrations(MIGRATIONS_DIR)) {

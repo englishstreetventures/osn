@@ -49,52 +49,16 @@ import { CapacityExceeded } from "../services/tiers";
 
 const ONE_MB = 1 * 1024 * 1024;
 
-/** Cap on the one untrusted value this body reflects (see below). */
 const MAX_REFLECTED_LABEL = 64;
 
 function truncateLabel(s: string): string {
   return s.length > MAX_REFLECTED_LABEL ? `${s.slice(0, MAX_REFLECTED_LABEL)}…` : s;
 }
-/**
- * The 422 body for a spreadsheet parse rejection, shared by preview and apply.
- *
- * Every locating detail the parser worked out — `reason`, 1-indexed
- * `row`/`column`, and which `sheet` it came from — is carried through, because
- * a bare `{error: "Malformed spreadsheet"}` tells an organiser nothing about
- * which of two files, which row, or what to change. (Preview used to omit
- * `column` and apply used to omit everything but `error`, so the same bad upload
- * produced two different, equally unhelpful bodies.) `snippet` is deliberately
- * NOT reflected: it is raw cell content from an untrusted upload.
- *
- * WHICH FIELDS ARE TRUSTED (the reason-lockdown contract in
- * `services/spreadsheet.ts`, stated precisely so it stays durable):
- *  - `reason` — a static literal from a closed union. Never cell content.
- *  - `sheet`, `row`, `column` (numeric) — structural metadata we computed.
- *  - `MissingRequiredColumn.column` — always a member of
- *    `REQUIRED_EVENT_COLUMNS`/`REQUIRED_GUEST_COLUMNS`, i.e. our own constant.
- *  - `UnmatchedEventColumn.column` — **untrusted**: a header cell copied
- *    verbatim out of the uploaded file. Reflected (the organiser needs to be
- *    told which heading didn't match) but TRUNCATED, since a cell may be up to
- *    `MAX_CELL_LENGTH`. It is the organiser's own upload coming back to them,
- *    and the client renders it through SolidJS text interpolation, which
- *    escapes — but a future renderer or log sink must treat it as untrusted.
- *  - `FormulaInjectionDetected.snippet` — untrusted, and withheld entirely.
- *
- * The wire body itself — the union of what the four branches below emit, named
- * so the contract above is a type rather than a comment. `reason` is only on a
- * `MalformedSpreadsheet`; `row`/`column` are absent on the two column errors;
- * `sheet` is always present (null when the parser didn't stamp one).
- */
 interface ParseErrorBody {
-  /** Static, organiser-facing headline for the tag. Never cell content. */
   error: string;
-  /** Static literal from a closed union — `MalformedSpreadsheet` only. */
   reason?: MalformedSpreadsheetReason;
-  /** 1-indexed row we computed, `null` for a whole-file failure. */
   row?: number | null;
-  /** 1-indexed column number, or the (truncated) header text for a column error. */
   column?: number | string | null;
-  /** Which uploaded sheet it came from, `null` when unstamped. */
   sheet: SheetKind | null;
 }
 
@@ -102,9 +66,6 @@ function parseErrorBody(e: SpreadsheetParseError): ParseErrorBody {
   const sheet = e.sheet ?? null;
   switch (e._tag) {
     case "MalformedSpreadsheet":
-      // Wire names stay `row`/`column`; the error's fields are `atRow`/`atColumn`
-      // so an unset coordinate can't read back as the runtime's own Error.column
-      // (see the note on MalformedSpreadsheet).
       return {
         error: "Malformed spreadsheet",
         reason: e.reason,
@@ -126,10 +87,6 @@ function parseErrorBody(e: SpreadsheetParseError): ParseErrorBody {
   }
 }
 
-/**
- * Catch every spreadsheet parse error onto the shared 422 body. One handler for
- * both verbs, so preview and apply can't drift on what they report again.
- */
 function catchParseErrors(set: { status?: number | string }) {
   const handle = (e: SpreadsheetParseError) =>
     Effect.gen(function* () {
@@ -151,8 +108,6 @@ function catchParseErrors(set: { status?: number | string }) {
   };
 }
 
-/** The plan the preview returns: everything but the address writes and
- *  their attestation digest. */
 function planWithoutEmails(
   plan: ImportPlan,
 ): Omit<ImportPlan, "emailWrites" | "emailAttestationDigest"> {
@@ -160,32 +115,17 @@ function planWithoutEmails(
   return rest;
 }
 
-/**
- * How a change's addresses are reconciled, from the door it came through: an
- * editor save may remove an address a guest gave themselves; a spreadsheet
- * never touches one ({@link EmailMode}).
- */
 function emailModeFor(kind: "import" | "editor"): EmailMode {
   return kind === "editor" ? "editor" : "upload";
 }
 
-// Sentinel parse hook: stops Elysia from consuming the body so handlers can
-// parse it by hand — a malformed payload degrades to the schema's 400 instead
-// of Elysia's parser error.
 const manualParse = { parse: () => ({}) };
 
-/**
- * The 402 a change answers when it would take the wedding past its tier's guest
- * cap. `tier` is the lowest tier whose cap would hold the change, or `null`
- * when even the top tier's would not. `entitlement: "capacity"` stays for a
- * portal build that reads it rather than `tier`. An apply refused while it was
- * writing adds `reason: "head_moved"` (see the apply route).
- */
 function paymentRequired(set: { status?: number | string }, e: CapacityExceeded) {
   set.status = 402;
   return {
     error: "payment_required",
-    // Removed by englishstreetventures/osn#1315.
+    // DEFER: the legacy entitlement field stays until englishstreetventures/osn#1315 lands.
     entitlement: "capacity",
     tier: e.requiredTier,
     limit: e.limit,
@@ -193,25 +133,11 @@ function paymentRequired(set: { status?: number | string }, e: CapacityExceeded)
   } as const;
 }
 
-/**
- * The 409 for an editor draft built against state that has since changed —
- * one body for every way that is detected (the draft's base revision is no
- * longer the head, or a row it names is gone), because the remedy is the same:
- * reload the editor and redo the edit. Refusing beats applying: with no name
- * fallback, a row the draft never saw reads as a removal and a row it names
- * that is gone reads as remove+create, dropping RSVPs and claim codes the
- * organiser never asked to touch.
- */
 function staleDraft(set: { status?: number | string }) {
   set.status = 409;
   return { error: "State changed — reload the editor", reason: "stale_draft" as const };
 }
 
-/**
- * The 409 for a preview at least {@link PREVIEW_EXPIRES_AFTER_MS} old. The
- * remedy is a new preview: the portal sends the organiser back to upload the
- * sheet, or save the editor draft, again.
- */
 function previewExpired(set: { status?: number | string }) {
   set.status = 409;
   return {
@@ -237,36 +163,11 @@ export function claimRefused(set: { status?: number | string }, e: ChangeConflic
     : { error: retry, reason: "head_moved" as const };
 }
 
-/**
- * The change persisted-state summary carries the optimistic-concurrency token +
- * provenance toggle captured at PREVIEW, alongside the diff counts. Read back at
- * apply so the re-diff uses the same `removeManual` and the 409 guard compares
- * against the `baseRevision` the preview was computed at.
- */
 interface ChangeSummary {
   baseRevision: string;
   removeManual: boolean;
-  /**
-   * Whether an id-less desired row may match an existing row by name. Persisted
-   * so the apply-time re-diff matches exactly as the preview did. A row written
-   * before this field existed has none — apply then derives it from the change's
-   * `kind`, which is a column and always right.
-   */
   matchByName?: boolean;
-  /**
-   * Which halves of the wedding the change is authoritative over — `"both"`
-   * for a two-sheet upload, one half for a single sheet or an editor save. Read
-   * back at apply so the re-diff manages exactly the halves the preview did, and
-   * at revert (`storedRevertScope`) so a revert restores only those halves. A
-   * row written before scopes existed has none: apply then refuses an editor
-   * row and treats a sheet as `"both"`; revert restores both.
-   */
   scope?: ChangeScope;
-  /**
-   * The plan's `emailAttestationDigest`: which addresses the preview showed
-   * as set on the organiser's word, and which of them a guest had withdrawn.
-   * Absent when it set none. Apply refuses a re-diff whose digest differs.
-   */
   emailAttestationDigest?: string;
   eventCreates: number;
   eventUpdates: number;
@@ -279,22 +180,6 @@ interface ChangeSummary {
   guestUpdates: number;
 }
 
-/**
- * Re-derive the DesiredState an apply must re-diff, from the change row's stored
- * inputs. Both front doors persist their input at preview under the row's
- * `eventsR2Key`/`guestsR2Key`:
- *  - `kind = 'import'` — the uploaded CSVs (re-parsed, exactly the import). A
- *    single-sheet upload stored `""` in the slot it didn't carry, so `scope`
- *    (not the stored bytes) decides which slots are read.
- *  - `kind = 'editor'` — the DesiredState JSON in the events key (guests key is
- *    an empty sentinel); JSON-decoded back to a DesiredState.
- *
- * Re-reading at apply is the TOCTOU defence: the DB may have shifted since
- * preview, so the plan is always freshly diffed against live state. For a
- * guests-only change the event list is re-hydrated from LIVE state here too — an
- * event added between preview and apply is therefore a column the guest sheet
- * *could* have resolved, never a stale snapshot.
- */
 function desiredStateFromRow(
   row: {
     kind: "import" | "editor";
@@ -383,8 +268,6 @@ export const createOrganiserChangeRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          // A cached copy would pin an editor to a revision that is no longer
-          // the head, and every save it then made would be refused as stale.
           set.headers["cache-control"] = "no-store";
           return runCire(
             headRevision(weddingId).pipe(
@@ -401,9 +284,6 @@ export const createOrganiserChangeRoutes = (
               return { error: "Internal error" };
             }
 
-            // Content-Length pre-check — reject obviously-oversized payloads
-            // BEFORE paying to parse JSON. The post-parse byte check below is a
-            // backup (some CDNs strip / lie about Content-Length).
             const contentLengthHeader = request.headers.get("content-length");
             if (contentLengthHeader) {
               const declared = Number.parseInt(contentLengthHeader, 10);
@@ -417,19 +297,10 @@ export const createOrganiserChangeRoutes = (
 
             return runCire(
               Effect.gen(function* () {
-                // Capture the head BEFORE diffing so a concurrent apply between
-                // this read and the client's later apply is what trips the 409,
-                // never our own diff reads.
                 const baseRevision = yield* headRevision(weddingId);
 
                 const decoded = yield* decodeChangeBody(raw, weddingId);
 
-                // An editor draft is only as current as the load it was seeded
-                // from. A change committed since then — a household a co-host
-                // added, a revert that brought rows back — is absent from the
-                // draft without the organiser having removed it, and the editor
-                // door reads absence as removal. So the draft must have been
-                // loaded at the current head.
                 if (decoded.baseRevision !== null && decoded.baseRevision !== baseRevision) {
                   yield* Effect.logWarning("change refused: draft older than the latest change", {
                     changeKind: "editor",
@@ -437,11 +308,6 @@ export const createOrganiserChangeRoutes = (
                   return staleDraft(set);
                 }
 
-                // Persist the change's input for the apply-time re-diff. Import:
-                // the uploaded CSVs, with `""` in the slot of a sheet the
-                // organiser didn't upload (the row's `scope` is what marks it
-                // as absent rather than empty). Editor: the DesiredState JSON in
-                // the events slot (guests slot empty), with a byte cap on both.
                 const changeId = crypto.randomUUID();
                 const eventsPayload = decoded.uploadedCsv
                   ? (decoded.uploadedCsv.eventsCsv ?? "")
@@ -473,8 +339,6 @@ export const createOrganiserChangeRoutes = (
                   ),
                 );
 
-                // Stored only once the diff has taken the change, so a refused
-                // preview leaves nothing in R2 for the reconciler to sweep.
                 const { eventsKey, guestsKey } = yield* storeUpload(
                   eventsPayload,
                   guestsPayload,
@@ -524,18 +388,11 @@ export const createOrganiserChangeRoutes = (
                 return {
                   changeId,
                   baseRevision,
-                  // Echoed so the preview UI can say WHICH halves this change
-                  // touches ("guests only — your schedule is untouched") rather
-                  // than leaving an organiser to infer it from empty counts.
                   scope: decoded.scope,
-                  // Non-null when an editor save empties every event or every
-                  // household. The preview shows it; apply wants it echoed back.
                   clears:
                     decoded.kind === "editor"
                       ? clearedHalves(decoded.desiredState, plan, decoded.scope)
                       : null,
-                  // The address writes stay server-side: apply re-diffs, and
-                  // the portal reads only `emailAttestations`.
                   plan: {
                     ...planWithoutEmails(plan),
                     eventCreates: [...plan.eventCreates],
@@ -552,9 +409,6 @@ export const createOrganiserChangeRoutes = (
                     warnings: [...plan.warnings],
                   },
                   warnings: [...plan.warnings],
-                  // How many addresses this change sets on the organiser's
-                  // word. Above zero, the preview shows the attestation and
-                  // apply wants `emailAttestation` back.
                   emailAttestations: emailsNeedingAttestation(plan),
                 };
               }).pipe(
@@ -569,7 +423,6 @@ export const createOrganiserChangeRoutes = (
                 Effect.catchTags(catchParseErrors(set)),
                 Effect.catchTag("MovedSinceRead", () =>
                   Effect.gen(function* () {
-                    // The rows the field check read are newer than the draft.
                     yield* Effect.logWarning("change refused: draft older than the latest change", {
                       changeKind: "editor",
                     });
@@ -588,8 +441,6 @@ export const createOrganiserChangeRoutes = (
                 ),
                 Effect.catchTag("StaleDesiredState", (e) =>
                   Effect.gen(function* () {
-                    // The draft names rows or events that no longer resolve, so it
-                    // was built against state someone else has since changed.
                     yield* Effect.logWarning("change refused: stale desired state", {
                       changeKind: "editor",
                       unresolved: e.unresolved,
@@ -624,8 +475,6 @@ export const createOrganiserChangeRoutes = (
                   yield* Schema.decodeUnknownEffect(ApplyBody)(raw);
                 const dbService = yield* DbService;
 
-                // The wedding's head rides along in the same read, so the
-                // stale-preview refusal below costs no statement of its own.
                 const [found] = yield* dbQuery(() =>
                   dbService
                     .select({ change: imports, head: weddings.changeRev })
@@ -634,7 +483,6 @@ export const createOrganiserChangeRoutes = (
                     .where(eq(imports.id, changeId))
                     .all(),
                 );
-                // A foreign wedding's change is indistinguishable from a missing one.
                 if (!found || found.change.weddingId !== weddingId) {
                   set.status = 404;
                   return { error: "Change not found" };
@@ -645,11 +493,6 @@ export const createOrganiserChangeRoutes = (
                   return { error: "Change is not in preview status" };
                 }
 
-                // ── Optimistic concurrency (§6) ─────────────────────────────
-                // The `baseRevision` the previewer saw is stamped on the row.
-                // If the wedding's head moved since (a co-host applied in
-                // between), 409 so the organiser re-previews against fresh
-                // state instead of silently over-writing the other edit.
                 const stored = (() => {
                   try {
                     return JSON.parse(row.summary) as Partial<ChangeSummary>;
@@ -657,8 +500,6 @@ export const createOrganiserChangeRoutes = (
                     return {} as Partial<ChangeSummary>;
                   }
                 })();
-                // A row with no stored head can never match one, so it is
-                // refused here and the organiser re-previews.
                 const baseRevision = stored.baseRevision ?? "";
                 const currentHead = String(found.head);
                 if (currentHead !== baseRevision) {
@@ -671,14 +512,6 @@ export const createOrganiserChangeRoutes = (
                   };
                 }
 
-                // ── Expiry ──────────────────────────────────────────────────
-                // A preview this old is refused before anything below reads
-                // or writes R2. `captureBeforeImage` checks the same age again
-                // just before it stores, so no store of this change's
-                // before-image comes later than `PREVIEW_EXPIRES_AFTER_MS`
-                // after the preview. After the head check: when both hold,
-                // `head_moved` is what lets an editor reload with its edits
-                // kept.
                 if (Date.now() - row.uploadedAt >= PREVIEW_EXPIRES_AFTER_MS) {
                   yield* Effect.logWarning("change refused: preview expired", {
                     changeKind: row.kind,
@@ -686,23 +519,6 @@ export const createOrganiserChangeRoutes = (
                   return previewExpired(set);
                 }
 
-                // Re-derive the desired state from the row's stored input and
-                // re-diff against LIVE state (TOCTOU defence), honouring the
-                // provenance toggle AND the scope captured at preview.
-                // Decoded, not asserted: `summary` is JSON off a DB row, so a
-                // legacy or corrupt value must never reach the `!==` tests that
-                // derive `manageEvents`/`manageGuests` from it.
-                //
-                // What an undecodable scope falls back to depends on the row's
-                // kind, because `"both"` is only conservative for a SHEET. An
-                // import row carries both CSV slots, so managing both halves
-                // degrades to re-parsing an empty slot and 422ing. An EDITOR row
-                // does not: the events editor stores `families: []` alongside
-                // `removeManual: true` and `matchByName: false`, so widening its
-                // scope to `"both"` turns every household into a removal and
-                // cascades its guests, RSVPs and live claim codes. There is no
-                // safe value to guess there, so the apply is refused and the
-                // organiser re-previews — a preview row is cheap to remake.
                 const storedScope = Schema.decodeUnknownOption(ChangeScope)(stored.scope);
                 if (row.kind === "editor" && Option.isNone(storedScope)) {
                   set.status = 409;
@@ -715,36 +531,18 @@ export const createOrganiserChangeRoutes = (
                   desired.families as ParsedFamily[],
                   weddingId,
                   {
-                    // Decoded for the same reason as `matchByName` below: this
-                    // is untyped JSON off `row.summary`, and `??` only guards
-                    // nullish, so a stored `"false"`, `1` or `{}` is truthy and
-                    // reaches the removal loop in `diffAgainstDb`. Anything that
-                    // is not a real boolean means the summary is not what this
-                    // code thinks it is, so fall back to the safe `false`.
                     removeManual: Option.getOrElse(
                       Schema.decodeUnknownOption(Schema.Boolean)(stored.removeManual),
                       () => false,
                     ),
                     scope,
-                    // Decoded, not asserted — same rule as `scope` above, and it
-                    // matters more here: `??` only guards nullish, so a corrupt
-                    // falsy-but-present value (`0`, `""`) would sail through and
-                    // turn an IMPORT re-diff id-authoritative, making every id-less
-                    // sheet row a create and every existing row a removal. A row
-                    // written before this field existed falls back to the change's
-                    // `kind`: an editor save is id-authoritative, a sheet is not.
                     matchByName: Option.getOrElse(
                       Schema.decodeUnknownOption(Schema.Boolean)(stored.matchByName),
                       () => row.kind !== "editor",
                     ),
-                    // From the column, as the preview's was from the body:
-                    // an editor save's new rows are `'manual'`.
                     createSource: createSourceFor(row.kind),
                     emails: emailModeFor(row.kind),
-                    // The organiser saw the warnings on the preview; the apply
-                    // reads nothing only they need.
                     warnings: false,
-                    // Held again against the rows as they are now, as at preview.
                     holdChangedEventFields: row.kind === "editor",
                   },
                 ).pipe(
@@ -753,12 +551,6 @@ export const createOrganiserChangeRoutes = (
                   ),
                 );
 
-                // The attestation covers the addresses the preview showed, with
-                // every withdrawal among them in view. A guest's own change
-                // does not move the head, so the re-diff can set an address
-                // the preview neither counted nor warned about; then the
-                // preview is out of date. Refused before the claim, so nothing
-                // is checkpointed or written.
                 const previewedDigest = Option.getOrUndefined(
                   Schema.decodeUnknownOption(Schema.String)(stored.emailAttestationDigest),
                 );
@@ -771,10 +563,6 @@ export const createOrganiserChangeRoutes = (
                   return { error: "State changed — re-preview" };
                 }
 
-                // An address set on the organiser's word stands on their
-                // attestation that the guest agreed, naming the words the
-                // portal showed. Refused before the claim, so nothing is
-                // checkpointed or written.
                 if (
                   emailsNeedingAttestation(plan) > 0 &&
                   emailAttestation !== ORGANISER_EMAIL_ATTESTATION.version
@@ -788,11 +576,6 @@ export const createOrganiserChangeRoutes = (
                   };
                 }
 
-                // An editor save that empties every event or every household is
-                // applied only when the request echoes the counts the preview
-                // showed. The organiser's protection is the preview naming the
-                // loss; this stops a caller that never showed it. Counts that no
-                // longer match mean the preview itself is out of date.
                 if (row.kind === "editor") {
                   const clears = clearedHalves(desired, plan, scope);
                   if (clears !== null) {
@@ -823,16 +606,8 @@ export const createOrganiserChangeRoutes = (
                   }
                 }
 
-                // Take the wedding at the head the preview ran at, before the
-                // first write. The head check above is only a fast refusal:
-                // two applies can both pass it, and only one of them gets the
-                // claim. No other apply or revert writes the wedding while it
-                // is held, so a replay of this change cannot capture its
-                // before-image over this one's.
                 const claim = yield* claimChanges(weddingId, baseRevision);
 
-                // The tasks linked to the events this change removes: how many
-                // go with them and how many stay, for the revert's warning.
                 const linked = plan.linkedTasks ?? [];
                 const chosen = new Set(removeLinkedTasks ?? []);
                 const linkedRemoved = linked.filter((t) => chosen.has(t.id)).length;
@@ -844,13 +619,6 @@ export const createOrganiserChangeRoutes = (
                   plan.eventCreates.length + plan.eventUpdates.length + plan.eventRemoves.length >
                   0;
 
-                // E3 checkpoint: snapshot the pre-change state at full fidelity
-                // as this change's before-image, then apply, then prune. The
-                // head move, the claim's release and the status flip ride in
-                // applyImport's FINAL batch (its `finalize` statements), so the
-                // data and the row reading `applied` commit together. The claim
-                // statement goes first: if the claim has been lost it fails the
-                // batch before the status flip.
                 const summary = yield* underClaim(
                   claim,
                   Effect.gen(function* () {
@@ -878,13 +646,11 @@ export const createOrganiserChangeRoutes = (
                       },
                     );
                   }),
-                  // All three are raised before any data statement is sent.
                   (e) =>
                     e._tag === "R2Error" ||
                     e._tag === "CapacityExceeded" ||
                     e._tag === "PreviewExpired",
                 ).pipe(
-                  // A failed write set may have committed its first batches.
                   Effect.tapError((e) =>
                     e._tag === "ImportError" && touchesSchedule
                       ? signals.tasksChanged(weddingId, request)
@@ -895,8 +661,6 @@ export const createOrganiserChangeRoutes = (
 
                 yield* pruneBeforeImages(weddingId, r2 as DeletableBucket | undefined);
 
-                // The head the editor's reload builds its next draft on, so it
-                // need not ask for it again.
                 return { summary, revision: committedRevision(claim) };
               }).pipe(
                 Effect.provideService(DbService, db),
@@ -910,8 +674,6 @@ export const createOrganiserChangeRoutes = (
                 Effect.catchTags(catchParseErrors(set)),
                 Effect.catchTag("MovedSinceRead", (e) =>
                   Effect.sync(() => {
-                    // The rows the field check read are newer than the preview,
-                    // as when the head check above trips.
                     set.status = 409;
                     return {
                       error: "State changed — re-preview",
@@ -933,8 +695,6 @@ export const createOrganiserChangeRoutes = (
                 ),
                 Effect.catchTag("StaleDesiredState", (e) =>
                   Effect.gen(function* () {
-                    // The draft names rows or events that no longer resolve, so it
-                    // was built against state someone else has since changed.
                     yield* Effect.logWarning("change refused: stale desired state", {
                       changeKind: "editor",
                       unresolved: e.unresolved,
@@ -948,8 +708,6 @@ export const createOrganiserChangeRoutes = (
                     return { error: "Storage error" };
                   }),
                 ),
-                // The preview passed the check at the top and reached the
-                // cut-off before its before-image was stored; nothing was.
                 Effect.catchTag("PreviewExpired", () =>
                   Effect.gen(function* () {
                     yield* Effect.logWarning("change refused: preview expired before its store");
@@ -967,11 +725,6 @@ export const createOrganiserChangeRoutes = (
                 Effect.catchTag("ImportError", (e) =>
                   Effect.gen(function* () {
                     if (e.capacity) {
-                      // Refused while writing: the change may have written
-                      // part of its data and the head has moved, so this
-                      // preview is spent, and a retry answers 409 head_moved.
-                      // The reason is what tells the portal to drop the
-                      // preview and read the rows again.
                       yield* Effect.logWarning(
                         "change refused: no room under the guest cap while writing",
                       );
@@ -982,8 +735,6 @@ export const createOrganiserChangeRoutes = (
                     return { error: "Apply failed" };
                   }),
                 ),
-                // Refused before any write: the head stays, so the same
-                // preview applies after an upgrade.
                 Effect.catchTag("CapacityExceeded", (e) =>
                   Effect.sync(() => paymentRequired(set, e)),
                 ),
@@ -1006,8 +757,6 @@ export const createOrganiserChangeRoutes = (
               Effect.gen(function* () {
                 const { changeId } = yield* Schema.decodeUnknownEffect(RevertBody)(raw);
                 const summary = yield* revertImport(changeId, weddingId).pipe(
-                  // A failed revert may have committed its first batches, and
-                  // which halves they touched is not known here.
                   Effect.tapError((e) =>
                     e._tag === "ImportError"
                       ? signals.tasksChanged(weddingId, request)
@@ -1063,12 +812,6 @@ export const createOrganiserChangeRoutes = (
                     return { error: "Stored CSV failed to re-parse" };
                   }),
                 ),
-                // A guests revert re-creates the guests the change removed, so it
-                // can take a wedding past a cap that has shrunk since (refused
-                // before any write, CapacityExceeded), or past one whose last
-                // places another writer took while it wrote (ImportError with
-                // `capacity`). A revert has no preview to spend: a retry reads
-                // the head afresh.
                 Effect.catchTag("ImportError", (e) =>
                   Effect.gen(function* () {
                     if (e.capacity) {
@@ -1096,9 +839,6 @@ export const createOrganiserChangeRoutes = (
             return { error: "Internal error" };
           }
 
-          // Pagination — `?limit=N` (default 50, clamped 1..100) and
-          // `?cursor=<ms>` (the `uploadedAt` of the last row of the previous
-          // page). Backed by the composite (wedding_id, uploaded_at) index.
           const limitParam = query.limit;
           const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : NaN;
           const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
@@ -1121,8 +861,6 @@ export const createOrganiserChangeRoutes = (
             rows.length > limit ? (page[page.length - 1]?.uploadedAt ?? null) : null;
 
           return {
-            // The page is returned under `imports` — the table name — and is
-            // keyset-paginated on `uploadedAt`.
             imports: page.map((r) => {
               const summary: unknown = (() => {
                 try {
@@ -1140,9 +878,6 @@ export const createOrganiserChangeRoutes = (
                 appliedAt: r.appliedAt,
                 revertedAt: r.revertedAt,
                 revertable: Boolean(r.beforeEventsR2Key && r.beforeGuestsR2Key),
-                // The halves a revert of this change restores, decoded by the
-                // rule the revert itself uses — the portal names them in its
-                // confirm.
                 scope: revertScopeOf(summary),
                 summary,
               };

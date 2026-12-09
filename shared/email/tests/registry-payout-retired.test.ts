@@ -3,13 +3,6 @@ import { describe, expect, it } from "vitest";
 import { renderTemplate } from "../src/templates";
 import type { RegistryPayoutRetiredData } from "../src/templates";
 
-/**
- * The email a wedding's owners get when an owner retires the Stripe account
- * money gifts are paid into. It must say who did it, whom they asked to
- * connect the next account, that guests cannot give money until an owner
- * does, and where to do that. The wedding's name and the people's names are
- * written by owners, so they are escaped and kept off a second subject line.
- */
 const data: RegistryPayoutRetiredData = {
   weddingName: "Ama & Jonah",
   actorName: "Ama Mensah (@ama)",

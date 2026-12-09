@@ -24,8 +24,6 @@ export function ExploreNav(props: {
   eventCount?: number;
   liveCount?: number;
 }) {
-  // Sign-in is a redirect to `musubi.social` and back through Pulse's own
-  // API — there is no ceremony to host here, so no dialog either.
   const { session, signIn, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -46,7 +44,6 @@ export function ExploreNav(props: {
           : hour < 21
             ? "evening"
             : "tonight";
-  /** First name only — the greeting reads as a greeting, not a record. */
   const greetingName = () => name()?.split(" ")[0] ?? "";
 
   return (
@@ -57,12 +54,7 @@ export function ExploreNav(props: {
         "backdrop-filter": "blur(16px) saturate(140%)",
       }}
     >
-      {/* Top row: brand + tabs + search + actions on one line from md up. Below
-          md it wraps to three: brand and actions, the search, the tabs — the
-          tabs last, so the active tab's underline still lands on this row's
-          bottom border. */}
       <div class="border-border flex flex-wrap items-center gap-x-2.5 gap-y-3 border-b px-4 py-3.5 md:flex-nowrap md:gap-x-6 md:px-8">
-        {/* Brand */}
         <div
           class="flex shrink-0 items-center gap-2.5"
           style={{ "font-family": "var(--font-serif)" }}
@@ -107,10 +99,7 @@ export function ExploreNav(props: {
           </For>
         </nav>
 
-        {/* Right side: takes the row's spare width, so the search grows to its
-            cap and shrinks first. Below md its two parts join the row's lines. */}
         <div class="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2.5 max-md:contents">
-          {/* Search */}
           <div class="border-border bg-background focus-within:border-foreground/20 focus-within:outline-ui-focus flex max-w-90 min-w-0 flex-1 items-center gap-2 rounded-full border px-3.5 py-2 transition-[border-color] duration-(--ui-dur-fast) ease-(--ui-ease-out) focus-within:outline-2 focus-within:outline-offset-2 max-md:order-1 max-md:max-w-none max-md:basis-full">
             <Icon name="search" size={14} />
             <input
@@ -134,18 +123,15 @@ export function ExploreNav(props: {
                 </NavPill>
               }
             >
-              {/* Notifications */}
               <NavPill tone="outline" title="Notifications" aria-label="Notifications">
                 <Icon name="bell" size={14} />
               </NavPill>
 
-              {/* Host CTA */}
               <NavPill tone="accent" onClick={() => setShowCreateForm((v) => !v)}>
                 <Icon name="plus" size={14} />
                 Host
               </NavPill>
 
-              {/* Avatar dropdown */}
               <DropdownMenu>
                 <DropdownMenuTrigger treatment="pill">
                   <Avatar class="h-8.5 w-8.5">
@@ -172,7 +158,6 @@ export function ExploreNav(props: {
         </div>
       </div>
 
-      {/* Hero row: stats beside the headline from md up, under it below */}
       <div class="grid items-end gap-5 px-4 pt-8 pb-6 md:grid-cols-[minmax(0,1fr)_auto] md:gap-10 md:px-8">
         <div>
           <div
@@ -190,7 +175,6 @@ export function ExploreNav(props: {
             <Show when={greetingName()} fallback={<>{greeting}</>}>
               {greeting}, {greetingName()}
             </Show>
-            {/* The separator travels with the date, so a wrap moves both */}
             <span class="inline-flex items-center gap-1.75">
               <span aria-hidden="true">·</span>
               <b class="text-foreground font-semibold">

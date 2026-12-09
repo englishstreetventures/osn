@@ -1,14 +1,3 @@
-/**
- * Test hooks on `window.__cireWaves`, for development builds only. The E2E
- * flow runs against `astro dev` and uses them to hold the Gilded wave at one
- * point of its run and to read the Distortion controller's state; neither
- * wave has another way to be pictured at a fixed point.
- *
- * Every line that names the global sits inside `import.meta.env.DEV`, which a
- * production build replaces with `false` and drops, so no production bundle
- * carries the hook (`tests/hooks.test.ts`).
- */
-
 import type { WaveController } from "../vendor/controller";
 
 export interface WaveHooks {

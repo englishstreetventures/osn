@@ -32,7 +32,6 @@ interface AvatarProps {
   decorative?: boolean;
 }
 
-/** The picture, or the initials when there is none or it does not load. */
 function Face(props: {
   url: string | null | undefined;
   alt: string;

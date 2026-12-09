@@ -8,49 +8,23 @@ import { ConsentBanner } from "../../../src/components/consent/ConsentBanner";
 import { readConsentFromDocument } from "../../../src/lib/consent/cookie";
 import { resetConsentForTest } from "../../test-support/consent";
 
-/**
- * The first-layer consent prompt in a real engine: on the invite's pages a
- * modal dialog the guest has to answer, at every width; on the legal pages the
- * bottom banner.
- *
- * `ConsentBanner.test.tsx` covers what the component decides — which form
- * shows, what each answer records, that a refused `cancel` stays refused and a
- * forced close brings the dialog straight back — with dispatched events. What
- * it cannot see is anything the platform does: `showModal()`'s top layer,
- * `closedby`, a real Escape, where focus lands and what it can reach, and
- * whether the highlighted answer is painted as the highlighted one.
- */
-
 type Viewport = readonly [width: number, height: number];
 
 const PHONE: Viewport = [390, 844];
-/** The Reflow floor (WCAG 1.4.10), where three buttons are likeliest to wrap. */
 const NARROW_PHONE: Viewport = [320, 568];
 const DESKTOP: Viewport = [1440, 900];
-/** The tester iframe's own default, restored after every test. */
 const DEFAULT: Viewport = [414, 896];
 
 const banner = () => document.querySelector<HTMLElement>('section[aria-label="Privacy choices"]');
 const dialog = () => document.querySelector("dialog");
 
-/** The dialog whose heading is `heading` — the prompt, or the preferences one. */
 const dialogTitled = (heading: string) =>
   [...document.querySelectorAll("dialog")].find(
     (candidate) => candidate.querySelector("h2")?.textContent === heading,
   ) ?? null;
 
-/**
- * `close` is fired from an element task, not a microtask, so a close has not
- * reached `Modal`'s listener when the next line runs. A zero timeout is the
- * smallest thing that lands after it.
- */
 const afterTheCloseEvent = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/**
- * The prompt's dialog once it is open and its entry has played. `Modal` enters
- * from `translateY(24px) scale(0.98)`, and a box read mid-flight is that far
- * off. A frame first, so the transition has started before it is awaited.
- */
 async function openPrompt(): Promise<HTMLDialogElement> {
   const found = await vi.waitFor(() => {
     const element = dialogTitled("Privacy choices");
@@ -62,7 +36,6 @@ async function openPrompt(): Promise<HTMLDialogElement> {
   return found;
 }
 
-/** The centre of the part of `rect` inside the viewport. */
 const visibleCentre = (rect: DOMRect) => ({
   x: (Math.max(rect.left, 0) + Math.min(rect.right, window.innerWidth)) / 2,
   y: (Math.max(rect.top, 0) + Math.min(rect.bottom, window.innerHeight)) / 2,
@@ -98,18 +71,13 @@ describe.each([
     ));
     const prompt = await openPrompt();
 
-    // No answer holds focus when it opens: a focused answer is a nudge.
     expect(document.activeElement?.tagName).toBe("H2");
     expect(prompt.contains(document.activeElement)).toBe(true);
 
-    // The page behind cannot take focus while the prompt is up.
     const behind = getByText("Behind the prompt");
     behind.focus();
     expect(document.activeElement).not.toBe(behind);
 
-    // Tab walks the prompt's own controls, in reading order. Past the last
-    // one, focus leaves the document for the browser, which no assertion
-    // here can follow.
     const visited: string[] = [];
     for (let i = 0; i < 5; i++) {
       await userEvent.keyboard("{Tab}");
@@ -129,8 +97,6 @@ describe.each([
       const rect = link.getBoundingClientRect();
       expect(rect.top).toBeGreaterThanOrEqual(0);
       expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight);
-      // Every line box of the link, since the copy can wrap it across two —
-      // and the centre of the whole box then lands between them.
       for (const line of link.getClientRects()) {
         const point = visibleCentre(line);
         expect(link.contains(document.elementFromPoint(point.x, point.y))).toBe(true);
@@ -147,10 +113,6 @@ describe("nothing but an answer closes the prompt", () => {
     let cancels = 0;
     before.addEventListener("cancel", () => cancels++);
 
-    // A real Escape: a dispatched `KeyboardEvent` is ignored by a modal
-    // dialog. `closedby="none"` keeps the request away from the dialog
-    // altogether, so not even a `cancel` is fired; refusing the `cancel` is the
-    // fallback for an engine without `closedby`, and the unit tier covers it.
     await userEvent.keyboard("{Escape}");
     await afterTheCloseEvent();
     await userEvent.keyboard("{Escape}");
@@ -168,12 +130,8 @@ describe("nothing but an answer closes the prompt", () => {
     render(() => <ConsentBanner />);
     const before = await openPrompt();
     const box = before.getBoundingClientRect();
-    // A bottom sheet: the backdrop is everything above it.
     expect(box.top).toBeGreaterThan(20);
 
-    // Dispatched rather than driven: the backdrop is a pseudo-element and
-    // cannot be an event target, so a click on it arrives with the dialog as
-    // `target`, outside the panel's own box — which is what this reproduces.
     before.dispatchEvent(
       new MouseEvent("click", { bubbles: true, clientX: box.left + 10, clientY: box.top - 20 }),
     );
@@ -185,8 +143,6 @@ describe("nothing but an answer closes the prompt", () => {
   });
 
   it("opens again at once, on its heading, if the browser closes it anyway", async () => {
-    // Where `closedby` is not supported, a browser that will not let the
-    // `cancel` be refused closes the dialog regardless.
     await page.viewport(...PHONE);
     render(() => <ConsentBanner />);
     const before = await openPrompt();
@@ -228,9 +184,6 @@ describe.each([
     const answers = ["Accept all", "Reject all", "Choose"].map(button);
     const rects = answers.map((answer) => answer.getBoundingClientRect());
 
-    // Reading order: each answer above the next, or level with it and to its
-    // left. Not "on one row": a wide organiser font may wrap them, and that is
-    // fine so long as the order holds.
     for (let i = 1; i < rects.length; i++) {
       const before = rects[i - 1]!;
       const after = rects[i]!;
@@ -238,7 +191,6 @@ describe.each([
         before.top <= after.top && (before.top < after.top || before.right <= after.left),
       ).toBe(true);
     }
-    // One size of button for all three; nothing is shrunk to be missed.
     for (const rect of rects) expect(rect.height).toBe(rects[0]!.height);
     const panel = prompt.getBoundingClientRect();
     for (const rect of rects) {
@@ -246,7 +198,6 @@ describe.each([
       expect(rect.right).toBeLessThanOrEqual(panel.right);
     }
 
-    // No answer is highlighted: the same type, box and colours for all three.
     const looks = (el: HTMLElement) => {
       const s = getComputedStyle(el);
       return [
@@ -267,7 +218,6 @@ describe.each([
 });
 
 describe("the legal pages' banner", () => {
-  /** A legal page's shape: a long notice, then the footer, then the island. */
   function mountLegalPage() {
     return render(() => (
       <>
@@ -301,8 +251,6 @@ describe("the legal pages' banner", () => {
     window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
     await new Promise(requestAnimationFrame);
 
-    // The footer's own consent control, the last thing on the page, is what a
-    // tap at its centre reaches — not the banner.
     const choices = getByText("Privacy choices");
     const rect = choices.getBoundingClientRect();
     expect(rect.bottom).toBeLessThanOrEqual(panel.getBoundingClientRect().top);
@@ -355,14 +303,10 @@ describe("handing focus on", () => {
       await new Promise(requestAnimationFrame);
       await Promise.allSettled(preferences.getAnimations({ subtree: true }).map((a) => a.finished));
 
-      // One modal dialog, holding focus: the prompt left the top layer before
-      // the preferences dialog entered it.
       expect(document.querySelectorAll("dialog:modal")).toHaveLength(1);
       expect(preferences.contains(document.activeElement)).toBe(true);
-      // The same width, so the hand-over reads as one panel changing its face.
       expect(preferences.getBoundingClientRect().width).toBeCloseTo(promptWidth, 0);
 
-      // The preferences dialog may be dismissed; the prompt then comes back.
       await userEvent.keyboard("{Escape}");
       await afterTheCloseEvent();
       await openPrompt();
@@ -374,8 +318,6 @@ describe("handing focus on", () => {
 
   it("gives focus back to where it was once the guest answers", async () => {
     await page.viewport(...PHONE);
-    // Focus first, then the island: the prompt arrives at idle, while the
-    // guest may already be typing their code.
     const code = render(() => <input aria-label="Your code" />).getByLabelText("Your code");
     code.focus();
     render(() => <ConsentBanner />);
@@ -391,8 +333,6 @@ describe("handing focus on", () => {
 
   it("gives focus back to where it was after 'Choose' and 'Save choices' too", async () => {
     await page.viewport(...PHONE);
-    // Focus first, then the island: the prompt arrives at idle, while the
-    // guest may already be typing their code.
     const code = render(() => <input aria-label="Your code" />).getByLabelText("Your code");
     code.focus();
     render(() => <ConsentBanner />);
@@ -413,8 +353,6 @@ describe("handing focus on", () => {
   });
 
   it("opens above a sheet the guest already has open, and leaves the sheet working", async () => {
-    // The prompt's island hydrates when the page is idle, so a guest quick off
-    // the mark can have a sheet open by then.
     await page.viewport(...PHONE);
     const { getByText } = render(() => (
       <>

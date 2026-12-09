@@ -13,13 +13,6 @@ import {
   serializeRoute,
 } from "../../src/lib/dashboard-route";
 
-/**
- * The hash-route helper is the contract the dashboard's deep-linking + refresh-
- * persistence rests on. Post-IA (PR 3) the shape is `#/w/:id/:module/:sub`: it
- * must parse every shape the app produces (falling unknown shapes back to the
- * list), round-trip its own serialisations, and keep pre-IA `#/weddings/:id/:tab`
- * bookmarks working for one release via the legacy-tab alias.
- */
 describe("dashboard-route", () => {
   describe("parseRoute", () => {
     it("parses the wedding list", () => {
@@ -54,8 +47,6 @@ describe("dashboard-route", () => {
     });
 
     it("parses every known module to its default sub", () => {
-      // Driven by MODULES itself so a newly added module is covered automatically
-      // instead of silently falling back to the default.
       for (const module of MODULES) {
         const r = parseRoute(`#/w/wed_1/${module}`);
         expect(r.module).toBe(module);
@@ -82,8 +73,6 @@ describe("dashboard-route", () => {
     });
 
     it("reads the code Musubi sends a person back with, before the path is split", () => {
-      // Red on reading the query as part of the path: `remove-data?code=…`
-      // would match no view and land on the wedding list, losing the code.
       expect(parseRoute("#/remove-data?code=abc_DEF-123")).toEqual({
         view: "remove-data",
         weddingId: null,
@@ -165,15 +154,6 @@ describe("dashboard-route", () => {
     });
 
     describe("the retired `schedule` module id", () => {
-      // `schedule` was renamed `events` (2026-08-06) with NO alias — a deliberate
-      // call, so it is worth stating rather than leaving as an absence. What the
-      // absence means in practice: `serializeRoute` wrote `#/w/<id>/schedule…`
-      // into history and bookmarks for as long as the module IA has existed, and
-      // every one of those now degrades to Overview with the sub dropped. That is
-      // link rot, not a privilege leak (the fallback lands on a READ view), and
-      // it is the same fallback any hand-edited or future-renamed module gets.
-      // If a support message ever makes the alias worth adding, this is the test
-      // that should change.
       for (const hash of ["#/w/wed_1/schedule", "#/w/wed_1/schedule/edit"]) {
         it(`degrades ${hash} to the default module rather than aliasing it`, () => {
           expect(parseRoute(hash)).toEqual({
@@ -196,8 +176,6 @@ describe("dashboard-route", () => {
     });
 
     describe("legacy pre-IA aliases (kept for one release)", () => {
-      // The flat `#/weddings/:id/:tab` bookmarks must still open to the right
-      // module/sub so an organiser's saved link doesn't break silently.
       const cases: Array<[string, { module: string; sub: string }]> = [
         ["events", { module: "events", sub: "list" }],
         ["guests", { module: "guests", sub: "list" }],
@@ -227,16 +205,12 @@ describe("dashboard-route", () => {
         });
       });
 
-      // A tab name resolves only to one of the seven aliases above. The names
-      // every object answers to read as an unknown tab, which lands on the
-      // wedding's default module.
       it.each([
         "constructor",
         "__proto__",
         "toString",
         "valueOf",
         "hasOwnProperty",
-        // Decoded before the lookup, so the escaped form is the same name.
         "%5F%5Fproto%5F%5F",
       ])("lands #/weddings/w/%s on the wedding's default module", (tab) => {
         expect(parseRoute(`#/weddings/w/${tab}`)).toEqual({
@@ -335,7 +309,6 @@ describe("dashboard-route", () => {
     ];
 
     it("serialises the remove-data view without its code, which the screen has kept", () => {
-      // The canonical rewrite on load must take the code out of the address.
       expect(serializeRoute(parseRoute("#/remove-data?code=abc"))).toBe("#/remove-data");
     });
 
@@ -365,11 +338,6 @@ describe("dashboard-route", () => {
   });
 });
 
-/**
- * Percent-encoding cannot protect `.` and `..`: the URL parser resolves them as
- * dot segments, so `/api/organiser/weddings/../x` would reach `/api/organiser/x`.
- * The route refuses them at the source instead.
- */
 describe("a dot-segment wedding id", () => {
   it.each(["#/w/..", "#/w/%2E%2E/guests", "#/w/./budget", "#/weddings/../rsvps", "#/weddings/%2e"])(
     "%s opens the wedding list",
@@ -395,10 +363,6 @@ describe("a dot-segment wedding id", () => {
   });
 });
 
-/**
- * The RSVP page carries the event it shows as a fifth segment, so a reload or a
- * shared link opens the same event. No other page carries anything past its sub.
- */
 describe("the RSVP page's event", () => {
   const rsvps = (rsvpEvent?: string): DashboardRoute => ({
     view: "weddings",

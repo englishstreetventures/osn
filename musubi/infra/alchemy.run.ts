@@ -51,15 +51,20 @@ class UnresolvedBindingError extends Data.TaggedError("UnresolvedBindingError")<
 
 /**
  * Each described binding as the value Alchemy binds: a database or bucket
- * this stack declares, a rate limiter, or a Durable Object namespace the
- * Worker hosts. A storage binding resolves by its name, so it can only reach
- * this stack's resources.
+ * this stack declares, a rate limiter, a Durable Object namespace the Worker
+ * hosts, or an entrypoint of another Worker this stack declares. A storage
+ * binding resolves by its name and a service binding by the target Worker's
+ * logical id, so neither can reach past this stack's resources. A service
+ * binding is made from the Worker resource itself, never from a state
+ * reference (`serviceBinding`), which a fresh stage of this stack could not
+ * resolve; and it makes the bound Worker wait for its target's deploy.
  */
-function toBindings(
+export function toBindings(
   described: Readonly<Record<string, BindingDescription>>,
   storage: {
     readonly databases: Readonly<Record<string, Cloudflare.D1.Database>>;
     readonly buckets: Readonly<Record<string, Cloudflare.R2.Bucket>>;
+    readonly workers?: Readonly<Record<string, Cloudflare.Worker>>;
   },
 ): Cloudflare.WorkerBindingProps {
   return Object.fromEntries(
@@ -74,8 +79,18 @@ function toBindings(
             }),
           ];
         case "durable-object":
-          // No script name: the class lives on this Worker, which exports it.
           return [name, Cloudflare.DurableObject(binding.className)];
+        case "service": {
+          const { target } = binding;
+          const worker = target.stack === "musubi" ? storage.workers?.[target.worker] : undefined;
+          if (worker === undefined) {
+            throw new UnresolvedBindingError({
+              binding: name,
+              message: `The service binding ${name} names ${target.stack}'s ${target.worker}, which this stack does not declare before it.`,
+            });
+          }
+          return [name, Cloudflare.WorkerEntrypoint(worker, target.entrypoint)];
+        }
         case "d1":
         case "r2": {
           const resource = binding.kind === "d1" ? storage.databases[name] : storage.buckets[name];
@@ -97,16 +112,6 @@ function writeSeed(path: string, sql: string): void {
   writeFileSync(path, sql);
 }
 
-/**
- * The musubi stack on production: osn-api, the billing Worker and their
- * storage, each adopted under the name the owner made it with, and each site
- * `modes` does not turn off, built for production and checked to be, with no
- * custom domain while `holds` holds its host. It reads no secret or seed
- * value (production's secrets stay on the Workers), and writes only
- * osn-db-prod's and billing-db-prod's migrations, which Alchemy applies in
- * the stack job's migrate step, before the deploy. Anything else declared
- * fails the scope check before the plan.
- */
 const musubiProductionStack = (input: {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly stage: string;
@@ -129,20 +134,6 @@ const musubiProductionStack = (input: {
     flattenMigrations({ ...OSN_DB_PRODUCTION_MIGRATIONS, target: apis.osnDb.migrations });
     flattenMigrations({ ...BILLING_DB_MIGRATIONS, target: apis.billingDb.migrations });
 
-    // Binding `db` makes osn-api wait for the database's reconcile, which
-    // applies its migrations.
-    const db = yield* retainedD1("OsnDb", apis.osnDb);
-    const deletionRecords = yield* retainedBucket("OsnDeletionRecords", apis.osnDeletionRecords);
-    const osnApi = yield* apiWorker(API_LOGICAL_IDS.osn_api, {
-      ...apis.osnApi,
-      bindings: toBindings(apis.osnApi.bindings, {
-        databases: { DB: db },
-        buckets: { DELETION_RECORDS: deletionRecords },
-      }),
-      secrets,
-    });
-    // The billing Worker owns billing-db-prod alone; binding it makes the
-    // Worker wait for the database's migrations, as osn-api does.
     const billingDb = yield* retainedD1("BillingDb", apis.billingDb);
     const billingApi = yield* apiWorker(BILLING_SERVICE.worker, {
       ...apis.billingApi,
@@ -151,6 +142,17 @@ const musubiProductionStack = (input: {
         buckets: {},
       }),
       secrets: billingSecrets,
+    });
+    const db = yield* retainedD1("OsnDb", apis.osnDb);
+    const deletionRecords = yield* retainedBucket("OsnDeletionRecords", apis.osnDeletionRecords);
+    const osnApi = yield* apiWorker(API_LOGICAL_IDS.osn_api, {
+      ...apis.osnApi,
+      bindings: toBindings(apis.osnApi.bindings, {
+        databases: { DB: db },
+        buckets: { DELETION_RECORDS: deletionRecords },
+        workers: { [BILLING_SERVICE.worker]: billingApi },
+      }),
+      secrets,
     });
     const workers = [osnApi, billingApi];
     for (const [logicalId, site] of Object.entries(declared.sites)) {
@@ -213,9 +215,7 @@ export const musubiStack = (input: {
     const billingSecrets = requireSecrets({ worker: "billing-api", stage, env });
     const seed = osnSeedSql({
       cireApiOrigin: origin(hosts.cireApi),
-      // The same origin osn-api reads as CIRE_ORGANISER_ORIGIN (src/declaration.ts).
       cireOrganiserOrigin: origin(hosts.cireHost),
-      // The deploy step's cire_seed outputs; it holds no cire secret.
       clientSecretSha256: requireSeedValue(env, "CIRE_OIDC_CLIENT_SECRET_SHA256"),
       arcKeyId: requireSeedValue(env, "CIRE_API_ARC_KEY_ID"),
       arcPublicJwk: requireSeedValue(env, "CIRE_API_ARC_PUBLIC_JWK"),
@@ -225,25 +225,6 @@ export const musubiStack = (input: {
     flattenMigrations({ ...BILLING_DB_MIGRATIONS, target: declared.billingDb.migrations });
     writeSeed(declared.seeds.osn, seed);
 
-    // Logical ids key the state rows, so they never change: a renamed id is a new resource.
-    const db = yield* retainedD1("OsnDb", declared.osnDb);
-    const deletionRecords = yield* retainedBucket(
-      "OsnDeletionRecords",
-      declared.osnDeletionRecords,
-    );
-    // Binding `db` makes osn-api wait for the database's reconcile, which
-    // applies osn/db's migrations, so the Worker never serves before a table
-    // it reads exists.
-    const osnApi = yield* apiWorker("OsnApi", {
-      ...declared.osnApi,
-      bindings: toBindings(declared.osnApi.bindings, {
-        databases: { DB: db },
-        buckets: { DELETION_RECORDS: deletionRecords },
-      }),
-      secrets,
-    });
-    // The billing Worker owns billing-db-dev alone; binding it makes the
-    // Worker wait for the database's migrations, as osn-api does.
     const billingDb = yield* retainedD1("BillingDb", declared.billingDb);
     const billingApi = yield* apiWorker(BILLING_SERVICE.worker, {
       ...declared.billingApi,
@@ -252,6 +233,20 @@ export const musubiStack = (input: {
         buckets: {},
       }),
       secrets: billingSecrets,
+    });
+    const db = yield* retainedD1("OsnDb", declared.osnDb);
+    const deletionRecords = yield* retainedBucket(
+      "OsnDeletionRecords",
+      declared.osnDeletionRecords,
+    );
+    const osnApi = yield* apiWorker("OsnApi", {
+      ...declared.osnApi,
+      bindings: toBindings(declared.osnApi.bindings, {
+        databases: { DB: db },
+        buckets: { DELETION_RECORDS: deletionRecords },
+        workers: { [BILLING_SERVICE.worker]: billingApi },
+      }),
+      secrets,
     });
     const social = yield* siteWorker(SITE_LOGICAL_IDS.osn_social, declared.musubiSocial);
     const landing = yield* siteWorker(SITE_LOGICAL_IDS.musubi_landing, declared.musubiLanding);

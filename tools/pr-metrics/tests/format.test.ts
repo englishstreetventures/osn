@@ -1,13 +1,3 @@
-// The formatters, imported straight from `format.ts` rather than through
-// `index.ts`'s re-export.
-//
-// `render.test.ts` covers the same two functions and would keep passing if
-// `format.ts` vanished and the bodies moved back into `index.ts`, because it
-// imports them from `../index`. This file pins the thing that actually matters
-// about the split: these functions are reachable on their own, from a module a
-// browser can load. `browser-safe.test.ts` asserts the file imports nothing;
-// this asserts it exports what it is supposed to.
-
 import { expect, test } from "bun:test";
 
 import { compactTokens, humanDuration } from "../format";

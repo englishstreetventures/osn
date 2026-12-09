@@ -1,72 +1,3 @@
-/**
- * The orphan walk shared by cire's R2 reconcilers: `asset-reconcile.ts` for the
- * `cire-assets` invite images and `sheet-reconcile.ts` for the `cire-sheets`
- * uploads and before-images.
- *
- * cire stores R2 keys in D1 rows, and every flow that deletes or rewrites those
- * rows deletes the objects best-effort afterwards (`reapR2Objects`). When that
- * delete fails the object is referenced by nothing and nothing retries it. A
- * reconciler lists one bucket prefix and deletes what no live row names.
- *
- * ───────────────────────────── DESTRUCTIVE-RISK ──────────────────────────────
- * This deletes couples' photos and guests' spreadsheets. Every guard below
- * makes "delete the wrong thing" impossible rather than unlikely:
- *
- *  1. ABORT ON UNCERTAINTY — before judging anything, the plan names one key
- *     that a live row holds ({@link ReconcilePlan.liveSample}). None while the
- *     prefix holds objects aborts the run: a successful read that is wrong
- *     (a table rebuilt empty) looks exactly like "nothing is live". The sample
- *     must also be an object in the bucket being reconciled — every writer
- *     stores the object before the row that names it — so a database paired
- *     with another environment's bucket fails the run. The sample then rides
- *     LAST, and only there, in the list sent to {@link ReconcilePlan.named}, and
- *     the run fails unless it comes back named, so a lookup that drops,
- *     truncates or garbles its input, or matches nothing, deletes nothing.
- *  2. GRACE PERIOD — only objects R2 says were uploaded more than
- *     {@link RECONCILE_GRACE_MS} ago are candidates, so an object whose row is
- *     written a moment after it (every writer puts first, then writes the row)
- *     is never reaped. Age is read from the listing, so a writer that puts an
- *     existing key again, after the listing and before the delete, could lose
- *     that object. The one such writer, an apply retried on a `cire-sheets`
- *     preview, rewrites that preview's before-image. The apply route refuses a
- *     preview `PREVIEW_EXPIRES_AFTER_MS` old (`changes.ts`, the grace window
- *     less an hour), checking again just before it puts the before-image, so
- *     a key a retry rewrites was first put less than the grace window ago and
- *     is never a candidate.
- *  3. PREFIX SCOPING — only keys under the plan's prefix are considered, even if
- *     a listing returns others.
- *  4. DELETE LAST, CAPPED — the reference check runs once, after the walk, and
- *     only keys the walk returned can be deleted: at most
- *     {@link RECONCILE_DELETE_CAP} a run, through {@link reapR2Objects}. A list
- *     failure part-way therefore deletes nothing.
- *  5. HOLD ON A HALVING — the reference check also reports how many live rows
- *     name a key under the prefix, from the same statement as the named set,
- *     and a walk with a budget keeps that count with its position. A run whose
- *     count is less than half of the stored one deletes nothing, keeps the
- *     stored count, and alerts the operator. Later runs compare with that same
- *     count, so the hold lasts until the rows recover to at least half of it,
- *     an operator removes the position object, or
- *     {@link RECONCILE_HOLD_RUNS} runs have held — after which the next such
- *     run accepts the lower count, says so, and deletes. A run with no stored
- *     count to compare with (the first, or after an unreadable position) is
- *     not held, and stores one.
- *  6. STOP OBJECT — before anything else a run looks for
- *     {@link RECONCILE_STOP_KEY} in its bucket; while it is there the run
- *     deletes nothing, touches no position and alerts the operator with its
- *     age. Only an operator writes it, and no deploy touches it.
- *
- * Every delete batch logs a warning and records its size on
- * `cire.r2.reconcile.batch.size`. `CIRE_R2_RECONCILE_DISABLED` (see
- * {@link reconcileDisabled}) keeps both reconcilers out of `scheduled` in
- * `index.ts` for a whole tier, without touching the other cron jobs.
- *
- * A walk with a {@link ListBudget} lists a bounded number of objects a run and
- * keeps its place between runs, so a bucket larger than the budget is covered
- * over several runs — a "lap". The position only chooses where a walk starts;
- * it cannot make an object a candidate.
- *
- * Runs off the hot path only, from the Worker's `scheduled` cron handler.
- */
 import { Data, Effect, Option, Schema } from "effect";
 
 import { metricR2ObjectsSwept, metricR2ReconcileBatch } from "../metrics";
@@ -104,7 +35,6 @@ export const RECONCILE_HOLD_RUNS = 7;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Most objects one `list()` page may request — R2's documented ceiling. */
 const LIST_PAGE_SIZE = 1000;
 
 /**
@@ -133,23 +63,14 @@ export interface PositionBucket {
   delete(keys: string | string[]): Promise<void>;
 }
 
-/** Where a budgeted walk stands between runs. */
 interface WalkState {
-  /** Every key up to and including this one has been walked this lap; null: none yet. */
   readonly after: string | null;
-  /** When the current lap began, epoch milliseconds. */
   readonly lapStartedAt: number;
 }
 
-/**
- * What a budgeted walk keeps between runs: where the walk stands (absent
- * between laps) and how many referencing rows the last run that read them
- * counted (absent until one has).
- */
 interface ReconcileState {
   readonly walk: WalkState | undefined;
   readonly referenced: number | undefined;
-  /** Runs held against `referenced` so far, 1 to {@link RECONCILE_HOLD_RUNS}; absent: not held. */
   readonly heldRuns: number | undefined;
 }
 
@@ -278,15 +199,8 @@ const StoredState = Schema.Struct({
   heldRuns: Schema.optional(Schema.Number),
 });
 
-/** A count of rows: a whole number from zero up that a double holds exactly. */
 const isCount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 
-/**
- * The stored state if it is one a walk of `prefix` could have written by
- * `now`; undefined otherwise. The walk's two fields come together or not at
- * all, an object holds at least one of the walk and the count, and held runs
- * come only with a count.
- */
 function parseState(text: string, prefix: string, now: number): ReconcileState | undefined {
   let parsed: unknown;
   try {
@@ -308,7 +222,6 @@ function parseState(text: string, prefix: string, now: number): ReconcileState |
         return undefined;
       }
       if (after === undefined && lapStartedAt === undefined) {
-        // Nothing to keep is written as no object, never as an empty one.
         return referenced === undefined ? undefined : { walk: undefined, referenced, heldRuns };
       }
       if (after === undefined || lapStartedAt === undefined) return undefined;
@@ -321,7 +234,6 @@ function parseState(text: string, prefix: string, now: number): ReconcileState |
   });
 }
 
-/** The stored text for `state`; undefined when there is nothing to keep. */
 function stateText(state: ReconcileState): string | undefined {
   if (state.walk === undefined && state.referenced === undefined) return undefined;
   return JSON.stringify({
@@ -383,7 +295,6 @@ export function reconcileOrphanObjects<R>(
       "r2 reconcile aborted — referenced-key read failed",
     );
 
-  // An alert is a courtesy to the run, never a step it depends on.
   const alert = (event: ReconcileAlert) =>
     plan.alertOperator
       ? plan.alertOperator(event).pipe(
@@ -402,7 +313,6 @@ export function reconcileOrphanObjects<R>(
       return 0;
     }
 
-    // Guard 6: an operator's stop, before any other read.
     const stop = yield* warnOnFailure(
       Effect.tryPromise({
         try: () => bucket.head(RECONCILE_STOP_KEY),
@@ -460,8 +370,6 @@ export function reconcileOrphanObjects<R>(
       const limit = budget
         ? Math.min(LIST_PAGE_SIZE, budget.maxObjects - examined)
         : LIST_PAGE_SIZE;
-      // The first page of a resumed walk starts after the position; later pages
-      // follow R2's cursor.
       const options =
         cursor !== undefined
           ? { prefix, cursor, limit }
@@ -480,10 +388,7 @@ export function reconcileOrphanObjects<R>(
       examined += page.objects.length;
 
       for (const obj of page.objects) {
-        // Guard 3: never trust the listing to have honoured the prefix.
         if (!obj.key.startsWith(prefix)) continue;
-        // A listing that ignored `startAfter` would walk the front of the bucket
-        // every run and never the rest; fail at once rather than in a month.
         if (startAfter !== undefined && obj.key <= startAfter) {
           return yield* fail(
             "list returned a key at or before the resume position",
@@ -491,15 +396,12 @@ export function reconcileOrphanObjects<R>(
           );
         }
         if (largestKey === undefined || obj.key > largestKey) largestKey = obj.key;
-        // Guard 2: too new to judge.
         if (obj.uploaded.getTime() < cutoff) candidates.push(obj.key);
       }
       if (!page.truncated) {
         reachedEnd = true;
         break;
       }
-      // R2 sends a cursor with every truncated page. Without one, stop: the
-      // position resumes after what was walked, so the rest is not skipped.
       if (!page.cursor) break;
       cursor = page.cursor;
     }
@@ -507,10 +409,8 @@ export function reconcileOrphanObjects<R>(
     let orphans: string[] = [];
     let referencingRows: number | undefined;
     let held = false;
-    // What the stored count and held runs become; undefined keeps what is stored.
     let nextCount: { referenced: number; heldRuns: number | undefined } | undefined;
     if (candidates.length > 0) {
-      // Guard 1: a live sample, or no deletes.
       const sample = yield* referenceRead(plan.liveSample);
       if (sample === undefined) {
         yield* Effect.logWarning(
@@ -533,9 +433,6 @@ export function reconcileOrphanObjects<R>(
           "r2 reconcile aborted — the database's live sample is missing from the bucket (delete-nothing safeguard)",
         );
       }
-      // The sample goes last and only there, so a lookup that loses the tail of
-      // its input loses the sample too. Left in place as a candidate as well, a
-      // copy earlier in the list would survive the loss and hide it.
       const lookup = [...candidates.filter((key) => key !== sample), sample];
       const answer = yield* referenceRead(plan.named(lookup));
       if (!answer.named.has(sample)) {
@@ -552,7 +449,6 @@ export function reconcileOrphanObjects<R>(
       }
       referencingRows = answer.referencingRows;
       const unnamed = candidates.filter((key) => !answer.named.has(key));
-      // Guard 5: rows fell by more than half since the stored count.
       const previous = stored?.referenced;
       const heldRuns = (stored?.heldRuns ?? 0) + 1;
       if (previous !== undefined && referencingRows * 2 < previous) {
@@ -605,9 +501,6 @@ export function reconcileOrphanObjects<R>(
       });
     }
 
-    // Guard 4: the only delete. Best-effort; failures are logged and counted on
-    // `cire.r2.objects.swept` and never fail the run. Every batch is announced
-    // first, so the warning stands even if the run dies part-way.
     let reap = { reaped: 0, failed: 0 };
     if (orphans.length > 0) {
       yield* Effect.logWarning("r2 reconcile deleting orphan objects", {
@@ -624,11 +517,8 @@ export function reconcileOrphanObjects<R>(
       const lapStartedAt = state?.lapStartedAt ?? nowMs;
       let walk: WalkState | undefined;
       if (held) {
-        // Nothing was deleted, so the next run walks this stretch again.
         walk = state;
       } else if (capped || reap.failed > 0) {
-        // Walk this stretch again next run: that retries any delete that failed
-        // and reaches whatever the cap left.
         walk = { after: state?.after ?? null, lapStartedAt };
       } else if (reachedEnd) {
         walk = undefined;
@@ -641,17 +531,12 @@ export function reconcileOrphanObjects<R>(
         );
         walk = state ?? { after: null, lapStartedAt };
       }
-      // A held run keeps the count from before the drop and adds a held run;
-      // any other run that read a count stores it; one that read none keeps
-      // what is stored.
       const next = stateText({
         walk,
         referenced: nextCount ? nextCount.referenced : stored?.referenced,
         heldRuns: nextCount ? nextCount.heldRuns : stored?.heldRuns,
       });
       const before = stored && stateText(stored);
-      // An unreadable stored position is always replaced or removed, so its
-      // warning does not repeat on every run.
       if (unreadable || next !== before) {
         yield* warnOnFailure(
           budget.position.write(next),
@@ -672,8 +557,5 @@ export function reconcileOrphanObjects<R>(
       lapComplete: reachedEnd,
     });
     return orphans.length;
-  }).pipe(
-    // Each failure is logged above; this adds the one error count per run.
-    Effect.tapError(() => Effect.sync(() => metricR2ObjectsSwept(label, "error"))),
-  );
+  }).pipe(Effect.tapError(() => Effect.sync(() => metricR2ObjectsSwept(label, "error"))));
 }

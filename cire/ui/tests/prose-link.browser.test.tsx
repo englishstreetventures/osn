@@ -1,15 +1,3 @@
-/**
- * `proseLinkClass`, measured where a reader sees it: a link inside a sentence.
- *
- * Each case is one way the link can stop being a link someone can read and
- * reach: it refuses to wrap with its sentence, it loses the underline that
- * marks it without colour (WCAG 1.4.1), its ring is the wrong colour or fades
- * in, its two tones paint alike, its ink drops under 4.5:1 on cire's grounds,
- * a hover does the wrong thing, or it brings a type size of its own into the
- * sentence. Every claim is read from computed style and layout in Chromium,
- * against cire's own two ramps (`test-support/tailwind.css`).
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,7 +14,6 @@ type Ramp = (typeof RAMPS)[number];
 
 afterEach(cleanup);
 
-/** A wrapper carrying one of cire's ramps, on the given ground. */
 function Ramp(props: { ramp: Ramp; ground?: "ground" | "surface"; children: JSX.Element }) {
   return (
     <div
@@ -40,7 +27,6 @@ function Ramp(props: { ramp: Ramp; ground?: "ground" | "surface"; children: JSX.
 
 const LONG = "the privacy notice that explains what we keep about each guest and why";
 
-/** A sentence with one link in it, the way every call site writes one. */
 function Sentence(props: { tone?: ProseLinkTone; style?: JSX.CSSProperties; name?: string }) {
   return (
     <p class="text-ui-ink" style={props.style}>
@@ -53,7 +39,6 @@ function Sentence(props: { tone?: ProseLinkTone; style?: JSX.CSSProperties; name
   );
 }
 
-/** A custom property's value as painted, read on the element that declares the ramp. */
 function token(from: Element, name: string): string {
   return getComputedStyle(from).getPropertyValue(name).trim();
 }
@@ -67,9 +52,6 @@ describe("proseLinkClass", () => {
     it(`wraps with its sentence in a narrow paragraph (${tone})`, () => {
       render(() => <Sentence tone={tone} style={{ width: "10rem" }} />);
       const link = screen.getByRole("link");
-      // Two or more line boxes, not a pixel height: Linux and macOS set the
-      // same words at different widths, and either way 10rem is narrower than
-      // the link's words.
       expect(link.getClientRects().length).toBeGreaterThanOrEqual(2);
     });
 
@@ -98,8 +80,6 @@ describe("proseLinkClass", () => {
       expect(style.outlineWidth).toBe("2px");
       expect(style.outlineOffset).toBe("2px");
       expect(painted(style.outlineColor)).toBe(painted(token(link, "--ui-focus")));
-      // A ring that is listed in the transition arrives over the hover's
-      // duration rather than the moment focus lands.
       expect(style.transitionProperty).not.toMatch(/outline|all/);
     });
 
@@ -140,8 +120,6 @@ describe("proseLinkClass", () => {
       </Ramp>
     ));
     const link = screen.getByRole("link");
-    // Painted over the ground: the dark secondary ink is the body ink at 58%,
-    // and on a bare canvas the two read back one unit apart.
     const ground = getComputedStyle(link.closest("div")!).backgroundColor;
     const over = (color: string) => composite([ground, color]).join(",");
     const ink = over(token(link, "--ui-ink"));

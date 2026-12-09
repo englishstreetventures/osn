@@ -8,7 +8,6 @@ type Row = Pick<RsvpSummary, "guestId" | "eventId" | "status">;
 
 const ana: Member = { guestId: "g-ana", eventIds: ["ceremony", "party"], plusOneOf: null };
 const ben: Member = { guestId: "g-ben", eventIds: ["ceremony"], plusOneOf: null };
-// Ana's guest, invited to Ana's events.
 const guest: Member = { guestId: "g-guest", eventIds: ["ceremony", "party"], plusOneOf: "g-ana" };
 
 function row(guestId: string, eventId: string, status: Row["status"] = "attending"): Row {
@@ -50,8 +49,6 @@ describe("inviteProgress", () => {
   });
 
   it("does not wait for a plus-one, as the tick on each event does not", () => {
-    // Same rule as `hasHouseholdResponded`: once every card shows its tick, the
-    // panel must not say replies are still owed.
     expect(
       inviteProgress(
         [ana, guest, ben],
@@ -61,16 +58,10 @@ describe("inviteProgress", () => {
   });
 
   it("treats a household that saved only its plus-one's reply as started, with replies owed", () => {
-    // A save may cover any subset of the household. The plus-one's row is a
-    // reply on file, so it has started; nobody the couple invited has answered
-    // yet, so it is not complete either.
     expect(inviteProgress([ana, guest, ben], [row("g-guest", "ceremony")])).toBe("partial");
   });
 
   it("treats a reply to an event the household is no longer invited to as started", () => {
-    // The API sends every row the household has on file, whatever its current
-    // invitations. That row is a reply on file, so it has started, and the
-    // current invitations are still unanswered.
     expect(inviteProgress([ana, ben], [row("g-ana", "brunch")])).toBe("partial");
   });
 

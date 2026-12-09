@@ -1,37 +1,3 @@
-/**
- * A guest gives money to a cash fund, paid at Stripe's real test mode: the
- * nightly run (`bun run test:e2e:stripe`, `src/stripe-test-mode-launcher.ts`).
- * The pull request suite runs the same journey on the Stripe stand-in
- * (`tests/support/cire-fund-gift.ts`, from `cire-registry-money`).
- *
- * Fund Wedding's settings are pointed at the sandbox's connected account
- * (`STRIPE_TEST_CONNECTED_ACCOUNT`) with charges off and no currency, so the
- * portal's settings page asks Stripe for the account through cire-api. The
- * owner adds the fund, and Pia chooses it and presses "Continue to payment":
- * cire-api opens a Checkout session on the connected account at Stripe, and
- * her browser opens Stripe's own Checkout page. The flow then pays the session
- * with Stripe's test card through the calls Stripe's own CLI pays one with
- * (`stripe trigger checkout.session.completed`), since Stripe's pages are built
- * to stop automated typing (docs.stripe.com/automated-testing). It pays the
- * amount the page asked for once the page had loaded the session: Adaptive
- * Pricing shows a guest their own currency, chosen from where the browser is,
- * so a runner in the US pays in US dollars, and the session, the event and
- * the gift stay in the wedding's currency. Stripe signs
- * `checkout.session.completed`, `stripe listen` forwards it to cire-api's
- * Connect webhook, and the gift settles.
- *
- * Beside the journey it compares the stand-in's answers with Stripe's, field
- * by field, for the account, the open session and the paid event, and writes
- * the table to `e2e-artifacts/stripe-fields.json` (paths and types, no
- * values). Last, it refunds the payment, so the sandbox's balance does not
- * grow by a gift a night.
- *
- * Stripe is called with Node's `fetch` (`stripeCaller`), never a Playwright
- * request context, whose trace would record the key. No step, check or page
- * call carries the key; a refusal from Stripe reaches a check with its
- * secrets redacted (`stripeRefusal`).
- */
-
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -69,7 +35,6 @@ const { weddingId, household } = CIRE_ORGANISER.fund;
 const REFRESH_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/registry/stripe/refresh`;
 const LISTEN_LOG = resolve(LOG_DIR, "stripe-listen.log");
 const FORWARDED_TO = `http://127.0.0.1:${PORTS.cireApi}/api/stripe/webhook`;
-/** The Checkout page's script loading its session from Stripe. */
 const CHECKOUT_INIT = /^https:\/\/api\.stripe\.com\/v1\/payment_pages\/[^/?]+\/init(?:\?|$)/;
 
 const listenLog = (): string => {
@@ -80,7 +45,6 @@ const listenLog = (): string => {
   }
 };
 
-/** The open session and the paid event, as Stripe and the stand-in answer them. */
 interface StripeSession {
   readonly id?: string;
   readonly livemode?: boolean;
@@ -103,7 +67,6 @@ test(FLOW, async ({ page, browser, flow }) => {
   const { account } = mode;
 
   await flow.step("stripe test mode: point Fund Wedding at the sandbox's account", async () => {
-    // Charges off and no currency, so the settings page asks Stripe again.
     writeRow(
       DB_FILES.cire,
       `UPDATE registry_settings
@@ -115,9 +78,6 @@ test(FLOW, async ({ page, browser, flow }) => {
   });
 
   await signInToCireHost(flow, page);
-  // The runner keeps the real clock; the servers run on the suite's, which
-  // this run starts at the real now. A stack still on the fixed instant would
-  // send Stripe a Checkout session that has already closed.
   const signedIn = queryOne<{ at: number }>(
     DB_FILES.cire,
     "SELECT max(created_at) AS at FROM organiser_sessions WHERE osn_profile_id = ?",
@@ -137,9 +97,6 @@ test(FLOW, async ({ page, browser, flow }) => {
       );
       await page.goto("about:blank");
       await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/registry/settings`);
-      // The status alone: the page may leave before its body is read, and
-      // Playwright then waits on that body until the test's time runs out.
-      // What Stripe said is read from the row below.
       return (await answer).status();
     },
   );
@@ -158,7 +115,6 @@ test(FLOW, async ({ page, browser, flow }) => {
 
   const added = await addFund(flow, page);
 
-  // ── The guest, in a browser of her own ──────────────────────────────────
   const context = await browser.newContext();
   const guest = await flow.newPage(context);
   const contributeAnswer = await captureContribute(guest);
@@ -180,9 +136,6 @@ test(FLOW, async ({ page, browser, flow }) => {
             r.request().frame() === guest.mainFrame() &&
             new URL(r.url()).origin === STRIPE_CHECKOUT_HOST,
         );
-        // The page's script asks Stripe for the session about a second after
-        // `load`, and Stripe's answer sets the currency the page shows and the
-        // amount a confirm must name. Paying before it lands races it.
         const initialised = guest
           .waitForResponse((r) => r.request().method() === "POST" && CHECKOUT_INIT.test(r.url()), {
             timeout: 30_000,
@@ -195,8 +148,6 @@ test(FLOW, async ({ page, browser, flow }) => {
         const init = await initialised;
         const checkoutPage = (await init?.json().catch(() => null)) ?? null;
         await shoot(guest, FLOW, "stripe-checkout.png");
-        // Off Stripe's page before paying, so nothing on it changes the
-        // session while the flow pays.
         await guest.goto("about:blank");
         const answer = contributeAnswer() ?? { status: -1, url: "" };
         return {
@@ -217,8 +168,6 @@ test(FLOW, async ({ page, browser, flow }) => {
     );
     flow.check("guest: the browser opens Stripe's Checkout page", true, handedOff.document < 400);
     flow.check("stripe: Stripe's Checkout page loads the session", 200, handedOff.init);
-    // Before paying: a page asking for anything but the gift is not paid, and
-    // a refused confirm below has this recorded beside it.
     flow.check(
       "stripe: the page asks for the amount given, from the wedding's currency",
       `${GIFT.amountMinor} aud`,
@@ -260,7 +209,6 @@ test(FLOW, async ({ page, browser, flow }) => {
     );
     const opened = (session.body ?? {}) as StripeSession;
     flow.check("stripe: the session reads", 200, session.status);
-    // Before anything is paid: a live session stops the run here.
     flow.check("stripe: the session is a test-mode one", "false", String(opened.livemode));
     flow.check(
       "stripe: open, for the amount given, in the wedding's currency",
@@ -275,8 +223,6 @@ test(FLOW, async ({ page, browser, flow }) => {
         opened.metadata?.contributionId === gift.id,
     );
 
-    // The stand-in's answers to the same calls, after the count above, which
-    // the stand-in session below adds to.
     const standIn = await flow.step(
       "stripe: read the stand-in's answers to the same calls",
       async () => {
@@ -333,9 +279,6 @@ test(FLOW, async ({ page, browser, flow }) => {
           },
         });
         const methodId = (method.body as { id?: unknown } | null)?.id;
-        // The amount the guest's page showed, which Adaptive Pricing may have
-        // converted into the currency of where the browser runs: a confirm
-        // naming any other amount is refused.
         const { due } = handedOff;
         if (due === null) {
           return {
@@ -355,9 +298,6 @@ test(FLOW, async ({ page, browser, flow }) => {
             },
           },
         );
-        // A refusal also names the amount sent and the amount due in the
-        // page's state as read above, so a read that disagrees with `init`
-        // shows in the check.
         const read = checkoutPageDue(state.body)?.amount ?? "no total_summary.due";
         return {
           state: state.status,
@@ -413,8 +353,6 @@ test(FLOW, async ({ page, browser, flow }) => {
 
     const settled = giftRow();
     const charged = (event.data as { object?: StripeSession } | undefined)?.object;
-    // What cire-api's settle compares with the gift: the session's own amount
-    // and currency, whichever currency the guest paid in.
     flow.check(
       "stripe: the paid event carries the amount given, in the wedding's currency",
       `${GIFT.amountMinor} aud`,
@@ -442,7 +380,6 @@ test(FLOW, async ({ page, browser, flow }) => {
     );
     flow.check("guest: Stripe sends them back to the guest site", ORIGINS.cireInvites, thanked);
 
-    // The stand-in's paid event, against the one Stripe signed.
     const standInPaid = await flow.step("stripe: the stand-in pays its own session", async () => {
       const response = await fetch(
         `${ORIGINS.stripe}/__e2e/stripe/checkout/${standIn.sessionId}/pay`,
@@ -479,10 +416,6 @@ test(FLOW, async ({ page, browser, flow }) => {
       String(event.api_version),
     );
   } finally {
-    // Whatever failed above, a payment made is refunded: Stripe says whether
-    // the session was paid, so a confirm that timed out after Stripe took it
-    // is refunded too. A check here would hide the failure that brought the
-    // run here, so it comes after.
     if (sessionId !== "") {
       const read = await stripe("GET", `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, {
         account,

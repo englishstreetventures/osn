@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { reloadOnRestore } from "../../src/lib/bfcache";
 
-/** A window whose `location.reload` is a spy; everything else is the real one. */
 function fakeWindow() {
   const target = new EventTarget();
   const reload = vi.fn();

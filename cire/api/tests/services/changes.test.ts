@@ -23,7 +23,6 @@ import { insertWedding } from "../test-helpers/wedding";
 
 const withDb = effWith(TestDbLayer);
 
-/** The fields every editor body carries besides its draft. */
 const EDITOR = { removeManual: true, baseRevision: "0" } as const;
 
 describe("decodeChangeBody: editor scope", () => {
@@ -81,9 +80,6 @@ describe("decodeChangeBody: editor scope", () => {
             BOOTSTRAP_WEDDING_ID,
           ),
         );
-        // Which door the union picks would otherwise hang on whether the
-        // `desiredState` happened to parse, and the two doors apply opposite
-        // `removeManual`/`matchByName` options.
         expect(Result.isFailure(result)).toBe(true);
       }),
     ),
@@ -126,9 +122,6 @@ describe("decodeChangeBody: the editor body states its contract", () => {
     ),
   );
 
-  // Each of these is a draft whose author did not say what it was built on, or
-  // asked for something the editor door never does. None may fall through to
-  // the spreadsheet door (which needs a sheet), so each is refused outright.
   for (const [label, body] of [
     ["without baseRevision", { removeManual: true }],
     ["without removeManual", { baseRevision: "0" }],
@@ -209,14 +202,10 @@ describe("clearedHalves", () => {
   });
 
   it("is null when the draft still populates the half it removes from", () => {
-    // Removing some households is an ordinary edit; only removing ALL of them
-    // is the case that needs confirming.
     expect(clearedHalves({ events: [EVENT], families: [FAMILY] }, plan(0, 2), "guests")).toBeNull();
   });
 
   it("ignores the half the scope does not manage", () => {
-    // An events save carries no households at all, and that is not a removal —
-    // even with removals in the other half's slot, only the scope decides.
     expect(clearedHalves({ events: [EVENT], families: [] }, plan(0, 3), "events")).toBeNull();
     expect(clearedHalves({ events: [], families: [FAMILY] }, plan(3, 0), "guests")).toBeNull();
   });
@@ -232,7 +221,6 @@ describe("clearedHalves", () => {
 describe("headRevision and the change claim", () => {
   const W = BOOTSTRAP_WEDDING_ID;
 
-  /** Claim at the current head and commit, the way apply and revert end. */
   function commitOne() {
     return Effect.gen(function* () {
       const claim = yield* claimChanges(W, yield* headRevision(W));
@@ -339,7 +327,6 @@ describe("headRevision and the change claim", () => {
         const claim = yield* claimChanges(W, "0");
         yield* releaseClaim(claim, false);
         expect(yield* headRevision(W)).toBe("0");
-        // The same preview can be confirmed again.
         yield* claimChanges(W, "0");
       }),
     ),
@@ -393,7 +380,6 @@ describe("headRevision and the change claim", () => {
         expect(refused.reason).toBe("moved");
         expect(yield* headRevision(W)).toBe("1");
         expect((yield* claimState()).claim).toBeNull();
-        // A draft re-read at the new head can now take the wedding.
         yield* claimChanges(W, "1");
       }),
     ),
@@ -437,7 +423,6 @@ describe("headRevision and the change claim", () => {
         });
         expect(yield* headRevision("wed_elsewhere")).toBe("1");
         expect(yield* headRevision(W)).toBe("0");
-        // And a claim on one wedding does not hold another.
         yield* claimChanges(W, "0");
       }),
     ),

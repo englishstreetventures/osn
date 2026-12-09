@@ -1,47 +1,5 @@
-/**
- * AES-GCM encryption for TOTP shared secrets at rest.
- *
- * Every other credential in this schema is stored as a hash — recovery codes,
- * session tokens, OIDC authorization codes. A TOTP secret cannot be: RFC 6238
- * verification derives the expected code from the raw HMAC key, so the server
- * has to get the key back. Encryption is what stands in for hashing here, and
- * the security it buys is a specific, limited thing: the key lives in the
- * Worker's secret store and the ciphertext lives in D1, so a database dump on
- * its own yields no working second factor for anybody. It does not protect
- * against an attacker who has the running Worker.
- *
- * The accountId is bound in as additional authenticated data, so a row copied
- * onto another account fails to decrypt rather than authenticating the wrong
- * person.
- *
- * Two keys can be live at once, which is what makes the key rotatable. The
- * Worker holds `OSN_TOTP_ENCRYPTION_KEY` and, during a rotation, the outgoing
- * key as `OSN_TOTP_ENCRYPTION_KEY_PREVIOUS`; {@link createTotpKeyRing} turns
- * the pair into a version-to-key map. New ciphertext is always written under
- * the highest version present, and `services/auth/totp.ts` re-encrypts a row
- * under that key the next time its owner verifies a code, so the outgoing key
- * drains as it is used rather than in a bulk job.
- *
- * **A row's `keyVersion` is a hint, not the selector.** {@link decryptTotpSecret}
- * tries every key in the ring and reports the highest-numbered one that opened
- * the row. That is what makes a rotation safe in any order: the two secrets are
- * written one at a time, minutes or hours apart, and between those writes a
- * row's stamp and the key it is really under can disagree. Selecting strictly
- * by the stamp would refuse those rows — and a row rewritten during the
- * disagreement would carry a stamp whose key can never open it again. Trial
- * decryption is sound because GCM authenticates: a wrong key fails, it does not
- * return plausible bytes.
- *
- * The stamp is therefore **not** how an operator measures a drain either;
- * versions are slot numbers and are reused by the next rotation. `last_used_at`
- * is the gauge, because the same statement that re-encrypts a row sets it —
- * see `[[wiki/osn/totp]]`.
- */
-
-/** Length of `OSN_TOTP_ENCRYPTION_KEY` once base64-decoded. AES-256. */
 const TOTP_KEY_BYTES = 32;
 
-/** GCM's nonce length. 96 bits is the only size the spec optimises for. */
 const TOTP_IV_BYTES = 12;
 
 /**
@@ -66,7 +24,6 @@ export type TotpKeyRing = ReadonlyMap<number, CryptoKey>;
  */
 export class TotpSecretUnreadableError extends Error {
   constructor() {
-    // No ciphertext, no IV, no version: this message can reach a log.
     super("No configured TOTP encryption key can decrypt this credential");
     this.name = "TotpSecretUnreadableError";
   }
@@ -169,8 +126,6 @@ export async function importTotpEncryptionKey(
   } catch {
     throw new Error(`${envName} is not valid base64`);
   }
-  // Buffer.from is lenient — it decodes what it can and drops the rest rather
-  // than throwing — so the length check is the real validation, not a formality.
   if (raw.length !== TOTP_KEY_BYTES) {
     options.onInvalidLength?.(raw.length);
     throw new Error(`${envName} must decode to exactly ${TOTP_KEY_BYTES} bytes`);
@@ -195,13 +150,6 @@ export function generateEphemeralTotpEncryptionKey(): Promise<CryptoKey> {
   ]) as Promise<CryptoKey>;
 }
 
-/**
- * The accountId as AAD bytes. One place, so encrypt and decrypt cannot drift.
- *
- * Copied into a fresh view because `TextEncoder.encode` is typed over
- * `ArrayBufferLike`, which includes `SharedArrayBuffer`, and WebCrypto's
- * `BufferSource` does not.
- */
 const aad = (accountId: string): Uint8Array<ArrayBuffer> =>
   new Uint8Array(new TextEncoder().encode(accountId));
 
@@ -259,30 +207,12 @@ export async function decryptTotpSecret(
   accountId: string,
   row: StoredTotpSecret,
 ): Promise<DecryptedTotpSecret> {
-  // Highest version first, so a row is attributed to the NEWEST key that can
-  // open it. That matters in the window where both secrets hold the same value
-  // — the operator has staged the outgoing key but not yet installed the new
-  // one — because attributing those rows to the lower slot would re-encrypt the
-  // entire population under the key it is already using, for nothing.
-  //
-  // The row's own `keyVersion` deliberately does not steer this. It is a hint
-  // for operators and logs; a rotation is staged by two secret writes minutes
-  // or hours apart, and between them a row's stamp and the key it is really
-  // under can disagree. Selecting on the stamp is what makes that disagreement
-  // fatal.
   const order = [...ring.keys()].toSorted((a, b) => b - a);
 
   const iv = new Uint8Array(row.iv);
   const ciphertext = new Uint8Array(row.secretCiphertext);
   const additionalData = aad(accountId);
 
-  // Every key is tried, rather than stopping at the first that works. The ring
-  // holds at most two keys and the payload is twenty bytes, so the extra
-  // attempt is unmeasurable — and it buys a decrypt cost that does not depend
-  // on WHICH key opened the row, which is the same reason `verifyTotpCode`
-  // derives every candidate code instead of returning on the first match.
-  // `allSettled` never rejects, so a wrong key cannot surface as an unhandled
-  // rejection either.
   const attempts = await Promise.allSettled(
     order.map((keyVersion) => {
       const key = ring.get(keyVersion);
@@ -297,9 +227,6 @@ export async function decryptTotpSecret(
       return { secret: new Uint8Array(attempt.value), keyVersion: order[index] as number };
     }
   }
-  // Nothing here distinguishes "wrong key" from "tampered row" or "row moved to
-  // another account", and nothing should: all three mean this process cannot
-  // read this secret, and all three already answer one generic failure.
   throw new TotpSecretUnreadableError();
 }
 

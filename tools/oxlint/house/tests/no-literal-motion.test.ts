@@ -8,7 +8,6 @@ const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = dirname(dirname(dirname(packageDirectory)));
 const pluginEntry = join(packageDirectory, "index.ts");
 
-/** One oxlint diagnostic, cut down to the fields these tests assert on. */
 type Diagnostic = {
   message: string;
   code: string;
@@ -17,18 +16,10 @@ type Diagnostic = {
   labels?: { span: { line: number } }[];
 };
 
-/**
- * Fixtures, keyed by file name. What counts as a literal is the shared
- * matcher's decision and scripts/tests/check-motion-literals.test.ts tests it
- * case by case; these test what the rule feeds the matcher — which nodes it
- * reads, and in which mode.
- */
 const fixtures = {
-  // Two literals in one JSX class string: two findings.
   "jsx-class.tsx": `
 export const a = <a class="flex transition-all duration-200">x</a>;
 `,
-  // A class reached through each shape a class string takes in this repo.
   "clsx-argument.tsx": `
 export const b = <a class={clsx("px-2", on && "delay-150")}>x</a>;
 `,
@@ -41,9 +32,6 @@ export const d = <a classList={{ "ease-linear": on }}>x</a>;
   "template-quasi.tsx": `
 export const e = <a class={\`flex \${extra} duration-500\`}>x</a>;
 `,
-  // An injected stylesheet. The literal is reported, the reduced-motion block
-  // passes, and a marked declaration passes while its unmarked neighbour does
-  // not: the marker reaches one declaration.
   "template-css.ts": `
 export const STYLE = \`
 .panel {
@@ -59,24 +47,20 @@ export const STYLE = \`
 }
 \`;
 `,
-  // An interpolated value is never judged; a written one beside it is.
   "interpolated.ts": `
 export const f = (d: number) => \`.a{transition:opacity \${d}ms}\`;
 export const g = (n: number) => \`[x]{z-index:\${n};transition:opacity .2s ease-out}\`;
 `,
-  // Solid style objects, in both key spellings.
   "style-object.tsx": `
 export const h = <a style={{ transition: "opacity 200ms" }}>x</a>;
 export const i = <a style={{ "transition-duration": "0.2s" }}>x</a>;
 export const j = { animationDuration: "1s" };
 export const j2 = { WebkitTransition: "opacity 200ms" };
 `,
-  // The same objects with nothing to report.
   "style-object-clean.tsx": `
 export const k = <a style={{ transition: "none" }}>x</a>;
 export const l = <a style={{ transition: "height var(--dur-base) var(--ease-out)" }}>x</a>;
 `,
-  // Writing a style from code.
   "style-assignment.ts": `
 export function m(el: HTMLElement) {
   el.style.transition = "height 200ms ease";
@@ -90,25 +74,20 @@ export function n(el: HTMLElement) {
   el.style.setProperty("transition-duration", "var(--dur-fast)");
 }
 `,
-  // The house form of a suppression, with its reason.
   "suppressed.tsx": `
 // oxlint-disable-next-line house/no-literal-motion -- a choreography longer than the ladder's longest rung
 export const o = <a class="duration-700">x</a>;
 `,
-  // Tailwind's named easing outside cire: its stock curve, so reported.
   "named-easing.tsx": `
 export const v = <a class="transition-opacity ease-out">x</a>;
 `,
-  // NOT a violation. The same class in a cire app reads cire's own token.
   "cire/app/src/cire-easing.tsx": `
 export const w = <a class="transition-opacity ease-out ease-in-out">x</a>;
 `,
-  // NOT a violation. Prose and lone keywords are not class tokens.
   "prose.ts": `
 export const p = "Takes 200ms to load";
 export const q = ["ease", "linear", "all"];
 `,
-  // NOT a violation. cire's token forms, as written in @cire/ui.
   "cire/ui/src/cire-forms.ts": `
 export const r = "base:duration-(--dur-fast,100ms) base:ease-out";
 export const s = { out: "var(--dur-base,var(--ui-dur-base,200ms)) var(--ease-out,var(--ui-ease-out,cubic-bezier(0.22,1,0.36,1)))" };
@@ -119,7 +98,6 @@ export const u = "base:motion-safe:data-[expanded]:[animation:ui-enter_var(--dur
 
 let fixtureDirectory: string;
 
-/** Run oxlint over the fixture directory with only this rule enabled. */
 function lintFixtures(): Diagnostic[] {
   const result = Bun.spawnSync({
     cmd: [
@@ -139,13 +117,11 @@ function lintFixtures(): Diagnostic[] {
   return parsed.diagnostics ?? [];
 }
 
-/** The diagnostics in one fixture file. */
 function inFile(diagnostics: Diagnostic[], name: string): Diagnostic[] {
   const base = name.split("/").at(-1);
   return diagnostics.filter((d) => d.filename.split("/").at(-1) === base);
 }
 
-/** Run oxlint with `configPath` from `cwd` over `targets`. */
 function lint(configPath: string, cwd: string, targets: readonly string[]): Diagnostic[] {
   const result = Bun.spawnSync({
     cmd: ["bunx", "--bun", "oxlint", "-c", configPath, "--format=json", ...targets],
@@ -251,12 +227,6 @@ describe("house/no-literal-motion", () => {
   });
 });
 
-// The rule is only worth anything where the root config turns it on: a
-// mistyped glob, a dropped product or a drop to "warn" would leave every test
-// above green, because a rule that runs nowhere reports nothing. These run
-// oxlint with the repository's own oxlintrc.json, as `bun run lint` does.
-// Each starts oxlint with the full root config and its JS plugins, and the
-// last lints three whole source trees, so they carry a 60 s budget.
 describe("house/no-literal-motion, as the repository configures it", () => {
   const rootConfig = join(repoRoot, "oxlintrc.json");
   const PROBE = "__literal-motion-probe.ts";

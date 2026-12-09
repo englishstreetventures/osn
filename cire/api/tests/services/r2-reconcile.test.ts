@@ -32,17 +32,6 @@ const PREFIX = "imports/";
 
 type ListOptions = { prefix?: string; cursor?: string; startAfter?: string; limit?: number };
 
-/**
- * In-memory listable bucket. Keys are listed in code-unit order (`.toSorted()`),
- * the byte order R2 lists ASCII keys in. A cursor is the last key a page
- * returned, and a listing resumes after the later of the cursor and
- * `startAfter`, as Miniflare's R2 does. `limit` is honoured; `shortPages` caps
- * every page while still reporting `truncated`, which R2 may do. Every `list`
- * call is recorded. The other options make the bucket misbehave in one way
- * each: ignore the prefix or `startAfter`, include the `startAfter` key, drop
- * the cursor, fail a list call or one key's `head`, or reject deletes while
- * `deletes.reject` is set. A `reconcile/stop` object is held like any other.
- */
 function createBucket(
   initial: ReadonlyArray<{ key: string; uploaded: Date }>,
   opts: {
@@ -52,7 +41,6 @@ function createBucket(
     inclusiveStartAfter?: boolean;
     ignorePrefix?: boolean;
     dropCursor?: boolean;
-    /** `head` of this key rejects. */
     headThrowsFor?: string;
   } = {},
 ): ReconcilableBucket & {
@@ -109,7 +97,6 @@ function createBucket(
   };
 }
 
-/** What a reconciler keeps in its position object, as the tests read it back. */
 type StoredPosition = {
   after?: string | null;
   lapStartedAt?: number;
@@ -117,7 +104,6 @@ type StoredPosition = {
   heldRuns?: number;
 };
 
-/** A position held in memory, recording every write. */
 function memoryPosition(
   initial?: StoredPosition | string,
   opts: { readThrows?: boolean; writeThrows?: boolean } = {},
@@ -142,11 +128,6 @@ function memoryPosition(
   };
 }
 
-/**
- * A plan whose live rows name exactly `live`, one key a row, so the lookup
- * reports `live.length` referencing rows unless `rows` says otherwise. Records
- * each `named` lookup, how often the sample was read, and every operator alert.
- */
 function plan(
   live: ReadonlyArray<string>,
   extra: Partial<ReconcilePlan<never>> = {},
@@ -269,8 +250,6 @@ describe("reconcileOrphanObjects", () => {
   });
 
   it("fails and deletes nothing when the live sample is not an object in this bucket", async () => {
-    // The database names `imports/elsewhere`, which this bucket does not hold:
-    // a database paired with another environment's bucket looks like this.
     const bucket = createBucket([{ key: "imports/a/events.csv", uploaded: OLD }]);
     const p = plan(["imports/elsewhere"]);
 
@@ -497,7 +476,6 @@ describe("reconcileOrphanObjects", () => {
       const later = new Date(NOW.getTime() + DAY_MS);
       await run(reconcileOrphanObjects(bucket, p.plan, later));
       expect(bucket.listCalls[1]).toEqual({ prefix: PREFIX, startAfter: keyAt(11), limit: 12 });
-      // The lap began with the first run, not this one.
       expect(position.current()).toEqual({
         after: keyAt(23),
         lapStartedAt: NOW.getTime(),
@@ -508,7 +486,6 @@ describe("reconcileOrphanObjects", () => {
       expect(position.current()).toEqual({ referenced: 30 });
       expect(bucket.deleted.size).toBe(0);
 
-      // Between laps the next run starts again from the first key.
       await run(reconcileOrphanObjects(bucket, p.plan, later));
       expect(bucket.listCalls[3]).toEqual({ prefix: PREFIX, limit: 12 });
     });
@@ -567,7 +544,6 @@ describe("reconcileOrphanObjects", () => {
         referenced: 1,
       });
 
-      // The rest of the stretch is reached on the next run, which then ends the lap.
       expect(await run(reconcileOrphanObjects(bucket, p.plan, NOW))).toBe(19);
       expect(position.current()).toEqual({ referenced: 1 });
     });
@@ -643,8 +619,6 @@ describe("reconcileOrphanObjects", () => {
 
         expect(bucket.listCalls[0]).toEqual({ prefix: PREFIX, limit: 10 });
         expect(logs).toContain("position unreadable");
-        // The lap fitted in this run, so the unreadable text is replaced by the
-        // count alone rather than left to warn again tomorrow.
         expect(position.writes.map((w) => w && JSON.parse(w))).toEqual([{ referenced: 5 }]);
         const again = await captureLogs(() => run(reconcileOrphanObjects(bucket, p.plan, NOW)));
         expect(again).not.toContain("position unreadable");
@@ -796,7 +770,6 @@ describe("reconcileOrphanObjects", () => {
       bucket.deletes.reject = true;
       expect(await run(reconcileOrphanObjects(bucket, p.plan, NOW))).toBe(1);
       expect(await errors()).toBe(errorsBefore + 1);
-      // The walk stays where it was; only the count is new.
       expect(position.current()).toEqual({ ...stored, referenced: 29 });
       expect(bucket.keys()).toContain(keyAt(12));
 
@@ -892,7 +865,6 @@ describe("reconcileOrphanObjects", () => {
     });
 
     it("keeps the stored count through a run that reads none", async () => {
-      // Nothing is old enough to judge, so no lookup runs and no count is read.
       const bucket = createBucket(objectsAt(5, FRESH));
       const position = memoryPosition({ referenced: 40, heldRuns: 3 });
       const p = plan([], { budget: budget({ maxObjects: 10, maxListCalls: 10 }, position.store) });
@@ -959,7 +931,6 @@ describe("reconcileOrphanObjects", () => {
     });
 
     describe("the referencing-row guard", () => {
-      // Thirty old objects, every one live but keyAt(12): one orphan a run.
       const objects = () => objectsAt(30);
       const live = objectsAt(30)
         .map((o) => o.key)
@@ -982,7 +953,6 @@ describe("reconcileOrphanObjects", () => {
 
         expect(deleted).toBe(expected);
         expect(bucket.deleted.size).toBe(expected);
-        // A held run keeps the count from before the drop.
         expect(position.current()).toEqual(
           expected === 0 ? { referenced: 100, heldRuns: 1 } : { referenced: rows },
         );
@@ -1007,7 +977,6 @@ describe("reconcileOrphanObjects", () => {
         expect(bucket.deleted.size).toBe(0);
         expect(logs).toContain("referencing rows fell by more than half");
         expect(logs).toContain("previousRows");
-        // Same stretch next run, compared with the count before the drop.
         expect(position.current()).toEqual({ ...stored, heldRuns: 1 });
         expect(p.alerts).toEqual([
           {
@@ -1128,7 +1097,6 @@ describe("reconcileOrphanObjects", () => {
         expect(await run(reconcileOrphanObjects(freshBucket, guarded(fresh, 1).plan, NOW))).toBe(1);
         expect(fresh.current()).toEqual({ referenced: 1 });
 
-        // A position written before the count was kept: a walk with no count.
         const lapStartedAt = NOW.getTime() - DAY_MS;
         const older = memoryPosition({ after: keyAt(9), lapStartedAt });
         const olderBucket = createBucket(objects());
@@ -1220,9 +1188,6 @@ describe("reconcileDisabled", () => {
 });
 
 describe("wrangler.toml", () => {
-  // Named environments inherit no vars, so each tier declares the flag, spelt
-  // as one of the two values `reconcileDisabled` is written for. Either may be
-  // committed: "true" turns the reconcilers off for that tier.
   it('declares CIRE_R2_RECONCILE_DISABLED in every tier as "false" or "true"', async () => {
     const toml = Bun.TOML.parse(
       await Bun.file(new URL("../../wrangler.toml", import.meta.url)).text(),
@@ -1282,12 +1247,6 @@ describe("r2PositionStore", () => {
   });
 });
 
-/**
- * A Worker that runs one R2 call per request against its own binding and
- * answers with plain JSON. `{ bucket, op, args }` names the binding, the call
- * and its arguments; `seed` writes every key it is given, one after another,
- * in one request, so the test sends it at most `SEED_BATCH` keys at a time.
- */
 const R2_WORKER = `
 export default {
   async fetch(request, env) {
@@ -1330,18 +1289,6 @@ export default {
 };
 `;
 
-// The walk's safety rests on how R2 answers `list`: prefix filtering, cursor
-// paging, `startAfter`, `limit`, and the `uploaded` time it reports. The stub
-// above encodes one reading of that; this runs the same walk against workerd's
-// own R2, with the position kept in the same bucket.
-//
-// Each bucket call goes through `R2_WORKER` as one request, and the walk reads
-// plain values. `mf.getR2Bucket` would hand back proxies instead, and every
-// `key` or `uploaded` read on a listed object is then a blocking round trip to
-// workerd (`Atomics.wait` on the main thread). A thousand-object walk makes
-// thousands of them, which outlasts the test's budget on a loaded runner. A
-// timeout there is worse than a failure: bun kills workerd, and the next
-// blocking read waits on it forever, so `bun test` never exits.
 describe("reconcileOrphanObjects against workerd's R2", () => {
   type WorkerdBucket = ReconcilableBucket &
     PositionBucket & {
@@ -1357,7 +1304,6 @@ describe("reconcileOrphanObjects against workerd's R2", () => {
     cursor?: string;
   };
   let mf: Miniflare;
-  // One bucket per test, so no test has to empty a bucket for the next.
   let paged: WorkerdBucket;
   let resumed: WorkerdBucket;
   let halved: WorkerdBucket;
@@ -1395,14 +1341,6 @@ describe("reconcileOrphanObjects against workerd's R2", () => {
     },
   });
 
-  // After a request that keeps workerd busy for about ten seconds, the next
-  // request bun's fetch sends over the same keep-alive connection fails with
-  // "The socket connection was closed unexpectedly". A request that only
-  // waits that long does not do it. Writing 1 005 objects in one request
-  // takes about 2 s on an idle 4-core machine and up to 17 s with sixteen
-  // busy processes beside it, and the request after the seed is the walk's
-  // stop check. So the seed goes in requests of `SEED_BATCH` keys, about half
-  // a second each even with twenty-four busy processes beside it.
   const SEED_BATCH = 100;
   const seed = async (bucket: string, keys: ReadonlyArray<string>) => {
     for (let i = 0; i < keys.length; i += SEED_BATCH) {
@@ -1437,13 +1375,9 @@ describe("reconcileOrphanObjects against workerd's R2", () => {
     return keys.toSorted();
   };
 
-  // Every object is written during the test; judge them from eight days ahead
-  // so all are past the grace window and only the reference decides.
   const later = () => new Date(Date.now() + RECONCILE_GRACE_MS + DAY_MS);
 
   it("follows workerd's cursor past the first page and reaps only unreferenced objects", async () => {
-    // A thousand live objects fill the first page; orphans sit on both sides
-    // of them, so reaching the later ones takes the cursor workerd returns.
     const live = Array.from(
       { length: 1000 },
       (_, i) => `imports/live-${String(i).padStart(4, "0")}/events.csv`,
@@ -1490,7 +1424,6 @@ describe("reconcileOrphanObjects against workerd's R2", () => {
 
     expect(midLap).toBe(true);
     expect(runs).toBeLessThan(20);
-    // Between laps the object keeps only the count.
     expect(await stored()).toEqual({ referenced: live.length });
     expect(await allKeys(resumed)).toEqual([...live, positionKey].toSorted());
   }, 30_000);
@@ -1516,20 +1449,17 @@ describe("reconcileOrphanObjects against workerd's R2", () => {
       return object && (JSON.parse(await object.text()) as StoredPosition);
     };
 
-    // The last run counted 100 rows. Two runs at 49 hold, keeping 100.
     await call("GUARDED", "put", positionKey, JSON.stringify({ referenced: 100 }));
     expect(await run(reconcileOrphanObjects(halved, halvedPlan(49), later()))).toBe(0);
     expect(await run(reconcileOrphanObjects(halved, halvedPlan(49), later()))).toBe(0);
     expect(await stored()).toEqual({ referenced: 100, heldRuns: 2 });
     expect(await allKeys(halved)).toContain(orphan);
 
-    // A stop object in the bucket: nothing runs, nothing is written.
     await call("GUARDED", "put", RECONCILE_STOP_KEY, "restore");
     expect(await run(reconcileOrphanObjects(halved, halvedPlan(50), later()))).toBe(0);
     expect(await stored()).toEqual({ referenced: 100, heldRuns: 2 });
     await call("GUARDED", "delete", RECONCILE_STOP_KEY);
 
-    // Recovered to half: the orphan goes and the count is the new one.
     expect(await run(reconcileOrphanObjects(halved, halvedPlan(50), later()))).toBe(1);
     expect(await stored()).toEqual({ referenced: 50 });
     expect(await allKeys(halved)).not.toContain(orphan);

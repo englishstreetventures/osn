@@ -30,7 +30,6 @@ const wrangler = Bun.TOML.parse(
   readFileSync(fileURLToPath(new URL("../../../zap/api/wrangler.toml", import.meta.url)), "utf8"),
 ) as WranglerConfig;
 
-/** No zap code reads a GrowthBook key; the inventory forbids it on both tiers. */
 const RETIRED = "GROWTHBOOK_CLIENT_KEY";
 
 let dev: Evaluation;
@@ -54,9 +53,6 @@ describe("zap-api on dev against Wrangler's production config", () => {
     ].toSorted();
     const devNames = Object.keys(resourcesOf(dev).ZapApi?.Props.env ?? {}).toSorted();
 
-    // Dev adds exactly the tier marker and the CORS list to production's
-    // names, and lacks the replay's secret: the operator replays production's
-    // records alone; on dev the route answers 501 unless put by hand for a drill.
     const devOnly = new Set(["OSN_ENV", "ZAP_CORS_ORIGIN"]);
     const productionOnly = new Set(["ZAP_DELETION_REPLAY_SECRET"]);
     expect(devNames.filter((name) => !devOnly.has(name))).toEqual(
@@ -138,7 +134,6 @@ describe("PA: zap-api on production against Wrangler's production config", () =>
   });
 });
 
-/** `[env.production]` with the fields the production tests read. */
 const productionConfig = wrangler.env.production as unknown as {
   readonly routes: readonly { readonly pattern: string; readonly custom_domain: boolean }[];
   readonly observability: {

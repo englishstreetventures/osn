@@ -1,17 +1,5 @@
-/**
- * A software authenticator for the route and service tests: it answers
- * `/passkey/register/begin`'s options with a real `fmt: "none"` attestation
- * for a fresh P-256 key, which `@simplewebauthn/server` verifies like any
- * browser's. A `none` attestation carries no signature, so no private key is
- * used; the key pair exists only to give the credential a real public key.
- *
- * Tests that need an account with a passkey enrol one through the routes with
- * this, rather than writing a `passkeys` row into the store.
- */
-
 import { isoBase64URL, isoCBOR } from "@simplewebauthn/server/helpers";
 
-/** User present, user verified, attested credential data included. */
 const FLAGS_UP_UV_AT = 0x45;
 
 /** The parts of `PublicKeyCredentialCreationOptionsJSON` the attestation answers. */
@@ -59,7 +47,6 @@ export async function noneAttestation(
     "verify",
   ]);
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-  // COSE_Key, EC2: kty 2, alg -7 (ES256), crv 1 (P-256), x, y.
   const coseKey = new Map<number, number | Uint8Array>([
     [1, 2],
     [3, -7],
@@ -74,8 +61,8 @@ export async function noneAttestation(
   const authData = concat(
     rpIdHash,
     new Uint8Array([FLAGS_UP_UV_AT]),
-    new Uint8Array(4), // signature counter
-    new Uint8Array(16), // AAGUID
+    new Uint8Array(4),
+    new Uint8Array(16),
     new Uint8Array([0, credentialId.length]),
     credentialId,
     isoCBOR.encode(coseKey),

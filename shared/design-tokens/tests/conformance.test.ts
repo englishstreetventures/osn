@@ -1,21 +1,7 @@
-/**
- * The conformance harness has to be seen to fail, not just to pass.
- *
- * A contrast guard that only ever goes green is indistinguishable from one
- * that measures nothing — which is exactly what the regex-based harness this
- * replaces would have done against a `var()`-based mapping. Every case below
- * that asserts a failure is there to prove the check can produce one.
- */
-
 import { describe, expect, it } from "vitest";
 
 import { assertContractConformance, checkContractConformance } from "../src/conformance";
 
-/**
- * A mapping in the shape a real app writes: house tokens declared as literals,
- * contract tokens pointing at them through `var()`. Two hops, because that is
- * the shape the old harness could not read.
- */
 function stylesheet(overrides: Record<string, string> = {}): string {
   const house: Record<string, string> = {
     "--page": "oklch(100% 0 0)",
@@ -74,10 +60,6 @@ const ONE_SCOPE = [{ name: "test", selectors: [":root"] }] as const;
 
 describe("checkContractConformance", () => {
   it("resolves a two-hop var() chain rather than reading a literal", () => {
-    // If the resolver were not following `var()`, every pair would come back
-    // unparseable and the suite above would fail for the wrong reason. This
-    // asserts the mechanism directly: change the value the chain ENDS at, and
-    // the verdict changes.
     const failures = checkContractConformance({
       css: stylesheet({ "--body": "oklch(85% 0 0)" }),
       scopes: ONE_SCOPE,
@@ -97,8 +79,6 @@ describe("checkContractConformance", () => {
   });
 
   it("measures the pairs it is given in place of the contract's", () => {
-    // Body ink too light everywhere: the contract's pairs would report it, a
-    // caller's own pair list does not name it.
     const css = stylesheet({ "--body": "oklch(85% 0 0)", "--bad": "oklch(80% 0.18 25)" });
     const failures = checkContractConformance({
       css,
@@ -109,8 +89,6 @@ describe("checkContractConformance", () => {
   });
 
   it("measures ink against EVERY ground, not just the page", () => {
-    // Legible on white, illegible on the sunk well. The naive version of this
-    // check — ink against one ground — reports clean.
     const failures = checkContractConformance({
       css: stylesheet({ "--well": "oklch(40% 0 0)" }),
       scopes: ONE_SCOPE,
@@ -120,8 +98,6 @@ describe("checkContractConformance", () => {
   });
 
   it("composites translucent ink over its ground before measuring", () => {
-    // 20% black over white is ~1.5:1 once composited; a ratio that ignored
-    // alpha would read the opaque 20% lightness and call it ~15:1.
     const failures = checkContractConformance({
       css: stylesheet({ "--body": "oklch(20% 0 0 / 0.2)" }),
       scopes: ONE_SCOPE,
@@ -133,8 +109,6 @@ describe("checkContractConformance", () => {
   });
 
   it("holds decorative tokens to no floor at all", () => {
-    // A hairline is decoration; a card is told apart by its surface, not its
-    // edge. An invisible one must not fail the build.
     const failures = checkContractConformance({
       css: stylesheet({ "--rule": "oklch(99.5% 0 0)" }),
       scopes: ONE_SCOPE,
@@ -143,7 +117,6 @@ describe("checkContractConformance", () => {
   });
 
   it("holds large-text and UI tokens to 3:1, not 4.5:1", () => {
-    // ~3.6:1 on white: legal for tertiary ink, illegal for body ink.
     const failures = checkContractConformance({
       css: stylesheet({ "--body-faint": "oklch(60% 0 0)" }),
       scopes: ONE_SCOPE,
@@ -158,9 +131,6 @@ describe("checkContractConformance", () => {
   });
 
   it("measures an unmapped choice edge as the control boundary it falls back to", () => {
-    // `tokens.css` draws an unmapped `--ui-choice-edge` in `--ui-hairline-strong`,
-    // so an app that maps only the boundary owes the same floor for its choices:
-    // too light a boundary fails both, and its waiver covers both.
     const css = stylesheet({ "--rule-strong": "oklch(90% 0 0)" });
     const failures = checkContractConformance({ css, scopes: ONE_SCOPE });
     expect(failures.some((f) => f.fg === "--ui-choice-edge" && f.ratio !== null)).toBe(true);
@@ -215,9 +185,6 @@ describe("checkContractConformance", () => {
   });
 
   it("does not merge `:root[data-theme]` declarations into the bare `:root` scope", () => {
-    // The selector-matching trap: a naive `indexOf(":root")` also matches the
-    // `:root` inside `:root[data-theme="light"]`, silently folding the light
-    // theme into the dark one and measuring a palette neither theme renders.
     const css = stylesheet() + `:root[data-theme="light"] {\n  --body: oklch(97% 0 0);\n}\n`;
     expect(checkContractConformance({ css, scopes: ONE_SCOPE })).toEqual([]);
   });

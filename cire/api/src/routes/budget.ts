@@ -21,8 +21,6 @@ import {
 import { budgetService } from "../services/budget";
 import { weddingSettingsService } from "../services/wedding-settings";
 
-// Sentinel parse hook — the handler parses by hand so a malformed payload
-// degrades to the schema's 400 (same idiom as the other organiser write routes).
 const manualParse = { parse: () => ({}) };
 
 const badRequest = (set: { status?: number | string }) =>
@@ -37,7 +35,6 @@ const itemNotFound = (set: { status?: number | string }) =>
     return { error: "budget_item_not_found" };
   });
 
-// A per-head line named an event that is not one of this wedding's.
 const unknownEvent = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 400;
@@ -127,10 +124,6 @@ export const createBudgetReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
 export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
-    // Editor writes. A second `.group` on the same path below carries the
-    // owner-only cap set — a gate is applied per group, so the only way to
-    // run two of them over the same prefix is two groups (mirrors
-    // createOrganiserHostsWriteRoutes).
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
@@ -281,8 +274,6 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
           );
         }),
     )
-    // Owner-only cap set — delegates to the settings service (single writer
-    // of weddings.budget_total_minor). Gold, like the rest of the module.
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingOwner(db))
@@ -306,10 +297,7 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
                 Effect.catchTag("SchemaError", () => badRequest(set)),
                 Effect.catchTag("WeddingNotFound", () => weddingNotFound(set)),
                 Effect.catchTag("SettingsWriteError", () => internal(set)),
-                // Unreachable: this patch never names the deadline. Handled so
-                // the union stays total rather than falling to the defect arm.
                 Effect.catchTag("RsvpDeadlineInPast", () => internal(set)),
-                // Unreachable too: this patch never names the currency.
                 Effect.catchTag("CurrencyLockedByCashGifts", () => internal(set)),
                 Effect.catchDefect(() => internal(set)),
               ),

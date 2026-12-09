@@ -14,14 +14,6 @@ import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { holdQueries } from "../helpers/held-query";
 
-/**
- * A profile delete on real D1 (Miniflare), where its batch commits whole or
- * not at all: another delete or default change landing between its reads and
- * its batch leaves the account with exactly one default profile, and never
- * with no profile. Each test holds one request's batch and runs the other
- * first.
- */
-
 setDefaultTimeout(30_000);
 
 let mf: Miniflare;
@@ -56,7 +48,6 @@ afterAll(async () => {
 
 const newId = (prefix: string) => `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
-/** An account whose profiles are created a second apart, in order; the first is the default. */
 async function account(...handles: string[]) {
   const accountId = newId("acc_");
   await db.insert(accounts).values({
@@ -84,7 +75,6 @@ async function account(...handles: string[]) {
   return { accountId, ids };
 }
 
-/** Each of the account's profiles and whether it is the default. */
 async function defaults(accountId: string) {
   const rows = await db
     .select({ id: users.id, isDefault: users.isDefault })

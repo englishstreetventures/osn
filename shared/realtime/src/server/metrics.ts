@@ -1,10 +1,3 @@
-/**
- * Realtime metrics — every counter this package emits is declared here once.
- *
- * Attribute values are closed unions: the serving product, the signal kind and
- * an outcome. A topic, entity id or subject id never reaches an attribute;
- * those belong in logs and spans.
- */
 import { createCounter } from "@shared/observability/metrics";
 
 import type { FallbackOutcome, RealtimeProduct, SignalKind } from "../protocol";

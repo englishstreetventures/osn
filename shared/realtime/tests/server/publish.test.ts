@@ -16,14 +16,6 @@ const TOPIC = "cire:wedding:wed_1";
 
 beforeEach(() => metricSignalPublished.mockReset());
 
-/**
- * Runs `body` on the test clock. `asleep(n)` returns once fibers have started
- * `n` sleeps on it in all — each try's timeout counts, and so does each pause
- * before a retry. `TestClock.adjust` wakes only the sleeps already started, and
- * a publish starts its pause only after the hub's promise settles, so a test
- * waits for the sleep before it moves the clock. It waits by macrotask turns,
- * never by time.
- */
 const onTestClock = (
   body: (asleep: (count: number) => Effect.Effect<void>) => Effect.Effect<void>,
 ): Promise<void> => {
@@ -52,11 +44,6 @@ const onTestClock = (
   );
 };
 
-/**
- * Returns once `fiber` has finished, waiting by macrotask turns, so a join
- * after the clock has moved fails with a message rather than hanging when the
- * publish is still asleep.
- */
 const finished = (fiber: Fiber.Fiber<unknown, unknown>) =>
   Effect.promise(async () => {
     for (let turn = 0; turn < 1_000; turn += 1) {
@@ -184,7 +171,6 @@ describe("publish", () => {
               revokeRetryDelaysMs: [40],
             }),
           );
-          // The first try's timeout, then the pause after it failed.
           yield* asleep(2);
           yield* TestClock.adjust(39);
           expect(publishes).toHaveLength(1);

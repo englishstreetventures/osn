@@ -6,13 +6,6 @@ import {
   readWeddingTier,
 } from "../../src/middleware/upstream-context";
 
-/**
- * Readers for values an upstream plugin parked on the context. Each answers
- * `undefined` (or `false`) for anything absent or of the wrong shape, which is
- * what every fail-closed branch behind them denies on — so a reader that
- * passed a wrong value through would open a gate.
- */
-
 describe("readWeddingTier", () => {
   it("returns a known tier", () => {
     expect(readWeddingTier({ weddingTier: "ivory" })).toBe("ivory");

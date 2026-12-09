@@ -33,30 +33,6 @@ import {
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-/**
- * The route net for soft-deleted weddings.
- *
- * WHAT IT CATCHES
- *  - Organiser prefix: every mounted `/api/organiser/weddings/:weddingId…`
- *    route except the owners' restore must answer a deleted wedding with the
- *    gate's own body, `{ error: "wedding_not_found" }`, not merely a 404 (a
- *    sub-resource answers 404 on its own). A new route under that prefix that
- *    forgets its gate fails here.
- *  - Everything else: every other mounted route must be listed, either in
- *    `REQUESTS` (it reaches a wedding: run against a live wedding, where it must
- *    reach the data, and against a deleted one, where it must refuse and change
- *    nothing) or in `NOT_WEDDING_SCOPED` with a reason. A new route in neither
- *    fails here by name.
- *
- * WHAT IT DOES NOT CATCH
- *  - Whether a `NOT_WEDDING_SCOPED` reason is true: that is the author's call.
- *  - A new code path inside a route already listed.
- *  - Crons, webhooks, emails and service fan-out, which are not routes: their
- *    own unit tests hold them (`tests/services/soft-delete-chokepoints.test.ts`,
- *    `tests/services/wedding-purge.test.ts`, `tests/services/claim-review.test.ts`,
- *    the webhook route tests).
- */
-
 const WID = "wed_net";
 const SLUG = `slug-${WID}`;
 const OWNER = `usr_owner_${WID}`;
@@ -74,7 +50,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/** Every limiter the app takes, each fresh and far above anything a walk sends. */
 const LIMITER_OPTIONS = [
   "claimLimiter",
   "claimSessionLimiter",
@@ -118,8 +93,6 @@ const freshLimiters = (): Partial<AppOptions> =>
     ]),
   );
 
-// Stripe is configured so every conditionally mounted route is on the app. The
-// net never needs a Stripe answer; a call that reaches it is a defect (a 500).
 const unreached = () => Effect.die(new Error("the route net never calls Stripe"));
 const stripe: StripeClient = {
   createAccount: unreached,
@@ -134,7 +107,6 @@ const stripe: StripeClient = {
   findPlatformRefund: unreached,
   retrievePrice: unreached,
 };
-// OAuth too, so its start and callback are on the app.
 const stripeConnectOAuth: StripeConnectOAuth = {
   clientId: "ca_net",
   redirectUri: "https://api.test/api/organiser/stripe/oauth/callback",
@@ -150,12 +122,6 @@ type Fixture = {
   zapCalls: string[];
 };
 
-/**
- * One wedding with a row in every child table, a vendor in the org that owns
- * its enquiry's listing, the asset objects its rows name, and a guest who
- * claimed their code. `deleted` soft-deletes it after the claim, as an owner
- * would.
- */
 async function fixture(deleted: boolean): Promise<Fixture> {
   const db = createDb(":memory:");
   for (const statement of fullWeddingStatements(WID)) db.run(statement);
@@ -224,7 +190,6 @@ async function fixture(deleted: boolean): Promise<Fixture> {
   return { db, app, cookie, zapCalls };
 }
 
-/** What a request against a deleted wedding must not change. */
 function snapshot(f: Fixture): string {
   const { db } = f;
   return JSON.stringify({
@@ -256,16 +221,13 @@ async function send(
 
 type Row = {
   request: (f: Fixture) => Promise<Response>;
-  /** Against the live wedding: proof the fixture reaches the data. */
   live: (res: Response, f: Fixture) => Promise<void> | void;
-  /** Against the soft-deleted wedding: the refusal. */
   deleted: (res: Response, f: Fixture) => Promise<void> | void;
 };
 
 const status = (code: number) => (res: Response) => {
   expect(res.status).toBe(code);
 };
-/** Past the session or code check: whatever the route then answers. */
 const pastTheGate = (refusal: number) => (res: Response) => {
   expect(res.status).not.toBe(refusal);
   expect(res.status).toBeLessThan(500);
@@ -276,7 +238,6 @@ const body = (code: number, expected: unknown) => async (res: Response) => {
 };
 const UNAUTHORIZED = body(401, { error: "Unauthorized" });
 
-/** Every route that can reach a wedding outside the organiser prefix. */
 const REQUESTS: Record<string, Row> = {
   "POST /api/claim/": {
     request: (f) => send(f, "POST", "/api/claim", { body: { publicId: CODE } }),
@@ -288,7 +249,6 @@ const REQUESTS: Record<string, Row> = {
     live: status(200),
     deleted: async (res) => {
       await UNAUTHORIZED(res);
-      // Refused, not revoked: the cookie survives for a restore.
       expect(res.headers.get("Set-Cookie")).toBeNull();
     },
   },
@@ -301,8 +261,6 @@ const REQUESTS: Record<string, Row> = {
     live: status(200),
     deleted: UNAUTHORIZED,
   },
-  // "Who are you?" — past the session gate the POST records the member; the
-  // gate is what a deleted wedding meets.
   "POST /api/claim/member": {
     request: (f) =>
       send(f, "POST", "/api/claim/member", { cookie: true, body: { guestId: GUEST } }),
@@ -314,8 +272,6 @@ const REQUESTS: Record<string, Row> = {
     live: status(204),
     deleted: UNAUTHORIZED,
   },
-  // The guest's own address: past the session gate the write checks the
-  // member; the gate is what a deleted wedding meets.
   "PUT /api/claim/member/email": {
     request: (f) =>
       send(f, "PUT", "/api/claim/member/email", {
@@ -416,8 +372,6 @@ const REQUESTS: Record<string, Row> = {
         as: "usr_guest_account",
         body: { guestId: GUEST },
       }),
-    // The feature flag is off here: its 503 is answered only once both the
-    // guest session and the OSN token have passed.
     live: body(503, { error: "Account linking is not available" }),
     deleted: status(401),
   },
@@ -460,7 +414,6 @@ const REQUESTS: Record<string, Row> = {
   },
 };
 
-/** Mounted routes that hold no wedding, or reach one by decision. */
 const NOT_WEDDING_SCOPED: Record<string, string> = {
   "POST /api/csp-report/": "a browser's CSP report; names no wedding",
   "POST /api/realtime/fallback": "a portal tab's report that push stopped; names no wedding",
@@ -562,7 +515,6 @@ describe("a soft-deleted wedding, across every mounted route", () => {
     const wrong: string[] = [];
     for (const route of organiserRoutes) {
       const path = route.path.replace(":weddingId", WID).replace(/:[^/]+/g, "x");
-      // No body: a route that parses one itself must still meet the gate first.
       const res = await send(f, route.method, path, { as: OWNER });
       const answer = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
       if (
@@ -576,8 +528,6 @@ describe("a soft-deleted wedding, across every mounted route", () => {
   });
 
   it("lets the owner through the organiser routes while the wedding is live", async () => {
-    // Control for the walk above: the same owner token on the live wedding is
-    // not answered wedding_not_found by any gate.
     const f = await fixture(false);
     const settings = await send(f, "GET", `/api/organiser/weddings/${WID}/settings`, { as: OWNER });
     expect(settings.status).toBe(200);

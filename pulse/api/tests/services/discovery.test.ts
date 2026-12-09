@@ -13,7 +13,6 @@ import { createTestLayer, seedEvent } from "../helpers/db";
 const FUTURE = (msOffset: number) => new Date(Date.now() + msOffset).toISOString();
 const PAST = "2020-01-01T10:00:00.000Z";
 
-// Helpers
 const rsvp = (
   eventId: string,
   profileId: string,
@@ -50,10 +49,6 @@ const stubLookups = (connectionIds: string[] = []): DiscoveryLookups => ({
 const provide = <A, E>(effect: Effect.Effect<A, E, Db>) =>
   effect.pipe(Effect.provide(createTestLayer()));
 
-// ---------------------------------------------------------------------------
-// Visibility
-// ---------------------------------------------------------------------------
-
 it.effect("surfaces private events to the organiser", () =>
   provide(
     Effect.gen(function* () {
@@ -84,10 +79,6 @@ it.effect("surfaces private events to invited viewers (RSVP row)", () =>
     }),
   ),
 );
-
-// ---------------------------------------------------------------------------
-// Filters
-// ---------------------------------------------------------------------------
 
 it.effect("excludes past events by default (from >= now)", () =>
   provide(
@@ -123,21 +114,15 @@ it.effect("excludes finished and cancelled events", () =>
   ),
 );
 
-// ---------------------------------------------------------------------------
-// Location (bbox + haversine)
-// ---------------------------------------------------------------------------
-
 it.effect("bbox + haversine drops events outside the radius", () =>
   provide(
     Effect.gen(function* () {
-      // London (51.5074, -0.1278) — inside a 50km radius of London.
       yield* seedEvent({
         title: "London",
         startTime: FUTURE(60_000),
         latitude: 51.5074,
         longitude: -0.1278,
       });
-      // Paris (48.8566, 2.3522) — ~344km away, outside a 50km radius.
       yield* seedEvent({
         title: "Paris",
         startTime: FUTURE(60_000),
@@ -153,10 +138,6 @@ it.effect("bbox + haversine drops events outside the radius", () =>
     }),
   ),
 );
-
-// ---------------------------------------------------------------------------
-// Friends
-// ---------------------------------------------------------------------------
 
 it.effect("friendsOnly surfaces events organised by a connection", () =>
   provide(
@@ -234,7 +215,6 @@ it.effect("friendsOnly includes RSVPs from users with default attendanceVisibili
         createdByProfileId: "usr_stranger",
       });
       yield* rsvp(event.id, "usr_friend", "going");
-      // No pulseUsers row → default "connections" via COALESCE.
       const result = yield* discoverEvents(
         { friendsOnly: true },
         "usr_alice",
@@ -254,8 +234,6 @@ it.effect("friendsOnly returns empty when viewer has no connections (no JS fast 
         createdByProfileId: "usr_stranger",
       });
       const result = yield* discoverEvents({ friendsOnly: true }, "usr_alice", stubLookups([]));
-      // Sentinel substitution means the SQL still runs; we just match
-      // nothing. Same response as the populated-but-no-match case.
       expect(result.events).toEqual([]);
       expect(result.nextCursor).toBeNull();
       expect(result.series).toEqual({});
@@ -263,7 +241,6 @@ it.effect("friendsOnly returns empty when viewer has no connections (no JS fast 
   ),
 );
 
-// Friends signal is positive-engagement only.
 it.effect("friendsOnly excludes 'invited' (organiser-only pre-RSVP) signal", () =>
   provide(
     Effect.gen(function* () {
@@ -297,8 +274,6 @@ it.effect("friendsOnly excludes 'not_going' RSVPs from the friends signal", () =
         "usr_alice",
         stubLookups(["usr_friend"]),
       );
-      // not_going must NOT surface the event via the friends signal —
-      // the event has no other tie to the viewer.
       expect(result.events).toEqual([]);
     }),
   ),
@@ -343,8 +318,6 @@ it.effect("friendsOnly excludes the viewer's own RSVPs as a signal", () =>
         createdByProfileId: "usr_stranger",
       });
       yield* rsvp(event.id, "usr_alice", "going");
-      // Viewer is alice; her RSVP should not count as a friend signal
-      // (connection set does not include her).
       const result = yield* discoverEvents(
         { friendsOnly: true },
         "usr_alice",
@@ -354,10 +327,6 @@ it.effect("friendsOnly excludes the viewer's own RSVPs as a signal", () =>
     }),
   ),
 );
-
-// ---------------------------------------------------------------------------
-// Price
-// ---------------------------------------------------------------------------
 
 it.effect("filters by priceMax in the given currency", () =>
   provide(
@@ -453,10 +422,6 @@ it.effect("price filter excludes events in other currencies", () =>
   ),
 );
 
-// ---------------------------------------------------------------------------
-// Pagination
-// ---------------------------------------------------------------------------
-
 it.effect("returns a stable cursor and paginates without gaps", () =>
   provide(
     Effect.gen(function* () {
@@ -492,20 +457,13 @@ it.effect("returns a stable cursor and paginates without gaps", () =>
         stubLookups(),
       );
       expect(third.events.map((e) => e.title)).toEqual(["E"]);
-      // Last page still returns a cursor; caller stops when events.length < limit.
     }),
   ),
 );
 
-// ---------------------------------------------------------------------------
-// Validation
-// ---------------------------------------------------------------------------
-
 it.effect("caps a page at 50 events: 50 is accepted, 51 is refused", () =>
   provide(
     Effect.gen(function* () {
-      // The page's series ids feed a per-element read whose lint suppression
-      // rests on this cap.
       yield* discoverEvents({ limit: 50 }, null, stubLookups());
       const err = yield* Effect.flip(discoverEvents({ limit: 51 }, null, stubLookups()));
       expect(err).toBeInstanceOf(DiscoveryValidationError);
@@ -534,10 +492,6 @@ it.effect("rejects partial cursor (startTime without id)", () =>
     }),
   ),
 );
-
-// ---------------------------------------------------------------------------
-// Series metadata
-// ---------------------------------------------------------------------------
 
 const seedSeries = (id: string, title: string) =>
   Effect.gen(function* () {
@@ -590,15 +544,9 @@ it.effect("series map is empty when no event in the page belongs to a series", (
   ),
 );
 
-// ---------------------------------------------------------------------------
-// Edge cases
-// ---------------------------------------------------------------------------
-
 it.effect("cursor tiebreak orders by id when startTimes collide", () =>
   provide(
     Effect.gen(function* () {
-      // Same startTime — cursor must use id to break the tie. SQLite
-      // timestamp mode stores seconds, so use a ms-zero value.
       const ts = new Date(Math.floor((Date.now() + 60_000) / 1000) * 1000);
       const { db } = yield* Db;
       const { events: eventsTable } = yield* Effect.promise(() => import("@pulse/db/schema"));
@@ -661,10 +609,6 @@ it.effect("priceMin > 0 still excludes free events even with priceMax set", () =
   ),
 );
 
-// ---------------------------------------------------------------------------
-// Negative paths
-// ---------------------------------------------------------------------------
-
 it.effect("propagates GraphBridgeError when friends lookup fails", () =>
   provide(
     Effect.gen(function* () {
@@ -682,8 +626,6 @@ it.effect("propagates GraphBridgeError when friends lookup fails", () =>
       const err = yield* Effect.flip(
         discoverEvents({ friendsOnly: true }, "usr_alice", failingLookups),
       );
-      // The route answers this tag with 502 and every other failure with
-      // 500, so the service passes it through unchanged.
       expect(err._tag).toBe("GraphBridgeError");
     }),
   ),

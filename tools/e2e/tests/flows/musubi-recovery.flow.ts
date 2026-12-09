@@ -1,19 +1,3 @@
-/**
- * Musubi: get back into an account whose only passkey is lost, through an
- * emailed link — opened in a second browser, which types the number the first
- * shows — then add a passkey in the first, and sign in with it.
- *
- * Before that, the first link is spent the wrong way: a `GET` on its routes
- * approves nothing, and a number that is not the one shown ends the request.
- * The second link is turned down ("I didn't ask for this"). Each time the
- * waiting tab keeps waiting, as it would for an address with no account, and
- * its "Start again" goes back to the address. The third is the one confirmed.
- * The wait also survives a reload of the first browser.
- *
- * The restricted recovery session reaches only the first browser, the one
- * holding the claim secret: the second never gets a session cookie.
- */
-
 import { ORIGINS, RECOVERY_PERSON } from "../../src/config";
 import {
   addVirtualAuthenticator,
@@ -27,23 +11,18 @@ import {
   waitingScreenNumber,
 } from "../support/fixtures";
 
-// Musubi's forms load Turnstile, which the fixtures stand in for.
 test.use({ turnstile: true });
 
 const person = RECOVERY_PERSON;
 
-/** A two-digit number that is not `shown`. */
 const otherThan = (shown: string): string => (shown === "00" ? "01" : "00");
 
 test("musubi-recovery", async ({ page, context, browser, flow }) => {
   const authenticator = await addVirtualAuthenticator(page);
-  // As in `musubi-passkey`: the virtual authenticator would answer an
-  // autofill request on its own, which a person never does.
   await page.addInitScript(() => {
     PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
   });
 
-  /** From the address field, asks for a link and reads the number shown. */
   const askForLink = async (step: string) => {
     await flow.step(step, async () => {
       await expect(page.getByLabel("Email address on the account")).toHaveValue(person.email);
@@ -70,14 +49,10 @@ test("musubi-recovery", async ({ page, context, browser, flow }) => {
     await page.reload();
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   });
-  // A boolean, not the number: the number differs every run, and
-  // `results.json` must match byte for byte on a rerun.
   const again = await flow.step("laptop: read the number again", () => waitingScreenNumber(page));
   flow.check("the reloaded wait shows the same number", true, again === first);
 
   const link = await linkFor(person.email);
-  // The message that carries the link: the account's inbox already holds
-  // others, such as the change notice `musubi-change-notice` sends.
   const mail = (await mailFor(person.email)).find((m) => m.text.includes(link.url));
   flow.check("recovery email subject", "Recover your Musubi account", mail?.subject ?? "");
   flow.check(
@@ -87,7 +62,6 @@ test("musubi-recovery", async ({ page, context, browser, flow }) => {
   );
   flow.check("the secret rides in the fragment", false, link.url.includes("?"));
 
-  // A second browser: the device the email is opened on.
   const phoneContext = await browser.newContext();
   const phone = await flow.newPage(phoneContext);
   const confirms = () => flow.count("POST osn-api /email-link/:id/confirm");
@@ -127,7 +101,6 @@ test("musubi-recovery", async ({ page, context, browser, flow }) => {
   );
 
   const statusPolls = "POST osn-api /login/recovery/email/:id/status";
-  /** Waits for the laptop's next poll, which finds it still waiting, then starts again. */
   const stillWaitsThenStartsAgain = async (step: string) => {
     const before = flow.count(statusPolls);
     await flow.step(step, async () => {
@@ -200,7 +173,6 @@ test("musubi-recovery", async ({ page, context, browser, flow }) => {
 
   await flow.step("laptop: add a passkey", async () => {
     await page.getByRole("button", { name: "Add a passkey" }).click();
-    // Still signed out: the screen says what happened, not that the person is in.
     await expect(page.getByRole("heading", { name: "Passkey added" })).toBeVisible();
   });
   const credentials = await authenticator.credentials();
@@ -222,8 +194,6 @@ test("musubi-recovery", async ({ page, context, browser, flow }) => {
     person.email,
     await page.getByLabel("Email or @handle").inputValue(),
   );
-  // Nothing is left to type, so Continue takes focus once the challenge's
-  // token lets it, and no phone keyboard rises.
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
   flow.check(
     "focus is on Continue",

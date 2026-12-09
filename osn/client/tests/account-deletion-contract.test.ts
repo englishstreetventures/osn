@@ -1,19 +1,3 @@
-/**
- * The account client's deletion calls against the API's own description of
- * itself, `shared/openapi/osn.json`, which CI regenerates from the routes and
- * fails on any difference. `deleteAccount`, `cancelAccountDeletion` and
- * `getAccountDeletionPreview` must reach the routes the spec has, send bodies
- * whose field names those routes accept, and declare the fields the routes
- * answer with.
- *
- * Field names are kept in `Record<keyof T, true>` literals: the type checker
- * holds each literal to its interface, and this file holds it to the spec.
- * Names only — not types or nullability.
- *
- * Reads a file outside the package, so it runs as the `repo` project
- * (`test:repo`), which turbo reruns when the spec changes.
- */
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import openapi from "../../../shared/openapi/osn.json";
@@ -49,7 +33,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** What `run` sent: the one request it made, answered 200 with `answer`. */
 async function sent(run: () => Promise<unknown>, answer: unknown = {}) {
   const fetchMock = vi.fn().mockResolvedValue(
     new Response(JSON.stringify(answer), {
@@ -68,32 +51,27 @@ async function sent(run: () => Promise<unknown>, answer: unknown = {}) {
   };
 }
 
-/** The spec's operation for `method` on `path`, which must exist. */
 function operation(method: string, path: string): Operation {
   const found = spec.paths[path]?.[method];
   if (!found) throw new Error(`no ${method} ${path} in the spec`);
   return found;
 }
 
-/** The JSON schema of the body `method` on `path` takes. */
 const requestSchema = (method: string, path: string): Schema => {
   const schema = operation(method, path).requestBody?.content["application/json"]?.schema;
   if (!schema) throw new Error(`no request body for ${method} ${path}`);
   return schema;
 };
 
-/** The JSON schema of the body `method` on `path` answers `status` with. */
 const responseSchema = (method: string, path: string, status: string): Schema => {
   const schema = operation(method, path).responses[status]?.content?.["application/json"]?.schema;
   if (!schema) throw new Error(`no ${status} body for ${method} ${path}`);
   return schema;
 };
 
-// Sets, so the comparison ignores order.
 const fieldsOf = (schema: Schema | undefined) => new Set(Object.keys(schema?.properties ?? {}));
 const keysOf = (record: Record<string, true>) => new Set(Object.keys(record));
 
-/** Keys of `body` its schema does not name, and required keys `body` leaves out. */
 const mismatches = (body: Record<string, unknown>, schema: Schema) => ({
   unknown: Object.keys(body).filter((key) => !fieldsOf(schema).has(key)),
   missing: (schema.required ?? []).filter((key) => !(key in body)),
@@ -254,7 +232,6 @@ describe("account deletion client against shared/openapi/osn.json", () => {
     expect(fieldsOf(action?.properties?.["choices"]?.items)).toEqual(keysOf(CHOICE));
     expect(fieldsOf(action?.properties?.["organisation"])).toEqual(keysOf(ORGANISATION));
     expect(fieldsOf(action?.properties?.["successor"])).toEqual(keysOf(SUCCESSOR));
-    // A candidate is a member as the successor is.
     expect(fieldsOf(action?.properties?.["candidates"]?.items)).toEqual(keysOf(SUCCESSOR));
   });
 
@@ -288,11 +265,6 @@ describe("account deletion client against shared/openapi/osn.json", () => {
   });
 });
 
-/**
- * Each refusal that names what to look at again carries it to the caller, so
- * the screen can land the person on it. Red when the body is dropped, which is
- * what a plain `AccountError` does.
- */
 describe("deleteAccount refusals carry what to look at again", () => {
   const action = {
     id: "cire:wedding:wed_1",

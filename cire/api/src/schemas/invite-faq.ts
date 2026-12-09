@@ -18,12 +18,6 @@ export const FAQ_LIMITS = {
   answerMax: 1000,
 } as const;
 
-/**
- * Question or answer text as it arrives: at most `max` characters, and not
- * blank. The service stores it trimmed, so a question that is only spaces is
- * refused rather than stored as an empty line on the invite. The length bound
- * applies to the raw string, as the invite's copy fields do.
- */
 const faqText = (max: number) =>
   Schema.String.check(
     Schema.isMaxLength(max),

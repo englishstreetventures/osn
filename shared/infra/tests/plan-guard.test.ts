@@ -32,7 +32,6 @@ import {
 import type { AdoptedResources, LiveState } from "../src/production-live";
 import type { HostHold } from "../src/production-sites";
 
-/** Each line as Alchemy's console prints a record, with colour (alchemy src/Util/ConsoleSink.ts). */
 const pretty = (...lines: string[]) =>
   lines
     .map((text, index) =>
@@ -107,22 +106,9 @@ describe("parsePlan", () => {
   });
 });
 
-/*
- * Alchemy's own output, so the guard is held to what Alchemy prints rather
- * than to a reading of its source. The two fixtures are the `bun run
- * deploy:dev` output of a dev stack job (deploy.yml tees it to the public run
- * log): cire from run 40524474810 (2026-10-27), musubi from run 40317410716
- * (2026-10-26), Alchemy 2.0.0-beta.83, each from the command line to `Done:`,
- * with GitHub's per-line prefix taken off. The stack outputs printed after
- * `Done:` are left out: they name dev hosts. `deploy --yes` prints the plan,
- * a blank record and the apply; the production plan (`deploy --dry-run`)
- * prints the same plan lines and stops (alchemy src/Cli/LoggingCli.ts
- * `displayPlan`, `startApplySession`).
- */
 describe("parsePlan reads what Alchemy prints", () => {
   const fixture = (name: string) =>
     readFileSync(fileURLToPath(new URL(`fixtures/${name}`, import.meta.url)), "utf8");
-  /** Every resource in the plan as a kind, so only the text itself can be refused. */
   const anyKinds = (plan: ReturnType<typeof parsePlan>) =>
     Object.fromEntries(plan.resources.map((resource) => [resource.fqn, "worker" as const]));
 
@@ -177,7 +163,6 @@ describe("parsePlan reads what Alchemy prints", () => {
     },
   );
 
-  /** One resource row of a plan, as Alchemy's planner hands it to the CLI. */
   interface Row {
     readonly fqn: string;
     readonly action: string;
@@ -185,7 +170,6 @@ describe("parsePlan reads what Alchemy prints", () => {
     readonly renamedFrom?: readonly string[];
     readonly bindings?: readonly (readonly [string, string])[];
   }
-  /** A plan holding the fields `formatPlanLines` reads, and nothing else. */
   function planOf(input: {
     readonly resources?: readonly Row[];
     readonly deletions?: readonly Row[];
@@ -215,11 +199,6 @@ describe("parsePlan reads what Alchemy prints", () => {
     };
     return plan as unknown as Plan;
   }
-  /**
-   * The plan as the production plan step logs it: the installed Alchemy's
-   * own CLI service displays it, as `deploy --dry-run` does (alchemy
-   * src/Cli/commands/deploy.ts), and its console lines are kept.
-   */
   async function printed(plan: Plan): Promise<string> {
     const lines: string[] = [];
     const console = {
@@ -238,12 +217,6 @@ describe("parsePlan reads what Alchemy prints", () => {
     );
     return lines.join("\n");
   }
-  /**
-   * The plan and its progress lines as a deploy that applies logs them, the
-   * log `plan-summary` reads on dev: the installed Alchemy's CLI service
-   * starts its apply session (alchemy src/Cli/LoggingCli.ts
-   * `startApplySession`), and each resource reports its statuses.
-   */
   async function applied(
     plan: Plan,
     statuses: readonly (readonly [fqn: string, status: ApplyEvent["status"]])[],
@@ -310,7 +283,6 @@ describe("parsePlan reads what Alchemy prints", () => {
         });
       }
     }
-    // A record about one resource carries its tag, which a plan line never does.
     expect(
       messageOf(
         prettyLine({
@@ -322,7 +294,6 @@ describe("parsePlan reads what Alchemy prints", () => {
         }),
       ),
     ).toBe("[CireHost] updating");
-    // A line in another shape keeps its text, so its Plan line is not read.
     expect(parsePlan("INFO [20:17:00.123]: Plan: 1 to update\n").plan).toBe("missing");
   });
 
@@ -394,7 +365,6 @@ describe("parsePlan reads what Alchemy prints", () => {
       problems: [],
     });
 
-    // What production never runs reads as a fault, not as a resource line.
     const refused = parsePlan(
       await printed(
         planOf({
@@ -490,7 +460,6 @@ describe("guardPlan refuses", () => {
     ]);
     expect(refusals(log, { existing: new Set(["CireHost"]) })).toHaveLength(1);
     expect(refusals(log, { existing: new Set(["CireInvites"]) })).toEqual([]);
-    // A site Worker may be created: a new site's first release.
     expect(refusals(pretty("Plan: 1 to create", "[CireHost] create"))).toEqual([]);
   });
 
@@ -515,7 +484,6 @@ describe("guardPlan refuses", () => {
     expect(refusals(pretty("Plan: 1 to update", "[CireHost] update (renamed from Host)"))).toEqual([
       "CireHost moved from another logical id; production ids never change",
     ]);
-    // A binding line carries no note; one that does is not read as a binding.
     expect(
       refusals(
         pretty(
@@ -589,7 +557,6 @@ describe("the guard's record and summary", () => {
   });
 });
 
-/** A hold on cire vendor's host, as an entry in PRODUCTION_HOST_HOLDS reads. */
 const VENDOR_HELD: readonly HostHold[] = [
   {
     site: "cire_vendor",
@@ -598,23 +565,18 @@ const VENDOR_HELD: readonly HostHold[] = [
   },
 ];
 
-/** What the guard says when a site Worker would serve a held host. */
 const holdRefusal = (site: string, host: string, reason: string) =>
   `${site}'s Worker would serve ${host}, which PRODUCTION_HOST_HOLDS in shared/infra/src/production-sites.ts holds off every Worker (${reason}); a release serves it again only once a pull request removes its entry`;
 
-/** What the guard says when a Worker would give up a host. */
 const removalRefusal = (site: string, host: string) =>
   `${site}'s Worker would give up ${host}; no release takes a production host off its Worker: remove it in the Cloudflare dashboard first`;
 
-/** What the guard says when a scheduled release would add a host. */
 const scheduledAddRefusal = (site: string, host: string) =>
   `${site}'s Worker would gain ${host}, and a scheduled release adds no host: dispatch Production release by hand to add it`;
 
-/** What the guard says when a Worker would give up a held host. */
 const heldRemovalRefusal = (site: string, host: string) =>
   `${site}'s Worker would give up ${host}, which PRODUCTION_HOST_HOLDS in shared/infra/src/production-sites.ts holds off; no release takes a production host off its Worker: remove it in the Cloudflare dashboard first`;
 
-/** A stack that adopts nothing, and the live read of it. */
 const NO_ADOPTIONS: AdoptedResources = { workers: {}, databases: {}, buckets: {} };
 const NOTHING_LIVE: LiveState = { workers: {}, databases: {}, buckets: {} };
 
@@ -623,12 +585,10 @@ describe("runPlanGuardCli", () => {
   const domainsFile = join(dir, "domains.json");
   const liveFile = join(dir, "live.json");
   writeFileSync(liveFile, JSON.stringify(NOTHING_LIVE));
-  /** The host each of the stack's two site Workers is declared with: its production host. */
   const DECLARED: DeclaredDomains = {
     cire_host: "host.cireweddings.com",
     cire_vendor: "vendor.cireweddings.com",
   };
-  /** The hosts each site Worker holds while nothing moves: its production host. */
   const LIVE = {
     cire_host: ["host.cireweddings.com"],
     cire_vendor: ["vendor.cireweddings.com"],
@@ -693,7 +653,6 @@ describe("runPlanGuardCli", () => {
 
   test("G14: missing arguments exit 2", () => {
     expect(run(["--log", join(dir, "plan.log")]).code).toBe(2);
-    // --live is required: every production stack adopts something.
     expect(run(logArgs.slice(0, -2), pretty("Plan: no changes", "[CireHost] noop")).code).toBe(2);
   });
 
@@ -739,8 +698,6 @@ describe("runPlanGuardCli", () => {
   });
 
   test("GD2: the record and the summary name each site's added and removed hosts, the same every run; a host coming back is allowed", () => {
-    // A first attach, or a host back once its hold is removed: the Worker
-    // holds nothing and takes its production host.
     const fresh = { ...LIVE, cire_vendor: [] };
     const attached = run(logArgs, UPDATE, fresh);
     expect(attached.code).toBe(0);
@@ -770,9 +727,7 @@ describe("runPlanGuardCli", () => {
     const flagged = run([...logArgs, "--unflip", "cire_vendor"], UPDATE, LIVE, declared);
     expect(flagged.code).toBe(1);
     expect(flagged.out).toContain(removalRefusal("cire_vendor", "vendor.cireweddings.com"));
-    // Once the dashboard has taken the host off, the Worker gives up nothing.
     expect(run(logArgs, UPDATE, { ...LIVE, cire_vendor: [] }, declared).code).toBe(0);
-    // A host the code no longer names refuses too.
     const old = run(logArgs, UPDATE, {
       ...LIVE,
       cire_vendor: ["old.cireweddings.com", "vendor.cireweddings.com"],
@@ -842,7 +797,6 @@ describe("runPlanGuardCli", () => {
     expect(result.out).toContain(
       `::error::cire production plan refused: ${scheduledAddRefusal("cire_vendor", "vendor.cireweddings.com")}`,
     );
-    // Its record is still written, as for any refusal.
     expect(record()).toMatchObject({
       domains: [{ surface: "cire_vendor", added: ["vendor.cireweddings.com"], removed: [] }],
     });

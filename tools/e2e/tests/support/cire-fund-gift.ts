@@ -1,31 +1,3 @@
-/**
- * A guest gives money to a cash fund the couple have just added, along the
- * whole paid path the stack runs: the portal's add form, cire-api's item
- * route, the guest list, the gift page's money panel, cire-api's contribute
- * route, a Checkout session on the couple's connected account at the Stripe
- * stand-in, and the signed `checkout.session.completed` the flow delivers to
- * cire-api's Connect webhook, as Stripe would.
- *
- * The wedding is Fund Wedding (`CIRE_ORGANISER.fund`), whose published list
- * starts empty. The owner, already signed in on `owner`, adds the fund through
- * the form, so the request is the one the portal builds. The guest, Pia, opens
- * the invitation at her household's link in a browser of her own, chooses the
- * fund, types an amount, her name and a note, and is handed to Stripe's
- * Checkout page, which the flow answers since the stack cannot reach Stripe.
- * The stand-in then completes the session and signs its event; the webhook
- * settles the gift, which then reads `succeeded` with the fund's name, and the
- * owner's gift log shows it received.
- *
- * Every id the run makes (the fund's, the gift's, the session's) is compared,
- * never recorded, so `results.json` reads the same on every run. The guest's
- * browser reaches no host but localhost and the Checkout page the flow
- * answers itself, and the flow checks that it did not.
- *
- * The owner's fund (`addFund`) and the guest's steps up to the money panel
- * (`chooseTheFund`) are shared with the run against Stripe's test mode
- * (`tests/stripe-test-mode/`), which pays at Stripe instead.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -91,7 +63,6 @@ export const giftRow = (): GiftRow | undefined =>
 export const standInCalls = async (): Promise<StripeCalls> =>
   (await (await fetch(`${ORIGINS.stripe}/__e2e/stripe/calls`)).json()) as StripeCalls;
 
-/** Loopback hosts: everything the stack serves, the stand-ins included. */
 const LOOPBACK = new Set(["localhost", "127.0.0.1"]);
 
 /** A view a step shoots, under `screenshots/<dir>/`. */
@@ -111,9 +82,6 @@ export interface AddedFund {
  * row cire-api stored.
  */
 export async function addFund(flow: Flow, owner: Page): Promise<AddedFund> {
-  // The wedding's other owner connected its account, so no other wedding of
-  // the dev profile is offered it (`cire-registry-money`'s Party Wedding
-  // steps count the accounts offered there).
   const seeded = queryOne<{ connector: string | null; seat: string | null }>(
     DB_FILES.cire,
     `SELECT s.stripe_connected_by_osn_profile_id AS connector,
@@ -137,8 +105,6 @@ export async function addFund(flow: Flow, owner: Page): Promise<AddedFund> {
   const added = await flow.step(
     "Fund Wedding: add a cash fund through the gift list's form",
     async () => {
-      // A new document: from the portal itself, a change of the hash alone
-      // leaves it on the wedding it was showing.
       await owner.goto("about:blank");
       await owner.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/registry/list`);
       await expect(owner.getByText("No gifts on the list yet", { exact: true })).toBeVisible();
@@ -211,7 +177,6 @@ export async function chooseTheFund(
   flow.check("guest: claim with the household's code", 200, claimed);
 
   await flow.step("guest: decline optional storage", async () => {
-    // The consent prompt is an idle-hydrated island: wait for it rather than race it.
     const prompt = guest.getByRole("dialog", { name: "Privacy choices" });
     await expect(prompt).toBeVisible({ timeout: 60_000 });
     await prompt.getByRole("button", { name: "Reject all" }).click();
@@ -220,7 +185,6 @@ export async function chooseTheFund(
 
   const panel = guest.locator("[data-gift-money]");
   const opened = await flow.step("guest: open the gift list", async () => {
-    // Off the invitation first, so none of its islands is still running.
     await guest.goto("about:blank");
     const read = guest.waitForResponse(
       (r) => r.url() === LIST_URL && r.request().method() === "GET",
@@ -234,7 +198,6 @@ export async function chooseTheFund(
     await expect(panel).toBeVisible();
     return {
       status: response.status(),
-      // Absent reads as "not offered", so a missing field fails below.
       money: body.cashGiftsEnabled ?? false,
       funds: (body.funds ?? []).map((fund) => fund.title).join(", "),
       theNewFund: body.funds?.[0]?.id === added.id,
@@ -299,17 +262,11 @@ export async function captureContribute(guest: Page): Promise<() => ContributeAn
 export async function giveToANewFund(flow: Flow, owner: Page, browser: Browser): Promise<void> {
   const added = await addFund(flow, owner);
 
-  // ── The guest, in a browser of their own ────────────────────────────────
   const context = await browser.newContext();
   const guest = await flow.newPage(context);
-  /** Each Checkout page the browser was sent to, which the flow answered. */
   const answered = new Set<string>();
-  /** Every request to a host other than localhost that the flow did not answer. */
   const offsite: string[] = [];
   let toCheckout: (url: string) => void = () => {};
-  // Stripe's Checkout host is not this stack's: answered here with a blank
-  // page. Installed before the first request and never removed, since
-  // removing a route mid-load strands the request it paused.
   await guest.route(`${STRIPE_CHECKOUT_HOST}/**`, async (route) => {
     const url = route.request().url();
     answered.add(url);

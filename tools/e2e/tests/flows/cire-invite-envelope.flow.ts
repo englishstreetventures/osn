@@ -1,43 +1,3 @@
-/**
- * Cire: the envelope opening on the guest invite (`@cire/envelope`).
- *
- * The seeded envelope wedding (`CIRE_ORGANISER.envelope`, on Crimson with the
- * Wax seal over a hero with a cropped image) opens as a guest on a Pixel 7
- * profile, in Chromium with HTML-in-Canvas switched on
- * (`--enable-blink-features=CanvasDrawElement`; production Chrome gets it
- * through an origin trial token). The flow:
- *
- * 1. warms `astro dev`'s compile of the scene modules, so the first real
- *    opening is not racing the boot script's 3 s readiness watchdog on a cold
- *    dev server;
- * 2. opens the invite: sealed, covered, the hero image downloaded once,
- *    waiting behind the consent prompt and ignoring a tap until it is
- *    answered, then armed, with focus on its button and kept there;
- * 3. waits for the idle prompt words;
- * 4. changes the viewport while sealed, then taps with the page clock paused:
- *    one haptic, the split break; a second tap speeds it up and it lands
- *    within 1000 ms of page time, on a last frame that matches the hero
- *    underneath, with focus moved to the hero;
- * 5. reloads to no envelope, the hero's crop layer for a phone showing and
- *    the one for a desk at a desk's width, each fading on 0.7s; and replays
- *    from the footer button with the peel (a tap) and the crumble (Enter, its
- *    focus ring showing);
- * 6. opens an envelope over a hero with no image, in the gala pack;
- * 7. checks reduced motion and a browser without the API get the page as it
- *    is, with no attribute and no overlay;
- * 8. checks the page as it is after each failure: the scene module refused, a
- *    scene module or a first paint that comes after the readiness watchdog
- *    (and a replay's), the opening's 6 s deadline, and the WebGL context lost
- *    mid-opening; and that a consent prompt that never mounts still lets the
- *    envelope open after 8 s;
- * 9. opens over a hero image that fails, and over one that never arrives;
- * 10. checks a wedding with a shown hero and no envelope: capable, no key,
- *     nothing drawn.
- *
- * Every other flow runs with the API taken away (`NO_HTML_IN_CANVAS`, the
- * fixture's default); this one sets `envelope: true`. It claims nothing.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -51,16 +11,12 @@ const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-envelope");
 const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.slug}`;
 const PLAIN = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.plainSlug}`;
 const NO_ENVELOPE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
-/** The envelope wedding's hero image, every variant. */
 const HERO_IMAGE = `**/api/invite/${CIRE_ORGANISER.envelope.slug}/image/hero*`;
-/** The scene's entry module as `astro dev` serves it. */
 const SCENE_MODULE = "**/cire/envelope/src/scene.ts*";
 const PHONE = devices["Pixel 7"];
 const OVERLAY = "[data-envelope-overlay]";
 const SEEN_PREFIX = "cire:envelope:";
-/** At most this share of the frame's pixels may differ by more than 16 of 255 in any channel. */
 const HANDOVER_TOLERANCE = 0.005;
-/** `BACKDROP_WAIT_MS` in `@cire/envelope/hero`: how long the opening waits for the hero's backdrop. */
 const BACKDROP_WAIT_MS = 1500;
 
 let bundled: string | undefined;
@@ -79,7 +35,6 @@ test.use({
   },
 });
 
-/** The `<html>` envelope state and the seen flag, as one record. */
 async function envelopeState(page: Page) {
   return page.evaluate((prefix) => {
     const root = document.documentElement;
@@ -101,17 +56,10 @@ async function envelopeState(page: Page) {
   }, SEEN_PREFIX);
 }
 
-/** Whether keyboard focus is on the hero, the top of the page. */
 async function focusOnHero(page: Page): Promise<boolean> {
   return page.evaluate(() => document.activeElement?.matches("[data-edge-hero]") ?? false);
 }
 
-/**
- * The hero's crop layers the viewport lays out, each as its breakpoint
- * (`narrow` below `md:`, `wide` from it) and the fade it runs. On an envelope
- * page each layer is an anonymous-CORS `<img>`, hidden from assistive tech;
- * the backdrop `<img>` beside them is not.
- */
 async function shownCropLayers(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     [...document.querySelectorAll<HTMLImageElement>('img[aria-hidden="true"].object-cover')]
@@ -124,17 +72,12 @@ async function shownCropLayers(page: Page): Promise<string[]> {
   );
 }
 
-/**
- * Keeps `astro dev`'s toolbar out of the screenshots: it is not part of the
- * page a guest gets, and it sits over the prompt words.
- */
 const HIDE_DEV_TOOLBAR = `document.addEventListener("DOMContentLoaded", () => {
   const style = document.createElement("style");
   style.textContent = "astro-dev-toolbar{display:none!important}";
   document.head.append(style);
 });`;
 
-/** Console errors and uncaught page errors, kept per page. */
 function consoleErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("console", (message) => {
@@ -144,10 +87,6 @@ function consoleErrors(page: Page): string[] {
   return errors;
 }
 
-/**
- * Counts the hero image's downloads in `page`: responses whose body came over
- * the network, not from the memory or disk cache.
- */
 async function countHeroDownloads(context: BrowserContext, page: Page): Promise<() => number> {
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
@@ -164,7 +103,6 @@ async function countHeroDownloads(context: BrowserContext, page: Page): Promise<
   return () => downloads;
 }
 
-/** Answers the first-visit consent prompt with "Reject all". */
 async function rejectConsent(page: Page): Promise<void> {
   const prompt = page.getByRole("dialog", { name: "Privacy choices" });
   await expect(prompt).toBeVisible({ timeout: 60_000 });
@@ -180,19 +118,6 @@ async function waitForState(page: Page, state: string | null): Promise<void> {
     .toBe(state);
 }
 
-/**
- * Stops the page clock one frame on from where it is, so frames and timers
- * advance only through `runFor`, however long each call takes to reach the
- * page. `pauseAt` takes an absolute time and refuses one the running clock has
- * passed, and a time read from the page is already behind by the trip back.
- * So `setFixedTime` first stops `Date` at the page clock's own reading, with no
- * such check; `pauseAt` then stops the timers 16 ms past that frozen time,
- * which cannot have passed; and `setSystemTime` lets `Date` move again with
- * `runFor`, which a fixed time would not. A paused clock reads the same
- * `performance.now()` either side of that last call; a clock still running
- * moves it by each whole millisecond that passes, so a pause that does not
- * hold fails the flow within its first few calls.
- */
 async function pauseClock(page: Page): Promise<void> {
   const now = await page.evaluate(() => Date.now());
   await page.clock.setFixedTime(now);
@@ -205,10 +130,6 @@ async function pauseClock(page: Page): Promise<void> {
   ).toBe(paused);
 }
 
-/**
- * Reads the canvas in the task that draws the last frame, before it is
- * presented and cleared, into `window.lastFrame`.
- */
 async function captureLastFrame(page: Page): Promise<void> {
   await page.evaluate(() => {
     new MutationObserver((_records, observer) => {
@@ -220,11 +141,6 @@ async function captureLastFrame(page: Page): Promise<void> {
   });
 }
 
-/**
- * The share of pixels that differ by more than 16 of 255 between the captured
- * last frame and `shot`, a screenshot of the page after the hand-over; 1 when
- * no frame was captured.
- */
 async function handoverMismatch(page: Page, shot: Buffer): Promise<number> {
   return page.evaluate(
     async (input) => {
@@ -238,9 +154,6 @@ async function handoverMismatch(page: Page, shot: Buffer): Promise<number> {
         decode(lastFrame.split(",")[1]!),
         decode(input.shot),
       ]);
-      // The drawing buffer is the CSS size times the pixel ratio rounded down
-      // (1081 for 412 x 2.625), the screenshot rounded up (1082); the
-      // compositor stretches the one over the other, and so does this.
       const pixels = (bitmap: ImageBitmap) => {
         const canvas = new OffscreenCanvas(shown.width, shown.height);
         const ctx = canvas.getContext("2d")!;
@@ -264,10 +177,6 @@ async function handoverMismatch(page: Page, shot: Buffer): Promise<number> {
   );
 }
 
-/**
- * Plays one opening to the end with the page clock paused: start it, run
- * `midMs` of page time and screenshot the break, then run to the landing.
- */
 async function playOpening(
   flow: Flow,
   page: Page,
@@ -323,17 +232,11 @@ async function newPhonePage(
   return { context, page, errors: consoleErrors(page) };
 }
 
-/**
- * Holds every request matching `glob` in `page` until `release()`; `url` is
- * the last one held. Routing turns off the page's HTTP cache, so no context
- * that counts downloads uses it.
- */
 async function holdRequests(page: Page, glob: string) {
   let release: () => void = () => {};
   let held = Promise.resolve();
   const hold = {
     url: "",
-    /** Holds the requests that arrive from now on. */
     arm() {
       held = new Promise<void>((resolveHeld) => {
         release = resolveHeld;
@@ -351,11 +254,6 @@ async function holdRequests(page: Page, glob: string) {
   return hold;
 }
 
-/**
- * Lets a held scene module load, then gives the mount script its turn: the
- * page imports the module itself, which resolves after the mount's own import
- * of it, and runs one frame of page time.
- */
 async function finishHeldModule(page: Page, url: string): Promise<void> {
   await page.evaluate(async (moduleUrl) => {
     await import(moduleUrl);
@@ -365,8 +263,6 @@ async function finishHeldModule(page: Page, url: string): Promise<void> {
 }
 
 test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
-  // Many contexts and four openings, on SwiftShader in CI: three times the
-  // suite's per-flow limit.
   test.slow();
   mkdirSync(SHOTS, { recursive: true });
   await context.addInitScript(HIDE_DEV_TOOLBAR);
@@ -376,7 +272,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   await flow.step("warm the dev server's scene modules", async () => {
     const warm = await newPhonePage(flow, browser);
     await warm.page.goto(`${INVITE}&envelope=1`);
-    // Either way is fine here: ready, or given up on by the watchdog.
     await expect
       .poll(
         () => warm.page.evaluate(() => document.documentElement.getAttribute("data-envelope")),
@@ -397,15 +292,12 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     flow.check("the key holds no part of the slug", false, (state.key ?? "").includes("envelope"));
     flow.check("the envelope wedding renders the classic pack", "classic", state.design ?? "none");
     flow.check("the hero's image loaded", "loaded", state.backdrop ?? "none");
-    // The preload, the backdrop and its crop layers, and the card's copy.
     flow.check("the hero image is downloaded once", 1, heroDownloads());
     flow.check(
       "waits for the consent answer",
       false,
       (await page.locator(`${OVERLAY}[data-armed]`).count()) > 0,
     );
-    // The consent dialog makes the overlay inert, so a real tap cannot reach
-    // it; a click dispatched on the button stands for one that did.
     await page.locator(`${OVERLAY} button`).dispatchEvent("click");
     flow.check(
       "a tap before the answer does nothing",
@@ -438,8 +330,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         () => document.activeElement?.closest("body > :not([data-envelope-overlay])") != null,
       ),
     );
-    // What the inert page leaves focusable outside the overlay: a control
-    // outside `<body>`'s children, as a browser extension adds one.
     flow.check(
       "focus that lands outside the page comes back to the overlay",
       true,
@@ -464,7 +354,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   await flow.step(
     "a viewport change while sealed; then a tap, one haptic and the split; a second tap lands it within 1000 ms",
     async () => {
-      // Android's address bar showing: a shorter viewport the scene rebuilds for.
       await page.setViewportSize({ width: 412, height: 780 });
       const rebuilt = () =>
         page.evaluate(() => {
@@ -539,7 +428,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     flow.check("seen: no envelope on reload", "none", state.state ?? "none");
     flow.check("seen: no overlay on reload", false, state.overlay);
     flow.check("seen: the flag says it played", "1", state.seen ?? "none");
-    // One crop layer per breakpoint, and only one laid out at a width.
     flow.check(
       "a phone shows the narrow crop layer, fading on 0.7s",
       "narrow opacity 0.7s",
@@ -661,10 +549,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     async () => {
       const slow = await newPhonePage(flow, browser);
       const held = await holdRequests(slow.page, SCENE_MODULE);
-      // Every timer from here runs on `runFor`, so the watchdog fires when the
-      // flow says and not when a slow runner happens to reach it.
       await pauseClock(slow.page);
-      // A held module keeps the document's `load` from firing.
       await slow.page.goto(INVITE, { waitUntil: "commit" });
       await waitForState(slow.page, "sealed");
       await expect.poll(() => held.url).not.toBe("");
@@ -699,10 +584,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         (await envelopeState(slow.page)).overlay,
       );
 
-      // The flag says `failed`, so the page loads unsealed; the replay waits
-      // on a module held the same way and gives up on its own watchdog. The
-      // guest answers the consent prompt first, which hydrates when the
-      // browser is idle, on page time; until it is answered it holds focus.
       held.arm();
       await slow.page.goto(INVITE, { waitUntil: "commit" });
       await slow.page.clock.resume();
@@ -736,8 +617,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     "a scene whose first paint never comes is disposed when the watchdog fires",
     async () => {
       const unpainted = await newPhonePage(flow, browser);
-      // The API is still there for the boot script, but the scene's paint
-      // handler is dropped, so the card's first upload never comes.
       await unpainted.context.addInitScript(
         'Object.defineProperty(HTMLCanvasElement.prototype, "onpaint", { configurable: true, get() { return null; }, set() {} });',
       );
@@ -752,8 +631,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         "failed",
         (await envelopeState(unpainted.page)).seen ?? "none",
       );
-      // A scene disposed mid-set-up ends the opening, so the replay answers.
-      // The consent prompt, open by now, is answered first.
       await unpainted.page.clock.resume();
       await rejectConsent(unpainted.page);
       await pauseClock(unpainted.page);
@@ -777,7 +654,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     await rejectConsent(stalled.page);
     await expect(stalled.page.locator(`${OVERLAY}[data-armed]`)).toBeAttached();
     await pauseClock(stalled.page);
-    // No frame ever comes, so only the deadline can end the opening.
     await stalled.page.evaluate(() => {
       window.requestAnimationFrame = () => 0;
     });
@@ -803,9 +679,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         route.abort(),
       );
       await opened.page.goto(INVITE);
-      // Watched every 50 ms rather than on the usual poll steps, which reach a
-      // second: the fallback starts at "ready", and little of it may pass
-      // before the page clock is paused.
       await expect
         .poll(
           () => opened.page.evaluate(() => document.documentElement.getAttribute("data-envelope")),
@@ -817,9 +690,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         false,
         (await opened.page.locator(`${OVERLAY}[data-armed]`).count()) > 0,
       );
-      // The fallback's 8 s run on the page clock alone, read 4 s and 8 s on:
-      // a fallback under 4 s or past 8 s fails, with 4 s of margin for the
-      // real time that passes before the pause.
       await pauseClock(opened.page);
       await opened.page.clock.runFor(4000);
       flow.check(
@@ -888,10 +758,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       const image = await holdRequests(waiting.page, HERO_IMAGE);
       await pauseClock(waiting.page);
       const sceneRequested = waiting.page.waitForRequest(SCENE_MODULE);
-      // A held image keeps the document's `load` from firing.
       await waiting.page.goto(`${INVITE}&envelope-break=split`, { waitUntil: "commit" });
-      // The mount asks for the scene in the same turn as it starts waiting on
-      // the backdrop, so the wait's timer is set by now.
       await sceneRequested;
       await waitForState(waiting.page, "sealed");
       await waiting.page.clock.runFor(BACKDROP_WAIT_MS);
@@ -901,7 +768,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         "pending",
         (await envelopeState(waiting.page)).backdrop ?? "none",
       );
-      // The consent banner hydrates when the browser is idle, on page time.
       await waiting.page.clock.resume();
       await rejectConsent(waiting.page);
       await expect(waiting.page.locator(`${OVERLAY}[data-armed]`)).toBeAttached();

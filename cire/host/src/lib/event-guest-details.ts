@@ -1,15 +1,3 @@
-// An event's run of show, getting-there notes and guest policy, as the
-// organiser edits and reads them. The server is AUTHORITATIVE; these mirror
-// its rules for inline feedback, each pointing at its source of truth:
-//   cire/api/src/schemas/import.ts        (MAX_RUN_OF_SHOW_ITEMS,
-//                                           MAX_RUN_OF_SHOW_LABEL,
-//                                           CLOCK_TIME_RE, the two presets)
-//   cire/invites/src/components/event-details.ts
-//                                          (`runOfShowLines`: the guest reads
-//                                           the list in time order from the
-//                                           event's start, which is what
-//                                           `afterMidnight` warns about)
-
 import { isDateOnly } from "./event-datetime";
 
 /** Mirror of `MAX_RUN_OF_SHOW_ITEMS`: the most items one event's run of show holds. */
@@ -18,7 +6,6 @@ export const MAX_RUN_OF_SHOW_ITEMS = 40;
 /** Mirror of `MAX_RUN_OF_SHOW_LABEL`: the longest one item's name may be. */
 export const MAX_RUN_OF_SHOW_LABEL = 200;
 
-/** Mirror of `CLOCK_TIME_RE`: a 24-hour wall clock, `HH:MM`. */
 const CLOCK_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 /** Is `value` a 24-hour `HH:MM` clock time, as a `type="time"` input gives one? */
@@ -74,13 +61,10 @@ export function clockLabel(time: string): string {
   return `${hours % 12 === 0 ? 12 : hours % 12}:${time.slice(3, 5)} ${suffix}`;
 }
 
-/** Minutes past midnight of an `HH:MM` clock time. */
 function minutesOf(time: string): number {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 }
 
-/** One `Intl` clock per zone, built on first use: a drawer of 40 items asks
- *  for the same zone's clock on every render. */
 const clocks = new Map<string, Intl.DateTimeFormat>();
 
 function clockIn(timezone: string): Intl.DateTimeFormat {
@@ -113,9 +97,7 @@ export function startMinutes(startAt: string, timezone: string): number | null {
       const hour = parts.find((p) => p.type === "hour")?.value;
       const minute = parts.find((p) => p.type === "minute")?.value;
       if (hour && minute) return Number(hour) * 60 + Number(minute);
-    } catch {
-      // A zone this browser does not know: read the stored clock instead.
-    }
+    } catch {}
   }
   const clock = /T(\d{2}):(\d{2})/.exec(startAt);
   return clock ? Number(clock[1]) * 60 + Number(clock[2]) : null;
@@ -165,6 +147,5 @@ export function guestOrder(
       afterMidnight: readsAfterMidnight(item.time, start),
       at: (minutesOf(item.time) - from + 1440) % 1440,
     }));
-  // `toSorted` is stable, so items at the same time keep the organiser's order.
   return lines.toSorted((a, b) => a.at - b.at).map(({ at: _at, ...line }) => line);
 }

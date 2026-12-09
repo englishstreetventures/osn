@@ -23,18 +23,6 @@ import {
 import { registerWithPasskey, signUpCaller } from "../helpers/passkey-row";
 import { latestLinkTo, registerThroughService } from "../helpers/registration";
 
-/**
- * Build a fresh auth service + email recorder + merged test layer.
- *
- * Usage:
- *   it.effect("...", () => {
- *     const { svc, recorded, layer } = makeAuth();
- *     return Effect.gen(function* () {
- *       yield* settle(svc.beginRegistration(...));
- *       expect(latestLinkTo(recorded(), address)).not.toBeNull();
- *     }).pipe(Effect.provide(layer));
- *   });
- */
 function makeAuth() {
   const email = makeLogEmailLive();
   const svc = createAuthService(config);
@@ -108,7 +96,6 @@ describe("registerProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Profiles and organisations share one handle namespace.
   it.effect("fails if an organisation has the handle", () =>
     Effect.gen(function* () {
       const dan = yield* auth.registerProfile("dan@example.com", "dan");
@@ -119,9 +106,6 @@ describe("registerProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A soft delete renames each profile to `deleted_` and its id's suffix. A
-  // live profile already holding that name would make the rename, and with
-  // it the deletion, fail.
   it.effect("refuses a handle in the form a soft delete gives a profile", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
@@ -132,8 +116,6 @@ describe("registerProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The single OR-probe must preserve the email-first error priority when
-  // both fields collide against two different existing accounts.
   it.effect(
     "reports the email collision when email and handle collide with different accounts",
     () =>
@@ -153,11 +135,9 @@ describe("registerProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Emails longer than 255 characters are refused even when they match the
-  // format.
   it.effect("fails with an email longer than 255 characters", () =>
     Effect.gen(function* () {
-      const tooLong = `${"a".repeat(244)}@example.com`; // 256 chars total
+      const tooLong = `${"a".repeat(244)}@example.com`;
       const error = yield* Effect.flip(auth.registerProfile(tooLong, "myhandle"));
       expect(error._tag).toBe("ValidationError");
     }).pipe(Effect.provide(createTestLayer())),
@@ -165,7 +145,7 @@ describe("registerProfile", () => {
 
   it.effect("accepts an email of exactly 255 characters", () =>
     Effect.gen(function* () {
-      const atLimit = `${"a".repeat(243)}@example.com`; // 255 chars total
+      const atLimit = `${"a".repeat(243)}@example.com`;
       const user = yield* auth.registerProfile(atLimit, "limithandle");
       expect(user.handle).toBe("limithandle");
     }).pipe(Effect.provide(createTestLayer())),
@@ -223,9 +203,6 @@ describe("checkHandle", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The dev sign-in provisions these two with `onConflictDoNothing`, so a
-  // registration that took either first would turn the insert into a silent
-  // no-op and the bypass would resolve nothing.
   it.effect("returns available:false for the dev-login principal's handles", () =>
     Effect.gen(function* () {
       for (const handle of ["dev_bootstrap", "dev_bootstrap_org"]) {
@@ -241,13 +218,6 @@ describe("checkHandle", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 });
-
-// ---------------------------------------------------------------------------
-// Sign-up through the emailed link: beginRegistration, the link's confirm,
-// registrationStatus. The refusals over HTTP are in
-// tests/routes/registration-link.test.ts; these hold what only the service
-// can show — what is stored, and how a send or a database fault plays out.
-// ---------------------------------------------------------------------------
 
 describe("sign-up through the emailed link", () => {
   it.effect("creates the account for the tab that began, with a session", () => {
@@ -365,7 +335,6 @@ describe("sign-up through the emailed link", () => {
   it.effect("COPPA: begin rejects an under-13 birthdate with AgeRestrictionError", () => {
     const { svc, recorded, layer } = makeAuth();
     return Effect.gen(function* () {
-      // Ten years ago today — comfortably under 13.
       const tenYearsAgo = new Date();
       tenYearsAgo.setUTCFullYear(tenYearsAgo.getUTCFullYear() - 10);
       const dob = tenYearsAgo.toISOString().slice(0, 10);
@@ -373,7 +342,6 @@ describe("sign-up through the emailed link", () => {
         svc.beginRegistration("child@example.com", "childuser", dob),
       );
       expect(error._tag).toBe("AgeRestrictionError");
-      // No link is sent and no personal information is collected.
       expect(recorded()).toEqual([]);
       const found = yield* svc.findProfileByEmail("child@example.com");
       expect(found).toBeNull();
@@ -395,8 +363,6 @@ describe("sign-up through the emailed link", () => {
   it.effect("COPPA: rejects when the 13th birthday has not yet occurred this year", () => {
     const { svc, recorded, layer } = makeAuth();
     return Effect.gen(function* () {
-      // Born ~13 years ago but the birthday is still ~2 days away ⇒ age 12.
-      // Exercises the `monthDelta < 0 || day-not-reached` branch of ageInYears.
       const d = new Date();
       d.setUTCFullYear(d.getUTCFullYear() - 13);
       d.setUTCDate(d.getUTCDate() + 2);
@@ -476,14 +442,12 @@ describe("sign-up through the emailed link", () => {
           "v",
         ].toSorted(),
       );
-      // The sign-up it parks, so it can park later; never the birthdate.
       expect(entry!.signUp).toEqual({
         email: "stored@example.com",
         handle: "storeduser",
         displayName: null,
       });
       const stored = JSON.stringify(entry);
-      // Digests and the expiry are random or clock-made, so they can hold "1990" by chance.
       const withoutDigests = JSON.stringify(entry, (key, value) =>
         key === "expiresAt" || (typeof value === "string" && /^[a-f0-9]{64}$/.test(value))
           ? undefined
@@ -574,11 +538,9 @@ describe("sign-up through the emailed link", () => {
 
       const done = yield* settle(svc.registrationStatus(begun.requestId, begun.claimSecret));
       expect(done).toEqual({ status: "conflict" });
-      // The pending entry is gone, so the address can take a new sign-up.
       expect(
         yield* Effect.promise(() => stores.pendingRegistrations.get("toctou@example.com")),
       ).toBeNull();
-      // The request is over, and the account that took the handle is untouched.
       expect(yield* settle(svc.registrationStatus(begun.requestId, begun.claimSecret))).toEqual({
         status: "expired",
       });
@@ -589,11 +551,6 @@ describe("sign-up through the emailed link", () => {
     }).pipe(Effect.provide(Layer.merge(createTestLayer(), email.layer)));
   });
 
-  /**
-   * A sign-up begun and confirmed on a free handle, then finished after
-   * `takeHandle` has run. Answers what the finishing poll said, and how many
-   * account and profile rows the address and the handle then have.
-   */
   const finishAfter = (
     address: string,
     handle: string,
@@ -645,9 +602,6 @@ describe("sign-up through the emailed link", () => {
   it.effect(
     "a sign-up begun on a handle reserved since answers conflict and writes nothing",
     () => {
-      // Red on finishing with no look at the reserved names: a sign-up begun
-      // before a name was reserved creates a profile no one may now have,
-      // and a `deleted_` one would make another profile's deletion fail.
       const notYetReserved = vi.spyOn(authConstants, "isReservedHandle").mockReturnValue(false);
       return Effect.gen(function* () {
         const outcome = yield* finishAfter("parked@example.com", "deleted_0123456789ab", () =>
@@ -672,9 +626,6 @@ describe("sign-up through the emailed link", () => {
       }),
   );
 
-  // The guard answers before the keys clash: with the handle held since, a
-  // retry of a claim whose rows an earlier poll committed inserts nothing and
-  // meets no UNIQUE index. Its own profile is still there, so it finishes.
   it.effect("a claim an earlier poll committed still finishes once the handle is held", () => {
     const { layer, sqlite, email } = createTestLayerWithSqlite();
     const svc = createAuthService(config);
@@ -687,8 +638,6 @@ describe("sign-up through the emailed link", () => {
         linkSecret: link.linkSecret,
         pairingPick: begun.pairingCode,
       });
-      // The rows are written, then the call reports a fault, as a batch whose
-      // answer was lost on the way back does.
       sqlite.run(`
         CREATE TRIGGER report_users_insert_committed AFTER INSERT ON users
         BEGIN SELECT RAISE(FAIL, 'D1_ERROR: Network connection lost.'); END;
@@ -709,14 +658,6 @@ describe("sign-up through the emailed link", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  // A non-uniqueness constraint failure at the write must surface as
-  // DatabaseError, never be folded into the conflict a genuine duplicate
-  // answers. The insert's foreign keys are consistent by construction, so a
-  // trigger stands in for "some other constraint failed", raising a
-  // constraint-worded message that does not contain "UNIQUE". It refuses the
-  // first statement, as D1 refuses the whole batch: bun:sqlite runs the two
-  // inserts one after the other, with no batch to undo the first. The request
-  // stays claimed, and the next poll inserts with the same ids and finishes.
   it.effect(
     "a database fault after the claim answers DatabaseError, and the next poll finishes",
     () => {
@@ -749,10 +690,6 @@ describe("sign-up through the emailed link", () => {
     },
   );
 
-  // The address is free, so this begin is the one that mails a link; it
-  // answers before the send does, as the taken and pending branches answer
-  // without one. A begin that waited would answer later for a free address
-  // than for a taken one.
   it.live("a free address is answered without waiting on the send", () => {
     const svc = createAuthService({ ...config, ceremonyStores: createDefaultCeremonyStores() });
     return Effect.gen(function* () {
@@ -771,8 +708,6 @@ describe("sign-up through the emailed link", () => {
     });
   });
 
-  // A refused send leaves the request live: the tab's Resend on the same
-  // request is the retry, and its link confirms.
   it.effect("a refused send leaves the request live, and a Resend's link finishes it", () => {
     let refuseNext = true;
     const email = makeLogEmailLive();
@@ -846,7 +781,6 @@ describe("issueTokens", () => {
       expect(tokens.refreshToken).toBeTruthy();
       expect(tokens.expiresIn).toBe(300);
 
-      // Verify claims include handle and displayName
       const claims = yield* auth.verifyAccessToken(tokens.accessToken);
       expect(claims.handle).toBe("ivan");
       expect(claims.displayName).toBe("Ivan");
@@ -854,9 +788,6 @@ describe("issueTokens", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Issuer pinning + clock tolerance on access tokens
-// ---------------------------------------------------------------------------
 describe("issuer pinning + clock tolerance", () => {
   it.effect("access tokens decode with iss === issuerUrl", () =>
     Effect.gen(function* () {
@@ -870,7 +801,6 @@ describe("issuer pinning + clock tolerance", () => {
       );
       const { decodeJwt } = yield* Effect.tryPromise(() => import("jose"));
       expect(decodeJwt(tokens.accessToken).iss).toBe(config.issuerUrl);
-      // And it still verifies through the service.
       const claims = yield* auth.verifyAccessToken(tokens.accessToken);
       expect(claims.handle).toBe("issok");
     }).pipe(Effect.provide(createTestLayer())),
@@ -903,9 +833,6 @@ describe("issuer pinning + clock tolerance", () => {
       const profile = yield* auth.registerProfile("iss-skew@example.com", "issskew");
       const { SignJWT } = yield* Effect.tryPromise(() => import("jose"));
       const nowSec = Math.floor(Date.now() / 1000);
-      // Use `nbf` (not-before) to model a token minted on a clock running
-      // fast: jose applies `clockTolerance` to the nbf check, so an nbf 20s in
-      // the future is tolerated while 90s is not.
       const mint = (nbfOffset: number) =>
         Effect.tryPromise(() =>
           new SignJWT({
@@ -922,12 +849,10 @@ describe("issuer pinning + clock tolerance", () => {
             .sign(config.jwtPrivateKey),
         );
 
-      // nbf 20s in the future → inside the 30s clockTolerance → accepted.
       const near = yield* mint(20);
       const nearClaims = yield* auth.verifyAccessToken(near);
       expect(nearClaims.handle).toBe("issskew");
 
-      // nbf 90s in the future → outside tolerance → "not yet valid" → rejected.
       const far = yield* mint(90);
       const error = yield* Effect.flip(auth.verifyAccessToken(far));
       expect(error._tag).toBe("AuthError");
@@ -947,7 +872,6 @@ describe("passkey registration", () => {
       expect(result.options).toBeTruthy();
       expect(result.options.challenge).toBeTruthy();
       expect(result.options.user.name).toBe("@passkeyuser");
-      // WebAuthn userID must be passkeyUserId (UUID), never accountId
       const decoded = new TextDecoder().decode(
         Uint8Array.from(atob(result.options.user.id), (c) => c.charCodeAt(0)),
       );
@@ -956,14 +880,6 @@ describe("passkey registration", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Pins the WebAuthn options:
-  //   • `residentKey: "preferred"` — FIDO2 security keys without a resident-
-  //     key slot still register (as non-discoverable), so identified login
-  //     works for them.
-  //   • `userVerification: "required"` — must match the verifier (which
-  //     sets `requireUserVerification: true`). Obsolete UP-only U2F tokens
-  //     cannot register, which is intentional — they would fail at
-  //     verification time anyway.
   it.effect("beginPasskeyRegistration uses residentKey 'preferred' + UV 'required'", () =>
     Effect.gen(function* () {
       const profile = yield* auth.registerProfile("pk-opts@example.com", "pkopts");
@@ -988,11 +904,6 @@ describe("passkey registration", () => {
 });
 
 describe("passkey login", () => {
-  // Single-use challenge invariant: verifyPasskeyAssertion gates on the
-  // in-memory `loginChallenges` entry BEFORE any DB work. Without a fresh
-  // beginPasskeyLogin to populate it, complete must fail — which is the
-  // same guard that prevents a captured assertion from being replayed
-  // after the legitimate call has consumed its challenge.
   it.effect("completePasskeyLoginDirect rejects when no login challenge is live", () =>
     Effect.gen(function* () {
       yield* auth.registerProfile("pk-replay@example.com", "pkreplay");
@@ -1005,8 +916,6 @@ describe("passkey login", () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test shim; real AuthenticationResponseJSON is exhaustive
       } as any;
 
-      // No beginPasskeyLogin call — the challenge guard must be the first
-      // failure point, not the passkey DB lookup.
       const error = yield* Effect.flip(
         auth.completePasskeyLoginDirect({
           identifier: "pk-replay@example.com",
@@ -1018,10 +927,6 @@ describe("passkey login", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Pins the asymmetry the service comments rely on: identifier-less login
-  // enforces UV (the whole ceremony's correctness depends on it without a
-  // claimed identity), identified login accepts UP-only (FIDO2 keys without
-  // a PIN still work because the identifier binds the assertion).
   it.effect("beginPasskeyLogin(null) keeps userVerification 'required'", () =>
     Effect.gen(function* () {
       const result = yield* auth.beginPasskeyLogin(null);
@@ -1029,9 +934,6 @@ describe("passkey login", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Identified login must match the verifier (`requireUserVerification:
-  // true`), so options sets `userVerification: "required"`. The
-  // identifier-less flow above is identical — the two must not diverge.
   it.effect("beginPasskeyLogin(identifier) uses userVerification 'required'", () =>
     Effect.gen(function* () {
       const profile = yield* auth.registerProfile("pk-login-opts@example.com", "pkloginopts");
@@ -1058,9 +960,6 @@ describe("passkey login", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The challengeId variant of completePasskeyLoginDirect must apply the
-  // same challenge guard as the identified flow — an unknown id fails
-  // fast, before any DB / credential lookup.
   it.effect("completePasskeyLoginDirect rejects an unknown challengeId before DB work", () => {
     const database = createCapturingTestLayer();
     return Effect.gen(function* () {
@@ -1153,9 +1052,6 @@ describe("verifyAccessToken", () => {
         profile.handle,
         profile.displayName,
       );
-      // The same header and signature over a payload with one character of
-      // the handle changed: every claim still passes, so only the signature
-      // check refuses it.
       const [header, payload, signature] = tokens.accessToken.split(".");
       const claims = Buffer.from(payload!, "base64url").toString("utf8");
       const changed = claims.replace('"handle":"tamper"', '"handle":"tampex"');
@@ -1168,15 +1064,9 @@ describe("verifyAccessToken", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A JWT signed with the same key but lacking the `aud: "osn-access"` claim
-  // (e.g. a step-up token or any future token type) must not authenticate
-  // access-token routes.
   it.effect("rejects a token without aud: 'osn-access'", () =>
     Effect.gen(function* () {
       const { SignJWT } = yield* Effect.tryPromise(() => import("jose"));
-      // Carry the correct `iss` so the token passes the issuer check and
-      // actually reaches the aud-pinning branch this test is pinning. (A
-      // missing/wrong `iss` is rejected earlier — separately covered below.)
       const forged = yield* Effect.tryPromise(() =>
         new SignJWT({ sub: "usr_forged00000", email: "x@x.com", handle: "x" })
           .setProtectedHeader({ alg: "ES256", kid: config.jwtKid })
@@ -1191,10 +1081,6 @@ describe("verifyAccessToken", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // jose checks `exp` only when the claim is present, so a token minted
-  // without one would authenticate for as long as the signing key lives —
-  // no expiry, and nothing else in the verifier looks at token age.
-  // `requiredClaims: ["exp"]` is what makes this a rejection.
   it.effect("rejects a token with no exp claim", () =>
     Effect.gen(function* () {
       const { SignJWT } = yield* Effect.tryPromise(() => import("jose"));
@@ -1212,26 +1098,7 @@ describe("verifyAccessToken", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Local-mode LogEmailLive behaviour
-// ---------------------------------------------------------------------------
-// The EmailService layer decides whether to actually dispatch or just log.
-// In local dev + tests we provide `LogEmailLive`, which:
-//
-//   1. Emits a single `Effect.logDebug` line with `template`, `subject`, `to`
-//      — no OTP code in the log message.
-//   2. Records the full rendered payload (including the code) into an
-//      in-memory ring buffer readable via `recorded()` — that's how test
-//      helpers extract the code without relying on log parsing.
-//   3. The log line carries no `[REDACTED]` marker, so no code is annotated
-//      onto it.
-// ---------------------------------------------------------------------------
-
 describe("LogEmailLive local-mode behaviour", () => {
-  /**
-   * Install a capture logger in place of Effect's default, returning an
-   * array that will be populated with every emitted message string.
-   */
   function captureLogs() {
     const captured: string[] = [];
     const sinkLogger = Logger.make<unknown, void>((options) => {
@@ -1257,25 +1124,19 @@ describe("LogEmailLive local-mode behaviour", () => {
           ),
       );
 
-      // Log line: template + subject + to, and nothing of the link.
       const emailLogs = logLines.filter((l) => l.includes("[email:log]"));
       expect(emailLogs.length).toBe(1);
       expect(emailLogs[0]).toContain("template=link-registration");
       expect(emailLogs[0]).toContain('subject="Confirm your Musubi email"');
       expect(emailLogs[0]).toContain("to=dev@example.com");
       expect(emailLogs[0]).not.toContain("/verify/");
-      expect(emailLogs[0]).not.toMatch(/[a-f0-9]{64}/); // no link secret
+      expect(emailLogs[0]).not.toMatch(/[a-f0-9]{64}/);
       expect(emailLogs[0]).not.toContain("[REDACTED]");
 
-      // Recorder has the link for test-side replay.
       expect(latestLinkTo(recorded(), "dev@example.com")).not.toBeNull();
     }).pipe(Effect.provide(layer));
   });
 });
-
-// ---------------------------------------------------------------------------
-// Two-tier token model
-// ---------------------------------------------------------------------------
 
 describe("two-tier token model", () => {
   it.effect("verifyRefreshToken resolves the accountId from a session token", () =>
@@ -1288,10 +1149,8 @@ describe("two-tier token model", () => {
         profile.handle,
         profile.displayName,
       );
-      // Session token (opaque) should resolve to the correct accountId
       const { accountId } = yield* auth.verifyRefreshToken(tokens.refreshToken);
       expect(accountId).toBe(profile.accountId);
-      // Access token sub should still be profileId
       const claims = yield* auth.verifyAccessToken(tokens.accessToken);
       expect(claims.profileId).toBe(profile.id);
     }).pipe(Effect.provide(createTestLayer())),
@@ -1339,13 +1198,10 @@ describe("two-tier token model", () => {
         profile.displayName,
       );
       const refreshed = yield* auth.refreshTokens(tokens.refreshToken);
-      // New token must be different from the original
       expect(refreshed.refreshToken).not.toBe(tokens.refreshToken);
       expect(refreshed.refreshToken).toMatch(/^ses_[0-9a-f]{40}$/);
-      // New token must be valid
       const { accountId } = yield* auth.verifyRefreshToken(refreshed.refreshToken);
       expect(accountId).toBe(profile.accountId);
-      // Old token must be invalid (rotated out)
       const err = yield* Effect.flip(auth.verifyRefreshToken(tokens.refreshToken));
       expect(err._tag).toBe("AuthError");
     }).pipe(Effect.provide(createTestLayer())),
@@ -1378,7 +1234,6 @@ describe("two-tier token model", () => {
         profile.handle,
         profile.displayName,
       );
-      // An access token (JWT) is not a valid session token — must be rejected
       const err = yield* Effect.flip(auth.verifyRefreshToken(tokens.accessToken));
       expect(err._tag).toBe("AuthError");
       expect(err.message).toContain("Invalid or expired session");
@@ -1386,12 +1241,7 @@ describe("two-tier token model", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Profile switching
-// ---------------------------------------------------------------------------
-
 describe("switchProfile", () => {
-  /** A session on the profile's account: the hash the route's gate resolves. */
   const sessionOf = (profile: {
     id: string;
     accountId: string;
@@ -1412,7 +1262,6 @@ describe("switchProfile", () => {
   it.effect("issues new access token for target profile", () =>
     Effect.gen(function* () {
       const profile = yield* auth.registerProfile("switch@example.com", "switchme");
-      // Switch to self (same profile) — should work fine
       const result = yield* auth.switchProfile(
         profile.accountId,
         profile.id,
@@ -1423,7 +1272,6 @@ describe("switchProfile", () => {
       expect(result.profile.id).toBe(profile.id);
       expect(result.profile.handle).toBe("switchme");
 
-      // Verify the new access token is valid
       const claims = yield* auth.verifyAccessToken(result.accessToken);
       expect(claims.profileId).toBe(profile.id);
     }).pipe(Effect.provide(createTestLayer())),
@@ -1444,7 +1292,6 @@ describe("switchProfile", () => {
     Effect.gen(function* () {
       const alice = yield* auth.registerProfile("alice_switch@example.com", "alice_switch");
       const bob = yield* auth.registerProfile("bob_switch@example.com", "bob_switch");
-      // Try to switch to Bob's profile using Alice's accountId
       const error = yield* Effect.flip(
         auth.switchProfile(alice.accountId, bob.id, yield* sessionOf(alice)),
       );
@@ -1455,7 +1302,6 @@ describe("switchProfile", () => {
 
   it.effect("fails when account does not exist", () =>
     Effect.gen(function* () {
-      // No account, so no session of it either: any hash will do.
       const error = yield* Effect.flip(
         auth.switchProfile("acc_nonexistent", "usr_any", "0".repeat(64)),
       );
@@ -1463,10 +1309,6 @@ describe("switchProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 });
-
-// ---------------------------------------------------------------------------
-// listAccountProfiles
-// ---------------------------------------------------------------------------
 
 describe("listAccountProfiles", () => {
   it.effect("returns all profiles for the account", () =>
@@ -1488,10 +1330,6 @@ describe("listAccountProfiles", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Server-side sessions
-// ---------------------------------------------------------------------------
-
 describe("server-side sessions", () => {
   it.effect("invalidateSession makes the session token unusable", () =>
     Effect.gen(function* () {
@@ -1504,14 +1342,11 @@ describe("server-side sessions", () => {
         profile.displayName,
       );
 
-      // Session works before invalidation
       const { accountId } = yield* auth.verifyRefreshToken(tokens.refreshToken);
       expect(accountId).toBe(profile.accountId);
 
-      // Invalidate
       yield* auth.invalidateSession(tokens.refreshToken);
 
-      // Session no longer works
       const error = yield* Effect.flip(auth.verifyRefreshToken(tokens.refreshToken));
       expect(error._tag).toBe("AuthError");
       expect(error.message).toContain("Invalid or expired session");
@@ -1529,14 +1364,9 @@ describe("server-side sessions", () => {
         profile.displayName,
       );
       yield* auth.invalidateSession(tokens.refreshToken);
-      // Second invalidation should not throw
       yield* auth.invalidateSession(tokens.refreshToken);
-      // ...and the session stays revoked rather than being resurrected by the
-      // repeat call — the token is still dead afterwards.
       const err = yield* Effect.flip(auth.refreshTokens(tokens.refreshToken));
       expect(err._tag).toBe("AuthError");
-      // Pin the message too: AuthError alone would also match a malformed
-      // token or a signing-key fault, which is not what this test claims.
       expect(err.message).toContain("Invalid or expired session");
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -1575,10 +1405,8 @@ describe("server-side sessions", () => {
         profile.handle,
         profile.displayName,
       );
-      // Different session tokens
       expect(t1.refreshToken).not.toBe(t2.refreshToken);
 
-      // Invalidating one doesn't affect the other
       yield* auth.invalidateSession(t1.refreshToken);
       const { accountId } = yield* auth.verifyRefreshToken(t2.refreshToken);
       expect(accountId).toBe(profile.accountId);
@@ -1594,7 +1422,6 @@ describe("server-side sessions", () => {
         }
       ).n;
     return Effect.gen(function* () {
-      // Use a 0-second TTL to create an instantly-expired session
       const svc = createAuthService({ ...config, refreshTokenTtl: 0 });
       const profile = yield* svc.registerProfile("expired@example.com", "expired");
       const tokens = yield* svc.issueTokens(
@@ -1606,7 +1433,6 @@ describe("server-side sessions", () => {
       );
       expect(rowsOf(profile.accountId)).toBe(1);
 
-      // Should be expired immediately
       const error = yield* Effect.flip(svc.verifyRefreshToken(tokens.refreshToken));
       expect(error._tag).toBe("AuthError");
       expect(error.message).toContain("Invalid or expired session");
@@ -1614,10 +1440,6 @@ describe("server-side sessions", () => {
     }).pipe(Effect.provide(layer));
   });
 });
-
-// ---------------------------------------------------------------------------
-// Refresh token rotation + reuse detection
-// ---------------------------------------------------------------------------
 
 describe("refresh token rotation", () => {
   it.effect("refreshed token can be used for a second refresh (chain)", () =>
@@ -1641,11 +1463,6 @@ describe("refresh token rotation", () => {
     "replaying a rotated-out token WITHIN the grace window is a benign race (family preserved)",
     () =>
       Effect.gen(function* () {
-        // Concurrency tolerance: a legitimate client (multi-tab reload, a
-        // bootstrap racing a 401-refresh, a retried grant) replays the
-        // just-rotated token within ROTATION_GRACE_MS. This must NOT revoke the
-        // family — otherwise the user is logged out across every device. The
-        // losing grant still fails; the winning rotation (r1) stays valid.
         const profile = yield* registerWithPasskey(auth, "reuse-grace@example.com", "reusegrace");
         const tokens = yield* auth.issueTokens(
           profile.id,
@@ -1657,11 +1474,9 @@ describe("refresh token rotation", () => {
 
         const r1 = yield* auth.refreshTokens(tokens.refreshToken);
 
-        // Immediate replay of the rotated-out token — inside the grace window.
         const err1 = yield* Effect.flip(auth.refreshTokens(tokens.refreshToken));
         expect(err1._tag).toBe("AuthError");
 
-        // The winning rotation's session SURVIVES — the family was NOT revoked.
         const stillValid = yield* auth.verifyRefreshToken(r1.refreshToken);
         expect(stillValid.accountId).toBe(profile.accountId);
       }).pipe(Effect.provide(createTestLayer())),
@@ -1670,9 +1485,6 @@ describe("refresh token rotation", () => {
   it.effect("replaying a rotated-out token OUTSIDE the grace window revokes the family", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
-      // A genuine reuse: a stolen rotated token replayed long after rotation
-      // (outside ROTATION_GRACE_MS). Force "outside grace" deterministically
-      // by moving the rotation record's timestamp back to epoch 0.
       const profile = yield* registerWithPasskey(auth, "reuse-old@example.com", "reuseold");
       const tokens = yield* auth.issueTokens(
         profile.id,
@@ -1682,15 +1494,12 @@ describe("refresh token rotation", () => {
         profile.displayName,
       );
 
-      // Rotate once — old token is now rotated out (recorded in rotated_sessions).
       const r1 = yield* auth.refreshTokens(tokens.refreshToken);
       sqlite.run("UPDATE rotated_sessions SET rotated_at = 0");
 
-      // Replay the old token — outside grace ⇒ genuine reuse ⇒ family revocation.
       const err1 = yield* Effect.flip(auth.refreshTokens(tokens.refreshToken));
       expect(err1._tag).toBe("AuthError");
 
-      // The new token (r1) is also revoked (whole family gone).
       const err2 = yield* Effect.flip(auth.verifyRefreshToken(r1.refreshToken));
       expect(err2._tag).toBe("AuthError");
     }).pipe(Effect.provide(layer));
@@ -1729,21 +1538,17 @@ describe("refresh token rotation", () => {
       const row = sqlite
         .query("SELECT created_at AS createdAt FROM sessions WHERE id = ?")
         .get(result.sessionId) as { createdAt: number };
-      // Freshly issued: the ceremony time is the row's creation time.
       expect(result.authenticatedAt).toBe(row.createdAt);
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("rotation carries uaLabel and authenticatedAt, and no IP hash", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
-    // Production's `sessions` still holds `ip_hash` until
-    // englishstreetventures/osn#2431 drops it, while the schema-derived test
-    // database does not: add it, so the Worker runs on the shape it meets.
+    // DEFER: the test adds production's leftover `sessions.ip_hash` until englishstreetventures/osn#2431 lands.
     const hasIpHash = sqlite
       .query("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'ip_hash'")
       .get();
     if (!hasIpHash) sqlite.run("ALTER TABLE sessions ADD COLUMN ip_hash text");
-    // A pepper set and an IP given: everything a hash would need.
     const svc = createAuthService({ ...config, sessionIpPepper: "x".repeat(32) });
     const device = (sessionId: string) =>
       sqlite
@@ -1763,7 +1568,6 @@ describe("refresh token rotation", () => {
       const before = yield* svc.verifyRefreshToken(tokens.refreshToken);
       expect(device(before.sessionId)).toEqual({ uaLabel: "Safari on iOS", ipHash: null });
 
-      // A row an earlier Worker wrote, hash and all, rotates into one without.
       sqlite.run("UPDATE sessions SET ip_hash = ? WHERE id = ?", [
         "a".repeat(64),
         before.sessionId,
@@ -1774,15 +1578,10 @@ describe("refresh token rotation", () => {
       expect(after.sessionId).not.toBe(before.sessionId);
       expect(after.familyId).toBe(before.familyId);
       expect(device(after.sessionId)).toEqual({ uaLabel: "Safari on iOS", ipHash: null });
-      // `auth_time` survives the silent rotation (OIDC max_age honesty).
       expect(after.authenticatedAt).toBe(before.authenticatedAt);
     }).pipe(Effect.provide(layer));
   });
 });
-
-// ---------------------------------------------------------------------------
-// Session invalidation on security events
-// ---------------------------------------------------------------------------
 
 describe("invalidateOtherAccountSessions", () => {
   it.effect("revokes all sessions except the specified one", () =>
@@ -1804,14 +1603,11 @@ describe("invalidateOtherAccountSessions", () => {
         profile.displayName,
       );
 
-      // Keep t1's session, revoke t2's
       const { sessionId } = yield* auth.verifyRefreshToken(t1.refreshToken);
       yield* auth.invalidateOtherAccountSessions(profile.accountId, sessionId);
 
-      // t1 still works
       yield* auth.verifyRefreshToken(t1.refreshToken);
 
-      // t2 is revoked
       const err = yield* Effect.flip(auth.verifyRefreshToken(t2.refreshToken));
       expect(err._tag).toBe("AuthError");
     }).pipe(Effect.provide(createTestLayer())),

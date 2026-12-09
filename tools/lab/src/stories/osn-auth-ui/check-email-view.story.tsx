@@ -11,17 +11,6 @@ import { Eyebrow, Gallery, Mono } from "../design-system/chrome.tsx";
 
 export const meta = { title: "osn/auth-ui/CheckEmailView", layout: "padded" as const };
 
-/**
- * The screen every emailed-link flow shows while it waits: sign-up, recovery,
- * step-up and email change. One story per state, in a frame the width of
- * musubi's auth dialog (`max-w-sm`) and painted with the dialog's surface. The
- * colours are musubi's, which is the lab's own mapping, so the **light ·
- * dark** toggle (or `?theme=dark`) is the theme check.
- *
- * Resend here is a stub that settles after 600 ms and sends nothing, so
- * "Sending a new link…" can be watched turning into the "new link" sentence.
- */
-
 const EMAIL = "ada@example.com";
 
 const LONG_EMAIL = "alexandria.whitfield-oduya.newsletters@mail.subdomain.example.com";
@@ -30,11 +19,6 @@ function stubResend(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 600));
 }
 
-/**
- * musubi's auth dialog: a 24rem `Card`, or 20rem for a phone. `Card` paints
- * `ui-surface`, the fill the dialog's `DialogContent` paints, so each theme
- * shows the view on the ground it ships on.
- */
 function DialogFrame(props: { children: JSX.Element; width?: "dialog" | "phone" }) {
   return (
     <Card
@@ -158,7 +142,6 @@ export const Phone: Story = {
           <CheckEmailView
             email={LONG_EMAIL}
             purpose="recovery"
-            // Recovery's host states the request's link limit (`RecoveryLoginForm`).
             linkLimit={3}
             status="error"
             errorMessage="We couldn't check for your link. Keep this page open."
@@ -209,7 +192,6 @@ export const TypedPairingCode: Story = {
           <CheckEmailView
             email={EMAIL}
             purpose="recovery"
-            // Recovery's host states the request's link limit (`RecoveryLoginForm`).
             linkLimit={3}
             status="waiting"
             pairingCode="47"
@@ -230,14 +212,8 @@ export const TypedPairingCode: Story = {
   ),
 };
 
-/** A fixed run of numbers, one per request, as a host would get from each begin. */
 const NUMBERS = ["47", "83", "12", "65"];
 
-/**
- * Each resend begins a new request and settles with its number already passed,
- * as a host whose `onResend` begins one must. A Resend on a live request keeps
- * its number instead.
- */
 function NumberedResend() {
   const [turn, setTurn] = createSignal(0);
   async function resend() {
@@ -294,7 +270,6 @@ export const PhoneWithPairingCode: Story = {
           <CheckEmailView
             email={LONG_EMAIL}
             purpose="recovery"
-            // Recovery's host states the request's link limit (`RecoveryLoginForm`).
             linkLimit={3}
             status="error"
             errorMessage="We couldn't check for your link. Keep this page open."
@@ -340,7 +315,6 @@ export const EveryFlow: Story = {
                 <CheckEmailView
                   email={flow.email}
                   purpose={flow.purpose}
-                  // Recovery's host states the request's link limit.
                   linkLimit={flow.purpose === "recovery" ? 3 : undefined}
                   status="waiting"
                   onResend={stubResend}

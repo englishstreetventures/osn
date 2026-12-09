@@ -18,7 +18,6 @@ const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const TIERS: readonly Tier[] = ["dev", "production"];
 
 const sources = new Map<string, string>();
-/** Every source file under `dir`, concatenated. */
 function sourceText(dir: string): string {
   const cached = sources.get(dir);
   if (cached !== undefined) return cached;
@@ -35,7 +34,6 @@ const reads = (dir: string, name: string): boolean =>
 
 const read = (path: string): string => readFileSync(join(REPO_ROOT, path), "utf8");
 
-/** The secrets osn/api/wrangler.toml marks `REQUIRED non-local`: osn-api refuses to serve outside local without them. */
 const OSN_API_REQUIRED_NON_LOCAL = [
   ...read("osn/api/wrangler.toml").matchAll(/^#\s+([A-Z][A-Z0-9_]+)\s.*REQUIRED non-local/gm),
 ].map((match) => match[1]!);
@@ -90,8 +88,6 @@ describe("secret inventory", () => {
   });
 
   test("osn-api declares every secret it fails closed without, on both tiers", () => {
-    // OSN_PAIRWISE_SALT: every OIDC subject is derived from it, and a release
-    // refuses osn-api while it is not live.
     const failClosed = [...OSN_API_REQUIRED_NON_LOCAL, "OSN_PAIRWISE_SALT"];
     expect(OSN_API_REQUIRED_NON_LOCAL.length).toBeGreaterThan(0);
     for (const tier of TIERS) {
@@ -100,8 +96,6 @@ describe("secret inventory", () => {
   });
 
   test("production forbids every name a deployed Worker refuses, so a release refuses a Worker holding one", () => {
-    // osn-api: the passkey-less sign-in, the local mail emulator and the
-    // stand-in token verifier; cire-api: the local mail emulator.
     expect(tierSecrets("osn-api", "production").forbidden).toEqual(
       expect.arrayContaining([
         "DEV_LOGIN_SECRET",
@@ -182,8 +176,6 @@ describe("secret inventory", () => {
   });
 
   test("osn-api, zap-api and cire-api need the ARC key-id secret on both tiers", () => {
-    // osn-api refuses to boot on a deployed tier without it, and an app
-    // without it cannot check osn-api's key ids.
     const name = "OSN_ARC_KID_SECRET";
     for (const worker of ["osn-api", "zap-api", "cire-api"] as const) {
       for (const tier of TIERS) {
@@ -199,12 +191,8 @@ describe("secret inventory", () => {
   });
 
   test("cire-api needs the owner-notice mark key on both tiers, and no other Worker holds it", () => {
-    // Without it cire-api keeps no owner-notice mark, so a D1 restore could
-    // email an owner twice; the stacks refuse a deploy without it.
     const name = "CIRE_OWNER_NOTICE_MARK_SECRET";
     expect(reads("cire/api/src", name)).toBe(true);
-    // The Worker entry hands its own binding of it to the mark store, in code,
-    // not only in a comment.
     const entry = read("cire/api/src/index.ts")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "");

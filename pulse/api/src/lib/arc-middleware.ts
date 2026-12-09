@@ -1,13 +1,3 @@
-/**
- * ARC (service-to-service) verification for pulse-api's `/internal/*` routes.
- *
- * osn-api is the only service that calls them. It publishes the public half
- * of each key it signs with at `<osn issuer>/.well-known/arc-jwks.json`, and
- * Pulse verifies its tokens against that set through
- * `@shared/osn-auth-client/arc`, so a key any osn-api isolate published
- * verifies at any Pulse isolate, with nothing registered here. The issuer
- * origin is the one Pulse already pins for access tokens.
- */
 import { verifyOsnArcToken, type OsnArcVerification } from "@shared/osn-auth-client/arc";
 
 /** Pulse's ARC audience. */

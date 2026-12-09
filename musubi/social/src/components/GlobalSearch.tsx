@@ -9,11 +9,6 @@ import { OrganisationRow, PersonRow, SearchFailure, useSearchActions } from "./S
 const LISTBOX_ID = "global-search-results";
 const optionId = (index: number) => `global-search-option-${index}`;
 
-/**
- * The accessible name for an option. Because the option itself is the
- * activation target, the name has to carry what activating it will do —
- * otherwise a screen-reader user hears a name with no affordance.
- */
 function optionLabel(row: SearchRow): string {
   if (row.kind === "organisation") {
     const { name, handle, isMember } = row.organisation;
@@ -48,7 +43,6 @@ function optionLabel(row: SearchRow): string {
  */
 export function GlobalSearch() {
   const navigate = useNavigate();
-  // Mounted only for a signed-in user (`Sidebar`), so it is always enabled.
   const controller = createSearchController(() => true, { limit: 6, orgLimit: 3 });
   const actions = useSearchActions(controller);
 
@@ -61,7 +55,6 @@ export function GlobalSearch() {
   function close() {
     setOpen(false);
     setActiveIndex(-1);
-    // The line is about a press in this panel; reopened, the panel starts clean.
     actions.dismiss();
   }
 
@@ -76,8 +69,6 @@ export function GlobalSearch() {
       event.preventDefault();
       setOpen(true);
       const last = list.length - 1;
-      // -1 means "nothing active yet". Both directions wrap, so ArrowUp from
-      // the bare field jumps to the last result — the usual combobox affordance.
       setActiveIndex((current) =>
         event.key === "ArrowDown"
           ? current < 0 || current === last
@@ -97,10 +88,6 @@ export function GlobalSearch() {
     }
   }
 
-  /**
-   * Activating an option — by Enter or by click. A person's option connects (or
-   * accepts, when they asked first); an organisation's option navigates.
-   */
   function activate(row: SearchRow) {
     if (row.kind === "person") {
       actions.activate(row.person);
@@ -115,18 +102,12 @@ export function GlobalSearch() {
       class="relative px-3 pt-3"
       onFocusIn={() => setOpen(true)}
       onFocusOut={(event) => {
-        // Close when focus leaves the combobox: a click elsewhere, or Tab.
-        // Pressing a result does not move focus (the panel cancels it), so
-        // the panel is still there when the click lands.
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) close();
       }}
     >
       <label class="sr-only" for="global-search-input">
         Search people and organisations
       </label>
-      {/* The "@" sits ahead of the box rather than over it: `Input` owns its
-          padding, and this is the treatment `@shared/ui`'s own `UsernameInput`
-          gives the same glyph. */}
       <div class="flex items-center gap-2">
         <span class="text-muted-foreground text-title pointer-events-none" aria-hidden="true">
           @
@@ -153,22 +134,11 @@ export function GlobalSearch() {
       </div>
 
       <Show when={showPanel()}>
-        {/* A press anywhere in the panel keeps focus in the field. An option
-            cannot take focus — the field keeps it and moves a virtual one —
-            so without this a press would blur the field, the focusout above
-            would close the panel, and the click would land on nothing.
-            Drawn as a floating panel, as the rail's menus are: 8px corners
-            on the raised surface. */}
         <div
           class="border-border bg-popover text-popover-foreground absolute top-14 right-3 left-3 z-30 rounded-md border p-1 shadow-md"
           onMouseDown={(event) => event.preventDefault()}
         >
-          {/* A refused connect or accept, first in the panel and outside the
-              listbox, which may hold only options. Focus stays in the field,
-              so the line is announced, not reached. */}
           <SearchFailure actions={actions} class="px-3 py-2" />
-          {/* The status line lives outside the listbox: a listbox may only
-              contain options, so "Searching…" can't be a child of the <ul>. */}
           <Show when={rows().length === 0}>
             <p class="text-muted-foreground text-body px-3 py-4 text-center" aria-live="polite">
               {controller.failed()
@@ -178,14 +148,6 @@ export function GlobalSearch() {
                   : `No results for "${controller.submitted()}"`}
             </p>
           </Show>
-          {/* Options carry no nested button or link. An ARIA listbox owns
-              activation through virtual focus (`aria-activedescendant` + Enter),
-              and assistive tech flattens an option to its accessible name — so
-              a nested control is announced as text and cannot be operated. The
-              whole row is the activation target instead, for pointer and
-              keyboard alike, and the trailing Connect / Accept text is a
-              non-interactive affordance label. The `/search` page, which is a
-              plain list rather than a combobox, keeps real buttons. */}
           <ul id={LISTBOX_ID} role="listbox" aria-label="Search results">
             <For each={rows()}>
               {(row, index) => (

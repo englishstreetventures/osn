@@ -1,9 +1,3 @@
-// Holds the secret inventory to what the workflows read. A job bound to a
-// GitHub Environment reads that Environment's secrets, so every name such a
-// job reads must be one `secrets:check-github` expects for that tier, and the
-// names only workflows read (no Worker holds them, none is a credential) must
-// be exactly the tier's WORKFLOW_SECRETS. A name the check does not know
-// passes it while the job that reads it fails.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,7 +32,6 @@ interface Workflow {
   readonly jobs: Readonly<Record<string, Job>>;
 }
 
-/** Every `secrets.NAME` a workflow fragment names, in any expression. */
 const secretsRead = (fragment: unknown): string[] => [
   ...new Set(
     [...JSON.stringify(fragment ?? {}).matchAll(/\bsecrets\.([A-Za-z0-9_]+)/g)].map(
@@ -49,16 +42,6 @@ const secretsRead = (fragment: unknown): string[] => [
 
 const isTier = (value: unknown): value is Tier => value === "dev" || value === "production";
 
-/**
- * Environments outside the tier model, each with exactly the secrets its jobs
- * read. No Worker reads them and `secrets:check-github` does not check them,
- * so this list is what holds them; an Environment missing from it still fails
- * "each read resolves to one tier or to a declared Environment".
- *
- * - `stripe-test-mode`: the nightly gift against Stripe's test mode
- *   (`.github/workflows/e2e-stripe-test-mode.yml`). Its key belongs to a
- *   Stripe sandbox used for nothing else, and only `main` may deploy from it.
- */
 const OUTSIDE_TIERS: Readonly<Record<string, readonly string[]>> = {
   "stripe-test-mode": ["STRIPE_TEST_SECRET_KEY"],
 };
@@ -69,20 +52,9 @@ const isOutsideTiers = (value: unknown): value is string =>
 interface Read {
   readonly where: string;
   readonly name: string;
-  /**
-   * The tier the read resolves in, the declared Environment outside the tiers
-   * it is read from, or why it cannot be placed.
-   */
   readonly tier: Tier | { readonly outside: string } | { readonly unresolved: string };
 }
 
-/**
- * Each secret read by a job bound to an Environment, with the tier it resolves
- * in. A literal `environment:` names the tier. `${{ inputs.tier }}` resolves
- * to the dispatch input's only option, or, per step, to a literal
- * `if: inputs.tier == '<tier>'`. Anything else cannot be placed and is
- * reported as such, so a new form fails here rather than going unchecked.
- */
 function environmentReads(file: string, workflow: Workflow): Read[] {
   const options = workflow.on?.workflow_dispatch?.inputs?.tier?.options ?? [];
   return Object.entries(workflow.jobs).flatMap(([id, job]): Read[] => {
@@ -129,7 +101,6 @@ const READS = readdirSync(WORKFLOWS)
     environmentReads(file, Bun.YAML.parse(readFileSync(join(WORKFLOWS, file), "utf8")) as Workflow),
   );
 
-/** The Worker secrets, required and optional, every Worker holds on `tier`. */
 const workerSecrets = (tier: Tier): Set<string> =>
   new Set(
     SECRET_INVENTORY.flatMap((entry) =>

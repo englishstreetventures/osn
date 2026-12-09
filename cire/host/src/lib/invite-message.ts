@@ -61,9 +61,7 @@ async function writeClipboard(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     }
-  } catch {
-    // Fall through to the execCommand path below.
-  }
+  } catch {}
 
   try {
     if (typeof document === "undefined") return false;

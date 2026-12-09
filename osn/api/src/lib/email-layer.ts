@@ -1,45 +1,3 @@
-/**
- * Email-transport selection for @osn/api — shared by the Bun entry
- * (`local.ts`) and the Cloudflare Workers entry (`index.ts`) so the
- * fail-closed-by-default posture and the degraded-mode opt-in behave
- * identically on both runtimes.
- *
- * Selection rules (in priority order):
- *
- *   1. Resend key present (`RESEND_API_KEY`) in a non-local env, or locally
- *      together with `RESEND_API_URL`        → ResendEmailLive (preferred real
- *      transport; works on workerd via Resend's HTTP API, no paid Workers plan).
- *      Wins over every lower tier — even if Cloudflare creds and/or the degraded
- *      opt-in are also set — so a correctly-provisioned deploy is never
- *      accidentally downgraded. With Resend configured, `OSN_EMAIL_OPTIONAL` is
- *      not needed: a Resend outage then fails closed like any other
- *      transport misconfig (the no-op degraded path is opt-in only).
- *
- *      `RESEND_API_URL` points the transport at a local Resend emulator. It must
- *      be a loopback origin, and a non-local env refuses it outright (THROW), so
- *      a deployed osn-api only ever sends to Resend itself.
- *
- *   2. Cloudflare creds present (`CLOUDFLARE_ACCOUNT_ID` +
- *      `CLOUDFLARE_EMAIL_API_TOKEN`)        → CloudflareEmailLive (legacy real
- *      transport, retained as a fallback). Creds win over the degraded opt-in.
- *      A malformed `OSN_EMAIL_FROM` THROWS here, naming the variable, so the
- *      fallback never boots with a sender Cloudflare would refuse.
- *
- *   3. Local env (`OSN_ENV` unset or "local") → LogEmailLive recorder
- *      (in-memory ring; dev/test only).
- *
- *   4. Non-local, no real provider, `OSN_EMAIL_OPTIONAL` truthy → NoopEmailLive.
- *      EXPLICIT opt-in to boot with email gracefully degraded: transactional
- *      mail is discarded (not delivered) and a loud startup warning is emitted.
- *
- *   5. Non-local, no real provider, opt-in UNSET → THROW (the safe default).
- *      A misconfigured deploy fails closed at startup rather than silently
- *      running without email.
- *
- * The opt-in is a non-secret boolean `[vars]` entry (`OSN_EMAIL_OPTIONAL`),
- * intentionally separate from the creds so degradation is never implicit.
- */
-
 import {
   cloudflareSenderProblem,
   makeCloudflareEmailLive,
@@ -68,11 +26,6 @@ type EmailEnv = {
 
 const isNonLocal = (env: EmailEnv): boolean => !!env.OSN_ENV && env.OSN_ENV !== "local";
 
-/**
- * The explicit degraded-email opt-in var name. Set truthy in a non-local env's
- * `[vars]` to allow osn-api to boot WITHOUT Cloudflare email — transactional
- * mail is then discarded, not delivered. Unset = fail-closed (the default).
- */
 const EMAIL_OPTIONAL_VAR = "OSN_EMAIL_OPTIONAL";
 
 /** Truthy strings that enable the degraded-email opt-in. */
@@ -97,8 +50,6 @@ export function selectEmailLayer(
   const cfAccountId = env.CLOUDFLARE_ACCOUNT_ID;
   const cfEmailToken = env.CLOUDFLARE_EMAIL_API_TOKEN;
 
-  // The emulator override: never in a deployed tier, and only ever a loopback
-  // origin. Neither message repeats the value.
   if (resendApiUrl !== undefined) {
     if (isNonLocal(env)) {
       throw new Error(
@@ -110,10 +61,6 @@ export function selectEmailLayer(
     if (problem !== null) throw new Error(`RESEND_API_URL ${problem}`);
   }
 
-  // 1. Preferred real transport — Resend wins over everything, unconditionally,
-  //    in any non-local env. Locally the recorder is preferred so dev/test never
-  //    make a live API call even if a key happens to be present — unless
-  //    RESEND_API_URL names a local emulator to send to instead.
   if (resendApiKey && (isNonLocal(env) || resendApiUrl !== undefined)) {
     return makeResendEmailLive({
       apiKey: resendApiKey,
@@ -122,9 +69,6 @@ export function selectEmailLayer(
     });
   }
 
-  // 2. Legacy real transport — Cloudflare creds win over the degraded opt-in.
-  //    The sender is checked here, not on the Resend path: Resend takes the value
-  //    as given. The message never repeats the value.
   if (cfAccountId && cfEmailToken) {
     if (env.OSN_EMAIL_FROM !== undefined) {
       const problem = cloudflareSenderProblem(env.OSN_EMAIL_FROM);
@@ -137,16 +81,11 @@ export function selectEmailLayer(
     });
   }
 
-  // 3. Local — recorder, no creds required.
   if (!isNonLocal(env)) {
     return makeLogEmailLive().layer;
   }
 
-  // 4. Non-local + no real provider + EXPLICIT opt-in → degraded no-op.
   if (isEmailOptionalOptIn(env[EMAIL_OPTIONAL_VAR])) {
-    // Loud, redacted startup warning through the redacting logger (NOT
-    // console.*). Names the mail classes that will silently NOT be delivered so
-    // an operator understands the security impact.
     Effect.runSync(
       Effect.logWarning(
         "EMAIL DEGRADED: no real email provider configured (RESEND_API_KEY and " +
@@ -161,7 +100,6 @@ export function selectEmailLayer(
     return makeNoopEmailLive();
   }
 
-  // 5. Non-local + no real provider + no opt-in → fail closed (default).
   throw new Error(
     "RESEND_API_KEY (preferred) or CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_EMAIL_API_TOKEN " +
       "must be set in non-local environments. To deploy WITHOUT email (degraded), set " +

@@ -7,7 +7,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-budget]]"
   - "[[cire-invite-designs]]"
-last-reviewed: 2026-11-06
+last-reviewed: 2026-12-09
 ---
 # RSVP deadline
 
@@ -50,7 +50,9 @@ Everything — the guest write gate, the claim payload, the guest banner — goe
 
 Offsets come from `Intl.DateTimeFormat` (no tz library on a Worker): format the instant into the zone, read the wall-clock fields back, and subtract. It runs **two passes** — the first offset is sampled at the UTC-interpreted instant, which is up to a day away from the real one and so can land on the wrong side of a DST transition; re-sampling at the corrected instant settles it. That is what makes "the end of 5 April in Sydney" resolve at `+10` (the day *ends* on AEST) rather than the `+11` in force when it began.
 
-Formatters are **cached per zone** and reused across both passes. Construction is the expensive half of ICU date handling (~226 µs/call vs ~16 µs cached) and this runs on every claim and every RSVP submit, against a 10 ms Workers CPU budget. Only *successful* lookups are cached, which is what bounds the map: a miss stores nothing, so junk input can't grow it, and canonicalisation on write (below) means only canonical identifiers ever reach it.
+Formatters are **cached per zone** and reused across both passes. Construction is the expensive half of ICU date handling (~226 µs/call vs ~16 µs cached) and this runs on every claim and every RSVP submit, against a 10 ms Workers CPU budget. Only *successful* lookups are cached, which is what bounds the map: a miss stores nothing, so junk input can't grow it, and canonicalisation on write (below) means only canonical identifiers ever reach it. With `hour12: false` some ICU builds print midnight as hour 24, so the code reads that as 0.
+
+`cire/api/src/lib/event-time.ts` keys its formatter and zone caches the same way: on the canonical zone, or on an ASCII-lowercased spelling that resolved. It never calls `toLowerCase()`, which turns the Kelvin sign (U+212A) into `k` and would let a spelling `Intl` refuses read a real zone's entry.
 
 ### Zones are canonicalised on write
 

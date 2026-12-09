@@ -84,7 +84,6 @@ export type ExportLine =
   | { readonly section: "pulse.close_friends"; readonly record: CloseFriendExportRecord }
   | { readonly section: "pulse.enrolment"; readonly record: EnrolmentExportRecord };
 
-/** The account's enrolment-notice line, read by its primary key; none when it has no row. */
 const enrolmentLines = (accountId: string): Effect.Effect<ExportLine[], PulseExportDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -125,8 +124,6 @@ export const collectExport = (
     if (profileIds.length === 0) return enrolment;
     const { db } = yield* Db;
 
-    // The three reads depend only on `profileIds`, so they run together: in
-    // parallel on D1, one after another on bun:sqlite.
     const [rsvps, hosted, closeFriends] = yield* Effect.all(
       [
         Effect.tryPromise({
@@ -173,7 +170,6 @@ export const collectExport = (
     const lines: ExportLine[] = [];
     for (const r of rsvps) {
       const base = { eventId: r.eventId, status: r.status, createdAt: r.createdAt };
-      // `share_source_first` is only present for sourced arrivals.
       const record: RsvpExportRecord =
         r.shareSourceFirst == null ? base : { ...base, shareSourceFirst: r.shareSourceFirst };
       lines.push({ section: "pulse.rsvps", record });

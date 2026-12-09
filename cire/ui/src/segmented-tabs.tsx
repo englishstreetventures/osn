@@ -110,26 +110,11 @@ export interface SegmentedTabsProps<V extends string> {
 const TRACK =
   "base:relative base:inline-flex base:h-7 base:w-max base:shrink-0 base:items-center base:gap-0.5 base:rounded-ui-pill base:border base:border-ui-hairline base:bg-ui-surface/30 base:p-0.5";
 
-/** The glass's layer: the track's padding box, clipped to its shape. */
 const CLIP =
   "base:pointer-events-none base:absolute base:inset-0 base:overflow-clip base:rounded-ui-pill";
 
-/** The glass in the track: the fill, placed by the sliding pill. */
 const GLASS = `base:absolute base:top-0 base:left-0 base:rounded-ui-pill ${GLASS_FILL}`;
 
-/**
- * A choice. Chosen, its word is set at medium weight, so the choice never
- * rests on colour alone. Halfway under the pointer: the raised surface at
- * 27.5% under the accent at 7% (accent 21.5% into raised, at 32.6%), and an
- * ink midway between the secondary ink and the readable accent ink.
- *
- * Two clocks, by the state a choice moves to: a hover comes and goes on
- * `--dur-fast` with `--ease-out`, and a choice being made arrives on
- * `--dur-base` with `--ease-in-out`, so its word lands before the glass,
- * which runs on the slower `--dur-slow`. A browser takes a transition from
- * the state it moves to, so the choice giving the mark up runs on the rest
- * clock, the fast one.
- */
 const ITEM =
   "base:relative base:inline-flex base:h-5.5 base:shrink-0 base:cursor-pointer base:items-center base:gap-1.5 base:rounded-ui-pill base:px-3 " +
   "base:font-ui-body base:text-ui-xs base:font-normal base:tracking-ui-normal base:leading-none base:whitespace-nowrap base:text-ui-ink-secondary base:outline-none " +
@@ -139,24 +124,15 @@ const ITEM =
   "base:not-data-[chosen]:hover:[background-color:color-mix(in_srgb,color-mix(in_srgb,var(--ui-accent)_21.5%,var(--ui-surface-raised))_32.6%,transparent)] " +
   "base:not-data-[chosen]:hover:[color:color-mix(in_srgb,var(--ui-ink-secondary),var(--ui-accent-ink))] " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-solid base:focus-visible:outline-ui-focus " +
-  // A contrast theme drops the glass and its ink, so the chosen choice keeps
-  // a 1px outline in the theme's own text colour.
   "base:forced-colors:data-[chosen]:outline-1 base:forced-colors:data-[chosen]:outline-solid base:forced-colors:data-[chosen]:outline-offset-0";
 
 const ICON = "base:size-3.5 base:shrink-0";
 
-/**
- * The word: {@link GLASS_WORD}, so a choice moving never shifts the rest. The
- * choice names itself with `aria-label` as well, so no reading of its content
- * counts the word twice.
- */
 const WORD = GLASS_WORD;
 
-/** A strip that scrolls: 4px of room all round for the ring, inside a matching margin. */
 const SCROLLER =
   "base:-m-1 base:min-w-0 base:max-w-full base:overflow-x-auto base:p-1 base:[scrollbar-width:none]";
 
-/** Space kept between a revealed choice and the strip's edge: the ring's. */
 const REVEAL_INSET = 4;
 
 const ROLE = { tabs: "tablist", radio: "radiogroup", current: "group" } as const;
@@ -164,19 +140,14 @@ const ROLE = { tabs: "tablist", radio: "radiogroup", current: "group" } as const
 export default function SegmentedTabs<V extends string>(props: SegmentedTabsProps<V>) {
   const pill = createSlidingPill(() => props.value, { ease: "spring" });
   const byValue = createMemo(() => new Map(props.items.map((item) => [item.value, item])));
-  // Keyed by value: a rebuilt `items` with the same values keeps every element.
   const values = createMemo(() => props.items.map((item) => item.value), undefined, {
     equals: (a, b) => a.length === b.length && a.every((value, i) => value === b[i]),
   });
-  // Only the two rows whose answer flips hear a change of choice.
   const isChosen = createSelector(() => props.value);
-  // A strip whose value names no item (a deleted event, a stale link) still
-  // needs one tab stop: its first item.
   const unmatched = createMemo(() => !values().includes(props.value));
   const refs = new Map<V, HTMLButtonElement>();
   let scroller: HTMLDivElement | undefined;
 
-  /** Scroll the strip, and only the strip, until `el` is wholly in it. */
   function reveal(el: HTMLElement | undefined) {
     if (!props.scroll || !scroller || !el) return;
     const view = scroller.getBoundingClientRect();
@@ -188,11 +159,8 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
     }
   }
 
-  // The chosen choice in view when it changes, and once the strip has
-  // mounted: a deep link to a choice past the edge opens on it.
   createEffect(() => reveal(refs.get(props.value)));
 
-  /** Focus the item at `index`, wrapping, and hand back its value. */
   function focusAt(index: number): V | undefined {
     const list = values();
     if (list.length === 0) return undefined;
@@ -220,7 +188,6 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
     if (to === null) return;
     event.preventDefault();
     const value = focusAt(to);
-    // A radio group chooses where the arrows land; a tablist only moves.
     if (radio && value !== undefined && value !== props.value) props.onChange(value);
   }
 
@@ -247,8 +214,6 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
                   if (refs.get(value) === el) refs.delete(value);
                 });
                 pill.item(value)(el);
-                // The app's tooltip attribute, set on the element rather than
-                // spread, so the button's other bindings stay their own.
                 createEffect(() => {
                   const attribute = props.tipAttribute;
                   if (!attribute) return;

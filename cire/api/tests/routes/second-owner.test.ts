@@ -15,21 +15,6 @@ import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-/**
- * Every owner-only route, called by a wedding's SECOND owner.
- *
- * Owners are equals: an owner invited to the wedding holds everything its
- * creator does — claim codes, settings, the budget cap, billing, connecting the
- * payout account, and who helps, the creator's own seat included. Each route is
- * asserted twice, so the pair proves the gate rather than the route: the second
- * owner gets through, and an editor on the same wedding is refused 403.
- *
- * The one thing an owner holds alone is a payout account they connected: once
- * it exists, only its connector may open its onboarding links
- * (`registry-stripe.test.ts`). The wedding here has none, so the second owner
- * connects it.
- */
-
 const CREATOR = DEV_OWNER_PROFILE_ID;
 const SECOND = "usr_second_owner";
 const EDITOR = "usr_editor";
@@ -40,8 +25,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/** One double for both Stripe surfaces an owner reaches: the upgrade checkout
- *  and the registry's Connect onboarding. */
 const stripe = {
   retrievePrice: () => Effect.succeed({ unitAmountMinor: 4900, currency: "AUD" }),
   createPlatformCheckoutSession: () =>
@@ -86,9 +69,7 @@ function buildApp() {
       })
       .run();
   }
-  // Gold reaches the budget and the registry; Crimson is still for sale.
   setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
-  // And a Crimson code would lift it.
   db.insert(unlockCodes)
     .values({
       id: "ulc_second",
@@ -105,7 +86,6 @@ function buildApp() {
     osnTestKey: auth.key,
     organiserOrigin: "https://host.test",
     stripe,
-    // Upgrades are sold only where the platform webhook can grant them.
     stripePlatformWebhookSecret: "whsec_second_owner_platform",
     upgradePrices: { crimsonFromGold: "price_cg" },
     upgradeLimiter: limiter(),
@@ -119,9 +99,6 @@ function buildApp() {
     registryStripeLimiter: limiter(),
     hostLimiter: limiter(),
     remintLimiter: limiter(),
-    // The default export limiters are module-level buckets per caller (10/min,
-    // and 3/min for the gift log), and this file calls every export as the
-    // same second owner.
     exportLimiter: limiter(),
     giftExportLimiter: limiter(),
   });
@@ -149,7 +126,6 @@ async function call(
   return appRequest(app, `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}${rest}`, init);
 }
 
-/** An owner-only route: how to call it, and what a passing call answers. */
 type OwnerRoute = {
   name: string;
   method: string;

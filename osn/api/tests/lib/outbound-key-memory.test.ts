@@ -8,12 +8,6 @@ import {
   READ_SHARED_MS,
 } from "../../src/lib/outbound-key-memory";
 
-/**
- * One isolate's memory of osn-api's published keys: what it holds, for how
- * long, and what cannot make it stop answering a real key. Each read is
- * counted; the route's tests count the database statements.
- */
-
 const KEY: PublishedArcKey = {
   kty: "EC",
   crv: "P-256",
@@ -26,7 +20,6 @@ const KEY: PublishedArcKey = {
 
 afterEach(() => vi.restoreAllMocks());
 
-/** A read that answers `key` and counts itself. */
 const counting = (key: PublishedArcKey | null) => {
   const reads = { count: 0 };
   return { reads, read: async () => (reads.count++, key) };
@@ -37,7 +30,6 @@ describe("osn-api's key memory", () => {
     const memory = createOutboundKeyMemory();
     const start = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(start);
-    // The first ask's read never settles, as when its request is cancelled.
     void memory.answer("k.1", () => new Promise<PublishedArcKey | null>(() => {}), true);
     clock.mockReturnValue(start + READ_SHARED_MS);
     const { reads, read } = counting(KEY);
@@ -58,11 +50,9 @@ describe("osn-api's key memory", () => {
     await memory.answer("k.1", read, true);
     await memory.answer("k.1", read, true);
     expect(reads.count).toBe(1);
-    // An absence past the cap is not held: it is read again.
     const before = none.reads.count;
     await memory.answer(`absent.${ABSENT_MEMORY_MAX * 2 - 1}`, none.read, true);
     expect(none.reads.count).toBe(before + 1);
-    // One within the cap is.
     await memory.answer("absent.0", none.read, true);
     expect(none.reads.count).toBe(before + 1);
   });

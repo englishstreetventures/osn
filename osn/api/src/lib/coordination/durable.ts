@@ -1,34 +1,3 @@
-/**
- * The coordination bundle on the `COORDINATION` Durable Object binding: every
- * store's state lives in `CoordinationStore` objects, one per key, so every
- * isolate of every Worker sees the same counters, ceremonies and claims.
- *
- * Each consumer interface maps onto the client in `@shared/coordination`:
- *
- * | Consumer | Call |
- * |---|---|
- * | rate limiters, per-account caps | `increment` in a fixed window; a failed call denies |
- * | ceremony `set` / `get` / `delete` / `consume` | `write` (JSON) / `read` / `remove`, with `{ value }` when the caller names the value it read |
- * | ceremony `guess` / `take` / `swap` | `guess` / `take` / `swap`, on the entry's own object |
- * | step-up token guard, discoverable passkey challenge claims | `claim` |
- * | lockout `status` / `recordFailure` / `reset` | `count` / `increment` / `remove` (`{ hits }`) |
- * | health probe `roundTrip` | `write` / `read` / `remove`, on a fresh key |
- *
- * Failure posture, per store:
- *
- * - A limiter or cap denies.
- * - A ceremony call rejects; its caller decides what the request answers.
- * - The step-up guard rejects, so a token whose single use cannot be checked
- *   is not accepted.
- * - A lockout answers `"unknown"` for `status` and `recordFailure`, which every
- *   caller refuses, and swallows a failed `reset` — the counter expires on its
- *   own.
- *
- * Every failed call reaches `onError` once, with the store's name and the
- * operation, never a key or a value. Nothing here logs on its own; every call
- * is counted on `osn.coordination.store.operations` ({@link measured}).
- */
-
 import {
   createCoordinationClient,
   createCoordinationRateLimiter,
@@ -76,11 +45,6 @@ import type { CoordinationErrorReporter, CoordinationStores } from "./index";
 import type { CeremonyStoreName, CoordinationStoreName, LockoutStoreName } from "./names";
 import { createCoordinationProbe } from "./probe";
 
-/**
- * `ns` as one store sees it: every call an object answers or fails is counted
- * on `osn.coordination.store.operations` under `store`, retries included. The
- * count carries the store's name, the operation and the outcome only.
- */
 function measured(ns: CoordinationNamespace, store: CoordinationStoreName): CoordinationNamespace {
   return {
     getByName(name, options) {
@@ -120,7 +84,6 @@ function measured(ns: CoordinationNamespace, store: CoordinationStoreName): Coor
   };
 }
 
-/** A fixed-window limiter on its own store. Fails closed. */
 function limiter(
   ns: CoordinationNamespace,
   store: CoordinationStoreName,
@@ -164,11 +127,6 @@ export function createDurableCeremonyStore<V>(
       return null;
     }
   };
-  /**
-   * The condition a `delete` or `consume` naming `expected` sends. As in
-   * `swap`: an `expected` a `get` or `guess` parsed stringifies back to the
-   * text stored.
-   */
   const holding = (expected: V | undefined) =>
     expected === undefined ? undefined : { value: JSON.stringify(expected) };
   return {
@@ -201,8 +159,6 @@ export function createDurableCeremonyStore<V>(
     },
     async swap(key, expected, value, ttlMs) {
       op("swap");
-      // Every value is written with `JSON.stringify`, so an `expected` that a
-      // `get` parsed stringifies back to the text stored.
       return store.swap(
         key,
         expected === null ? null : JSON.stringify(expected),
@@ -241,9 +197,7 @@ export function createDurableLockoutStore(
     async reset(accountId, failures) {
       try {
         await store.remove(accountId, { hits: failures });
-      } catch {
-        // Reported through `onError`; the counter expires with its window.
-      }
+      } catch {}
     },
   };
 }
@@ -259,7 +213,6 @@ export function createDurableJtiStore(
   };
 }
 
-/** Discoverable passkey challenges and Email Verification API nonces: the first `claim` of a nonce wins. */
 function createDurableChallengeClaimStore(
   ns: CoordinationNamespace,
   onError: CoordinationErrorReporter,
@@ -350,9 +303,6 @@ export function createDurableCoordination(
       recoveryLockout,
       onError,
     ),
-    // Email recovery's counter: wrong numbers typed on an account's recovery
-    // links. Its own store, so failing one recovery factor
-    // never locks the owner out of another.
     recoveryOtpLockoutStore: createDurableLockoutStore(
       ns,
       "recovery_otp_lockout",
@@ -371,7 +321,6 @@ export function createDurableCoordination(
       { threshold: REGISTRATION_LINK_LOCKOUT_THRESHOLD, lockoutMs: REGISTRATION_LINK_LOCKOUT_MS },
       onError,
     ),
-    // Step-up links: wrong typed numbers per account, on recovery's numbers.
     stepUpLinkLockoutStore: createDurableLockoutStore(
       ns,
       "step_up_link_lockout",

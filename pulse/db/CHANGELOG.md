@@ -1,5 +1,13 @@
 # @pulse/db
 
+## 0.20.36
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/db-utils@0.15.1
+
 ## 0.20.35
 
 ### Patch Changes

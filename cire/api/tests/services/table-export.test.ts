@@ -22,7 +22,6 @@ import { runWithFailingRead } from "../test-helpers/d1-bindings";
 import { allowPlusOne, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
-/** Runs an effect on both handles over one seeded connection. */
 const runOn =
   (db: ReturnType<typeof createDb>) =>
   <A, E>(effect: Effect.Effect<A, E, DbService | EffectDbService>) =>
@@ -33,10 +32,6 @@ const runOn =
       ),
     );
 
-/**
- * A seeded database with both handles on its one connection: the promise handle
- * for setup and the Effect handle for the exports.
- */
 const withDb =
   <A, E>(effect: Effect.Effect<A, E, DbService | EffectDbService>) =>
   () => {
@@ -45,7 +40,6 @@ const withDb =
     return runOn(db)(effect);
   };
 
-/** Split a CSV document into lines (CRLF, per RFC 4180). */
 const lines = (csv: string) => csv.split("\r\n");
 
 describe("tableExportService.guestsCsv", () => {
@@ -55,7 +49,6 @@ describe("tableExportService.guestsCsv", () => {
       Effect.gen(function* () {
         const csv = yield* tableExportService.guestsCsv(BOOTSTRAP_WEDDING_ID);
         const rows = lines(csv);
-        // Header + the seed's 6 guests.
         expect(rows).toHaveLength(7);
         expect(rows[0]).toBe(
           "Family Code,Family Name,Guest First Name,Guest Last Name,Events,Invite Sent At,Invite Opened At,Code Status,Plus-one Of",
@@ -72,8 +65,6 @@ describe("tableExportService.guestsCsv", () => {
       Effect.gen(function* () {
         const csv = yield* tableExportService.guestsCsv(BOOTSTRAP_WEDDING_ID);
         const ada = lines(csv).find((r) => r.includes("Ada"));
-        // Ada is invited to catholic + hindu + reception (see seed) — names,
-        // not ids, in start-time order, "; "-joined.
         expect(ada).toContain("Catholic Ceremony; Hindu Ceremony; Reception");
         expect(ada).toContain("Active");
       }),
@@ -135,7 +126,6 @@ describe("tableExportService.guestsCsv", () => {
             updatedAt: now,
           })
           .run();
-        // A guest-supplied formula in a name cell must come out defused.
         const guestRows = yield* Effect.promise(() =>
           Promise.resolve(db.select({ id: guests.id }).from(guests).all()),
         );
@@ -157,9 +147,6 @@ describe("tableExportService.guestsCsv", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date();
-        // A household imported but not yet linked to any event — the exact
-        // population the roster export exists to chase. Left-join semantics
-        // must keep them in the file.
         db.insert(families)
           .values({
             id: "fam_solo",
@@ -184,7 +171,6 @@ describe("tableExportService.guestsCsv", () => {
 
         const csv = yield* tableExportService.guestsCsv(BOOTSTRAP_WEDDING_ID);
         const row = lines(csv).find((r) => r.startsWith("ZZSOLO-AAAA"));
-        // Empty Events + Sent + Opened cells, Active status, and no inviter.
         expect(row).toBe("ZZSOLO-AAAA,Solofam,Sana,Solo,,,,Active,");
       }),
     ),
@@ -214,11 +200,6 @@ describe("tableExportService.guestsCsv", () => {
   );
 });
 
-/**
- * A named plus-one is a guest row of the household, so the roster lists them —
- * marked with the guest who brought them, and placed straight after that guest
- * rather than by the sort order copied when they were named.
- */
 describe("tableExportService.guestsCsv — plus-ones", () => {
   const setUp = () => {
     const db = createDb(":memory:");
@@ -241,8 +222,6 @@ describe("tableExportService.guestsCsv — plus-ones", () => {
     const { db, run } = setUp();
     const bo = guestNamed(db, "Bo");
     seedPlusOne(db, bo.id, { firstName: "Sam", lastName: "Lee" });
-    // The household reordered after Sam was named: Bo moved last, and Sam kept
-    // the number copied from Bo, now the lowest in the household.
     db.update(guests).set({ sortOrder: 9 }).where(eq(guests.id, bo.id)).run();
 
     const csv = await run(tableExportService.guestsCsv(BOOTSTRAP_WEDDING_ID));
@@ -250,7 +229,6 @@ describe("tableExportService.guestsCsv — plus-ones", () => {
     const sam = byName(csv, "Sam", "Lee")!;
     expect(rows.indexOf(sam)).toBe(rows.indexOf(byName(csv, "Bo", "Sampleton")!) + 1);
     expect(sam.split(",").at(-1)).toBe("Bo Sampleton");
-    // Invited to Bo's events, which the plus-one copied when named.
     expect(sam).toContain("Hindu Ceremony; Reception");
     expect(byName(csv, "Bo", "Sampleton")!.split(",").at(-1)).toBe("");
   });
@@ -272,7 +250,6 @@ describe("tableExportService.eventsCsv", () => {
       Effect.gen(function* () {
         const csv = yield* tableExportService.eventsCsv(BOOTSTRAP_WEDDING_ID);
         const rows = lines(csv);
-        // Header + the seed's 5 events.
         expect(rows).toHaveLength(6);
         expect(rows[0]).toBe(
           "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
@@ -285,7 +262,6 @@ describe("tableExportService.eventsCsv", () => {
           "Hindu Ceremony",
           "Reception",
         ]);
-        // Swatches render as `Name (color)` pairs.
         expect(rows[1]).toContain("Blush (oklch(86.50% 0.0480 12.50))");
         expect(rows[1]).toContain("123 Example St");
       }),
@@ -385,8 +361,6 @@ describe("tableExportService.eventsCsv", () => {
         const csv = yield* tableExportService.eventsCsv(BOOTSTRAP_WEDDING_ID);
         const row = lines(csv).find((r) => r.startsWith("Catholic Ceremony"))!;
         const [, , startsAt, endsAt] = row.split(",");
-        // Wall clock only — a Timezone column sits right after these on the same
-        // row and is what says which clock they're on (`lib/event-time.ts`).
         expect(startsAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
         expect(endsAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 
@@ -395,8 +369,6 @@ describe("tableExportService.eventsCsv", () => {
           Promise.resolve(db.select().from(events).where(eq(events.slug, "catholic")).all()),
         );
         const catholic = catholicRows[0]!;
-        // …and the stored value really does carry an offset, so the assertion
-        // above is a strip rather than a vacuous check against offset-less data.
         expect(catholic.startAt).toMatch(/[+-]\d{2}:\d{2}$/);
         expect(catholic.startAt.startsWith(startsAt!)).toBe(true);
       }),
@@ -462,7 +434,6 @@ describe("tableExportService.eventsCsv", () => {
 
         const csv = yield* tableExportService.eventsCsv(BOOTSTRAP_WEDDING_ID);
         const rows = lines(csv);
-        // All 5 events still export; the corrupt palette degrades to blank.
         expect(rows).toHaveLength(6);
         const row = rows.find((r) => r.startsWith("Catholic Ceremony"))!;
         expect(row).not.toContain("Blush");
@@ -519,12 +490,10 @@ describe("tableExportService.eventsCsv — plus-ones", () => {
     expect(Number(invitedTo(named, "Hindu Ceremony"))).toBe(
       Number(invitedTo(before, "Hindu Ceremony")) + 1,
     );
-    // Bo is not invited to the Catholic ceremony, so neither is Sam.
     expect(invitedTo(named, "Catholic Ceremony")).toBe(invitedTo(before, "Catholic Ceremony"));
   });
 });
 
-/** A host family whose one guest is invited to `eventId`: a row every count must leave out. */
 function plantInvitedHost(db: Db, eventId: string) {
   const now = new Date();
   db.insert(families)
@@ -553,7 +522,6 @@ function plantInvitedHost(db: Db, eventId: string) {
 }
 
 describe("tableExportService.eventsCsv — host families", () => {
-  // A host family is invited like any guest, but the export counts guests only.
   it(
     "leaves an invited host-family guest out of Invited Guests",
     withDb(
@@ -577,7 +545,6 @@ describe("tableExportService.eventsCsv — host families", () => {
 });
 
 describe("tableExportService — the Effect path", () => {
-  // Each read is a defect when it fails, so the route answers 500.
   it.each([
     [
       "guestsCsv",

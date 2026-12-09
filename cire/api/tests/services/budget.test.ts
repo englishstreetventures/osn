@@ -64,7 +64,6 @@ describe("computeRollup", () => {
       { category: "catering", estimateMinor: 1800, quotedMinor: null, actualMinor: null },
       { category: "venue", estimateMinor: null, quotedMinor: 500, actualMinor: null },
     ] as never);
-    // venue: 1250 (actual) + 500 (quoted); catering: 1800 (estimate)
     expect(r.spentSoFarMinor).toBe(1250 + 500 + 1800);
     const venue = r.byCategory.find((c) => c.category === "venue")!;
     expect(venue.itemCount).toBe(2);
@@ -203,7 +202,6 @@ describe("budgetService", () => {
     expect(typeof paid.value.paidAt).toBe("number");
     expect(Math.abs(paid.value.paidAt! - Date.now())).toBeLessThan(5_000);
 
-    // A patch that does not name `paid` leaves the paid time alone.
     const relabelled = await run(
       db,
       budgetService.updatePayment({
@@ -228,7 +226,6 @@ describe("budgetService", () => {
     if (!Exit.isSuccess(unpaid)) throw new Error("unmark failed");
     expect(unpaid.value.paidAt).toBeNull();
 
-    // Cross-tenant add: the item is not under OTHER → BudgetItemNotInWedding.
     const foreign = await run(
       db,
       budgetService.addPayment({
@@ -264,7 +261,6 @@ describe("budgetService", () => {
       }),
     );
     if (!Exit.isSuccess(pay)) throw new Error("add failed");
-    // Same wedding, but the payment belongs to item A, not item B.
     const wrong = await run(
       db,
       budgetService.updatePayment({
@@ -328,7 +324,6 @@ describe("budgetService.updatePayment — empty patch", () => {
     );
     if (!Exit.isSuccess(pay)) throw new Error("add payment failed");
 
-    // PATCH {} → the unchanged payment echoes back through the select branch.
     const res = await run(
       db,
       budgetService.updatePayment({
@@ -339,14 +334,11 @@ describe("budgetService.updatePayment — empty patch", () => {
       }),
     );
     if (!Exit.isSuccess(res)) throw new Error("empty patch failed");
-    // createdAt compared loosely: the DTO from addPayment carries ms, the
-    // read-back row is stored at whole-second precision.
     const { createdAt, ...rest } = res.value;
     const { createdAt: createdAtBefore, ...restBefore } = pay.value;
     expect(rest).toEqual(restBefore);
     expect(Math.abs(createdAt - createdAtBefore)).toBeLessThan(1000);
 
-    // Unknown payment + empty patch still maps to PaymentNotInItem, not a defect.
     const missing = await run(
       db,
       budgetService.updatePayment({
@@ -380,7 +372,6 @@ describe("countHeads", () => {
       ],
       null,
     );
-    // g2 declined one event but has not answered the other, so is still expected.
     expect(heads).toEqual({ expected: 2, confirmed: 1 });
   });
 });
@@ -390,17 +381,6 @@ describe("budgetService — per-head lines", () => {
   const CEREMONY = "evt_ph_ceremony";
   const RECEPTION = "evt_ph_reception";
 
-  /**
-   * A wedding with two events and a guest list that exercises every counting rule:
-   *   a1  ceremony attending, reception declined  → expected, confirmed
-   *   a2  declined both                           → neither
-   *   b1  reception only, no reply                → expected
-   *       (and an "attending" RSVP on the ceremony it is NOT invited to — ignored)
-   *   b2  ceremony maybe                          → expected
-   *   h1  host preview household, attending both  → left out
-   *   d1  withdrawn household, ceremony attending → left out
-   * All events: expected {a1, b1, b2} = 3, confirmed {a1} = 1.
-   */
   function perHeadDb() {
     const db = db0();
     const now = new Date();
@@ -514,7 +494,6 @@ describe("budgetService — per-head lines", () => {
     const snap = await run(db, budgetService.get(W));
     if (!Exit.isSuccess(snap)) throw new Error("get failed");
     expect(snap.value.rsvpsClosed).toBe(false);
-    // The portal's order: sort_order, not insertion order.
     expect(snap.value.events).toEqual([
       { id: CEREMONY, name: "Ceremony" },
       { id: RECEPTION, name: "Reception" },
@@ -563,7 +542,6 @@ describe("budgetService — per-head lines", () => {
     );
     if (!Exit.isSuccess(reception)) throw new Error("create failed");
     expect(reception.value.eventIds).toEqual([RECEPTION]);
-    // a1 and a2 declined the reception; b1 has not replied.
     expect(reception.value.headcount).toEqual({ expected: 1, confirmed: 0 });
 
     const ceremony = await run(
@@ -573,7 +551,6 @@ describe("budgetService — per-head lines", () => {
       ),
     );
     if (!Exit.isSuccess(ceremony)) throw new Error("create failed");
-    // Duplicates collapse; b1's RSVP to an event it is not invited to is ignored.
     expect(ceremony.value.eventIds).toEqual([CEREMONY]);
     expect(ceremony.value.headcount).toEqual({ expected: 2, confirmed: 1 });
   });
@@ -665,7 +642,6 @@ describe("budgetService — per-head lines", () => {
     if (!Exit.isSuccess(res)) throw new Error("update failed");
     expect(res.value.estimateMinor).toBeNull();
 
-    // The same patch on a fixed line still sets it.
     const fixed = await run(db, budgetService.createItem(perHeadItem(null)));
     if (!Exit.isSuccess(fixed)) throw new Error("create failed");
     const ok = await run(
@@ -774,7 +750,6 @@ describe("budgetService — per-head lines", () => {
     const row = db.select().from(budgetItems).where(eq(budgetItems.id, created.value.id)).get();
     expect(row?.estimateMinor).toBeNull();
 
-    // Back to fixed with no estimate: nothing hidden comes back.
     const back = await run(
       db,
       budgetService.updateItem({

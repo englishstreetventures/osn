@@ -1,9 +1,3 @@
-/**
- * The email-recovery wait a tab keeps in `sessionStorage`, with no component
- * imports, so a page can ask whether a recovery is pending without loading
- * `SignIn` or `RecoveryLoginForm`.
- */
-
 import type { EmailRecoveryRequest } from "@osn/client";
 
 /**
@@ -22,9 +16,7 @@ export function writeStoredWait(value: Waiting | null): void {
   try {
     if (value === null) sessionStorage.removeItem(PENDING_KEY);
     else sessionStorage.setItem(PENDING_KEY, JSON.stringify(value));
-  } catch {
-    // Storage disabled or full: the wait lives in memory for this page.
-  }
+  } catch {}
 }
 
 /** The stored wait, when it is whole and has not expired; clears one that has. */

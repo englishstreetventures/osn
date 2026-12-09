@@ -35,8 +35,6 @@ export default function ReorderControls(props: {
       <Button
         variant="bare"
         size="icon"
-        // `dragActivators` FIRST: later props win in a spread, and `gripProps`
-        // carries the key handler, the label and the ref focus returns to.
         {...props.sortable.dragActivators}
         {...props.item.gripProps()}
         class="cursor-grab touch-none active:cursor-grabbing"

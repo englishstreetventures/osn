@@ -13,13 +13,6 @@ import { beforeEach, vi } from "vitest";
 
 import { createCapturingTestLayer, createTestLayer } from "../helpers/db";
 
-/**
- * Pulse tells osn-api the enrolment it wants for an account (joined or left)
- * from the account's one row in `pulse_enrollment_notices`, and marks the ask
- * settled only when osn-api answers a call made long enough after the ask that
- * every older call has been given up on. osn-api is replaced here so each case
- * decides how a call ends, and when.
- */
 vi.mock("../../src/lib/osn-bridge", () => ({
   notifyAppJoined: vi.fn(),
   notifyAppLeft: vi.fn(),
@@ -81,7 +74,6 @@ const seed = (...rows: Notice[]) =>
     yield* Effect.promise(() => db.insert(pulseEnrollmentNotices).values(rows));
   });
 
-/** An ask written straight to the row, as another request's would be. */
 const askOn = (db: DbService["db"], notice: Notice) =>
   db
     .insert(pulseEnrollmentNotices)
@@ -107,12 +99,6 @@ const noticeOf = (accountId: string) =>
     return rows[0];
   });
 
-/**
- * Runs `body` on the test clock, counting the sleeps the code under test starts
- * (each call's timeout, and the follow-up's wait). `TestClock.adjust` wakes
- * only sleeps already waiting, so `asleep(n)` waits until `n` have started
- * before a test moves the clock. It waits by macrotask turns, never by time.
- */
 const countingSleeps = <A, E, R>(
   body: (asleep: (count: number) => Effect.Effect<void>) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> => {
@@ -162,7 +148,6 @@ describe("sendPendingEnrollmentNotice", () => {
         vi.mocked(notifyAppJoined).mockImplementation(() => Effect.never);
 
         const pass = yield* Effect.forkChild(runEnrollmentNoticeSweep());
-        // The call's timeout.
         yield* asleep(1);
         yield* TestClock.adjust(`${TIMEOUT} seconds`);
 
@@ -188,12 +173,9 @@ describe("sendPendingEnrollmentNotice", () => {
       expect((yield* noticeOf("acc_young"))?.sentAt).toBe(T0 + SETTLE);
       expect(metricPulseEnrollmentNotice).toHaveBeenCalledWith("joined", "ok");
 
-      // A settled ask is not sent again.
       yield* sendPendingEnrollmentNotice("acc_young");
       expect(notifyAppJoined).toHaveBeenCalledTimes(2);
 
-      // The call's start counts, not its answer: one that starts 5 s short of
-      // SETTLE and answers 6 s later does not settle.
       yield* seed({ accountId: "acc_edge", state: "joined", requestedAt: T0 });
       vi.mocked(notifyAppJoined).mockImplementation(() =>
         TestClock.adjust("6 seconds").pipe(Effect.as({ enrolled: true })),
@@ -207,7 +189,6 @@ describe("sendPendingEnrollmentNotice", () => {
 
   it.effect("never moves the settled time of an ask another send settled first", () => {
     const { layer } = createCapturingTestLayer((statement, sqlite) => {
-      // Another sweep's send settles the ask while this one's call is answered.
       if (statement.startsWith('update "pulse_enrollment_notices"')) {
         sqlite.run(
           "UPDATE pulse_enrollment_notices SET sent_at = ? WHERE account_id = 'acc_twice'",
@@ -270,8 +251,6 @@ describe("sendPendingEnrollmentNotice", () => {
           const { db } = yield* Db;
           yield* at(T0 + 1);
           yield* seed({ accountId: "acc_turned", state: "left", requestedAt: T0 });
-          // A restore lands while the leave is in flight; then a leave again while
-          // the follow-up join is in flight.
           leaveAnswers(() =>
             askOn(db, { accountId: "acc_turned", state: "joined", requestedAt: T0 + 1 }),
           );
@@ -280,7 +259,6 @@ describe("sendPendingEnrollmentNotice", () => {
           );
 
           const send = yield* Effect.forkChild(sendPendingEnrollmentNotice("acc_turned"));
-          // The leave's timeout, then the follow-up's wait for the join's own call.
           yield* asleep(2);
           yield* TestClock.adjust(`${TIMEOUT - 1} seconds`);
           expect(send.pollUnsafe()).toBeUndefined();
@@ -305,16 +283,13 @@ describe("sendPendingEnrollmentNotice", () => {
           const { db } = yield* Db;
           yield* at(T0 + 1);
           yield* seed({ accountId: "acc_back", state: "left", requestedAt: T0 });
-          // A restore lands while the leave is in flight.
           leaveAnswers(() =>
             askOn(db, { accountId: "acc_back", state: "joined", requestedAt: T0 + 1 }),
           );
           joinAnswers();
 
           const send = yield* Effect.forkChild(sendPendingEnrollmentNotice("acc_back"));
-          // The leave's timeout, then the follow-up's wait for the join's own call.
           yield* asleep(2);
-          // A new leave lands during the wait; its own send carries it.
           yield* Effect.promise(() =>
             askOn(db, { accountId: "acc_back", state: "left", requestedAt: T0 + 5 }),
           );
@@ -330,8 +305,6 @@ describe("sendPendingEnrollmentNotice", () => {
   it.effect("sends no follow-up for an ask written after the call answered", () => {
     let reads = 0;
     const { layer } = createCapturingTestLayer((statement, sqlite) => {
-      // The second read of the row comes once the call has answered: an ask
-      // written now came after the answer, and its own send follows it.
       if (statement.startsWith('select "state", "requested_at", "sent_at"') && ++reads === 2) {
         sqlite.run(
           "UPDATE pulse_enrollment_notices SET state = 'joined', requested_at = ?, sent_at = NULL WHERE account_id = 'acc_later'",
@@ -406,9 +379,6 @@ describe("runLeaveSweeps", () => {
     ...overrides,
   });
 
-  // The notices go first: the due account's leave is sent before its row goes
-  // with the job. A refused call, or a failure writing the settle mark, does
-  // not stop the pass.
   it.effect("sends notices, then hard-deletes, whatever osn-api or the settle mark does", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -449,8 +419,6 @@ describe("runLeaveSweeps", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The notices cannot hold up an erasure: a notice sweep that cannot read its
-  // asks is logged, and the hard delete still runs.
   it.effect("hard-deletes even when the notice sweep cannot read the asks", () => {
     const { layer } = createCapturingTestLayer((statement) => {
       if (statement.startsWith('select "account_id" from "pulse_enrollment_notices"')) {

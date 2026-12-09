@@ -57,7 +57,6 @@ const RSVP_LABEL = {
   maybe: "Maybe",
 } as const satisfies Record<"attending" | "declined" | "maybe", string>;
 
-/** A seat, or an empty table, in any plan. */
 interface PlanSeatRow {
   eventName: string;
   planName: string | null;
@@ -123,10 +122,6 @@ export const seatingExportService = {
           seatingPlans,
           and(eq(seatingPlans.eventId, events.id), eq(seatingPlans.selected, true)),
         )
-        // A table's event, as well as its plan: the event's composite key to
-        // `events (id, wedding_id)` is what ties the table to this wedding.
-        // The unary `+` keeps the event term out of index choice, so the
-        // tables are found by their plan.
         .innerJoin(
           seatingTables,
           and(

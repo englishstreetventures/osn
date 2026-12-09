@@ -7,16 +7,8 @@ import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-// The shared overlays arrive on cire's one arriving curve and leave on their
-// own (DESIGN.md §4). `Modal`'s rise and `animate-in` read the contract's
-// `--ui-ease-out`, which this stylesheet maps onto `--ease-out`; `animate-out`
-// reads `--ui-ease-exit`, which it leaves alone, and `Modal` leaves on CSS's
-// `ease-in`. Only an engine resolves the variable chain and runs the
-// animations, so this reads them back as they start.
-
 afterEach(() => cleanup());
 
-/** What `token` computes to as an easing, on a probe that holds only it. */
 function easing(token: string): string {
   const probe = document.createElement("div");
   probe.style.animationTimingFunction = `var(${token})`;
@@ -26,7 +18,6 @@ function easing(token: string): string {
   return computed;
 }
 
-/** cire's arriving curve, and the contract's exit curve, which must differ. */
 function curves() {
   const arriving = easing("--ease-out");
   const exit = easing("--ui-ease-exit");
@@ -38,8 +29,6 @@ function curves() {
 describe("a popover", () => {
   it("arrives on --ease-out and leaves on --ui-ease-exit", async () => {
     const { arriving, exit } = curves();
-    // The panel's curve, read as each animation starts: the exit runs 80ms
-    // and the panel unmounts when it ends, so a read after the close races it.
     const started: { name: string; easing: string }[] = [];
     const listen = (event: AnimationEvent) => {
       const target = event.target as HTMLElement;
@@ -75,8 +64,6 @@ describe("a popover", () => {
 describe("a modal", () => {
   it("rises on --ease-out and leaves on ease-in", async () => {
     const { arriving } = curves();
-    // Ten times the desk pace (2s in, 1.5s out), so a slow runner still finds
-    // each transition running when it reads it.
     const root = document.documentElement.style;
     root.setProperty("--motion-scale", "10");
     try {
@@ -88,7 +75,6 @@ describe("a modal", () => {
       ));
       const dialog = await screen.findByRole("dialog", { name: "Remove guest" });
       await new Promise(requestAnimationFrame);
-      /** The curve of each transition running on the dialog itself. */
       const running = () =>
         dialog
           .getAnimations()

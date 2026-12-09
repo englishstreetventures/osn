@@ -1,17 +1,3 @@
-// Runs scripts/dev-deploy-order.ts the way each dev stack job in
-// .github/workflows/deploy.yml runs it, just before its deploy: a real
-// process, a real git checkout with full history and an `origin/main` ref,
-// and GitHub's API served over HTTP by the fake in ./fake-github. The step's
-// products are the `deploy=` line it appends to $GITHUB_OUTPUT, the line it
-// appends to $GITHUB_STEP_SUMMARY when it refuses, and its exit code: a
-// `deploy=false` that should have been `true` leaves dev stale with every job
-// green, and a `true` that should have been `false` puts older code back.
-//
-// The history every test builds: base ← older ← head ← newer on main, and an
-// orphan commit no branch reaches. The job under test runs at `head`. The two
-// retry cases run the step in process instead, so that its retries can come
-// 1 ms apart rather than the step's 1 s and 2 s.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -84,17 +70,11 @@ interface History {
   readonly head: string;
   readonly newer: string;
   readonly orphan: string;
-  /** After `head`, on no branch: reachable only from a tag. */
   readonly offMain: string;
   readonly output: string;
   readonly summary: string;
 }
 
-/**
- * base ← older ← head ← newer on main, `origin/main` at `newer` unless
- * `mainAt` says otherwise, an orphan commit no branch reaches, and a commit
- * after `head` that only a tag reaches.
- */
 async function withHistory(
   body: (history: History) => Promise<void>,
   options: { readonly mainAt?: "head" | "newer" | "none" } = {},
@@ -139,7 +119,6 @@ async function withHistory(
 
 const readOr = async (path: string) => readFile(path, "utf8").catch(() => "");
 
-/** The step's inputs for an in-process run at `head`, with retries 1 ms apart. */
 const inProcess = (history: History) => ({
   argv: ["--stack", "cire"],
   env: {
@@ -153,7 +132,6 @@ const inProcess = (history: History) => ({
   retry: { delays: [1, 1], timeoutMs: 2_000 },
 });
 
-/** Run the order check for `stack` at `head`, as the stack job does. */
 async function check(
   history: History,
   stack: StackKey = "cire",
@@ -173,7 +151,6 @@ async function check(
 
 const cireSurfaces = SURFACES.filter((s) => s.stack === "cire").map((s) => s.key);
 
-/** The cire stack job's own dev record, in run `runId`. */
 const stackRecord = (
   sha: string,
   runId: number,
@@ -187,13 +164,10 @@ const stackRecord = (
   ...extra,
 });
 
-/** Each cire surface's record job's dev record, in run `runId`. */
 const surfaceRecords = (sha: string, runId: number, keys = cireSurfaces): FixtureRecord[] =>
   keys.map((key) => ({ environment: "dev", sha, run: runId, job: dev(key), states: ["success"] }));
 
-/** GraphQL queries: each reads one page of records with their statuses. */
 const pageReads = () => github.calls.filter((call) => call === "/graphql").length;
-/** REST requests: jobs and run origins. */
 const restReads = () => github.calls.filter((call) => call.startsWith("/repos/"));
 
 describe("refuses only a commit older than one the stack already passed on dev", () => {
@@ -340,8 +314,6 @@ describe("refuses only a commit older than one the stack already passed on dev",
 
   test("F18: a newer record at a commit off main, as a run from a tag named main leaves, is no evidence: deploys", async () => {
     await withHistory(async (h) => {
-      // The fake reports every run on `main`, as GitHub reports a run from a
-      // tag of that name; only the commit shows it was never on main.
       github = fakeGitHub([stackRecord(h.offMain, 9), ...surfaceRecords(h.offMain, 9)]);
 
       expect((await check(h)).exitCode).toBe(0);
@@ -412,8 +384,6 @@ describe("what the check costs", () => {
 
       expect((await check(h)).exitCode).toBe(0);
       expect(await readFile(h.output, "utf8")).toBe("deploy=true\n");
-      // One query for the page and its statuses; then a jobs read per run
-      // a success links, which here is one run per record.
       expect(pageReads()).toBe(1);
       expect(restReads().every((call) => /^\/repos\/[^?]+\/actions\/runs\/\d+/.test(call))).toBe(
         true,
@@ -435,8 +405,6 @@ describe("what the check costs", () => {
 
       expect((await check(h)).exitCode).toBe(0);
       expect(await readFile(h.output, "utf8")).toBe("deploy=false\n");
-      // The first batch of ten holds the evidence: ten runs' jobs, and the
-      // origin of the one run that is this stack's.
       expect(pageReads()).toBe(1);
       expect(restReads().length).toBeLessThanOrEqual(11);
     });
@@ -465,15 +433,12 @@ describe("it fails, deploying nothing, when it cannot tell", () => {
         [[], {}, "--stack"],
         [["--stack", "cire"], { GITHUB_SHA: h.head.slice(0, 7) }, "GITHUB_SHA"],
         [["--stack", "cire"], { GITHUB_SHA: "" }, "GITHUB_SHA"],
-        // The repository is part of every API path the token reads.
         [
           ["--stack", "cire"],
           { GITHUB_REPOSITORY: "englishstreetventures/.." },
           "GITHUB_REPOSITORY",
         ],
         [["--stack", "cire"], { GITHUB_REPOSITORY: "osn" }, "GITHUB_REPOSITORY"],
-        // Without this refusal a job with no token fails only once it reaches
-        // the API, and one at main's newest commit never does.
         [["--stack", "cire"], { GITHUB_TOKEN: "" }, "GITHUB_TOKEN"],
       ];
       for (const [args, env, named] of cases) {
@@ -494,8 +459,6 @@ describe("it fails, deploying nothing, when it cannot tell", () => {
     });
   }, 30_000);
 
-  // In process, so the retry's delays can be short; the step's own reader is
-  // what is under test, not the helper alone (dev-deploy-order.test.ts).
   test("F12a: the step's own reader tries a 502 again and decides on the answer after it", async () => {
     await withHistory(async (h) => {
       github = fakeGitHub([stackRecord(h.newer, 2)], {

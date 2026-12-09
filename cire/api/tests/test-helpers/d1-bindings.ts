@@ -6,10 +6,6 @@ import { EffectDbService, effectDbFor } from "../../src/db/effect-handle";
 import { localD1Binding } from "../../src/db/local-d1";
 import { createDb, seedDb } from "../../src/db/setup";
 
-// Prototype chains, not spreads: the D1 types are abstract classes, and a spread
-// drops their methods. Each wrapper keeps every method of the binding it wraps
-// and overrides only `prepare`.
-
 /** `base`, with every statement it prepares reported to `onPrepare` first. */
 export const loggingBinding = (base: D1Database, onPrepare: (query: string) => void): D1Database =>
   Object.assign(Object.create(base), {

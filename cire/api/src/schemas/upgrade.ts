@@ -2,11 +2,6 @@ import { Schema } from "effect";
 
 import { PURCHASABLE_TIERS } from "../services/upgrade-catalogue";
 
-/**
- * The longest `module` a body may name. Every portal module id is far shorter;
- * the bound only stops a body from carrying an arbitrary string as far as the
- * route's allow-list.
- */
 const MAX_MODULE_CHARS = 32;
 
 /**

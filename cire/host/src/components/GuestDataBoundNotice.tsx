@@ -55,7 +55,6 @@ export default function GuestDataBoundNotice(props: {
   );
 }
 
-/** The bound on screen, whether it is leaving, and the key it is mounted under. */
 interface Shown {
   bound: GuestDataBound;
   leaving: boolean;

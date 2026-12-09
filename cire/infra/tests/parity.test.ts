@@ -48,7 +48,6 @@ interface WranglerTier {
 interface WranglerConfig {
   readonly compatibility_date: string;
   readonly compatibility_flags: readonly string[];
-  /** The top-level bindings: what the D1 latency probe paces itself by. */
   readonly unsafe: { readonly bindings: readonly UnsafeBinding[] };
   readonly env: { readonly production: WranglerTier };
 }
@@ -58,7 +57,6 @@ const readRepo = (path: string): string =>
 
 const wrangler = Bun.TOML.parse(readRepo("cire/api/wrangler.toml")) as WranglerConfig;
 
-/** `cire/invites/wrangler.jsonc`: the guest site's committed config, which the adapter's generated config extends. */
 const invitesWrangler = Bun.JSONC.parse(readRepo("cire/invites/wrangler.jsonc")) as {
   readonly compatibility_date: string;
   readonly compatibility_flags: readonly string[];
@@ -72,7 +70,6 @@ const invitesWrangler = Bun.JSONC.parse(readRepo("cire/invites/wrangler.jsonc"))
   readonly routes: readonly { readonly pattern: string; readonly custom_domain: boolean }[];
 };
 
-/** Binding, var and secret names cire-api holds on dev and not on production, each with why. */
 const DEV_ONLY: Readonly<Record<string, string>> = {
   STRIPE_PLATFORM_WEBHOOK_SECRET:
     "production does not run Stripe yet: its inventory row holds no Stripe secret and production-release.yml passes none",
@@ -86,7 +83,6 @@ const DEV_ONLY: Readonly<Record<string, string>> = {
   VENDOR_BILLING_INR_ENABLED: "the same: vendor billing runs on dev only",
 };
 
-/** Names cire-api holds on production and not on dev, each with why. */
 const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   ZAP_API_URL:
     "dev does not call zap: unset, the enquiry chat bridge is off and no vendor mail is sent",
@@ -95,7 +91,6 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
     "dev sends no operator alerts: the address is unset there (tests/reads.test.ts, UNSET_ON_DEV)",
 };
 
-/** Keys of `cire/invites/wrangler.jsonc` that declare no var, binding or secret. */
 const INVITES_NON_BINDING_KEYS = new Set([
   "name",
   "compatibility_date",
@@ -138,8 +133,6 @@ describe("cire on dev against Wrangler's production config", () => {
       Object.keys(PRODUCTION_ONLY).toSorted(),
     );
 
-    // Each limiter keeps production's budget in the dev range (production's
-    // namespace id plus 100), so dev traffic never spends a production counter.
     for (const limiter of limiters) {
       expect({ [limiter.name]: devEnv[limiter.name] }).toMatchObject({
         [limiter.name]: {
@@ -150,8 +143,6 @@ describe("cire on dev against Wrangler's production config", () => {
       });
     }
 
-    // Each Durable Object namespace binds production's class, hosted by
-    // cire-api itself: no script name, so the dev Worker exports the class.
     for (const binding of production.durable_objects.bindings) {
       expect({ [binding.name]: devEnv[binding.name] }).toMatchObject({
         [binding.name]: { kind: "Cloudflare.DurableObject", className: binding.class_name },
@@ -167,9 +158,6 @@ describe("cire on dev against Wrangler's production config", () => {
   });
 
   test("L7: the dev session-restore limiter keeps the budget the D1 latency probe paces itself by", () => {
-    // cire/api/scripts/d1-latency-probe.ts spaces its requests to the
-    // top-level CLAIM_SESSION_RATE_LIMITER in cire/api/wrangler.toml and
-    // probes the dev Worker, so the two must hold one budget.
     const name = "CLAIM_SESSION_RATE_LIMITER";
     const topLevel = wrangler.unsafe.bindings.find((binding) => binding.name === name);
     expect(topLevel).toBeDefined();
@@ -187,7 +175,6 @@ describe("cire on dev against Wrangler's production config", () => {
     });
     expect(resources.CireApi?.Props.crons).toEqual(wrangler.env.production.triggers.crons);
 
-    // Prebuilt and uploaded as it is: the flags reach Cloudflare verbatim.
     expect(resources.CireInvites?.Props.compatibility).toEqual({
       date: invitesWrangler.compatibility_date,
       flags: invitesWrangler.compatibility_flags,
@@ -277,7 +264,6 @@ describe("PA: cire on production against Wrangler's production config", () => {
       redactQueryString: production_.observability.redact_query_string,
       logs: { enabled: true, invocationLogs: production_.observability.logs.invocation_logs },
       traces: { enabled: production_.observability.traces.enabled },
-      // Workers Issues is not in the file: declared on, as on dev; the live read lists any difference.
       issues: { enabled: true },
     });
   });
@@ -304,7 +290,6 @@ describe("cire-invites on production", () => {
       ownerSeat: false,
     });
     expect(declared.cireInvites.observability).toBe(GUEST_OBSERVABILITY);
-    // Adopted here as the step that adopts the guest Worker will list it.
     const production = apiWorkerProps(
       {
         ...declared.cireInvites,
@@ -317,7 +302,6 @@ describe("cire-invites on production", () => {
       ["cire-invites"],
     ).observability;
     const live = invitesWrangler.observability;
-    // `head_sampling_rate` absent means Cloudflare's default, 1.
     expect(production).toMatchObject({
       enabled: live.enabled,
       headSamplingRate: live.head_sampling_rate ?? 1,
@@ -325,7 +309,6 @@ describe("cire-invites on production", () => {
       logs: { enabled: true, invocationLogs: live.logs.invocation_logs },
       traces: { enabled: live.traces.enabled, headSamplingRate: live.traces.head_sampling_rate },
     });
-    // Workers Issues is not in the file: declared on, as on dev; P3 checks it against live.
     expect(production?.issues).toEqual({ enabled: true });
   });
 });

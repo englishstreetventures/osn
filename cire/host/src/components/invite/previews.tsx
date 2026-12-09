@@ -1,20 +1,3 @@
-/**
- * Live preview rendering for the invite builder, split in two layers:
- *
- * - `HeroSample` / `SectionSample` — the raw section content, styled with the
- *   SAME derived tokens the guest invite consumes (`derivePalette` +
- *   `typographyVars` in `@cire/theme`, resolved once in the builder's
- *   `previewTokens` memo). One markup source, two consumers.
- * - `HeroPreview` / `SectionPreview` — the labelled inline preview cards shown
- *   under each section's controls on narrow layouts; hidden at the builder's
- *   wide breakpoint, where the composed `PreviewPane` takes over.
- *
- * The hero preview is CROP-AWARE (it renders the saved rectangle with the same
- * background-fraction technique as the guest site, so the framing never lies)
- * and offers a desktop/phone toggle — the phone view is the whole reason the
- * hero's second crop rectangle exists (0046).
- */
-
 import { headingSizeCss, typographyVar } from "@cire/theme";
 import Button from "@cire/ui/button";
 import { createMemo, createSignal, Show } from "solid-js";
@@ -34,18 +17,8 @@ import { DEFAULTS } from "./model";
  */
 export const LEGACY_CROP_ASPECT = 16 / 9;
 
-/**
- * The tallest a closing band may be IN THIS PREVIEW — the guest site's
- * `BAND_MAX_HEIGHT` (85dvh) scaled to the sample frame. It bounds the band's
- * WIDTH (`min(100%, cap × aspect)`), never clipping its height, so a tall crop
- * previews whole exactly as it publishes. Kept equal to the `max-h-24` on the
- * uncropped path, which has to be a Tailwind literal.
- */
 const BAND_MAX_HEIGHT = "6rem";
 
-// The guest hero's base gradient and title panel, expressed in the SAME derived
-// tokens the guest site uses — so the preview cannot drift from the real hero
-// the way the old hand-copied colour literals could.
 const PREVIEW_HERO_GRADIENT =
   "linear-gradient(160deg, var(--invite-hero-grad-1) 0%, var(--invite-hero-grad-2) 40%, var(--invite-hero-grad-3) 100%)";
 const PREVIEW_HERO_SCRIM =
@@ -77,8 +50,6 @@ export function DeviceToggle(props: {
   );
 }
 
-/** The preview's image URL, the same one the builder's image field loads
- *  (`inviteImageSrc`), so the CSS blur is the only blur in the preview. */
 function previewVariantSrc(imageUrl: string | null): string | null {
   return imageUrl ? inviteImageSrc(imageUrl) : null;
 }
@@ -115,16 +86,6 @@ export function HeroSample(props: {
   };
   const titleText = () => (props.title.trim().length > 0 ? props.title : DEFAULTS.heroTitle);
   return (
-    // `@container` (unnamed — no descendant needs to name it) so the title
-    // below scales off THIS box's own width, not the real browser viewport.
-    // The frame is a small fixed-size preview (a 12rem phone toggle, a 10rem
-    // inline card) sitting inside a much wider organiser screen — `vw` used to
-    // resolve against that wide screen, so the title read wildly oversized for
-    // the tiny box it was actually in.
-    // The anchoring is the pack's single loudest structural move — classic
-    // centres the title in the frame, gala pins it bottom-left (the editorial
-    // hero it is named for). Both class strings are literal, per the Tailwind
-    // scanner rule: a computed `items-${…}` emits no CSS at all.
     <div
       class={`@container relative flex overflow-hidden ${
         layout().heroAnchor === "center"
@@ -136,9 +97,6 @@ export function HeroSample(props: {
         "background-image": PREVIEW_HERO_GRADIENT,
       }}
     >
-      {/* Background photo with a live CSS blur. A saved crop renders its exact
-          rectangle (scaled slightly up so the blur never bleeds the frame edge);
-          without one, the plain object-cover image. */}
       <Show
         when={cropStyle()}
         fallback={
@@ -166,11 +124,7 @@ export function HeroSample(props: {
           />
         )}
       </Show>
-      {/* Radial scrim, mirroring the guest hero, so the title always reads. */}
       <div class="absolute inset-0" style={{ background: PREVIEW_HERO_SCRIM }} />
-      {/* Title legibility panel — opacity + frosted blur from the two sliders,
-          tinted by the scheme's derived panel colour. Painted only when opacity
-          > 0 (mirrors the guest behaviour). */}
       <div
         class={`rounded-ui-lg relative flex px-6 py-4 ${
           layout().heroAnchor === "center" ? "items-center justify-center" : "items-start"
@@ -185,9 +139,6 @@ export function HeroSample(props: {
             : undefined
         }
       >
-        {/* Follows the typography variables — including the pack's base look
-            as each fallback, taken from `@cire/theme` rather than retyped, so
-            a pack that changes its base can't leave this sample behind. */}
         <span
           class={`max-w-full leading-none break-words ${
             layout().heroAnchor === "center" ? "text-center" : "text-left"
@@ -305,45 +256,16 @@ export function SectionSample(props: {
 }) {
   const layout = () => designLayout(props.design);
   const leftAligned = () => layout().align === "left";
-  // Memoised on the image + crop alone: the props object this sample receives is
-  // rebuilt by the builder on every keystroke in the closing note, and without
-  // this the URL string-building and the four `toFixed(4)` calls re-run per
-  // character. Cheap either way, but the recompute rate should follow crop saves
-  // and uploads, not typing.
   const imageCropStyle = createMemo(() => {
     const url = previewVariantSrc(props.imageUrl ?? null);
     return url ? cropBackgroundStyle(url, props.imageCrop) : null;
   });
   const bandAspect = createMemo(() => cropAspectRatio(props.imageCrop, LEGACY_CROP_ASPECT));
   return (
-    // The body weight + style ride the section wrapper alongside the body face
-    // and cascade to every line inside it — eyebrow, body copy and the event
-    // card — mirroring `global.css`'s `body` rule on the guest invite. Pinning
-    // them on the body line alone left the rest of the sample on the pack's
-    // default, so a "Body weight: Bold" pick only moved one span.
-    //
-    // They are Tailwind arbitrary properties rather than inline style, which is
-    // the idiom the guest packs' heading elements already use
-    // (`[font-weight:var(--invite-heading-weight,300)]`). It also keeps them out
-    // of a style object that carries a dynamic value: Solid applies that one
-    // through `setProperty`, and happy-dom discards a `var()` value there, so
-    // the contract would be invisible to the tests.
     <div
       style={{ "background-color": props.surface, "font-family": "var(--font-body)" }}
       class={`flex flex-col [font-weight:var(--invite-body-weight,400)] [font-style:var(--invite-body-style,normal)] ${props.class ?? ""}`}
     >
-      {/* The closing band: the frame's full width, at the shape the guest page
-          will publish — the saved crop's own aspect (its exact region, same
-          background technique as the invite), or the image's natural
-          proportions when nothing is cropped. It sits OUTSIDE the padded
-          content block below, which is what lets it reach the sample's edges.
-
-          `BAND_MAX_HEIGHT` mirrors the guest cap, scaled to this small frame,
-          and — like the invite — a tall crop gives up WIDTH rather than being
-          clipped (`min(100%, cap × aspect)`, centred). Clipping here would be
-          worse than on the guest page: this frame is short, so the cap fires
-          often, and a preview that trims the organiser's framing is a preview
-          that lies about the one thing it is for. */}
       <Show when={props.imageUrl}>
         {(url) => (
           <Show
@@ -351,13 +273,6 @@ export function SectionSample(props: {
             fallback={
               <img
                 src={previewVariantSrc(url())!}
-                // Named, not `alt=""`, and matching the crop path's label below:
-                // whether a non-sighted organiser is told their closing image
-                // exists must not depend on whether a crop happens to be saved.
-                // "artwork", not "image" — a name that repeats the role
-                // AT tools already announce is the `img-redundant-alt` lint.
-                // The GUEST band stays decorative on both paths; this is a
-                // preview, where "the band is populated" is the point.
                 alt="Closing section artwork"
                 class="mx-auto block max-h-24 w-full shrink-0 object-cover"
               />
@@ -371,10 +286,6 @@ export function SectionSample(props: {
                 style={{
                   ...style(),
                   "aspect-ratio": String(bandAspect()),
-                  // `width: 100%` + this cap is `min(100%, cap × aspect)`, the
-                  // guest band's rule — a tall crop narrows rather than being
-                  // clipped, so the preview shows it whole exactly as it
-                  // publishes.
                   "max-width": `calc(${BAND_MAX_HEIGHT} * ${bandAspect()})`,
                 }}
               />
@@ -382,12 +293,6 @@ export function SectionSample(props: {
           </Show>
         )}
       </Show>
-      {/* The content block. Classic centres it on the section's own axis; gala
-          runs it along the leading edge. When the pack asks for a PANEL (gala's
-          code-entry card) the block also stops filling the surface: it becomes a
-          bordered card sitting on it, narrow and flush left, which is what an
-          organiser is looking at when they compare the two packs' claim screens.
-          Every class string is literal — see the Tailwind scanner note above. */}
       <div
         class={`flex flex-1 flex-col justify-center gap-1.5 ${
           leftAligned() ? "items-start text-left" : "items-center text-center"
@@ -410,9 +315,6 @@ export function SectionSample(props: {
             {props.eyebrow}
           </span>
         </Show>
-        {/* The heading sample follows the typography variables, with fallbacks
-          from `@cire/theme` — hardcoding it italic here would lie about an
-          explicit "Normal" pick. */}
         <Show when={props.heading}>
           <span
             style={{
@@ -427,8 +329,6 @@ export function SectionSample(props: {
             {props.heading}
           </span>
         </Show>
-        {/* Gala closes its events header with a full-width hairline before the
-            cards; classic runs straight from heading to list. */}
         <Show when={props.rule && layout().eventsRule}>
           <hr
             aria-hidden="true"
@@ -436,9 +336,6 @@ export function SectionSample(props: {
             style={{ "border-color": "var(--color-border)" }}
           />
         </Show>
-        {/* Body sample in the body font on the section surface, so the font and
-          the text-on-surface contrast are both visible. Weight + style are
-          inherited from the wrapper above. */}
         <span
           style={{ color: "var(--color-text-muted)" }}
           class="text-ui-xs max-w-full break-words"

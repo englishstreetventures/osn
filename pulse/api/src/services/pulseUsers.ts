@@ -100,9 +100,6 @@ export const getAttendanceVisibilityBatch = (
       catch: (cause) => new DatabaseError({ cause }),
     });
 
-    // Seed defaults for every requested id so callers never need to
-    // check for missing entries — ids without a row fall back to the
-    // default visibility.
     for (const id of profileIds) result.set(id, DEFAULT_ATTENDANCE_VISIBILITY);
     for (const row of rows) result.set(row.profileId, row.attendanceVisibility);
     return result;
@@ -158,6 +155,5 @@ export const updateSettings = (
         >,
       catch: (cause) => new DatabaseError({ cause }),
     });
-    // ensurePulseProfile just ran, so the row must exist.
     return rows[0]!;
   }).pipe(Effect.withSpan("pulse.settings.update"));

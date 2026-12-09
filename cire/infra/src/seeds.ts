@@ -6,10 +6,8 @@ export class SeedInputError extends Data.TaggedError("SeedInputError")<{
   readonly message: string;
 }> {}
 
-/** A profile id: `usr_` and URL-safe base64. Nothing else reaches the SQL. */
 const PROFILE_ID = /^usr_[A-Za-z0-9_-]+$/;
 
-/** The sample wedding's owner seat in `cire/db/seed/dev-seed.sql`, whose id never changes. */
 const OWNER_SEAT_ID = "whost_d1f0c4a2-0000-4000-8000-000000000000";
 
 /**
@@ -28,7 +26,6 @@ const OWNER_SEAT_ID = "whost_d1f0c4a2-0000-4000-8000-000000000000";
 export function ownerSeatSql(profileId: string | undefined): string | null {
   if (profileId === undefined || profileId === "") return null;
   if (!PROFILE_ID.test(profileId)) {
-    // The value can carry SQL, so the message never repeats it.
     throw new SeedInputError({
       input: "CIRE_DEV_OWNER_PROFILE_ID",
       message:

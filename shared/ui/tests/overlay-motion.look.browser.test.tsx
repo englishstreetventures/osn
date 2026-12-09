@@ -17,24 +17,6 @@ import { Tooltip } from "../src/ui/tooltip";
 
 import "./test-support/tailwind.css";
 
-/**
- * Pictures of each overlay opening and closing, for a person comparing motion
- * before and after a change: `Dialog` as a card and as a sheet (which slides
- * at 390px and is the card at 1440px), the card again with both scale tokens
- * at 1 (the fade with no scale an app opts into),
- * `DropdownMenu` in both looks, `Popover`, `Tooltip` and `Modal`, at 390 and
- * 1440px. Each run is held still through the
- * Web Animations API at 0, 25, 50, 75 and 100% of its longest animation and
- * drawn into `__screenshots__/` beside this file (gitignored), one PNG per
- * frame, named `<overlay>-<width>-<open|close>-<percent>.png`. A close with no
- * animation draws one frame, `-gone`. What must hold is asserted in
- * `overlay-motion.browser.test.tsx`, `tooltip-timing.browser.test.tsx` and
- * `modal.browser.test.tsx`; this file only draws, so it is no part of the
- * browser tier's run. It draws when asked:
- * `VITE_OVERLAY_MOTION_CAPTURE=1 bun run --cwd shared/ui test:browser
- * tests/overlay-motion.look.browser.test.tsx`.
- */
-
 const DIR = "__screenshots__/overlay-motion.look.browser.test.tsx";
 const WIDTHS = [390, 1440] as const;
 const STOPS = [0, 25, 50, 75, 100] as const;
@@ -46,7 +28,6 @@ const frames = (n = 2) =>
     step(n);
   });
 
-/** The animations an overlay is running, the `::backdrop` included. */
 function running(): Animation[] {
   return document
     .getAnimations()
@@ -55,7 +36,6 @@ function running(): Animation[] {
     );
 }
 
-/** Wait until something starts animating, and hold it at its first frame. */
 async function catchRun(budgetMs: number): Promise<Animation[]> {
   const deadline = performance.now() + budgetMs;
   for (;;) {
@@ -69,7 +49,6 @@ async function catchRun(budgetMs: number): Promise<Animation[]> {
   }
 }
 
-/** A picture of `rect` in the window, or of the whole window. */
 async function shot(name: string, rect?: DOMRect) {
   const box = document.createElement("div");
   box.style.cssText = rect
@@ -80,7 +59,6 @@ async function shot(name: string, rect?: DOMRect) {
   box.remove();
 }
 
-/** Step a held run through the stops, a picture at each, then let it finish. */
 async function film(name: string, animations: Animation[], rect?: DOMRect) {
   if (animations.length === 0) {
     await frames();
@@ -107,19 +85,14 @@ interface Subject {
   view: () => JSX.Element;
   open: () => Promise<void>;
   close: () => Promise<void>;
-  /** The part of the window to draw; the whole window when absent. */
   area?: () => DOMRect;
-  /** How long a close may take to start: a tooltip waits out its close delay. */
   closeStarts?: number;
-  /** How long an open may take to start: a tooltip waits out its open delay. */
   openStarts?: number;
-  /** Contract tokens set on the root for this subject alone, as an app would map them. */
   tokens?: Record<string, string>;
 }
 
 const byName = (name: string) => () => screen.getByRole("button", { name });
 
-/** Room around a trigger for a panel on either side of it. */
 const around = (trigger: () => HTMLElement) => () => {
   const r = trigger().getBoundingClientRect();
   const left = Math.max(0, Math.min(r.left + r.width / 2 - 180, innerWidth - 360));
@@ -155,7 +128,6 @@ function ModalStage() {
   );
 }
 
-/** `Dialog` as a bottom sheet below `md`, the shape most of musubi's dialogs and pulse's share dialog take. */
 function SheetDialog() {
   return (
     <Dialog>
@@ -194,8 +166,6 @@ const SUBJECTS: Subject[] = [
     close: () => userEvent.keyboard("{Escape}"),
   },
   {
-    // The opt-in fade with no scale: both scale tokens at 1. On the card, since
-    // a sheet below `md` slides whatever the scale tokens hold.
     name: "dialog-fade",
     view: stage(() => (
       <Dialog>

@@ -1,16 +1,3 @@
-/**
- * Manage-your-data links, as written to OIDC client rows in osn's database:
- * by the musubi stack's dev seed (seeds.ts), and in production by the
- * `set-cire-manage-data-link` action of scripts/production-operator.ts.
- *
- * This file imports nothing, so that script, which runs with no install,
- * loads it by relative path.
- */
-
-/**
- * The organiser portal's "Remove my Cire data" screen, as a route on its
- * origin (`cire/host/src/lib/dashboard-route.ts`, the `remove-data` view).
- */
 const CIRE_REMOVAL_ROUTE = "/#/remove-data";
 
 /**

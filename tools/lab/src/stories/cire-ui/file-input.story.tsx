@@ -7,12 +7,6 @@ import { type CireTheme, cireStyle } from "./cire-mapping.ts";
 
 export const meta = { title: "cire/ui/FileInput", layout: "padded" as const };
 
-/**
- * `FileInput`: a native file input whose button is the `quiet` pill at `md`
- * and 34px, the form-field height, with the file name in body ink beside it.
- * One story per state; each panel is cire's mapping in one theme.
- */
-
 const THEMES = ["dark", "light"] as const satisfies readonly CireTheme[];
 
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
@@ -28,7 +22,6 @@ function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   );
 }
 
-/** The same picker in each of cire's themes, side by side. */
 function BothThemes(props: { children: (theme: CireTheme) => JSX.Element }) {
   return (
     <div class="flex flex-wrap items-start gap-6">
@@ -39,9 +32,7 @@ function BothThemes(props: { children: (theme: CireTheme) => JSX.Element }) {
   );
 }
 
-/** Puts a named file on the input, as a guest list chosen from disk would be. */
 function withFile(input: HTMLInputElement, name: string) {
-  // The lab's own test renders stories in a DOM shim with no `DataTransfer`.
   if (typeof DataTransfer === "undefined") return;
   const files = new DataTransfer();
   files.items.add(new File(["name,email\n"], name, { type: "text/csv" }));
@@ -87,7 +78,6 @@ export const Focused: Story<FocusArgs> = {
       <FileInput
         accept=".csv,.xlsx"
         aria-label="Guest list"
-        // `focusVisible` asks for the keyboard ring whatever the last input was.
         ref={(el) => queueMicrotask(() => el.focus({ focusVisible: true }))}
       />
     </CirePanel>

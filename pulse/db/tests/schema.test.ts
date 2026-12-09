@@ -64,18 +64,11 @@ describe("events schema", () => {
   it("declares indexes required by discovery", () => {
     const { indexes } = getTableConfig(schema.events);
     const indexNames = new Set(indexes.map((i) => i.config.name));
-    // Powers `visibility = ?` + `start_time BETWEEN ?` under a single seek.
     expect(indexNames.has("events_visibility_start_time_idx")).toBe(true);
-    // Single-column category filter.
     expect(indexNames.has("events_category_idx")).toBe(true);
-    // Bbox range-scan prefilter for radius search.
     expect(indexNames.has("events_lat_lng_idx")).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// event_rsvps schema
-// ---------------------------------------------------------------------------
 
 describe("event_rsvps schema", () => {
   async function seedEvent(db: ReturnType<typeof createTestDb>) {
@@ -111,10 +104,7 @@ describe("event_rsvps schema", () => {
     const { indexes } = getTableConfig(schema.eventRsvps);
     const indexNames = new Set(indexes.map((i) => i.config.name));
     expect(indexNames.has("event_rsvps_event_status_idx")).toBe(true);
-    // The single-column event index is subsumed by the composite's
-    // leading column (and the unique pair index) — it must stay dropped.
     expect(indexNames.has("event_rsvps_event_idx")).toBe(false);
-    // Companion that must not regress alongside it.
     expect(indexNames.has("event_rsvps_profile_event_idx")).toBe(true);
   });
 
@@ -170,10 +160,6 @@ describe("event_rsvps schema", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// pulse_users schema
-// ---------------------------------------------------------------------------
-
 describe("pulse_users schema", () => {
   it("inserts and retrieves a row with default attendance visibility", async () => {
     const db = createTestDb();
@@ -191,14 +177,6 @@ describe("pulse_users schema", () => {
     expect(row!.attendanceVisibility).toBe("connections");
   });
 });
-
-// ---------------------------------------------------------------------------
-// event_comms schema
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// pulse_close_friends schema
-// ---------------------------------------------------------------------------
 
 describe("pulse_close_friends schema", () => {
   it("inserts and retrieves a row", async () => {
@@ -255,10 +233,6 @@ describe("pulse_close_friends schema", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// venues schema
-// ---------------------------------------------------------------------------
-
 describe("venues schema", () => {
   it("inserts and retrieves a venue with defaults", async () => {
     const db = createTestDb();
@@ -291,10 +265,6 @@ describe("venues schema", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// events.venueId FK
-// ---------------------------------------------------------------------------
-
 describe("events.venueId", () => {
   it("declares the events_venue_id_idx", () => {
     const { indexes } = getTableConfig(schema.events);
@@ -302,10 +272,6 @@ describe("events.venueId", () => {
     expect(indexNames.has("events_venue_id_idx")).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// event_lineup schema
-// ---------------------------------------------------------------------------
 
 describe("event_lineup schema", () => {
   async function seedClubNight(db: ReturnType<typeof createTestDb>) {

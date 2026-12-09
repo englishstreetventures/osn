@@ -2,7 +2,6 @@ import { createEffect, onCleanup } from "solid-js";
 
 import { PRODUCT_NAME } from "./auth";
 
-/** The page that set the title last; only it may change or give back the title. */
 let owner: symbol | null = null;
 
 /**

@@ -27,8 +27,6 @@ import {
   statementKinds,
 } from "../helpers/db";
 
-// Db layer over a schema-less SQLite — every query fails at execution
-// ("no such table"), exercising the DatabaseError channel.
 const noSchemaLayer = () =>
   Layer.succeed(Db, { db: drizzle({ client: new Database(":memory:") }) });
 
@@ -42,7 +40,6 @@ const ALICE = { createdByProfileId: "usr_alice", createdByName: "Alice", created
 const provide = <A, E>(effect: Effect.Effect<A, E, any>) =>
   effect.pipe(Effect.provide(createTestLayer()));
 
-/** Attendance row, so visibility tests can make a viewer a guest of an event. */
 const seedRsvp = (eventId: string, profileId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -91,9 +88,6 @@ it.effect("listEvents filters by status", () =>
   ),
 );
 
-// NULL-lat/lng events are dropped by a bbox query (`gte`/`lte` never match
-// NULL) but still returned when no bbox is given — same asymmetry as
-// `listAllVenues`, pinned here so it stays a deliberate choice.
 it.effect("listEvents bbox query drops NULL-coordinate events; no-bbox path keeps them", () =>
   provide(
     Effect.gen(function* () {
@@ -110,13 +104,11 @@ it.effect("listEvents bbox query drops NULL-coordinate events; no-bbox path keep
 it.effect("listEvents boosts events organised by close friends to the top", () =>
   provide(
     Effect.gen(function* () {
-      // Stranger's event is earliest by startTime (would normally come first).
       yield* seedEvent({
         title: "Stranger's Show",
         startTime: "2030-06-01T10:00:00.000Z",
         createdByProfileId: "usr_stranger",
       });
-      // Close-friend's event is later by startTime; should be boosted above.
       yield* seedEvent({
         title: "Friend's Party",
         startTime: "2030-06-02T10:00:00.000Z",
@@ -164,7 +156,6 @@ it.effect("listEvents does not boost for anonymous viewers", () =>
         startTime: "2030-06-02T10:00:00.000Z",
         createdByProfileId: "usr_friend",
       });
-      // The seed exists but the viewer is anonymous — order stays chronological.
       yield* seedCloseFriend("usr_alice", "usr_friend");
       const events = yield* listEvents({});
       expect(events.map((e) => e.title)).toEqual(["Stranger", "Friend"]);
@@ -183,10 +174,6 @@ it.effect("listTodayEvents returns only today's events", () =>
     }),
   ),
 );
-
-// The "today" feed sits behind an unauthenticated route, so it must apply the
-// same visibility predicate as every other list read: these pin each of its
-// cases (anonymous, a stranger, the organiser, an attendee) at that call site.
 
 it.effect("listTodayEvents hides private events from anonymous callers", () =>
   provide(
@@ -359,14 +346,12 @@ it.effect("updateEvent rejects endTime-only patch that pushes duration over cap"
 it.effect("updateEvent rejects startTime-only patch that pushes duration over cap", () =>
   provide(
     Effect.gen(function* () {
-      // Seed an existing event with an explicit endTime 2h after startTime.
       const start = new Date("2030-06-01T10:00:00.000Z");
       const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
       const created = yield* createEvent(
         { title: "Dinner", startTime: start.toISOString(), endTime: end.toISOString() },
         ALICE,
       );
-      // Patching only startTime 49h earlier makes the effective duration 51h.
       const muchEarlier = new Date(start.getTime() - 49 * 60 * 60 * 1000).toISOString();
       const error = yield* Effect.flip(
         updateEvent(created.id, { startTime: muchEarlier }, "usr_alice"),
@@ -434,10 +419,8 @@ it.effect("maybe_finished is display-only — the DB row stays 'ongoing'", () =>
         startTime: ninehAgo,
         status: "ongoing",
       });
-      // The read projects maybe_finished in memory.
       const fetched = yield* getEvent(seeded.id);
       expect(fetched.status).toBe("maybe_finished");
-      // The stored row still says ongoing: only ongoing → finished is written.
       const { db } = yield* Db;
       const stored = yield* Effect.promise(() =>
         db
@@ -531,8 +514,6 @@ it.effect("deleteEvent removes the event", () =>
   ),
 );
 
-// ── Ownership ────────────────────────────────────────────────────────────────
-
 it.effect("deleteEvent fails with NotEventOwner when no requestingProfileId provided", () =>
   provide(
     Effect.gen(function* () {
@@ -581,8 +562,6 @@ it.effect("getEvent does not transition finished events", () =>
   ),
 );
 
-// The today feed's window starts at local midnight, so the clock is pinned to
-// local noon: an event that started a minute ago is then always on today.
 it.effect("listTodayEvents returns transitioned statuses", () =>
   provide(
     Effect.gen(function* () {
@@ -597,14 +576,10 @@ it.effect("listTodayEvents returns transitioned statuses", () =>
   ),
 );
 
-// The list read paths batch status-transition writes into one
-// UPDATE per (from → to) group. Semantics must match the per-row writer:
-// persisted transitions land in the DB, maybe_finished stays display-only.
 it.effect("listEvents persists batched status transitions grouped by (from → to)", () =>
   provide(
     Effect.gen(function* () {
       const { db } = yield* Db;
-      // Two upcoming → ongoing, one ongoing → finished, one soft maybe_finished.
       const a = yield* seedEvent({ title: "A", startTime: STARTED });
       const b = yield* seedEvent({ title: "B", startTime: STARTED });
       const c = yield* seedEvent({
@@ -624,14 +599,11 @@ it.effect("listEvents persists batched status transitions grouped by (from → t
       expect(returned.get(c.id)).toBe("finished");
       expect(returned.get(d.id)).toBe("maybe_finished");
 
-      // One grouped counter add per (from → to) pair, count preserved.
       expect(batchSpy).toHaveBeenCalledTimes(2);
       expect(batchSpy).toHaveBeenCalledWith("upcoming", "ongoing", 2);
       expect(batchSpy).toHaveBeenCalledWith("ongoing", "finished", 1);
       batchSpy.mockRestore();
 
-      // Persisted rows: A/B/C transitioned at rest; D's soft state is
-      // display-only and stays "ongoing" in the DB.
       const rows = yield* Effect.promise(() => db.select().from(eventsTable));
       const stored = new Map(rows.map((r) => [r.id, r.status]));
       expect(stored.get(a.id)).toBe("ongoing");
@@ -642,12 +614,9 @@ it.effect("listEvents persists batched status transitions grouped by (from → t
   ),
 );
 
-// The groups' UPDATEs run concurrently. A failed write fails the read with
-// the typed error; it is neither swallowed nor turned into a defect.
 it.effect("applyTransitions fails with DatabaseError when a group UPDATE fails", () =>
   provide(
     Effect.gen(function* () {
-      // One upcoming → ongoing row and one ongoing → finished row: two groups.
       const a = yield* seedEvent({ title: "A", startTime: STARTED });
       const c = yield* seedEvent({
         title: "C",
@@ -664,10 +633,6 @@ it.effect("applyTransitions fails with DatabaseError when a group UPDATE fails",
   ),
 );
 
-// A transition is derived from the row as it was read, so it applies only
-// while the row still has that status. A cancel that commits between the
-// read and the transition write survives it, for both writers, and the
-// rest of a batch group still transitions.
 it.effect("a transition write leaves a row whose status changed since the read", () =>
   provide(
     Effect.gen(function* () {
@@ -676,7 +641,6 @@ it.effect("a transition write leaves a row whose status changed since the read",
       const batchLive = yield* seedEvent({ title: "Batch live", startTime: STARTED });
       const single = yield* seedEvent({ title: "Single", startTime: STARTED });
 
-      // The organiser cancels two of them after the snapshots above were read.
       yield* Effect.promise(() =>
         db
           .update(eventsTable)
@@ -696,7 +660,6 @@ it.effect("a transition write leaves a row whose status changed since the read",
   ),
 );
 
-// The "today" feed is bounded at the DB layer.
 it.effect("listTodayEvents caps the result set at 200 rows", () =>
   provide(
     Effect.gen(function* () {
@@ -712,8 +675,6 @@ it.effect("listTodayEvents caps the result set at 200 rows", () =>
   ),
 );
 
-// createEvent uses INSERT … RETURNING; DB column defaults must come
-// back on the returned row without a second read.
 it.effect("createEvent returns DB defaults in the same round-trip", () =>
   provide(
     Effect.gen(function* () {
@@ -761,12 +722,6 @@ it.effect("updateEvent fails with ValidationError for invalid status", () =>
   ),
 );
 
-// ── Discovery visibility filter ──────────────────────────────────────────────
-//
-// listEvents hides `visibility = "private"` events from non-owners and from
-// unauthenticated callers. The viewer's own private events stay visible so
-// they can manage them.
-
 it.effect("listEvents hides private events from unauthenticated callers", () =>
   provide(
     Effect.gen(function* () {
@@ -793,10 +748,6 @@ it.effect("listEvents hides private events from non-owner viewers", () =>
     }),
   ),
 );
-
-// ---------------------------------------------------------------------------
-// Price fields
-// ---------------------------------------------------------------------------
 
 it.effect("createEvent stores JPY as minor units at 0 exponent (¥500 → 500)", () =>
   provide(
@@ -875,11 +826,6 @@ it.effect("updateEvent leaves price unchanged when fields omitted", () =>
   ),
 );
 
-// ---------------------------------------------------------------------------
-// Lifecycle guards: automatic transitions never overwrite a terminal row, and
-// an organiser's status writes keep the cancellation columns in step.
-// ---------------------------------------------------------------------------
-
 const readRow = (id: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -909,7 +855,6 @@ it.effect(
         const returned = yield* applyTransition(stale);
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
-        // The caller keeps the copy it read.
         expect(returned.status).toBe(stale.status);
         expect((yield* readRow(seeded.id)).status).toBe("cancelled");
       }),
@@ -921,8 +866,6 @@ it.effect(
   () =>
     provide(
       Effect.gen(function* () {
-        // `raced` and `kept` share the upcoming → ongoing write; `ended` is the
-        // only row in its ongoing → finished write.
         const raced = yield* seedEvent({ title: "Race", startTime: STARTED });
         const kept = yield* seedEvent({ title: "Kept", startTime: STARTED });
         const ended = yield* seedEvent({
@@ -936,8 +879,6 @@ it.effect(
         yield* setRow(ended.id, { status: "cancelled" });
         const batchSpy = vi.spyOn(metrics, "metricEventStatusTransitionBatch");
         const returned = yield* applyTransitions(stale);
-        // Only the row the write matched is counted; a write that matched
-        // nothing records nothing.
         expect(batchSpy).toHaveBeenCalledTimes(1);
         expect(batchSpy).toHaveBeenCalledWith("upcoming", "ongoing", 1);
         batchSpy.mockRestore();
@@ -976,7 +917,6 @@ it.effect("updateEvent to cancelled stamps cancelledAt and the organiser reason"
       const after = nowSec();
       const row = yield* readRow(created.id);
       expect(row.status).toBe("cancelled");
-      // Unix seconds, stamped by this call.
       expect(row.cancelledAt).toBeGreaterThanOrEqual(before);
       expect(row.cancelledAt).toBeLessThanOrEqual(after);
       expect(row.cancellationReason).toBe("organiser");
@@ -1150,7 +1090,6 @@ it.effect(
         captured.length = 0;
         const err = yield* Effect.flip(updateEvent(id, { title: "Changed" }, "usr_alice"));
         expect(err._tag).toBe("ValidationError");
-        // The read that loaded the event is the only statement sent.
         expect(statementKinds(captured)).toEqual(["select"]);
       }
       expect((yield* readRow(hostLeft.id)).title).toBe("Left");
@@ -1162,7 +1101,6 @@ it.effect(
 it.effect("updateEvent refuses an event the leave scheduled after it was read", () => {
   let target = "";
   const { layer, captured } = createCapturingTestLayer((sql, sqlite) => {
-    // The leave lands between updateEvent's read and its write.
     if (target && /^update "events"/i.test(sql.trimStart())) {
       sqlite.run(
         "UPDATE events SET status = 'cancelled', cancelled_at = 1000, cancellation_reason = 'host_left', hard_delete_at = 9999999999 WHERE id = ?",

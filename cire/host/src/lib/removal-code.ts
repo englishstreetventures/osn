@@ -1,14 +1,3 @@
-/**
- * The code Musubi sends a person back with, `#/remove-data?code=…`: kept in
- * `sessionStorage` (`keepCode`) and taken out of the address at once, before
- * anything can carry the address elsewhere. A sign-in bounce copies the whole
- * address into `/login/?returnTo=…`, which reaches cire-api's request line and
- * the tab's history; with the code gone from the address first, only
- * `#/remove-data` travels.
- *
- * `OrganiserApp` calls it before it checks the session, and again on a hash
- * change. Read by the removal screen through `keptCode`.
- */
 import { keepCode } from "./account-removal";
 import { parseRoute, serializeRoute } from "./dashboard-route";
 

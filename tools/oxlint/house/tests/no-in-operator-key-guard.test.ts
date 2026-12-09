@@ -7,17 +7,12 @@ import { fileURLToPath } from "node:url";
 const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const pluginEntry = join(packageDirectory, "index.ts");
 
-/** One oxlint diagnostic, cut down to the fields these tests assert on. */
 type Diagnostic = {
   message: string;
   code: string;
   filename: string;
 };
 
-/**
- * Fixtures, keyed by file name. The rule is purely syntactic, so a fixture only
- * has to parse — nothing here is type-checked or executed.
- */
 const fixtures = {
   "literal-keyof.ts": `
 const MAP = { a: 1, b: 2 };
@@ -66,7 +61,6 @@ export function lookup(key: string): number | null {
 
 let fixtureDirectory: string;
 
-/** Run oxlint over the fixture directory with only the house rule enabled. */
 function lintFixtures(): Diagnostic[] {
   const result = Bun.spawnSync({
     cmd: [
@@ -87,7 +81,6 @@ function lintFixtures(): Diagnostic[] {
   return parsed.diagnostics ?? [];
 }
 
-/** The fixture file names the rule reported, deduplicated and sorted. */
 function reportedFiles(diagnostics: Diagnostic[]): string[] {
   return [...new Set(diagnostics.map((d) => d.filename.split("/").at(-1) ?? ""))].toSorted();
 }

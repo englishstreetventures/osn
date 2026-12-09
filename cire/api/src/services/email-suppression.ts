@@ -6,27 +6,6 @@ import { Effect } from "effect";
 
 import { bound, type Db, DbService, dbQuery } from "../db";
 
-// The suppression list: addresses a wedding must not email
-// (`email_suppressions`, [[wiki/compliance/data-map]]).
-//
-// A row holds a hash, never an address, and names the seat that withdrew it.
-// Withdrawing an address the hosts added — removing it, or replacing it with
-// another — is an opt-out for the whole wedding (`guest_removed`,
-// `guest_corrected`): one seat's objection stops mail to every seat holding
-// that address. Removing an address the guest gave themselves binds that seat
-// alone (`guest_removed_own`): anyone holding the household code can type any
-// address on a seat, so that removal says nothing about whose mailbox it is,
-// and no other seat is held to it. Only the seat that made a row clears it, by
-// giving the address again. Every read here is bounded by the addresses it
-// asks about, never by how many rows the list holds. Guest comms check an
-// address for the seat they would send to with `suppressedAmong` before
-// sending.
-
-/**
- * The reason on a withdrawal that binds only the seat that made it: the guest
- * removed an address they gave themselves. Every other reason binds the whole
- * wedding.
- */
 const SEAT_ONLY_REASON = "guest_removed_own";
 
 /**
@@ -43,7 +22,6 @@ const ENCODER = new TextEncoder();
 /** The SHA-256 of `text`'s UTF-8 bytes, in lower-case hex. */
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", ENCODER.encode(text));
-  // Built from the bytes: Workers' `Buffer` type has no hex `toString`.
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -60,16 +38,6 @@ export function hashGuestEmail(weddingId: string, address: string): Promise<stri
   return sha256Hex(`${weddingId}:${address}`);
 }
 
-/**
- * An opt-out for `guestId` taken from the address its row holds when the batch
- * runs: the hash is read from `guests.email_hash` by the statement itself, so
- * it names whatever address the row held then, never one read earlier, and so
- * does `reason` when it reads the row. Writes nothing for a row with no
- * address or one `only` excludes. A second opt-out for the same seat and
- * address keeps the first, except that a wedding-wide one replaces the seat's
- * own seat-only row: the hosts put the address back and the guest withdrew it
- * again, this time from the hosts.
- */
 function suppressHeldStatement(
   db: Db,
   row: { weddingId: string; guestId: string; now: Date },
@@ -79,7 +47,6 @@ function suppressHeldStatement(
   return db
     .insert(emailSuppressions)
     .select(
-      // Every `email_suppressions` column, in the table's order.
       db
         .select({
           id: bound(crypto.randomUUID(), emailSuppressions.id),
@@ -223,7 +190,6 @@ export function suppressedAmong(
         .all(),
     );
     const wedding = new Set<string>();
-    // A seat-only row whose guest is gone holds NULL here, which no seat asks for.
     const seats = new Map<string, Set<string | null>>();
     for (const r of rows) {
       if (r.reason !== SEAT_ONLY_REASON) {

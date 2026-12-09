@@ -3,34 +3,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * Gold is metal and `gold-ink` is ink (`DESIGN.md` §2): `--gold`, `--gold-dim`
- * and `--gold-hi` have no contrast contract, and `--text-faint` is for large
- * text, ornament and the disabled only. So no word or number a host or vendor
- * reads is drawn in any of them, nor in the `@cire/ui` names that point at
- * them (`ui-accent`, `ui-accent-soft`, `ui-accent-strong`, `ui-ink-tertiary`),
- * under any variant — a hover that turns a word gold is the same break.
- *
- * Static, and an inventory rather than a guess: every line under the two
- * portals' `src/` and `@cire/ui`'s `src/` that names one of those inks, as a
- * text colour, must be one this file lists with what it paints and why that
- * is not a word. A class held in a constant, a `classList` key or a template
- * string is a line like any other. A new line fails until it is listed or
- * moved to readable ink, and a listed line that is gone fails too, so the list
- * stays the truth. Comment lines are skipped: they paint nothing.
- *
- * `readable-gold.browser.test.tsx` measures the painted ratio of the words
- * the 2026-11-04 audit named.
- */
-
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 const SOURCES = ["cire/host/src", "cire/vendor/src", "cire/ui/src"];
 
-/** A text colour in an ink with no 4.5:1 contract, under any variant prefix. */
 const UNREADABLE_INK =
   /(?<![\w-])(?:[\w-]+:)*text-(?:gold(?:-dim|-hi)?|ui-accent(?:-soft|-strong)?|text-faint|ui-ink-tertiary)(?:\/\d+)?(?![\w-])/;
 
-/** What may still name one: a glyph or an icon beside words, or a graphic held to 3:1. */
 const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
   {
     file: "cire/host/src/components/CommandPalette.tsx",
@@ -89,7 +67,6 @@ const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
   },
 ];
 
-/** Every non-comment line under the sources naming an ink with no contract. */
 function inkLines(): { file: string; at: string; text: string }[] {
   const found: { file: string; at: string; text: string }[] = [];
   for (const source of SOURCES) {
@@ -114,7 +91,6 @@ function inkLines(): { file: string; at: string; text: string }[] {
 describe("the portals' inks", () => {
   it("draw no word or number in an ink with no 4.5:1 contract", () => {
     const lines = inkLines();
-    // A scan that read nothing would pass whatever the source says.
     expect(lines.length).toBeGreaterThan(5);
     const unlisted = lines
       .filter((l) => !ORNAMENT.some((o) => o.file === l.file && l.text.includes(o.line)))

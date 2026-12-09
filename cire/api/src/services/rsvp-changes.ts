@@ -1,22 +1,3 @@
-/**
- * The RSVP change log: what households changed, which organiser set a reply's
- * status, and how far each organiser has read.
- *
- * `POST /api/rsvp` records one row per guest×event pair whose reply is new or
- * differs from the stored one, in the same batch as the reply (see
- * {@link buildRecordStatement}); the guest plus-one writes record theirs the
- * same way. The organiser portal reads the household's rows past the caller's
- * own marker for its "since your last visit" card and, separately, the RSVP
- * table's "New" badges; the daily digest (`services/rsvp-digest.ts`) reads
- * them past each recipient's digest marker. An organiser's status-only save
- * records one row naming that organiser, in the same batch as the status (see
- * {@link buildHostStatusStatement}); none of those readers reads it. A daily
- * cron deletes rows older than {@link RSVP_CHANGE_RETENTION_MS}.
- *
- * A row carries ids, a kind and a time. The dietary content a reply holds is
- * compared here and never stored in the log.
- */
-
 import {
   families,
   hostRsvpNotices,
@@ -108,7 +89,6 @@ export function classifyRsvpChanges(
   const lastByPair = new Map<string, IncomingReply>();
   for (const reply of replies) {
     const key = pairKey(reply.guestId, reply.eventId);
-    // Delete first so the pair takes the position of its LAST entry.
     lastByPair.delete(key);
     lastByPair.set(key, reply);
   }
@@ -131,7 +111,6 @@ export function classifyRsvpChanges(
   return changes;
 }
 
-/** The column each position of a change's JSON tuple fills. */
 const TUPLE_FIELDS = [
   "weddingId",
   "familyId",
@@ -143,26 +122,17 @@ const TUPLE_FIELDS = [
   "actorOsnProfileId",
 ] as const;
 
-/** One change-log row before it is bound, in {@link TUPLE_FIELDS} order. */
 type ChangeTuple = [
   weddingId: string,
   familyId: string,
   guestId: string,
   eventId: string | null,
   kind: RsvpChangeKind | RsvpHostChangeKind,
-  // As the column's driver encoding gives it.
   createdAt: unknown,
   actorGuestId: string | null,
   actorOsnProfileId: string | null,
 ];
 
-/**
- * One `INSERT … SELECT … FROM json_each(?)` for the given rows. The rows ride
- * as ONE bound JSON parameter, so a 200-pair RSVP stays one statement under
- * D1's 100-parameter cap. Drizzle inserts every column in schema order, so the
- * select list is derived from that order, with `NULL` for `seq` so SQLite
- * assigns the next number.
- */
 function insertChanges(db: Db, tuples: readonly ChangeTuple[], when?: SQL): BatchItem<"sqlite"> {
   const payload = JSON.stringify(tuples);
   const selectList = Object.keys(getTableColumns(rsvpChanges)).map((key): SQL => {
@@ -268,22 +238,9 @@ export function buildHostStatusStatement(
  */
 export const householdChanges: SQL = isNull(rsvpChanges.actorOsnProfileId);
 
-/**
- * The caller's read marker, as a scalar subquery, so a read needs no separate
- * round trip for it. No notice row reads as 0: nothing seen.
- */
 const seenMarker = (weddingId: string, osnProfileId: string): SQL =>
   sql`coalesce((SELECT ${hostRsvpNotices.seenSeq} FROM ${hostRsvpNotices} WHERE ${hostRsvpNotices.weddingId} = ${weddingId} AND ${hostRsvpNotices.osnProfileId} = ${osnProfileId}), 0)`;
 
-/**
- * The caller's unseen household rows in one wedding. Each feed read takes
- * `UNSEEN_SCAN_LIMIT + 1` of them from one end of the range, as a CTE named
- * `w` carrying only the columns that read uses (the card's is materialised and
- * scanned more than once). Served by `rsvp_changes_wedding_actor_idx` with a
- * rowid range in either direction inside the wedding's household entries
- * (pinned by a plan test), so each read costs at most that many rows however
- * long the unseen range is and however many status saves sit in it.
- */
 const unseenIn = (weddingId: string, osnProfileId: string): SQL | undefined =>
   and(
     eq(rsvpChanges.weddingId, weddingId),
@@ -338,7 +295,6 @@ export function buildUnseenHouseholdsQuery(db: Db, weddingId: string, osnProfile
     .select({
       familyId: w.familyId,
       familyName: families.familyName,
-      // `w` holds only the household's kinds (see `unseenIn`).
       kind: sql<RsvpChangeKind>`${w.kind}`,
       last: sql<number>`max(${w.seq})`.as("last"),
       at: sql<number>`max(${w.createdAt})`.as("at"),
@@ -436,7 +392,6 @@ export function summariseHouseholds(rows: readonly UnseenHouseholdRow[]): Unseen
       familyId,
       familyName: f.familyName,
       kinds: RSVP_CHANGE_KINDS.filter((kind) => f.kinds.has(kind)),
-      // `created_at` is `integer({ mode: "timestamp" })`: epoch seconds.
       at: new Date(f.at * 1000),
     }));
   const [first] = rows;
@@ -477,14 +432,9 @@ export function summarisePairs(pairs: readonly UnseenPairRow[], pairLimit: numbe
   return { markSeq, rows: shown.map(({ guestId, eventId }) => ({ guestId, eventId })) };
 }
 
-/**
- * `(select coalesce(max(seq), 0) …)` for one wedding — the newest household
- * change's number, the newest any reader can show. One index probe.
- */
 const newestSeq = (weddingId: string): SQL =>
   sql`(SELECT coalesce(max(${rsvpChanges.seq}), 0) FROM ${rsvpChanges} WHERE ${rsvpChanges.weddingId} = ${weddingId} AND ${householdChanges})`;
 
-/** A feed read, failing as {@link RsvpChangeError} rather than as a defect. */
 const read = <A>(run: () => A | Promise<A>) =>
   Effect.tryPromise({
     try: () => Promise.resolve(run()),

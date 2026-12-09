@@ -25,15 +25,7 @@ import { EmptyNote } from "./EmptyNote";
  * page's (`SettingsPage`), so its words show while this section's code loads.
  */
 export function ConnectedAppsSection() {
-  // Through the page cache: the tab shown again draws its last list at once
-  // and reads it again behind it.
   const connections = connectedApps.use(() => []);
-  /**
-   * The list once a read has landed, kept on screen while it is read again
-   * (so a busy Revoke stays where it was), and nothing before the first read
-   * lands or after one fails. It reads `state` first: a failed read throws
-   * when read, which would end the page in its error boundary.
-   */
   const list = () => {
     const state = connections.state;
     return state === "ready" || state === "refreshing" ? connections() : undefined;
@@ -46,7 +38,6 @@ export function ConnectedAppsSection() {
     setError(null);
     setRevoking(clientId);
     try {
-      // Nothing is revoked for an app the read in flight has taken off.
       const shown = await connections.settled();
       if (!shown?.some((app) => app.clientId === clientId)) return;
       await connectionsClient.revoke({ clientId });
@@ -68,9 +59,6 @@ export function ConnectedAppsSection() {
         </Notice>
       </Show>
 
-      {/* The list's place: as many apps' placeholders as it last landed, each
-          at its row's height, until the first read lands; the failure; or the
-          list. */}
       <div aria-busy={connections.busy || undefined}>
         <Show when={connections.state === "errored"}>
           <Notice tone="danger" size="inline" alert>
@@ -130,12 +118,6 @@ export function ConnectedAppsSection() {
                           {revoking() === conn.clientId ? "Revoking…" : "Revoke"}
                         </Button>
                       </div>
-                      {/* The app's own screen for removing the person's data,
-                          in a tab of its own so this page stays as it is. Its
-                          words cut short rather than wrap, so the row keeps
-                          the height its placeholder holds (`AppRowsLoading`),
-                          and name the app, so it needs no description. A row
-                          action's height: 28px from `md`, 40px below it. */}
                       <Show when={removalLink(conn)}>
                         {(href) => (
                           <a

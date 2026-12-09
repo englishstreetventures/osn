@@ -5,14 +5,6 @@ import { join } from "node:path";
 
 import { databaseBefore } from "../test-helpers/archived-chain";
 
-// Data proof for migration 0066, which appends the plus-one columns to
-// `guests`. It must be two ALTER TABLE ADDs and an index, never a rebuild:
-// dropping `guests` under enforced foreign keys cascades into `rsvps`,
-// `guest_events` and `guest_account_links`. Only rows seeded BEFORE the
-// migration can tell the two apart, which the lockstep test cannot.
-//
-// Reads cire/db/migrations-archive/: the live baseline already contains this
-// migration, and replaying history is the point here.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 
 const MIG_0066 = "0066_plus_ones.sql";
@@ -24,8 +16,6 @@ function apply(db: Database, file: string): void {
 const count = (db: Database, table: string): number =>
   (db.query(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
 
-/** The database as 0066 finds it: a household with a guest, an invitation and
- *  a reply, under enforced foreign keys. */
 function beforeMigration(): Database {
   const db = databaseBefore(MIG_0066, { foreignKeys: true });
   db.exec(`
@@ -60,7 +50,6 @@ describe("migration 0066 — plus-ones", () => {
   it("removes a plus-one with the guest who brought them, and allows one per guest", () => {
     const db = beforeMigration();
     apply(db, MIG_0066);
-    // `run`, not `exec`: bun's `exec` does not surface a constraint failure.
     const insertPlusOne = (id: string, name: string) =>
       db.run(
         "INSERT INTO guests (id, family_id, first_name, plus_one_of_guest_id, created_at, updated_at) VALUES (?, 'fam_1', ?, 'g_1', 0, 0)",

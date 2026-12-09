@@ -1,9 +1,3 @@
-/**
- * `@shared/observability` — OSN's single source of truth for logging,
- * metrics, and tracing. Conventions and the rules every feature must follow:
- * wiki/shared/observability/overview.md.
- */
-
 import { Layer } from "effect";
 
 import { loadConfig, type ConfigOverrides, type ObservabilityConfig } from "./config";
@@ -12,7 +6,6 @@ import { makeTracingLayer } from "./tracing/layer";
 
 export { loadConfig, type ObservabilityConfig, type ConfigOverrides } from "./config";
 
-// Logger
 export {
   makeLoggerLayer,
   PrettyLoggerLive,
@@ -21,7 +14,6 @@ export {
   REDACTION_PLACEHOLDER,
 } from "./logger";
 
-// Metrics — re-export the full public surface.
 export {
   createCounter,
   createHistogram,
@@ -48,13 +40,6 @@ export {
   type EventStatus,
 } from "./metrics";
 
-// Tracing
-//
-// `makeTracingLayer` comes straight from `./tracing/layer` rather than the
-// `./tracing` barrel: that barrel is the workerd-safe surface the Workers
-// import, so it deliberately does NOT reach the NodeSdk layer. This root barrel
-// does, through `makeObservabilityLayer` below; a Worker that imports it keeps
-// NodeSdk out of its bundle only because the bundler drops unused exports.
 export { makeTracingLayer, otlpExporterUrl } from "./tracing/layer";
 export {
   installWorkersTracing,
@@ -64,7 +49,6 @@ export {
   type WorkersTracing,
 } from "./tracing";
 
-// Elysia plugin + health routes
 export { observabilityPlugin, healthRoutes, type HealthRoutesOptions } from "./elysia";
 
 /**

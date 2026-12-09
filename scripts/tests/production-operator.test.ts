@@ -1,10 +1,3 @@
-// Holds scripts/production-operator.ts and .github/workflows/production-operator.yml
-// to what they may do with production: which requests each action sends, what
-// each refuses before sending one, and that no path prints a token, a bearer,
-// an account id, a row or a response body. Run logs on this repository are
-// public. Every request goes to a fake `fetch`; nothing here reaches
-// Cloudflare, GitHub or osn-api.
-
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -78,7 +71,6 @@ const ARC_ACCOUNT_EMAIL_SCOPE = "account:email-read";
   /* const ARC_INDENTED_SCOPE = "indented:never"; */
 const ARC_STEP_UP_SCOPE = "step-up:verify";
 `;
-/** graph-internal.ts at a commit without the scope renewal: the fallback's. */
 const GRAPH_BEFORE_RENEW = `const PERMITTED_SCOPES = new Set([
   "graph:read",
   "graph:resolve-account",
@@ -89,12 +81,10 @@ const GRAPH_BEFORE_RENEW = `const PERMITTED_SCOPES = new Set([
   "account:email-read",
 ]);
 `;
-/** The route as the formatter writes it, its path on the line after `.put(`. */
 const RENEW_ROUTE = `      .put(
         "/service-scopes/:serviceId",
         async ({ params, body, headers, set }) => {
 `;
-/** graph-internal.ts at a commit with the scope renewal. */
 const GRAPH = `${GRAPH_BEFORE_RENEW}${RENEW_ROUTE}`;
 
 interface Sent {
@@ -113,7 +103,6 @@ const json = (status: number, body: unknown): Response =>
 const cfOk = (result: unknown): Response =>
   json(200, { success: true, errors: [], messages: [], result });
 
-/** A fake `fetch` answering each request with the next answer its route has queued. */
 function fakeFetch(routes: Record<string, Answer[]>) {
   const sent: Sent[] = [];
   const impl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -196,7 +185,6 @@ function harness(
   };
 }
 
-/** Nothing secret, nothing from a body, nothing that names the account. */
 function expectClean(h: Harness): void {
   const text = h.text();
   for (const value of [
@@ -212,8 +200,6 @@ function expectClean(h: Harness): void {
     expect({ value, printed: text.includes(value) }).toEqual({ value, printed: false });
   }
 }
-
-// ── the window ──────────────────────────────────────────────────────────────
 
 describe("the window", () => {
   const START = "2026-11-16T02:17:49Z";
@@ -272,8 +258,6 @@ describe("the window", () => {
     expect(h.sent).toEqual([]);
   });
 });
-
-// ── count-deletion-fanouts ──────────────────────────────────────────────────
 
 describe("count-deletion-fanouts", () => {
   const LIST = `GET https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database?`;
@@ -383,7 +367,6 @@ describe("count-deletion-fanouts", () => {
     await run(["count-deletion-fanouts"], codes.deps);
     expect(codes.text()).toContain("codes 10000");
 
-    // Only whole-number codes are printed: anything else in `code` is body text.
     const mixed = harness({
       env,
       routes: {
@@ -429,7 +412,6 @@ describe("count-deletion-fanouts", () => {
     expect(down.text()).toContain("the last answered 502");
     expectClean(down);
 
-    // The last try's error decides the message: its class, never its text.
     const unreachable = harness({
       env,
       routes: {
@@ -489,21 +471,17 @@ describe("count-deletion-fanouts", () => {
   });
 });
 
-// ── cire's manage-your-data link ────────────────────────────────────────────
-
 describe("set-cire-manage-data-link", () => {
   const LIST = `GET https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database?`;
   const QUERY = `POST https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${UUID}/query`;
   const env = { CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_API_TOKEN: TOKEN };
   const osnDb = { uuid: UUID, name: OSN_DATABASE, version: "production", num_tables: 40 };
   const ADDRESS = "https://host.cireweddings.com/#/remove-data";
-  /** The answer to one UPDATE … RETURNING client_id, carrying `rows`. */
   const returned = (rows: unknown[]) =>
     cfOk([{ results: rows, success: true, meta: { changes: rows.length, duration: 1 } }]);
   const setLine = `Setting manage_data_url of client ${CIRE_CLIENT_ID} in ${OSN_DATABASE} to ${ADDRESS}.`;
   const AGAIN = "Dispatching again is safe";
 
-  /** osn's schema, migrated through osn/db's whole chain, with cire's row and one other. */
   function osnSchema(withCire: boolean): Database {
     const db = new Database(":memory:");
     db.exec("PRAGMA foreign_keys = ON");
@@ -591,7 +569,6 @@ describe("set-cire-manage-data-link", () => {
       { client_id: CIRE_CLIENT_ID, manage_data_url: ADDRESS },
       { client_id: "cid_other", manage_data_url: null },
     ]);
-    // A second run sets the same value and returns the row again.
     expect(db.query(SET_MANAGE_DATA_SQL).all(ADDRESS, CIRE_CLIENT_ID)).toHaveLength(1);
 
     const empty = osnSchema(false);
@@ -648,8 +625,6 @@ describe("set-cire-manage-data-link", () => {
       expectClean(h);
     }
 
-    // D1 refuses a statement naming a column osn-db-prod lacks, writing
-    // nothing; an answer that is not Cloudflare's envelope is refused the same way.
     for (const [answer, said] of [
       [
         json(400, {
@@ -669,7 +644,6 @@ describe("set-cire-manage-data-link", () => {
       expectClean(refused);
     }
 
-    // A listing that fails sends no update.
     const unlisted = harness({ env, routes: { [LIST]: [cfOk([])] } });
     expect(await run(["set-cire-manage-data-link"], unlisted.deps)).toBe(1);
     expect(unlisted.sent.map((s) => s.method)).toEqual(["GET"]);
@@ -685,8 +659,6 @@ describe("set-cire-manage-data-link", () => {
     }
   });
 });
-
-// ── the scopes production cire-api signs with ───────────────────────────────
 
 describe("plan-register", () => {
   const env = { GITHUB_TOKEN: GH_TOKEN, GITHUB_REPOSITORY: "englishstreetventures/osn" };
@@ -827,8 +799,6 @@ describe("plan-register", () => {
   });
 });
 
-// ── register-cire-arc ───────────────────────────────────────────────────────
-
 describe("register-cire-arc", () => {
   const RENEW = `PUT https://${PRODUCTION_HOSTS.osnApi}/graph/internal/service-scopes/cire-api`;
   const REGISTER = `POST https://${PRODUCTION_HOSTS.osnApi}/graph/internal/register-service`;
@@ -840,9 +810,6 @@ describe("register-cire-arc", () => {
     GITHUB_TOKEN: GH_TOKEN,
     GITHUB_REPOSITORY: "englishstreetventures/osn",
   };
-  // While production osn-api predates the scope renewal, the action registers
-  // a throwaway key and revokes it; englishstreetventures/osn#2432 removes the
-  // path and the tests that hold it.
   const before = {
     env: { ...env, EXPECTED_METHOD: "fallback" },
     show: (_: string, path: string) =>
@@ -858,8 +825,6 @@ describe("register-cire-arc", () => {
     expect(h.sent.map((s) => `${s.method} ${s.url}`)).toEqual([`${REGISTER}`, `${REVOKE}${KID}`]);
     for (const s of h.sent) {
       expect(s.headers.get("authorization")).toBe(`Bearer ${BEARER}`);
-      // Cloudflare's Bot Fight Mode answers a runner's request that carries
-      // Bun's own user agent in osn-api's place (scripts/smoke-check.ts).
       expect(s.headers.get("user-agent")).toBe(CI_USER_AGENT);
       expect(s.redirect).toBe("manual");
     }
@@ -968,7 +933,6 @@ describe("register-cire-arc", () => {
     expect(odd.text()).toContain("Cloudflare answered in osn-api's place (cf-mitigated);");
     expectClean(odd);
 
-    // One word, but longer than the 20 characters a Cloudflare value needs.
     const long = "abcdefghijklmnopqrstu";
     const longer = harness({
       ...before,
@@ -981,10 +945,6 @@ describe("register-cire-arc", () => {
     expect(longer.text()).not.toContain(long);
   });
 
-  // The action runs beside INTERNAL_SERVICE_SECRET or the production
-  // Cloudflare token with `bun --no-install`. Every module it can load,
-  // dynamic imports included, imports only repository files, Node built-ins
-  // and Bun's, so no package code is fetched or run beside them.
   test("R14: everything the script can load imports no package", () => {
     const transpiler = new Bun.Transpiler({ loader: "ts" });
     const seen = new Set<string>();
@@ -1100,11 +1060,6 @@ describe("register-cire-arc", () => {
     expectClean(h);
   });
 
-  // register-cire-arc reaches cire-api's own key only because osn-api keeps
-  // a service's scopes on the service: the registration upserts them by
-  // serviceId alone, and verification joins every key of a service to that
-  // one row. If scopes ever move onto the key, the action changes nothing
-  // while reporting success, and this fails first.
   test("R12: osn-api keeps a service's scopes on the service row, which the throwaway-key renewal relies on", () => {
     const route = readRepo("osn/api/src/routes/graph-internal.ts");
     expect(route).toMatch(
@@ -1184,7 +1139,6 @@ describe("register-cire-arc", () => {
       ],
       [json(409, { error: CANARY }), "answered 409. osn-api refused the renewal."],
       [json(409, { error: "unknown_service " }), "answered 409. osn-api refused the renewal."],
-      // A token counts only under the status osn-api sends it with.
       [json(409, { error: "unknown_service" }), "answered 409. osn-api refused the renewal."],
       [
         json(404, { error: "no_live_key" }),
@@ -1227,14 +1181,10 @@ describe("register-cire-arc", () => {
   });
 
   test("N4: the method the approved job derives must be the one the check job showed, both ways, and EXPECTED_METHOD must be one of the two", async () => {
-    // osn-api moved forward between check and approval: the approver was told
-    // a throwaway key, and the run would send a PUT.
     const forward = harness({ env: { ...env, EXPECTED_METHOD: "fallback" } });
     expect(await run(["register-cire-arc"], forward.deps)).toBe(1);
     expect(forward.text()).toContain("by the renew method, not the fallback method");
     expect(forward.sent).toEqual([]);
-    // osn-api moved back: the approver was told no key, and the run would
-    // register one.
     const back = harness({ ...before, env });
     expect(await run(["register-cire-arc"], back.deps)).toBe(1);
     expect(back.text()).toContain("by the fallback method, not the renew method");
@@ -1335,10 +1285,6 @@ describe("register-cire-arc", () => {
     expect(zapToml.env.production.d1_databases.map((d) => d.database_name)).toEqual([ZAP_DATABASE]);
   });
 });
-
-// ── the command line ────────────────────────────────────────────────────────
-
-// ── change notices ──────────────────────────────────────────────────────────
 
 const NOTICE_ID = "privacy-2027-01";
 const NOTICE_REGISTRY = {
@@ -1964,8 +1910,6 @@ describe("plan-display-names and normalise-display-names", () => {
       },
     });
     expect(await run(["normalise-display-names"], h.deps)).toBe(0);
-    // Until an answer names the run, no call carries an id: osn-api starts
-    // a run again, which ends one the lost call may have started.
     expect(bodies(h)).toEqual([
       { dryRun: false },
       { dryRun: false },
@@ -1973,7 +1917,6 @@ describe("plan-display-names and normalise-display-names", () => {
       { dryRun: false, runId: RUN },
       { dryRun: false, runId: RUN },
     ]);
-    // A good answer resets the tries; busy changed nothing and is not lost.
     expect(waits).toEqual([5_000, 5_000, 10_000]);
     expect(h.text()).toContain("calls whose answer was lost: 2.");
     expect(h.text()).toContain(", finished.");
@@ -2000,14 +1943,11 @@ describe("plan-display-names and normalise-display-names", () => {
   });
 });
 
-// ── replay-deletions ────────────────────────────────────────────────────────
-
 describe("check-replay and replay-deletions", () => {
   const OSN_SECRET = "osn-replay-secret-for-tests-0123456789abcdef";
   const ZAP_SECRET = "zap-replay-secret-for-tests-0123456789abcdef";
   const OSN_URL = `POST https://${PRODUCTION_HOSTS.osnApi}${REPLAY.path}`;
   const ZAP_URL = `POST https://${PRODUCTION_HOSTS.zapApi}${REPLAY.path}`;
-  /** A restore point a day before NOW, and the restore finished an hour later. */
   const SINCE = "2026-11-18T06:00:00Z";
   const RESTORED = "2026-11-18T07:00:00Z";
   const HOLD = "c".repeat(32);
@@ -2045,7 +1985,6 @@ describe("check-replay and replay-deletions", () => {
       operatorList: 2,
       holdsList: null,
       sweepsStopped: true,
-      // Never read, never printed.
       note: CANARY,
       ...extra,
     });
@@ -2405,8 +2344,6 @@ describe("the command line", () => {
   });
 });
 
-// ── the workflow ────────────────────────────────────────────────────────────
-
 interface Step {
   readonly name?: string;
   readonly id?: string;
@@ -2517,7 +2454,6 @@ describe("the workflow", () => {
         secrets: ["OSN_DELETION_REPLAY_SECRET", "ZAP_DELETION_REPLAY_SECRET"],
       },
     ]);
-    // Each secret reaches the step only for its own product.
     const replayEnv = steps("replay-deletions").find((step) => step.run?.includes("scripts/"))?.env;
     expect(replayEnv?.OSN_DELETION_REPLAY_SECRET).toBe(
       "${{ inputs.product == 'osn' && secrets.OSN_DELETION_REPLAY_SECRET || '' }}",
@@ -2706,16 +2642,11 @@ describe("the workflow", () => {
       WINDOW_START: "${{ inputs.window_start }}",
       WINDOW_END: "${{ inputs.window_end }}",
     });
-    // The address is code at the run's one commit, which both jobs check out,
-    // so the approved job needs nothing from the check job but its success.
     expect(scriptSteps("set-cire-manage-data-link")).toHaveLength(1);
     expect(scriptSteps("set-cire-manage-data-link")[0]?.env).toEqual({
       CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
       CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
     });
-    // The lookup reads deployment records, and the scopes at older commits,
-    // which only the registration needs: the count's check takes one commit.
-    // `0` is false in an expression, so the condition is on the other side.
     const depth = (job: string) =>
       steps(job).find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"];
     expect(depth("check")).toBe(

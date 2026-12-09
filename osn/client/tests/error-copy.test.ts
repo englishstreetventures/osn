@@ -6,34 +6,28 @@ import { describeAuthError, type AuthErrorContext } from "../src/error-copy";
 import { AuthExpiredError, ProfileManagementError } from "../src/errors";
 import { LoginError } from "../src/login";
 
-/**
- * Every `(status, code)` a client of this package can receive, kept here
- * rather than imported from `src`, so a code the map drops shows up as a
- * failing row. `undefined` is a body with no usable `error` field.
- */
 const SERVER_ANSWERS: ReadonlyArray<readonly [status: number, code: string | undefined]> = [
-  [400, "invalid_request"], // osn/api/src/lib/public-error.ts:95-98,118-119
-  [400, "turnstile_failed"], // osn/api/src/routes/auth/context.ts:213
-  [400, "handle_mismatch"], // osn/api/src/routes/account-erasure.ts:151
-  [400, "login_required"], // osn/api/src/routes/auth/oidc.ts:562
-  [400, "profile_limit_reached"], // osn/api/src/lib/public-error.ts:102-103
-  [401, "unauthorized"], // every bearer-gated route
-  [401, "invalid_client"], // osn/api/src/routes/auth/oidc.ts:562
-  [403, "step_up_required"], // e.g. osn/api/src/routes/auth/passkey-management.ts
-  [403, "forbidden"], // osn/api/src/lib/origin-guard.ts:117,123
-  [404, "not_found"], // osn/api/src/routes/auth/oidc.ts:822
-  [404, "invalid_request"], // osn/api/src/routes/auth/oidc.ts:433
-  [404, "invalid_client"], // osn/api/src/routes/auth/oidc.ts:440
-  [409, "session_stale"], // osn/api/src/routes/auth/passkey-enroll.ts:172
-  [422, "age_restricted"], // osn/api/src/lib/public-error.ts:90-94
-  [422, undefined], // framework body validation: no `error` field
-  [429, "rate_limited"], // osn/api/src/routes/auth/context.ts:175,185
-  [500, "internal_error"], // osn/api/src/lib/public-error.ts:104-105
-  [502, undefined], // a non-JSON page from the edge
-  [503, "temporarily_unavailable"], // osn/api/src/lib/public-error.ts:108-109
+  [400, "invalid_request"],
+  [400, "turnstile_failed"],
+  [400, "handle_mismatch"],
+  [400, "login_required"],
+  [400, "profile_limit_reached"],
+  [401, "unauthorized"],
+  [401, "invalid_client"],
+  [403, "step_up_required"],
+  [403, "forbidden"],
+  [404, "not_found"],
+  [404, "invalid_request"],
+  [404, "invalid_client"],
+  [409, "session_stale"],
+  [422, "age_restricted"],
+  [422, undefined],
+  [429, "rate_limited"],
+  [500, "internal_error"],
+  [502, undefined],
+  [503, "temporarily_unavailable"],
 ];
 
-/** `AuthorizeErrorCode`s at each status `authorize.ts` builds them with. */
 const AUTHORIZE_ANSWERS: ReadonlyArray<readonly [AuthorizeErrorCode, number]> = [
   ["invalid_request", 400],
   ["invalid_request", 404],
@@ -68,7 +62,6 @@ const WAIT = describeAuthError(api(429));
 const SESSION = describeAuthError(api(401, "unauthorized"));
 const AGE = describeAuthError(api(422, "age_restricted"));
 
-/** Every sentence the map can return, gathered by walking its inputs. */
 function everySentence(): Set<string> {
   const sentences = new Set<string>([GENERAL, CONNECTION, WAIT, SESSION]);
   const statuses = [0, 200, 400, 401, 403, 404, 409, 418, 422, 429, 500, 502, 503];
@@ -181,7 +174,6 @@ describe("describeAuthError", () => {
     expect(WAIT.toLowerCase()).not.toMatch(/minute|hour|second/);
   });
 
-  // A copy test, not a redaction: #2044 replaces it with E2E checks or keeps it with a reason.
   it("C7: every status and code a client receives has a sentence", () => {
     const errors: unknown[] = [
       ...SERVER_ANSWERS.map(([status, code]) => api(status, code)),
@@ -196,11 +188,6 @@ describe("describeAuthError", () => {
     }
   });
 
-  /**
-   * The server answers whose code has a sentence of its own, unlike the one
-   * its status alone gets. A code keyed under the wrong status falls back to
-   * the status's sentence there, and fails the first loop below.
-   */
   const OWN_SENTENCE: ReadonlyArray<readonly [status: number, code: string]> = [
     [400, "turnstile_failed"],
     [400, "handle_mismatch"],
@@ -214,7 +201,6 @@ describe("describeAuthError", () => {
     [422, "age_restricted"],
   ];
 
-  // A copy test, not a redaction: #2044 replaces it with E2E checks or keeps it with a reason.
   it("C7: a code with a sentence of its own gets it, and every other code its status's", () => {
     for (const [status, code] of OWN_SENTENCE) {
       for (const context of CONTEXTS) {
@@ -234,8 +220,6 @@ describe("describeAuthError", () => {
     }
   });
 
-  // A copy test, not a redaction: #2044 replaces it with E2E checks or keeps it with a reason.
-  // A copy test, not a redaction: #2044 replaces it with E2E checks or keeps it with a reason.
   it("C7: each context gets its own sentence for a refused input, and a 409 its own", () => {
     const refused = CONTEXTS.map((context) =>
       describeAuthError(api(400, "invalid_request"), context),
@@ -256,7 +240,6 @@ describe("describeAuthError", () => {
     expect(describeAuthError(new SyntaxError("Unexpected token <"))).toBe(GENERAL);
   });
 
-  // A copy test, not a redaction: #2044 replaces it with E2E checks or keeps it with a reason.
   it("C9: an expired session gets the session sentence", () => {
     expect(SESSION.toLowerCase()).toContain("sign in");
     expect(describeAuthError(new AuthExpiredError({}))).toBe(SESSION);
@@ -293,7 +276,6 @@ describe("describeAuthError", () => {
     }
   });
 
-  // A copy test, not a redaction: #2044 replaces it with E2E checks or keeps it with a reason.
   it("C11: a 2xx the client could not use gets the general sentence", () => {
     expect(describeAuthError(api(200))).toBe(GENERAL);
     expect(describeAuthError(api(204))).toBe(GENERAL);
@@ -332,9 +314,6 @@ describe("describeAuthError", () => {
     }
   });
 
-  // The server may have taken a code whose answer never came, and it refuses
-  // that code again as a replay that counts toward the lockout, so the line
-  // asks for a new one.
   it("C15: a code that got no answer asks for a new code; other contexts keep the connection sentence", () => {
     const noAnswer = describeAuthError(api(0), "code");
     expect(noAnswer).not.toBe(CONNECTION);

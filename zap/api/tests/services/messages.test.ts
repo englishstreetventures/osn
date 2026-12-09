@@ -70,8 +70,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // ── Validation error paths ──────────────────────────────────────────
-
   it.effect("sendMessage fails with ValidationError for oversized ciphertext", () =>
     Effect.gen(function* () {
       const chat = yield* seedChat({ type: "group" });
@@ -79,7 +77,7 @@ describe("messages service", () => {
 
       const result = yield* Effect.result(
         sendMessage(chat.id, "usr_alice", {
-          ciphertext: "X".repeat(262_145), // exceeds MAX_CIPHERTEXT_LENGTH
+          ciphertext: "X".repeat(262_145),
           nonce: "bm9uY2U=",
         }),
       );
@@ -90,48 +88,33 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // ── Cursor pagination ────────────────────────────────────────────────
-
   it.effect("listMessages supports cursor-based pagination", () =>
     Effect.gen(function* () {
       const chat = yield* seedChat({ type: "group" });
       yield* seedMember(chat.id, "usr_alice", "admin");
 
-      // Seed 5 messages with distinct second-granularity timestamps
-      // (SQLite stores timestamps as integer seconds).
       const baseTime = new Date("2030-01-01T00:00:00.000Z").getTime();
       for (let i = 0; i < 5; i++) {
-        yield* seedMessage(
-          chat.id,
-          "usr_alice",
-          `msg${i}`,
-          new Date(baseTime + i * 1000), // 1 second apart
-        );
+        yield* seedMessage(chat.id, "usr_alice", `msg${i}`, new Date(baseTime + i * 1000));
       }
 
-      // First page: get 2 newest messages.
       const page1 = yield* listMessages(chat.id, "usr_alice", { limit: 2 });
       expect(page1).toHaveLength(2);
-      // Newest first — should be msg4, msg3.
       expect(page1[0]!.ciphertext).toBe("msg4");
       expect(page1[1]!.ciphertext).toBe("msg3");
 
-      // Second page: use last message ID as cursor.
       const cursor = page1[1]!.id;
       const page2 = yield* listMessages(chat.id, "usr_alice", { limit: 2, cursor });
       expect(page2).toHaveLength(2);
       expect(page2[0]!.ciphertext).toBe("msg2");
       expect(page2[1]!.ciphertext).toBe("msg1");
 
-      // Third page: should get only 1 remaining message.
       const cursor2 = page2[1]!.id;
       const page3 = yield* listMessages(chat.id, "usr_alice", { limit: 2, cursor: cursor2 });
       expect(page3).toHaveLength(1);
       expect(page3[0]!.ciphertext).toBe("msg0");
     }).pipe(Effect.provide(createTestLayer())),
   );
-
-  // ── cursor scoping ───────────────────────────────────────────────────────
 
   it.effect("listMessages rejects an unknown cursor instead of returning page 1", () =>
     Effect.gen(function* () {
@@ -164,7 +147,6 @@ describe("messages service", () => {
         new Date("2030-01-01T00:00:00Z"),
       );
 
-      // A cursor minted in chat B must not paginate chat A.
       const result = yield* Effect.result(
         listMessages(chatA.id, "usr_alice", { cursor: foreign.id }),
       );
@@ -174,8 +156,6 @@ describe("messages service", () => {
       }
     }).pipe(Effect.provide(createTestLayer())),
   );
-
-  // ── c2b message functions ─────────────────────────────────────────────────
 
   it.effect("sendC2bMessage stores plaintext body, null ciphertext/nonce", () =>
     Effect.gen(function* () {
@@ -190,9 +170,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The read route's half of the non-disclosure property. It carries the same
-  // comment as `sendMessage` and the same risk on the same public surface —
-  // and is the more attractive probe of the two, needing no request body.
   it.effect("listMessages does not disclose the class to a non-member", () =>
     Effect.gen(function* () {
       const chat = yield* provisionC2bChat({
@@ -205,9 +182,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The read half. Without it the public route serves a c2b chat's plaintext
-  // `body` to any member, going round the ARC-gated `chat:c2b` reader that is
-  // supposed to be the only way to it.
   it.effect("listMessages fails NotC2cChat on a c2b chat", () =>
     Effect.gen(function* () {
       const chat = yield* provisionC2bChat({
@@ -222,11 +196,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The mirror of the c2b send's NotC2bChat case below. `class` is the
-  // encryption and visibility contract: a ciphertext row inside a c2b chat is
-  // dropped from the DSAR export (which filters on a non-null body) and
-  // rendered as an empty string by the internal reader, so it escapes both the
-  // export and moderation in the one chat class that promises both.
   it.effect("sendMessage fails NotC2cChat on a c2b chat", () =>
     Effect.gen(function* () {
       const chat = yield* provisionC2bChat({
@@ -244,11 +213,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The guard runs AFTER the membership check, so a non-member learns nothing
-  // about the chat's class. This is a public route: answering "not a c2c
-  // chat" to any authenticated stranger holding a chat id would tell them
-  // which ids are commercial. `sendC2bMessage` orders it the other way round
-  // because that route is ARC-gated and only cire reaches it.
   it.effect("sendMessage does not disclose the class to a non-member", () =>
     Effect.gen(function* () {
       const chat = yield* provisionC2bChat({
@@ -329,9 +293,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Same contract as listMessages. Falling back to page 1 sends a paginating
-  // caller round the same page for ever, and it cannot tell that from a
-  // genuinely short history.
   it.effect("listC2bMessages rejects an unknown before cursor", () =>
     Effect.gen(function* () {
       const chat = yield* provisionC2bChat({
@@ -348,8 +309,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A cursor belonging to a different chat is unknown *to this chat*, so it
-  // takes the same branch — the lookup is scoped by chatId.
   it.effect("listC2bMessages rejects a cursor from another chat", () =>
     Effect.gen(function* () {
       const mine = yield* provisionC2bChat({
@@ -371,9 +330,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Both send paths return the row they wrote instead of reading it back.
-  // That is only safe while the returned object matches what the database
-  // actually stored — including `createdAt`, which is stored as whole seconds.
   it.effect("sendC2bMessage returns exactly what a later read returns", () =>
     Effect.gen(function* () {
       const chat = yield* provisionC2bChat({
@@ -387,11 +343,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The keyset's whole point: a page boundary that lands inside a run of
-  // messages sharing one second must not skip the rest of that second.
-  // `created_at` has second resolution, so a strict `createdAt <` alone would
-  // lose them for ever — this case pages through five messages written at the
-  // same instant and asserts every one comes back exactly once.
   it.effect("listC2bMessages pages through messages sharing one second", () =>
     Effect.gen(function* () {
       const chat = yield* provisionC2bChat({
@@ -440,10 +391,6 @@ describe("messages service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The cursor branch across distinct seconds: the first page comes
-  // newest-first, and a valid `before` cursor returns only the rows older than
-  // it. The same-second case above pages with `before` too, but its messages
-  // share one timestamp and it sorts what it saw, so it cannot see the order.
   it.effect("listC2bMessages returns the page after a valid cursor", () =>
     Effect.gen(function* () {
       const chat = yield* provisionC2bChat({

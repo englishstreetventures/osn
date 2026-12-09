@@ -1,20 +1,3 @@
-/**
- * The token grant against osn-api's own code and its description of itself.
- *
- * The client reads a refused grant as "status unknown" from the text osn-api
- * puts in the body's `message`, and names the active profile in a field the
- * route must accept; after deleting the active profile, that is the default
- * profile `POST /profiles/delete` answers with. These live in osn-api, so
- * this file builds each from osn-api's own source: the message from
- * `ROTATION_RACE_MESSAGE` and `DatabaseError` printed the way the route
- * prints them (`String(e)`), and the fields from `shared/openapi/osn.json`,
- * which CI regenerates from the routes. If either side changes alone, this
- * file fails.
- *
- * Reads files outside the package, so it runs as the `repo` project
- * (`test:repo`), which turbo reruns when those files change.
- */
-
 import { Effect, Option, type Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -41,7 +24,6 @@ function jwt(claims: object): string {
   return `${enc({ alg: "none" })}.${enc(claims)}.sig`;
 }
 
-/** A page whose stored account names `SUB` and which holds no token yet, so its first call renews. */
 function seeded(): Layer.Layer<Storage> {
   const storage = createEphemeralStorage();
   const account = { hasSession: true, activeProfileId: SUB };
@@ -60,7 +42,6 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-/** What `POST /token` answers a grant it makes for `SUB`. */
 function granted(): Response {
   const now = Math.floor(Date.now() / 1000);
   return json(200, {
@@ -81,7 +62,6 @@ describe("a refused grant osn-api marks as 'status unknown'", () => {
       if (String(input) !== `${ISSUER}/token`) return json(200, { ok: true });
       grants += 1;
       if (grants === 1) {
-        // What `POST /token` answers a failed grant with (routes/auth/tokens.ts).
         return json(400, { error: "invalid_grant", message: String(failure) });
       }
       return granted();
@@ -117,8 +97,6 @@ describe("the grant's profile_id", () => {
 
     expect(Object.keys(body.schema.properties)).toContain("profile_id");
 
-    // The client's own renewal: it names the profile, and sends no field the
-    // route does not accept.
     let sent = "";
     vi.stubGlobal(
       "fetch",
@@ -166,8 +144,6 @@ describe("the grant's profile_id", () => {
 
     expect(answer.schema.required).toContain("default_profile_id");
 
-    // An answer holding only the fields the route must send still names the
-    // default profile to the client's decoder.
     const named = "usr_default00002";
     const minimal = Object.fromEntries(
       (answer.schema.required ?? []).map((field) => [

@@ -8,16 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import LegalLayout from "../src/legal-layout.astro";
 import { unmarkedTypeSizes } from "./test-support/type-literals";
 
-/**
- * The legal pages' document, rendered by Astro's container API: its title in
- * the tab, with the site's name where one is given; the way back only where a
- * site has one; and each of the four slots a site fills, in its place. Then
- * the draft banner's look, which the pages' own legal test relies on being
- * drawn: a page publishing a placeholder must show it.
- */
-
 let container: AstroContainer;
-/** One window for every parse: Astro renders under Node, not in a DOM. */
 const window = new Window();
 beforeAll(async () => {
   container = await AstroContainer.create();
@@ -83,13 +74,9 @@ describe("LegalLayout's styles", () => {
   const style = source.slice(source.indexOf("<style"));
 
   it("draws the page's rules globally, where the pages' own markup is", () => {
-    // The banner, the headings and the placeholders are the page's markup, in
-    // the default slot, which a scoped rule would not reach.
     expect(source).toContain("<style is:global>");
   });
 
-  /** The gold and the body ink are close, so a link inside a sentence is
-   *  marked by its underline, never by colour alone (WCAG 1.4.1). */
   it("underlines a link inside the text", () => {
     const rule =
       style.match(/\.legal p:not\(\.legal-back\) a,\s*\.legal li a \{([^}]*)\}/)?.[1] ?? "";

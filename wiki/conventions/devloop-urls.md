@@ -7,7 +7,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[contributing]]"
   - "[[passkey-primary]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Devloop URLs
@@ -77,6 +77,11 @@ flowchart LR
 ```
 
 No app source knows portless exists; every app keeps reading the variables it already read. Those values win over `.env`, because under portless a `localhost:4321` origin names a host nothing is listening on.
+
+Two details of [`@shared/dev-urls`](../../shared/dev-urls/src/index.ts):
+
+- **The launcher hands over its process.** `dev-env` starts the dev server with `process.execve` (Bun 1.3.14 and later; not on Windows), so the server keeps the pid portless and turbo signal. Where `execve` is missing it runs the server as a child and passes signals on; `DEV_ENV_NO_EXECVE` forces that path. Its banners go to stderr.
+- **The app name is found from the end.** A branch prefix can repeat the app's name — on a branch called `cire`, `@cire/landing` is served at `cire.cire.localhost` — so the split uses `lastIndexOf`, not `indexOf`.
 
 ## Adding an app
 

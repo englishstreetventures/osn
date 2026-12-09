@@ -54,8 +54,6 @@ function household(members: FamilyMember[], rsvps: RsvpSummary[] = []): ClaimRes
   return { publicId: "LEE-OAK-AB12", familyName: "Lee", members, events: [], rsvps };
 }
 
-/** Render the prompt over a live copy of the household, as a page owns it:
- *  `onChange` updates are applied and flow back in. */
 function renderPrompt(initial: ClaimResult, closed = false) {
   const [result, setResult] = createSignal(initial);
   const view = render(() => (
@@ -115,7 +113,6 @@ describe("PlusOnePrompt — who is asked", () => {
     renderPrompt(household([bo]));
     expect(screen.getByRole("heading", { name: "Bringing a guest" })).toBeTruthy();
     expect(screen.getByText(/You're welcome to bring a guest/)).toBeTruthy();
-    // Their own name is not the prompt's label: there is only one of them.
     expect(screen.queryByText("Bo's guest")).toBeNull();
   });
 
@@ -137,10 +134,6 @@ describe("PlusOnePrompt — who is asked", () => {
     }
   });
 
-  /**
-   * The person named never sees the invite, so the household is the only way
-   * the privacy notice reaches them (GDPR Art. 14).
-   */
   it("asks the household to share the privacy notice with their guest", () => {
     renderPrompt(household([bo]));
     const link = screen.getByRole("link", {
@@ -177,8 +170,6 @@ describe("PlusOnePrompt — naming a guest", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  // Focus goes back to the first-name box, so the box has to name the line
-  // under the form; a refusal from the server is not the box's.
   it("names the first-name box by its refusal, and only by its own", async () => {
     renderPrompt(household([bo]));
     expect(firstName().hasAttribute("aria-describedby")).toBe(false);
@@ -218,8 +209,6 @@ describe("PlusOnePrompt — naming a guest", () => {
     expect(screen.getByText("Alex")).toBeTruthy();
   });
 
-  // This page showed no guest, but another device had named one: the "add"
-  // renamed them, and their dietary answers went with the old name.
   it("says so when adding over another device's guest cleared their dietary answers", async () => {
     fetchMock.mockResolvedValue(json(200, savedSam({ created: false, dietaryCleared: true })));
     renderPrompt(household([bo]));
@@ -375,8 +364,6 @@ describe("PlusOnePrompt — a named guest", () => {
     expect(result().rsvps).toHaveLength(1);
   });
 
-  // Without permission the row goes with the guest, and the prompt with it
-  // when that was the only row: focus and the confirmation must not go too.
   it("keeps focus and says so when a guest the member may no longer bring is removed", async () => {
     fetchMock.mockResolvedValue(json(200, { removed: true }));
     const { result } = renderPrompt(household([{ ...bo, plusOneAllowed: false }, sam]));

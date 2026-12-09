@@ -1,14 +1,3 @@
-/**
- * The stack-database helpers in `support/fixtures.ts` against a server's write.
- *
- * Every stack database uses SQLite's rollback journal, so while a server
- * commits a write, any other connection to the file is refused with
- * `database is locked` unless it waits. Each test holds a write transaction
- * open here, has a second process call a helper, and commits once that
- * process is about to: the helper has to wait out the lock and then see the
- * committed row. The tests show that the helpers wait, not for how long:
- * holding the lock for a set time would mean sleeping on the real clock.
- */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
@@ -17,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const FIXTURES = join(import.meta.dir, "support/fixtures.ts");
-/** Above the helpers' five-second wait, so a helper that gives up fails with its own message. */
 const TEST_TIMEOUT_MS = 15_000;
 
 const dir = mkdtempSync(join(tmpdir(), "e2e-fixtures-"));
@@ -29,7 +17,6 @@ interface Outcome {
   err: string;
 }
 
-/** A new database at `<name>.db` holding one note, `before`. */
 function scratch(name: string): string {
   const path = join(dir, `${name}.db`);
   const db = new Database(path, { create: true });
@@ -39,18 +26,6 @@ function scratch(name: string): string {
   return path;
 }
 
-/**
- * Opens a write transaction on `path` that changes the note to `after`, runs
- * `call` in a new Bun process with `queryOne`, `writeRow` and `path` in scope,
- * and commits once that process prints `calling`. Its stdout ends with the
- * call's result as JSON, or `error: <message>`.
- *
- * Before `calling`, the process reads the file once with no wait and stops
- * unless SQLite refuses the read. That shows the lock holds in the caller's
- * own process just before the call. It also loads SQLite there: a process's
- * first open takes about a millisecond, long enough for the commit to land
- * first, and the helper would then meet no lock at all.
- */
 async function whileLocked(path: string, call: string): Promise<Outcome> {
   const writer = new Database(path);
   writer.exec("BEGIN EXCLUSIVE");

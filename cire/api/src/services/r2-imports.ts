@@ -1,21 +1,5 @@
 import { Context, Data, Effect } from "effect";
 
-// Local R2 surface — narrow to the methods we touch. The Cloudflare Workers
-// `R2Bucket` type satisfies this structurally; the in-memory stub used in
-// tests implements just these three methods.
-//
-// `put` and `delete` are declared against the REAL backend's resolved type
-// (`R2Object` for a write, `void` for a delete — see the ambient `R2Bucket`
-// from `@cloudflare/workers-types`, listed in `tsconfig.json`'s `types` and
-// used unqualified elsewhere, e.g. `index.ts`), unioned with a bare `void` so
-// a synchronous test stub stays assignable. A bare `void` alone would also
-// say "the caller doesn't need this value", but it would additionally make a
-// real backend's returned promise legal to drop silently (TypeScript's
-// "return value is ignored" rule applies to a bare `void` return, not to
-// `void`/a concrete type inside a `Promise`) — exactly the bug this type
-// exists to catch. Naming `R2Object` instead of `unknown` keeps the promise
-// visible to `await` while still naming what a real write actually resolves
-// to, rather than erasing it.
 export interface R2Bucket {
   put(
     key: string,
@@ -24,8 +8,6 @@ export interface R2Bucket {
   get(
     key: string,
   ): Promise<{ text(): Promise<string> } | null> | { text(): Promise<string> } | null;
-  // Cloudflare R2 accepts a single key or an array (multi-key delete); the
-  // shared reaper (`r2-cleanup.ts`) prefers the array form and falls back.
   delete(keys: string | string[]): Promise<void> | void;
 }
 
@@ -45,11 +27,6 @@ function guestsKey(importId: string): string {
   return `imports/${importId}/guests.csv`;
 }
 
-// Before-image snapshot keys (guest+event editor E3, [[guest-event-editor]] §4):
-// the wedding's current-state CSVs captured at apply time, before the change
-// mutates anything. Kept under a distinct `before/` prefix so they never collide
-// with the uploaded/derived after-sheets and so a bucket listing can tell them
-// apart.
 function beforeEventsKey(importId: string): string {
   return `imports/${importId}/before/events.csv`;
 }
@@ -127,8 +104,6 @@ export function fetchUpload(key: string): Effect.Effect<string, R2Error, R2Servi
   });
 }
 
-// ── Test stub ─────────────────────────────────────────────────────────────────
-
 /**
  * In-memory R2Bucket implementation suitable for unit tests. Mirrors the
  * minimal surface used by `storeUpload` / `fetchUpload`.
@@ -150,9 +125,6 @@ export function createR2Stub(): R2Bucket & { _store: Map<string, string> } {
       if (v === undefined) return null;
       return { text: () => Promise.resolve(v) };
     },
-    // Accept BOTH the single-key and the array (multi-key) delete form, so the
-    // stub matches Cloudflare R2 (which the shared best-effort reaper prefers)
-    // as well as a single-key binding.
     delete(key: string | string[]) {
       if (Array.isArray(key)) for (const k of key) store.delete(k);
       else store.delete(key);

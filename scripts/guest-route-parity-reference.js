@@ -1,34 +1,4 @@
 #!/usr/bin/env node
-/**
- * The reference side of scripts/guest-route-parity.ts: Wrangler's local
- * runtime serving the guest build's generated config, started on Node with
- * `unstable_startWorker`, from the wrangler cire/invites resolves.
- *
- * It is plain JavaScript on Node's built-ins, and imports nothing from the
- * repository's TypeScript, because Wrangler and Miniflare run on Node: Bun
- * replaces the `undici` and `ws` Miniflare is built on. Its types, for the
- * tests that import it under Bun, are in guest-route-parity-reference.d.ts.
- *
- * Every call the Worker makes to `--api-origin` goes to the relay in the
- * parent on 127.0.0.1:<relay-port>, its path and query kept, with the run's
- * token and whether the Worker's own request carried a user agent; the relay
- * sends it on to cire-api. A call to any other origin goes out from here as
- * the Worker sent it. No redirect is followed: the Worker sees each one.
- *
- * Usage, with cire/invites as the working directory:
- *
- *   PARITY_RELAY_TOKEN=<token> node scripts/guest-route-parity-reference.js \
- *     --port <n> --relay-port <n> --api-origin <origin> \
- *     --persist <dir> --env-file <empty file> [--config <wrangler.json>]
- *
- * `--config` defaults to `dist/server/wrangler.json`. The Worker listens on
- * 127.0.0.1:<port> and sees that as its own origin; it has no inspector, no
- * remote bindings, no file watching and no dev registry, and loads only the
- * env file it is given.
- *
- * Exit codes: 2 a usage error; 3 wrangler could not be loaded, or did not
- * start (the reason on stderr); otherwise it serves until it is killed.
- */
 
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -67,10 +37,6 @@ export function makeForward({ apiOrigin, relayPort, token, fetchImpl }) {
   };
 }
 
-/**
- * `error`'s message on one line, followed by each cause's: Wrangler wraps the
- * reason a start fails in a generic error's `cause`.
- */
 function oneLine(error) {
   const messages = [];
   let at = error;
@@ -84,7 +50,6 @@ function oneLine(error) {
     .trim();
 }
 
-/** What a Wrangler DevEnv error event says: a UserError, or `{ source, reason, cause }`. */
 function describeEvent(event) {
   if (event instanceof Error) return oneLine(event);
   const what = [event?.source, event?.reason].filter((part) => typeof part === "string");
@@ -160,7 +125,6 @@ async function main(args) {
     fail(3, `wrangler refused to start: ${oneLine(error)}`);
   }
 
-  // A start-up failure arrives as an error event, not as `ready` rejecting.
   let ready = false;
   worker.raw.on("error", (event) => {
     if (!ready) fail(3, `wrangler failed while starting: ${describeEvent(event)}`);
@@ -174,7 +138,6 @@ async function main(args) {
   ready = true;
 }
 
-/** Whether Node was started on this file, by any path to it, symlinked or not. */
 function startedHere() {
   try {
     const entry = process.argv[1];

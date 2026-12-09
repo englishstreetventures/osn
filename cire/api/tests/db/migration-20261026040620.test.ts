@@ -5,16 +5,6 @@ import { join } from "node:path";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-// Proof for migration 20261026040620_seating_plans, which adds seating plans:
-// every event that has tables gets one selected plan, its tables and seats
-// move into it, and two triggers put a table or seat written without a plan
-// into one. The Worker before it writes exactly such rows, so its statements
-// are replayed here, in the shapes it sends, against the migrated database.
-// The D1 replay of the same file is in d1-integration.test.ts.
-//
-// It is in the long-lived chain, the one dev and production ran, so the chain
-// before it is that directory: the previous baseline and everything after it,
-// in the order wrangler and Alchemy ran them.
 const MIGRATIONS_DIR = join(
   import.meta.dir,
   "..",
@@ -26,8 +16,6 @@ const MIGRATIONS_DIR = join(
 );
 const MIG_SEATING_PLANS = "20261026040620_seating_plans.sql";
 
-/** A file as wrangler sends it, one statement at a time, so a statement
- *  SQLite refuses throws here. */
 function statementsOf(file: string): readonly string[] {
   return migrationStatements(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
 }
@@ -50,11 +38,6 @@ function databaseBeforeSeatingPlans(): Database {
   return db;
 }
 
-/**
- * One wedding as the chain before the plans migration leaves it. The reception has two tables:
- * Ada and Bo at `stb_1`, Cy at `stb_2`. The ceremony has none. Dot is invited
- * to the reception and unseated.
- */
 function seeded(): Database {
   const db = databaseBeforeSeatingPlans();
   db.exec(`
@@ -101,8 +84,6 @@ const tablePlans = (db: Database): Array<{ id: string; plan_id: string | null }>
     plan_id: string | null;
   }>;
 
-/** A second plan at the reception, as the new API would write one: Ada at
- *  `stb_9`, Bo unseated. */
 function addAlternative(db: Database): void {
   db.exec(`
     INSERT INTO seating_plans (id, wedding_id, event_id, name, selected, created_at, updated_at) VALUES
@@ -114,9 +95,6 @@ function addAlternative(db: Database): void {
   `);
 }
 
-// The Worker before the plans migration, in the shapes it sends (cire/api/src/services/seating.ts
-// before plans): every write names its columns without `plan_id`, and finds a
-// seat by `(event_id, guest_id)`.
 const oldWorker = {
   createTable: (db: Database, id: string, eventId: string) =>
     db.run(
@@ -194,8 +172,6 @@ describe("migration 20261026040620_seating_plans — one selected plan per event
 
   it("gives each event of each wedding its own plan, and each table and seat its own event's", () => {
     const db = seeded();
-    // A second event of the same wedding with a table and a seat, and a second
-    // wedding whose one event has a table and a seat.
     db.exec(`
       INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES
         ('stb_cer', 'wed_a', 'evt_cer', 'Front', 4, 0, 1, 1);
@@ -232,7 +208,6 @@ describe("migration 20261026040620_seating_plans — one selected plan per event
     ]);
     expect(new Set(planRows.map((p) => p.id)).size).toBe(3);
     const planOf = Object.fromEntries(planRows.map((p) => [p.event_id, p.id]));
-    // Every table and every seat sits in the plan of its own event.
     expect(
       db
         .query(
@@ -283,7 +258,6 @@ describe("migration 20261026040620_seating_plans — one selected plan per event
       db.run("UPDATE seating_tables SET event_id = 'evt_cer' WHERE id = 'stb_1'"),
     ).toThrow(refused);
     expect(tablePlans(db).find((t) => t.id === "stb_1")?.plan_id).toBe(planOf.evt_rec);
-    // A table in a plan of its own event is taken.
     db.run(
       "INSERT INTO seating_tables (id, wedding_id, event_id, plan_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_ok', 'wed_a', 'evt_cer', 'spl_cer', 'Ok', 8, 0, 2, 2)",
     );
@@ -303,7 +277,6 @@ describe("migration 20261026040620_seating_plans — one selected plan per event
       "seating_assignments_event_guest_idx",
       "seating_assignments_plan_guest_uniq",
     ]);
-    // The invitation's cascade still takes the seat.
     db.run("DELETE FROM guest_events WHERE guest_id = 'g_cy' AND event_id = 'evt_rec'");
     expect(seats(db).map((s) => s.guest_id)).toEqual(["g_ada", "g_bo"]);
   });
@@ -348,8 +321,6 @@ describe("migration 20261026040620_seating_plans — the Worker before it, on th
   it("cannot seat a guest twice in one plan, whatever its own check misses", () => {
     const db = seeded();
     applySeatingPlans(db);
-    // Its NOT EXISTS check, skipped: the plan's unique index refuses the row
-    // the trigger writes the plan into, and the INSERT with it.
     expect(() =>
       db.run(
         "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at) VALUES ('stb_2', 'evt_rec', 'g_ada', 9)",
@@ -364,11 +335,7 @@ describe("migration 20261026040620_seating_plans — the Worker before it, on th
     const db = seeded();
     applySeatingPlans(db);
     addAlternative(db);
-    // Its chart lists every plan's tables as the event's.
     expect(oldWorker.chartTables(db, "evt_rec")).toEqual(["stb_1", "stb_9", "stb_2"]);
-    // A move of a guest seated in both plans writes both rows onto one table,
-    // and the alternative's row would leave its plan: the database refuses it,
-    // by the primary key here and by the `(table_id, plan_id)` key otherwise.
     expect(() => oldWorker.move(db, "stb_2", "evt_rec", "g_ada")).toThrow(
       /UNIQUE constraint failed|FOREIGN KEY constraint failed/,
     );
@@ -378,7 +345,6 @@ describe("migration 20261026040620_seating_plans — the Worker before it, on th
         .map((s) => s.table_id)
         .toSorted(),
     ).toEqual(["stb_1", "stb_9"]);
-    // An unseat clears the guest's seat in every plan.
     expect(oldWorker.unseat(db, "evt_rec", "g_ada")).toHaveLength(2);
     expect(seats(db).filter((s) => s.guest_id === "g_ada")).toEqual([]);
   });

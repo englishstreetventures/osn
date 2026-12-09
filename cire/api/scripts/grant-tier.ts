@@ -1,38 +1,3 @@
-/**
- * Comp/manual plan-tier CLI: an operator moving a wedding to a tier without a
- * purchase — a comp, "contact us" capacity, support goodwill, or lowering a
- * wedding after a refund. NOT a network surface — cire has no inbound route for
- * this; it runs as an operator tool and prints SQL.
- *
- *   bun run cire/api/scripts/grant-tier.ts <weddingId> <gold|crimson> <operator>
- *   bun run cire/api/scripts/grant-tier.ts <weddingId> <ivory|gold|crimson> <operator> --lower
- *
- * Without `--lower` the statement only ever RAISES the tier, exactly as a
- * purchase does: a wedding already on that tier or above it is left untouched,
- * so the SQL is safe to run twice. `--lower` sets the tier outright, which is
- * how a refund takes a wedding back down — a deliberate act, never automatic.
- * Either way the row records `tier_source = 'comp'` and
- * `tier_granted_by = 'script:<operator>'`.
- *
- * `--lower` also marks the wedding's paid purchases of anything above the new
- * tier `refunded`, FIRST, in the same printed SQL. Stripe redelivers a
- * completed session after a failed delivery, and an operator can resend one
- * from the dashboard; the webhook grants nothing for a `refunded` purchase, so
- * the refund holds against its own payment arriving again. Marking before
- * lowering means a delivery landing between the two statements finds the
- * purchase already refunded. Apply all of it in one `--command`.
- *
- * A checkout still open when the wedding is lowered settles on its own: a
- * from-Gold Crimson page paid after a lowering below Gold is refunded, never
- * granted, and any other page paid grants the tier it sold. Expire the
- * wedding's open Checkout Session in the Stripe dashboard first if neither is
- * wanted.
- *
- * Production: from `cire/api`, apply the printed SQL with `wrangler d1 execute
- * cire-db --env production --remote --command "<sql>"`, naming the env as every
- * production D1 command in the deploy runbook does. It is a prod D1 write,
- * which needs explicit human authorisation naming `cire-db` first.
- */
 import { isTier, tiersBelow } from "../src/services/tiers";
 import type { Tier } from "../src/services/tiers";
 import { productsAbove } from "../src/services/upgrades";
@@ -93,7 +58,6 @@ export function tierChangeToSql(change: TierChange): string {
   return `${set} AND tier IN (${below});`;
 }
 
-// Thin main. Guarded so importing the module in tests does not execute it.
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
   const lower = args.includes("--lower");
@@ -104,6 +68,5 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
-  // Print the SQL — the safe, reviewable artefact — rather than writing it.
   process.stdout.write(`${tierChangeToSql(buildTierChange(weddingId, tier, operator, lower))}\n`);
 }
