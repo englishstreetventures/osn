@@ -1954,7 +1954,6 @@ describe("check-replay and replay-deletions", () => {
   const SINCE = "2026-11-18T06:00:00Z";
   const RESTORED = "2026-11-18T07:00:00Z";
   const HOLD = "c".repeat(32);
-  /** The line a cire run ends with, finished or refused. */
   const CIRE_SECRET_OFF =
     "Delete CIRE_DELETION_REPLAY_SECRET from cire-api and from the production Environment now";
   const inputs = (extra: Record<string, string | undefined> = {}) => ({
@@ -2431,6 +2430,35 @@ describe("check-replay and replay-deletions", () => {
     });
     expect(await run(["replay-deletions"], osn.deps)).toBe(1);
     expect(osn.text()).not.toContain("Delete ");
+  });
+
+  test("RP17: a refusal a release fixes has a cire run take the per-run secret off first and put a fresh one after; an osn run only releases", async () => {
+    const cireSteps =
+      "Delete CIRE_DELETION_REPLAY_SECRET from cire-api and from the production Environment, release cire-api, then put a fresh one on both and dispatch again.";
+    for (const [response, hint] of [
+      [
+        () => json(500, { error: "internal", note: CANARY }),
+        "before the hold's migration answers so.",
+      ],
+      [() => json(404, { note: CANARY }), "predates the replay."],
+    ] as const) {
+      const cire = harness({
+        env: inputs({ PRODUCT: "cire" }),
+        routes: { [CIRE_URL]: [response()] },
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["replay-deletions"], cire.deps)).toBe(1);
+      expect(cire.text()).toContain(`${hint} ${cireSteps}`);
+      expect(cire.text()).not.toContain("Release cire-api first");
+      expectNoId(cire);
+
+      const osn = harness({ env: inputs(), routes: { [OSN_URL]: [response()] } });
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["replay-deletions"], osn.deps)).toBe(1);
+      expect(osn.text()).toContain(`${hint} Release osn-api first, then dispatch again.`);
+      expect(osn.text()).not.toContain("OSN_DELETION_REPLAY_SECRET");
+      expectClean(osn);
+    }
   });
 
   test("RP8: the script's literals agree with the routes and services it calls", () => {

@@ -1531,6 +1531,14 @@ async function replayCall(
   }
 }
 
+function releaseFirst(product: Product): string {
+  const api = `${product}-api`;
+  const { secret, perRun } = REPLAY.products[product];
+  return perRun
+    ? `Delete ${secret} from ${api} and from the production Environment, release ${api}, then put a fresh one on both and dispatch again.`
+    : `Release ${api} first, then dispatch again.`;
+}
+
 function replayRefusal(product: Product, answer: ReplayAnswer): string {
   const api = `${product}-api`;
   const { secret, held, perRun } = REPLAY.products[product];
@@ -1549,7 +1557,7 @@ function replayRefusal(product: Product, answer: ReplayAnswer): string {
     case "bucket_unavailable":
       return `${api} answered 503: its deletion-record bucket did not answer. Dispatch again; every step is safe to repeat.`;
     case "internal":
-      return `${api} answered 500. A database restored to before the hold's migration answers so: release ${api} first, then dispatch again.`;
+      return `${api} answered 500. A database restored to before the hold's migration answers so. ${releaseFirst(product)}`;
     default:
       break;
   }
@@ -1563,7 +1571,7 @@ function replayRefusal(product: Product, answer: ReplayAnswer): string {
     return `${api} answered 429: it refused the bearer, and limits refused bearers to 10 a minute from one address. The production Environment's ${secret} is not the value ${api} holds; set one value in both, then dispatch again after a minute.`;
   }
   if (answer.status === 404) {
-    return `${api} answered 404: the Worker production runs predates the replay. Release it first.`;
+    return `${api} answered 404: the Worker production runs predates the replay. ${releaseFirst(product)}`;
   }
   if (answer.status >= 300 && answer.status < 400) {
     return `${api} answered ${answer.status}, a redirect, which this script never follows with the bearer.`;
@@ -1636,7 +1644,6 @@ async function replayDeletions(deps: Deps): Promise<void> {
       ? releaseHolds(deps, inputs, bearer)
       : replayCalls(deps, inputs, bearer));
   } catch (error) {
-    // A refused run leaves a per-run secret in place as a finished one does.
     if (!perRun || !(error instanceof Refusal)) throw error;
     throw new Refusal(`${error.message} ${perRunSecret(inputs.product, "done")}`);
   }
