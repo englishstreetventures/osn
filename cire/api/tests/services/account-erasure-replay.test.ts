@@ -36,6 +36,9 @@ const NOW_S = Math.floor(NOW.getTime() / 1000);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AT_MS = Date.parse("2026-11-28T09:30:15.789Z");
 const UNTIL_MS = NOW.getTime() + DAY_MS;
+const UNTIL = new Date(UNTIL_MS);
+const RESTORE_DAY = UNTIL.toISOString().slice(0, 10);
+const DAY_BEFORE_RESTORE = new Date(UNTIL_MS - DAY_MS).toISOString().slice(0, 10);
 const AT = new Date(Math.floor(AT_MS / 1000) * 1000);
 
 const ACCOUNT = "acc_erased";
@@ -57,13 +60,13 @@ const run = <A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>) =>
 function wedding(
   db: TestDb,
   id: string,
-  opts: { deletedAt?: Date; deletedBy?: string } = {},
+  opts: { deletedAt?: Date; deletedBy?: string; createdAt?: Date } = {},
 ): void {
   insertWedding(db, {
     id,
     slug: `slug-${id}`,
     displayName: `Wedding ${id}`,
-    createdAt: new Date(NOW.getTime() - 90 * DAY_MS),
+    createdAt: opts.createdAt ?? new Date(NOW.getTime() - 90 * DAY_MS),
     deletedAt: opts.deletedAt ?? null,
     deletedByOsnProfileId: opts.deletedBy ?? null,
   });
@@ -82,8 +85,8 @@ function seat(db: TestDb, weddingId: string, profile: string, role: Role, daysAg
     .run();
 }
 
-function notice(db: TestDb, weddingId: string, profile: string): void {
-  db.insert(hostRsvpNotices).values({ weddingId, osnProfileId: profile, updatedAt: NOW }).run();
+function notice(db: TestDb, weddingId: string, profile: string, updatedAt = NOW): void {
+  db.insert(hostRsvpNotices).values({ weddingId, osnProfileId: profile, updatedAt }).run();
 }
 
 function signedIn(db: TestDb, profile: string): void {
@@ -443,9 +446,9 @@ const ATTRIBUTION: ReadonlyArray<
   ["wedding_upgrade_purchases", "created_by_osn_profile_id", (w) => `id = 'upg_${w}'`, DELETED],
 ];
 
-function seedNamed(db: TestDb, w: string, profile: string, linkAccount: string): void {
-  for (const statement of fullWeddingStatements(w, { owner: B, now: NOW })) db.run(statement);
-  const s = NOW_S;
+function seedNamed(db: TestDb, w: string, profile: string, linkAccount: string, now = NOW): void {
+  for (const statement of fullWeddingStatements(w, { owner: B, now })) db.run(statement);
+  const s = Math.floor(now.getTime() / 1000);
   for (const statement of [
     `UPDATE weddings SET updated_by_osn_profile_id = '${profile}', deleted_by_osn_profile_id = '${profile}' WHERE id = '${w}'`,
     `UPDATE guests SET email_attested_by_osn_profile_id = '${profile}' WHERE id = 'gst_${w}'`,
@@ -477,7 +480,21 @@ const cleanUp = (
   scope: "account" | "all_but_payout" | "host",
   dryRun = false,
   profileIds: ReadonlyArray<string> = PROFILES,
-) => run(db, replayCleanUp({ accountId: ACCOUNT, profileIds, scope, dryRun }));
+) => run(db, replayCleanUp({ accountId: ACCOUNT, profileIds, scope, untilMs: UNTIL_MS, dryRun }));
+
+function writtenBy(db: TestDb, w: string, profile: string, at: Date, day: string): void {
+  const s = Math.floor(at.getTime() / 1000);
+  notice(db, w, profile, at);
+  for (const statement of [
+    `INSERT INTO registry_stripe_oauth_states (wedding_id, osn_profile_id, state_hash, expires_at, created_at) VALUES ('${w}', '${profile}', 'hash_${w}_${profile}', ${s + 1_800}, ${s})`,
+    `INSERT INTO realtime_subscribe_budget (osn_profile_id, day, subscribes) VALUES ('${profile}', '${day}', 3)`,
+    `INSERT INTO owner_notice_budget (key, day, sent) VALUES ('actor:${profile}', '${day}', 2)`,
+  ]) {
+    db.run(sql.raw(statement));
+  }
+}
+
+const SCOPES = ["account", "all_but_payout", "host"] as const;
 
 const both = (db: TestDb, table: string, column: string, where: (w: string) => string) => [
   valueOf(db, table, column, where("w_mine")),
@@ -656,6 +673,48 @@ describe("replayCleanUp", () => {
     }
   });
 
+  it("leaves whole every row written in the second the restore finished or since, in each scope, and a dry run counts none of them", async () => {
+    const since = new Date(UNTIL_MS + 30 * DAY_MS);
+    for (const scope of SCOPES) {
+      const db = makeDb();
+      seedNamed(db, "w_mine", P, ACCOUNT, since);
+      writtenBy(db, "w_mine", P2, UNTIL, RESTORE_DAY);
+      const before = snapshot(db);
+
+      expect({ scope, dry: await cleanUp(db, scope, true) }).toEqual({
+        scope,
+        dry: { changed: 0 },
+      });
+      expect({ scope, live: await cleanUp(db, scope) }).toEqual({ scope, live: { changed: 0 } });
+      expect({ scope, same: snapshot(db) === before }).toEqual({ scope, same: true });
+    }
+  });
+
+  it("clears the same rows written the second before the restore finished, and a budget of the day before", async () => {
+    const db = makeDb();
+    seedNamed(db, "w_mine", P, ACCOUNT, new Date(UNTIL_MS - 1000));
+    writtenBy(db, "w_mine", P2, new Date(UNTIL_MS - 1000), DAY_BEFORE_RESTORE);
+    const count = (table: string) => valueOf(db, table, "count(*)", "1 = 1");
+
+    await cleanUp(db, "account");
+
+    for (const [table, column, where, after] of ATTRIBUTION) {
+      expect({ table, column, value: valueOf(db, table, column, where("w_mine")) }).toEqual({
+        table,
+        column,
+        value: after,
+      });
+    }
+    expect({
+      links: count("guest_account_links"),
+      mark: valueOf(db, "rsvps", "submitted_via_link", "id = 'rsvp_w_mine'"),
+      notices: noticesOf(db, "w_mine"),
+      states: valueOf(db, "registry_stripe_oauth_states", "count(*)", `osn_profile_id = '${P2}'`),
+      subscribes: count("realtime_subscribe_budget"),
+      sent: count("owner_notice_budget"),
+    }).toEqual({ links: 0, mark: 0, notices: [B], states: 0, subscribes: 0, sent: 0 });
+  });
+
   it("an account with no profiles still loses the guest links that name it", async () => {
     const db = makeDb();
     seedCleanUp(db);
@@ -701,13 +760,45 @@ describe("replayClearDeleters", () => {
     seat(db, "w_kept", P2, "owner");
     const before = snapshot(db);
 
-    expect(await run(db, replayClearDeleters({ profileIds: PROFILES, dryRun: true }))).toBe(1);
+    expect(
+      await run(db, replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun: true })),
+    ).toBe(1);
     expect(snapshot(db)).toBe(before);
-    expect(await run(db, replayClearDeleters({ profileIds: PROFILES, dryRun: false }))).toBe(1);
+    expect(
+      await run(
+        db,
+        replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun: false }),
+      ),
+    ).toBe(1);
     expect(deletion(db, "w_del")).toEqual({ deletedAt: AT, deletedBy: null });
     expect(weddingRow(db, "w_del")?.updatedByOsnProfileId).toBe(P);
     expect(deletion(db, "w_bystander_del")).toEqual({ deletedAt: AT, deletedBy: B });
-    expect(await run(db, replayClearDeleters({ profileIds: PROFILES, dryRun: false }))).toBe(0);
+    expect(
+      await run(
+        db,
+        replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun: false }),
+      ),
+    ).toBe(0);
+  });
+
+  it("keeps the deleter of a wedding created in the second the restore finished or since", async () => {
+    const db = makeDb();
+    wedding(db, "w_restored", {
+      deletedAt: UNTIL,
+      deletedBy: P,
+      createdAt: new Date(UNTIL_MS - 1000),
+    });
+    wedding(db, "w_since", { deletedAt: UNTIL, deletedBy: P, createdAt: UNTIL });
+    const clear = (dryRun: boolean) =>
+      run(db, replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun }));
+
+    expect(await clear(true)).toBe(1);
+    expect(await clear(false)).toBe(1);
+    expect([deletion(db, "w_restored").deletedBy, deletion(db, "w_since").deletedBy]).toEqual([
+      null,
+      P,
+    ]);
+    expect(await clear(true)).toBe(0);
   });
 });
 
@@ -812,22 +903,25 @@ const replayCalls = (dryRun: boolean) => ({
     accountId: ACCOUNT,
     profileIds: PROFILES,
     scope: "account",
+    untilMs: UNTIL_MS,
     dryRun,
   }),
   cleanUpAllButPayout: replayCleanUp({
     accountId: ACCOUNT,
     profileIds: PROFILES,
     scope: "all_but_payout",
+    untilMs: UNTIL_MS,
     dryRun,
   }),
   cleanUpHost: replayCleanUp({
     accountId: ACCOUNT,
     profileIds: PROFILES,
     scope: "host",
+    untilMs: UNTIL_MS,
     dryRun,
   }),
   endSessions: replayEndSessions({ profileIds: PROFILES, dryRun }),
-  clearDeleters: replayClearDeleters({ profileIds: PROFILES, dryRun }),
+  clearDeleters: replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun }),
   removeGuestLinks: replayRemoveGuestLinks({
     accountId: ACCOUNT,
     profileIds: PROFILES,
@@ -894,7 +988,7 @@ describe("REPLAY_ERASURE_COST", () => {
         noDeletes: replayDeleteWeddings({ deletes: [], dryRun }),
         removeSeats: replayRemoveSeats({ seats: [], untilMs: UNTIL_MS, dryRun }),
         endSessions: replayEndSessions({ profileIds: [], dryRun }),
-        clearDeleters: replayClearDeleters({ profileIds: [], dryRun }),
+        clearDeleters: replayClearDeleters({ profileIds: [], untilMs: UNTIL_MS, dryRun }),
       };
       const sent: Record<string, number> = {};
       for (const [name, effect] of Object.entries(empty)) sent[name] = await statementsOf(effect);
@@ -922,14 +1016,15 @@ describe("REPLAY_ERASURE_COST", () => {
     },
   );
 
-  it("the replay's clean-up sends the live clean-up's writes but its seat delete and its session delete", async () => {
-    const writes = (statements: ReadonlyArray<{ sql: string }>) =>
+  it("the replay's clean-up sends the live clean-up's writes but its seat delete and its session delete, each with a WHERE of its own", async () => {
+    const full = (statements: ReadonlyArray<{ sql: string }>) =>
       statements
         .map((statement) => statement.sql)
         .filter((text) => /^(delete|update) /.test(text))
-        .filter((text) => !/^delete from "(wedding_hosts|organiser_sessions)"/.test(text))
-        .map((text) => (text.startsWith('update "weddings"') ? text.split(" where ")[0] : text));
-    for (const scope of ["account", "all_but_payout", "host"] as const) {
+        .filter((text) => !/^delete from "(wedding_hosts|organiser_sessions)"/.test(text));
+    const writes = (statements: ReadonlyArray<{ sql: string }>) =>
+      full(statements).map((text) => text.split(" where ")[0]);
+    for (const scope of SCOPES) {
       const liveDb = makeDb();
       const live = recordStatements(liveDb);
       await run(
@@ -945,10 +1040,21 @@ describe("REPLAY_ERASURE_COST", () => {
       const replay = recordStatements(replayDb);
       await run(
         replayDb,
-        replayCleanUp({ accountId: ACCOUNT, profileIds: PROFILES, scope, dryRun: false }),
+        replayCleanUp({
+          accountId: ACCOUNT,
+          profileIds: PROFILES,
+          scope,
+          untilMs: UNTIL_MS,
+          dryRun: false,
+        }),
       );
 
       expect({ scope, writes: writes(replay) }).toEqual({ scope, writes: writes(live) });
+      const liveText = full(live);
+      expect({ scope, asLive: full(replay).filter((text, i) => text === liveText[i]) }).toEqual({
+        scope,
+        asLive: [],
+      });
     }
   });
 });

@@ -562,42 +562,73 @@ const anyOf = (...conditions: ReadonlyArray<SQL>): SQL => sql`${or(...conditions
 const noSeatOf = (profileIds: ReadonlyArray<string>): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${inProfiles(weddingHosts.osnProfileId, profileIds)})`;
 
-function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps {
+const linksOf = (
+  accountId: string,
+  profileIds: ReadonlyArray<string>,
+  restoredS: number | null,
+): SQL =>
+  restoredS === null
+    ? accountLinksWhere(accountId, profileIds)
+    : allOf(
+        accountLinksWhere(accountId, profileIds),
+        sql`${guestAccountLinks.linkedAt} < ${restoredS}`,
+      );
+
+function cleanUpSteps(db: Db, input: CleanUpInput, restoredS: number | null): CleanUpSteps {
   const p = input.profileIds;
   const host = input.scope === "host";
   const keepsHeld = input.scope === "all_but_payout";
+  const before = (written: AnySQLiteColumn): SQL | undefined =>
+    restoredS === null ? undefined : sql`${written} < ${restoredS}`;
+  const dayBefore = (day: AnySQLiteColumn): SQL | undefined =>
+    restoredS === null
+      ? undefined
+      : sql`${day} < ${new Date(restoredS * 1_000).toISOString().slice(0, 10)}`;
   const step = (
     table: SQLiteTable,
     where: SQL,
+    bound: SQL | undefined,
     write: (where: SQL) => BatchItem<"sqlite">,
-  ): CleanUpStep => ({ table, where, write: write(where) });
+  ): CleanUpStep => {
+    const bounded = allOf(where, bound);
+    return { table, where: bounded, write: write(bounded) };
+  };
   const ownerSeatOfRow = sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(hostRsvpNotices.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(hostRsvpNotices.osnProfileId)} AND ${weddingHosts.role} = 'owner')`;
   const nothingLeftToTake = keepsHeld
     ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(p)} AND NOT ${heldOwnerSeat("left_seat", p)})`
     : noSeatOf(p);
-  const links = accountLinksWhere(input.accountId, p);
+  const links = linksOf(input.accountId, p, restoredS);
   const deleterGoes = allOf(inProfiles(weddings.deletedByOsnProfileId, p), nothingLeftToTake);
 
   return {
     notices: step(
       hostRsvpNotices,
       allOf(inProfiles(hostRsvpNotices.osnProfileId, p), sql`NOT ${ownerSeatOfRow}`),
+      before(hostRsvpNotices.updatedAt),
       (where) => db.delete(hostRsvpNotices).where(where),
     ),
     rest: [
       ...(host
         ? []
         : [
-            step(rsvps, viaLinkRepliesWhere(db, links), () => clearViaLinkFor(db, links)),
-            step(guestAccountLinks, links, (where) => db.delete(guestAccountLinks).where(where)),
+            step(rsvps, viaLinkRepliesWhere(db, links), undefined, () =>
+              clearViaLinkFor(db, links),
+            ),
+            step(guestAccountLinks, links, undefined, (where) =>
+              db.delete(guestAccountLinks).where(where),
+            ),
           ]),
       step(
         registryStripeOAuthStates,
         inProfiles(registryStripeOAuthStates.osnProfileId, p),
+        before(registryStripeOAuthStates.createdAt),
         (where) => db.delete(registryStripeOAuthStates).where(where),
       ),
-      step(realtimeSubscribeBudget, inProfiles(realtimeSubscribeBudget.osnProfileId, p), (where) =>
-        db.delete(realtimeSubscribeBudget).where(where),
+      step(
+        realtimeSubscribeBudget,
+        inProfiles(realtimeSubscribeBudget.osnProfileId, p),
+        dayBefore(realtimeSubscribeBudget.day),
+        (where) => db.delete(realtimeSubscribeBudget).where(where),
       ),
       step(
         ownerNoticeBudget,
@@ -605,16 +636,18 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
           ownerNoticeBudget.key,
           sql`(SELECT 'actor:' || value FROM json_each(${JSON.stringify(p)}))`,
         ),
+        dayBefore(ownerNoticeBudget.day),
         (where) => db.delete(ownerNoticeBudget).where(where),
       ),
       step(
         weddings,
-        exact
-          ? anyOf(inProfiles(weddings.updatedByOsnProfileId, p), deleterGoes)
-          : anyOf(
+        restoredS === null
+          ? anyOf(
               inProfiles(weddings.updatedByOsnProfileId, p),
               inProfiles(weddings.deletedByOsnProfileId, p),
-            ),
+            )
+          : anyOf(inProfiles(weddings.updatedByOsnProfileId, p), deleterGoes),
+        before(weddings.createdAt),
         (where) =>
           db
             .update(weddings)
@@ -624,8 +657,12 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
             })
             .where(where),
       ),
-      step(guests, inProfiles(guests.emailAttestedByOsnProfileId, p), (where) =>
-        db.update(guests).set({ emailAttestedByOsnProfileId: DELETED_PROFILE }).where(where),
+      step(
+        guests,
+        inProfiles(guests.emailAttestedByOsnProfileId, p),
+        before(guests.createdAt),
+        (where) =>
+          db.update(guests).set({ emailAttestedByOsnProfileId: DELETED_PROFILE }).where(where),
       ),
       ...(host
         ? []
@@ -636,6 +673,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
                 inProfiles(directoryVendors.claimedByProfileId, p),
                 inProfiles(directoryVendors.reviewProfileId, p),
               ),
+              before(directoryVendors.createdAt),
               (where) =>
                 db
                   .update(directoryVendors)
@@ -656,6 +694,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
             ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} held_seat WHERE held_seat.wedding_id = ${outerColumn(registrySettings.weddingId)} AND held_seat.osn_profile_id = ${outerColumn(registrySettings.stripeConnectedByOsnProfileId)} AND held_seat.role = 'owner')`
             : undefined,
         ),
+        before(registrySettings.createdAt),
         (where) =>
           db.update(registrySettings).set({ stripeConnectedByOsnProfileId: null }).where(where),
       ),
@@ -665,6 +704,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
           inProfiles(registryClaims.thankedBy, p),
           inProfiles(registryClaims.noteHiddenByOsnProfileId, p),
         ),
+        before(registryClaims.createdAt),
         (where) =>
           db
             .update(registryClaims)
@@ -684,6 +724,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
           inProfiles(registryContributions.thankedBy, p),
           inProfiles(registryContributions.noteHiddenByOsnProfileId, p),
         ),
+        before(registryContributions.createdAt),
         (where) =>
           db
             .update(registryContributions)
@@ -703,6 +744,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
           inProfiles(rsvps.recordedByOsnProfileId, p),
           inProfiles(rsvps.dietaryAttestedByOsnProfileId, p),
         ),
+        before(rsvps.createdAt),
         (where) =>
           db
             .update(rsvps)
@@ -716,35 +758,49 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
             })
             .where(where),
       ),
-      step(rsvpChanges, inProfiles(rsvpChanges.actorOsnProfileId, p), (where) =>
-        db.update(rsvpChanges).set({ actorOsnProfileId: "" }).where(where),
+      step(
+        rsvpChanges,
+        inProfiles(rsvpChanges.actorOsnProfileId, p),
+        before(rsvpChanges.createdAt),
+        (where) => db.update(rsvpChanges).set({ actorOsnProfileId: "" }).where(where),
       ),
       step(
         unlockCodeRedemptions,
         inProfiles(unlockCodeRedemptions.redeemedByOsnProfileId, p),
+        before(unlockCodeRedemptions.redeemedAt),
         (where) =>
           db.update(unlockCodeRedemptions).set({ redeemedByOsnProfileId: null }).where(where),
       ),
-      step(weddingHosts, inProfiles(weddingHosts.addedByOsnProfileId, p), (where) =>
-        db.update(weddingHosts).set({ addedByOsnProfileId: DELETED_PROFILE }).where(where),
+      step(
+        weddingHosts,
+        inProfiles(weddingHosts.addedByOsnProfileId, p),
+        before(weddingHosts.createdAt),
+        (where) =>
+          db.update(weddingHosts).set({ addedByOsnProfileId: DELETED_PROFILE }).where(where),
       ),
       step(
         vendorEnquiries,
         allOf(inProfiles(vendorEnquiries.createdBy, p), isNull(vendorEnquiries.zapChatId)),
+        before(vendorEnquiries.createdAt),
         (where) => db.delete(vendorEnquiries).where(where),
       ),
       {
-        ...step(vendorEnquiries, inProfiles(vendorEnquiries.createdBy, p), (where) =>
-          db.update(vendorEnquiries).set({ createdBy: DELETED_PROFILE }).where(where),
+        ...step(
+          vendorEnquiries,
+          inProfiles(vendorEnquiries.createdBy, p),
+          before(vendorEnquiries.createdAt),
+          (where) => db.update(vendorEnquiries).set({ createdBy: DELETED_PROFILE }).where(where),
         ),
         countWhere: allOf(
           inProfiles(vendorEnquiries.createdBy, p),
           isNotNull(vendorEnquiries.zapChatId),
+          before(vendorEnquiries.createdAt),
         ),
       },
       step(
         weddingUpgradePurchases,
         inProfiles(weddingUpgradePurchases.createdByOsnProfileId, p),
+        before(weddingUpgradePurchases.createdAt),
         (where) =>
           db
             .update(weddingUpgradePurchases)
@@ -761,7 +817,7 @@ function eraseAccountRows(input: EraseInput, now: Date) {
     const p = input.profileIds;
     const host = input.scope === "host";
     const keepsHeld = input.scope === "all_but_payout";
-    const { notices, rest } = cleanUpSteps(db, input, false);
+    const { notices, rest } = cleanUpSteps(db, input, null);
 
     const results = yield* Effect.tryPromise({
       try: () =>
@@ -1310,6 +1366,7 @@ interface ReplayCleanUpInput {
   readonly accountId: string;
   readonly profileIds: ReadonlyArray<string>;
   readonly scope: "account" | "all_but_payout" | "host";
+  readonly untilMs: number;
 }
 
 /**
@@ -1320,7 +1377,7 @@ export function replayCleanUpStage(
   db: Db,
   input: ReplayCleanUpInput,
 ): ReplayStage<{ readonly changed: number }> {
-  const { notices, rest } = cleanUpSteps(db, input, true);
+  const { notices, rest } = cleanUpSteps(db, input, restoredBeforeS(input.untilMs));
   return {
     statements: [notices, ...rest].map((step) => step.write),
     answer: (results) => ({
@@ -1342,6 +1399,16 @@ export function replayCleanUpStage(
  * deleter is cleared only once no seat of the profiles is left, as live
  * ({@link replayClearDeleters} clears it regardless).
  *
+ * Each statement takes only rows the restore wrote, those written before the
+ * second the restore finished (`untilMs`, rounded up): by `created_at`, a
+ * guest link by `linked_at` (and a reply's mark by the link it came through),
+ * a redemption by `redeemed_at`, a notice row by `updated_at` (each write of
+ * one sets it), a budget row by its day, before the day of that second. A row
+ * written since stays whole, though it names the account: an account
+ * `cire_data_erased` leaves can link, be seated and write again. On a row the
+ * restore wrote, a value naming the account is cleared even when it was set
+ * since, which no column dates.
+ *
  * Answers how many rows its statements changed, a row two of them change
  * counted twice; a dry run answers how many they would change on the rows as
  * they stand, in one read, and writes nothing.
@@ -1352,7 +1419,7 @@ export function replayCleanUp(
   return Effect.gen(function* () {
     const db = yield* DbService;
     if (!input.dryRun) return yield* sendStage("cleanUp", db, replayCleanUpStage(db, input));
-    const { notices, rest } = cleanUpSteps(db, input, true);
+    const { notices, rest } = cleanUpSteps(db, input, restoredBeforeS(input.untilMs));
     const rows = yield* replayQuery("cleanUp", () =>
       db.all<{ changed: number }>(
         sql`SELECT ${sql.join(
@@ -1373,8 +1440,11 @@ export function replayCleanUp(
 const sessionsOf = (profileIds: ReadonlyArray<string>): SQL =>
   inProfiles(organiserSessions.osnProfileId, profileIds);
 
-const deletersAmong = (profileIds: ReadonlyArray<string>): SQL =>
-  inProfiles(weddings.deletedByOsnProfileId, profileIds);
+const deletersAmong = (profileIds: ReadonlyArray<string>, untilMs: number): SQL =>
+  allOf(
+    inProfiles(weddings.deletedByOsnProfileId, profileIds),
+    sql`${weddings.createdAt} < ${restoredBeforeS(untilMs)}`,
+  );
 
 /** {@link replayEndSessions}'s write, unsent; none for no profiles. */
 export function replayEndSessionsStage(
@@ -1390,11 +1460,15 @@ export function replayEndSessionsStage(
 export function replayClearDeletersStage(
   db: Db,
   profileIds: ReadonlyArray<string>,
+  untilMs: number,
 ): ReplayStage<number> {
   return profileIds.length === 0
     ? NOTHING_CHANGED
     : writeStage(
-        db.update(weddings).set({ deletedByOsnProfileId: null }).where(deletersAmong(profileIds)),
+        db
+          .update(weddings)
+          .set({ deletedByOsnProfileId: null })
+          .where(deletersAmong(profileIds, untilMs)),
       );
 }
 
@@ -1405,10 +1479,11 @@ export function replayClearDeletersStage(
 export function replayDeletersNamingStage(
   db: Db,
   profileIds: ReadonlyArray<string>,
+  untilMs: number,
 ): ReplayStage<number> {
   return profileIds.length === 0
     ? NOTHING_CHANGED
-    : countStage(db, weddings, deletersAmong(profileIds));
+    : countStage(db, weddings, deletersAmong(profileIds, untilMs));
 }
 
 const byProfile = (
@@ -1444,17 +1519,20 @@ export function replayEndSessions(input: {
 /**
  * Clears every wedding deleter naming one of `profileIds`, without the live
  * clean-up's "no seat left" guard: a record that says the erasure finished
- * says the live call cleared them. Nothing else on the row changes. Answers
- * how many it cleared, or a dry run how many it would. One statement.
+ * says the live call cleared them. It takes only weddings the restore wrote,
+ * created before the second the restore finished (`untilMs`, rounded up): a
+ * wedding created since keeps its deleter. Nothing else on the row changes.
+ * Answers how many it cleared, or a dry run how many it would. One statement.
  */
 export function replayClearDeleters(input: {
   readonly profileIds: ReadonlyArray<string>;
+  readonly untilMs: number;
   readonly dryRun: boolean;
 }): Effect.Effect<number, ReplayErasureError, DbService> {
   return byProfile("clearDeleters", (db) =>
     input.dryRun
-      ? replayDeletersNamingStage(db, input.profileIds)
-      : replayClearDeletersStage(db, input.profileIds),
+      ? replayDeletersNamingStage(db, input.profileIds, input.untilMs)
+      : replayClearDeletersStage(db, input.profileIds, input.untilMs),
   ).pipe(
     Effect.withSpan("cire.deletion_replay.clear_deleters", {
       attributes: { dry_run: input.dryRun },
@@ -1469,10 +1547,7 @@ interface ReplayLinksInput {
 }
 
 const restoredLinks = (input: ReplayLinksInput): SQL =>
-  allOf(
-    accountLinksWhere(input.accountId, input.profileIds),
-    sql`${guestAccountLinks.linkedAt} < ${restoredBeforeS(input.untilMs)}`,
-  );
+  linksOf(input.accountId, input.profileIds, restoredBeforeS(input.untilMs));
 
 /** What a replayed guest link removal did, counts only. */
 export interface ReplayLinksAnswer {
