@@ -84,9 +84,24 @@ const syncSubscription = (
     return "processed" satisfies EventOutcome;
   });
 
+type PurchaseEvent =
+  | Extract<ProviderEvent, { kind: "refund_failed" | "charge_refunded" }>
+  | (Extract<ProviderEvent, { kind: "checkout_completed" | "checkout_expired" }> & {
+      readonly mode: "payment";
+    });
+
+const isPurchaseEvent = (event: ProviderEvent): event is PurchaseEvent =>
+  event.kind === "refund_failed" ||
+  event.kind === "charge_refunded" ||
+  ((event.kind === "checkout_completed" || event.kind === "checkout_expired") &&
+    event.mode === "payment");
+
 const process = (
   ctx: BillingContext,
-  event: Exclude<ProviderEvent, { kind: "connect" | "ignored" }>,
+  event: Exclude<
+    ProviderEvent,
+    { kind: "connect" | "ignored" | "refund_failed" | "charge_refunded" }
+  >,
 ) =>
   Effect.gen(function* () {
     switch (event.kind) {
@@ -149,6 +164,7 @@ export const handleWebhook = (
       eventType = event.type;
       if (event.kind === "connect") return result(200, "refused_connect");
       if (event.kind === "ignored") return result(200, "ignored");
+      if (isPurchaseEvent(event)) return result(200, "ignored");
       if (event.kind === "checkout_completed" && event.mode !== "subscription")
         return result(200, "ignored");
 

@@ -35,10 +35,13 @@ export interface FakePriceInput {
   lookupKey: string | null;
   product: string;
   planId?: string | null;
+  /** `metadata.product_id`, as the sync sets on a one-time price. */
+  productId?: string;
   currency?: string;
   unitAmount?: number;
   taxBehavior?: string;
-  interval?: string;
+  /** `null` makes a one-time price. */
+  interval?: string | null;
   active?: boolean;
   currencyOptions?: Record<string, number>;
 }
@@ -51,6 +54,9 @@ export const priceJson = (p: FakePriceInput): Json => {
   for (const [c, amount] of Object.entries(p.currencyOptions ?? {})) {
     options[c.toLowerCase()] = { unit_amount: amount, tax_behavior: p.taxBehavior ?? "exclusive" };
   }
+  const metadata: Json = {};
+  if (p.planId !== null) metadata.plan_id = p.planId ?? "";
+  if (p.productId !== undefined) metadata.product_id = p.productId;
   return {
     id: p.id,
     object: "price",
@@ -60,11 +66,42 @@ export const priceJson = (p: FakePriceInput): Json => {
     tax_behavior: p.taxBehavior ?? "exclusive",
     lookup_key: p.lookupKey,
     product: p.product,
-    metadata: p.planId === null ? {} : { plan_id: p.planId ?? "" },
-    recurring: { interval: p.interval ?? "month" },
+    metadata,
+    recurring: p.interval === null ? null : { interval: p.interval ?? "month" },
     currency_options: options,
   };
 };
+
+/** A one-time price as the sync creates it for a product. */
+export const productPriceJson = (p: {
+  id: string;
+  productId: string;
+  lookupKey: string;
+  unitAmount: number;
+  currency?: string;
+  taxBehavior?: string;
+}): Json =>
+  priceJson({
+    id: p.id,
+    lookupKey: p.lookupKey,
+    product: `billing_${p.productId}`,
+    planId: null,
+    productId: p.productId,
+    currency: p.currency ?? "aud",
+    unitAmount: p.unitAmount,
+    taxBehavior: p.taxBehavior ?? "inclusive",
+    interval: null,
+  });
+
+/** A `charge.refunded` object: the charge, with its payment intent. */
+export const chargeJson = (paymentIntentId: string, amountRefunded = 0): Json => ({
+  id: `ch_${paymentIntentId}`,
+  object: "charge",
+  payment_intent: paymentIntentId,
+  amount_refunded: amountRefunded,
+});
+
+const SETTLED_OR_PENDING = new Set(["pending", "requires_action", "succeeded"]);
 
 export interface FakeSubscriptionInput {
   id: string;
@@ -163,20 +200,58 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
   const customers = new Set<string>();
   const subscriptions = new Map<string, Json>();
   const invoices = new Map<string, Json>();
-  const idempotent = new Map<string, Json>();
+  const idempotent = new Map<string, { readonly params: string; readonly result: Json }>();
+  const inFlight = new Set<string>();
+  const paymentIntents = new Map<string, Json>();
+  const refunds: Json[] = [];
+  const refundStatuses: string[] = [];
   const calls: StripeCall[] = [];
   let seq = 0;
   let intercept: Intercept = () => undefined;
+  let latency: (call: StripeCall) => number = () => 0;
 
-  const keyed = (call: StripeCall, make: () => Json): Json => {
+  const params = (call: StripeCall) =>
+    JSON.stringify(Object.entries(call.form).toSorted(([a], [b]) => a.localeCompare(b)));
+
+  const keyed = (call: StripeCall, make: () => Json | Response): Response => {
     const key = call.headers.get("idempotency-key");
-    if (key === null) return make();
+    if (key === null) {
+      const made = make();
+      return made instanceof Response ? made : Response.json(made);
+    }
     const scoped = `${call.path} ${key}`;
     const seen = idempotent.get(scoped);
-    if (seen) return seen;
+    if (seen) {
+      return seen.params === params(call)
+        ? Response.json(seen.result)
+        : Response.json(
+            { error: { type: "idempotency_error", message: "scripted idempotency_error" } },
+            { status: 400 },
+          );
+    }
     const made = make();
-    idempotent.set(scoped, made);
-    return made;
+    if (made instanceof Response) return made;
+    idempotent.set(scoped, { params: params(call), result: structuredClone(made) });
+    return Response.json(made);
+  };
+
+  const chargeOf = (intent: Json) => intent.latest_charge as Json;
+
+  const addRefund = (intent: Json, input: { amount?: number; status: string; metadata: Json }) => {
+    const charge = chargeOf(intent);
+    const amount = input.amount ?? Number(intent.amount) - Number(charge.amount_refunded);
+    const refund: Json = {
+      id: `re_${++seq}`,
+      object: "refund",
+      amount,
+      status: input.status,
+      payment_intent: intent.id,
+      metadata: input.metadata,
+    };
+    if (SETTLED_OR_PENDING.has(input.status))
+      charge.amount_refunded = Number(charge.amount_refunded) + amount;
+    refunds.unshift(refund);
+    return refund;
   };
 
   const route = (call: StripeCall): Response => {
@@ -204,9 +279,11 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
       return Response.json({ object: "list", data, has_more: false });
     }
     if (method === "POST" && path === "/v1/customers") {
-      const customer = keyed(call, () => ({ id: `cus_${++seq}`, object: "customer" }));
-      customers.add(String(customer.id));
-      return Response.json(customer);
+      return keyed(call, () => {
+        const customer = { id: `cus_${++seq}`, object: "customer" };
+        customers.add(customer.id);
+        return customer;
+      });
     }
     if ((m = path.match(/^\/v1\/customers\/([^/]+)$/)) && method === "DELETE") {
       const id = decodeURIComponent(m[1]!);
@@ -214,22 +291,30 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
       return Response.json({ id, object: "customer", deleted: true });
     }
     if (method === "POST" && path === "/v1/checkout/sessions") {
-      return Response.json(
-        keyed(call, () => {
-          const id = `cs_${++seq}`;
-          const session = {
-            id,
-            object: "checkout.session",
-            status: "open",
-            url: `https://checkout.stripe.test/${id}`,
-            mode: String(body.mode),
-            customer: String(body.customer),
-            subscription: null,
-          };
-          sessions.set(id, session);
-          return session;
-        }),
-      );
+      return keyed(call, () => {
+        const id = `cs_${++seq}`;
+        const lineItem = (body.line_items as Json | undefined)?.["0"] as Json | undefined;
+        const price = prices.find((p) => p.id === lineItem?.price);
+        const session: Json = {
+          id,
+          object: "checkout.session",
+          status: "open",
+          url: `https://checkout.stripe.test/${id}`,
+          mode: String(body.mode),
+          customer: typeof body.customer === "string" ? body.customer : null,
+          subscription: null,
+          client_reference_id: body.client_reference_id ?? null,
+          metadata: body.metadata ?? {},
+          currency: body.currency ?? null,
+          expires_at: body.expires_at === undefined ? null : Number(body.expires_at),
+          payment_status: "unpaid",
+          amount_total: price ? Number(price.unit_amount) : null,
+          total_details: { amount_tax: 0 },
+          payment_intent: null,
+        };
+        sessions.set(id, session);
+        return session;
+      });
     }
     if ((m = path.match(/^\/v1\/checkout\/sessions\/([^/]+)\/expire$/)) && method === "POST") {
       const session = sessions.get(decodeURIComponent(m[1]!));
@@ -241,7 +326,44 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
     }
     if ((m = path.match(/^\/v1\/checkout\/sessions\/([^/]+)$/)) && method === "GET") {
       const session = sessions.get(decodeURIComponent(m[1]!));
-      return session ? Response.json(session) : error(404, "resource_missing");
+      if (!session) return error(404, "resource_missing");
+      const expand = [...call.query.entries()].some(
+        ([k, v]) => k.startsWith("expand[") && v === "payment_intent.latest_charge",
+      );
+      const intent =
+        typeof session.payment_intent === "string"
+          ? paymentIntents.get(session.payment_intent)
+          : undefined;
+      return Response.json(
+        expand && intent ? { ...session, payment_intent: structuredClone(intent) } : session,
+      );
+    }
+    if (method === "POST" && path === "/v1/refunds") {
+      const intent = paymentIntents.get(String(body.payment_intent));
+      if (!intent) return error(404, "resource_missing");
+      return keyed(call, () => {
+        if (Number(chargeOf(intent).amount_refunded) >= Number(intent.amount))
+          return error(400, "charge_already_refunded");
+        return addRefund(intent, {
+          amount: body.amount === undefined ? undefined : Number(body.amount),
+          status: refundStatuses.shift() ?? "succeeded",
+          metadata: (body.metadata as Json | undefined) ?? {},
+        });
+      });
+    }
+    if (method === "GET" && path === "/v1/refunds") {
+      const intent = call.query.get("payment_intent");
+      const limit = Number(call.query.get("limit") ?? 10);
+      const matching = refunds.filter((r) => intent === null || r.payment_intent === intent);
+      return Response.json({
+        object: "list",
+        data: matching.slice(0, limit),
+        has_more: matching.length > limit,
+      });
+    }
+    if ((m = path.match(/^\/v1\/refunds\/([^/]+)$/)) && method === "GET") {
+      const refund = refunds.find((r) => r.id === decodeURIComponent(m![1]!));
+      return refund ? Response.json(refund) : error(404, "resource_missing");
     }
     if (method === "POST" && path === "/v1/billing_portal/sessions") {
       return Response.json({ id: `bps_${++seq}`, url: `https://billing.stripe.test/p/${seq}` });
@@ -274,15 +396,18 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
       if (lookupKey !== null && body.transfer_lookup_key === "true") {
         for (const p of prices) if (p.lookup_key === lookupKey) p.lookup_key = null;
       }
+      const metadata = body.metadata as Json | undefined;
+      const interval = (body.recurring as Json | undefined)?.interval;
       const price = priceJson({
         id: `price_${++seq}`,
         lookupKey,
         product: String(body.product),
-        planId: ((body.metadata as Json | undefined)?.plan_id as string | undefined) ?? null,
+        planId: (metadata?.plan_id as string | undefined) ?? null,
+        ...(typeof metadata?.product_id === "string" ? { productId: metadata.product_id } : {}),
         currency: String(body.currency),
         unitAmount: Number(body.unit_amount),
         taxBehavior: String(body.tax_behavior),
-        interval: String((body.recurring as Json | undefined)?.interval),
+        interval: typeof interval === "string" ? interval : null,
         currencyOptions,
       });
       prices.push(price);
@@ -338,8 +463,30 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
       headers: new Headers(init?.headers),
     };
     calls.push(call);
-    const scripted = await intercept(call);
-    return scripted ?? route(call);
+    const key = call.headers.get("idempotency-key");
+    const scoped = key === null ? null : `${call.path} ${key}`;
+    if (scoped !== null && inFlight.has(scoped)) return error(409, "idempotency_key_in_use");
+    if (scoped !== null) inFlight.add(scoped);
+    try {
+      const hold = latency(call);
+      if (hold > 0) await new Promise((resolve) => setTimeout(resolve, hold));
+      const scripted = await intercept(call);
+      return scripted ?? route(call);
+    } finally {
+      if (scoped !== null) inFlight.delete(scoped);
+    }
+  };
+
+  const sessionOf = (id: string) => {
+    const session = sessions.get(id);
+    if (!session) throw new Error(`fake stripe: no session ${id}`);
+    return session;
+  };
+
+  const intentOf = (id: string) => {
+    const intent = paymentIntents.get(id);
+    if (!intent) throw new Error(`fake stripe: no payment intent ${id}`);
+    return intent;
   };
 
   return {
@@ -352,8 +499,54 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
     customers,
     subscriptions,
     invoices,
+    paymentIntents,
+    refunds,
+    refundStatuses,
     setIntercept(fn: Intercept) {
       intercept = fn;
+    },
+    setLatency(fn: (call: StripeCall) => number) {
+      latency = fn;
+    },
+    pay(sessionId: string, input: { amountTax?: number } = {}) {
+      const session = sessionOf(sessionId);
+      const intentId = `pi_${++seq}`;
+      const amount = Number(session.amount_total ?? 0);
+      paymentIntents.set(intentId, {
+        id: intentId,
+        object: "payment_intent",
+        amount,
+        metadata: session.metadata,
+        latest_charge: { id: `ch_${intentId}`, object: "charge", amount_refunded: 0 },
+      });
+      Object.assign(session, {
+        status: "complete",
+        payment_status: "paid",
+        payment_intent: intentId,
+        url: null,
+        total_details: { amount_tax: input.amountTax ?? 0 },
+      });
+      return structuredClone(session);
+    },
+    personRefund(paymentIntentId: string, input: { amount?: number; status?: string } = {}) {
+      return addRefund(intentOf(paymentIntentId), {
+        amount: input.amount,
+        status: input.status ?? "succeeded",
+        metadata: {},
+      });
+    },
+    setRefundStatus(refundId: string, status: string) {
+      const refund = refunds.find((r) => r.id === refundId);
+      if (!refund) throw new Error(`fake stripe: no refund ${refundId}`);
+      const charge = chargeOf(intentOf(String(refund.payment_intent)));
+      const counted = (s: unknown) => SETTLED_OR_PENDING.has(String(s));
+      const amount = Number(refund.amount);
+      if (counted(refund.status) && !counted(status))
+        charge.amount_refunded = Number(charge.amount_refunded) - amount;
+      if (!counted(refund.status) && counted(status))
+        charge.amount_refunded = Number(charge.amount_refunded) + amount;
+      refund.status = status;
+      return structuredClone(refund);
     },
     callsTo(method: string, path: string | RegExp) {
       return calls.filter(
