@@ -73,16 +73,19 @@ function suppressHeldStatement(
  * attestation. An address the guest gave themselves binds this seat alone
  * ({@link SEAT_ONLY_REASON}). Who added it is read from the row's source when
  * the batch runs, which stays `organiser_attested` when the attesting
- * organiser's id has gone.
+ * organiser's id has gone. `only`, when given, narrows it to a row that also
+ * matches it, as the clearing statement's own guard does.
  */
 export function suppressCurrentStatement(
   db: Db,
   row: { weddingId: string; guestId: string; now: Date },
+  only?: SQL,
 ): BatchItem<"sqlite"> {
   return suppressHeldStatement(
     db,
     row,
     sql`case when ${guests.emailSource} = ${"organiser_attested"} then ${"guest_removed"} else ${SEAT_ONLY_REASON} end`,
+    only,
   );
 }
 

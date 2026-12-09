@@ -20,7 +20,7 @@ import {
   type ReplayWindowChanged,
   runReplayCall,
 } from "@shared/db-utils/replay-engine";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService } from "../db";
@@ -192,6 +192,8 @@ type CireReplayError =
 
 const sec = (ms: number): number => Math.floor(ms / 1_000);
 
+const restoreFinished = (untilMs: number): Date => new Date(Math.ceil(untilMs / 1_000) * 1_000);
+
 const SUBJECT = { account: "account:", wedding: "wedding:", guest: "guest:" } as const;
 
 const subjectOf = (record: CireRecord): string => {
@@ -234,6 +236,7 @@ interface SubjectStep {
   readonly budget: number;
   readonly budgetLeft: number;
   readonly sinceMs: number;
+  readonly untilMs: number;
   readonly record: (evaluated: Evaluated<CireReplayKind>) => void;
   readonly toOperator: (entry: OperatorEntry) => void;
 }
@@ -613,19 +616,26 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
     const guestId = idOf(subject.id);
     const newest = subject.records[subject.records.length - 1]!.record;
     const db = yield* DbService;
+    const finished = restoreFinished(step.untilMs);
     let refused: boolean;
     let changed: boolean;
     if (step.dryRun) {
       const [row] = yield* guestQuery(() =>
-        db.select({ email: guests.email }).from(guests).where(eq(guests.id, guestId)).all(),
+        db
+          .select({ email: guests.email, consentAt: guests.emailConsentAt })
+          .from(guests)
+          .where(eq(guests.id, guestId))
+          .all(),
       );
-      refused = row === undefined;
-      changed = row !== undefined && row.email !== null;
+      const givenLater = row?.email != null && row.consentAt !== null && row.consentAt >= finished;
+      refused = row === undefined || givenLater;
+      changed = row !== undefined && row.email !== null && !givenLater;
     } else {
       const now = new Date(newest.at);
+      const restored = or(isNull(guests.emailConsentAt), lt(guests.emailConsentAt, finished));
       const [, cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
-          suppressCurrentStatement(db, { weddingId: newest.weddingId, guestId, now }),
+          suppressCurrentStatement(db, { weddingId: newest.weddingId, guestId, now }, restored),
           db
             .update(guests)
             .set({
@@ -637,12 +647,13 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
               emailAttestedByOsnProfileId: null,
               updatedAt: now,
             })
-            .where(and(eq(guests.id, guestId), isNotNull(guests.email)))
+            .where(and(eq(guests.id, guestId), isNotNull(guests.email), restored))
             .returning({ id: guests.id }),
-          db.select({ id: guests.id }).from(guests).where(eq(guests.id, guestId)),
+          db.select({ email: guests.email }).from(guests).where(eq(guests.id, guestId)),
         ]),
       );
-      refused = (standing as ReadonlyArray<unknown>).length === 0;
+      const [row] = standing as ReadonlyArray<{ readonly email: string | null }>;
+      refused = row === undefined || row.email !== null;
       changed = (cleared as ReadonlyArray<unknown>).length > 0;
     }
     for (const { key, record } of subject.records) {
@@ -712,6 +723,7 @@ const cireReplay = (
         budget,
         budgetLeft,
         sinceMs: input.sinceMs,
+        untilMs: input.untilMs,
         record,
         toOperator,
       };

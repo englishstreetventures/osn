@@ -24,7 +24,7 @@ import {
   type ReplayCounts,
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -570,7 +570,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
     expect(await readList(bucket, HOLDS_LIST_KEY)).toEqual([]);
   });
 
-  it("guest_email_removed removes the address whatever the restored row holds", async () => {
+  it("guest_email_removed removes whichever address the restored row holds", async () => {
     const live = makeDb();
     await seedGuest(live, "w_guest", "gst_ada", "ada@example.test", "guest");
     seedBystander(live);
@@ -614,6 +614,70 @@ describe("each kind replays its live call on the rows restored to before it", ()
     ).toEqual([
       { hash: await hashGuestEmail("w_guest", "bea@example.test"), reason: "guest_removed" },
     ]);
+  });
+
+  it("guest_email_removed leaves an address given once the restore finished and sends the guest to the operator refused, live or dry", async () => {
+    const givenAt = async (db: TestDb, guestId: string, address: string, consentAt: number) =>
+      db
+        .update(guests)
+        .set({
+          email: address,
+          emailHash: await hashGuestEmail(`w_${guestId}`, address),
+          emailSource: "guest",
+          emailConsentAt: new Date(consentAt),
+        })
+        .where(eq(guests.id, guestId))
+        .run();
+    const db = makeDb();
+    await seedGuest(db, "w_gst_old", "gst_old", "old@example.test", "organiser_attested");
+    await seedGuest(db, "w_gst_new", "gst_new", "old@example.test", "organiser_attested");
+    await givenAt(db, "gst_old", "restored@example.test", UNTIL_MS - S);
+    await givenAt(db, "gst_new", "given-later@example.test", UNTIL_MS);
+    seedBystander(db);
+    const bystander = bystanderRows(db);
+    const later = db.select().from(guests).where(eq(guests.id, "gst_new")).get();
+    const { bucket, keys } = await bucketWith([
+      emailRemoved("w_gst_old", "gst_old", at(10)),
+      emailRemoved("w_gst_new", "gst_new", at(20)),
+    ]);
+    const counted = { guest_email_removed: { applied: 1, refused: 1 } };
+
+    expect(tallyAll(await replayAll(db, bucket, { dryRun: true }))).toEqual(counted);
+    expect(tallyAll(await replayAll(db, bucket))).toEqual(counted);
+    expect(db.select().from(guests).where(eq(guests.id, "gst_new")).get()).toEqual(later);
+    expect(db.select().from(guests).where(eq(guests.id, "gst_old")).get()).toMatchObject({
+      email: null,
+      emailConsentAt: null,
+    });
+    expect(
+      db
+        .select({ guest: emailSuppressions.guestId, hash: emailSuppressions.emailHash })
+        .from(emailSuppressions)
+        .where(inArray(emailSuppressions.weddingId, ["w_gst_old", "w_gst_new"]))
+        .all(),
+    ).toEqual([
+      { guest: "gst_old", hash: await hashGuestEmail("w_gst_old", "restored@example.test") },
+    ]);
+    expect(await operatorEntries(bucket)).toEqual([
+      { reason: "refused", subject: "gst_new", key: keys[1], kind: "guest_email_removed" },
+    ]);
+    expect(bystanderRows(db)).toEqual(bystander);
+  });
+
+  it("an address given in the second the restore finished counts as restored", async () => {
+    const db = makeDb();
+    await seedGuest(db, "w_edge", "gst_edge", "edge@example.test", "guest");
+    db.update(guests)
+      .set({ emailConsentAt: new Date(UNTIL_MS) })
+      .where(eq(guests.id, "gst_edge"))
+      .run();
+    const { bucket } = await bucketWith([emailRemoved("w_edge", "gst_edge", at(10))]);
+    const result = await run(
+      db,
+      replayCireRecords({ ...replayInput(bucket), untilMs: UNTIL_MS + 500 }),
+    );
+    expect(tally(result.counts)).toEqual({ guest_email_removed: { applied: 1 } });
+    expect(db.select().from(guests).where(eq(guests.id, "gst_edge")).get()?.email).toBeNull();
   });
 
   it("a guest's removal counts applied, unchanged when no address is left, and refused when the seat is gone, live or dry", async () => {
