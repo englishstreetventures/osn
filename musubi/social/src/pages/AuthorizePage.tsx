@@ -10,18 +10,17 @@ import { Card } from "@shared/ui/ui/card";
 import { Chip } from "@shared/ui/ui/chip";
 import { Notice, type NoticeTone } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
-import { A, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
+import type { JSX } from "@solidjs/web";
 import {
   createMemo,
-  createResource,
   createSignal,
   For,
-  type JSX,
   lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
-  Suspense,
   Switch,
 } from "solid-js";
 
@@ -32,6 +31,7 @@ import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { PRODUCT_NAME } from "../lib/auth";
 import { authorizeClient } from "../lib/authorize";
 import { usePageTitle } from "../lib/page-title";
+import { createRead } from "../lib/read";
 import { safeAvatarUrl } from "../lib/utils";
 
 const REQUEST_PATTERN = /^oar_[a-f0-9]{12}$/;
@@ -146,7 +146,7 @@ export function AuthorizePage() {
   const inflightRead = new AbortController();
   onCleanup(() => inflightRead.abort());
 
-  const [context, { refetch }] = createResource(requestId, (id) =>
+  const context = createRead(requestId, (id) =>
     authorizeClient.getContext(id, { signal: inflightRead.signal }),
   );
 
@@ -164,14 +164,16 @@ export function AuthorizePage() {
   const [accountConfirmed, setAccountConfirmed] = createSignal(false);
   const [switching, setSwitching] = createSignal(false);
   const [approvalHeld, setApprovalHeld] = createSignal(false);
-  const [panelShown, setPanelShown] = createSignal<"register" | "signIn" | null>(null);
-  const [holdingRecovery, setHoldingRecovery] = createSignal(false);
+  const [panelShown, setPanelShown] = createSignal<"register" | "signIn" | null>(null, {
+    ownedWrite: true,
+  });
+  const [holdingRecovery, setHoldingRecovery] = createSignal(false, { ownedWrite: true });
   const [keptHere, setKeptHere] = createSignal(false);
   const [fatal, setFatal] = createSignal<Ending | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
   const [pickerChoice, setPickerChoice] = createSignal<string | null>(null);
 
-  const ctx = (): AuthorizeContext | undefined => (context.error ? undefined : context());
+  const ctx = (): AuthorizeContext | undefined => (context.error() ? undefined : context());
   const profiles = () => ctx()?.profiles ?? [];
 
   const listed = (id: string | null | undefined) =>
@@ -188,7 +190,7 @@ export function AuthorizePage() {
   });
   const showPicker = createMemo(() => pickerOpen() || (autoPicker() && chosenId() === null));
 
-  const clientName = createMemo<string | null>((last) => ctx()?.client.name ?? last, null);
+  const clientName = createMemo<string | null>((last) => ctx()?.client.name ?? last ?? null);
 
   const usedOrExpired = (): Ending =>
     keptHere()
@@ -201,13 +203,13 @@ export function AuthorizePage() {
   const ending = createMemo((): Ending | null => {
     if (fatal()) return fatal();
     if (requestId() === null) return ENDINGS.invalidLink;
-    const err = context.error;
+    const err = context.error();
     if (err instanceof AuthorizeError && err.terminal) return endingFor(err);
     return null;
   });
 
   const loadError = createMemo(() => {
-    const err = context.error;
+    const err = context.error();
     if (!err || (err instanceof AuthorizeError && err.terminal)) return null;
     return describeAuthError(err);
   });
@@ -216,7 +218,7 @@ export function AuthorizePage() {
     if (redirecting()) return "redirecting";
     if (ending()) return "dead";
     if (loadError()) return "error";
-    if (context.loading || !ctx()) return "loading";
+    if (context.loading() || !ctx()) return "loading";
     const fresh = reason() === "login" || reason() === "create";
     if (!ctx()!.signedIn || reauth() || switching() || (fresh && !signedInHere())) {
       return "signedOut";
@@ -239,14 +241,14 @@ export function AuthorizePage() {
   const announcement = () => {
     const now = screen();
     if (now !== "error") return SCREEN_ANNOUNCEMENT[now];
-    if (context.loading) return SCREEN_ANNOUNCEMENT.loading;
+    if (context.loading()) return SCREEN_ANNOUNCEMENT.loading;
     return retried() ? loadError() : null;
   };
 
   function retryLoad() {
-    if (context.loading) return;
+    if (context.loading()) return;
     setRetried(true);
-    void refetch();
+    void context.reread();
   }
 
   function softFail(message: string) {
@@ -277,7 +279,7 @@ export function AuthorizePage() {
         }
         if (err.code === "access_denied") {
           setDeciding(null);
-          void refetch();
+          void context.reread();
           return;
         }
         if (err.needsSignIn) {
@@ -335,7 +337,7 @@ export function AuthorizePage() {
     const before = new Set(profiles().map((p) => p.id));
     const held = approvalHeld();
     setApprovalHeld(false);
-    await refetch();
+    await context.reread();
     if (!sameProfileSet(before, profiles())) {
       setChosenId(null);
       setPickerChoice(null);
@@ -353,11 +355,7 @@ export function AuthorizePage() {
   async function afterKeep() {
     setKeptHere(true);
     setNotice(null);
-    try {
-      await refetch();
-    } catch {
-      return;
-    }
+    await context.reread();
     if (ctx()?.pendingDeletion) {
       setFatal(ENDINGS.stillPending);
     }
@@ -367,7 +365,7 @@ export function AuthorizePage() {
     setNotice(null);
     setChosenId(null);
     setPickerChoice(null);
-    void refetch();
+    void context.reread();
   }
 
   function confirmAccount() {
@@ -425,7 +423,7 @@ export function AuthorizePage() {
                 </Show>
               </p>
             </div>
-            <A
+            <a
               href="/"
               class={clsx(
                 buttonVariants({ variant: "secondary", size: "lg" }),
@@ -433,7 +431,7 @@ export function AuthorizePage() {
               )}
             >
               Go to {PRODUCT_NAME}
-            </A>
+            </a>
           </Card>
         </Match>
 
@@ -445,8 +443,13 @@ export function AuthorizePage() {
                 {loadError()}
               </Notice>
             </div>
-            <Button size="lg" class="w-full max-md:h-11" busy={context.loading} onClick={retryLoad}>
-              {context.loading ? "Checking…" : "Try again"}
+            <Button
+              size="lg"
+              class="w-full max-md:h-11"
+              busy={context.loading()}
+              onClick={retryLoad}
+            >
+              {context.loading() ? "Checking…" : "Try again"}
             </Button>
           </Card>
         </Match>
@@ -460,14 +463,14 @@ export function AuthorizePage() {
           <div class="mt-6 flex flex-col gap-4">
             <NoticeSlot notice={notice() ?? (switching() ? ANOTHER_ACCOUNT : null)} />
             <div inert={deciding() === "cancel" || undefined}>
-              <Suspense fallback={<SignInLoading mode={panelMode()} />}>
+              <Loading fallback={<SignInLoading mode={panelMode()} />}>
                 <AuthorizeSignIn
                   initialMode={panelMode()}
                   onSuccess={() => void afterSignIn()}
                   onModeChange={setPanelShown}
                   onHoldChange={setHoldingRecovery}
                 />
-              </Suspense>
+              </Loading>
             </div>
           </div>
           <Show
@@ -488,7 +491,7 @@ export function AuthorizePage() {
                 setSwitching(false);
                 setChosenId(null);
                 setPickerChoice(null);
-                void refetch();
+                void context.reread();
               }}
             >
               Back

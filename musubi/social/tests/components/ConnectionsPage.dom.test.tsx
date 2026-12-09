@@ -32,6 +32,7 @@ function authedProvider() {
     scopes: [],
   };
   const authValue = {
+    sessionError: () => undefined,
     session: Object.assign(() => session, {
       state: "ready",
       loading: false,
@@ -69,9 +70,9 @@ async function renderConnectionsPage() {
   mocks.removeConnection.mockResolvedValue(undefined);
 
   const result = render(() => (
-    <AuthContext.Provider value={authedProvider()}>
+    <AuthContext value={authedProvider()}>
       <ConnectionsPage />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
   await screen.findByText("Bob Jones");
   return result;
@@ -366,9 +367,9 @@ describe("<ConnectionsPage /> — no connections yet", () => {
       {
         path: "/",
         component: () => (
-          <AuthContext.Provider value={authedProvider()}>
+          <AuthContext value={authedProvider()}>
             <ConnectionsPage />
-          </AuthContext.Provider>
+          </AuthContext>
         ),
       },
     ]);

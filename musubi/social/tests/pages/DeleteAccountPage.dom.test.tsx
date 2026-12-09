@@ -123,6 +123,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource({ accessToken: ACCESS_TOKEN, idToken: null, expiresAt: 0, scopes: [] }),
     profiles: resource([]),
     activeProfileId: () => "usr_alice",
@@ -142,7 +143,7 @@ function renderPage() {
     {
       wrapper: (props) => (
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-        <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+        <AuthContext value={authValue() as any}>{props.children}</AuthContext>
       ),
     },
   );

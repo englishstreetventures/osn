@@ -23,6 +23,7 @@ vi.mock("@osn/client/solid", async () => {
       mutate: () => {},
     });
   const pending = {
+    sessionError: () => undefined,
     session: resource({ accessToken: "not-a-jwt", expiresAt: Date.now() + 300_000 }),
     profiles: resource(null),
     profilesError: () => undefined,
@@ -35,9 +36,7 @@ vi.mock("@osn/client/solid", async () => {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <actual.AuthContext.Provider value={pending as any}>
-        {props.children as never}
-      </actual.AuthContext.Provider>
+      <actual.AuthContext value={pending as any}>{props.children as never}</actual.AuthContext>
     ),
   };
 });

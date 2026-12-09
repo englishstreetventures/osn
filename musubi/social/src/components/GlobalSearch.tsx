@@ -119,7 +119,7 @@ export function GlobalSearch() {
           placeholder="Search"
           class="flex-1"
           role="combobox"
-          aria-expanded={showPanel()}
+          aria-expanded={showPanel() ? "true" : "false"}
           aria-controls={LISTBOX_ID}
           aria-autocomplete="list"
           aria-activedescendant={activeIndex() >= 0 ? optionId(activeIndex()) : undefined}
@@ -154,7 +154,7 @@ export function GlobalSearch() {
                 <li
                   id={optionId(index())}
                   role="option"
-                  aria-selected={activeIndex() === index()}
+                  aria-selected={activeIndex() === index() ? "true" : "false"}
                   aria-label={optionLabel(row)}
                   class={clsx(
                     "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2",

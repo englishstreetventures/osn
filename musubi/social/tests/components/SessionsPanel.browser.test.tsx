@@ -75,6 +75,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -89,7 +90,7 @@ async function security(width: number, theme: string) {
   renderAt("/settings#security", [{ path: "/settings", component: SettingsPage }], {
     wrapper: (props) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
     ),
   });
   await waitFor(() => screen.getByRole("button", { name: "Sign out Firefox on Windows" }));

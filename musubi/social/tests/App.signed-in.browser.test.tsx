@@ -43,6 +43,7 @@ vi.mock("@osn/client/solid", async () => {
   };
   const claims = btoa(JSON.stringify({ sub: "usr_alice", handle: "alice" }));
   const signedIn = {
+    sessionError: () => undefined,
     session: resource({ accessToken: `e30.${claims}.sig`, expiresAt: Date.now() + 300_000 }),
     profiles: resource(profiles),
     maxProfiles: () => 5,
@@ -62,9 +63,7 @@ vi.mock("@osn/client/solid", async () => {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required
-      <actual.AuthContext.Provider value={signedIn as any}>
-        {props.children as never}
-      </actual.AuthContext.Provider>
+      <actual.AuthContext value={signedIn as any}>{props.children as never}</actual.AuthContext>
     ),
   };
 });

@@ -11,7 +11,6 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
 import { OrgAvatar } from "../components/Avatars";
@@ -95,7 +94,7 @@ export function OrganisationsPage() {
         when={session()}
         fallback={<SignedOutNote>Sign in to view your organisations.</SignedOutNote>}
       >
-        <div aria-busy={orgs.busy || undefined}>
+        <div aria-busy={orgs.busy ? "true" : undefined}>
           <Show
             when={orgs()}
             fallback={
@@ -113,7 +112,7 @@ export function OrganisationsPage() {
               <div class="flex flex-col gap-2">
                 <For each={orgs()?.organisations}>
                   {(org) => (
-                    <A href={`/organisations/${org.handle}`} class="group rounded-card block">
+                    <a href={`/organisations/${org.handle}`} class="group rounded-card block">
                       <Card padding="sm" class="flex items-center gap-3">
                         <OrgAvatar org={org} class="size-10" decorative />
                         <div class="min-w-0 flex-1">
@@ -137,7 +136,7 @@ export function OrganisationsPage() {
                           <path d="m9 18 6-6-6-6" />
                         </svg>
                       </Card>
-                    </A>
+                    </a>
                   )}
                 </For>
               </div>
@@ -160,7 +159,7 @@ export function OrganisationsPage() {
                   <Input
                     {...field}
                     placeholder="my_org"
-                    spellcheck={false}
+                    spellcheck="false"
                     value={handle()}
                     onInput={(e) =>
                       setHandle(e.currentTarget.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))

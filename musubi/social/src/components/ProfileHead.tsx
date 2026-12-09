@@ -4,7 +4,7 @@ import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, createUniqueId, on, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 
 import { statusOf } from "../lib/account-deletion";
 import { switching } from "../lib/profile-switch";
@@ -57,13 +57,11 @@ export function ProfileHead(props: {
   const handle = () => props.profile?.handle ?? props.handle;
 
   createEffect(
-    on(
-      () => props.profile?.id,
-      (id) => {
-        if (editingId() !== null && editingId() !== id) close(false);
-      },
-      { defer: true },
-    ),
+    () => props.profile?.id,
+    (id) => {
+      if (editingId() !== null && editingId() !== id) close(false);
+    },
+    { defer: true },
   );
 
   function open() {
@@ -159,13 +157,13 @@ export function ProfileHead(props: {
             name="display_name"
             size="sm"
             autocomplete="off"
-            maxLength={DISPLAY_NAME_MAX_LENGTH}
+            maxlength={DISPLAY_NAME_MAX_LENGTH}
             aria-label="Display name"
             aria-describedby={line() ? lineId : undefined}
-            aria-invalid={line()?.invalid || undefined}
+            aria-invalid={line()?.invalid ? "true" : undefined}
             class="order-1 md:min-w-0 md:flex-1"
             value={draft()}
-            readOnly={saving()}
+            readonly={saving()}
             onInput={(e) => setDraft(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key !== "Escape" || e.isComposing || saving()) return;

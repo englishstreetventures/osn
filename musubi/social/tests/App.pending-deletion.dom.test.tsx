@@ -18,10 +18,11 @@ vi.mock("@osn/client/solid", async () => {
   return {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
-      <actual.AuthContext.Provider
+      <actual.AuthContext
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
         value={
           {
+            sessionError: () => undefined,
             session: resource({ accessToken: "not-a-jwt", expiresAt: Date.now() + 60_000 }),
             profiles: resource(null),
             profilesError: () => undefined,
@@ -31,7 +32,7 @@ vi.mock("@osn/client/solid", async () => {
         }
       >
         {props.children as never}
-      </actual.AuthContext.Provider>
+      </actual.AuthContext>
     ),
   };
 });

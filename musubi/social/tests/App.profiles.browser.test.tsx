@@ -70,6 +70,7 @@ vi.mock("@osn/client/solid", async () => {
         mutate: () => {},
       });
     const signedIn = {
+      sessionError: () => undefined,
       session: resource(current),
       profiles: resource(profiles),
       maxProfiles: max,
@@ -149,9 +150,7 @@ vi.mock("@osn/client/solid", async () => {
       ...actual,
       AuthProvider: (props: { children?: unknown }) => (
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required
-        <actual.AuthContext.Provider value={signedIn as any}>
-          {props.children as never}
-        </actual.AuthContext.Provider>
+        <actual.AuthContext value={signedIn as any}>{props.children as never}</actual.AuthContext>
       ),
     };
   });

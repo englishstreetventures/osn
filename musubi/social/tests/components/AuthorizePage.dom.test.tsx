@@ -123,6 +123,7 @@ function authProvider() {
       mutate: () => {},
     });
   const authValue = {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource([]),
     activeProfileId: () => null,
@@ -138,9 +139,7 @@ function authProvider() {
 
 function renderPage(search = `?request=${REQUEST_ID}`) {
   return renderAt(`/authorize${search}`, [{ path: "/authorize", component: AuthorizePage }], {
-    wrapper: (props) => (
-      <AuthContext.Provider value={authProvider()}>{props.children}</AuthContext.Provider>
-    ),
+    wrapper: (props) => <AuthContext value={authProvider()}>{props.children}</AuthContext>,
   });
 }
 
@@ -148,7 +147,11 @@ let assign: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   assign = vi.fn();
-  vi.stubGlobal("location", { assign, href: "http://localhost/authorize" });
+  vi.stubGlobal("location", {
+    assign,
+    href: "http://localhost/authorize",
+    origin: "http://localhost",
+  });
 });
 
 afterEach(() => {

@@ -1,9 +1,10 @@
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, waitFor } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { page } from "vitest/browser";
 
 import "../../src/App.css";
+import { page } from "vitest/browser";
+
 import { OrgAvatar, ProfileAvatar } from "../../src/components/Avatars";
 import picture from "../test-support/app-logo.svg?no-inline";
 

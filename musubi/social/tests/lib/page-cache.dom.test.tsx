@@ -1,6 +1,7 @@
 import { AuthExpiredError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { createRoot, createSignal } from "solid-js";
+import { render } from "@solidjs/web";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -15,14 +16,14 @@ import {
   useSessionScope,
 } from "../../src/lib/page-cache";
 
-const [session, setSession] = createSignal<object | null>(null);
+const [session, writeSession] = createSignal<object | null>(null);
+const setSession = (next: object | null) => {
+  writeSession(() => next);
+  flush();
+};
 const auth = {
-  session: Object.defineProperties(() => session(), {
-    state: { get: () => "ready" },
-    latest: { get: () => session() },
-    loading: { get: () => false },
-    error: { get: () => undefined },
-  }),
+  session,
+  sessionError: () => undefined,
 };
 
 function heldReads<T>() {
@@ -36,33 +37,31 @@ function heldReads<T>() {
   return { read, calls };
 }
 
-function mount<A extends unknown[], T>(query: PageQuery<A, T>, args: () => A | undefined) {
-  return createRoot((dispose) => {
-    let read!: PageRead<T>;
-    AuthContext.Provider({
+function withAuth(body: () => void): () => void {
+  return render(
+    () => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the cache reads
-      value: auth as any,
-      get children() {
-        read = query.use(args);
-        return null;
-      },
-    });
-    return { read, dispose };
+      <AuthContext value={auth as any}>
+        {(() => {
+          body();
+          return null;
+        })()}
+      </AuthContext>
+    ),
+    document.createElement("div"),
+  );
+}
+
+function mount<A extends unknown[], T>(query: PageQuery<A, T>, args: () => A | undefined) {
+  let read!: PageRead<T>;
+  const dispose = withAuth(() => {
+    read = query.use(args);
   });
+  return { read, dispose };
 }
 
 function shellBinder() {
-  return createRoot((dispose) => {
-    AuthContext.Provider({
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the cache reads
-      value: auth as any,
-      get children() {
-        useSessionScope();
-        return null;
-      },
-    });
-    return dispose;
-  });
+  return withAuth(() => useSessionScope());
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

@@ -59,7 +59,7 @@ export function ConnectedAppsSection() {
         </Notice>
       </Show>
 
-      <div aria-busy={connections.busy || undefined}>
+      <div aria-busy={connections.busy ? "true" : undefined}>
         <Show when={connections.state === "errored"}>
           <Notice tone="danger" size="inline" alert>
             Couldn't load your connected apps. Reload and try again.

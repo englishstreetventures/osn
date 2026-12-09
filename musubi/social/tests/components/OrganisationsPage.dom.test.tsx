@@ -29,6 +29,7 @@ function authedProvider() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: asResource({
       accessToken: "tkn",
       idToken: null,
@@ -48,9 +49,7 @@ function authedProvider() {
 
 async function submitCreate() {
   renderAt("/", [{ path: "/", component: OrganisationsPage }], {
-    wrapper: (props) => (
-      <AuthContext.Provider value={authedProvider()}>{props.children}</AuthContext.Provider>
-    ),
+    wrapper: (props) => <AuthContext value={authedProvider()}>{props.children}</AuthContext>,
   });
   fireEvent.click(await screen.findByRole("button", { name: "Create" }));
   fireEvent.input(await screen.findByLabelText("Handle"), { target: { value: "acme" } });

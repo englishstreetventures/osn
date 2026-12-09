@@ -1,5 +1,6 @@
 import { clsx } from "@shared/ui/lib/utils";
-import { For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
 
 /**
  * The underline tab bar the Connections and Settings pages share.

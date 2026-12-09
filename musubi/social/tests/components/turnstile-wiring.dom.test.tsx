@@ -82,6 +82,7 @@ function signedOutAuth() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource(null),
     activeProfileId: () => null,
@@ -99,12 +100,14 @@ function signedOutAuth() {
 beforeAll(async () => {
   let load: (() => Promise<void>) | undefined;
   const { unmount } = render(() => (
-    <ShellDialogsProvider>
-      {(() => {
-        load = useShellDialogs().load;
-        return null;
-      })()}
-    </ShellDialogsProvider>
+    <AuthContext value={signedOutAuth()}>
+      <ShellDialogsProvider>
+        {(() => {
+          load = useShellDialogs().load;
+          return null;
+        })()}
+      </ShellDialogsProvider>
+    </AuthContext>
   ));
   await load!();
   unmount();
@@ -168,9 +171,7 @@ describe("Turnstile sitekey and product name reach every ceremony call site", ()
         },
       ],
       {
-        wrapper: (props) => (
-          <AuthContext.Provider value={signedOutAuth()}>{props.children}</AuthContext.Provider>
-        ),
+        wrapper: (props) => <AuthContext value={signedOutAuth()}>{props.children}</AuthContext>,
       },
     );
 

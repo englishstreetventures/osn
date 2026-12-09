@@ -4,7 +4,6 @@ import { toast } from "@shared/toast";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Notice } from "@shared/ui/ui/notice";
-import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
 import { ProfileAvatar } from "../components/Avatars";
@@ -87,7 +86,7 @@ export function DiscoverPage() {
             </Notice>
           )}
         </Show>
-        <div aria-busy={recommendations.busy || undefined}>
+        <div aria-busy={recommendations.busy ? "true" : undefined}>
           <Show
             when={recommendations()}
             fallback={
@@ -103,9 +102,9 @@ export function DiscoverPage() {
               fallback={
                 <EmptyNote>
                   No suggestions yet.{" "}
-                  <A href="/search" class={buttonVariants({ variant: "link", size: "inline" })}>
+                  <a href="/search" class={buttonVariants({ variant: "link", size: "inline" })}>
                     Search for someone
-                  </A>
+                  </a>
                   , or join an organisation to find people you already share one with.
                 </EmptyNote>
               }

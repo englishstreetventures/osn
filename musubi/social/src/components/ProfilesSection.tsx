@@ -101,7 +101,7 @@ export function ProfilesSection() {
         Each profile has its own handle, connections and organisations. Switch between them from the
         account menu.
       </p>
-      <ul class="flex flex-col gap-2" aria-busy={loading() || undefined}>
+      <ul class="flex flex-col gap-2" aria-busy={loading() ? "true" : undefined}>
         <Show when={loading()}>
           <li>
             <Skeleton standsFor="row" height={17.5} />

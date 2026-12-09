@@ -68,6 +68,7 @@ function renderAs(handle: string, accessToken = tokenFor(handle)) {
       mutate: () => {},
     });
   const auth = {
+    sessionError: () => undefined,
     session: resource({
       accessToken,
       idToken: null,
@@ -83,7 +84,7 @@ function renderAs(handle: string, accessToken = tokenFor(handle)) {
     {
       wrapper: (props) => (
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-        <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+        <AuthContext value={auth as any}>{props.children}</AuthContext>
       ),
     },
   );

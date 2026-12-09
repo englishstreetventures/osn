@@ -8,12 +8,13 @@ import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Notice } from "@shared/ui/ui/notice";
 import { useParams } from "@solidjs/router";
-import { createResource, createSignal, Match, Show, Switch } from "solid-js";
+import { createSignal, Match, Show, Switch } from "solid-js";
 
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { PRODUCT_NAME } from "../lib/auth";
 import { emailLinkClient } from "../lib/authClients";
 import { emailLinkSecret } from "../lib/email-link";
+import { createRead } from "../lib/read";
 
 const CHECKING_LINE = "Checking this link…";
 const FAILED_HEADING = "We couldn't open this link just now";
@@ -53,7 +54,7 @@ export function VerifyEmailLinkPage() {
   const purpose = () => emailLinkPurpose(requestId());
   const typed = () => purpose() === "recovery" || purpose() === "step-up";
 
-  const [read, { refetch }] = createResource(
+  const read = createRead(
     () => (purpose() && !typed() ? requestId() : null),
     async (id) => {
       const secret = emailLinkSecret(id);
@@ -64,11 +65,11 @@ export function VerifyEmailLinkPage() {
 
   const [retried, setRetried] = createSignal(false);
 
-  const failedLine = () => describeAuthError(read.error);
+  const failedLine = () => describeAuthError(read.error());
 
   const spoken = () => {
-    if (read.loading) return CHECKING_LINE;
-    if (read.error && retried()) return failedLine();
+    if (read.loading()) return CHECKING_LINE;
+    if (read.error() && retried()) return failedLine();
     return "";
   };
 
@@ -79,9 +80,9 @@ export function VerifyEmailLinkPage() {
   };
 
   function retry() {
-    if (read.loading) return;
+    if (read.loading()) return;
     setRetried(true);
-    void refetch();
+    void read.reread();
   }
 
   return (
@@ -107,7 +108,7 @@ export function VerifyEmailLinkPage() {
         <Match when={typed() && purpose()}>
           {(flow) => <ConfirmLinkPage purpose={flow()} typeNumber onConfirm={confirm} />}
         </Match>
-        <Match when={read.error}>
+        <Match when={read.error()}>
           <Card padding="lg" class="flex flex-col gap-6">
             <div class="flex flex-col gap-2">
               <h1 class="text-foreground text-title font-medium">{FAILED_HEADING}</h1>
@@ -115,12 +116,12 @@ export function VerifyEmailLinkPage() {
                 {failedLine()}
               </Notice>
             </div>
-            <Button size="lg" class="w-full max-md:h-11" busy={read.loading} onClick={retry}>
-              {read.loading ? "Checking…" : "Try again"}
+            <Button size="lg" class="w-full max-md:h-11" busy={read.loading()} onClick={retry}>
+              {read.loading() ? "Checking…" : "Try again"}
             </Button>
           </Card>
         </Match>
-        <Match when={read.loading || !read()}>
+        <Match when={read.loading() || !read()}>
           <div aria-busy="true">
             <ResponsiveSkeleton standsFor="card" height={140} phoneHeight={147.5} />
           </div>

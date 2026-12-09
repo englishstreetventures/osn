@@ -29,6 +29,7 @@ function authValue(profiles: Face[]) {
     });
   const claims = btoa(JSON.stringify({ sub: profiles[0]!.id, handle: profiles[0]!.handle }));
   return {
+    sessionError: () => undefined,
     session: resource({ accessToken: `e30.${claims}.sig`, expiresAt: Date.now() + 300_000 }),
     profiles: resource(profiles),
     maxProfiles: () => 5,
@@ -41,13 +42,13 @@ function authValue(profiles: Face[]) {
 async function openMenu(profiles: Face[]) {
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue(profiles) as any}>
+    <AuthContext value={authValue(profiles) as any}>
       <div class="p-4">
         <AccountMenu triggerLabel="Account menu">
           <span>Open</span>
         </AccountMenu>
       </div>
-    </AuthContext.Provider>
+    </AuthContext>
   ));
   await userEvent.click(await screen.findByRole("button", { name: "Account menu" }));
   await waitFor(() => expect(screen.getAllByRole("menuitemradio")).toHaveLength(profiles.length));

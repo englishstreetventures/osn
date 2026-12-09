@@ -8,13 +8,15 @@ import { useAuth } from "@osn/client/solid";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
-import { A, useParams } from "@solidjs/router";
-import { createResource, createSignal, Match, Show, Switch, type JSX } from "solid-js";
+import { useParams } from "@solidjs/router";
+import type { JSX } from "@solidjs/web";
+import { createSignal, Match, Show, Switch } from "solid-js";
 
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { SignedOutNote } from "../components/SignedOutNote";
 import { appStepUpClient } from "../lib/app-step-up-client";
 import { usePageTitle } from "../lib/page-title";
+import { createRead } from "../lib/read";
 import { returnTo } from "../lib/return-to";
 import { createStepUp } from "../lib/step-up";
 
@@ -72,7 +74,7 @@ export function ConfirmRequestPage() {
   usePageTitle(() => TITLE);
   const stepUp = createStepUp();
 
-  const [request, { refetch }] = createResource(
+  const request = createRead(
     () => (session() ? params.requestId : false),
     (id: string) => appStepUpClient.read(id),
   );
@@ -80,7 +82,7 @@ export function ConfirmRequestPage() {
   const [phase, setPhase] = createSignal<"idle" | "confirming" | "leaving">("idle");
   const [problem, setProblem] = createSignal<Problem | null>(null);
 
-  const read = () => (request.state === "ready" ? request() : undefined);
+  const read = () => (request.state() === "ready" ? request() : undefined);
   const known = (value: AppStepUpRequest): value is AppStepUpRequest & { purpose: CopiedPurpose } =>
     Object.hasOwn(PURPOSE_COPY, value.purpose);
   const open = () => {
@@ -162,12 +164,12 @@ export function ConfirmRequestPage() {
                 <p class="text-muted-foreground text-body">
                   Confirming needs a passkey you added at least 3 days ago, or one you made when you
                   signed up. If you have none, add one in{" "}
-                  <A
+                  <a
                     href="/settings#security"
                     class={buttonVariants({ variant: "link", size: "inline" })}
                   >
                     Settings
-                  </A>
+                  </a>
                   , then start again from {PURPOSE_COPY[current().purpose].app} in 3 days.
                 </p>
                 <p class="text-foreground text-body">
@@ -202,10 +204,10 @@ export function ConfirmRequestPage() {
             </Card>
           </Match>
 
-          <Match when={request.state === "errored"}>
+          <Match when={request.state() === "errored"}>
             <Notice tone="danger" size="inline" alert>
-              This request didn't load.{loadDetail(request.error)}{" "}
-              <NoticeAction onClick={() => void refetch()}>Try again</NoticeAction>
+              This request didn't load.{loadDetail(request.error())}{" "}
+              <NoticeAction onClick={() => void request.reread()}>Try again</NoticeAction>
             </Notice>
           </Match>
 

@@ -12,7 +12,6 @@ import { toast } from "@shared/toast";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Dialog, DialogDescription } from "@shared/ui/ui/dialog";
 import { Notice } from "@shared/ui/ui/notice";
-import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
 import { ProfileAvatar } from "../components/Avatars";
@@ -211,16 +210,16 @@ export function ConnectionsPage() {
         </Show>
 
         <Show when={tab() === "all"}>
-          <div aria-busy={all.busy || undefined}>
+          <div aria-busy={all.busy ? "true" : undefined}>
             <Show when={all()} fallback={<LoadingSkeleton count={all.rows} />}>
               <Show
                 when={(all()?.connections.length ?? 0) > 0}
                 fallback={
                   <EmptyNote size="section">
                     No connections yet.{" "}
-                    <A href="/discover" class={buttonVariants({ variant: "link", size: "inline" })}>
+                    <a href="/discover" class={buttonVariants({ variant: "link", size: "inline" })}>
                       Discover
-                    </A>{" "}
+                    </a>{" "}
                     people to connect with.
                   </EmptyNote>
                 }
@@ -259,7 +258,7 @@ export function ConnectionsPage() {
         </Show>
 
         <Show when={tab() === "pending"}>
-          <div aria-busy={pending.busy || undefined}>
+          <div aria-busy={pending.busy ? "true" : undefined}>
             <Show when={pending()} fallback={<LoadingSkeleton count={pending.rows} />}>
               <Show
                 when={(pending()?.pending.length ?? 0) > 0}
@@ -315,7 +314,7 @@ export function ConnectionsPage() {
         </Show>
 
         <Show when={tab() === "sent"}>
-          <div aria-busy={sent.busy || undefined}>
+          <div aria-busy={sent.busy ? "true" : undefined}>
             <Show when={sent()} fallback={<LoadingSkeleton count={sent.rows} />}>
               <Show
                 when={(sent()?.sent.length ?? 0) > 0}
@@ -385,7 +384,7 @@ export function ConnectionsPage() {
         </Dialog>
 
         <Show when={tab() === "blocked"}>
-          <div aria-busy={blocked.busy || undefined}>
+          <div aria-busy={blocked.busy ? "true" : undefined}>
             <Show when={blocked()} fallback={<LoadingSkeleton count={blocked.rows} />}>
               <Show
                 when={(blocked()?.blocks.length ?? 0) > 0}

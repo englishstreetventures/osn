@@ -1,7 +1,7 @@
 import { AuthContext } from "@osn/client/solid";
 import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { renderAt, type MemoryHistory } from "@tools/solid-testing/router";
-import { createSignal, ErrorBoundary, Show, type Component } from "solid-js";
+import { createSignal, Errored, flush, Show, type Component } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -94,6 +94,7 @@ const ACCESS_TOKEN = `header.${btoa(JSON.stringify({ sub: "prof_ada", handle: "a
 const newSession = () => ({ accessToken: ACCESS_TOKEN, idToken: null, expiresAt: 0, scopes: [] });
 const [session, setSession] = createSignal(newSession());
 const auth = {
+  sessionError: () => undefined,
   session: Object.defineProperties(() => session(), {
     state: { get: () => "ready" },
     latest: { get: () => session() },
@@ -108,7 +109,7 @@ function mountAt(path: string) {
   ({ history } = renderAt(path, [{ path: "/organisations/:handle", component: OrgDetailPage }], {
     wrapper: (props) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
-      <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+      <AuthContext value={auth as any}>{props.children}</AuthContext>
     ),
   }));
 }
@@ -312,7 +313,9 @@ describe.each([320, 1440])("three placeholder rows after a failed read, at %ipx"
     const [shown, setShown] = createSignal(true);
     const showAgain = () => {
       setShown(false);
+      flush();
       setShown(true);
+      flush();
     };
     const path = "/page";
     ({ history } = renderAt(
@@ -322,9 +325,9 @@ describe.each([320, 1440])("three placeholder rows after a failed read, at %ipx"
           path: path,
           component: () => (
             <Show when={shown()}>
-              <ErrorBoundary fallback={<p>The page failed.</p>}>
+              <Errored fallback={<p>The page failed.</p>}>
                 <Page />
-              </ErrorBoundary>
+              </Errored>
             </Show>
           ),
         },
@@ -332,7 +335,7 @@ describe.each([320, 1440])("three placeholder rows after a failed read, at %ipx"
       {
         wrapper: (props) => (
           // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
-          <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+          <AuthContext value={auth as any}>{props.children}</AuthContext>
         ),
       },
     ));
@@ -370,7 +373,7 @@ describe("a Pending row at 320px, its Accept busy", () => {
       {
         wrapper: (props) => (
           // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
-          <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+          <AuthContext value={auth as any}>{props.children}</AuthContext>
         ),
       },
     ));

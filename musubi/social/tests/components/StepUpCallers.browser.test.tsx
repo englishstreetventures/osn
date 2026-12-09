@@ -108,6 +108,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -119,7 +120,7 @@ function renderSettings(tab: "security" | "account") {
   renderAt(`/settings#${tab}`, [{ path: "/settings", component: SettingsPage }], {
     wrapper: (props) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
     ),
   });
 }

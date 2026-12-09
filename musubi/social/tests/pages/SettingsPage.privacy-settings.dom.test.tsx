@@ -1,7 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@osn/auth-ui/ProfileOnboarding", () => ({ ProfileOnboarding: () => null }));
@@ -27,6 +26,8 @@ vi.mock("../../src/lib/authClients", () => ({
   stepUpClient: {},
   totpClient: {},
 }));
+
+import type { JSX } from "@solidjs/web";
 
 import { PrivacyPage } from "../../src/pages/PrivacyPage";
 import { SettingsPage } from "../../src/pages/SettingsPage";
@@ -90,6 +91,7 @@ function renderSettings(tab: Tab) {
       mutate: () => {},
     });
   const auth = {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -98,7 +100,7 @@ function renderSettings(tab: Tab) {
   renderAt(`/settings#${tab}`, [{ path: "/settings", component: SettingsPage }], {
     wrapper: (props) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext Settings reads
-      <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+      <AuthContext value={auth as any}>{props.children}</AuthContext>
     ),
   });
 }

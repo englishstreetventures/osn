@@ -1,6 +1,6 @@
 import { clsx } from "@shared/ui/lib/utils";
 import { Button } from "@shared/ui/ui/button";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { EmptyNote } from "./EmptyNote";
 import { useShellDialogs } from "./ShellDialogs";

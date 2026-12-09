@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from "@osn/client/solid";
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { Effect } from "effect";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({
@@ -183,7 +183,9 @@ it("F6: no profile or account is ever shown the rows of the one before it", asyn
 
   begin("shown again");
   setPageShown(false);
+  flush();
   setPageShown(true);
+  flush();
   expect(screen.getByText("Friend of prof_b 0")).toBeTruthy();
   begin("sign out");
   await auth.logout();
@@ -235,6 +237,7 @@ it("F6: no profile or account is ever shown the rows of the one before it", asyn
   await auth.adoptSession(sessionFor("acc_e", "prof_e"));
   await settle();
   setShellShown(false);
+  flush();
   const out = reads.out.length;
   connectionsList.preload();
   expect(reads.out.length).toBe(out);

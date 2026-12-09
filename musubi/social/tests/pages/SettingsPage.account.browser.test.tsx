@@ -18,6 +18,7 @@ vi.mock("@osn/client/solid", async () => {
     });
   const token = `h.${btoa(JSON.stringify({ sub: "usr_alice", handle: "alice", email: "alice@example.com" }))}.s`;
   const signedIn = {
+    sessionError: () => undefined,
     session: resource({ accessToken: token, expiresAt: Date.now() + 300_000 }),
     maxProfiles: () => 5,
     profiles: resource([
@@ -33,9 +34,7 @@ vi.mock("@osn/client/solid", async () => {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <actual.AuthContext.Provider value={signedIn as any}>
-        {props.children as never}
-      </actual.AuthContext.Provider>
+      <actual.AuthContext value={signedIn as any}>{props.children as never}</actual.AuthContext>
     ),
   };
 });

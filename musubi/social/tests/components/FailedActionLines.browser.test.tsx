@@ -48,6 +48,7 @@ function auth() {
     });
   const claims = btoa(JSON.stringify({ sub: "usr_alice", handle: "alice" }));
   return {
+    sessionError: () => undefined,
     session: resource({
       accessToken: `e30.${claims}.sig`,
       idToken: null,
@@ -63,7 +64,7 @@ function mountAt(path: string, route: RouteDefinition) {
   renderAt(path, [route], {
     wrapper: (props) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the pages read
-      <AuthContext.Provider value={auth() as any}>{props.children}</AuthContext.Provider>
+      <AuthContext value={auth() as any}>{props.children}</AuthContext>
     ),
   });
 }

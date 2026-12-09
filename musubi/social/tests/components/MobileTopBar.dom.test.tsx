@@ -27,6 +27,7 @@ const profile = {
 
 function signedInAuth() {
   const authValue = {
+    sessionError: () => undefined,
     session: resource({
       accessToken: "tkn",
       idToken: null,
@@ -47,6 +48,7 @@ function signedInAuth() {
 
 function signedOutAuth() {
   const authValue = {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource(null),
     activeProfileId: () => null,
@@ -77,9 +79,7 @@ function renderTopBar(value: any) {
       },
     ],
     {
-      wrapper: (props) => (
-        <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-      ),
+      wrapper: (props) => <AuthContext value={value}>{props.children}</AuthContext>,
     },
   );
 }

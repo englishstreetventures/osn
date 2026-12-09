@@ -8,6 +8,7 @@ import { Sidebar } from "../../src/components/Sidebar";
 
 function renderSidebar() {
   const authValue = {
+    sessionError: () => undefined,
     session: Object.assign(
       () => ({
         accessToken: "tkn",
@@ -89,9 +90,7 @@ function renderSidebar() {
       },
     ],
     {
-      wrapper: (props) => (
-        <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-      ),
+      wrapper: (props) => <AuthContext value={value}>{props.children}</AuthContext>,
     },
   );
 }
@@ -111,6 +110,7 @@ describe("<Sidebar /> — authenticated avatar menu", () => {
 describe("<Sidebar /> — unauthenticated", () => {
   it("shows Create account and Sign in buttons when no session", () => {
     const authValue = {
+      sessionError: () => undefined,
       session: Object.assign(() => null, {
         state: "ready",
         loading: false,
@@ -152,9 +152,7 @@ describe("<Sidebar /> — unauthenticated", () => {
         },
       ],
       {
-        wrapper: (props) => (
-          <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-        ),
+        wrapper: (props) => <AuthContext value={value}>{props.children}</AuthContext>,
       },
     );
 

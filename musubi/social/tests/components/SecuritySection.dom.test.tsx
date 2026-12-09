@@ -66,9 +66,9 @@ const logout = vi.fn(() => Promise.resolve(true));
 function renderSection() {
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the section reads
-    <AuthContext.Provider value={{ logout } as any}>
+    <AuthContext value={{ logout } as any}>
       <SecuritySection profileId="prof_1" />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
 }
 

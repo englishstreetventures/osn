@@ -6,7 +6,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@shared/ui/ui/dropdown-menu";
-import { For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
 
 import { setThemePref, themePref, type ThemePref } from "../lib/theme";
 import { TOGGLE_BOX } from "./ShellFrame";

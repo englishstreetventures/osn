@@ -1,5 +1,5 @@
 import { clsx } from "@shared/ui/lib/utils";
-import { A, useLocation } from "@solidjs/router";
+import { useLocation } from "@solidjs/router";
 import { For } from "solid-js";
 
 import { isNavActive, NAV_ITEMS } from "./nav";
@@ -35,7 +35,7 @@ export function MobileNav() {
           {(item) => {
             const active = () => isNavActive(location.pathname, item.href);
             return (
-              <A
+              <a
                 href={item.href}
                 aria-current={active() ? "page" : undefined}
                 aria-label={item.shortLabel ? item.label : undefined}
@@ -50,7 +50,7 @@ export function MobileNav() {
                 <span class="text-meta leading-none font-medium">
                   {item.shortLabel ?? item.label}
                 </span>
-              </A>
+              </a>
             );
           }}
         </For>

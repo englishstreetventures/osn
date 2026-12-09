@@ -35,6 +35,7 @@ function authedProvider(signedIn = true) {
     });
 
   return {
+    sessionError: () => undefined,
     session: asResource(
       signedIn
         ? { accessToken: "tkn", idToken: null, expiresAt: Date.now() + 60_000, scopes: [] }
@@ -70,9 +71,9 @@ const PLANTED = "PLANTED server text";
 function renderPage(signedIn = true) {
   return renderAt("/", [{ path: "/", component: SearchPage }], {
     wrapper: (props) => (
-      <AuthContext.Provider value={authedProvider(signedIn)}>
+      <AuthContext value={authedProvider(signedIn)}>
         <ShellDialogsProvider>{props.children}</ShellDialogsProvider>
-      </AuthContext.Provider>
+      </AuthContext>
     ),
   });
 }

@@ -22,7 +22,11 @@ let assign: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   assign = vi.fn();
-  vi.stubGlobal("location", { assign, href: "http://localhost/authorize" });
+  vi.stubGlobal("location", {
+    assign,
+    href: "http://localhost/authorize",
+    origin: "http://localhost",
+  });
   mocks.getContext.mockResolvedValue({
     client: {
       clientId: "cli_abc",
@@ -52,9 +56,7 @@ function renderPage() {
     `/authorize?request=${REQUEST_ID}`,
     [{ path: "/authorize", component: AuthorizePage }],
     {
-      wrapper: (props) => (
-        <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-      ),
+      wrapper: (props) => <AuthContext value={value}>{props.children}</AuthContext>,
     },
   );
 }

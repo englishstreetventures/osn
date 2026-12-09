@@ -233,6 +233,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
   let outcome: (() => void) | undefined;
   let fallback: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  let refocus = false;
   let panel: HTMLDivElement | undefined;
   onCleanup(() => {
     disposed = true;
@@ -284,6 +285,11 @@ export function StepUpDialog(props: StepUpDialogProps) {
     outcome = () => {};
     clearTimeout(fallback);
     deliver();
+    if (!refocus) return;
+    refocus = false;
+    flush();
+    const active = document.activeElement;
+    if (opener?.isConnected && (active === null || active === document.body)) opener.focus();
   }
 
   function cancel() {
@@ -448,7 +454,8 @@ export function StepUpDialog(props: StepUpDialogProps) {
   function onCloseAutoFocus(event: Event) {
     if (event.defaultPrevented || !opener?.isConnected) return;
     event.preventDefault();
-    opener.focus();
+    if (opener.matches(":disabled")) refocus = true;
+    else opener.focus();
   }
   function onOpenAutoFocus(event: Event) {
     if (!passkeyFactor?.isConnected) return;

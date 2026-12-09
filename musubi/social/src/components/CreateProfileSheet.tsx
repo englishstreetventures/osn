@@ -32,9 +32,12 @@ export function CreateProfileSheet() {
   const [creating, setCreating] = createSignal(false);
   let opener: HTMLElement | null = null;
 
-  createEffect(() => {
-    if (!session()) closeCreateProfile();
-  });
+  createEffect(
+    () => Boolean(session()),
+    (signedIn) => {
+      if (!signedIn) closeCreateProfile();
+    },
+  );
 
   return (
     <Dialog
@@ -45,7 +48,7 @@ export function CreateProfileSheet() {
     >
       <ResponsiveDialogContent
         dismissible={!creating()}
-        onOpenAutoFocus={() => {
+        ref={() => {
           const active = document.activeElement;
           opener = active instanceof HTMLElement && active !== document.body ? active : null;
         }}

@@ -34,6 +34,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([{ id: "prof_1", handle: "ada", displayName: "Ada" }]),
     maxProfiles: () => 5,
@@ -48,10 +49,10 @@ async function openCreate(width: number, theme: string) {
   renderAt("/settings", [{ path: "/settings", component: SettingsPage }], {
     wrapper: (props) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <AuthContext.Provider value={authValue() as any}>
+      <AuthContext value={authValue() as any}>
         {props.children}
         <CreateProfileSheet />
-      </AuthContext.Provider>
+      </AuthContext>
     ),
   });
   await userEvent.click(

@@ -1,6 +1,6 @@
 import { LEGAL_ENTITY, draftPending, isPlaceholder } from "@shared/legal";
 import { buttonVariants } from "@shared/ui/ui/button";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { LegalDocument } from "../components/LegalDocument";
 

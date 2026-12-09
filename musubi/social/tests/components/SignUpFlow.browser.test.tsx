@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -99,6 +99,7 @@ function signedOut(session: () => unknown = () => null) {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource(() => null),
     activeProfileId: () => null,
@@ -111,7 +112,7 @@ function mount(initial: "register" | "signIn" | null, session?: () => unknown) {
   const [open, setOpen] = createSignal(initial);
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={signedOut(session) as any}>
+    <AuthContext value={signedOut(session) as any}>
       <AuthDialogs
         showRegister={open() === "register"}
         onShowRegisterChange={(o) =>
@@ -120,7 +121,7 @@ function mount(initial: "register" | "signIn" | null, session?: () => unknown) {
         showSignIn={open() === "signIn"}
         onShowSignInChange={(o) => setOpen((now) => (o ? "signIn" : now === "signIn" ? null : now))}
       />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
   return { open, setOpen };
 }
@@ -129,6 +130,11 @@ const REGISTER = "Create your Musubi account";
 const SIGN_IN = "Sign in to Musubi";
 
 const sheet = (name: string) => waitFor(() => screen.getByRole("dialog", { name }));
+
+function advance(ms: number) {
+  vi.advanceTimersByTime(ms);
+  flush();
+}
 
 async function settle() {
   const ending = document.getAnimations().filter((a) => {
@@ -352,13 +358,13 @@ describe("Send after a rate limit", () => {
     expect(document.activeElement).not.toBe(document.body);
     await page.screenshot({ path: `${SHOTS}/details-rate-limited-414.png` });
 
-    vi.advanceTimersByTime(30_000);
+    advance(30_000);
     expect(countdown(send(dialog))).toBe("Try again in 30s");
     expect(send(dialog).disabled).toBe(true);
 
-    vi.advanceTimersByTime(29_000);
+    advance(29_000);
     expect(countdown(send(dialog))).toBe("Try again in 1s");
-    vi.advanceTimersByTime(1_000);
+    advance(1_000);
     expect(send(dialog).textContent).toBe("Send verification link");
     expect(send(dialog).disabled).toBe(false);
   });
@@ -391,15 +397,15 @@ describe("Send's countdown", () => {
       cancelX: cancel().getBoundingClientRect().left,
     });
 
-    vi.advanceTimersByTime(50_000);
+    advance(50_000);
     const ten = read();
-    vi.advanceTimersByTime(1_000);
+    advance(1_000);
     const nine = read();
     expect(ten.label).toBe("Try again in 10s");
     expect(nine.label).toBe("Try again in 9s");
     expect(nine.sendWidth).toBe(ten.sendWidth);
     expect(nine.cancelX).toBe(ten.cancelX);
-    vi.advanceTimersByTime(8_000);
+    advance(8_000);
     const one = read();
     expect(one.label).toBe("Try again in 1s");
     expect(one.sendWidth).toBe(ten.sendWidth);

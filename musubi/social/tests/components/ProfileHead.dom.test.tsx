@@ -37,6 +37,7 @@ function authValue() {
     });
   const never = () => new Promise<never>(() => {});
   return {
+    sessionError: () => undefined,
     session: resource({ accessToken: "t", idToken: null, expiresAt: 0, scopes: [] }),
     profiles: resource([ADA]),
     maxProfiles: () => 5,
@@ -59,9 +60,9 @@ function authValue() {
 function renderHead(profile: Profile | null) {
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the Resource stand-ins are not Solid's
-    <AuthContext.Provider value={authValue() as any}>
+    <AuthContext value={authValue() as any}>
       <ProfileHead profile={profile} handle="ada" />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
 }
 

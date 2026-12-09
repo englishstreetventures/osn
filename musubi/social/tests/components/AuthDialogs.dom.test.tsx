@@ -62,6 +62,7 @@ function resource<T>(read: Accessor<T>) {
 
 function makeAuth(session: Accessor<unknown>) {
   const authValue = {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource(() => null),
     activeProfileId: () => null,
@@ -87,14 +88,14 @@ function renderDialogs(
   } = {},
 ) {
   return render(() => (
-    <AuthContext.Provider value={auth}>
+    <AuthContext value={auth}>
       <AuthDialogs
         showRegister={open.register ?? false}
         onShowRegisterChange={handlers.onShowRegisterChange ?? (() => {})}
         showSignIn={open.signIn ?? false}
         onShowSignInChange={handlers.onShowSignInChange ?? (() => {})}
       />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
 }
 

@@ -1,7 +1,8 @@
 import type { SearchConnectionState, SearchResults } from "@osn/client";
-import { createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { recommendationClient } from "./api";
+import { createRead } from "./read";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -53,16 +54,15 @@ export function createSearchController(
   const [debounced, setDebounced] = createSignal("");
   const [overrides, setOverrides] = createSignal<Record<string, SearchConnectionState>>({});
 
-  createEffect(() => {
-    const next = query();
+  createEffect(query, (next) => {
     const timer = setTimeout(() => setDebounced(next), SEARCH_DEBOUNCE_MS);
-    onCleanup(() => clearTimeout(timer));
+    return () => clearTimeout(timer);
   });
 
   let inFlight: AbortController | null = null;
   onCleanup(() => inFlight?.abort());
 
-  const [results] = createResource(
+  const results = createRead(
     () => {
       const q = normaliseQuery(debounced());
       return enabled() && q.length >= MIN_QUERY_LENGTH ? q : undefined;
@@ -80,8 +80,8 @@ export function createSearchController(
   );
 
   const current = (): SearchResults => {
-    if (results.error !== undefined) return EMPTY;
-    return results.latest ?? EMPTY;
+    if (results.error() !== undefined) return EMPTY;
+    return results() ?? EMPTY;
   };
   const people = () => current().people;
   const organisations = () => current().organisations;
@@ -98,8 +98,8 @@ export function createSearchController(
     people,
     organisations,
     flat,
-    loading: () => results.loading,
-    failed: () => results.error !== undefined,
+    loading: () => results.loading(),
+    failed: () => results.error() !== undefined,
     tooShort: () => normaliseQuery(query()).length < MIN_QUERY_LENGTH,
     connectionStatus: (handle, fallback) => overrides()[handle] ?? fallback,
     setConnectionStatus: (handle, status) =>

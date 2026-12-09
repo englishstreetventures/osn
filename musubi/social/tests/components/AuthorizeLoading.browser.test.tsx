@@ -58,10 +58,10 @@ vi.mock("../../src/lib/webauthn-registration-deferred", () => ({
 }));
 vi.mock("../../src/components/AuthorizeSignIn", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/components/AuthorizeSignIn")>();
-  const { createResource, Show } = await import("solid-js");
+  const { createMemo, Show } = await import("solid-js");
   return {
     AuthorizeSignIn: (props: Parameters<typeof actual.AuthorizeSignIn>[0]) => {
-      const [arrived] = createResource(() => chunk.hold());
+      const arrived = createMemo(() => chunk.hold());
       return (
         <Show when={arrived()}>
           <actual.AuthorizeSignIn {...props} />
@@ -86,6 +86,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource([]),
     activeProfileId: () => null,
@@ -97,7 +98,7 @@ function renderPage(search: string) {
   renderAt(`/authorize${search}`, [{ path: "/authorize", component: AuthorizePage }], {
     wrapper: (props) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
     ),
   });
 }

@@ -2,7 +2,6 @@ import type { OidcConnection } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { Card } from "@shared/ui/ui/card";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -16,6 +15,8 @@ vi.mock("../../src/lib/authClients", () => ({
     revoke: () => Promise.resolve(),
   },
 }));
+
+import type { JSX } from "@solidjs/web";
 
 import { ConnectedAppsSection } from "../../src/components/ConnectedAppsSection";
 
@@ -42,10 +43,13 @@ const pulse = app("cli_pulse", "Pulse", null);
 
 function SignedIn(props: { children: JSX.Element }) {
   const session = { accessToken: "tkn", idToken: null, expiresAt: 0, scopes: [] };
-  const value = { session: Object.assign(() => session, { state: "ready", latest: session }) };
+  const value = {
+    sessionError: () => undefined,
+    session: Object.assign(() => session, { state: "ready", latest: session }),
+  };
   return (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the section reads
-    <AuthContext.Provider value={value as any}>{props.children}</AuthContext.Provider>
+    <AuthContext value={value as any}>{props.children}</AuthContext>
   );
 }
 

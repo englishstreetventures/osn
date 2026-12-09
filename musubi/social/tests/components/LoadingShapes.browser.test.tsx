@@ -61,10 +61,10 @@ vi.mock("../../src/components/ShellDialogs", async (importOriginal) => ({
 vi.mock("../../src/lib/webauthn-registration", () => ({ runPasskeyRegistration: () => {} }));
 vi.mock("../../src/components/ConnectedAppsSection", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/components/ConnectedAppsSection")>();
-  const { createResource, Show } = await import("solid-js");
+  const { createMemo, Show } = await import("solid-js");
   return {
     ConnectedAppsSection: () => {
-      const [arrived] = createResource(() => reads.hold<boolean>("apps-chunk"));
+      const arrived = createMemo(() => reads.hold<boolean>("apps-chunk"));
       return (
         <Show when={arrived()}>
           <actual.ConnectedAppsSection />
@@ -75,10 +75,10 @@ vi.mock("../../src/components/ConnectedAppsSection", async (importOriginal) => {
 });
 vi.mock("../../src/components/SecuritySection", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/components/SecuritySection")>();
-  const { createResource, Show } = await import("solid-js");
+  const { createMemo, Show } = await import("solid-js");
   return {
     default: (props: { profileId: string }) => {
-      const [arrived] = createResource(() => reads.hold<boolean>("security-chunk"));
+      const arrived = createMemo(() => reads.hold<boolean>("security-chunk"));
       return (
         <Show when={arrived()}>
           <actual.default profileId={props.profileId} />
@@ -111,6 +111,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -122,7 +123,7 @@ function mountAt(path: string, route: string, component: Component) {
   renderAt(path, [{ path: route, component }], {
     wrapper: (props) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
     ),
   });
 }

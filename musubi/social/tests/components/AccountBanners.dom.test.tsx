@@ -1,6 +1,5 @@
 import { AuthContext } from "@osn/client/solid";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const loads = vi.hoisted(() => ({ count: 0 }));
@@ -9,6 +8,8 @@ vi.mock("../../src/components/AccountBannerStack", () => {
   loads.count += 1;
   return { default: () => <div data-testid="stack" /> };
 });
+
+import type { JSX } from "@solidjs/web";
 
 import { AccountBanners } from "../../src/components/AccountBanners";
 
@@ -19,9 +20,9 @@ function authValue(profileId: string | null) {
 function renderGate(profileId: string | null): () => JSX.Element {
   return () => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- only `activeProfileId` is read
-    <AuthContext.Provider value={authValue(profileId) as any}>
+    <AuthContext value={authValue(profileId) as any}>
       <AccountBanners />
-    </AuthContext.Provider>
+    </AuthContext>
   );
 }
 

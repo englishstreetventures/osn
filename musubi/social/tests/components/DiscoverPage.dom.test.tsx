@@ -36,6 +36,7 @@ function authedProvider() {
     });
 
   return {
+    sessionError: () => undefined,
     session: asResource({
       accessToken: "tkn",
       idToken: null,
@@ -65,7 +66,7 @@ const suggestion = (overrides: Record<string, unknown>) => ({
 
 function renderDiscover(auth = authedProvider()) {
   return renderAt("/", [{ path: "/", component: DiscoverPage }], {
-    wrapper: (props) => <AuthContext.Provider value={auth}>{props.children}</AuthContext.Provider>,
+    wrapper: (props) => <AuthContext value={auth}>{props.children}</AuthContext>,
   });
 }
 

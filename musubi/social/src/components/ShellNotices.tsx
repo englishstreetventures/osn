@@ -3,8 +3,7 @@ import { useAuth } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
 import { useLocation } from "@solidjs/router";
-import { Dynamic } from "@solidjs/web";
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, dynamicComponent, isPending, onCleanup, Show } from "solid-js";
 
 import { osnAuth } from "../lib/auth";
 import { createProfileSheet } from "../lib/create-profile";
@@ -51,19 +50,25 @@ export function ShellNotices() {
       if (change.kind === "ended") setSignedOut(true);
     }),
   );
-  createEffect(() => {
-    if (session()) setSignedOut(false);
-  });
-  const location = useLocation();
-  createEffect(on(() => location.pathname, clearShellError, { defer: true }));
   createEffect(
-    on(
-      () => Boolean(session()),
-      (signedIn, wasSignedIn) => {
-        if (signedIn && wasSignedIn === false) clearShellError();
-      },
-    ),
+    () => session(),
+    (now) => {
+      if (now) setSignedOut(false);
+    },
   );
+  const location = useLocation();
+  createEffect(
+    () => location.pathname,
+    () => clearShellError(),
+    { defer: true },
+  );
+  createEffect(
+    () => Boolean(session()),
+    (signedIn, wasSignedIn) => {
+      if (signedIn && wasSignedIn === false) clearShellError();
+    },
+  );
+  const ProfileSheet = dynamicComponent(() => createProfileSheet());
 
   const listFailed = () => (session() && !signedOut() ? profilesError() : undefined);
   const dialogsFailed = () => !session() && dialogs.failed();
@@ -71,7 +76,7 @@ export function ShellNotices() {
   return (
     <>
       <PageCacheScope />
-      <Show when={createProfileSheet()}>{(Sheet) => <Dynamic component={Sheet()} />}</Show>
+      <ProfileSheet />
       <Show
         when={shellError() !== null || signedOut() || listFailed() !== undefined || dialogsFailed()}
       >
@@ -113,7 +118,7 @@ export function ShellNotices() {
               lead="Your profiles didn't load."
               error={listFailed()}
               onRetry={() => void refetchProfiles()}
-              retrying={profiles.loading}
+              retrying={isPending(() => profiles())}
             />
           </Show>
         </div>

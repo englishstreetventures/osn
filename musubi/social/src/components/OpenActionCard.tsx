@@ -211,7 +211,7 @@ export function OpenActionCard(props: OpenActionCardProps) {
 
 function ChoiceWords(props: { description: string; erasedOn: number | null; dimmed: boolean }) {
   return (
-    <span class="flex flex-col gap-0.5 wrap-anywhere" classList={{ "opacity-50": props.dimmed }}>
+    <span class={["flex flex-col gap-0.5 wrap-anywhere", { "opacity-50": props.dimmed }]}>
       <span>{props.description}</span>
       <Show when={props.erasedOn}>
         {(day) => (

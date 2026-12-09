@@ -3,7 +3,7 @@ import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { Effect } from "effect";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush as flushWrites, Show } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({
@@ -249,7 +249,9 @@ it("F14, F15: no session is shown the Security rows of the one before it", async
 
   begin("shown again");
   setShown(false);
+  flushWrites();
   setShown(true);
+  flushWrites();
   expect(screen.getByText("Key of prof_1")).toBeTruthy();
   await answer("prof_1");
 

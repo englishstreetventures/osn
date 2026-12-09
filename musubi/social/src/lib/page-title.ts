@@ -18,8 +18,7 @@ let owner: symbol | null = null;
 export function usePageTitle(title: () => string | undefined): void {
   const me = Symbol("page-title");
   let first = true;
-  createEffect(() => {
-    const text = title();
+  createEffect(title, (text) => {
     if (first) {
       first = false;
       owner = me;

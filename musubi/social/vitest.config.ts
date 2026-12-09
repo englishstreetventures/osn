@@ -10,22 +10,26 @@ import {
   restoreRequests,
 } from "./tests/test-support/browser-commands.ts";
 
-const plugins = () => [solid(), tailwindcss()];
+const plugins = (options?: Parameters<typeof solid>[0]) => [solid(options), tailwindcss()];
+// WARNING: happy-dom parses an unquoted `<a href=/>` as `href=""`; keep template attributes quoted under it.
+const happyDomPlugins = () => plugins({ solid: { omitQuotes: false } });
 
 const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
 
 const BUILD_DIRS = ["**/node_modules/**", "**/dist/**"];
 const SETUP_FILES = ["../../shared/test-config/no-jest-dom.ts"];
+const INLINE_DEPS = { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } };
 
 export default defineConfig({
   test: {
     projects: [
       {
-        plugins: plugins(),
+        plugins: happyDomPlugins(),
         test: {
           name: "unit",
           // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
           environment: "happy-dom",
+          server: INLINE_DEPS,
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: [
             ...BUILD_DIRS,
@@ -38,10 +42,11 @@ export default defineConfig({
         },
       },
       {
-        plugins: plugins(),
+        plugins: happyDomPlugins(),
         test: {
           name: "unit-dom",
           environment: "happy-dom",
+          server: INLINE_DEPS,
           include: ["tests/**/*.dom.test.{ts,tsx}"],
           exclude: BUILD_DIRS,
           setupFiles: SETUP_FILES,

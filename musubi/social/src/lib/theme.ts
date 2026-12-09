@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSharedSignal } from "./shared-signal";
 
 export type ThemePref = "system" | "light" | "dark";
 type ResolvedTheme = "light" | "dark";
@@ -35,8 +35,10 @@ function apply(theme: ResolvedTheme): void {
   }
 }
 
-const [themePref, setThemePrefSignal] = createSignal<ThemePref>(readPref());
-const [resolvedTheme, setResolvedTheme] = createSignal<ResolvedTheme>(resolveTheme(themePref()));
+const [themePref, setThemePrefSignal] = createSharedSignal<ThemePref>(readPref());
+const [resolvedTheme, setResolvedTheme] = createSharedSignal<ResolvedTheme>(
+  resolveTheme(themePref()),
+);
 
 export { themePref, resolvedTheme };
 

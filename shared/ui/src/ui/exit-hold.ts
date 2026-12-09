@@ -14,7 +14,9 @@ import {
  * `data-closed` animations their classes set would never play. A root that
  * holds its own open state makes one of these and passes `mounted` to
  * Kobalte's `forceMount`: on while the overlay is open, and held on after a
- * close until every part (`useExitPart`) has finished animating. A reopen
+ * close until every part (`useExitPart`) has finished animating. Only the
+ * parts' own animations count: one inside a part, such as a countdown, is not
+ * an exit. A reopen
  * while it leaves takes over at once. Where the browser runs no CSS
  * animations at all (happy-dom), it lets go in the same flush as the close.
  */
@@ -36,7 +38,7 @@ function running(parts: Iterable<HTMLElement>): Animation[] {
   const found: Animation[] = [];
   for (const part of parts) {
     if (!part.isConnected || typeof part.getAnimations !== "function") continue;
-    for (const animation of part.getAnimations({ subtree: true })) {
+    for (const animation of part.getAnimations()) {
       if (animation.playState === "paused" || animation.playState === "finished") continue;
       if (animation.timeline !== part.ownerDocument.timeline) continue;
       if (animation.effect?.getComputedTiming().endTime === Infinity) continue;

@@ -1,7 +1,7 @@
 import { useAuth } from "@osn/client/solid";
 import { clsx } from "@shared/ui/lib/utils";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
-import { A, useLocation } from "@solidjs/router";
+import { useLocation } from "@solidjs/router";
 import { createMemo, For, Show } from "solid-js";
 
 import { getTokenClaims } from "../lib/utils";
@@ -40,7 +40,7 @@ export function Sidebar() {
       <nav class="flex flex-1 flex-col gap-0.5 px-3 pt-5">
         <For each={DESKTOP_NAV_ITEMS}>
           {(item) => (
-            <A
+            <a
               href={item.href}
               class={clsx(
                 "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-body font-medium transition-ui-colors",
@@ -57,7 +57,7 @@ export function Sidebar() {
                 <item.icon class="h-3.5 w-3.5" />
               </span>
               {item.label}
-            </A>
+            </a>
           )}
         </For>
       </nav>
@@ -102,12 +102,12 @@ export function Sidebar() {
           </AccountMenu>
         </Show>
         <div class="mt-2 flex justify-center">
-          <A href="/terms" class={buttonVariants({ variant: "link", size: "sm" })}>
+          <a href="/terms" class={buttonVariants({ variant: "link", size: "sm" })}>
             Terms
-          </A>
-          <A href="/privacy" class={buttonVariants({ variant: "link", size: "sm" })}>
+          </a>
+          <a href="/privacy" class={buttonVariants({ variant: "link", size: "sm" })}>
             Privacy
-          </A>
+          </a>
         </div>
       </div>
     </RailAside>

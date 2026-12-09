@@ -1,4 +1,4 @@
-import { createRoot, createSignal } from "solid-js";
+import { createRoot, createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { usePageTitle } from "../../src/lib/page-title";
@@ -10,6 +10,7 @@ function mountPage(title: () => string | undefined): () => void {
     usePageTitle(title);
     return d;
   });
+  flush();
   mounted.push(dispose);
   return dispose;
 }
@@ -26,6 +27,7 @@ describe("usePageTitle", () => {
     expect(document.title).toBe("Organisations · Musubi");
 
     setName("Walkers Club");
+    flush();
     expect(document.title).toBe("Walkers Club · Musubi");
   });
 
@@ -59,6 +61,7 @@ describe("usePageTitle", () => {
     mountPage(() => "Discover");
 
     setOldName("Acme");
+    flush();
     expect(document.title).toBe("Discover · Musubi");
     unmountOld();
     expect(document.title).toBe("Discover · Musubi");

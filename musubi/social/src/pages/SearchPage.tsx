@@ -1,6 +1,6 @@
 import { useAuth } from "@osn/client/solid";
 import { Input } from "@shared/ui/ui/input";
-import { For, onMount, Show } from "solid-js";
+import { For, onSettled, Show } from "solid-js";
 
 import {
   OrganisationLink,
@@ -33,7 +33,9 @@ export function SearchPage() {
   const actions = useSearchActions(controller);
 
   let inputRef: HTMLInputElement | undefined;
-  onMount(() => inputRef?.focus());
+  onSettled(() => {
+    inputRef?.focus();
+  });
 
   const hasResults = () => controller.people().length > 0 || controller.organisations().length > 0;
 

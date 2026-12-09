@@ -80,6 +80,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource([]),
     activeProfileId: () => null,
@@ -94,7 +95,7 @@ function openAt(search: string) {
     {
       wrapper: (props) => (
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-        <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+        <AuthContext value={authValue() as any}>{props.children}</AuthContext>
       ),
     },
   );

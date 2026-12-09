@@ -1,5 +1,5 @@
 import { useAuth } from "@osn/client/solid";
-import { ErrorBoundary, lazy, Show, Suspense } from "solid-js";
+import { Errored, lazy, Loading, Show } from "solid-js";
 
 const AccountBannerStack = lazy(() => import("./AccountBannerStack"));
 
@@ -7,14 +7,14 @@ export function AccountBanners() {
   const { activeProfileId } = useAuth();
 
   return (
-    <ErrorBoundary fallback={null}>
+    <Errored fallback={null}>
       <Show when={activeProfileId()}>
         {(profileId) => (
-          <Suspense>
+          <Loading>
             <AccountBannerStack profileId={profileId()} />
-          </Suspense>
+          </Loading>
         )}
       </Show>
-    </ErrorBoundary>
+    </Errored>
   );
 }

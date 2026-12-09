@@ -42,9 +42,9 @@ function renderWindow() {
   };
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={value as any}>
+    <AuthContext value={value as any}>
       <DeletionWindow />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
 }
 
@@ -199,6 +199,7 @@ describe("<DeletionWindow app={…} />", () => {
     const [session, setSession] = createSignal<unknown>({ accessToken: "pending" });
     const sessionResource = Object.assign(() => session(), { loading: false, error: undefined });
     const value = {
+      sessionError: () => undefined,
       session: sessionResource,
       renewSession: mocks.renewSession,
       logout: mocks.logout,
@@ -209,9 +210,9 @@ describe("<DeletionWindow app={…} />", () => {
     const onSignedOut = vi.fn();
     render(() => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <AuthContext.Provider value={value as any}>
+      <AuthContext value={value as any}>
         <DeletionWindow app={{ name: "Cire", back }} onKept={onKept} onSignedOut={onSignedOut} />
-      </AuthContext.Provider>
+      </AuthContext>
     ));
     return { back, onKept, onSignedOut, endSession: () => setSession(null) };
   }

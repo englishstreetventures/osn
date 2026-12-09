@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
-import { A, useNavigate, type Navigator, type RouteSectionProps } from "@solidjs/router";
+import { useNavigate, type Navigator, type RouteSectionProps } from "@solidjs/router";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { createSignal } from "solid-js";
@@ -113,7 +113,13 @@ function signIn(options: { loading?: boolean } = {}) {
     });
   return {
     profileId,
-    value: { session, profiles: ready([]), maxProfiles: () => 5, activeProfileId: () => profileId },
+    value: {
+      session,
+      sessionError: () => undefined,
+      profiles: ready([]),
+      maxProfiles: () => 5,
+      activeProfileId: () => profileId,
+    },
     land: () => setCurrent(held),
     end: () => setCurrent(null),
   };
@@ -126,7 +132,7 @@ function mount(path = "/settings#security", account = signIn(), options = { prom
     return (
       <>
         <nav aria-label="App">
-          <A href="/connections">Connections</A>
+          <a href="/connections">Connections</a>
         </nav>
         {options.prompt && <RecoveryCodesPrompt profileId={account.profileId} />}
         {props.children}
@@ -143,7 +149,7 @@ function mount(path = "/settings#security", account = signIn(), options = { prom
       root: Root,
       wrapper: (props) => (
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page reads three fields
-        <AuthContext.Provider value={account.value as any}>{props.children}</AuthContext.Provider>
+        <AuthContext value={account.value as any}>{props.children}</AuthContext>
       ),
     },
   );

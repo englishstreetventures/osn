@@ -1,6 +1,7 @@
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { useLocation } from "@solidjs/router";
-import { createEffect, ErrorBoundary, on, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, Errored } from "solid-js";
 
 /**
  * Catches a page that throws while it renders, so one broken page does not
@@ -18,14 +19,12 @@ import { createEffect, ErrorBoundary, on, type JSX } from "solid-js";
 export function PageErrorBoundary(props: { children?: JSX.Element }) {
   const location = useLocation();
   return (
-    <ErrorBoundary
+    <Errored
       fallback={(_error, reset) => {
         createEffect(
-          on(
-            () => location.pathname,
-            () => reset(),
-            { defer: true },
-          ),
+          () => location.pathname,
+          () => reset(),
+          { defer: true },
         );
         return (
           <div class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
@@ -37,6 +36,6 @@ export function PageErrorBoundary(props: { children?: JSX.Element }) {
       }}
     >
       {props.children}
-    </ErrorBoundary>
+    </Errored>
   );
 }
