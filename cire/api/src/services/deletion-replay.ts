@@ -475,14 +475,18 @@ const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
           );
     if (plan.cleanUp !== null) {
       const { scope, profileIds } = plan.cleanUp;
-      changed += (yield* replayCleanUp({ accountId, profileIds, scope, dryRun })).changed;
+      changed += (yield* replayCleanUp({ accountId, profileIds, scope, untilMs, dryRun })).changed;
     }
     changed += yield* replayEndSessions({ profileIds: plan.sessionProfiles, dryRun });
     let deletersKept = 0;
     if (plan.finishedProfiles.length > 0) {
-      changed += yield* replayClearDeleters({ profileIds: plan.finishedProfiles, dryRun });
+      changed += yield* replayClearDeleters({ profileIds: plan.finishedProfiles, untilMs, dryRun });
     } else if (plan.cleanUp !== null) {
-      deletersKept = yield* replayClearDeleters({ profileIds: plan.cleanUp.profileIds, dryRun });
+      deletersKept = yield* replayClearDeleters({
+        profileIds: plan.cleanUp.profileIds,
+        untilMs,
+        dryRun,
+      });
     }
     if (plan.linkProfiles !== null) {
       const links = yield* replayRemoveGuestLinks({
@@ -534,13 +538,13 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
     const cleanUp = add(
       plan.cleanUp === null
         ? { statements: [], answer: () => ({ changed: 0 }) }
-        : replayCleanUpStage(db, { accountId, ...plan.cleanUp }),
+        : replayCleanUpStage(db, { accountId, ...plan.cleanUp, untilMs: step.untilMs }),
     );
     const sessions = add(replayEndSessionsStage(db, plan.sessionProfiles));
-    const cleared = add(replayClearDeletersStage(db, plan.finishedProfiles));
+    const cleared = add(replayClearDeletersStage(db, plan.finishedProfiles, step.untilMs));
     const deletersKept = add(
       plan.finishedProfiles.length === 0 && plan.cleanUp !== null
-        ? replayDeletersNamingStage(db, plan.cleanUp.profileIds)
+        ? replayDeletersNamingStage(db, plan.cleanUp.profileIds, step.untilMs)
         : NO_STAGE,
     );
     const links = add(

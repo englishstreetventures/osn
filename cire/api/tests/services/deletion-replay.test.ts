@@ -126,8 +126,15 @@ function signedIn(db: TestDb, profile: string) {
     .run();
 }
 
-function seedNamed(db: TestDb, w: string, owner: string, profile: string, linkAccount: string) {
-  for (const statement of fullWeddingStatements(w, { owner, now: SEEDED })) db.run(statement);
+function seedNamed(
+  db: TestDb,
+  w: string,
+  owner: string,
+  profile: string,
+  linkAccount: string,
+  now = SEEDED,
+) {
+  for (const statement of fullWeddingStatements(w, { owner, now })) db.run(statement);
   for (const statement of [
     `UPDATE weddings SET updated_by_osn_profile_id = '${profile}' WHERE id = '${w}'`,
     `UPDATE guests SET email_attested_by_osn_profile_id = '${profile}' WHERE id = 'gst_${w}'`,
@@ -289,6 +296,20 @@ const linkCount = (db: TestDb, w: string) =>
   db.all<{ n: number }>(
     sql.raw(`SELECT count(*) AS n FROM guest_account_links WHERE wedding_id = '${w}'`),
   )[0]?.n;
+
+const linkedAt = (db: TestDb, w: string, atMs: number) =>
+  db.run(
+    sql.raw(
+      `UPDATE guest_account_links SET linked_at = ${Math.floor(atMs / S)} WHERE id = 'gal_${w}'`,
+    ),
+  );
+
+const linkMarks = (db: TestDb) =>
+  db.all<{ id: string; v: number }>(
+    sql.raw(
+      "SELECT id, submitted_via_link AS v FROM rsvps WHERE id IN ('rsvp_w_links', 'rsvp_w_linked_later') ORDER BY id",
+    ),
+  );
 
 const SCOPE = {
   account_erased: "account",
@@ -944,22 +965,10 @@ describe("the records of one account", () => {
     const db = makeDb();
     seedNamed(db, "w_links", Q, P, ACCOUNT);
     seedNamed(db, "w_linked_later", Q, P, ACCOUNT);
-    const linkedAt = (w: string, atMs: number) =>
-      db.run(
-        sql.raw(
-          `UPDATE guest_account_links SET linked_at = ${Math.floor(atMs / S)} WHERE id = 'gal_${w}'`,
-        ),
-      );
-    linkedAt("w_links", UNTIL_MS - S);
-    linkedAt("w_linked_later", UNTIL_MS);
+    linkedAt(db, "w_links", UNTIL_MS - S);
+    linkedAt(db, "w_linked_later", UNTIL_MS);
     seedBystander(db);
     const bystander = bystanderRows(db);
-    const marks = () =>
-      db.all<{ id: string; v: number }>(
-        sql.raw(
-          "SELECT id, submitted_via_link AS v FROM rsvps WHERE id IN ('rsvp_w_links', 'rsvp_w_linked_later') ORDER BY id",
-        ),
-      );
     const { bucket } = await bucketWith([linksRemoved(at(30))]);
 
     const [dry] = await replayAll(db, bucket, { dryRun: true });
@@ -967,7 +976,7 @@ describe("the records of one account", () => {
     await replayAll(db, bucket);
     expect(linkCount(db, "w_links")).toBe(0);
     expect(linkCount(db, "w_linked_later")).toBe(1);
-    expect(marks()).toEqual([
+    expect(linkMarks(db)).toEqual([
       { id: "rsvp_w_linked_later", v: 1 },
       { id: "rsvp_w_links", v: 0 },
     ]);
@@ -975,6 +984,62 @@ describe("the records of one account", () => {
     expect(tallyAll(await replayAll(db, bucket))).toEqual({
       guest_links_removed: { unchanged: 1 },
     });
+  });
+
+  it("a replayed cire_data_erased leaves a guest link made once the restore finished, and the mark on the reply sent through it", async () => {
+    const db = makeDb();
+    seedNamed(db, "w_links", Q, P, ACCOUNT);
+    seedNamed(db, "w_linked_later", Q, P, ACCOUNT);
+    linkedAt(db, "w_links", UNTIL_MS - S);
+    linkedAt(db, "w_linked_later", UNTIL_MS);
+    seedBystander(db);
+    const bystander = bystanderRows(db);
+    const { bucket } = await bucketWith([
+      erasure("cire_data_erased", at(30), outcome({ cleanUp: "done", finished: true })),
+    ]);
+
+    const [dry] = await replayAll(db, bucket, { dryRun: true });
+    expect(tally(dry!.counts)).toEqual({ cire_data_erased: { applied: 1 } });
+    await replayAll(db, bucket);
+    expect(linkCount(db, "w_links")).toBe(0);
+    expect(linkCount(db, "w_linked_later")).toBe(1);
+    expect(linkMarks(db)).toEqual([
+      { id: "rsvp_w_linked_later", v: 1 },
+      { id: "rsvp_w_links", v: 0 },
+    ]);
+    expect(bystanderRows(db)).toEqual(bystander);
+  });
+
+  it("a replayed cire_data_erased leaves whole every row the person wrote once the restore finished, a wedding they deleted since included", async () => {
+    const since = UNTIL_MS + 30 * DAY;
+    const db = makeDb();
+    seedNamed(db, "w_restored", Q, P, ACCOUNT);
+    seedNamed(db, "w_since", P, P, ACCOUNT, new Date(since));
+    db.run(
+      sql.raw(
+        `UPDATE weddings SET deleted_at = ${Math.floor(since / S)}, deleted_by_osn_profile_id = '${P}' WHERE id = 'w_since'`,
+      ),
+    );
+    seedBystander(db);
+    const bystander = bystanderRows(db);
+    const sinceRows = () =>
+      Object.fromEntries(
+        Object.entries(rowsOf(db)).map(([table, rows]) => [
+          table,
+          rows.filter((row) => JSON.stringify(row).includes("w_since")),
+        ]),
+      );
+    const before = sinceRows();
+    const { bucket } = await bucketWith([
+      erasure("cire_data_erased", at(30), outcome({ cleanUp: "done", finished: true })),
+    ]);
+
+    const [result] = await replayAll(db, bucket);
+
+    expect(tally(result!.counts)).toEqual({ cire_data_erased: { applied: 1 } });
+    expect(linkCount(db, "w_restored")).toBe(0);
+    expect(sinceRows()).toEqual(before);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("An unsettled wedding is settled only by a later deletion.", async () => {
