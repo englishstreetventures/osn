@@ -142,6 +142,8 @@ Then `prep-pr`. The PR opens as a draft with `**Do not merge until** the owner h
   - "Fits or goes to operator (Recommended)": an account subject starts only when the call's remaining budget covers its whole cost; one too big for a fresh call goes to the operator as `too_large`, nothing applied. No subject spans two calls.
   - "Skip ownerless ones (Recommended)": hold only weddings that still have an owner seat after the replay; ownerless and erasure-deleted weddings stay purgeable.
   - "Hold if still deleted (Recommended)": a wedding is held when it ends soft-deleted after its replay, whether or not a later restore record exists; a refused restore also goes to the operator as `refused`.
+- 2026-12-10, after the branch's review (owner, via AskUserQuestion; [answer](https://github.com/englishstreetventures/osn/issues/2541#issuecomment-7558240607)):
+  - "End sessions anyway": an account too big for a fresh call still has its organiser sessions ended, one `replayEndSessions` statement charged to the call that reaches it; everything else of it goes to the operator `too_large`, untouched. This narrows the 2026-12-08 "nothing applied" answer for sessions alone. The test is `an account too big for a fresh call has its sessions ended, goes to the operator too_large, and nothing else changes`.
 
 ## Plan review outcomes
 
