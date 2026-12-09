@@ -1,5 +1,14 @@
 # @osn/osn
 
+## 3.63.7
+
+### Patch Changes
+
+- 0c23f92: App enrolments: an account holds at most one open row per app. A migration closes all but the earliest open row of each account and app, then makes `app_enrollments_active_idx` a partial unique index; two joins at once open one row, and a leave closes every open row of the account in that app. A leave while the account's deletion is pending stays in force after a cancel, and the leave counter counts the rows a leave closed.
+- Updated dependencies [0c23f92]
+  - @osn/db@0.33.7
+  - @shared/crypto@0.18.5
+
 ## 3.63.6
 
 ### Patch Changes
