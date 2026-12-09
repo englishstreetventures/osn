@@ -340,7 +340,7 @@
     },
     "musubi/billing-api": {
       "name": "@musubi/billing-api",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/db-utils": "workspace:*",
@@ -638,7 +638,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.2.6",
+      "version": "0.3.0",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
