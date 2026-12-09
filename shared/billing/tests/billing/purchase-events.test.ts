@@ -3,8 +3,10 @@ import { inspect } from "node:util";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { BILLING_METRICS } from "../../src";
 import { createHarness, HOUR, run } from "../support/billing";
 import { chargeJson, signedEvent } from "../support/fake-stripe";
+import { counterDelta } from "../support/metrics";
 import {
   buy,
   find,
@@ -131,8 +133,14 @@ describe("a completed payment page", () => {
     const h = await sellingHarness();
     const row = await started(h);
     const session = h.stripe.pay(row.providerSessionId!, { amountTax: 718 });
+    const transitions = await counterDelta(BILLING_METRICS.purchaseTransitions, {
+      from: "open",
+      to: "paid",
+      trigger: "webhook",
+    });
     const result = await deliver(h, completion("evt_1", session));
     expect([result.status, result.body.outcome]).toEqual([200, "processed"]);
+    expect(await transitions()).toBe(1);
     const paid = (await find(h))!;
     expect([
       paid.status,
@@ -437,18 +445,26 @@ describe("charge.refunded", () => {
     const paid = await paidPurchase(h);
     const intent = paid.providerPaymentIntentId!;
     h.stripe.personRefund(intent, { amount: 1000 });
+    const partial = () =>
+      counterDelta(BILLING_METRICS.refundOutcomes, { outcome: "person_partial" });
+    const firstCount = await partial();
     const first = await deliverLogged(h, chargeRefunded("evt_1", intent));
+    expect(await firstCount()).toBe(1);
     expect(first.logged).toContain(paid.id);
     expect([(await find(h))!.status, (await find(h))!.amountRefundedByPerson]).toEqual([
       "paid",
       1000,
     ]);
     h.stripe.personRefund(intent, { amount: 500 });
+    const raiseCount = await partial();
     await deliver(h, chargeRefunded("evt_2", intent));
+    expect(await raiseCount()).toBe(1);
     const raised = (await find(h))!;
     expect([raised.status, raised.amountRefundedByPerson, h.changes]).toEqual(["paid", 1500, []]);
+    const againCount = await partial();
     const again = await deliverLogged(h, chargeRefunded("evt_3", intent));
-    expect([await find(h), again.logged]).toEqual([raised, ""]);
+    expect(await againCount()).toBe(0);
+    expect([await find(h), again.logged, h.changes]).toEqual([raised, "", []]);
   });
 
   it("is ignored with no refund listing for a payment no purchase holds", async () => {
@@ -465,19 +481,27 @@ describe("charge.refunded", () => {
 });
 
 describe("purchase events and the consumer hook", () => {
-  const hooks: readonly { name: string; hook: () => Effect.Effect<void, unknown> }[] = [
-    { name: "fails", hook: () => Effect.fail("queue down") },
-    { name: "times out", hook: () => Effect.never },
+  const hooks: readonly {
+    name: string;
+    outcome: string;
+    hook: () => Effect.Effect<void, unknown>;
+  }[] = [
+    { name: "fails", outcome: "failed", hook: () => Effect.fail("queue down") },
+    { name: "times out", outcome: "timeout", hook: () => Effect.never },
   ];
   it.each(hooks)(
     "still answer 200 when the hook $name, leaving a waiting purchase for the re-send",
-    async ({ hook }) => {
+    async ({ hook, outcome }) => {
       const h = await sellingHarness({
         hooks: { onAccess: () => Effect.void, onPurchaseChanges: hook },
         tuning: { purchaseHookTimeoutMs: 20 },
       });
       const paidRow = await started(h);
       const expiringRow = await started(h, "upg_2");
+      const notified = await counterDelta(BILLING_METRICS.purchaseNotify, {
+        source: "transition",
+        outcome,
+      });
       const paid = await deliverLogged(
         h,
         completion("evt_1", h.stripe.pay(paidRow.providerSessionId!)),
@@ -487,6 +511,7 @@ describe("purchase events and the consumer hook", () => {
         expiry("evt_2", h.stripe.sessions.get(expiringRow.providerSessionId!)!),
       );
       expect([paid.result.status, expired.status]).toEqual([200, 200]);
+      expect(await notified()).toBe(2);
       expect(paid.logged).toContain(paidRow.id);
       expect((await resendable(h)).map((row) => row.reference)).toEqual(["upg_1"]);
     },
@@ -501,8 +526,13 @@ describe("purchase events and the consumer hook", () => {
         h.advance(17_000);
       return undefined;
     });
+    const deferred = await counterDelta(BILLING_METRICS.purchaseNotify, {
+      source: "transition",
+      outcome: "deferred",
+    });
     const result = await deliver(h, completion("evt_1", session));
     expect([result.status, (await find(h))!.status, h.changes]).toEqual([200, "paid", []]);
+    expect(await deferred()).toBe(1);
     expect((await resendable(h)).map((r) => r.reference)).toEqual(["upg_1"]);
   });
 

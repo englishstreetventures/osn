@@ -3,8 +3,9 @@ import { inspect } from "node:util";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { PurchaseStorage } from "../../src";
+import { BILLING_METRICS, type PurchaseStorage } from "../../src";
 import { createHarness, DAY, HOUR, run } from "../support/billing";
+import { counterDelta } from "../support/metrics";
 import {
   buy,
   find,
@@ -144,8 +145,11 @@ describe("reconcilePurchases re-sends", () => {
       h.setNow(new Date(sentAt + ms));
       return (await reconcile(h)).resent;
     };
+    const counted = await counterDelta(BILLING_METRICS.purchaseResend, { status: "paid" });
     expect(await resendAt(15 * MINUTE - 1)).toBe(0);
+    expect(await counted()).toBe(0);
     expect(await resendAt(15 * MINUTE)).toBe(1);
+    expect(await counted()).toBe(1);
     expect(await resendAt(2 * HOUR + 15 * MINUTE)).toBe(0);
     expect(await resendAt(6 * HOUR + 15 * MINUTE - 1)).toBe(0);
     expect(await resendAt(6 * HOUR + 15 * MINUTE)).toBe(1);
@@ -187,12 +191,17 @@ describe("reconcilePurchases re-sends", () => {
   it("logs and counts a purchase still unacknowledged 48 hours after its status changed", async () => {
     const h = await sellingHarness();
     const paid = await paidPurchase(h);
+    const stuck = () => counterDelta(BILLING_METRICS.purchaseStuck, { status: "paid" });
     h.setNow(new Date(paid.statusChangedAt.getTime() + 48 * HOUR - 1));
+    const earlyCount = await stuck();
     const early = await reconcileLogged(h);
     expect([early.report.resent, early.report.stuck, early.logged]).toEqual([1, 0, ""]);
+    expect(await earlyCount()).toBe(0);
     h.setNow(new Date(paid.statusChangedAt.getTime() + 54 * HOUR));
+    const lateCount = await stuck();
     const late = await reconcileLogged(h);
     expect([late.report.resent, late.report.stuck]).toEqual([1, 1]);
+    expect(await lateCount()).toBe(1);
     expect(late.logged).toContain(paid.id);
     expect(late.logged).toContain("Error");
   });
@@ -378,7 +387,9 @@ describe("reconcilePurchases gives up on a refund", () => {
     failRefundCreates(h);
     const first = (await find(h, "upg_1"))!;
     h.setNow(new Date(first.refundRequestedAt!.getTime() + 13 * DAY));
+    const gaveUp = await counterDelta(BILLING_METRICS.refundOutcomes, { outcome: "gave_up" });
     const { report, logged } = await reconcileLogged(h);
+    expect(await gaveUp()).toBe(1);
     const [givenUp, retried] = [(await find(h, "upg_1"))!, (await find(h, "upg_2"))!];
     expect([givenUp.status, givenUp.nextCheckAt, retried.status]).toEqual([
       "refund_failed",

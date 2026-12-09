@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { PurchaseStorage } from "../../src";
+import { BILLING_METRICS, type PurchaseStorage } from "../../src";
 import {
   APP_ORIGIN,
   badge,
@@ -17,6 +17,7 @@ import {
   unix,
 } from "../support/billing";
 import { signedEvent } from "../support/fake-stripe";
+import { counterDelta } from "../support/metrics";
 import {
   buy,
   find,
@@ -93,8 +94,12 @@ const editPrice = (h: Harness, id: string, patch: Record<string, unknown>) => {
 describe("purchase refusals", () => {
   it("refuses a product it does not sell, writing nothing and calling no one", async () => {
     const h = await sellingHarness();
+    const counted = await counterDelta(BILLING_METRICS.purchaseStarted, {
+      outcome: "unknown_product",
+    });
     const error = await flip(h.billing.purchase(buy({ productId: "wedding_platinum" as never })));
     expect(error).toMatchObject({ _tag: "UnknownProduct", productId: "wedding_platinum" });
+    expect(await counted()).toBe(1);
     expect([await find(h), h.stripe.calls.length]).toEqual([null, 0]);
   });
 
@@ -202,7 +207,14 @@ describe("purchase refusals", () => {
 describe("purchase", () => {
   it("opens a card-only payment page with exactly the purchase's parameters and key", async () => {
     const h = await sellingHarness();
+    const counted = await counterDelta(BILLING_METRICS.purchaseStarted, { outcome: "created" });
+    const opened = await counterDelta(BILLING_METRICS.purchaseTransitions, {
+      from: "none",
+      to: "open",
+      trigger: "purchase",
+    });
     const started = await run(h.billing.purchase(buy()));
+    expect([await counted(), await opened()]).toEqual([1, 1]);
     const row = (await find(h))!;
     const [call] = creates(h);
     const expiresAt = unix(T0) + 23 * 3600;
