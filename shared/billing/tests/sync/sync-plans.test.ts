@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { definePlan } from "../../src";
 import { createStripeRequest } from "../../src/stripe";
 import { syncPlans } from "../../src/sync/sync-plans";
-import { annual, monthly, PLANS } from "../support/billing";
+import { annual, gold, monthly, PLANS } from "../support/billing";
 import { createFakeStripe, priceJson } from "../support/fake-stripe";
 
 const setup = (options?: Parameters<typeof createFakeStripe>[0]) => {
@@ -243,5 +243,151 @@ describe("syncPlans", () => {
     expect(
       stripe.callsTo("POST", `/v1/billing_portal/configurations/${first.portal.configurationId}`),
     ).toHaveLength(1);
+  });
+});
+
+describe("syncPlans with products", () => {
+  it("creates a one-time price with no interval, its tax behaviour and the product id", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [gold], request, apply: true }),
+    );
+    expect(report.products.map((p) => [p.productId, p.product.action, p.price.action])).toEqual([
+      ["wedding_gold", "create", "create"],
+    ]);
+    expect(stripe.callsTo("POST", "/v1/products").map((c) => c.form)).toContainEqual({
+      id: "billing_wedding_gold",
+      name: "Gold",
+      "metadata[product_id]": "wedding_gold",
+    });
+    expect(stripe.callsTo("POST", "/v1/prices").map((c) => c.form)).toEqual([
+      {
+        product: "billing_wedding_gold",
+        currency: "aud",
+        unit_amount: "7900",
+        tax_behavior: "inclusive",
+        lookup_key: "wedding_gold_v1",
+        transfer_lookup_key: "true",
+        "metadata[product_id]": "wedding_gold",
+      },
+    ]);
+    expect(report.products[0]!.price.priceId).toBe(stripe.prices.at(-1)!.id);
+  });
+
+  it("replaces a recurring price under a product's lookup key", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    stripe.products.set("billing_wedding_gold", {
+      id: "billing_wedding_gold",
+      object: "product",
+      name: "Gold",
+      tax_code: null,
+      metadata: { product_id: "wedding_gold" },
+    });
+    stripe.prices.push(
+      priceJson({
+        id: "price_g1",
+        lookupKey: gold.lookupKey,
+        product: "billing_wedding_gold",
+        planId: null,
+        productId: "wedding_gold",
+        unitAmount: 7900,
+        taxBehavior: "inclusive",
+      }),
+    );
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [gold], request, apply: true }),
+    );
+    const product = report.products[0]!;
+    expect([product.product.action, product.price.action, product.price.diffs]).toEqual([
+      "ok",
+      "replace",
+      ["interval: month → none"],
+    ]);
+    const created = stripe.callsTo("POST", "/v1/prices");
+    expect(created).toHaveLength(1);
+    expect(created[0]!.form["recurring[interval]"]).toBeUndefined();
+  });
+
+  it("reports a product whose lookup key is a plan's as a conflict and writes nothing", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    const clash = { ...gold, lookupKey: monthly.lookupKey };
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [clash], request, apply: true }),
+    );
+    expect([report.applied, report.conflicts, report.products[0]!.product.action]).toEqual([
+      false,
+      1,
+      "conflict",
+    ]);
+    expect(posts(stripe)).toEqual([]);
+  });
+
+  const goldInStripe = (stripe: ReturnType<typeof createFakeStripe>, planId: string | null) => {
+    stripe.products.set("billing_wedding_gold", {
+      id: "billing_wedding_gold",
+      object: "product",
+      name: "Gold",
+      tax_code: null,
+      metadata: { product_id: "wedding_gold" },
+    });
+    stripe.prices.push(
+      priceJson({
+        id: "price_g1",
+        lookupKey: gold.lookupKey,
+        product: "billing_wedding_gold",
+        planId,
+        unitAmount: 7900,
+        taxBehavior: "inclusive",
+        interval: null,
+      }),
+    );
+  };
+
+  it("refuses a price under a product's lookup key that names a plan, and writes nothing", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    goldInStripe(stripe, "monthly");
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [gold], request, apply: true }),
+    );
+    const price = report.products[0]!.price;
+    expect([report.applied, report.conflicts, price.action, price.diffs]).toEqual([
+      false,
+      1,
+      "conflict",
+      ["price_g1 names plan monthly"],
+    ]);
+    expect(posts(stripe)).toEqual([]);
+  });
+
+  it("tags an untagged price under a product's lookup key with the product id alone", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    goldInStripe(stripe, null);
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [gold], request, apply: true }),
+    );
+    expect(report.products[0]!.price.action).toBe("update_metadata");
+    expect(stripe.callsTo("POST", /^\/v1\/(prices|products)/).map((c) => [c.path, c.form])).toEqual(
+      [["/v1/prices/price_g1", { "metadata[product_id]": "wedding_gold" }]],
+    );
+  });
+
+  it("reports a product whose id is a plan's as a conflict and writes nothing", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    const clash = { ...gold, id: "monthly", lookupKey: "once" };
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [clash], request, apply: true }),
+    );
+    expect([report.applied, report.conflicts, report.products[0]!.product.action]).toEqual([
+      false,
+      1,
+      "conflict",
+    ]);
+    expect(posts(stripe)).toEqual([]);
   });
 });

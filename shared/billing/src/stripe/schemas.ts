@@ -8,6 +8,7 @@ const Metadata = Schema.optional(Schema.NullOr(Schema.Record(Str, Str)));
 
 const Recurring = Schema.optional(Schema.NullOr(Schema.Struct({ interval: Str })));
 
+/** `recurring` is null on a one-time price. */
 export const StripePrice = Schema.Struct({
   id: Str,
   active: Schema.Boolean,
@@ -64,6 +65,50 @@ export const StripeCheckoutSession = Schema.Struct({
   customer: NullableStr,
   subscription: NullableStr,
 });
+
+const LatestCharge = Schema.Struct({ id: Str, amount_refunded: NullableNum });
+
+/** A payment-mode session, read back with `expand[]=payment_intent.latest_charge`. */
+export const StripePaymentSession = Schema.Struct({
+  id: Str,
+  status: NullableStr,
+  url: NullableStr,
+  payment_status: NullableStr,
+  metadata: Metadata,
+  amount_total: NullableNum,
+  currency: NullableStr,
+  total_details: Schema.optional(Schema.NullOr(Schema.Struct({ amount_tax: NullableNum }))),
+  payment_intent: Schema.optional(
+    Schema.NullOr(
+      Schema.Union([
+        Str,
+        Schema.Struct({
+          id: Str,
+          latest_charge: Schema.optional(Schema.NullOr(Schema.Union([Str, LatestCharge]))),
+        }),
+      ]),
+    ),
+  ),
+});
+
+export const StripeRefund = Schema.Struct({
+  id: Str,
+  status: NullableStr,
+  amount: NullableNum,
+  payment_intent: NullableStr,
+  metadata: Metadata,
+});
+export type StripeRefund = typeof StripeRefund.Type;
+
+export const StripePaymentIntent = Schema.Struct({ id: Str, metadata: Metadata });
+
+export const StripeRefundList = Schema.Struct({
+  data: Schema.Array(StripeRefund),
+  has_more: Schema.optional(Schema.Boolean),
+});
+
+/** The parts of a `charge.refunded` or `refund.failed` object the core reads. */
+export const StripeRefundEventObject = Schema.Struct({ id: Str, payment_intent: Str });
 
 /** Basil: the subscription sits under `parent`, on the invoice and on each line. */
 export const StripeInvoice = Schema.Struct({

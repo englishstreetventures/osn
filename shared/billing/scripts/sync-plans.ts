@@ -3,6 +3,7 @@ import { isAbsolute, resolve } from "node:path";
 import { Effect } from "effect";
 
 import type { AnyPlan } from "../src/plans";
+import type { AnyProduct } from "../src/products";
 import { createStripeRequest, type FetchFn } from "../src/stripe/http";
 import { syncPlans, type SyncReport } from "../src/sync/sync-plans";
 
@@ -14,7 +15,7 @@ export interface ScriptIo {
 }
 
 const USAGE =
-  "usage: bun run sync-plans -- --plans <module exporting plans> [--apply] [--live], with STRIPE_SECRET_KEY exported (fish: read -s -x STRIPE_SECRET_KEY)";
+  "usage: bun run sync-plans -- --plans <module exporting plans, and products if it sells any> [--apply] [--live], with STRIPE_SECRET_KEY exported (fish: read -s -x STRIPE_SECRET_KEY)";
 
 const TEST_KEY = /^[sr]k_test_/;
 
@@ -27,11 +28,15 @@ function describe(report: SyncReport): string[] {
   const lines = [report.applied ? "applied" : "dry run: nothing was written"];
   if (report.conflicts > 0)
     lines.push(`${report.conflicts} conflict(s): nothing will be written until they are resolved`);
-  for (const plan of report.plans) {
+  const items = [
+    ...report.plans.map((plan) => ({ id: plan.planId, ...plan })),
+    ...report.products.map((product) => ({ id: product.productId, ...product })),
+  ];
+  for (const item of items) {
     lines.push(
-      `${plan.planId}: product ${plan.product.action}, price ${plan.price.action}${plan.price.priceId ? ` (${plan.price.priceId})` : ""}`,
+      `${item.id}: product ${item.product.action}, price ${item.price.action}${item.price.priceId ? ` (${item.price.priceId})` : ""}`,
     );
-    for (const change of [...plan.product.diffs, ...plan.price.diffs]) lines.push(`  ${change}`);
+    for (const change of [...item.product.diffs, ...item.price.diffs]) lines.push(`  ${change}`);
   }
   lines.push(
     `portal configuration: ${report.portal.action}${report.portal.configurationId ? ` ${report.portal.configurationId}` : ""}`,
@@ -58,7 +63,7 @@ export async function main(
     );
     return 2;
   }
-  const loaded: { readonly plans?: unknown } = await import(
+  const loaded: { readonly plans?: unknown; readonly products?: unknown } = await import(
     isAbsolute(plansPath) ? plansPath : resolve(io.cwd, plansPath)
   );
   const plans = loaded.plans;
@@ -66,9 +71,21 @@ export async function main(
     io.write(`${plansPath} has no \`plans\` export holding a list of plans`);
     return 2;
   }
+  const products = loaded.products ?? [];
+  if (!Array.isArray(products)) {
+    io.write(`${plansPath} has a \`products\` export that is not a list of products`);
+    return 2;
+  }
   const request = createStripeRequest({ secretKey, fetchImpl: io.fetchImpl });
   const outcome = await Effect.runPromise(
-    Effect.result(syncPlans({ plans: plans as AnyPlan[], request, apply })),
+    Effect.result(
+      syncPlans({
+        plans: plans as AnyPlan[],
+        products: products as AnyProduct[],
+        request,
+        apply,
+      }),
+    ),
   );
   if (outcome._tag === "Failure") {
     io.write(

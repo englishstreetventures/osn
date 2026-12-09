@@ -7,6 +7,8 @@ import type { PaidPeriod, ProviderEvent, ProviderSubscription } from "../provide
 import type { EventOutcome } from "../storage/port";
 import { applyAccess } from "./access";
 import { after, type BillingContext } from "./context";
+import { handlePurchaseEvent, isPurchaseEvent } from "./purchase-events";
+import { sellingOf } from "./purchases";
 import type { WebhookResult } from "./types";
 
 const result = (
@@ -86,7 +88,10 @@ const syncSubscription = (
 
 const process = (
   ctx: BillingContext,
-  event: Exclude<ProviderEvent, { kind: "connect" | "ignored" }>,
+  event: Exclude<
+    ProviderEvent,
+    { kind: "connect" | "ignored" | "refund_failed" | "charge_refunded" }
+  >,
 ) =>
   Effect.gen(function* () {
     switch (event.kind) {
@@ -126,6 +131,7 @@ export const handleWebhook = (
   Effect.suspend(() => {
     let eventType = "";
     return Effect.gen(function* () {
+      const receivedAt = ctx.now().getTime();
       const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
       if (Number.isFinite(declared) && declared > MAX_EVENT_BYTES) return result(400, "too_large");
       const payload = yield* Effect.promise(() => readBoundedText(request, MAX_EVENT_BYTES));
@@ -149,8 +155,15 @@ export const handleWebhook = (
       eventType = event.type;
       if (event.kind === "connect") return result(200, "refused_connect");
       if (event.kind === "ignored") return result(200, "ignored");
-      if (event.kind === "checkout_completed" && event.mode !== "subscription")
-        return result(200, "ignored");
+      const selling = sellingOf(ctx);
+      const apply: Effect.Effect<EventOutcome, unknown> | null = isPurchaseEvent(event)
+        ? selling === null
+          ? null
+          : handlePurchaseEvent(selling, event, receivedAt)
+        : event.kind === "checkout_completed" && event.mode !== "subscription"
+          ? null
+          : process(ctx, event);
+      if (apply === null) return result(200, "ignored");
 
       const now = ctx.now();
       const leaseUntil = after(now, ctx.tuning.eventLeaseMs);
@@ -166,9 +179,7 @@ export const handleWebhook = (
       if (claim.success === "done") return result(200, "duplicate");
       if (claim.success === "held") return result(500, "lease_held");
 
-      const processed = yield* Effect.exit(
-        process(ctx, event).pipe(Effect.withSpan("billing.webhook.apply")),
-      );
+      const processed = yield* Effect.exit(apply.pipe(Effect.withSpan("billing.webhook.apply")));
       if (processed._tag === "Failure") {
         yield* ctx.storage.releaseEvent(event.id, leaseUntil).pipe(Effect.ignore);
         yield* Effect.logError(

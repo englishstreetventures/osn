@@ -14,18 +14,17 @@ import { metricCheckout, metricPortal, type CheckoutOutcome } from "../metrics";
 import { productIdFor, type AnyPlan } from "../plans";
 import { isTerminalStatus } from "../policy";
 import type { ProviderPrice } from "../provider/port";
+import { allowedReturnUrl } from "../return-url";
 import type { CustomerRecord } from "../storage/port";
 import { planOf } from "./access";
-import { originOf, type BillingContext } from "./context";
+import type { BillingContext } from "./context";
 import type { CatalogueEntry, CheckoutError, CheckoutInput, PortalError } from "./types";
 
 const CUSTOMER_CREATE_ATTEMPTS = 3;
 
 const allowedReturn = (ctx: BillingContext, field: ReturnUrlRefused["field"], url: string) => {
-  const origin = originOf(url);
-  return origin !== null && ctx.returnOrigins.has(origin)
-    ? Effect.void
-    : Effect.fail(new ReturnUrlRefused({ field }));
+  const allowed = allowedReturnUrl(url, ctx.returnOrigins);
+  return allowed === null ? Effect.fail(new ReturnUrlRefused({ field })) : Effect.succeed(allowed);
 };
 const newNonce = () => crypto.randomUUID().replaceAll("-", "");
 
@@ -130,8 +129,8 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
     Effect.gen(function* () {
       const plan = ctx.planById.get(input.planId);
       if (!plan) return yield* Effect.fail(new UnknownPlan({ planId: input.planId }));
-      yield* allowedReturn(ctx, "successUrl", input.successUrl);
-      yield* allowedReturn(ctx, "cancelUrl", input.cancelUrl);
+      const successUrl = yield* allowedReturn(ctx, "successUrl", input.successUrl);
+      const cancelUrl = yield* allowedReturn(ctx, "cancelUrl", input.cancelUrl);
       const currency = input.currency.toUpperCase();
       const started = ctx.now();
       const customer0 = yield* storage.ensureCustomer(input.customerRef, started);
@@ -167,8 +166,8 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
               customerId: providerCustomerId,
               priceId,
               currency,
-              successUrl: input.successUrl,
-              cancelUrl: input.cancelUrl,
+              successUrl,
+              cancelUrl,
               clientReferenceId: customer.id,
               trialDays: trialDaysFor(plan, customer),
               tax: ctx.tax,
@@ -260,12 +259,12 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
     returnUrl: string;
   }): Effect.Effect<{ url: string }, PortalError> =>
     Effect.gen(function* () {
-      yield* allowedReturn(ctx, "returnUrl", input.returnUrl);
+      const returnUrl = yield* allowedReturn(ctx, "returnUrl", input.returnUrl);
       const customer = yield* storage.findCustomer(input.customerRef);
       if (customer?.providerCustomerId == null) return yield* Effect.fail(new NoBillingCustomer());
       return yield* provider.createPortalSession({
         customerId: customer.providerCustomerId,
-        returnUrl: input.returnUrl,
+        returnUrl,
         configuration: ctx.portalConfiguration,
       });
     }).pipe(

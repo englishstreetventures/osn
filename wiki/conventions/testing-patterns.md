@@ -1028,6 +1028,7 @@ Reach for these before hand-rolling setup:
 | `pulse/web/tests/helpers/toast.ts` → `toastMock()` | Same idea for the Pulse app. |
 | `cire/invites/tests/test-support/consent.ts` → `seedConsentForTest()` / `resetConsentForTest()` | A returning guest's consent cookie, written with the app's own record encoder under the http name `cire_consent` (an https origin reads only `__Host-cire_consent`, so it ignores the seed), and a reset that deletes both consent cookie names and returns the store to before hydration. For any `cire/invites` suite that renders a consent-gated component on the default http origin. See [[cire-consent]]. |
 | `cire/api/tests/test-helpers/metrics-harness.ts` → `counterValue()` | Reading a counter back in a `@cire/api` test. See [[#Asserting a metric]]. |
+| `shared/billing/tests/support/metrics.ts` → `counterValue()`, `counterDelta()` | Reading a counter back in a `@shared/billing` test, loaded by Vitest's `setupFiles`. See [[#Asserting a metric]]. |
 
 Call `makeAccessTokenSigner()` once per suite in `beforeAll` — there is no reason to re-key per test.
 
@@ -1149,6 +1150,19 @@ Two things deliberately avoided, both for the same one-process reason:
 Constructing a raw OTel provider is allowed here because it is test code under
 `tests/`. Source may still only reach instruments through
 `@shared/observability/metrics` — see [[overview]].
+
+`@shared/billing` has the same harness for Vitest,
+[`shared/billing/tests/support/metrics.ts`](../../shared/billing/tests/support/metrics.ts),
+loaded through `setupFiles` in its `vitest.config.ts`, so every file a worker
+runs reads the one provider. Beside `counterValue` it exports
+`counterDelta(name, attrs)`, which reads now and answers how far the counter
+has moved since:
+
+```typescript
+const gaveUp = await counterDelta(BILLING_METRICS.refundOutcomes, { outcome: "gave_up" });
+await reconcile(h);
+expect(await gaveUp()).toBe(1);
+```
 
 `@osn/api`, `@pulse/api` and `@zap/api` have the same blind spot and no harness
 yet; their metric suites today assert only that a call does not throw.

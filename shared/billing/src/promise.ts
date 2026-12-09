@@ -9,18 +9,44 @@ import type {
   CatalogueEntry,
   CheckoutInput,
   GrantInput,
+  PurchaseChange,
+  PurchaseHookContext,
+  PurchaseInput,
+  PurchaseReconcileReport,
+  PurchaseRef,
+  PurchaseStarted,
+  ProductIdFor,
+  PurchaseView,
   ReapplyReport,
   ReconcileReport,
+  RefundAnswer,
   SweepReport,
   WebhookResult,
 } from "./billing/types";
 import type { AnyPlan, FeatureIdOf, PlanIdOf } from "./plans";
 import type { FeatureAccess } from "./policy";
+import type { AnyProduct, PurchaseStatus } from "./products";
 
 export type Runner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
+/** {@link import("./billing/types").PurchaseCalls}, method for method, as Promises. */
+export interface PromisePurchaseCalls<ProductId extends string = string> {
+  purchase(input: PurchaseInput<ProductId>): Promise<PurchaseStarted>;
+  purchaseStatus(input: PurchaseRef): Promise<PurchaseView<ProductId>>;
+  completePurchase(input: PurchaseRef): Promise<{ readonly status: "completed" }>;
+  refundPurchase(input: PurchaseRef): Promise<{ readonly status: RefundAnswer }>;
+  acknowledgePurchase(
+    input: PurchaseRef & { readonly status: PurchaseStatus },
+  ): Promise<{ readonly status: PurchaseStatus; readonly acknowledged: boolean }>;
+  forgetPurchase(input: PurchaseRef): Promise<boolean>;
+}
+
 /** {@link import("./billing/types").Billing}, method for method, as Promises. */
-export interface PromiseBilling<PlanId extends string, FeatureId extends string> {
+export interface PromiseBilling<
+  PlanId extends string,
+  FeatureId extends string,
+  Product extends AnyProduct = never,
+> {
   checkout(
     input: CheckoutInput<PlanId>,
   ): Promise<{ readonly url: string; readonly reused: boolean }>;
@@ -42,33 +68,56 @@ export interface PromiseBilling<PlanId extends string, FeatureId extends string>
   reapplyAll(input: { readonly customerRefs: readonly string[] }): Promise<ReapplyReport>;
   pruneWebhookEvents(input: { readonly before: Date; readonly limit: number }): Promise<number>;
   forgetCustomer(input: { readonly customerRef: string }): Promise<boolean>;
+  forConsumer<Consumer extends Product["consumer"]>(
+    consumer: Consumer,
+  ): PromisePurchaseCalls<ProductIdFor<Product, Consumer>>;
+  reconcilePurchases(input: {
+    readonly checkLimit: number;
+    readonly resendLimit: number;
+  }): Promise<PurchaseReconcileReport>;
 }
 
-export interface PromiseBillingOptions<Plans extends readonly AnyPlan[]> extends Omit<
-  BillingOptions<Plans>,
-  "hooks"
-> {
+export interface PromiseBillingOptions<
+  Plans extends readonly AnyPlan[],
+  Products extends readonly AnyProduct[] = readonly [],
+> extends Omit<BillingOptions<Plans, Products>, "hooks"> {
   readonly run: Runner;
   readonly hooks?: {
     readonly onAccess?: (
       decision: AccessDecision<FeatureIdOf<Plans>, PlanIdOf<Plans>>,
       context: AccessHookContext,
     ) => Promise<void>;
+    /** Required with products; see `BillingHooks.onPurchaseChanges`. */
+    readonly onPurchaseChanges?: (
+      changes: readonly PurchaseChange[],
+      context: PurchaseHookContext,
+    ) => Promise<void>;
   };
 }
 
-export function createBilling<const Plans extends readonly AnyPlan[]>(
-  options: PromiseBillingOptions<Plans>,
-): PromiseBilling<PlanIdOf<Plans>, FeatureIdOf<Plans>> {
+export function createBilling<
+  const Plans extends readonly AnyPlan[],
+  const Products extends readonly AnyProduct[] = readonly [],
+>(
+  options: PromiseBillingOptions<Plans, Products>,
+): PromiseBilling<PlanIdOf<Plans>, FeatureIdOf<Plans>, Products[number]> {
   const { run, hooks, ...rest } = options;
   const onAccess = hooks?.onAccess;
-  const billing = createEffectBilling({
+  const onPurchaseChanges = hooks?.onPurchaseChanges;
+  const billing = createEffectBilling<Plans, Products>({
     ...rest,
     hooks: {
       onAccess:
         onAccess &&
         ((decision, context) =>
           Effect.tryPromise({ try: () => onAccess(decision, context), catch: (cause) => cause })),
+      onPurchaseChanges:
+        onPurchaseChanges &&
+        ((changes, context) =>
+          Effect.tryPromise({
+            try: () => onPurchaseChanges(changes, context),
+            catch: (cause) => cause,
+          })),
     },
   });
   return {
@@ -85,5 +134,17 @@ export function createBilling<const Plans extends readonly AnyPlan[]>(
     reapplyAll: (input) => run(billing.reapplyAll(input)),
     pruneWebhookEvents: (input) => run(billing.pruneWebhookEvents(input)),
     forgetCustomer: (input) => run(billing.forgetCustomer(input)),
+    forConsumer: (consumer) => {
+      const calls = billing.forConsumer(consumer);
+      return {
+        purchase: (input) => run(calls.purchase(input)),
+        purchaseStatus: (input) => run(calls.purchaseStatus(input)),
+        completePurchase: (input) => run(calls.completePurchase(input)),
+        refundPurchase: (input) => run(calls.refundPurchase(input)),
+        acknowledgePurchase: (input) => run(calls.acknowledgePurchase(input)),
+        forgetPurchase: (input) => run(calls.forgetPurchase(input)),
+      };
+    },
+    reconcilePurchases: (input) => run(billing.reconcilePurchases(input)),
   };
 }

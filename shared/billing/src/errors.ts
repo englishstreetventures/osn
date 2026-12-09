@@ -35,11 +35,57 @@ export class AlreadySubscribed extends Data.TaggedError("AlreadySubscribed")<{
 export class CheckoutInFlight extends Data.TaggedError("CheckoutInFlight")<{}> {}
 
 /**
- * A Checkout or portal return URL whose origin is not one of `returnOrigins`.
- * Refused before any provider call, so Stripe never sends a buyer to it.
+ * A Checkout or portal return URL whose origin is not allowed: for a plan one
+ * of `returnOrigins`, for a product one of the product's own. Refused before
+ * any provider call, so Stripe never sends a buyer to it.
  */
 export class ReturnUrlRefused extends Data.TaggedError("ReturnUrlRefused")<{
   readonly field: "successUrl" | "cancelUrl" | "returnUrl";
+}> {}
+
+/** A product id no `defineProduct` declared for this consumer. */
+export class UnknownProduct extends Data.TaggedError("UnknownProduct")<{
+  readonly productId: string;
+}> {}
+
+/**
+ * The product cannot be sold: Stripe has no active price under its lookup key
+ * (`missing`), the price there names another plan or product (`mismatched`),
+ * recurs (`recurring`), has another tax behaviour (`tax_behavior`), or offers
+ * no amount in the product's currency (`currency`).
+ */
+export class ProductUnavailable extends Data.TaggedError("ProductUnavailable")<{
+  readonly productId: string;
+  readonly reason: "missing" | "mismatched" | "recurring" | "tax_behavior" | "currency";
+}> {}
+
+/**
+ * The reference is spent: its purchase is for another product, its Checkout
+ * page has closed, or it is the reference being replaced. Start again with a
+ * new reference.
+ */
+export class ReferenceUsed extends Data.TaggedError("ReferenceUsed")<{}> {}
+
+/**
+ * The reference's purchase has no Checkout page yet, and this call's return
+ * URLs differ from the first call's. Start again with a new reference.
+ */
+export class ReferenceRetryChanged extends Data.TaggedError("ReferenceRetryChanged")<{}> {}
+
+/** The purchase, or the one being replaced, has been paid or is past payment. */
+export class PurchaseUnsettled extends Data.TaggedError("PurchaseUnsettled")<{}> {}
+
+/** No purchase holds this reference for this consumer. */
+export class PurchaseNotFound extends Data.TaggedError("PurchaseNotFound")<{}> {}
+
+/** The purchase's status does not allow the call. `status` is the one read last. */
+export class PurchaseStateRefused extends Data.TaggedError("PurchaseStateRefused")<{
+  readonly status: string;
+}> {}
+
+/** Only `paid`, `refunded`, `refund_failed` and `refunded_by_person` are acknowledged. */
+export class AcknowledgementRefused extends Data.TaggedError("AcknowledgementRefused")<{
+  readonly status: string;
 }> {}
 
 /** The customer has never been to checkout, so there is no portal to open. */

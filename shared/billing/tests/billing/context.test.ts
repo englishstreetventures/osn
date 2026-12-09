@@ -1,12 +1,13 @@
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { createBilling, type BillingOptions } from "../../src";
+import { createBilling, defineProduct, type AnyProduct, type BillingOptions } from "../../src";
 import { createStripeProvider } from "../../src/stripe";
-import { APP_ORIGIN, createHarness, PLANS } from "../support/billing";
-import { createTestStorage } from "../support/db";
+import { APP_ORIGIN, createHarness, crimson, gold, PLANS } from "../support/billing";
+import { createStorageWithoutPurchases, createTestStorage } from "../support/db";
 import { createFakeStripe } from "../support/fake-stripe";
 
-async function build(over: Partial<BillingOptions<typeof PLANS>>) {
+async function build(over: Partial<BillingOptions<typeof PLANS, readonly AnyProduct[]>>) {
   const { storage } = await createTestStorage();
   return createBilling({
     plans: PLANS,
@@ -67,10 +68,89 @@ describe("createBilling's configuration checks", () => {
     expect(h.billing).toBeDefined();
   });
 
-  it.each([[[]], [["https://app.example.test/billing"]], [["app.example.test"]]])(
-    "refuses returnOrigins %j",
-    async (returnOrigins) => {
-      await expect(build({ returnOrigins })).rejects.toThrow(/returnOrigins/);
-    },
-  );
+  it.each([
+    [[]],
+    [["https://app.example.test/billing"]],
+    [["app.example.test"]],
+    [["http://app.example.test"]],
+  ])("refuses returnOrigins %j", async (returnOrigins) => {
+    await expect(build({ returnOrigins })).rejects.toThrow(/returnOrigins/);
+  });
+});
+
+describe("createBilling's checks on products", () => {
+  const onPurchaseChanges = () => Effect.void;
+
+  it.each([
+    ["a plan's id", { id: "monthly" }],
+    ["a plan's lookup key", { lookupKey: "workspace_monthly_v1" }],
+    ["another product's id", { id: "wedding_crimson" }],
+    ["another product's lookup key", { lookupKey: "crimson_v1" }],
+  ])("refuses a product that takes %s", async (_, over) => {
+    const clash = defineProduct({ ...gold, ...over });
+    await expect(
+      build({ products: [crimson, clash], hooks: { onPurchaseChanges } }),
+    ).rejects.toThrow(/defined twice|used twice/);
+  });
+
+  it("refuses products with no onPurchaseChanges hook", async () => {
+    await expect(build({ products: [gold] })).rejects.toThrow(/onPurchaseChanges/);
+  });
+
+  it("refuses products over a storage with no purchases table", async () => {
+    const { storage } = await createStorageWithoutPurchases();
+    await expect(
+      build({ products: [gold], hooks: { onPurchaseChanges }, storage }),
+    ).rejects.toThrow(/purchases table/);
+  });
+
+  it("builds with no products over the four tables a Worker without products migrates", async () => {
+    const { storage } = await createStorageWithoutPurchases();
+    expect(storage.purchases).toBeUndefined();
+    expect(await build({ storage })).toBeDefined();
+  });
+
+  it.each([
+    ["59 minutes", 59 * 60_000],
+    ["23 h 50 min and 1 ms", (23 * 60 + 50) * 60_000 + 1],
+  ])("refuses a purchase session of %s", async (_, purchaseSessionMs) => {
+    await expect(build({ tuning: { purchaseSessionMs } })).rejects.toThrow(/purchaseSessionMs/);
+  });
+
+  it.each([
+    ["60 minutes", 60 * 60_000],
+    ["23 h 50 min", (23 * 60 + 50) * 60_000],
+  ])("accepts a purchase session of %s", async (_, purchaseSessionMs) => {
+    expect(await build({ tuning: { purchaseSessionMs } })).toBeDefined();
+  });
+
+  it("accepts the default tuning with products", async () => {
+    expect(await build({ products: [gold], hooks: { onPurchaseChanges } })).toBeDefined();
+  });
+
+  it("refuses, with products, an event lease no longer than the webhook budget", async () => {
+    await expect(
+      build({
+        products: [gold],
+        hooks: { onPurchaseChanges },
+        tuning: { eventLeaseMs: 18_000, webhookBudgetMs: 18_000 },
+      }),
+    ).rejects.toThrow(/eventLeaseMs must exceed webhookBudgetMs/);
+  });
+
+  it("refuses, with products, a webhook budget no longer than the purchase hook's timeout", async () => {
+    await expect(
+      build({
+        products: [gold],
+        hooks: { onPurchaseChanges },
+        tuning: { webhookBudgetMs: 3_000, purchaseHookTimeoutMs: 3_000 },
+      }),
+    ).rejects.toThrow(/webhookBudgetMs must exceed purchaseHookTimeoutMs/);
+  });
+
+  it("leaves the webhook budget unchecked without products", async () => {
+    expect(
+      await build({ tuning: { eventLeaseMs: 18_000, webhookBudgetMs: 18_000 } }),
+    ).toBeDefined();
+  });
 });
