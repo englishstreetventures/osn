@@ -83,6 +83,14 @@ const pastRestoreWindow = (cutoffS: number): SQL =>
 export const PURGE_PENDING_HOLD_S = 14 * 24 * 60 * 60;
 
 /**
+ * How long a standing replay hold may keep a past-window wedding from the
+ * purge before the run's `wedding purge held after a restore` line rises from
+ * warning to error, from the hold's `placed_at` (SECONDS): the 7 days the
+ * retention schedule gives a soft-deleted wedding.
+ */
+export const REPLAY_HOLD_OVERDUE_S = 7 * 24 * 60 * 60;
+
+/**
  * Why a past-window wedding is not purged yet: money that can still move, or a
  * change still writing. The other hold, {@link replayHeld}, sits beside it:
  * a replay of the deletion records after a restore holds a wedding until the
@@ -428,7 +436,9 @@ export const maintenanceSweeps = {
    * or {@link replayHeld} holds so a held wedding never blocks the rest of the
    * queue. While any due wedding is held after a restore, the run logs
    * `wedding purge held after a restore` with the count of due weddings a
-   * replay hold keeps, those money also holds included.
+   * replay hold keeps, those money also holds included: at warning level, and
+   * at error once one of their standing holds was placed more than
+   * {@link REPLAY_HOLD_OVERDUE_S} before `now`.
    *
    * Per wedding, ONE batch: the R2 keys its rows name, then the guarded
    * delete. A D1 batch is one transaction, so the keys read are exactly the
@@ -466,6 +476,9 @@ export const maintenanceSweeps = {
                 held: sql<number>`coalesce(sum(CASE WHEN ${heldHere} THEN 1 ELSE 0 END), 0)`,
                 replayHeld: sql<number>`coalesce(sum(CASE WHEN ${replayHeldHere} AND NOT ${heldHere} THEN 1 ELSE 0 END), 0)`,
                 replayHeldAll: sql<number>`coalesce(sum(CASE WHEN ${replayHeldHere} THEN 1 ELSE 0 END), 0)`,
+                oldestHold: sql<
+                  number | null
+                >`min((SELECT min(${weddingReplayHolds.placedAt}) FROM ${weddingReplayHolds} WHERE ${weddingReplayHolds.weddingId} = ${outerColumn(weddings.id)} AND ${replayHoldStands()}))`,
               })
               .from(weddings)
               .where(pastWindow),
@@ -487,6 +500,7 @@ export const maintenanceSweeps = {
               held: number;
               replayHeld: number;
               replayHeldAll: number;
+              oldestHold: number | null;
             }[],
             candidatesRead as readonly { id: string; deletedBy: string | null }[],
           ] as const;
@@ -499,8 +513,13 @@ export const maintenanceSweeps = {
       const restoreHeld = Number(totals?.replayHeld ?? 0);
       const unheld = due - held - restoreHeld;
       const replayHolds = Number(totals?.replayHeldAll ?? 0);
+      const oldestHold = totals?.oldestHold == null ? null : Number(totals.oldestHold);
       if (replayHolds > 0) {
-        yield* Effect.logWarning("wedding purge held after a restore", { held: replayHolds });
+        const overdue = oldestHold !== null && nowS - oldestHold > REPLAY_HOLD_OVERDUE_S;
+        yield* (overdue ? Effect.logError : Effect.logWarning)(
+          "wedding purge held after a restore",
+          { held: replayHolds },
+        );
       }
       if (unheld > MAX_PURGES_PER_RUN) {
         yield* Effect.logInfo("wedding purge hit its per-run cap", {

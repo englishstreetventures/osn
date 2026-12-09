@@ -26,6 +26,7 @@ import {
   maintenanceSweeps,
   PURGE_HAND_BACKS,
   PURGE_PENDING_HOLD_S,
+  REPLAY_HOLD_OVERDUE_S,
 } from "../../src/services/maintenance-sweeps";
 import type { PurgeStripe } from "../../src/services/maintenance-sweeps";
 import type { DeletableBucket } from "../../src/services/r2-cleanup";
@@ -712,6 +713,40 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
     expect(exists(db, "wed_free")).toBe(false);
     expect(logs).toMatch(HELD_LOG(1));
     expect(logs).not.toContain("wed_held");
+  });
+
+  it("logs the held count at warning while every standing hold is 7 days old or less, and at error once one is older", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_held", daysAgo(9));
+    seedWedding(db, "wed_fresh", daysAgo(8));
+    await runOn(db, holdWedding("wed_held", SINCE_MS));
+    await runOn(db, holdWedding("wed_fresh", SINCE_MS));
+    const placed = (id: string, at: Date) =>
+      db
+        .update(weddingReplayHolds)
+        .set({ placedAt: at })
+        .where(eq(weddingReplayHolds.weddingId, id))
+        .run();
+    const levelOf = async (held: number) => {
+      const logs = await captureLogs(async () => {
+        await purge(db);
+      });
+      const line = logs.split("\n").find((l) => l.includes(HELD_LINE)) ?? "";
+      expect(line).toMatch(new RegExp(`\\{"held":${held}\\}$`));
+      expect(line).not.toContain("wed_");
+      return line.slice(0, line.indexOf(HELD_LINE)).match(/WARN|ERROR/)?.[0];
+    };
+
+    placed("wed_fresh", daysAgo(1));
+    placed("wed_held", new Date(NOW.getTime() - REPLAY_HOLD_OVERDUE_S * 1_000));
+    expect(await levelOf(2)).toBe("WARN");
+
+    placed("wed_held", new Date(NOW.getTime() - (REPLAY_HOLD_OVERDUE_S + 1) * 1_000));
+    expect(await levelOf(2)).toBe("ERROR");
+
+    await runOn(db, releaseWeddingHolds([keyOf(db, "wed_held")]));
+    expect(await levelOf(1)).toBe("WARN");
+    expect(exists(db, "wed_held")).toBe(false);
   });
 
   it("a released hold is not placed again for the same since", async () => {
