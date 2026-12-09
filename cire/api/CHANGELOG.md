@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.70.4
+
+### Patch Changes
+
+- @shared/crypto@0.18.4
+  - @shared/osn-auth-client@0.8.22
+
 ## 0.70.3
 
 ### Patch Changes
