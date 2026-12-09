@@ -1,5 +1,14 @@
 # @osn/crypto
 
+## 0.18.3
+
+### Patch Changes
+
+- b7848e3: Delete every comment `landmines-style/no-comments` reports in `shared/` and `musubi/infra`, keeping TSDoc on exports and one-line `// WARNING:` and `// DEFER:` notes. Happy-dom tests move to `*.dom.test.ts(x)` and a `unit-dom` Vitest project, and `notAHost(…)` from `@shared/infra` replaces the `// not a host` comment the literal-host scan read.
+- Updated dependencies [b7848e3]
+  - @shared/observability@0.28.4
+  - @osn/db@0.33.5
+
 ## 0.18.2
 
 ### Patch Changes

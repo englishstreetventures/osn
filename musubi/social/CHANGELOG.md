@@ -1,5 +1,17 @@
 # @osn/social
 
+## 0.35.7
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+  - @osn/auth-ui@7.7.12
+
 ## 0.35.6
 
 ### Patch Changes

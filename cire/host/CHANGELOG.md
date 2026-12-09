@@ -1,5 +1,22 @@
 # @cire/host
 
+## 0.64.5
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/db-utils@0.15.1
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+  - @shared/realtime@0.2.37
+  - @shared/rp-auth@0.2.19
+  - @shared/sortable@0.3.10
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+  - @cire/theme@0.3.13
+  - @cire/waves@0.1.6
+  - @cire/ui@0.6.21
+
 ## 0.64.4
 
 ### Patch Changes

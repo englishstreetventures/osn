@@ -1,6 +1,6 @@
 {
   "name": "@tools/stryker",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "private": true,
   "description": "Runs Stryker mutation testing for a cire package from the repo root",
   "type": "module",

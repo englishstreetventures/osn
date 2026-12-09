@@ -1,5 +1,16 @@
 # @tools/e2e
 
+## 0.0.171
+
+### Patch Changes
+
+- faa7c57: Delete prose comments. What stays: directives, one-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and licence headers. The lab story test is now `tests/stories.dom.test.tsx` in the `unit-dom` project. No behaviour change.
+- Updated dependencies [358527e]
+- Updated dependencies [b7848e3]
+  - @pulse/db@0.20.36
+  - @shared/dev-urls@0.2.4
+  - @osn/db@0.33.5
+
 ## 0.0.170
 
 ### Patch Changes

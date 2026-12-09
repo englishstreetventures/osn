@@ -1,5 +1,22 @@
 # @cire/api
 
+## 0.70.3
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/crypto@0.18.3
+  - @shared/db-utils@0.15.1
+  - @shared/email@0.25.1
+  - @shared/feature-flags@0.3.20
+  - @shared/legal@0.2.3
+  - @shared/observability@0.28.4
+  - @shared/osn-auth-client@0.8.21
+  - @shared/rate-limit@0.4.4
+  - @shared/realtime@0.2.37
+  - @shared/turnstile@0.2.46
+  - @cire/theme@0.3.13
+
 ## 0.70.2
 
 ### Patch Changes

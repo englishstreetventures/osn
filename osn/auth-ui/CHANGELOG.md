@@ -1,5 +1,13 @@
 # @osn/ui
 
+## 7.7.12
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/toast@0.3.20
+  - @shared/ui@0.24.3
+
 ## 7.7.11
 
 ### Patch Changes

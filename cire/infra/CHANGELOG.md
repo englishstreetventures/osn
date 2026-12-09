@@ -1,5 +1,12 @@
 # @cire/infra
 
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/infra@0.15.3
+
 ## 0.6.1
 
 ### Patch Changes
