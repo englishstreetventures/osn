@@ -52,6 +52,7 @@ import {
   createProfileDisplayResolverFromEnv,
   createProfileOrgsResolverFromEnv,
 } from "./services/osn-bridge";
+import { purgeUnlessStopped } from "./services/purge-stop";
 import { reconcileDisabled } from "./services/r2-reconcile";
 import { sweepRealtimeSubscribeBudget } from "./services/realtime";
 import { retentionService, type GiftSummaryNotice } from "./services/retention";
@@ -85,6 +86,7 @@ export interface Env {
   CIRE_API_ARC_KEY_ID?: string;
   CIRE_INTERNAL_REVOKE_SECRET?: string;
   CIRE_OPERATOR_ERASURE_SECRET?: string;
+  CIRE_DELETION_REPLAY_SECRET?: string;
   OSN_ARC_KID_SECRET?: string;
   ZAP_API_URL?: string;
   BILLING?: BillingBinding;
@@ -296,6 +298,7 @@ const handler: ExportedHandler<Env> = {
         deletionRecords: env.DELETION_RECORDS
           ? r2DeletionRecordStore(env.DELETION_RECORDS)
           : missingDeletionRecordStore(),
+        deletionRecordBucket: env.DELETION_RECORDS ?? null,
         ownerNoticeMarkers: ownerNoticeMarkersFor(
           env.DELETION_RECORDS,
           env.CIRE_OWNER_NOTICE_MARK_SECRET,
@@ -307,6 +310,7 @@ const handler: ExportedHandler<Env> = {
         oidc,
         internalRevokeSecret: env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
         operatorErasureSecret: env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
+        deletionReplaySecret: env.CIRE_DELETION_REPLAY_SECRET ?? null,
         osnArcKidSecret: env.OSN_ARC_KID_SECRET,
         digestStopSecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
         resolveOsnAccountId,
@@ -544,18 +548,22 @@ const handler: ExportedHandler<Env> = {
 
     runSweep(() =>
       runCire(
-        maintenanceSweeps
-          .purgeDeletedWeddings(
-            new Date(),
-            { sheets: env.SHEETS, assets: env.ASSETS },
-            { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
-          )
-          .pipe(
+        purgeUnlessStopped(
+          Effect.suspend(() =>
+            maintenanceSweeps.purgeDeletedWeddings(
+              new Date(),
+              { sheets: env.SHEETS, assets: env.ASSETS },
+              { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
+            ),
+          ).pipe(
+            Effect.asVoid,
             Effect.catch((err) =>
               Effect.logError("scheduled wedding purge failed", { reason: err.reason }),
             ),
             Effect.provide(dbLayer),
           ),
+          { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env), nowMs: Date.now() },
+        ),
       ),
     );
 

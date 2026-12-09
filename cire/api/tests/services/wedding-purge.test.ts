@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { registryContributions, weddings, weddingUpgradePurchases } from "@cire/db";
+import {
+  registryContributions,
+  weddingReplayHolds,
+  weddings,
+  weddingUpgradePurchases,
+} from "@cire/db";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -11,10 +16,17 @@ import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { CLAIM_TTL_MS } from "../../src/services/changes";
 import {
+  holdWedding,
+  placeWeddingHolds,
+  readWeddingHolds,
+  releaseWeddingHolds,
+} from "../../src/services/deletion-replay-holds";
+import {
   MAX_PURGES_PER_RUN,
   maintenanceSweeps,
   PURGE_HAND_BACKS,
   PURGE_PENDING_HOLD_S,
+  REPLAY_HOLD_OVERDUE_S,
 } from "../../src/services/maintenance-sweeps";
 import type { PurgeStripe } from "../../src/services/maintenance-sweeps";
 import type { DeletableBucket } from "../../src/services/r2-cleanup";
@@ -666,5 +678,235 @@ describe("maintenanceSweeps.purgeDeletedWeddings — a deleted wedding with no o
     expect(logs).not.toContain("usr_being_erased");
     expect(logs).toContain('"weddingId":"wed_coowned"');
     expect(logs).not.toContain("usr_erased_coowner");
+  });
+});
+
+describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
+  const SINCE_MS = daysAgo(3).getTime();
+  const UNTIL_MS = daysAgo(2).getTime();
+  const HELD_LINE = "wedding purge held after a restore";
+  const HELD_LOG = (held: number) => new RegExp(`WARN[^\\n]*${HELD_LINE}\\s\\{"held":${held}\\}`);
+
+  const runOn = <A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>) =>
+    Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)));
+  const keyOf = (db: TestDb, id: string): string =>
+    db
+      .select({ key: weddingReplayHolds.key })
+      .from(weddingReplayHolds)
+      .where(eq(weddingReplayHolds.weddingId, id))
+      .all()[0]!.key;
+  const setDeletedAt = (db: TestDb, id: string, at: Date | null) =>
+    db.update(weddings).set({ deletedAt: at }).where(eq(weddings.id, id)).run();
+  const ownerless = (db: TestDb, id: string) =>
+    db.run(sql.raw(`DELETE FROM wedding_hosts WHERE wedding_id = '${id}' AND role = 'owner'`));
+
+  it("a held wedding past its window is not purged; a bystander past its window is", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_held", daysAgo(8));
+    seedWedding(db, "wed_free", daysAgo(8));
+    expect(await runOn(db, holdWedding("wed_held", SINCE_MS))).toBe(1);
+
+    const logs = await captureLogs(async () => {
+      expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
+    });
+    expect(exists(db, "wed_held")).toBe(true);
+    expect(exists(db, "wed_free")).toBe(false);
+    expect(logs).toMatch(HELD_LOG(1));
+    expect(logs).not.toContain("wed_held");
+  });
+
+  it("logs the held count at warning while every standing hold is 7 days old or less, and at error once one is older", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_held", daysAgo(9));
+    seedWedding(db, "wed_fresh", daysAgo(8));
+    await runOn(db, holdWedding("wed_held", SINCE_MS));
+    await runOn(db, holdWedding("wed_fresh", SINCE_MS));
+    const placed = (id: string, at: Date) =>
+      db
+        .update(weddingReplayHolds)
+        .set({ placedAt: at })
+        .where(eq(weddingReplayHolds.weddingId, id))
+        .run();
+    const levelOf = async (held: number) => {
+      const logs = await captureLogs(async () => {
+        await purge(db);
+      });
+      const line = logs.split("\n").find((l) => l.includes(HELD_LINE)) ?? "";
+      expect(line).toMatch(new RegExp(`\\{"held":${held}\\}$`));
+      expect(line).not.toContain("wed_");
+      return line.slice(0, line.indexOf(HELD_LINE)).match(/WARN|ERROR/)?.[0];
+    };
+
+    placed("wed_fresh", daysAgo(1));
+    placed("wed_held", new Date(NOW.getTime() - REPLAY_HOLD_OVERDUE_S * 1_000));
+    expect(await levelOf(2)).toBe("WARN");
+
+    placed("wed_held", new Date(NOW.getTime() - (REPLAY_HOLD_OVERDUE_S + 1) * 1_000));
+    expect(await levelOf(2)).toBe("ERROR");
+
+    await runOn(db, releaseWeddingHolds([keyOf(db, "wed_held")]));
+    expect(await levelOf(1)).toBe("WARN");
+    expect(exists(db, "wed_held")).toBe(false);
+  });
+
+  it("a released hold is not placed again for the same since", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_a", daysAgo(8));
+    seedWedding(db, "wed_old", daysAgo(11));
+    expect(await runOn(db, placeWeddingHolds(SINCE_MS, UNTIL_MS, false))).toBe(1);
+    expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
+    expect(exists(db, "wed_old")).toBe(false);
+
+    const [entry] = await runOn(db, readWeddingHolds(NOW.getTime()));
+    expect(await runOn(db, releaseWeddingHolds([entry!.key]))).toBe(1);
+    expect(await runOn(db, placeWeddingHolds(SINCE_MS, UNTIL_MS, false))).toBe(0);
+    const logs = await captureLogs(async () => {
+      expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0 });
+    });
+    expect(exists(db, "wed_a")).toBe(false);
+    expect(logs).not.toContain(HELD_LINE);
+  });
+
+  it("a later since holds it again", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_a", daysAgo(8));
+    seedWedding(db, "wed_old", daysAgo(11));
+    await runOn(db, placeWeddingHolds(SINCE_MS, UNTIL_MS, false));
+    await runOn(db, releaseWeddingHolds([keyOf(db, "wed_a")]));
+
+    const later = daysAgo(2).getTime();
+    expect(await runOn(db, placeWeddingHolds(later, daysAgo(1).getTime(), false))).toBe(1);
+    expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
+    expect(exists(db, "wed_a")).toBe(true);
+    expect(exists(db, "wed_old")).toBe(false);
+  });
+
+  it("an ownerless deleted wedding is not held and is purged", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_orphan", daysAgo(4));
+    ownerless(db, "wed_orphan");
+    seedWedding(db, "wed_owned", daysAgo(8));
+    expect(await runOn(db, placeWeddingHolds(SINCE_MS, UNTIL_MS, false))).toBe(1);
+
+    expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
+    expect(exists(db, "wed_orphan")).toBe(false);
+    expect(exists(db, "wed_owned")).toBe(true);
+  });
+
+  it("a held wedding restored then deleted again is purged on the live rules", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_back", daysAgo(10));
+    seedWedding(db, "wed_held", daysAgo(10));
+    await runOn(db, holdWedding("wed_back", SINCE_MS));
+    await runOn(db, holdWedding("wed_held", SINCE_MS));
+
+    setDeletedAt(db, "wed_back", null);
+    const entries = await runOn(db, readWeddingHolds(NOW.getTime()));
+    expect(entries.map((entry) => entry.subject)).toEqual(["wed_held"]);
+
+    setDeletedAt(db, "wed_back", daysAgo(1));
+    expect(await purge(db)).toEqual({ purged: 0, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
+    setDeletedAt(db, "wed_back", daysAgo(8));
+    expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
+    expect(exists(db, "wed_back")).toBe(false);
+    expect(exists(db, "wed_held")).toBe(true);
+  });
+
+  it("a held wedding whose last owner seat goes is purged", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_a", daysAgo(8));
+    seedWedding(db, "wed_b", daysAgo(8));
+    await runOn(db, holdWedding("wed_a", SINCE_MS));
+    await runOn(db, holdWedding("wed_b", SINCE_MS));
+    ownerless(db, "wed_a");
+
+    expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
+    expect(exists(db, "wed_a")).toBe(false);
+    expect(exists(db, "wed_b")).toBe(true);
+  });
+
+  it("purging a wedding with a released hold succeeds", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_a", daysAgo(8));
+    seedWedding(db, "wed_b", daysAgo(8));
+    await runOn(db, holdWedding("wed_a", SINCE_MS));
+    await runOn(db, holdWedding("wed_b", SINCE_MS));
+    await runOn(db, releaseWeddingHolds([keyOf(db, "wed_a")]));
+
+    expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
+    expect(exists(db, "wed_a")).toBe(false);
+    expect(countFor(db, "wedding_replay_holds", "wed_a")).toBe(0);
+    expect(countFor(db, "wedding_replay_holds", "wed_b")).toBe(1);
+  });
+
+  it("counts a wedding held for money and after a restore once, and reports the backlog beside it", async () => {
+    const db = makeDb();
+    const free = MAX_PURGES_PER_RUN + 1;
+    for (let i = 0; i < free; i++) seedWedding(db, `wed_${i}`, daysAgo(20 - i));
+    seedWedding(db, "wed_both", daysAgo(30));
+    db.update(registryContributions)
+      .set({ status: "disputed" })
+      .where(eq(registryContributions.weddingId, "wed_both"))
+      .run();
+    seedWedding(db, "wed_restored", daysAgo(30));
+    await runOn(db, holdWedding("wed_both", SINCE_MS));
+    await runOn(db, holdWedding("wed_restored", SINCE_MS));
+
+    const logs = await captureLogs(async () => {
+      expect(await purge(db)).toEqual({
+        purged: MAX_PURGES_PER_RUN,
+        held: 1,
+        errors: 0,
+        backlog: 1,
+        replayHeld: 1,
+      });
+    });
+    expect(exists(db, "wed_both") && exists(db, "wed_restored")).toBe(true);
+    expect(logs).toMatch(HELD_LOG(2));
+  });
+
+  it("warns of a replay hold on a wedding money also holds, and counts it once, under held", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_both", daysAgo(30));
+    db.update(registryContributions)
+      .set({ status: "disputed" })
+      .where(eq(registryContributions.weddingId, "wed_both"))
+      .run();
+    seedWedding(db, "wed_free", daysAgo(30));
+    expect(await runOn(db, holdWedding("wed_both", SINCE_MS))).toBe(1);
+
+    const logs = await captureLogs(async () => {
+      expect(await purge(db)).toEqual({ purged: 1, held: 1, errors: 0, backlog: 0 });
+    });
+    expect(exists(db, "wed_both")).toBe(true);
+    expect(exists(db, "wed_free")).toBe(false);
+    expect(logs).toMatch(HELD_LOG(1));
+    expect(logs).not.toContain("wed_both");
+  });
+
+  it("does not purge a wedding a replay holds after the candidate read", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_late", daysAgo(8));
+    const raced = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "delete") {
+          return (table: typeof weddings) => {
+            target.run(
+              sql.raw(
+                `INSERT INTO wedding_replay_holds (wedding_id, since, deleted_at, placed_at, key) SELECT id, ${SINCE_MS}, deleted_at, 0, '${"a".repeat(32)}' FROM weddings WHERE id = 'wed_late'`,
+              ),
+            );
+            return target.delete(table);
+          };
+        }
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const run = await Effect.runPromise(
+      maintenanceSweeps.purgeDeletedWeddings(NOW).pipe(Effect.provideService(DbService, raced)),
+    );
+    expect(run).toEqual({ purged: 0, held: 1, errors: 0, backlog: 0 });
+    expect(exists(db, "wed_late")).toBe(true);
   });
 });

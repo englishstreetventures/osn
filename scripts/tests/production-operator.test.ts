@@ -1946,11 +1946,16 @@ describe("plan-display-names and normalise-display-names", () => {
 describe("check-replay and replay-deletions", () => {
   const OSN_SECRET = "osn-replay-secret-for-tests-0123456789abcdef";
   const ZAP_SECRET = "zap-replay-secret-for-tests-0123456789abcdef";
+  const CIRE_SECRET = "cire-replay-secret-for-tests-0123456789abcdef";
   const OSN_URL = `POST https://${PRODUCTION_HOSTS.osnApi}${REPLAY.path}`;
   const ZAP_URL = `POST https://${PRODUCTION_HOSTS.zapApi}${REPLAY.path}`;
+  const CIRE_URL = `POST https://${PRODUCTION_HOSTS.cireApi}${REPLAY.path}`;
+  const WEDDING = "wed_CANARYwedding0123456789";
   const SINCE = "2026-11-18T06:00:00Z";
   const RESTORED = "2026-11-18T07:00:00Z";
   const HOLD = "c".repeat(32);
+  const CIRE_SECRET_OFF =
+    "Delete CIRE_DELETION_REPLAY_SECRET from cire-api and from the production Environment now";
   const inputs = (extra: Record<string, string | undefined> = {}) => ({
     PRODUCT: "osn",
     RESTORE_POINT: SINCE,
@@ -1958,8 +1963,14 @@ describe("check-replay and replay-deletions", () => {
     DRY_RUN: "false",
     OSN_DELETION_REPLAY_SECRET: OSN_SECRET,
     ZAP_DELETION_REPLAY_SECRET: ZAP_SECRET,
+    CIRE_DELETION_REPLAY_SECRET: CIRE_SECRET,
     ...extra,
   });
+  const expectNoId = (h: Harness) => {
+    expect(h.text()).not.toContain(WEDDING);
+    expect(h.text()).not.toContain(CIRE_SECRET);
+    expectClean(h);
+  };
   const cell = (applied: number, unchanged = 0) => ({
     applied,
     unchanged,
@@ -1970,6 +1981,15 @@ describe("check-replay and replay-deletions", () => {
     account_deletion_requested: cell(applied),
     account_deletion_withdrawn: cell(0, 1),
     profile_deleted: cell(0),
+  });
+  const cireCounts = (deleted: number) => ({
+    organiser_data_removed: cell(0),
+    cire_data_erased: cell(0),
+    account_erased: cell(1),
+    guest_links_removed: cell(0, 1),
+    wedding_deleted: cell(deleted),
+    wedding_restored: cell(0),
+    guest_email_removed: cell(0),
   });
   const answer = (extra: Record<string, unknown>) =>
     json(200, {
@@ -2001,12 +2021,14 @@ describe("check-replay and replay-deletions", () => {
     );
     expect(h.sent).toEqual([]);
     for (const env of [
-      inputs({ PRODUCT: "cire" }),
+      inputs({ PRODUCT: "pulse" }),
       inputs({ RESTORE_POINT: "2026-10-01T00:00:00Z" }),
       inputs({ RESTORED_AT: SINCE }),
       inputs({ RESTORED_AT: "2027-01-01T00:00:00Z" }),
       inputs({ LOST_WITHDRAWALS_BEFORE: "2026-11-18T05:58:00Z" }),
       inputs({ PRODUCT: "zap", LOST_WITHDRAWALS_BEFORE: "2026-11-18T06:30:00Z" }),
+      inputs({ PRODUCT: "cire", LOST_WITHDRAWALS_BEFORE: "2026-11-18T06:30:00Z" }),
+      inputs({ PRODUCT: "cire", RELEASE_HOLDS: "not-a-key" }),
       inputs({ RELEASE_HOLDS: "not-a-key" }),
       inputs({ RELEASE_HOLDS: `${HOLD} ${HOLD}` }),
       inputs({ PRODUCT: "zap", RELEASE_HOLDS: HOLD }),
@@ -2232,6 +2254,213 @@ describe("check-replay and replay-deletions", () => {
     );
   });
 
+  test("RP12: a cire check says what the run holds, that it needs cire's stop, and that the per-run secret comes off after", async () => {
+    const live = harness({ env: inputs({ PRODUCT: "cire" }) });
+    expect(await run(["check-replay"], live.deps)).toBe(0);
+    expect(live.text()).toContain("Replays production cire-api's deletion records from");
+    expect(live.text()).toContain(
+      "It first holds every soft-deleted wedding that still has an owner and whose restore window was open at the restore point; only a release frees one. It refuses unless cire-deletion-records holds sweep/stop.",
+    );
+    expect(live.text()).toContain(
+      "CIRE_DELETION_REPLAY_SECRET must be on cire-api and in the production Environment for this run",
+    );
+    expect(live.text()).not.toContain("lost withdrawal");
+    const dry = harness({ env: inputs({ PRODUCT: "cire", DRY_RUN: "true" }) });
+    expect(await run(["check-replay"], dry.deps)).toBe(0);
+    expect(dry.text()).toContain(
+      "A live cire run first holds every soft-deleted wedding that still has an owner and whose restore window was open at the restore point.",
+    );
+    const release = harness({ env: inputs({ PRODUCT: "cire", RELEASE_HOLDS: HOLD }) });
+    expect(await run(["check-replay"], release.deps)).toBe(0);
+    expect(release.text()).toContain(
+      "Releases 1 hold on production cire-api's restored weddings (the wedding purge then takes each wedding past its restore window).",
+    );
+    expect(release.text()).toContain("CIRE_DELETION_REPLAY_SECRET must be on cire-api");
+    for (const h of [live, dry, release]) expect(h.sent).toEqual([]);
+  });
+
+  test("RP13: a cire run sends only cire's secret to cire-api, with no lost-withdrawal time, and prints counts of every cire kind and the read commands, never a wedding id", async () => {
+    const h = harness({
+      env: inputs({ PRODUCT: "cire" }),
+      routes: {
+        [CIRE_URL]: [
+          answer({
+            done: false,
+            cursor: CURSOR,
+            counts: { ...cireCounts(2), [WEDDING]: cell(1) },
+            holdsPlaced: 2,
+            held: 2,
+            holdsList: true,
+            subject: WEDDING,
+          }),
+          answer({ counts: cireCounts(1), held: 1, holdsList: true, weddings: [WEDDING] }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.sent).toHaveLength(2);
+    const bodies = h.sent.map((s) => JSON.parse(s.body ?? "{}") as Record<string, unknown>);
+    expect(bodies[0]).toEqual({
+      since: Date.parse(SINCE),
+      restoredAt: Date.parse(RESTORED),
+      run: NOW * 1_000,
+      dryRun: false,
+    });
+    expect(bodies[1]).toEqual({ ...bodies[0], cursor: CURSOR });
+    for (const sent of h.sent) {
+      expect(sent.headers.get("authorization")).toBe(`Bearer ${CIRE_SECRET}`);
+      expect(sent.redirect).toBe("manual");
+    }
+    const text = h.text();
+    for (const kind of REPLAY.products.cire.kinds) expect(text).toContain(`  ${kind}: applied`);
+    expect(text).toContain("wedding_deleted: applied 3, unchanged 0");
+    expect(text).toContain("guest_links_removed: applied 0, unchanged 2");
+    expect(text).toContain("Holds placed: 2. Weddings held now: 1.");
+    expect(text).toContain("Wedding purge stopped: yes.");
+    expect(text).toContain(
+      `bunx wrangler r2 object get cire-deletion-records/operator/${String(Date.parse(SINCE)).padStart(13, "0")}-${String(NOW * 1_000).padStart(13, "0")}.json --remote --pipe`,
+    );
+    expect(text).toContain("cire-deletion-records/operator/holds.json");
+    expect(text).toContain(
+      "Delete CIRE_DELETION_REPLAY_SECRET from cire-api and from the production Environment now",
+    );
+    expect(text).not.toContain(CURSOR);
+    expect(text).not.toContain(OSN_SECRET);
+    expectNoId(h);
+  });
+
+  test("RP14: a cire release names its keys to cire-api alone, and prints counts of weddings, never a wedding id", async () => {
+    const h = harness({
+      env: inputs({ PRODUCT: "cire", RELEASE_HOLDS: `${HOLD} ${"d".repeat(32)}` }),
+      routes: {
+        [CIRE_URL]: [
+          json(200, {
+            ok: true,
+            dryRun: false,
+            released: 1,
+            notHeld: 1,
+            held: 3,
+            holdsList: true,
+            subject: WEDDING,
+            weddings: [WEDDING],
+          }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.sent.map((s) => s.url)).toEqual([`https://${PRODUCTION_HOSTS.cireApi}${REPLAY.path}`]);
+    expect(h.sent[0]?.headers.get("authorization")).toBe(`Bearer ${CIRE_SECRET}`);
+    expect(JSON.parse(h.sent[0]?.body ?? "{}")).toEqual({
+      release: [HOLD, "d".repeat(32)],
+      dryRun: false,
+    });
+    expect(h.text()).toContain("Released 1 hold; 1 key names no held wedding.");
+    expect(h.text()).toContain("Weddings still held: 3.");
+    expect(h.text()).toContain(
+      "bunx wrangler r2 object get cire-deletion-records/operator/holds.json --remote --pipe",
+    );
+    expect(h.text()).toContain("Delete CIRE_DELETION_REPLAY_SECRET from cire-api");
+    expect(h.text()).not.toContain("job");
+    expectNoId(h);
+  });
+
+  test("RP15: each cire refusal names cire's secret, bucket or limit, and nothing of the body", async () => {
+    for (const [response, hint] of [
+      [
+        json(501, { error: "The deletion replay is off on this instance", note: CANARY }),
+        "cire-api answered 501: it holds no CIRE_DELETION_REPLAY_SECRET of at least 32 characters",
+      ],
+      [
+        json(401, { error: "Unauthorized", note: CANARY }),
+        "the production Environment's CIRE_DELETION_REPLAY_SECRET is not the value cire-api holds",
+      ],
+      [
+        new Response(JSON.stringify({ error: "Too many requests", note: CANARY }), {
+          status: 429,
+          headers: { "retry-after": "60" },
+        }),
+        "cire-api answered 429: it refused the bearer",
+      ],
+      [json(422, { error: "invalid_request", note: CANARY }), "cire-api answered 422"],
+      [json(409, { error: "sweeps_not_stopped", note: CANARY }), "cire-deletion-records holds no"],
+      [
+        json(409, { error: "window_too_large", records: 701, note: CANARY }),
+        "the deleted weddings that stood at the restore point are held",
+      ],
+    ] as const) {
+      const h = harness({
+        env: inputs({ PRODUCT: "cire" }),
+        routes: { [CIRE_URL]: [response] },
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["replay-deletions"], h.deps)).toBe(1);
+      expect(h.sent).toHaveLength(1);
+      expect(h.text()).toContain(hint);
+      expect(h.text()).toContain(CIRE_SECRET_OFF);
+      expectNoId(h);
+    }
+  });
+
+  test("RP16: a refused cire run or release still says to take the per-run secret off; an osn refusal does not", async () => {
+    for (const [env, response] of [
+      [inputs({ PRODUCT: "cire" }), json(401, { error: "Unauthorized", note: CANARY })],
+      [inputs({ PRODUCT: "cire" }), json(409, { error: "sweeps_not_stopped", note: CANARY })],
+      [inputs({ PRODUCT: "cire" }), json(422, { error: "invalid_request", note: CANARY })],
+      [
+        inputs({ PRODUCT: "cire", RELEASE_HOLDS: HOLD }),
+        json(401, { error: "Unauthorized", note: CANARY }),
+      ],
+      [inputs({ PRODUCT: "cire" }), answer({ done: false, cursor: null })],
+    ] as const) {
+      const h = harness({ env, routes: { [CIRE_URL]: [response] } });
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["replay-deletions"], h.deps)).toBe(1);
+      expect(h.text()).toContain(CIRE_SECRET_OFF);
+      expectNoId(h);
+    }
+    const lost = harness({
+      env: inputs({ PRODUCT: "cire" }),
+      routes: { [CIRE_URL]: [new TypeError("lost"), new TypeError("lost"), new TypeError("lost")] },
+    });
+    expect(await run(["replay-deletions"], lost.deps)).toBe(1);
+    expect(lost.text()).toContain(CIRE_SECRET_OFF);
+    const osn = harness({
+      env: inputs(),
+      routes: { [OSN_URL]: [json(401, { error: "Unauthorized", note: CANARY })] },
+    });
+    expect(await run(["replay-deletions"], osn.deps)).toBe(1);
+    expect(osn.text()).not.toContain("Delete ");
+  });
+
+  test("RP17: a refusal a release fixes has a cire run take the per-run secret off first and put a fresh one after; an osn run only releases", async () => {
+    const cireSteps =
+      "Delete CIRE_DELETION_REPLAY_SECRET from cire-api and from the production Environment, release cire-api, then put a fresh one on both and dispatch again.";
+    for (const [response, hint] of [
+      [
+        () => json(500, { error: "internal", note: CANARY }),
+        "before the hold's migration answers so.",
+      ],
+      [() => json(404, { note: CANARY }), "predates the replay."],
+    ] as const) {
+      const cire = harness({
+        env: inputs({ PRODUCT: "cire" }),
+        routes: { [CIRE_URL]: [response()] },
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["replay-deletions"], cire.deps)).toBe(1);
+      expect(cire.text()).toContain(`${hint} ${cireSteps}`);
+      expect(cire.text()).not.toContain("Release cire-api first");
+      expectNoId(cire);
+
+      const osn = harness({ env: inputs(), routes: { [OSN_URL]: [response()] } });
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["replay-deletions"], osn.deps)).toBe(1);
+      expect(osn.text()).toContain(`${hint} Release osn-api first, then dispatch again.`);
+      expect(osn.text()).not.toContain("OSN_DELETION_REPLAY_SECRET");
+      expectClean(osn);
+    }
+  });
+
   test("RP8: the script's literals agree with the routes and services it calls", () => {
     const shared = readRepo("shared/db-utils/src/deletion-replay.ts");
     expect(shared).toContain("export const REPLAY_LOOKBACK_MS = 60_000;");
@@ -2257,14 +2486,28 @@ describe("check-replay and replay-deletions", () => {
     expect(kindsIn(readRepo("zap/api/src/services/deletionReplay.ts"), "ZAP_REPLAY_KINDS")).toEqual(
       [...REPLAY.products.zap.kinds],
     );
+    const cireService = readRepo("cire/api/src/services/deletion-replay.ts");
+    expect(kindsIn(cireService, "CIRE_REPLAY_KINDS")).toEqual([...REPLAY.products.cire.kinds]);
+    expect(cireService).toContain(`export const CIRE_REPLAY_RELEASE_MAX = ${REPLAY.releaseMax};`);
+    expect(readRepo("cire/api/wrangler.toml")).toMatch(
+      new RegExp(
+        `binding = "DELETION_RECORDS"\\nbucket_name = "${REPLAY.products.cire.bucket}"\\n`,
+      ),
+    );
+    expect(readRepo("cire/api/src/index.ts")).toContain(`${REPLAY.products.cire.secret}?: string;`);
+    expect(readRepo("shared/infra/src/secrets/inventory.ts")).toContain(
+      `"${REPLAY.products.cire.secret}"`,
+    );
     for (const [route, product] of [
       ["osn/api/src/routes/deletion-replay.ts", "osn"],
       ["zap/api/src/routes/deletionReplay.ts", "zap"],
+      ["cire/api/src/routes/internal-deletion-replay.ts", "cire"],
     ] as const) {
       const source = readRepo(route);
-      expect(
-        `${/prefix: "([^"]+)"/.exec(source)?.[1]}${/\.post\(\s*"([^"]+)"/.exec(source)?.[1]}`,
-      ).toBe(REPLAY.path);
+      const prefix = /prefix: "([^"]+)"|const PREFIX = "([^"]+)"/.exec(source);
+      expect(`${prefix?.[1] ?? prefix?.[2]}${/\.post\(\s*"([^"]+)"/.exec(source)?.[1]}`).toBe(
+        REPLAY.path,
+      );
       const tokens = [
         ...source.matchAll(/error: "([a-z_]+)"/g),
         ...source.matchAll(/badRequest\(set, "([a-z_]+)"\)/g),
@@ -2275,16 +2518,17 @@ describe("check-replay and replay-deletions", () => {
           token,
           known: true,
         });
-      expect(readRepo(product === "osn" ? "osn/api/src/build-deps.ts" : route)).toContain(
-        REPLAY.products[product].secret,
+      if (product !== "cire") {
+        expect(readRepo(product === "osn" ? "osn/api/src/build-deps.ts" : route)).toContain(
+          REPLAY.products[product].secret,
+        );
+      }
+    }
+    for (const product of ["osn", "zap", "cire"] as const) {
+      expect(readRepo("wiki/compliance/backup-dr.md")).toContain(
+        `| \`${REPLAY.products[product].bucket}\` | ${product}-api |`,
       );
     }
-    expect(readRepo("wiki/compliance/backup-dr.md")).toContain(
-      `| \`${REPLAY.products.osn.bucket}\` | osn-api |`,
-    );
-    expect(readRepo("wiki/compliance/backup-dr.md")).toContain(
-      `| \`${REPLAY.products.zap.bucket}\` | zap-api |`,
-    );
   });
 });
 
@@ -2451,16 +2695,22 @@ describe("the workflow", () => {
     expect(reading("replay-deletions")).toEqual([
       {
         run: "bun --no-install scripts/production-operator.ts replay-deletions",
-        secrets: ["OSN_DELETION_REPLAY_SECRET", "ZAP_DELETION_REPLAY_SECRET"],
+        secrets: [
+          "CIRE_DELETION_REPLAY_SECRET",
+          "OSN_DELETION_REPLAY_SECRET",
+          "ZAP_DELETION_REPLAY_SECRET",
+        ],
       },
     ]);
     const replayEnv = steps("replay-deletions").find((step) => step.run?.includes("scripts/"))?.env;
-    expect(replayEnv?.OSN_DELETION_REPLAY_SECRET).toBe(
-      "${{ inputs.product == 'osn' && secrets.OSN_DELETION_REPLAY_SECRET || '' }}",
-    );
-    expect(replayEnv?.ZAP_DELETION_REPLAY_SECRET).toBe(
-      "${{ inputs.product == 'zap' && secrets.ZAP_DELETION_REPLAY_SECRET || '' }}",
-    );
+    expect(dispatch.inputs.product?.options).toEqual(Object.keys(REPLAY.products));
+    for (const product of Object.keys(REPLAY.products) as (keyof typeof REPLAY.products)[]) {
+      const secret = REPLAY.products[product].secret;
+      expect({ secret, env: replayEnv?.[secret] }).toEqual({
+        secret,
+        env: `\${{ inputs.product == '${product}' && secrets.${secret} || '' }}`,
+      });
+    }
     expect(workflow.jobs["replay-deletions"]?.concurrency).toEqual({
       group: "production-operator-replay-deletions",
       "cancel-in-progress": false,

@@ -1271,22 +1271,53 @@ export const REPLAY = {
   /** `REPLAY_CURSOR_PATTERN`: a record key without its prefix and suffix. */
   cursorPattern: "^\\d{13}-[a-z_]{1,40}-[0-9a-f]{32}$",
   outcomes: ["applied", "unchanged", "refused", "needs_operator"],
+  /**
+   * Each product's route. `held` names what its replay holds and a release
+   * frees, null where it holds nothing; `stopped` names what `sweep/stop` in
+   * its bucket stops; `perRun` marks a secret put for one run and deleted after.
+   */
   products: {
     osn: {
       host: PRODUCTION_HOSTS.osnApi,
       secret: "OSN_DELETION_REPLAY_SECRET",
       bucket: "osn-deletion-records",
       kinds: ["account_deletion_requested", "account_deletion_withdrawn", "profile_deleted"],
+      held: "job",
+      stopped: "Deletion sweeps",
+      perRun: false,
     },
     zap: {
       host: PRODUCTION_HOSTS.zapApi,
       secret: "ZAP_DELETION_REPLAY_SECRET",
       bucket: "zap-deletion-records",
       kinds: ["account_erased"],
+      held: null,
+      stopped: null,
+      perRun: false,
+    },
+    cire: {
+      host: PRODUCTION_HOSTS.cireApi,
+      secret: "CIRE_DELETION_REPLAY_SECRET",
+      bucket: "cire-deletion-records",
+      kinds: [
+        "organiser_data_removed",
+        "cire_data_erased",
+        "account_erased",
+        "guest_links_removed",
+        "wedding_deleted",
+        "wedding_restored",
+        "guest_email_removed",
+      ],
+      held: "wedding",
+      stopped: "Wedding purge",
+      perRun: true,
     },
   },
 } as const;
 type Product = keyof typeof REPLAY.products;
+const PRODUCTS = Object.keys(REPLAY.products) as readonly Product[];
+const isProduct = (value: string): value is Product =>
+  (PRODUCTS as readonly string[]).includes(value);
 
 const HOLD_KEY = /^[0-9a-f]{32}$/;
 const REPLAY_RETRIES = 2;
@@ -1308,11 +1339,13 @@ interface ReplayInputs {
 /** The dispatch's inputs, each checked before anything is read. */
 export function replayInputs(env: Deps["env"], nowSeconds: number): ReplayInputs {
   const product = env.PRODUCT ?? "";
-  if (product !== "osn" && product !== "zap") throw new UsageError("PRODUCT must be osn or zap.");
+  if (!isProduct(product)) throw new UsageError("PRODUCT must be osn, zap or cire.");
   const dryRun = flag(env, "DRY_RUN");
   const release = (env.RELEASE_HOLDS ?? "").split(/[\s,]+/).filter((key) => key !== "");
   if (release.length > 0) {
-    if (product !== "osn") throw new UsageError("RELEASE_HOLDS is for osn alone.");
+    if (REPLAY.products[product].held === null) {
+      throw new UsageError("RELEASE_HOLDS is for osn and cire alone.");
+    }
     if (!release.every((key) => HOLD_KEY.test(key)) || new Set(release).size !== release.length) {
       throw new UsageError("RELEASE_HOLDS must be distinct hold keys of 32 hex characters.");
     }
@@ -1348,28 +1381,49 @@ export function replayInputs(env: Deps["env"], nowSeconds: number): ReplayInputs
 
 const instant = (ms: number): string => new Date(ms).toISOString().replace(".000Z", "Z");
 
+function perRunSecret(product: Product, when: "check" | "done"): string {
+  const { secret } = REPLAY.products[product];
+  const refuses = `a release that ships ${product}-api refuses while it is there`;
+  return when === "check"
+    ? `${secret} must be on ${product}-api and in the production Environment for this run, put fresh for it; delete it from both once the run is done: ${refuses}.`
+    : `Delete ${secret} from ${product}-api and from the production Environment now, unless another dispatch follows at once: ${refuses}.`;
+}
+
 function checkReplay(deps: Deps): void {
   const inputs = replayInputs(deps.env, deps.now());
   const what = inputs.dryRun ? "counts what it would do, and writes nothing" : "writes";
-  const lines =
-    inputs.release.length > 0
+  const count = inputs.release.length;
+  const releases =
+    inputs.product === "cire"
+      ? `on production cire-api's restored weddings (${inputs.dryRun ? "a dry run: counts them" : "the wedding purge then takes each wedding past its restore window"})`
+      : `on production osn-api's deletion jobs (${inputs.dryRun ? "a dry run: counts them" : "the deletion sweeps then take each job"})`;
+  const holds =
+    inputs.product === "osn"
       ? [
-          `Releases ${inputs.release.length} hold${inputs.release.length === 1 ? "" : "s"} on production osn-api's deletion jobs (${inputs.dryRun ? "a dry run: counts them" : "the deletion sweeps then take each job"}).`,
+          inputs.dryRun
+            ? "A live osn run first holds every deletion job that stood at the restore point."
+            : "It first holds every deletion job that stood at the restore point; only a release frees one. It refuses unless osn-deletion-records holds sweep/stop.",
+          inputs.holdRequestsBefore === null
+            ? "No lost withdrawal named."
+            : `Every request recorded before ${instant(inputs.holdRequestsBefore)} goes to the operator.`,
         ]
+      : inputs.product === "cire"
+        ? [
+            inputs.dryRun
+              ? "A live cire run first holds every soft-deleted wedding that still has an owner and whose restore window was open at the restore point."
+              : "It first holds every soft-deleted wedding that still has an owner and whose restore window was open at the restore point; only a release frees one. It refuses unless cire-deletion-records holds sweep/stop.",
+          ]
+        : [];
+  const lines = [
+    ...(count > 0
+      ? [`Releases ${count} hold${count === 1 ? "" : "s"} ${releases}.`]
       : [
           `Replays production ${inputs.product}-api's deletion records from ${instant(inputs.since)} (the restore point) to ${instant(inputs.restoredAt)} (the restore finished); the run ${what}.`,
-          ...(inputs.product === "osn"
-            ? [
-                inputs.dryRun
-                  ? "A live osn run first holds every deletion job that stood at the restore point."
-                  : "It first holds every deletion job that stood at the restore point; only a release frees one. It refuses unless osn-deletion-records holds sweep/stop.",
-                inputs.holdRequestsBefore === null
-                  ? "No lost withdrawal named."
-                  : `Every request recorded before ${instant(inputs.holdRequestsBefore)} goes to the operator.`,
-              ]
-            : []),
+          ...holds,
           `Start it before ${instant(inputs.since + REPLAY.maxAgeMs)}, after which the oldest records may be gone.`,
-        ];
+        ]),
+    ...(REPLAY.products[inputs.product].perRun ? [perRunSecret(inputs.product, "check")] : []),
+  ];
   for (const line of lines) deps.out(line);
   summary(deps, lines);
 }
@@ -1401,8 +1455,9 @@ interface ReplayAnswer {
   readonly mitigated: string | null;
 }
 
-/** The refusal tokens the two routes answer with. */
+/** The refusal tokens the routes answer with. */
 export const REPLAY_ERRORS: ReadonlySet<string> = new Set([
+  "invalid_request",
   "no_bucket",
   "bad_restore_point",
   "bad_restored_at",
@@ -1476,15 +1531,25 @@ async function replayCall(
   }
 }
 
+function releaseFirst(product: Product): string {
+  const api = `${product}-api`;
+  const { secret, perRun } = REPLAY.products[product];
+  return perRun
+    ? `Delete ${secret} from ${api} and from the production Environment, release ${api}, then put a fresh one on both and dispatch again.`
+    : `Release ${api} first, then dispatch again.`;
+}
+
 function replayRefusal(product: Product, answer: ReplayAnswer): string {
   const api = `${product}-api`;
-  const secret = REPLAY.products[product].secret;
+  const { secret, held, perRun } = REPLAY.products[product];
   if (answer.mitigated !== null) {
     return `Cloudflare answered in ${api}'s place (${answer.mitigated === "" ? "cf-mitigated" : `cf-mitigated: ${answer.mitigated}`}); the request never reached ${api}.`;
   }
   switch (answer.error) {
+    case "invalid_request":
+      return `${api} answered 422: it refused the body this script sent. Nothing was replayed.`;
     case "window_too_large":
-      return `${api} answered 409: the window holds ${answer.numbers.get("records") ?? "more"} records, more than one call reads. Nothing was replayed${product === "osn" ? "; the jobs that stood at the restore point are held" : ""}. See the runbook.`;
+      return `${api} answered 409: the window holds ${answer.numbers.get("records") ?? "more"} records, more than one call reads. Nothing was replayed${held === null ? "" : `; the ${held === "job" ? "jobs" : "deleted weddings"} that stood at the restore point are held`}. See the runbook.`;
     case "sweeps_not_stopped":
       return `${api} answered 409: ${REPLAY.products[product].bucket} holds no sweep/stop. Put it, as the runbook's first step says, then dispatch again.`;
     case "no_bucket":
@@ -1492,18 +1557,21 @@ function replayRefusal(product: Product, answer: ReplayAnswer): string {
     case "bucket_unavailable":
       return `${api} answered 503: its deletion-record bucket did not answer. Dispatch again; every step is safe to repeat.`;
     case "internal":
-      return `${api} answered 500. A database restored to before the hold's migration answers so: release ${api} first, then dispatch again.`;
+      return `${api} answered 500. A database restored to before the hold's migration answers so. ${releaseFirst(product)}`;
     default:
       break;
   }
   if (answer.status === 501) {
-    return `${api} answered 501: it holds no ${secret} of at least 32 characters, so the replay is off.`;
+    return `${api} answered 501: it holds no ${secret} of at least 32 characters, so the replay is off.${perRun ? ` Put a fresh one on ${api} and in the production Environment, as the runbook says.` : ""}`;
   }
   if (answer.status === 401) {
     return `${api} answered 401: the production Environment's ${secret} is not the value ${api} holds.`;
   }
+  if (answer.status === 429 && product === "cire") {
+    return `${api} answered 429: it refused the bearer, and limits refused bearers to 10 a minute from one address. The production Environment's ${secret} is not the value ${api} holds; set one value in both, then dispatch again after a minute.`;
+  }
   if (answer.status === 404) {
-    return `${api} answered 404: the Worker production runs predates the replay. Release it first.`;
+    return `${api} answered 404: the Worker production runs predates the replay. ${releaseFirst(product)}`;
   }
   if (answer.status >= 300 && answer.status < 400) {
     return `${api} answered ${answer.status}, a redirect, which this script never follows with the bearer.`;
@@ -1532,6 +1600,8 @@ async function replayCallRetried(
 }
 
 async function releaseHolds(deps: Deps, inputs: ReplayInputs, bearer: string): Promise<void> {
+  const { product } = inputs;
+  const { bucket, held: noun, perRun } = REPLAY.products[product];
   let released = 0;
   let notHeld = 0;
   let held: number | null = null;
@@ -1539,26 +1609,27 @@ async function releaseHolds(deps: Deps, inputs: ReplayInputs, bearer: string): P
   for (let start = 0; start < inputs.release.length; start += REPLAY.releaseMax) {
     const keys = inputs.release.slice(start, start + REPLAY.releaseMax);
     // oxlint-disable-next-line no-await-in-loop -- one release at a time
-    const { answer } = await replayCallRetried(deps, "osn", bearer, {
+    const { answer } = await replayCallRetried(deps, product, bearer, {
       release: keys,
       dryRun: inputs.dryRun,
     });
-    if (!answer.ok) throw new Refusal(replayRefusal("osn", answer));
+    if (!answer.ok) throw new Refusal(replayRefusal(product, answer));
     released += answer.numbers.get("released") ?? 0;
     notHeld += answer.numbers.get("notHeld") ?? 0;
     held = answer.numbers.get("held") ?? held;
     if (answer.flags.get("holdsList") === false) listWritten = false;
   }
   const lines = [
-    `${inputs.dryRun ? "Dry run: would release" : "Released"} ${released} hold${released === 1 ? "" : "s"}; ${notHeld} key${notHeld === 1 ? " names" : "s name"} no held job.`,
+    `${inputs.dryRun ? "Dry run: would release" : "Released"} ${released} hold${released === 1 ? "" : "s"}; ${notHeld} key${notHeld === 1 ? " names" : "s name"} no held ${noun}.`,
     ...(inputs.dryRun
       ? []
       : [
-          `Jobs still held: ${held ?? "unknown"}.`,
+          `${noun === "wedding" ? "Weddings" : "Jobs"} still held: ${held ?? "unknown"}.`,
           listWritten
-            ? `Read the holds list: bunx wrangler r2 object get ${REPLAY.products.osn.bucket}/operator/holds.json --remote --pipe`
+            ? `Read the holds list: bunx wrangler r2 object get ${bucket}/operator/holds.json --remote --pipe`
             : "The holds list could not be written: dispatch a release again to write it.",
         ]),
+    ...(perRun ? [perRunSecret(product, "done")] : []),
   ];
   for (const line of lines) deps.out(line);
   summary(deps, lines);
@@ -1566,9 +1637,20 @@ async function releaseHolds(deps: Deps, inputs: ReplayInputs, bearer: string): P
 
 async function replayDeletions(deps: Deps): Promise<void> {
   const inputs = replayInputs(deps.env, deps.now());
-  const { secret, bucket, kinds } = REPLAY.products[inputs.product];
+  const { secret, perRun } = REPLAY.products[inputs.product];
   const bearer = required(deps.env, secret);
-  if (inputs.release.length > 0) return releaseHolds(deps, inputs, bearer);
+  try {
+    await (inputs.release.length > 0
+      ? releaseHolds(deps, inputs, bearer)
+      : replayCalls(deps, inputs, bearer));
+  } catch (error) {
+    if (!perRun || !(error instanceof Refusal)) throw error;
+    throw new Refusal(`${error.message} ${perRunSecret(inputs.product, "done")}`);
+  }
+}
+
+async function replayCalls(deps: Deps, inputs: ReplayInputs, bearer: string): Promise<void> {
+  const { bucket, kinds, held: noun, stopped, perRun } = REPLAY.products[inputs.product];
 
   const totals = new Map<string, number>();
   let records = 0;
@@ -1633,24 +1715,25 @@ async function replayDeletions(deps: Deps): Promise<void> {
     ...(retried
       ? ["A lost answer was retried: a step it had applied may be counted unchanged."]
       : []),
-    ...(inputs.product === "osn"
-      ? [
-          `Holds ${inputs.dryRun ? "a live run would place" : "placed"}: ${holdsPlaced ?? 0}.${held === null ? "" : ` Jobs held now: ${held}.`}`,
-          `Deletion sweeps stopped: ${sweepsStopped === true ? "yes" : "no"}.`,
-        ]
-      : []),
+    ...(noun === null
+      ? []
+      : [
+          `Holds ${inputs.dryRun ? "a live run would place" : "placed"}: ${holdsPlaced ?? 0}.${held === null ? "" : ` ${noun === "wedding" ? "Weddings" : "Jobs"} held now: ${held}.`}`,
+          `${stopped} stopped: ${sweepsStopped === true ? "yes" : "no"}.`,
+        ]),
     ...(inputs.dryRun
       ? []
       : operatorList === "not_written" || operatorList === null
         ? ["The operator list could not be written: dispatch again, a new run writes its own."]
         : [
             `Records left to the operator: ${operatorList}. Read them: bunx wrangler r2 object get ${bucket}/operator/${pad13(inputs.since)}-${pad13(runId)}.json --remote --pipe`,
-            ...(inputs.product === "osn"
-              ? [
+            ...(noun === null
+              ? []
+              : [
                   `Read the holds: bunx wrangler r2 object get ${bucket}/operator/holds.json --remote --pipe`,
-                ]
-              : []),
+                ]),
           ]),
+    ...(perRun ? [perRunSecret(inputs.product, "done")] : []),
   ];
   for (const line of lines) deps.out(line);
   summary(deps, lines);

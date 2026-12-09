@@ -188,6 +188,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         ],
         forbidden: [
           "BILLING_HTTP_URL",
+          "CIRE_DELETION_REPLAY_SECRET",
           "CIRE_LOCAL_VENDOR_CHAT",
           "CIRE_OPERATOR_ERASURE_SECRET",
           "RESEND_API_URL",
@@ -272,6 +273,19 @@ export const SHARED_SECRET_VALUES: readonly {
 export const WORKFLOW_SECRETS = {
   dev: ["ASTRO_KEY", "CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"],
   production: [],
+} as const satisfies Readonly<Record<Tier, readonly string[]>>;
+
+/**
+ * Secrets a tier's GitHub Environment holds for one operator run alone: put
+ * before the run, deleted after it, and read by a workflow job only while it
+ * stands. `secrets:check-github` allows each and requires none, since the
+ * Environment lacks it between runs. No Worker holds one past a run: each is
+ * forbidden on the Worker row that takes it for the run.
+ * `tests/secrets/environments.test.ts` counts these among what the jobs read.
+ */
+export const PER_RUN_WORKFLOW_SECRETS = {
+  dev: [],
+  production: ["CIRE_DELETION_REPLAY_SECRET"],
 } as const satisfies Readonly<Record<Tier, readonly string[]>>;
 
 /**

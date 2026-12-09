@@ -1301,3 +1301,18 @@ export const seatingCopyBudget = sqliteTable(
     index("seating_copy_budget_wedding_idx").on(t.weddingId),
   ],
 );
+
+export const weddingReplayHolds = sqliteTable(
+  "wedding_replay_holds",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    since: integer("since").notNull(),
+    deletedAt: integer("deleted_at", { mode: "timestamp" }).notNull(),
+    placedAt: integer("placed_at", { mode: "timestamp" }).notNull(),
+    releasedAt: integer("released_at", { mode: "timestamp" }),
+    key: text("key").notNull().unique(),
+  },
+  (t) => [primaryKey({ columns: [t.weddingId, t.since] })],
+);

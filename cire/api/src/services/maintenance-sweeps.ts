@@ -8,6 +8,7 @@ import {
   vendorClaims,
   weddingHosts,
   weddingInviteCustomisations,
+  weddingReplayHolds,
   weddings,
   weddingUpgradePurchases,
 } from "@cire/db";
@@ -26,6 +27,7 @@ import {
   metricWeddingPurged,
 } from "../metrics";
 import { INVITE_IMAGE_SLOTS } from "../schemas/invite";
+import { replayHoldStands } from "./deletion-replay-holds";
 import { SLOT_COLUMNS } from "./invite";
 import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
@@ -81,8 +83,18 @@ const pastRestoreWindow = (cutoffS: number): SQL =>
 export const PURGE_PENDING_HOLD_S = 14 * 24 * 60 * 60;
 
 /**
+ * How long a standing replay hold may keep a past-window wedding from the
+ * purge before the run's `wedding purge held after a restore` line rises from
+ * warning to error, from the hold's `placed_at` (SECONDS): the 7 days the
+ * retention schedule gives a soft-deleted wedding.
+ */
+export const REPLAY_HOLD_OVERDUE_S = 7 * 24 * 60 * 60;
+
+/**
  * Why a past-window wedding is not purged yet: money that can still move, or a
- * change still writing. `wedding` is a bound id or the outer row's id
+ * change still writing. The other hold, {@link replayHeld}, sits beside it:
+ * a replay of the deletion records after a restore holds a wedding until the
+ * operator releases it. `wedding` is a bound id or the outer row's id
  * (`outerColumn`); `nowS` is SECONDS, `nowMs` MILLISECONDS. The statement must
  * read `weddings` as its own table, for the change-claim half.
  *
@@ -91,18 +103,34 @@ export const PURGE_PENDING_HOLD_S = 14 * 24 * 60 * 60;
  * does not hold: its record (`platform_refunds`) is outside the cascade, and
  * the daily reconciliation completes it from there.
  *
- * The one definition of a hold: an account's erasure reads it too, to report
- * the deleted weddings it leaves held (`account-erasure.ts`).
+ * The one definition of the money and change hold: an account's erasure reads
+ * it too, to report the deleted weddings it leaves held (`account-erasure.ts`).
  */
 export const purgeHeld = (wedding: SQL | string, nowS: number, nowMs: number): SQL =>
   sql`(EXISTS (SELECT 1 FROM ${weddingUpgradePurchases} WHERE ${weddingUpgradePurchases.weddingId} = ${wedding} AND ${weddingUpgradePurchases.status} = 'pending' AND ${weddingUpgradePurchases.createdAt} > ${nowS - PURGE_PENDING_HOLD_S}) OR EXISTS (SELECT 1 FROM ${registryContributions} WHERE ${registryContributions.weddingId} = ${wedding} AND (${registryContributions.status} = 'disputed' OR (${registryContributions.status} = 'pending' AND ${registryContributions.createdAt} > ${nowS - PURGE_PENDING_HOLD_S}))) OR ${changeClaimLive(nowMs)})`;
 
+/**
+ * A past-window wedding a replay of the deletion records holds after a restore
+ * of the database: a `wedding_replay_holds` row of it still stands
+ * (`replayHoldStands` in `deletion-replay-holds.ts`: unreleased, placed for
+ * the `deleted_at` the wedding still carries, an owner seat left). Only the
+ * operator's release, a restore of the wedding or the loss of its last owner
+ * seat ends it. `wedding` is a bound id or the outer row's id
+ * (`outerColumn`); the statement must read `weddings` as its own table, for
+ * the `deleted_at` match.
+ */
+export const replayHeld = (wedding: SQL | string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${weddingReplayHolds} WHERE ${weddingReplayHolds.weddingId} = ${wedding} AND ${replayHoldStands()})`;
+
 interface PurgeRunResult {
   purged: number;
+  /** Weddings {@link purgeHeld} kept, or that a hold reached before their delete. */
   held: number;
   errors: number;
   /** Due, unheld weddings this run's cap left for a later one. */
   backlog: number;
+  /** Due weddings {@link replayHeld} alone kept; absent when none. */
+  replayHeld?: number;
 }
 
 type KeyRow = Record<string, string | null>;
@@ -185,6 +213,7 @@ function purgeOne(
                 eq(weddings.id, weddingId),
                 pastRestoreWindow(cutoffS),
                 not(purgeHeld(weddingId, nowS, nowMs)),
+                not(replayHeld(weddingId)),
               ),
             )
             .returning({ id: weddings.id }),
@@ -404,7 +433,12 @@ export const maintenanceSweeps = {
    * Hard-delete soft-deleted weddings whose restore window has passed, or that
    * no owner is left to restore ({@link pastRestoreWindow}), at most
    * {@link MAX_PURGES_PER_RUN} a run, oldest first, skipping any {@link purgeHeld}
-   * holds so a held wedding never blocks the rest of the queue.
+   * or {@link replayHeld} holds so a held wedding never blocks the rest of the
+   * queue. While any due wedding is held after a restore, the run logs
+   * `wedding purge held after a restore` with the count of due weddings a
+   * replay hold keeps, those money also holds included: at warning level, and
+   * at error once one of their standing holds was placed more than
+   * {@link REPLAY_HOLD_OVERDUE_S} before `now`.
    *
    * Per wedding, ONE batch: the R2 keys its rows name, then the guarded
    * delete. A D1 batch is one transaction, so the keys read are exactly the
@@ -429,6 +463,7 @@ export const maintenanceSweeps = {
       const cutoffS = nowS - RESTORE_WINDOW_S;
       const pastWindow = pastRestoreWindow(cutoffS);
       const heldHere = purgeHeld(outerColumn(weddings.id), nowS, nowMs);
+      const replayHeldHere = replayHeld(outerColumn(weddings.id));
       const failRead = (e: unknown) =>
         new MaintenanceSweepError({ op: "purge_deleted_weddings", reason: String(e) });
 
@@ -439,6 +474,11 @@ export const maintenanceSweeps = {
               .select({
                 due: count(),
                 held: sql<number>`coalesce(sum(CASE WHEN ${heldHere} THEN 1 ELSE 0 END), 0)`,
+                replayHeld: sql<number>`coalesce(sum(CASE WHEN ${replayHeldHere} AND NOT ${heldHere} THEN 1 ELSE 0 END), 0)`,
+                replayHeldAll: sql<number>`coalesce(sum(CASE WHEN ${replayHeldHere} THEN 1 ELSE 0 END), 0)`,
+                oldestHold: sql<
+                  number | null
+                >`min((SELECT min(${weddingReplayHolds.placedAt}) FROM ${weddingReplayHolds} WHERE ${weddingReplayHolds.weddingId} = ${outerColumn(weddings.id)} AND ${replayHoldStands()}))`,
               })
               .from(weddings)
               .where(pastWindow),
@@ -450,12 +490,18 @@ export const maintenanceSweeps = {
                 >`CASE WHEN EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(weddings.id)} AND ${weddingHosts.osnProfileId} = ${outerColumn(weddings.deletedByOsnProfileId)}) THEN ${outerColumn(weddings.deletedByOsnProfileId)} END`,
               })
               .from(weddings)
-              .where(and(pastWindow, not(heldHere)))
+              .where(and(pastWindow, not(heldHere), not(replayHeldHere)))
               .orderBy(asc(weddings.deletedAt))
               .limit(MAX_PURGES_PER_RUN),
           ]);
           return [
-            totalsRead as readonly { due: number; held: number }[],
+            totalsRead as readonly {
+              due: number;
+              held: number;
+              replayHeld: number;
+              replayHeldAll: number;
+              oldestHold: number | null;
+            }[],
             candidatesRead as readonly { id: string; deletedBy: string | null }[],
           ] as const;
         },
@@ -464,7 +510,17 @@ export const maintenanceSweeps = {
       const [totals] = totalRows;
       const due = Number(totals?.due ?? 0);
       let held = Number(totals?.held ?? 0);
-      const unheld = due - held;
+      const restoreHeld = Number(totals?.replayHeld ?? 0);
+      const unheld = due - held - restoreHeld;
+      const replayHolds = Number(totals?.replayHeldAll ?? 0);
+      const oldestHold = totals?.oldestHold == null ? null : Number(totals.oldestHold);
+      if (replayHolds > 0) {
+        const overdue = oldestHold !== null && nowS - oldestHold > REPLAY_HOLD_OVERDUE_S;
+        yield* (overdue ? Effect.logError : Effect.logWarning)(
+          "wedding purge held after a restore",
+          { held: replayHolds },
+        );
+      }
       if (unheld > MAX_PURGES_PER_RUN) {
         yield* Effect.logInfo("wedding purge hit its per-run cap", {
           cap: MAX_PURGES_PER_RUN,
@@ -496,7 +552,9 @@ export const maintenanceSweeps = {
         metricWeddingPurgeBacklog(backlog);
       });
       yield* Effect.logInfo("wedding purge sweep complete", { purged, held, errors, backlog });
-      return { purged, held, errors, backlog };
+      return restoreHeld > 0
+        ? { purged, held, errors, backlog, replayHeld: restoreHeld }
+        : { purged, held, errors, backlog };
     }).pipe(
       Effect.tapError(() => Effect.sync(() => metricWeddingPurged("error", 1))),
       Effect.withSpan("cire.maintenance.purgeDeletedWeddings"),

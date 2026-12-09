@@ -18,11 +18,12 @@ import {
   weddings,
   weddingUpgradePurchases,
 } from "@cire/db";
-import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
-import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
@@ -30,7 +31,7 @@ import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
-import { accountLinksWhere, clearViaLinkFor } from "./account-link";
+import { accountLinksWhere, clearViaLinkFor, viaLinkRepliesWhere } from "./account-link";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
 
@@ -202,6 +203,9 @@ export const payoutHeldSeat = (
   profileIds: ReadonlyArray<string>,
 ): SQL =>
   sql`(${holdsPayoutAccountSql(sql`${weddingId}`, profile)} AND ${otherOwnerOn(weddingId, profileIds)} AND EXISTS (SELECT 1 FROM ${weddings} held_wedding WHERE held_wedding.id = ${weddingId} AND held_wedding.deleted_at IS NULL))`;
+
+const deleterAmong = (weddingId: SQL | string, profileIds: ReadonlyArray<string>): SQL =>
+  sql`(SELECT ${weddingHosts.osnProfileId} FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${weddingId} AND ${weddingHosts.role} = 'owner' AND ${inProfiles(weddingHosts.osnProfileId, profileIds)} ORDER BY ${weddingHosts.createdAt}, ${weddingHosts.id} LIMIT 1)`;
 
 const heldOwnerSeat = (seat: "owner_seat" | "left_seat", profileIds: ReadonlyArray<string>): SQL =>
   sql`(${sql.raw(seat)}.role = 'owner' AND ${payoutHeldSeat(sql.raw(`${seat}.wedding_id`), sql.raw(`${seat}.osn_profile_id`), profileIds)})`;
@@ -454,7 +458,7 @@ function eraseOwnedWedding(
             .update(weddings)
             .set({
               deletedAt: now,
-              deletedByOsnProfileId: sql`(SELECT ${weddingHosts.osnProfileId} FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${weddingId} AND ${weddingHosts.role} = 'owner' AND ${inProfiles(weddingHosts.osnProfileId, profileIds)} ORDER BY ${weddingHosts.createdAt}, ${weddingHosts.id} LIMIT 1)`,
+              deletedByOsnProfileId: deleterAmong(weddingId, profileIds),
             })
             .where(
               and(
@@ -533,24 +537,292 @@ interface FirstReadSeat {
 const clearedIn = (column: AnySQLiteColumn, profiles: ReadonlyArray<string>, to: string | null) =>
   sql`CASE WHEN ${inProfiles(column, profiles)} THEN ${to} ELSE ${column} END`;
 
+interface CleanUpInput {
+  readonly accountId: string;
+  readonly profileIds: ReadonlyArray<string>;
+  readonly scope?: "account" | "host" | "all_but_payout";
+}
+
+interface CleanUpStep {
+  readonly write: BatchItem<"sqlite">;
+  readonly table: SQLiteTable;
+  readonly where: SQL;
+  readonly countWhere?: SQL;
+}
+
+interface CleanUpSteps {
+  readonly notices: CleanUpStep;
+  readonly rest: ReadonlyArray<CleanUpStep>;
+}
+
+const allOf = (...conditions: ReadonlyArray<SQL | undefined>): SQL => sql`${and(...conditions)}`;
+
+const anyOf = (...conditions: ReadonlyArray<SQL>): SQL => sql`${or(...conditions)}`;
+
+const noSeatOf = (profileIds: ReadonlyArray<string>): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${inProfiles(weddingHosts.osnProfileId, profileIds)})`;
+
+const linksOf = (
+  accountId: string,
+  profileIds: ReadonlyArray<string>,
+  restoredS: number | null,
+): SQL =>
+  restoredS === null
+    ? accountLinksWhere(accountId, profileIds)
+    : allOf(
+        accountLinksWhere(accountId, profileIds),
+        sql`${guestAccountLinks.linkedAt} < ${restoredS}`,
+      );
+
+function cleanUpSteps(db: Db, input: CleanUpInput, restoredS: number | null): CleanUpSteps {
+  const p = input.profileIds;
+  const host = input.scope === "host";
+  const keepsHeld = input.scope === "all_but_payout";
+  const before = (written: AnySQLiteColumn): SQL | undefined =>
+    restoredS === null ? undefined : sql`${written} < ${restoredS}`;
+  const dayBefore = (day: AnySQLiteColumn): SQL | undefined =>
+    restoredS === null
+      ? undefined
+      : sql`${day} < ${new Date(restoredS * 1_000).toISOString().slice(0, 10)}`;
+  const step = (
+    table: SQLiteTable,
+    where: SQL,
+    bound: SQL | undefined,
+    write: (where: SQL) => BatchItem<"sqlite">,
+  ): CleanUpStep => {
+    const bounded = allOf(where, bound);
+    return { table, where: bounded, write: write(bounded) };
+  };
+  const ownerSeatOfRow = sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(hostRsvpNotices.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(hostRsvpNotices.osnProfileId)} AND ${weddingHosts.role} = 'owner')`;
+  const nothingLeftToTake = keepsHeld
+    ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(p)} AND NOT ${heldOwnerSeat("left_seat", p)})`
+    : noSeatOf(p);
+  const links = linksOf(input.accountId, p, restoredS);
+  const deleterGoes = allOf(inProfiles(weddings.deletedByOsnProfileId, p), nothingLeftToTake);
+
+  return {
+    notices: step(
+      hostRsvpNotices,
+      allOf(inProfiles(hostRsvpNotices.osnProfileId, p), sql`NOT ${ownerSeatOfRow}`),
+      before(hostRsvpNotices.updatedAt),
+      (where) => db.delete(hostRsvpNotices).where(where),
+    ),
+    rest: [
+      ...(host
+        ? []
+        : [
+            step(rsvps, viaLinkRepliesWhere(db, links), undefined, () =>
+              clearViaLinkFor(db, links),
+            ),
+            step(guestAccountLinks, links, undefined, (where) =>
+              db.delete(guestAccountLinks).where(where),
+            ),
+          ]),
+      step(
+        registryStripeOAuthStates,
+        inProfiles(registryStripeOAuthStates.osnProfileId, p),
+        before(registryStripeOAuthStates.createdAt),
+        (where) => db.delete(registryStripeOAuthStates).where(where),
+      ),
+      step(
+        realtimeSubscribeBudget,
+        inProfiles(realtimeSubscribeBudget.osnProfileId, p),
+        dayBefore(realtimeSubscribeBudget.day),
+        (where) => db.delete(realtimeSubscribeBudget).where(where),
+      ),
+      step(
+        ownerNoticeBudget,
+        inArray(
+          ownerNoticeBudget.key,
+          sql`(SELECT 'actor:' || value FROM json_each(${JSON.stringify(p)}))`,
+        ),
+        dayBefore(ownerNoticeBudget.day),
+        (where) => db.delete(ownerNoticeBudget).where(where),
+      ),
+      step(
+        weddings,
+        restoredS === null
+          ? anyOf(
+              inProfiles(weddings.updatedByOsnProfileId, p),
+              inProfiles(weddings.deletedByOsnProfileId, p),
+            )
+          : anyOf(inProfiles(weddings.updatedByOsnProfileId, p), deleterGoes),
+        before(weddings.createdAt),
+        (where) =>
+          db
+            .update(weddings)
+            .set({
+              updatedByOsnProfileId: clearedIn(weddings.updatedByOsnProfileId, p, null),
+              deletedByOsnProfileId: sql`CASE WHEN ${inProfiles(weddings.deletedByOsnProfileId, p)} AND ${nothingLeftToTake} THEN NULL ELSE ${weddings.deletedByOsnProfileId} END`,
+            })
+            .where(where),
+      ),
+      step(
+        guests,
+        inProfiles(guests.emailAttestedByOsnProfileId, p),
+        before(guests.createdAt),
+        (where) =>
+          db.update(guests).set({ emailAttestedByOsnProfileId: DELETED_PROFILE }).where(where),
+      ),
+      ...(host
+        ? []
+        : [
+            step(
+              directoryVendors,
+              anyOf(
+                inProfiles(directoryVendors.claimedByProfileId, p),
+                inProfiles(directoryVendors.reviewProfileId, p),
+              ),
+              before(directoryVendors.createdAt),
+              (where) =>
+                db
+                  .update(directoryVendors)
+                  .set({
+                    claimedByProfileId: clearedIn(directoryVendors.claimedByProfileId, p, null),
+                    reviewOrgId: sql`CASE WHEN ${inProfiles(directoryVendors.reviewProfileId, p)} THEN NULL ELSE ${directoryVendors.reviewOrgId} END`,
+                    reviewRequestedAt: sql`CASE WHEN ${inProfiles(directoryVendors.reviewProfileId, p)} THEN NULL ELSE ${directoryVendors.reviewRequestedAt} END`,
+                    reviewProfileId: clearedIn(directoryVendors.reviewProfileId, p, null),
+                  })
+                  .where(where),
+            ),
+          ]),
+      step(
+        registrySettings,
+        allOf(
+          inProfiles(registrySettings.stripeConnectedByOsnProfileId, p),
+          host || keepsHeld
+            ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} held_seat WHERE held_seat.wedding_id = ${outerColumn(registrySettings.weddingId)} AND held_seat.osn_profile_id = ${outerColumn(registrySettings.stripeConnectedByOsnProfileId)} AND held_seat.role = 'owner')`
+            : undefined,
+        ),
+        before(registrySettings.createdAt),
+        (where) =>
+          db.update(registrySettings).set({ stripeConnectedByOsnProfileId: null }).where(where),
+      ),
+      step(
+        registryClaims,
+        anyOf(
+          inProfiles(registryClaims.thankedBy, p),
+          inProfiles(registryClaims.noteHiddenByOsnProfileId, p),
+        ),
+        before(registryClaims.createdAt),
+        (where) =>
+          db
+            .update(registryClaims)
+            .set({
+              thankedBy: clearedIn(registryClaims.thankedBy, p, DELETED_PROFILE),
+              noteHiddenByOsnProfileId: clearedIn(
+                registryClaims.noteHiddenByOsnProfileId,
+                p,
+                DELETED_PROFILE,
+              ),
+            })
+            .where(where),
+      ),
+      step(
+        registryContributions,
+        anyOf(
+          inProfiles(registryContributions.thankedBy, p),
+          inProfiles(registryContributions.noteHiddenByOsnProfileId, p),
+        ),
+        before(registryContributions.createdAt),
+        (where) =>
+          db
+            .update(registryContributions)
+            .set({
+              thankedBy: clearedIn(registryContributions.thankedBy, p, DELETED_PROFILE),
+              noteHiddenByOsnProfileId: clearedIn(
+                registryContributions.noteHiddenByOsnProfileId,
+                p,
+                DELETED_PROFILE,
+              ),
+            })
+            .where(where),
+      ),
+      step(
+        rsvps,
+        anyOf(
+          inProfiles(rsvps.recordedByOsnProfileId, p),
+          inProfiles(rsvps.dietaryAttestedByOsnProfileId, p),
+        ),
+        before(rsvps.createdAt),
+        (where) =>
+          db
+            .update(rsvps)
+            .set({
+              recordedByOsnProfileId: clearedIn(rsvps.recordedByOsnProfileId, p, DELETED_PROFILE),
+              dietaryAttestedByOsnProfileId: clearedIn(
+                rsvps.dietaryAttestedByOsnProfileId,
+                p,
+                DELETED_PROFILE,
+              ),
+            })
+            .where(where),
+      ),
+      step(
+        rsvpChanges,
+        inProfiles(rsvpChanges.actorOsnProfileId, p),
+        before(rsvpChanges.createdAt),
+        (where) => db.update(rsvpChanges).set({ actorOsnProfileId: "" }).where(where),
+      ),
+      step(
+        unlockCodeRedemptions,
+        inProfiles(unlockCodeRedemptions.redeemedByOsnProfileId, p),
+        before(unlockCodeRedemptions.redeemedAt),
+        (where) =>
+          db.update(unlockCodeRedemptions).set({ redeemedByOsnProfileId: null }).where(where),
+      ),
+      step(
+        weddingHosts,
+        inProfiles(weddingHosts.addedByOsnProfileId, p),
+        before(weddingHosts.createdAt),
+        (where) =>
+          db.update(weddingHosts).set({ addedByOsnProfileId: DELETED_PROFILE }).where(where),
+      ),
+      step(
+        vendorEnquiries,
+        allOf(inProfiles(vendorEnquiries.createdBy, p), isNull(vendorEnquiries.zapChatId)),
+        before(vendorEnquiries.createdAt),
+        (where) => db.delete(vendorEnquiries).where(where),
+      ),
+      {
+        ...step(
+          vendorEnquiries,
+          inProfiles(vendorEnquiries.createdBy, p),
+          before(vendorEnquiries.createdAt),
+          (where) => db.update(vendorEnquiries).set({ createdBy: DELETED_PROFILE }).where(where),
+        ),
+        countWhere: allOf(
+          inProfiles(vendorEnquiries.createdBy, p),
+          isNotNull(vendorEnquiries.zapChatId),
+          before(vendorEnquiries.createdAt),
+        ),
+      },
+      step(
+        weddingUpgradePurchases,
+        inProfiles(weddingUpgradePurchases.createdByOsnProfileId, p),
+        before(weddingUpgradePurchases.createdAt),
+        (where) =>
+          db
+            .update(weddingUpgradePurchases)
+            .set({ createdByOsnProfileId: DELETED_PROFILE })
+            .where(where),
+      ),
+    ],
+  };
+}
+
 function eraseAccountRows(input: EraseInput, now: Date) {
   return Effect.gen(function* () {
     const db = yield* DbService;
     const p = input.profileIds;
     const host = input.scope === "host";
     const keepsHeld = input.scope === "all_but_payout";
-    const ownerSeatOfRow = sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(hostRsvpNotices.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(hostRsvpNotices.osnProfileId)} AND ${weddingHosts.role} = 'owner')`;
-    const noSeatLeft = sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${inProfiles(weddingHosts.osnProfileId, p)})`;
-    const nothingLeftToTake = keepsHeld
-      ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(p)} AND NOT ${heldOwnerSeat("left_seat", p)})`
-      : noSeatLeft;
+    const { notices, rest } = cleanUpSteps(db, input, null);
 
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
-          db
-            .delete(hostRsvpNotices)
-            .where(and(inProfiles(hostRsvpNotices.osnProfileId, p), sql`NOT ${ownerSeatOfRow}`)),
+          notices.write,
           db
             .delete(weddingHosts)
             .where(
@@ -589,147 +861,10 @@ function eraseAccountRows(input: EraseInput, now: Date) {
             ? [
                 db
                   .delete(organiserSessions)
-                  .where(and(inProfiles(organiserSessions.osnProfileId, p), noSeatLeft)),
+                  .where(and(inProfiles(organiserSessions.osnProfileId, p), noSeatOf(p))),
               ]
             : []),
-          ...(host
-            ? []
-            : [
-                clearViaLinkFor(db, accountLinksWhere(input.accountId, p)),
-                db.delete(guestAccountLinks).where(accountLinksWhere(input.accountId, p)),
-              ]),
-          db
-            .delete(registryStripeOAuthStates)
-            .where(inProfiles(registryStripeOAuthStates.osnProfileId, p)),
-          db
-            .delete(realtimeSubscribeBudget)
-            .where(inProfiles(realtimeSubscribeBudget.osnProfileId, p)),
-          db
-            .delete(ownerNoticeBudget)
-            .where(
-              inArray(
-                ownerNoticeBudget.key,
-                sql`(SELECT 'actor:' || value FROM json_each(${JSON.stringify(p)}))`,
-              ),
-            ),
-          db
-            .update(weddings)
-            .set({
-              updatedByOsnProfileId: clearedIn(weddings.updatedByOsnProfileId, p, null),
-              deletedByOsnProfileId: sql`CASE WHEN ${inProfiles(weddings.deletedByOsnProfileId, p)} AND ${nothingLeftToTake} THEN NULL ELSE ${weddings.deletedByOsnProfileId} END`,
-            })
-            .where(
-              or(
-                inProfiles(weddings.updatedByOsnProfileId, p),
-                inProfiles(weddings.deletedByOsnProfileId, p),
-              ),
-            ),
-          db
-            .update(guests)
-            .set({ emailAttestedByOsnProfileId: DELETED_PROFILE })
-            .where(inProfiles(guests.emailAttestedByOsnProfileId, p)),
-          ...(host
-            ? []
-            : [
-                db
-                  .update(directoryVendors)
-                  .set({
-                    claimedByProfileId: clearedIn(directoryVendors.claimedByProfileId, p, null),
-                    reviewOrgId: sql`CASE WHEN ${inProfiles(directoryVendors.reviewProfileId, p)} THEN NULL ELSE ${directoryVendors.reviewOrgId} END`,
-                    reviewRequestedAt: sql`CASE WHEN ${inProfiles(directoryVendors.reviewProfileId, p)} THEN NULL ELSE ${directoryVendors.reviewRequestedAt} END`,
-                    reviewProfileId: clearedIn(directoryVendors.reviewProfileId, p, null),
-                  })
-                  .where(
-                    or(
-                      inProfiles(directoryVendors.claimedByProfileId, p),
-                      inProfiles(directoryVendors.reviewProfileId, p),
-                    ),
-                  ),
-              ]),
-          db
-            .update(registrySettings)
-            .set({ stripeConnectedByOsnProfileId: null })
-            .where(
-              and(
-                inProfiles(registrySettings.stripeConnectedByOsnProfileId, p),
-                host || keepsHeld
-                  ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} held_seat WHERE held_seat.wedding_id = ${outerColumn(registrySettings.weddingId)} AND held_seat.osn_profile_id = ${outerColumn(registrySettings.stripeConnectedByOsnProfileId)} AND held_seat.role = 'owner')`
-                  : undefined,
-              ),
-            ),
-          db
-            .update(registryClaims)
-            .set({
-              thankedBy: clearedIn(registryClaims.thankedBy, p, DELETED_PROFILE),
-              noteHiddenByOsnProfileId: clearedIn(
-                registryClaims.noteHiddenByOsnProfileId,
-                p,
-                DELETED_PROFILE,
-              ),
-            })
-            .where(
-              or(
-                inProfiles(registryClaims.thankedBy, p),
-                inProfiles(registryClaims.noteHiddenByOsnProfileId, p),
-              ),
-            ),
-          db
-            .update(registryContributions)
-            .set({
-              thankedBy: clearedIn(registryContributions.thankedBy, p, DELETED_PROFILE),
-              noteHiddenByOsnProfileId: clearedIn(
-                registryContributions.noteHiddenByOsnProfileId,
-                p,
-                DELETED_PROFILE,
-              ),
-            })
-            .where(
-              or(
-                inProfiles(registryContributions.thankedBy, p),
-                inProfiles(registryContributions.noteHiddenByOsnProfileId, p),
-              ),
-            ),
-          db
-            .update(rsvps)
-            .set({
-              recordedByOsnProfileId: clearedIn(rsvps.recordedByOsnProfileId, p, DELETED_PROFILE),
-              dietaryAttestedByOsnProfileId: clearedIn(
-                rsvps.dietaryAttestedByOsnProfileId,
-                p,
-                DELETED_PROFILE,
-              ),
-            })
-            .where(
-              or(
-                inProfiles(rsvps.recordedByOsnProfileId, p),
-                inProfiles(rsvps.dietaryAttestedByOsnProfileId, p),
-              ),
-            ),
-          db
-            .update(rsvpChanges)
-            .set({ actorOsnProfileId: "" })
-            .where(inProfiles(rsvpChanges.actorOsnProfileId, p)),
-          db
-            .update(unlockCodeRedemptions)
-            .set({ redeemedByOsnProfileId: null })
-            .where(inProfiles(unlockCodeRedemptions.redeemedByOsnProfileId, p)),
-          db
-            .update(weddingHosts)
-            .set({ addedByOsnProfileId: DELETED_PROFILE })
-            .where(inProfiles(weddingHosts.addedByOsnProfileId, p)),
-          db
-            .delete(vendorEnquiries)
-            .where(
-              and(inProfiles(vendorEnquiries.createdBy, p), isNull(vendorEnquiries.zapChatId)),
-            ),
-          db
-            .update(vendorEnquiries)
-            .set({ createdBy: DELETED_PROFILE })
-            .where(inProfiles(vendorEnquiries.createdBy, p)),
-          db
-            .update(weddingUpgradePurchases)
-            .set({ createdByOsnProfileId: DELETED_PROFILE })
-            .where(inProfiles(weddingUpgradePurchases.createdByOsnProfileId, p)),
+          ...rest.map((step) => step.write),
           db
             .select({
               owned: keepsHeld
@@ -936,3 +1071,539 @@ export const accountErasureService = {
   erase,
   eraseWithOutcomes,
 };
+
+/**
+ * What each replay entry point sends to D1 when it writes, reads included: a
+ * batch of N statements counts N. A replay charges these against its call's
+ * statement budget before it runs an account, whether the call is a dry run
+ * or not; a dry run sends one read in each instead, and an empty list of
+ * weddings, seats or profiles sends nothing. A test pins each count by
+ * counting the statements sent.
+ */
+export const REPLAY_ERASURE_COST = {
+  deleteWeddings: 1,
+  /** The guarded seat delete, its notice rows, and the read of the seats the guard kept. */
+  removeSeats: 3,
+  /** The live clean-up's writes, less its seat delete and a host's session delete. */
+  cleanUp: { account: 19, all_but_payout: 19, host: 16 },
+  endSessions: 1,
+  clearDeleters: 1,
+  /** The "signed in" mark, then the links. */
+  removeGuestLinks: 2,
+} as const;
+
+/** Which replay entry point a failed statement belongs to. */
+export type ReplayErasureStage = keyof typeof REPLAY_ERASURE_COST;
+
+/**
+ * A replay entry point's statement failed. It names the stage alone: the
+ * driver's text can quote the ids the statement was bound with.
+ */
+export class ReplayErasureError extends Data.TaggedError("ReplayErasureError")<{
+  readonly stage: ReplayErasureStage;
+}> {}
+
+/** One seat a record lists as removed. */
+export interface ReplaySeat {
+  readonly weddingId: string;
+  readonly profileId: string;
+}
+
+const replayQuery = <A>(
+  stage: ReplayErasureStage,
+  query: () => A | Promise<A>,
+): Effect.Effect<A, ReplayErasureError> =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new ReplayErasureError({ stage }),
+  });
+
+const countOf = (table: SQLiteTable, where: SQL): SQL =>
+  sql`(SELECT count(*) FROM ${table} WHERE ${where})`;
+
+const countIn = <K extends string>(rows: ReadonlyArray<Record<K, number>>, key: K): number =>
+  rows.reduce((sum, row) => sum + Number(row[key]), 0);
+
+const restoredBeforeS = (untilMs: number): number => Math.ceil(untilMs / 1_000);
+
+/**
+ * One replay stage's statements, not yet sent, and how its answer reads from
+ * what they return, in order: for a caller that sends several stages in one
+ * batch. A stage with nothing to do has no statements, and its answer is what
+ * doing nothing answers.
+ */
+export interface ReplayStage<A> {
+  readonly statements: ReadonlyArray<BatchItem<"sqlite">>;
+  readonly answer: (results: ReadonlyArray<unknown>) => A;
+}
+
+const sendStage = <A>(
+  stage: ReplayErasureStage,
+  db: Db,
+  built: ReplayStage<A>,
+): Effect.Effect<A, ReplayErasureError> =>
+  replayQuery(stage, () => commitBatchResults(db, [...built.statements])).pipe(
+    Effect.map(built.answer),
+  );
+
+const NOTHING_CHANGED: ReplayStage<number> = { statements: [], answer: () => 0 };
+
+const writeStage = (write: BatchItem<"sqlite">): ReplayStage<number> => ({
+  statements: [write],
+  answer: ([result]) => rowsChanged(result),
+});
+
+const countStage = (db: Db, table: SQLiteTable, where: SQL): ReplayStage<number> => ({
+  statements: [db.select({ n: count() }).from(table).where(where)],
+  answer: ([rows]) => countIn(rows as ReadonlyArray<{ n: number }>, "n"),
+});
+
+/** The weddings one record lists as deleted, with its time and its profiles. */
+export interface ReplayDelete {
+  readonly weddingIds: ReadonlyArray<string>;
+  readonly profileIds: ReadonlyArray<string>;
+  readonly atMs: number;
+}
+
+function listedDeletes(deletes: ReadonlyArray<ReplayDelete>) {
+  const byWedding = new Map<string, { weddingId: string; at: number; profileIds: string[] }>();
+  for (const { weddingIds, profileIds, atMs } of deletes) {
+    for (const weddingId of weddingIds) {
+      if (byWedding.has(weddingId)) continue;
+      byWedding.set(weddingId, {
+        weddingId,
+        at: Math.floor(atMs / 1_000),
+        profileIds: [...profileIds],
+      });
+    }
+  }
+  return byWedding;
+}
+
+const listedLive = (weddingIds: ReadonlyArray<string>): SQL =>
+  allOf(inArray(weddings.id, jsonEachIn(weddingIds)), isNull(weddings.deletedAt));
+
+/**
+ * {@link replayDeleteWeddings}'s write, unsent: one statement, none when no
+ * record lists a wedding. Answers the ids it changed.
+ */
+export function replayDeleteWeddingsStage(
+  db: Db,
+  deletes: ReadonlyArray<ReplayDelete>,
+): ReplayStage<ReadonlyArray<string>> {
+  const byWedding = listedDeletes(deletes);
+  if (byWedding.size === 0) return { statements: [], answer: () => [] };
+  const listed = JSON.stringify([...byWedding.values()]);
+  const own = sql`json_extract(listed.value, '$.weddingId') = ${outerColumn(weddings.id)}`;
+  return {
+    statements: [
+      db
+        .update(weddings)
+        .set({
+          deletedAt: sql`(SELECT json_extract(listed.value, '$.at') FROM json_each(${listed}) listed WHERE ${own})`,
+          deletedByOsnProfileId: sql`(SELECT ${weddingHosts.osnProfileId} FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(weddings.id)} AND ${weddingHosts.role} = 'owner' AND ${weddingHosts.osnProfileId} IN (SELECT profile.value FROM json_each(${listed}) listed, json_each(json_extract(listed.value, '$.profileIds')) profile WHERE ${own}) ORDER BY ${weddingHosts.createdAt}, ${weddingHosts.id} LIMIT 1)`,
+        })
+        .where(listedLive([...byWedding.keys()]))
+        .returning({ id: weddings.id }),
+    ],
+    answer: ([rows]) => (rows as ReadonlyArray<{ id: string }>).map((row) => row.id),
+  };
+}
+
+/**
+ * Soft-deletes each listed wedding that is live, as the live erasure's
+ * per-wedding batch does, for every record's weddings in one statement: a
+ * wedding's `deleted_at` is the time of the first record in `deletes` that
+ * lists it (kept in whole seconds, as the live write keeps it), and its
+ * deleter the oldest owner seat on the restored rows among that record's
+ * profiles, or none. It deletes whoever else the restored rows seat there:
+ * the record says the live call deleted it. Answers the ids it changed; a dry
+ * run answers the ids it would, and writes nothing. No statement when no
+ * record lists a wedding.
+ */
+export function replayDeleteWeddings(input: {
+  readonly deletes: ReadonlyArray<ReplayDelete>;
+  readonly dryRun: boolean;
+}): Effect.Effect<ReadonlyArray<string>, ReplayErasureError, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const ids = [...listedDeletes(input.deletes).keys()];
+    const rows: ReadonlyArray<string> = !input.dryRun
+      ? yield* sendStage("deleteWeddings", db, replayDeleteWeddingsStage(db, input.deletes))
+      : ids.length === 0
+        ? []
+        : (yield* replayQuery("deleteWeddings", () =>
+            db.select({ id: weddings.id }).from(weddings).where(listedLive(ids)).all(),
+          )).map((row) => row.id);
+    yield* Effect.annotateCurrentSpan({ weddings: rows.length });
+    return rows;
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.delete_weddings", {
+      attributes: { dry_run: input.dryRun },
+    }),
+  );
+}
+
+/** What a replayed seat removal did: seats taken, and the weddings the no-owner rule kept seats on. */
+export interface ReplaySeatAnswer {
+  readonly removed: number;
+  readonly wouldLeaveNoOwner: ReadonlyArray<string>;
+}
+
+const seatAnswer = (
+  removed: number,
+  kept: ReadonlyArray<{ weddingId: string }>,
+): ReplaySeatAnswer => ({
+  removed,
+  wouldLeaveNoOwner: [...new Set(kept.map((row) => row.weddingId))].toSorted(),
+});
+
+function seatPredicates(seats: ReadonlyArray<ReplaySeat>, untilMs: number) {
+  const listed = JSON.stringify(
+    seats.map(({ weddingId, profileId }) => ({ weddingId, profileId })),
+  );
+  const listedPairs = sql`(SELECT json_extract(value, '$.weddingId'), json_extract(value, '$.profileId') FROM json_each(${listed}))`;
+  const isListed = (wedding: SQL, profile: SQL) => sql`(${wedding}, ${profile}) IN ${listedPairs}`;
+  const restoredS = restoredBeforeS(untilMs);
+  const seatListed = allOf(
+    isListed(outerColumn(weddingHosts.weddingId), outerColumn(weddingHosts.osnProfileId)),
+    sql`${outerColumn(weddingHosts.createdAt)} < ${restoredS}`,
+  );
+  const seatMayGo = sql`(${weddingHosts.role} <> 'owner' OR NOT EXISTS (SELECT 1 FROM ${weddings} seat_wedding WHERE seat_wedding.id = ${outerColumn(weddingHosts.weddingId)} AND seat_wedding.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM ${weddingHosts} other_owner WHERE other_owner.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND other_owner.role = 'owner' AND ((other_owner.wedding_id, other_owner.osn_profile_id) NOT IN ${listedPairs} OR other_owner.created_at >= ${restoredS})))`;
+  return { isListed, seatListed, seatMayGo };
+}
+
+/**
+ * {@link replayRemoveSeats}'s writes, unsent: the guarded delete, the notice
+ * rows of the listed seats now gone, and the read of the listed seats still
+ * standing; none for no seats.
+ */
+export function replayRemoveSeatsStage(
+  db: Db,
+  seats: ReadonlyArray<ReplaySeat>,
+  untilMs: number,
+): ReplayStage<ReplaySeatAnswer> {
+  if (seats.length === 0) return { statements: [], answer: () => seatAnswer(0, []) };
+  const { isListed, seatListed, seatMayGo } = seatPredicates(seats, untilMs);
+  return {
+    statements: [
+      db
+        .delete(weddingHosts)
+        .where(allOf(seatListed, seatMayGo))
+        .returning({ weddingId: weddingHosts.weddingId }),
+      db
+        .delete(hostRsvpNotices)
+        .where(
+          allOf(
+            isListed(
+              outerColumn(hostRsvpNotices.weddingId),
+              outerColumn(hostRsvpNotices.osnProfileId),
+            ),
+            sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(hostRsvpNotices.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(hostRsvpNotices.osnProfileId)})`,
+          ),
+        ),
+      db.select({ weddingId: weddingHosts.weddingId }).from(weddingHosts).where(seatListed),
+    ],
+    answer: ([removed, , kept]) =>
+      seatAnswer(
+        (removed as ReadonlyArray<unknown>).length,
+        kept as ReadonlyArray<{ weddingId: string }>,
+      ),
+  };
+}
+
+/**
+ * Takes each listed seat the restore wrote, with its notice row, and no other
+ * seat: one whose `created_at` is before the second the restore finished
+ * (`untilMs`, rounded up). A listed seat given since stays and is not named;
+ * it counts as another owner. A listed owner seat stays when taking the
+ * listed seats would leave a live wedding with no owner seat on the restored
+ * rows: every owner seat there goes. The answer names each such wedding, for
+ * the operator; seats below owner there still go. A seat already gone is
+ * neither taken nor named.
+ *
+ * One batch ({@link replayRemoveSeatsStage}): the guarded delete, the notice
+ * rows of the listed seats now gone, and a read of the listed seats still
+ * standing, which after the guarded delete are the seats the guard kept. A
+ * delete's `RETURNING` lists only the rows it deleted, so the read is what
+ * tells a kept seat from one already gone. A dry run reads the listed seats
+ * and the guard's answer for each, and writes nothing.
+ */
+export function replayRemoveSeats(input: {
+  readonly seats: ReadonlyArray<ReplaySeat>;
+  readonly untilMs: number;
+  readonly dryRun: boolean;
+}): Effect.Effect<ReplaySeatAnswer, ReplayErasureError, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    if (!input.dryRun) {
+      return yield* sendStage(
+        "removeSeats",
+        db,
+        replayRemoveSeatsStage(db, input.seats, input.untilMs),
+      );
+    }
+    if (input.seats.length === 0) return seatAnswer(0, []);
+    const { seatListed, seatMayGo } = seatPredicates(input.seats, input.untilMs);
+    const rows = yield* replayQuery("removeSeats", () =>
+      db
+        .select({ weddingId: weddingHosts.weddingId, mayGo: sql<number>`${seatMayGo}` })
+        .from(weddingHosts)
+        .where(seatListed)
+        .all(),
+    );
+    const kept = rows.filter((row) => Number(row.mayGo) !== 1);
+    return seatAnswer(rows.length - kept.length, kept);
+  }).pipe(
+    Effect.tap(({ removed, wouldLeaveNoOwner }) =>
+      Effect.annotateCurrentSpan({ removed, wouldLeaveNoOwner: wouldLeaveNoOwner.length }),
+    ),
+    Effect.withSpan("cire.deletion_replay.remove_seats", { attributes: { dry_run: input.dryRun } }),
+  );
+}
+
+interface ReplayCleanUpInput {
+  readonly accountId: string;
+  readonly profileIds: ReadonlyArray<string>;
+  readonly scope: "account" | "all_but_payout" | "host";
+  readonly untilMs: number;
+}
+
+/**
+ * {@link replayCleanUp}'s writes, unsent. Answers how many rows they changed,
+ * a row two of them change counted twice.
+ */
+export function replayCleanUpStage(
+  db: Db,
+  input: ReplayCleanUpInput,
+): ReplayStage<{ readonly changed: number }> {
+  const { notices, rest } = cleanUpSteps(db, input, restoredBeforeS(input.untilMs));
+  return {
+    statements: [notices, ...rest].map((step) => step.write),
+    answer: (results) => ({
+      changed: results.reduce<number>((sum, result) => sum + rowsChanged(result), 0),
+    }),
+  };
+}
+
+/**
+ * The rest of the account's clean-up, as the live call's ran it
+ * ({@link cleanUpSteps}), without the clean-up's own seat delete: the replay
+ * takes the seats the records list. Nor does it end sessions or read what the
+ * live call answered from; {@link replayEndSessions} ends sessions by the
+ * records. The scopes are the live ones: `account` deletes the account's guest
+ * account links, first clearing the "signed in" mark on the replies their
+ * seats sent; `all_but_payout` does the same but keeps the record of who holds
+ * a wedding's payout account where that holder still sits there as an owner;
+ * `host` keeps the guest account links and vendor listing claims. A wedding's
+ * deleter is cleared only once no seat of the profiles is left, as live
+ * ({@link replayClearDeleters} clears it regardless).
+ *
+ * Each statement takes only rows the restore wrote, those written before the
+ * second the restore finished (`untilMs`, rounded up): by `created_at`, a
+ * guest link by `linked_at` (and a reply's mark by the link it came through),
+ * a redemption by `redeemed_at`, a notice row by `updated_at` (each write of
+ * one sets it), a budget row by its day, before the day of that second. A row
+ * written since stays whole, though it names the account: an account
+ * `cire_data_erased` leaves can link, be seated and write again. On a row the
+ * restore wrote, a value naming the account is cleared even when it was set
+ * since, which no column dates.
+ *
+ * Answers how many rows its statements changed, a row two of them change
+ * counted twice; a dry run answers how many they would change on the rows as
+ * they stand, in one read, and writes nothing.
+ */
+export function replayCleanUp(
+  input: ReplayCleanUpInput & { readonly dryRun: boolean },
+): Effect.Effect<{ readonly changed: number }, ReplayErasureError, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    if (!input.dryRun) return yield* sendStage("cleanUp", db, replayCleanUpStage(db, input));
+    const { notices, rest } = cleanUpSteps(db, input, restoredBeforeS(input.untilMs));
+    const rows = yield* replayQuery("cleanUp", () =>
+      db.all<{ changed: number }>(
+        sql`SELECT ${sql.join(
+          [notices, ...rest].map((step) => countOf(step.table, step.countWhere ?? step.where)),
+          sql` + `,
+        )} AS changed`,
+      ),
+    );
+    return { changed: countIn(rows, "changed") };
+  }).pipe(
+    Effect.tap(({ changed }) => Effect.annotateCurrentSpan({ changed })),
+    Effect.withSpan("cire.deletion_replay.clean_up", {
+      attributes: { dry_run: input.dryRun, scope: input.scope },
+    }),
+  );
+}
+
+const sessionsOf = (profileIds: ReadonlyArray<string>): SQL =>
+  inProfiles(organiserSessions.osnProfileId, profileIds);
+
+const deletersAmong = (profileIds: ReadonlyArray<string>, untilMs: number): SQL =>
+  allOf(
+    inProfiles(weddings.deletedByOsnProfileId, profileIds),
+    sql`${weddings.createdAt} < ${restoredBeforeS(untilMs)}`,
+  );
+
+/** {@link replayEndSessions}'s write, unsent; none for no profiles. */
+export function replayEndSessionsStage(
+  db: Db,
+  profileIds: ReadonlyArray<string>,
+): ReplayStage<number> {
+  return profileIds.length === 0
+    ? NOTHING_CHANGED
+    : writeStage(db.delete(organiserSessions).where(sessionsOf(profileIds)));
+}
+
+/** {@link replayClearDeleters}'s write, unsent; none for no profiles. */
+export function replayClearDeletersStage(
+  db: Db,
+  profileIds: ReadonlyArray<string>,
+  untilMs: number,
+): ReplayStage<number> {
+  return profileIds.length === 0
+    ? NOTHING_CHANGED
+    : writeStage(
+        db
+          .update(weddings)
+          .set({ deletedByOsnProfileId: null })
+          .where(deletersAmong(profileIds, untilMs)),
+      );
+}
+
+/**
+ * The read of how many wedding deleters name one of `profileIds`: what
+ * {@link replayClearDeleters} would clear. One statement; none for no profiles.
+ */
+export function replayDeletersNamingStage(
+  db: Db,
+  profileIds: ReadonlyArray<string>,
+  untilMs: number,
+): ReplayStage<number> {
+  return profileIds.length === 0
+    ? NOTHING_CHANGED
+    : countStage(db, weddings, deletersAmong(profileIds, untilMs));
+}
+
+const byProfile = (
+  stage: "endSessions" | "clearDeleters",
+  build: (db: Db) => ReplayStage<number>,
+): Effect.Effect<number, ReplayErasureError, DbService> =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const changed = yield* sendStage(stage, db, build(db));
+    yield* Effect.annotateCurrentSpan({ changed });
+    return changed;
+  });
+
+/**
+ * Ends the organiser sessions of `profileIds` (they key by profile). Answers
+ * how many it ended, or a dry run how many it would. One statement.
+ */
+export function replayEndSessions(input: {
+  readonly profileIds: ReadonlyArray<string>;
+  readonly dryRun: boolean;
+}): Effect.Effect<number, ReplayErasureError, DbService> {
+  return byProfile("endSessions", (db) =>
+    !input.dryRun
+      ? replayEndSessionsStage(db, input.profileIds)
+      : input.profileIds.length === 0
+        ? NOTHING_CHANGED
+        : countStage(db, organiserSessions, sessionsOf(input.profileIds)),
+  ).pipe(
+    Effect.withSpan("cire.deletion_replay.end_sessions", { attributes: { dry_run: input.dryRun } }),
+  );
+}
+
+/**
+ * Clears every wedding deleter naming one of `profileIds`, without the live
+ * clean-up's "no seat left" guard: a record that says the erasure finished
+ * says the live call cleared them. It takes only weddings the restore wrote,
+ * created before the second the restore finished (`untilMs`, rounded up): a
+ * wedding created since keeps its deleter. Nothing else on the row changes.
+ * Answers how many it cleared, or a dry run how many it would. One statement.
+ */
+export function replayClearDeleters(input: {
+  readonly profileIds: ReadonlyArray<string>;
+  readonly untilMs: number;
+  readonly dryRun: boolean;
+}): Effect.Effect<number, ReplayErasureError, DbService> {
+  return byProfile("clearDeleters", (db) =>
+    input.dryRun
+      ? replayDeletersNamingStage(db, input.profileIds, input.untilMs)
+      : replayClearDeletersStage(db, input.profileIds, input.untilMs),
+  ).pipe(
+    Effect.withSpan("cire.deletion_replay.clear_deleters", {
+      attributes: { dry_run: input.dryRun },
+    }),
+  );
+}
+
+interface ReplayLinksInput {
+  readonly accountId: string;
+  readonly profileIds: ReadonlyArray<string>;
+  readonly untilMs: number;
+}
+
+const restoredLinks = (input: ReplayLinksInput): SQL =>
+  linksOf(input.accountId, input.profileIds, restoredBeforeS(input.untilMs));
+
+/** What a replayed guest link removal did, counts only. */
+export interface ReplayLinksAnswer {
+  readonly removedLinks: number;
+  readonly clearedReplies: number;
+}
+
+/** {@link replayRemoveGuestLinks}'s writes, unsent: the mark, then the links. */
+export function replayRemoveGuestLinksStage(
+  db: Db,
+  input: ReplayLinksInput,
+): ReplayStage<ReplayLinksAnswer> {
+  const links = restoredLinks(input);
+  return {
+    statements: [clearViaLinkFor(db, links), db.delete(guestAccountLinks).where(links)],
+    answer: ([cleared, deleted]) => ({
+      removedLinks: rowsChanged(deleted),
+      clearedReplies: rowsChanged(cleared),
+    }),
+  };
+}
+
+/**
+ * Clears the "signed in" mark on the replies the seats linked to the account
+ * sent, then deletes the guest account links naming `accountId` or one of
+ * `profileIds`, and nothing else: a link the restored rows hold for another
+ * account stays, and so does one made since the restore, linked at or after
+ * the second the restore finished (`untilMs`, rounded up), with the mark on
+ * the replies sent through it. One batch, the mark first, as the live guest
+ * removal sends it (`accountLinkService.removeForAccount`). Answers what it
+ * removed, or a dry run what it would, in one read.
+ */
+export function replayRemoveGuestLinks(
+  input: ReplayLinksInput & { readonly dryRun: boolean },
+): Effect.Effect<ReplayLinksAnswer, ReplayErasureError, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    if (!input.dryRun) {
+      return yield* sendStage("removeGuestLinks", db, replayRemoveGuestLinksStage(db, input));
+    }
+    const links = restoredLinks(input);
+    const rows = yield* replayQuery("removeGuestLinks", () =>
+      db.all<{ removedLinks: number; clearedReplies: number }>(
+        sql`SELECT ${countOf(guestAccountLinks, links)} AS removedLinks, ${countOf(rsvps, viaLinkRepliesWhere(db, links))} AS clearedReplies`,
+      ),
+    );
+    return {
+      removedLinks: countIn(rows, "removedLinks"),
+      clearedReplies: countIn(rows, "clearedReplies"),
+    };
+  }).pipe(
+    Effect.tap(({ removedLinks, clearedReplies }) =>
+      Effect.annotateCurrentSpan({ removedLinks, clearedReplies }),
+    ),
+    Effect.withSpan("cire.deletion_replay.remove_guest_links", {
+      attributes: { dry_run: input.dryRun },
+    }),
+  );
+}
