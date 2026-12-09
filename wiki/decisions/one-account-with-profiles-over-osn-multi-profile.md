@@ -114,13 +114,12 @@ The design this extends is [[verified-identity]].
 
 ## Order of the work
 
-Musubi has not launched and no account uses more than one profile, so the extra profiles of the current model are dropped, not merged, and stop being offered. First-party apps keep the ids they store, so Cire's launch waits on none of this. In order:
+Musubi has not launched and no account uses more than one profile, so the extra profiles of the current model are dropped, not merged, and stop being offered. First-party apps keep the ids they store. Cire launches before Musubi, so the work that touches Cire comes first:
 
-1. Organisation invites, accepts and leaving, before organisations become managed profiles.
-2. Profile fields move to the account's person entity, organisations become managed profiles, and OSN drops profile switching for people while keeping it for members of managed profiles.
-3. The acting token, membership notices, and blocks by profile.
-4. The clients and the shared profile library. Cire's vendor organisation picker links to Musubi's organisations page at `/organisations` (`cire/vendor/src/components/OrgPicker.tsx`).
-5. Follows reported to OSN, suggestions, and the Zap address model.
+1. Organisation invites, accepts and leaving (Cire's vendor teams), before organisations become managed profiles.
+2. Organisations become managed profiles (Cire's vendors become business profiles, ids unchanged), and profile fields move to the account's person entity (Cire host reads the signed-in person's id); OSN drops profile switching for people while keeping it for members of managed profiles.
+3. The acting token and membership notices (Cire's vendor workspace), blocks by profile (Cire's host invitations), and the shared profile library (Cire's vendor switcher; its organisation picker links to Musubi's `/organisations`, `cire/vendor/src/components/OrgPicker.tsx`).
+4. Follows reported to OSN, suggestions, and the Zap address model, which touch no Cire code.
 
 ## When to revisit
 
