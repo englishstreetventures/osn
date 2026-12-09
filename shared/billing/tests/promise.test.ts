@@ -1,11 +1,12 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import type { PurchaseChange } from "../src";
 import { createBilling } from "../src/promise";
 import { createStripeProvider } from "../src/stripe";
-import { PLANS } from "./support/billing";
+import { APP_ORIGIN, HOST_ORIGIN, PLANS, PRODUCT_PRICES, PRODUCTS, T0 } from "./support/billing";
 import { createTestStorage } from "./support/db";
-import { createFakeStripe } from "./support/fake-stripe";
+import { createFakeStripe, productPriceJson } from "./support/fake-stripe";
 
 describe("the Promise facade", () => {
   it("rejects with the tagged error, and runs a Promise hook", async () => {
@@ -37,5 +38,51 @@ describe("the Promise facade", () => {
       expiresAt: null,
     });
     expect(seen).toEqual([true]);
+  });
+
+  it("sells a product, rejects a purchase call with its tagged error, and runs a Promise purchase hook", async () => {
+    const { storage } = await createTestStorage();
+    const stripe = createFakeStripe();
+    for (const product of PRODUCTS) {
+      stripe.prices.push(
+        productPriceJson({
+          id: PRODUCT_PRICES[product.id],
+          productId: product.id,
+          lookupKey: product.lookupKey,
+          unitAmount: product.price.amount,
+        }),
+      );
+    }
+    let clock = T0;
+    const told: PurchaseChange[] = [];
+    const billing = createBilling({
+      plans: PLANS,
+      products: PRODUCTS,
+      storage,
+      provider: createStripeProvider({
+        secretKey: "sk",
+        webhookSecret: null,
+        fetchImpl: stripe.fetchImpl,
+      }),
+      returnOrigins: [APP_ORIGIN],
+      now: () => clock,
+      run: Effect.runPromise,
+      hooks: { onPurchaseChanges: async (changes) => void told.push(...changes) },
+    });
+    const upgrade = { consumer: "cire", reference: "upg_1" };
+    await expect(billing.purchaseStatus(upgrade)).rejects.toMatchObject({
+      _tag: "PurchaseNotFound",
+    });
+    const started = await billing.purchase({
+      ...upgrade,
+      productId: "wedding_gold",
+      successUrl: `${HOST_ORIGIN}/done`,
+      cancelUrl: `${HOST_ORIGIN}/back`,
+    });
+    for (const session of stripe.sessions.values()) session.status = "expired";
+    clock = started.expiresAt;
+    const report = await billing.reconcilePurchases({ checkLimit: 5, resendLimit: 5 });
+    expect([report.expired, told]).toEqual([1, [{ ...upgrade, status: "expired" }]]);
+    expect((await billing.purchaseStatus(upgrade)).status).toBe("expired");
   });
 });

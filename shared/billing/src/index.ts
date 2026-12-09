@@ -1,6 +1,7 @@
 /**
  * `@shared/billing`: code-defined plans, subscriptions and feature access for
- * Workers, with Stripe as the provider and Drizzle on SQLite as the store.
+ * Workers, and one-off product purchases, with Stripe as the provider and
+ * Drizzle on SQLite as the store.
  *
  * Entry points: this module (the Effect API), `./promise`, `./stripe`,
  * `./storage/sqlite-schema`, `./storage/sqlite`, `./webhook-body`, `./elysia`,
@@ -28,11 +29,13 @@ export {
   type PurchaseError,
   type PurchaseHookContext,
   type PurchaseInput,
+  type PurchaseReconcileReport,
   type PurchaseRef,
   type PurchaseStarted,
   type PurchaseView,
   type ReapplyReport,
   type ReconcileReport,
+  type RefundAnswer,
   type SubscriptionStatus,
   type SweepReport,
   type Tuning,
