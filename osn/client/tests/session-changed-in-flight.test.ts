@@ -8,13 +8,6 @@ import { Storage, createEphemeralStorage } from "../src/storage";
 import { extractJwtSub } from "../src/tokens";
 import { fakeSleeps, untilSettled } from "./helpers/fake-sleeps";
 
-/**
- * A session set or ended while a request made for the one before it was out
- * is the newest thing the person did. The late answer to that request must not
- * replace it, end it, bring back the one it replaced, or reach the caller.
- * Each guard against that has a test here.
- */
-
 const ISSUER = "https://osn.example.com";
 const A = "usr_accounta0001";
 const A2 = "usr_accounta0002";
@@ -25,7 +18,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** An unsigned JWT: the client reads `sub` without verifying. */
 function jwt(sub: string): string {
   const enc = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, "");
   return `${enc({ alg: "none" })}.${enc({ sub, iat: Math.floor(Date.now() / 1000) })}.sig`;
@@ -47,7 +39,6 @@ const minted = (sub: string) =>
   });
 const refused = () => json(401, { error: "invalid_grant" });
 
-/** A request the test holds open: `reached` once it is sent, answered once `open` is called. */
 function gate() {
   let open!: () => void;
   const opened = new Promise<void>((resolve) => {
@@ -69,17 +60,11 @@ function gate() {
 
 interface Sent {
   readonly path: string;
-  /** The `sub` of the bearer token sent, or of the profile a grant named. */
   readonly as: string | null;
 }
 
 type Answer = (named: string | undefined) => Response | Promise<Response>;
 
-/**
- * Stubs `fetch`. Each path answers its queue in order, the last entry for every
- * request after; a path with no queue answers `{}`. `/token` answers get the
- * profile the grant named.
- */
 function serve(queues: Record<string, Answer[]>) {
   const sent: Sent[] = [];
   const counts: Record<string, number> = {};
@@ -101,7 +86,6 @@ function serve(queues: Record<string, Answer[]>) {
   return { sent, count: (path: string) => sent.filter((s) => s.path === path).length };
 }
 
-/** An answer that waits for `g` to open. */
 const after =
   (g: ReturnType<typeof gate>, answer: Answer): Answer =>
   async (named) => {
@@ -119,17 +103,11 @@ function layer(storage: Layer.Layer<Storage> = createEphemeralStorage()) {
   ).pipe(Layer.provideMerge(storage));
 }
 
-/** A second service on the same storage: another tab. */
 const otherTab = (storage: Layer.Layer<Storage>) =>
   Effect.gen(function* () {
     return yield* OsnAuth;
   }).pipe(Effect.provide(createOsnAuthLive({ issuerUrl: ISSUER }).pipe(Layer.provide(storage))));
 
-/**
- * Storage that runs a hook once, at the next read or the next write: a
- * sign-in landing while the service reads or writes the stored account, as a
- * platform storage layer that awaits would let one.
- */
 function hookedStorage() {
   const store = new Map<string, string>();
   let onGet: (() => void) | null = null;
@@ -172,9 +150,7 @@ const session = (sub: string, ms: number) => ({
   scopes: ["openid", "profile"],
 });
 
-/** The session the person adopted: a sign-in as B. */
 const sessionB = () => session(B, 120_000);
-/** A session for A whose token has run out, as on a reload or a long-open page. */
 const expiredA = () => session(A, -1_000);
 const liveA = () => session(A, 120_000);
 
@@ -184,20 +160,14 @@ const stored = () =>
     return raw === null ? null : (JSON.parse(raw) as { activeProfileId: string; signInId: string });
   });
 
-/** The tag a call failed with, or "Success". */
 const outcome = <A, E extends { readonly _tag: string }>(
   result:
     | { readonly _tag: "Success"; readonly success: A }
     | { readonly _tag: "Failure"; readonly failure: E },
 ) => (result._tag === "Success" ? "Success" : result.failure._tag);
 
-/**
- * Lets every fiber run up to its next real wait. A real timer: `it.effect`
- * runs on the test clock, which never moves by itself.
- */
 const settle = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 
-/** The issuer's answer to a switch to A's second profile. */
 const switched = () =>
   json(200, {
     access_token: jwt(A2),
@@ -210,10 +180,6 @@ const switched = () =>
       avatarUrl: null,
     },
   });
-
-// ---------------------------------------------------------------------------
-// The bootstrap (`loadSession`)
-// ---------------------------------------------------------------------------
 
 it.effect("F1: a cold-start bootstrap does not replace a session set while its grant was out", () =>
   Effect.gen(function* () {
@@ -274,10 +240,6 @@ it.effect("F4: a refused bootstrap does not forget a session set while its grant
   }).pipe(Effect.provide(layer())),
 );
 
-// ---------------------------------------------------------------------------
-// Renewal (`refreshSession`, and `authFetch` through it)
-// ---------------------------------------------------------------------------
-
 it.effect("F5: a renewal does not replace a session set while its grant was out", () =>
   Effect.gen(function* () {
     const g = gate();
@@ -310,8 +272,6 @@ it.effect(
 
       const renewing = yield* Effect.forkChild(Effect.result(auth.refreshSession()));
       yield* g.reached;
-      // Another tab signs out: the stored account goes. No storage event
-      // reaches this one before the answer does.
       yield* storage.remove(ACCOUNT_SESSION_KEY);
       g.open();
 
@@ -333,7 +293,6 @@ it.effect(
 
       const sending = yield* Effect.forkChild(Effect.result(auth.authFetch(`${ISSUER}/thing`)));
       yield* g.reached;
-      // Another tab signs out, and this one hears of it.
       yield* storage.remove(ACCOUNT_SESSION_KEY);
       yield* auth.checkStoredAccount();
       g.open();
@@ -389,7 +348,6 @@ it.effect("T1: a request sent while /logout was out does not reach its caller af
 it.effect("T2: a renewal minted for another profile sends no reset once a session was set", () =>
   Effect.gen(function* () {
     const g = gate();
-    // The issuer mints for the account's default profile, not the one named.
     serve({ "/token": [after(g, () => minted(A2))] });
     const auth = yield* OsnAuth;
     yield* auth.setSession(expiredA());
@@ -420,12 +378,10 @@ it.effect("T3: a renewal for the new session does not take the answer of one for
     const renewingA = yield* Effect.forkChild(Effect.result(auth.refreshSession()));
     yield* g.reached;
     yield* auth.setSession(sessionB());
-    // B's request is refused once, so it renews while A's grant is still out.
     const sendingB = yield* Effect.forkChild(Effect.result(auth.authFetch(`${ISSUER}/thing`)));
     yield* b401.reached;
     b401.open();
     yield* settle;
-    // B has had its 401 and is renewing, and has sent no grant of its own.
     expect(net.count("/thing")).toBe(1);
     expect(net.count("/token")).toBe(1);
     g.open();
@@ -436,7 +392,6 @@ it.effect("T3: a renewal for the new session does not take the answer of one for
     expect(resultB._tag === "Success" && resultB.success.status).toBe(200);
     expect(yield* auth.getActiveProfile()).toBe(B);
     expect(changes).toEqual([]);
-    // A's grant and B's never overlapped: B's left after A's was answered.
     expect(net.count("/token")).toBe(2);
   }).pipe(Effect.provide(layer())),
 );
@@ -498,14 +453,12 @@ it.effect(
       const renewingA = yield* Effect.forkChild(Effect.result(auth.refreshSession()));
       yield* g.reached;
       yield* auth.setSession(sessionB());
-      // B's request is refused, so B's renewal waits for A's grant to settle.
       const sendingB = yield* Effect.forkChild(Effect.result(auth.authFetch(`${ISSUER}/thing`)));
       yield* b401.reached;
       b401.open();
       yield* settle;
       expect(net.count("/thing")).toBe(1);
       expect(net.count("/token")).toBe(1);
-      // B's session goes too before A's grant answers.
       yield* auth.logout();
       g.open();
       yield* Fiber.join(renewingA);
@@ -523,7 +476,6 @@ it.effect("T7: the old session's renewal pause does not hold up the new one", ()
     });
     const auth = yield* OsnAuth;
     yield* auth.setSession(expiredA());
-    // A's renewal is rate limited: renewal pauses.
     expect(outcome(yield* Effect.result(auth.authFetch(`${ISSUER}/thing`)))).toBe(
       "TokenRefreshError",
     );
@@ -534,10 +486,6 @@ it.effect("T7: the old session's renewal pause does not hold up the new one", ()
     expect(resultB._tag === "Success" && resultB.success.status).toBe(200);
   }).pipe(Effect.provide(layer())),
 );
-
-// ---------------------------------------------------------------------------
-// Other requests (`switchProfile`, `authFetch`)
-// ---------------------------------------------------------------------------
 
 it.effect("T8: an answer to a request made as A does not reach the caller once B was set", () =>
   Effect.gen(function* () {
@@ -555,11 +503,6 @@ it.effect("T8: an answer to a request made as A does not reach the caller once B
     expect(changes).toEqual([]);
   }).pipe(Effect.provide(layer())),
 );
-
-// ---------------------------------------------------------------------------
-// Another tab: a second service on the same storage, with no storage event
-// delivered, so only what this one reads before saving can tell.
-// ---------------------------------------------------------------------------
 
 it.effect(
   "T4: a renewal does not overwrite a sign-in another tab stored while its grant was out",
@@ -650,16 +593,10 @@ it.effect(
 
       expect(yield* Fiber.join(loading)).toBeNull();
       expect(yield* stored()).toMatchObject({ activeProfileId: B, signInId: theirs });
-      // This page held no session, so ending it tells no one.
       expect(changes).toEqual([]);
     }).pipe(Effect.provide(layer(shared)));
   },
 );
-
-// ---------------------------------------------------------------------------
-// Points no gate on the network can reach: a sign-in landing while the
-// service reads or writes the stored account.
-// ---------------------------------------------------------------------------
 
 it.effect(
   "T13: a request made as A is not sent again once B was set while its renewal saved",
@@ -672,7 +609,6 @@ it.effect(
       });
       const auth = yield* OsnAuth;
       yield* auth.setSession(liveA());
-      // The renewal's own save is the next write: B is adopted right after it.
       hooked.onNextSet(() => Effect.runSync(auth.setSession(sessionB())));
 
       expect(outcome(yield* Effect.result(auth.authFetch(`${ISSUER}/thing`)))).toBe(
@@ -709,8 +645,6 @@ it.effect("T15: a sign-in landing while a renewal reads the stored account is no
     const auth = yield* OsnAuth;
     yield* auth.setSession(expiredA());
     const adopted = sessionB();
-    // The next read is the renewal's look at the stored account, just before
-    // it would save.
     hooked.onNextGet(() => Effect.runSync(auth.setSession(adopted)));
 
     expect(outcome(yield* Effect.result(auth.refreshSession()))).toBe("AuthExpiredError");
@@ -718,10 +652,6 @@ it.effect("T15: a sign-in landing while a renewal reads the stored account is no
     expect(changes).toEqual([]);
   }).pipe(Effect.provide(layer(hooked.layer)));
 });
-
-// ---------------------------------------------------------------------------
-// The edges of the check
-// ---------------------------------------------------------------------------
 
 it.effect("T16: an unreadable stored account does not stop a renewal's answer", () =>
   Effect.gen(function* () {
@@ -773,7 +703,6 @@ it.effect("T18: a reload's bootstrap for the new session does not take the old o
 
     const loadingA = yield* Effect.forkChild(auth.loadSession());
     yield* g.reached;
-    // B is adopted with no live token, so B's own load has to go to the cookie.
     yield* auth.setSession(session(B, -1_000));
     const loadingB = yield* Effect.forkChild(auth.loadSession());
     yield* settle;
@@ -796,7 +725,6 @@ it.effect(
       const tab2 = yield* otherTab(shared);
       yield* auth.setSession(liveA());
       yield* tab2.setSession(sessionB());
-      // This page hears of the other tab's sign-in and ends its own session.
       yield* auth.checkStoredAccount();
 
       expect(yield* auth.loadSession()).toBeNull();
@@ -867,7 +795,6 @@ it.effect(
       const auth = yield* OsnAuth;
       yield* auth.setSession(liveA());
       const adopted = sessionB();
-      // The request's first read is its check of the stored account.
       hooked.onNextGet(() => Effect.runSync(auth.setSession(adopted)));
 
       expect(outcome(yield* Effect.result(auth.authFetch(`${ISSUER}/thing`)))).toBe(

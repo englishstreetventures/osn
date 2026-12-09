@@ -1,23 +1,3 @@
-/**
- * The audit rows an emailed link writes for the account's security banner:
- *
- *  - `recovery_otp_lockout` and `step_up_link_lockout` when the account
- *    crosses the wrong-number threshold on its recovery or step-up links, so
- *    the owner sees repeated failed attempts even though every attempt
- *    answered alike over the wire;
- *  - `recovery_link_declined` when the holder of a recovery link said they
- *    did not ask for it, so the owner's other devices show that someone did;
- *  - `step_up_link_declined` when the holder of a step-up link said they did
- *    not ask: someone signed in to the account asked to act, and the owner
- *    said no.
- *
- * Best-effort and off the response path: the caller forks it, so the answer
- * never waits on it — only a real account gets a row, so an answer that
- * waited on this insert would tell a stopwatch the address is real. A write
- * failure is logged, never answered. Mirrors `recordRecoveryLockoutEvent` in
- * `recovery.ts`.
- */
-
 import { securityEvents } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { Effect } from "effect";

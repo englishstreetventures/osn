@@ -1438,8 +1438,8 @@ from §7's helpers or a view's own check.
 
 As built:
 
-- **Package tests** — `osn/auth-ui/tests/`, one file per view, each under
-  happy-dom (`// @vitest-environment happy-dom`), plus
+- **Package tests** — `osn/auth-ui/tests/`, one file per view, each named
+  `<View>.dom.test.tsx` so the `unit-dom` project runs it under happy-dom, plus
   `webauthn-browser.test.ts`, which runs the real `@simplewebauthn/browser`
   against a stubbed `navigator.credentials` for registration, authentication
   and conditional autofill. `passkey-errors.test.ts` drives the same library
@@ -1566,22 +1566,22 @@ As built:
   passkey begin and the authenticator's confirm (`busyButtonHeld`): "Sending…",
   "Waiting for your passkey…" (enrolment and step-up) and "Checking…" each busy, not
   disabled, with focus kept, and Cancel disabled beside them.
-- **Waits in the package tests.** `SignIn.test.tsx` holds Continue busy and
+- **Waits in the package tests.** `SignIn.dom.test.tsx` holds Continue busy and
   not disabled while the passkey prompt is open, though the verification
-  challenge has dropped its spent token. `Register.test.tsx` holds "Send
+  challenge has dropped its spent token. `Register.dom.test.tsx` holds "Send
   verification link" busy, not disabled, with Cancel disabled and the form's
   submit sending nothing, and Cancel disabled while the waiting view's Resend
   sends. Where no
   flow holds a view's wait, its test holds it the same way, a second press
-  sending nothing: `RecoveryLoginForm.test.tsx` (four, with Back disabled),
-  `RecoveryCodesView.test.tsx`, `CreateProfileForm.test.tsx` (Cancel
-  disabled), `ChangeEmailForm.test.tsx` ("Send a link"), `StepUpDialog.test.tsx`
-  ("Email me a link" and the authenticator's Confirm), `CheckEmailView.test.tsx`
+  sending nothing: `RecoveryLoginForm.dom.test.tsx` (four, with Back disabled),
+  `RecoveryCodesView.dom.test.tsx`, `CreateProfileForm.dom.test.tsx` (Cancel
+  disabled), `ChangeEmailForm.dom.test.tsx` ("Send a link"), `StepUpDialog.dom.test.tsx`
+  ("Email me a link" and the authenticator's Confirm), `CheckEmailView.dom.test.tsx`
   (Resend, with "Start again" disabled) and
-  `ConfirmLinkPage.test.tsx` (a number, Confirm, the decline and Try again,
+  `ConfirmLinkPage.dom.test.tsx` (a number, Confirm, the decline and Try again,
   each with the other choices disabled).
 - **A held recovery session in the package tests**
-  (`RecoveryLoginForm.test.tsx`, one case per way it can fail): the host
+  (`RecoveryLoginForm.dom.test.tsx`, one case per way it can fail): the host
   told once as a session is held, with the footer's Cancel, and not again on
   a renewal; told it is gone when the passkey is added, on Leave, on
   unmount, on "Start again" after a failed passkey and when it times out;
@@ -1592,7 +1592,7 @@ As built:
   timeout under the question showing the timed-out step with focus on it; a
   late authenticator refusal drawing nothing once an emailed link's poll has
   moved the form on; and the identifier handed to sign-in being the one
-  sent, not the field's later value. `SignIn.test.tsx` hides a page's Cancel while one is held, and puts focus on
+  sent, not the field's later value. `SignIn.dom.test.tsx` hides a page's Cancel while one is held, and puts focus on
   Continue when sign-in comes back with the identifier filled in, in the
   field when it comes back empty.
   happy-dom drops a click inside Kobalte's dialog once timers are faked, so
@@ -1604,10 +1604,10 @@ As built:
   Each row of code boxes is found as a group named by its label
   (`tests/helpers/code.ts`), and a `400` and a `429` for each code check the
   line is in every box's `aria-describedby`, with every box `aria-invalid` for
-  the `400` alone. `StepUpDialog.test.tsx` checks focus lands in box 1 as the
+  the `400` alone. `StepUpDialog.dom.test.tsx` checks focus lands in box 1 as the
   authenticator step opens, and on the wait's heading as the emailed link's
   wait opens.
-- **`AuthHeader` in the package tests** (`AuthHeader.test.tsx`, one case per
+- **`AuthHeader` in the package tests** (`AuthHeader.dom.test.tsx`, one case per
   way it can fail): in a dialog, the dialog named by the title, renamed when
   the title changes, and still named, by exactly one element, when one header
   replaces another; the header holding the title alone, and refusing
@@ -1615,9 +1615,9 @@ As built:
   Cancel without `onCancel`; the host's words for Cancel, and "Cancel" without
   them or with blank ones; Cancel refused while `cancelDisabled`; and Cancel
   never submitting a form it sits in.
-- **The dialog footer in the package tests** (`SignIn.test.tsx`,
-  `Register.test.tsx`, `RecoveryLoginForm.test.tsx`, `StepUpDialog.test.tsx`,
-  `RecoveryCodesView.test.tsx`): no button in a
+- **The dialog footer in the package tests** (`SignIn.dom.test.tsx`,
+  `Register.dom.test.tsx`, `RecoveryLoginForm.dom.test.tsx`, `StepUpDialog.dom.test.tsx`,
+  `RecoveryCodesView.dom.test.tsx`): no button in a
   dialog's header; the footer reading Cancel, then the step's action, on every
   step (Cancel alone on a wait); Cancel calling `onCancel` once and never
   asking the dialog to close; the action still the form's submit, so Enter
@@ -1626,11 +1626,11 @@ As built:
   recovery view, still leaving the dialog; Cancel on the emailed recovery
   wait ending the wait in this tab's storage; a dialog host refusing
   `cancelLabel` in its type; and, on a page, "Lost your passkey?" under
-  Continue. `ViewParts.test.tsx` holds that a dialog step with neither
+  Continue. `ViewParts.dom.test.tsx` holds that a dialog step with neither
   Cancel nor an action draws no footer, and one whose body shows nothing
-  draws no body. `RecoveryLoginForm.test.tsx` holds that a recovery answering
+  draws no body. `RecoveryLoginForm.dom.test.tsx` holds that a recovery answering
   after the form unmounts starts no session refresh.
-- **The step-up sheet in the package tests** (`StepUpDialog.test.tsx`, one
+- **The step-up sheet in the package tests** (`StepUpDialog.dom.test.tsx`, one
   case per way it can fail): named by its title and described by its one
   line, the warning when there is one, else the reason as given, with none
   of the old lines; focus on "Use passkey" as it opens; the
@@ -1645,7 +1645,7 @@ As built:
   removed it. happy-dom never ends a Kobalte exit (it reports
   `animationName` as `""`), so the views' tests that open the sheet set every
   animation to `none` first, the reduced-motion path (`tests/helpers/motion.ts`).
-  `RecoveryCodesView.test.tsx` opens the sheet from its closing rotation
+  `RecoveryCodesView.dom.test.tsx` opens the sheet from its closing rotation
   dialog and closes it with Escape. Each view that opens the sheet has a case
   for its one line (`PasskeysView`, `TotpView`, `RecoveryCodesView`,
   `SecurityEventsBanner`, `ChangeEmailForm`).
@@ -1658,19 +1658,19 @@ As built:
   set's count after a new set. `PasskeysView` takes a deleted row off at once
   and holds a Remove pressed while the list is read again, and opens nothing
   for one whose read leaves its passkey the only one.
-  Musubi's `tests/components/SecurityCache.test.tsx` holds the views through
+  Musubi's `tests/components/SecurityCache.dom.test.tsx` holds the views through
   its page cache, one case for each way a write could leave a row it may have
   changed.
 - **The contract and the hosts in the package tests.**
-  `token-contract.test.ts` (§2). `SignIn.test.tsx` and `Register.test.tsx`
+  `token-contract.test.ts` (§2). `SignIn.dom.test.tsx` and `Register.dom.test.tsx`
   mount each view in a real `Dialog` with `host="dialog"`: the dialog named
   by its title through exactly one element, `SignIn`'s renamed "Recover your
   account" and back; `Register` on a page takes the host's `cancelLabel`
   ("Sign in instead"), and in a dialog its type refuses one.
-  `PasskeysView.test.tsx` and `TotpView.test.tsx` press Remove: no
+  `PasskeysView.dom.test.tsx` and `TotpView.dom.test.tsx` press Remove: no
   `window.confirm`, the sheet named "Remove {name}?" and described by its
   warning, and Cancel removing nothing; each row's actions named by their
-  item. `PasskeysView.test.tsx` also holds the last passkey's Remove disabled
+  item. `PasskeysView.dom.test.tsx` also holds the last passkey's Remove disabled
   and described by the line under the list, and every Remove enabled with
   two; the rename field found by its name, focused, filled with the name shown
   (an unnamed passkey's too) and selected, Enter opening the step-up, Escape
@@ -1685,15 +1685,15 @@ As built:
   and the none state with no such line. `dates.test.ts` holds `daysAgo`'s
   boundaries on both sides (6 and 7 days, 29 and 30, 359 and 360, 365),
   calendar days across midnight, and a time ahead of the clock as today.
-  `SessionsView.test.tsx` holds a session row's words: "Signed in" and "Last
+  `SessionsView.dom.test.tsx` holds a session row's words: "Signed in" and "Last
   used" in days with the time while the days name one day ("6 days ago at
   …"), the days alone from a week back ("1 week ago"), "Never used", never
   "Last used never", "Created" or a time's seconds, and "Last used" alone from
   a list with no sign-in time. The names the server gives, and the transports it keeps, are
   `osn/api/tests/routes/passkey-default-name.test.ts`'s.
-  `RecoveryCodesView.test.tsx` fails a status read under a host's
+  `RecoveryCodesView.dom.test.tsx` fails a status read under a host's
   `Suspense`: the panel's own line with Try again, no fallback, the generate
-  button kept, and Try again reading the count. `ProfileOnboarding.test.tsx`
+  button kept, and Try again reading the count. `ProfileOnboarding.dom.test.tsx`
   holds when the card shows, its dismiss and the dismissal it keeps, and that
   "Create profile" calls the host's `onCreate`.
 - **Layout in Musubi's browser tests.**
@@ -1729,7 +1729,7 @@ As built:
   scrolling sideways. This tier's Chromium refuses the clipboard write, which
   is the refused copy's shot; the copied one spies the write. Shots of the
   panel's section (the sheet's of the page) in `e2e-artifacts/musubi-totp/`.
-  `TotpView.test.tsx` holds the key in fours inside the figure its caption
+  `TotpView.dom.test.tsx` holds the key in fours inside the figure its caption
   names; Copy writing the key without spaces, "Copied" beside it, and no
   accessible name holding the key in any spacing; the refused line with no
   "Copied"; nothing of a copy, landed or refused, before or after Cancel, on
@@ -1854,7 +1854,7 @@ As built:
   is out. Shots at 320 and 768px, light and dark, in
   `e2e-artifacts/musubi-recovery-codes/`. Back and Forward are the browser
   router's; `musubi-passkey` presses Back, Cancels, presses it again and
-  Leaves, then Forward, on the real app. `RecoveryCodesView.test.tsx` holds
+  Leaves, then Forward, on the real app. `RecoveryCodesView.dom.test.tsx` holds
   "Copied" for `COPIED_MS` and no longer, a write that lands after its codes
   went saying nothing, a browser with no clipboard API getting the refused
   line, the rotation sheet's line read on Cancel, and Leave answering once

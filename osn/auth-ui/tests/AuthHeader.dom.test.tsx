@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal, Show, type JSX } from "solid-js";
@@ -10,14 +9,6 @@ import { withoutAnimations } from "./helpers/motion";
 withoutAnimations();
 afterEach(cleanup);
 
-/**
- * An open sheet, as musubi's sign-in and create-account dialogs are, holding a
- * view's root `div`. The `div` matters: a lone dynamic child of `DialogContent`
- * is never removed under happy-dom once the focus trap has put its guards
- * beside it, and every view has a root element of its own. Like every real
- * host, it passes `onOpenChange`: without one a controlled Kobalte dialog
- * never asks to close, so nothing could show that Cancel asked it to.
- */
 function OpenDialog(props: { children: JSX.Element; onOpenChange?: (open: boolean) => void }) {
   return (
     <Dialog open onOpenChange={(open) => props.onOpenChange?.(open)}>
@@ -66,9 +57,6 @@ describe("AuthHeader in a dialog", () => {
     named("Sign in to Musubi");
   });
 
-  // A dialog's Cancel is in its footer, so its header holds the title
-  // alone. Whether the title is centred is computed style, which musubi's
-  // `AuthHeader.browser.test.tsx` reads.
   it("holds the title alone, with no button", () => {
     render(() => (
       <OpenDialog>

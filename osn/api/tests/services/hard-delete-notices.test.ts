@@ -15,14 +15,6 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { everyAppDone } from "../helpers/deletion-apps";
 
-/**
- * The hard delete's emails: `account-deleted` to the address the account had,
- * built from what the job held before the batch took it, and one
- * `organisation-ownership-received` to each member an organisation passed to.
- * They go only once the batch has removed the account, and a mail transport
- * that fails or hangs never holds up an erasure.
- */
-
 const digest = makeHeldHandleDigest(undefined);
 const notices = { appUrl: "https://app.example.test", instanceName: "Acme" };
 
@@ -33,11 +25,6 @@ beforeAll(async () => {
 
 const orgs = createOrganisationService({ heldHandleDigest: digest });
 
-/**
- * Soft-deletes `accountId` with `choices`, marks every app done with
- * `appOutcomes` (a string is stored as it is), and answers when its window
- * has closed.
- */
 const scheduleAndFinishApps = (
   accountId: string,
   appOutcomes: unknown,
@@ -102,7 +89,6 @@ describe("hard-delete notices", () => {
         expect(deleted[0]!.text).toContain("https://pulse.example.test/request");
         expect(deleted[0]!.text).toContain("@acme now belongs to @bob.");
         expect(deleted[0]!.text).toContain("@alone was deleted.");
-        // Named by handle alone: any admin can rewrite the name.
         expect(deleted[0]!.text).not.toContain("Acme <Co>");
         expect(deleted[0]!.html).not.toContain("Acme &lt;Co&gt;");
 
@@ -111,10 +97,8 @@ describe("hard-delete notices", () => {
           .filter((m) => m.template === "organisation-ownership-received");
         expect(heirs.map((m) => m.to)).toEqual(["bob@example.com"]);
         expect(heirs[0]!.text).toContain("https://app.example.test/organisations/acme?decline=1");
-        // Named by its handle alone: the name is text its members wrote.
         expect(heirs[0]!.text).not.toContain("Acme <Co>");
 
-        // The heir may decline it from now.
         const { db } = yield* Db;
         const [row] = yield* Effect.promise(() =>
           db
@@ -128,8 +112,6 @@ describe("hard-delete notices", () => {
   );
 
   it.effect("go once when two passes run the batch over one account", () => {
-    // Red on sending from a pass whose batch removed nothing: once the
-    // fan-out has claimed the job, both passes skip the claim and run it.
     const { layer, email } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
       const alice = yield* auth.registerProfile("alice@example.com", "alice");
@@ -188,8 +170,6 @@ describe("hard-delete notices", () => {
   });
 
   it.effect("give up on a transport that never answers, and finish the pass", () => {
-    // Red without the send's timeout: the pass, and every account behind it,
-    // would wait on the provider for ever.
     const { db } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
       const reached = yield* Deferred.make<void>();
@@ -216,8 +196,6 @@ describe("hard-delete notices", () => {
   });
 
   it.effect("send at most ten ownership notices one by one on a transport with no batch", () => {
-    // Each is a subrequest of its own there: 100 would overrun a Worker's
-    // allowance for one invocation.
     const { db } = createTestLayerWithSqlite();
     const sent: string[] = [];
     const single = Layer.succeed(EmailService, {
@@ -240,9 +218,6 @@ describe("hard-delete notices", () => {
   });
 
   it.effect("say an organisation the person chose to delete was deleted, and mail no heir", () => {
-    // Red on the batch's first read naming a successor for an organisation
-    // the same batch deletes: the old owner would read that it passed on, and
-    // the member would be mailed a link to decline something gone.
     const { layer, email } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
       const alice = yield* auth.registerProfile("alice@example.com", "alice");
@@ -290,8 +265,6 @@ describe("hard-delete notices", () => {
   });
 
   it.effect("still go when the job's outcomes do not read as the contract wrote them", () => {
-    // A job's `app_outcomes` and `restore` may hold a shape this code never
-    // wrote: the account is erased either way, and its email still goes.
     const { layer, email } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
       const alice = yield* auth.registerProfile("alice@example.com", "alice");

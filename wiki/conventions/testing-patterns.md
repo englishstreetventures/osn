@@ -1070,6 +1070,8 @@ Never return an object that lists a few exports. The next export added to `lib/a
 
 A file that replaces a module cannot share the cache: `vi.mock` cannot apply to a module another file in the worker already loaded, and `vi.resetModules` clears the cache for every file after it. The split is read from the files, so a new test file lands in the right project with nobody editing a list.
 
+Both configs spread `configDefaults.exclude` into their own `exclude` list: naming `exclude` at all replaces Vitest's default list, and without the spread `node_modules` test files would run.
+
 `tests/setup/reset-between-files.ts` runs before every file and, after the file's last test, puts back the real clock, every spy and mock implementation, stubbed globals and environment variables, and `process.env` as it was before the file. It cannot reset what a module keeps in its own variables, such as an in-memory store: a test that needs that state empty resets it itself.
 
 In `@osn/api` this halves the suite's CPU time, 44 s to 22 s, with the same 94 files and 1,707 tests. Both suites pass with every shared file in one worker under five shuffled file orders.

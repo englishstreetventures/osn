@@ -4,7 +4,6 @@ import { describe, it, expect, beforeAll } from "vitest";
 
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
-// Wrapped factory (trust XFF under app.handle). See helpers/routes.
 import { registerThroughRoutes } from "../helpers/registration";
 import { createAuthRoutes } from "../helpers/routes";
 
@@ -22,7 +21,6 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/** Register a user and return an access token for authenticated CDL endpoints. */
 async function registerAndGetAccessToken(
   app: ReturnType<typeof createAuthRoutes>,
   captured: { recorded: () => readonly RecordedEmail[] },
@@ -82,7 +80,6 @@ describe("cross-device login routes", () => {
     const cap = buildEmailCapture(base);
     const app = createAuthRoutes(config, cap.layer);
 
-    // Register user (device A)
     const accessToken = await registerAndGetAccessToken(
       app,
       cap,
@@ -90,7 +87,6 @@ describe("cross-device login routes", () => {
       "cdl_route_user",
     );
 
-    // Device B begins CDL
     const beginRes = await app.handle(
       new Request("http://localhost/login/cross-device/begin", { method: "POST" }),
     );
@@ -99,7 +95,6 @@ describe("cross-device login routes", () => {
       cdlSecret: string;
     };
 
-    // Device A approves
     const approveRes = await app.handle(
       new Request(`http://localhost/login/cross-device/${requestId}/approve`, {
         method: "POST",
@@ -114,7 +109,6 @@ describe("cross-device login routes", () => {
     const approveBody = (await approveRes.json()) as { success: boolean };
     expect(approveBody.success).toBe(true);
 
-    // Device B polls and gets session
     const statusRes = await app.handle(
       new Request(`http://localhost/login/cross-device/${requestId}/status`, {
         method: "POST",
@@ -133,7 +127,6 @@ describe("cross-device login routes", () => {
     expect(statusBody.session.token_type).toBe("Bearer");
     expect(statusBody.profile.handle).toBe("cdl_route_user");
 
-    // Set-Cookie header present
     const cookie = statusRes.headers.get("set-cookie");
     expect(cookie).toBeTruthy();
     expect(cookie).toContain("osn_session");
@@ -286,7 +279,6 @@ describe("cross-device login routes", () => {
     const { layer } = buildEmailCapture(base);
     const app = createAuthRoutes(config, layer);
 
-    // 5 requests pass, 6th is rate-limited
     for (let i = 0; i < 5; i++) {
       // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
       const res = await app.handle(

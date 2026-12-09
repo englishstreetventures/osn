@@ -19,11 +19,6 @@ import { holdQueries } from "../helpers/held-query";
 import { createAccountErasureRoutes, createProfileRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-// Every account deletion osn-api accepts, its cancel, and every profile
-// deletion are recorded outside the database before they are written, so a
-// D1 restore cannot lose them (lib/deletion-records.ts). Each case seeds a
-// second account and checks that its rows and records are untouched.
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
@@ -42,7 +37,6 @@ const allowAll = (): AccountErasureRateLimiters => {
 
 const IP = { "x-forwarded-for": "1.2.3.4" };
 
-/** A store that refuses writes of the kinds named, and records the rest. */
 function failingFor(
   kinds: ReadonlyArray<DeletionRecord["kind"]>,
 ): DeletionRecordStore & { records: () => DeletionRecord[] } {
@@ -140,7 +134,6 @@ async function seed(store: DeletionRecordStore, layerOf = createTestLayerWithSql
   };
 }
 
-/** The bystander's account, untouched: live, with no job and no record naming it. */
 function expectBystanderUntouched(
   h: Awaited<ReturnType<typeof seed>>,
   records: ReadonlyArray<DeletionRecord>,
@@ -215,8 +208,6 @@ describe("DELETE /account records the deletion it accepts", () => {
   });
 
   it("keeps no record for a request that lands among another's statements", async () => {
-    // Red on a job insert that fails on the account's key: the second request
-    // answers a database error and keeps a record of a job never written.
     const store = memoryDeletionRecordStore();
     const h = await seed(store);
     const [heldToken, otherToken] = [
@@ -238,9 +229,6 @@ describe("DELETE /account records the deletion it accepts", () => {
   });
 
   it("keeps no record for a request that meets a cancel under way, and the cancel finishes", async () => {
-    // Red on a job insert that does not read the tombstone: on bun:sqlite the
-    // request lands while the cancel's tombstone still stands, schedules, and
-    // keeps its record.
     const store = memoryDeletionRecordStore();
     const h = await seed(store);
     await h.del({ confirm_handle: "eraser", step_up_token: await h.stepUp("account_delete") });

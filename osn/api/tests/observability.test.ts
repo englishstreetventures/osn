@@ -1,20 +1,3 @@
-/**
- * Two contracts of osn's Workers observability layer, `osnLoggerLayer`.
- *
- * Redaction: `runOsn` / `runOsnSync` install it, so every log line is routed
- * through the shared redaction deny-list. The deny-list *logic* is owned +
- * tested upstream (`@shared/observability` redact.test.ts); these tests pin
- * that osn's logger layer actually *applies* it: a PII-bearing context object
- * passed to an osn log call comes out `[REDACTED]` end-to-end, and a refactor
- * that drops the layer (or swaps `runOsn` back to a bare `Effect.runPromise`)
- * fails loudly. PII is passed as the log MESSAGE object
- * (`Effect.logInfo("msg", { email })`), the shape osn's call sites use.
- *
- * Trace mirror: the Worker's `fetch` and `scheduled` install their
- * `ctx.tracing`, and a span run on `osnLoggerLayer` (which `appRuntime` merges
- * and every cron sweep runs on, through `runOsn`) then reaches it. Drop the install from either
- * handler, or `WorkersTracingLive` from the layer, and a test below fails.
- */
 import type { ExecutionContext, ScheduledController } from "@cloudflare/workers-types";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { Effect } from "effect";
@@ -23,13 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { handler, type Env } from "../src/index";
 import { osnLoggerLayer, runOsn, runOsnSync } from "../src/observability";
 
-/**
- * Capture everything Effect's logger writes for one run. Effect's default
- * loggers emit through `globalThis.console`, so we temporarily swap those
- * methods for a sink. (`globalThis.console` is used rather than the bare
- * `console` global so the no-console lint rule — which targets production code
- * — isn't tripped by this test-only interception.)
- */
 async function captureLogs(run: () => unknown | Promise<unknown>): Promise<string> {
   const lines: string[] = [];
   const sink = (...args: unknown[]): void => {
@@ -59,14 +35,10 @@ describe("osn observability logger layer", () => {
       ),
     );
 
-    // Sensitive values must never reach the log output.
     expect(out).not.toContain("ivy@example.com");
     expect(out).not.toContain("tok_raw_secret_value");
     expect(out).not.toContain("ses_raw_secret_value");
-    // The deny-list placeholder proves redaction actually ran.
     expect(out).toContain("[REDACTED]");
-    // Non-PII operational context still passes through (negative control).
-    // policy: profileId is loggable (see redact.ts PII note).
     expect(out).toContain("prof_loggable");
   });
 
@@ -91,7 +63,6 @@ describe("osn Workers trace mirror", () => {
     installWorkersTracing(undefined);
   });
 
-  /** A stand-in for `ctx.tracing` that records the names of the spans it opens. */
   const recordingContext = () => {
     const opened: string[] = [];
     const tracing = {
@@ -115,7 +86,6 @@ describe("osn Workers trace mirror", () => {
 
   it("fetch installs ctx.tracing, and a span on osnLoggerLayer reaches it", async () => {
     const { ctx, opened } = recordingContext();
-    // No DB: answered 503 before any binding is used.
     const res = await handler.fetch(new Request("https://api.osn.test/"), {} as Env, ctx);
     expect(res.status).toBe(503);
 
@@ -125,7 +95,6 @@ describe("osn Workers trace mirror", () => {
 
   it("scheduled installs ctx.tracing, and a span on osnLoggerLayer reaches it", async () => {
     const { ctx, opened } = recordingContext();
-    // No DB: returns before any sweep.
     await handler.scheduled({} as ScheduledController, {} as Env, ctx);
 
     await spanOnLayer();
@@ -143,7 +112,6 @@ describe("osn Workers trace mirror", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response("{}", { status: 200 }));
     try {
-      // A stub D1 binding: the sweeps fail inside, after opening their spans.
       await handler.scheduled({} as ScheduledController, { DB: {} } as unknown as Env, cronCtx);
       await Promise.all(pending);
     } finally {

@@ -1,17 +1,3 @@
-/**
- * The change-notice registry: every notice osn-api can mail to its account
- * holders, by id, as `change-notices.json` beside this file holds it.
- *
- * The words live in the repository, so the owner reads them in the pull
- * request that adds them, and the send route takes only an id: whoever holds
- * the operator's secret can send a reviewed notice, never text of their own.
- *
- * This module imports nothing. `scripts/production-operator.ts` loads it
- * beside a production secret under `bun --no-install`, to parse the file at
- * the commit production osn-api runs and show the approver the words it will
- * send.
- */
-
 /** One notice: the page that changes, what changes, and the day it takes effect. */
 export interface ChangeNotice {
   /** What the page is called, lower case: "privacy notice", "terms". */
@@ -35,7 +21,6 @@ const FIELDS = ["changes", "document", "path", "takesEffect"] as const;
 const MAX_CHANGES = 8;
 const MAX_CHANGE_LENGTH = 300;
 
-/** An entry as the file holds it, each field still to be checked. */
 interface RawNotice {
   readonly document?: unknown;
   readonly path?: unknown;
@@ -52,7 +37,6 @@ const refuse = (detail: string): never => {
   throw new ChangeNoticeRegistryError(`change-notice registry: ${detail}`);
 };
 
-/** Unix seconds at the UTC midnight of `day`, or undefined when no such day exists. */
 function utcMidnight(day: string): number | undefined {
   const parts = DAY.exec(day);
   if (parts === null) return undefined;

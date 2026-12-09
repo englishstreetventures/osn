@@ -20,12 +20,6 @@ const CEREMONIES: Ceremony[] = ["authentication", "registration"];
 
 afterEach(() => vi.unstubAllGlobals());
 
-/**
- * Run the real `@simplewebauthn/browser` ceremony against a credential API that
- * rejects with `error`, and return what the ceremony threw. `PublicKeyCredential`
- * is stubbed so the library's support check passes, and `location` so its
- * `SecurityError` branch can read the host.
- */
 async function failedCeremony(ceremony: Ceremony, error: unknown): Promise<unknown> {
   const fail = vi.fn(async () => {
     throw error;
@@ -52,14 +46,12 @@ async function failedCeremony(ceremony: Ceremony, error: unknown): Promise<unkno
   throw new Error("expected the ceremony to fail");
 }
 
-/** The names whose sentence is the same for both ceremonies. */
 const PINNED: Record<string, string> = {
   AbortError: "The passkey request was stopped. Try again.",
   SecurityError: "Your browser didn't allow a passkey here. Try another browser or device.",
   NotSupportedError: "This device can't use a passkey here. Try another device or a security key.",
   ConstraintError: "This device can't use a passkey here. Try another device or a security key.",
 };
-/** A closed prompt or a timeout: no passkey was used, or none was made. */
 const NOT_ALLOWED: Record<Ceremony, string> = {
   authentication: "That passkey didn't work. Try again.",
   registration: "The passkey wasn't added. Try again.",
@@ -76,7 +68,6 @@ describe("describePasskeyError", () => {
         ceremony,
         new DOMException(CHROME_NOT_ALLOWED, "NotAllowedError"),
       );
-      // The library passes the browser's message straight through.
       expect((thrown as Error).message).toBe(CHROME_NOT_ALLOWED);
       const sentence = describePasskeyError(thrown, ceremony);
       expect(sentence).toBe(NOT_ALLOWED[ceremony]);
@@ -96,7 +87,6 @@ describe("describePasskeyError", () => {
     },
   );
 
-  // A copy test, not a redaction: #2044 replaces it with E2E checks or keeps it with a reason.
   it.each(CEREMONIES.flatMap((c) => Object.keys(PINNED).map((n) => [c, n] as const)))(
     "W3 (%s): a %s gets its own sentence in either ceremony",
     async (ceremony, name) => {
@@ -106,7 +96,6 @@ describe("describePasskeyError", () => {
     },
   );
 
-  // A copy test, not a redaction: #2044 replaces it with E2E checks or keeps it with a reason.
   it("W3: an InvalidStateError says the passkey exists only when adding one", async () => {
     const adding = await failedCeremony(
       "registration",
@@ -149,7 +138,6 @@ describe("describePasskeyError", () => {
         expect(describePasskeyError(err, ceremony)).toBe(GENERAL);
       }
     }
-    // A ceremony from untyped code that is not one of the two.
     const refused = new DOMException("x", "NotAllowedError");
     for (const ceremony of ["__proto__", "constructor", "signup", undefined]) {
       const asked = ceremony as unknown as Ceremony;

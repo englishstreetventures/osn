@@ -6,11 +6,6 @@ import { createInMemoryCoordination } from "../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../src/observability";
 import { createTestLayerWithSqlite } from "./helpers/db";
 
-/**
- * A sign-up tab polls one URL every few seconds, so the browser must cache the
- * preflight: the answer carries `Access-Control-Max-Age: 600`.
- */
-
 const ALLOWED_ORIGIN = "http://localhost:1422";
 
 async function build() {

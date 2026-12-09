@@ -223,6 +223,9 @@ node -e "const {subtle}=globalThis.crypto; subtle.generateKey({name:'ECDSA',name
 
 Store the `private:` value as `OSN_JWT_PRIVATE_KEY` and `public:` as `OSN_JWT_PUBLIC_KEY`
 (both base64-encoded JWK JSON). Treat the private key like any other secret.
+A public JWK pasted into the private slot imports without error but can only verify, so
+`buildAppDeps` (`osn/api/src/build-deps.ts`) fails the boot when the private key lacks
+the `sign` usage, rather than letting every token mint fail at request time.
 
 #### Rotate the signing key (dev only)
 

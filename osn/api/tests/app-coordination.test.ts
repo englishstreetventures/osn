@@ -19,13 +19,6 @@ import { createAuthService } from "../src/services/auth";
 import { createFakeNamespace, type FakeNamespace } from "./helpers/coordination-namespace";
 import { createTestLayerWithSqlite } from "./helpers/db";
 
-/**
- * `createApp` gives the account export and erasure routes the coordination
- * bundle's limiters and step-up guard, not the in-memory defaults their route
- * factories fall back to. Only the bundle reaches the Durable Object stand-in,
- * so a call recorded on it can only come from what `createApp` passed.
- */
-
 let env: EnvVars;
 const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString("base64");
 const IP = "203.0.113.9";
@@ -67,7 +60,6 @@ async function signedIn() {
       )
       .pipe(Effect.provide(layer)),
   );
-  // The signed-in session, which the step-up tokens below are minted for.
   const live = await Effect.runPromise(
     auth
       .resolveLiveOrdinarySession(profile.accountId, profile.id, {
@@ -92,10 +84,6 @@ async function signedIn() {
   };
 }
 
-/**
- * A passkey the account has held for a month: removing an app's data takes a
- * passkey, and one past the hold a newly added passkey waits out.
- */
 const HELD_PASSKEY = {
   id: "pk_aaaaaaaaaaaa",
   provenance: "webauthn",
@@ -105,10 +93,6 @@ const HELD_PASSKEY = {
 const callsOn = (fake: FakeNamespace, store: string) =>
   fake.calls.filter((call) => call.store === store).map((call) => call.op);
 
-/**
- * Registers Pulse as a service allowed to verify step-up tokens, and answers
- * a caller of `POST /internal/step-up/verify` signing as it over ARC.
- */
 async function pulseVerifier(h: Awaited<ReturnType<typeof signedIn>>) {
   clearPublicKeyCache();
   const kp = await generateArcKeyPair();
@@ -143,8 +127,6 @@ async function pulseVerifier(h: Awaited<ReturnType<typeof signedIn>>) {
     scope: "step-up:verify",
     kid: keyId,
   });
-  // The profile Pulse verified its own caller as: the signed-in one, unless
-  // a test names another.
   return (token: string, purpose: string, profileId: string = h.profileId) =>
     h.app.handle(
       new Request("http://localhost/internal/step-up/verify", {
@@ -237,17 +219,11 @@ describe("createApp wires the coordination bundle into the account routes", () =
 
 describe("POST /internal/step-up/verify refusals", () => {
   it("refuses a token whose minting session has ended, and claims nothing on the shared store", async () => {
-    // Pulse spends a step-up token here with no OSN session on the hop, so the
-    // token's binding to the session family that minted it is the only session
-    // check this route makes.
-    // Red on removing the family check from `verifyStepUpToken`, or on
-    // making it after the single-use claim.
     const h = await signedIn();
     const verify = await pulseVerifier(h);
     const token = await Effect.runPromise(
       h.auth.issueStepUpToken(h.minting, "passkey", "pulse_app_delete", HELD_PASSKEY),
     );
-    // The device that minted it signs out, as `POST /logout` does.
     await Effect.runPromise(h.auth.invalidateSession(h.refreshToken).pipe(Effect.provide(h.layer)));
 
     const res = await verify(token, "pulse_app_delete");
@@ -257,14 +233,11 @@ describe("POST /internal/step-up/verify refusals", () => {
   });
 
   it("answers a database fault while it reads the family as a 500, and claims nothing", async () => {
-    // Red on the route answering every verifier failure as a refusal: Pulse
-    // would read a database it could not reach as a refused token.
     const h = await signedIn();
     const verify = await pulseVerifier(h);
     const token = await Effect.runPromise(
       h.auth.issueStepUpToken(h.minting, "passkey", "pulse_app_delete", HELD_PASSKEY),
     );
-    // Nothing on this hop reads `sessions` before the family lookup.
     h.sqlite.run("DROP TABLE sessions");
 
     const res = await verify(token, "pulse_app_delete");
@@ -276,10 +249,6 @@ describe("POST /internal/step-up/verify refusals", () => {
   });
 
   it("refuses a token of another account than the one owning Pulse's caller, and claims nothing", async () => {
-    // Red on the route spending a token without checking that the profile
-    // Pulse verified belongs to the token's account: a caller of Pulse would
-    // delete someone else's Pulse data with a token minted on an account of
-    // their own.
     const h = await signedIn();
     const verify = await pulseVerifier(h);
     const token = await Effect.runPromise(
@@ -297,7 +266,6 @@ describe("POST /internal/step-up/verify refusals", () => {
     }
     expect(callsOn(h.fake, "step_up_jti")).toEqual([]);
 
-    // The same token, for the profile it belongs to, is still unspent.
     expect(await (await verify(token, "pulse_app_delete")).json()).toEqual({
       ok: true,
       account_id: h.accountId,
@@ -305,8 +273,6 @@ describe("POST /internal/step-up/verify refusals", () => {
   });
 
   it("refuses another app's deletion purpose to Pulse, and claims nothing", async () => {
-    // Red on the route letting any service holding the scope spend any
-    // downstream purpose: only Zap spends `zap_app_delete`.
     const h = await signedIn();
     const verify = await pulseVerifier(h);
     const token = await Effect.runPromise(
@@ -321,8 +287,6 @@ describe("POST /internal/step-up/verify refusals", () => {
   });
 
   it("refuses the account_delete purpose before reading the token", async () => {
-    // Red on the route's body still listing `account_delete`: account
-    // deletion spends its token at `DELETE /account`, behind a live session.
     const h = await signedIn();
     const verify = await pulseVerifier(h);
     const token = await Effect.runPromise(

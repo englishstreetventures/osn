@@ -7,26 +7,11 @@ import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { makeSafeError } from "../lib/safe-error";
 import { createOrganisationService } from "../services/organisation";
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 const AUDIENCE = "osn-api";
 const SCOPE_ORG_READ = "org:read";
-/** Defined now so future mutation endpoints use the write scope, not read. */
 const _SCOPE_ORG_WRITE = "org:write";
 void _SCOPE_ORG_WRITE;
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Wire shape for one organisation on the internal profile-orgs route. Ids are
- * included (unlike the public `/organisations` projection, which keys on handle)
- * because the caller — cire-api's vendor portal — addresses listings by org id.
- * Dates are ISO strings so the payload survives JSON.
- */
 function orgSummary(o: {
   id: string;
   handle: string;
@@ -49,17 +34,10 @@ function orgSummary(o: {
   };
 }
 
-// Expose only tagged OrgError / NotFoundError messages; swallow DB internals.
-// Only a typed failure reaches the tag check — see `makeSafeError`.
 const safeError = makeSafeError(["OrgError", "NotFoundError"]);
-
-// ---------------------------------------------------------------------------
-// Internal organisation routes — ARC token protected
-// ---------------------------------------------------------------------------
 
 export function createInternalOrganisationRoutes(
   dbLayer: Layer.Layer<Db> = DbLive,
-  /** Shared application runtime (see `createAuthRoutes`). */
   runtime?: AppRuntime,
 ) {
   const org = createOrganisationService();

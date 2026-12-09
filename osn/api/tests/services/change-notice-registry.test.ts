@@ -7,13 +7,6 @@ import {
 } from "../../src/services/change-notice-registry";
 import shipped from "../../src/services/change-notices.json";
 
-/**
- * The change-notice registry: the words every account holder will be mailed,
- * which no one can recall once sent. The shipped file must parse, and an entry
- * that would send a wrong link, an impossible day or an unreadable message must
- * be refused before osn-api or the operator ever uses it.
- */
-
 const good = {
   "privacy-2027-01": {
     document: "privacy notice",
@@ -103,9 +96,6 @@ describe("noticeDigest", () => {
     }
   });
 
-  // The operator's check job prints a digest and the send route compares it
-  // with its own, possibly at another commit, so the bytes hashed must not
-  // move: a reordered or reshaped canonical form refuses every approved send.
   it("hashes the same bytes from commit to commit", async () => {
     const notice = parseChangeNotices(good).get("privacy-2027-01")!;
     expect(await noticeDigest(notice)).toBe(

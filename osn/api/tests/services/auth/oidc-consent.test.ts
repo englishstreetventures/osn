@@ -1,11 +1,3 @@
-/**
- * A re-approval of an OIDC consent writes the scope it merged from the row it
- * read, and only while the row is still as read. A revoke landing between the
- * read and the write must not bring the withdrawn scope back; a widen landing
- * there must not be lost. One retry reads the row again; a second miss fails
- * the request and writes nothing.
- */
-
 import { it, expect, describe } from "@effect/vitest";
 import { Db } from "@osn/db/service";
 import { Effect, Fiber, Layer } from "effect";
@@ -52,7 +44,6 @@ function harness() {
   };
 }
 
-/** The merge update every re-approval sends; the revoke's update sets `revoked_at` first. */
 const MERGE = /^update "oauth_consents" set "profile_id"/;
 
 const linked = (handle: string, scope: string) =>
@@ -62,7 +53,6 @@ const linked = (handle: string, scope: string) =>
     return profile;
   });
 
-/** Rejects if `hold` is not reached within a second, so a missing retry fails the test. */
 const reachedSoon = (reached: Promise<void>) =>
   Effect.promise(() =>
     Promise.race([
@@ -126,7 +116,6 @@ describe("recordConsent: a re-approval and a change that lands before its write"
       first.release();
 
       expect(yield* reachedSoon(second.reached)).toBe(true);
-      // Another approval re-grants in between the retry's read and its write.
       yield* oidc.recordConsent(profile.accountId, CLIENT_ID, profile.id, "openid profile");
       second.release();
 

@@ -29,7 +29,6 @@ describe("createInMemoryRecoveryLockoutStore", () => {
     await store.recordFailure("acc_a");
     await store.reset("acc_a", 2);
     expect(await store.status("acc_a")).toEqual({ status: "open", failures: 1 });
-    // The failure recorded since keeps its window: one more brings the count to 2.
     expect(await store.recordFailure("acc_a")).toBe(2);
   });
 

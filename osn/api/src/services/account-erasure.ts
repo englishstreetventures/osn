@@ -76,43 +76,24 @@ import {
 import { jobPredatesRestoreRecord } from "./deletion-job-shape";
 import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-/** 7-day soft-delete grace window. */
 const ACCOUNT_DELETION_GRACE_SECONDS = 7 * 24 * 60 * 60;
 
-/** How long an erased account's handles stay held after its hard delete: 30 days. */
 const HANDLE_HOLD_AFTER_ERASURE_SECONDS = 30 * 24 * 60 * 60;
 
 /** The window in seconds, for the date a preview tells apps the fan-out will run. */
 export const DELETION_WINDOW_SECONDS = ACCOUNT_DELETION_GRACE_SECONDS;
 
-/**
- * An app's mark on a job reads done: a positive time. NULL is pending, and so
- * is `-1`, the "not enrolled" mark a job written before every account went to
- * every app holds; such a job is sent to that app now.
- */
 const markDone = (column: AnySQLiteColumn): SQL => sql`coalesce(${column}, 0) > 0`;
 
-/** An app's mark on a job reads pending: NULL or the old `-1`. */
 const markPending = (column: AnySQLiteColumn): SQL => sql`coalesce(${column}, 0) <= 0`;
 
-/** Every app's mark reads done. */
 const allAppsDone = (): SQL | undefined =>
   and(...DELETION_APPS.map((entry) => markDone(entry.done)));
 
-/** Some app's mark reads pending. */
 const someAppPending = (): SQL | undefined =>
   or(...DELETION_APPS.map((entry) => markPending(entry.done)));
 
-/** Whether `mark`, as read, is pending. */
 const isPending = (mark: number | null): boolean => mark === null || mark <= 0;
-
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
 
 class AccountErasureDbError extends Data.TaggedError("AccountErasureDbError")<{
   readonly cause: unknown;
@@ -133,14 +114,9 @@ export class AccountNotFoundError extends Data.TaggedError("AccountNotFoundError
  */
 export class ErasureRaceLostError extends Data.TaggedError("ErasureRaceLostError")<{}> {}
 
-/** A deletion job's stored `choices` that cannot be read. */
 class ErasureChoicesError extends Data.TaggedError("ErasureChoicesError")<{
   readonly cause: unknown;
 }> {}
-
-// ---------------------------------------------------------------------------
-// Service
-// ---------------------------------------------------------------------------
 
 /** One answer to an open action: `transfer`, `successor` (naming the profile) or `delete`. */
 export interface ErasureChoice {
@@ -198,11 +174,6 @@ interface RequestErasureInput {
 /** A random key naming one job's replay hold: 32 hex characters, names no one. */
 export const newReplayHoldKey = (): string => crypto.randomUUID().replace(/-/g, "");
 
-/**
- * The job carries no replay hold: the deletion sweeps read and claim only
- * such jobs, so a job a replay after a database restore held waits for the
- * operator's release (`services/deletion-replay.ts`).
- */
 const notHeld = (): SQL => isNull(deletionJobs.replayHold);
 
 /** The job a soft delete is about to write, for the record written ahead of it. */
@@ -227,17 +198,8 @@ interface RequestErasureOutput {
 const newId = (prefix: string): string =>
   `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
-/** A deletion job's `job_id`: random, so no two jobs share one. */
 const newJobId = (): string => `djob_${crypto.randomUUID().replace(/-/g, "")}`;
 
-/**
- * The id of the `account_deletion_cancelled` event for one deletion job, from
- * the account and the job's `job_id`: the same for every cancel of that job,
- * so the table's key lets one of them record it, and a different one for
- * every job. A job written before `job_id` existed is named by its
- * `soft_deleted_at` instead. The shape of every event id (`sev_` and 12 hex),
- * which the acknowledge route requires.
- */
 const cancelEventId = (accountId: string, job: string | number): string =>
   `sev_${createHash("sha256").update(`${accountId}:${job}`).digest("hex").slice(0, 12)}`;
 
@@ -254,24 +216,15 @@ export const profileIdsOf = (
     return rows.map((row) => row.id);
   });
 
-/** A subquery of the ids of every profile of `accountId`. */
 const profilesOf = (db: DbService["db"], accountId: string) =>
   db.select({ id: users.id }).from(users).where(eq(users.accountId, accountId));
 
-/**
- * Each statement in turn, for bun:sqlite, which has no batch; answers their
- * results in order, as a D1 batch does.
- */
 const inOrder = (statements: ReadonlyArray<BatchItem<"sqlite">>): Promise<unknown[]> =>
   statements.reduce<Promise<unknown[]>>(
     async (done, statement) => [...(await done), await statement],
     Promise.resolve([]),
   );
 
-/**
- * The hard-delete date of the account's standing deletion, when its job exists
- * and the account is tombstoned; null otherwise.
- */
 const standingDeletion = (accountId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -288,15 +241,8 @@ const standingDeletion = (accountId: string) =>
     return rows[0] ?? null;
   });
 
-/** What a redacted profile's handle begins with: `deleted_` and the suffix of its id. */
 const redactedPrefix = sql`'deleted_' || replace(${users.id}, 'usr_', '')`;
 
-/**
- * A profile's redacted handle: `deleted_<id suffix>`, or, while another
- * profile already has that (one registered before the prefix was reserved),
- * the same followed by `_` and 8 random hex digits — 29 characters, within
- * the 30 a handle may have. Decided in the statement that writes it.
- */
 const redactedHandle = sql`CASE WHEN EXISTS (
     SELECT 1 FROM users other WHERE other.handle = ${redactedPrefix} AND other.id <> ${users.id})
   THEN ${redactedPrefix} || '_' || lower(hex(randomblob(4)))
@@ -355,8 +301,6 @@ export const requestErasure = <E = never>(
     const nowMs = replay?.at ?? Date.now();
     const now = Math.floor(nowMs / 1_000);
 
-    // One read: the account (none means it does not exist), its job if any,
-    // and each profile's handle (a lone NULL handle: no profiles).
     const rows = yield* Effect.tryPromise({
       try: () =>
         db
@@ -376,12 +320,6 @@ export const requestErasure = <E = never>(
     if (!account) {
       return yield* Effect.fail(new AccountNotFoundError({ accountId }));
     }
-    // A deletion stands only once its job and its tombstone are both written:
-    // the tombstone is the batch's last statement. A job alone (another
-    // request's batch part way on bun:sqlite, whose batch runs one statement
-    // at a time, or one such batch that failed part way) and a tombstone
-    // alone (a cancel or a hard delete under way on bun:sqlite) go on to the
-    // batch, which then writes nothing.
     if (account.hardDeleteAt !== null && account.deletedAt !== null) {
       return {
         accountId,
@@ -391,27 +329,17 @@ export const requestErasure = <E = never>(
       };
     }
 
-    // The handles to hold, as digests. The job insert writes only while the
-    // account's handles are these, so every profile the batch redacts has its
-    // hold.
     const handles = rows.flatMap((row) => (row.handle === null ? [] : [row.handle]));
     const held = handles.map(heldHandleDigest);
 
     const hardDeleteAt = replay?.hardDeleteAt ?? now + ACCOUNT_DELETION_GRACE_SECONDS;
     const jobId = replay?.jobId ?? newJobId();
     yield* beforeWrite({ jobId, at: nowMs, hardDeleteAt });
-    // A deletion of everything stores no answers: the apps and the hard
-    // delete each apply their soonest-erasing rule instead. The database
-    // refuses the pair too.
     const storedChoices =
       !deleteEverything && choices !== undefined && Object.keys(choices).length > 0
         ? JSON.stringify(choices)
         : null;
 
-    // This request's job stands: every statement after the job insert writes
-    // only while it does, so a batch whose insert wrote nothing, or whose job
-    // a cancel took part way, writes nothing from then on. Read by the
-    // account's key; the `job_id` is this request's alone.
     const jobStands = exists(
       db
         .select({ one: sql`1` })
@@ -419,19 +347,7 @@ export const requestErasure = <E = never>(
         .where(and(eq(deletionJobs.accountId, accountId), eq(deletionJobs.jobId, jobId))),
     );
 
-    // `email_changes` and `security_events` rows stay, as legal-obligation
-    // records (Art. 6(1)(c)+(f)), here and at hard delete. Hard delete keeps
-    // their `account_id` as it is: neither table has a foreign key to
-    // `accounts`, so the account row goes with the audit rows still naming it.
     const statements: BatchItem<"sqlite">[] = [
-      // 1. The deletion job, first, and only while the account has no
-      //    tombstone, no job, and no profile whose handle the read above did
-      //    not see: a deletion standing or part way, a cancel or hard delete
-      //    under way, or a profile made since the read gets no job, and then
-      //    nothing after it writes. Its random `job_id` names this job alone.
-      //    Every app's mark starts NULL: the fan-out reaches every app for
-      //    every account. `restore` is built from the rows this statement
-      //    reads: each profile before redaction, and the open enrolments.
       db
         .insert(deletionJobs)
         .select(
@@ -459,9 +375,6 @@ export const requestErasure = <E = never>(
               choices: bound(storedChoices, deletionJobs.choices),
               jobId: bound(jobId, deletionJobs.jobId),
               deleteEverything: bound(deleteEverything, deletionJobs.deleteEverything),
-              // A request scheduled again by a replay after a restore carries
-              // the replay's restore point, and a hold when it is to wait for
-              // the operator; a new request carries neither.
               replayHold: bound(replay?.hold ? newReplayHoldKey() : null, deletionJobs.replayHold),
               replaySince: bound(replay?.since ?? null, deletionJobs.replaySince),
             })
@@ -486,13 +399,6 @@ export const requestErasure = <E = never>(
         )
         .onConflictDoNothing({ target: deletionJobs.accountId }),
 
-      // 2. Redact identity on every profile owned by this account: the
-      //    handle becomes its redacted form ({@link redactedHandle}), display
-      //    name and avatar are nulled.
-      //
-      //    One bulk UPDATE with a SQL expression, not a statement per
-      //    profile, so the batch's statement count stays the same
-      //    whatever `accounts.maxProfiles` allows.
       db
         .update(users)
         .set({
@@ -503,12 +409,6 @@ export const requestErasure = <E = never>(
         })
         .where(and(eq(users.accountId, accountId), jobStands)),
 
-      // 3. Hold each handle: no one may take it while the deletion is pending
-      //    or for 30 days after the hard delete. A row already standing on one
-      //    of these digests is an old hold past its release (a live one would
-      //    have refused the handle to this account); it goes first, so the
-      //    insert does not meet it on the key. One insert for every handle,
-      //    whatever the profile count.
       ...(held.length > 0
         ? [
             db
@@ -528,12 +428,6 @@ export const requestErasure = <E = never>(
           ]
         : []),
 
-      // 4. Revoke all sessions EXCEPT the requesting device's: its family, as
-      //    the route's check found it, so a refresh of that session in
-      //    another tab, finished or in flight, does not sign it out. Every
-      //    session of a tombstoned account, this one included, mints only
-      //    limited access tokens, and the person can sign in again with a
-      //    passkey, a recovery code or their email to reach the cancel.
       cancel
         ? db
             .delete(sessions)
@@ -546,10 +440,6 @@ export const requestErasure = <E = never>(
             )
         : db.delete(sessions).where(and(eq(sessions.accountId, accountId), jobStands)),
 
-      //    And the rotation records of every family just revoked. The
-      //    requesting device's family keeps its own, so a replay of a token
-      //    rotated out of that chain still revokes it: that is what reuse
-      //    detection is for.
       cancel
         ? db
             .delete(rotatedSessions)
@@ -564,8 +454,6 @@ export const requestErasure = <E = never>(
             .delete(rotatedSessions)
             .where(and(eq(rotatedSessions.accountId, accountId), jobStands)),
 
-      // 5. Audit event, selected from this request's job, so it is written
-      //    only while that job stands.
       db.insert(securityEvents).select(
         db
           .select({
@@ -579,8 +467,6 @@ export const requestErasure = <E = never>(
           .where(and(eq(deletionJobs.accountId, accountId), eq(deletionJobs.jobId, jobId))),
       ),
 
-      // 6. Close every open app enrolment of the account at the soft
-      //    delete's time, which a cancel matches to reopen them.
       db
         .update(appEnrollments)
         .set({ leftAt: now })
@@ -588,10 +474,6 @@ export const requestErasure = <E = never>(
           and(eq(appEnrollments.accountId, accountId), isNull(appEnrollments.leftAt), jobStands),
         ),
 
-      // 7. Tombstone the account row, last: a job and a tombstone together
-      //    mean every statement before it ran, on either driver. It writes
-      //    only while this request's job stands, so its change count says
-      //    whether this request's deletion stands once the batch is done.
       db
         .update(accounts)
         .set({ deletedAt: now })
@@ -599,8 +481,6 @@ export const requestErasure = <E = never>(
     ];
 
     const batch = yield* Effect.tryPromise({
-      // All-or-nothing on D1; one statement at a time on bun:sqlite, where a
-      // statement that fails leaves the ones before it written.
       try: () => commitBatchResults(db, statements),
       catch: (cause) => new AccountErasureDbError({ cause }),
     }).pipe(
@@ -608,21 +488,12 @@ export const requestErasure = <E = never>(
       Effect.result,
     );
     if (Result.isFailure(batch) || !batch.success) {
-      // Another request's deletion may have landed since the read above, or
-      // a cancel or hard delete may be under way. A job alone is not enough
-      // to answer from: on bun:sqlite another request's batch may be part
-      // way. The tombstone, written last, says the deletion its job stands
-      // for was written whole.
       const standing = yield* standingDeletion(accountId);
       if (standing === null) {
         return yield* Effect.fail(
           Result.isFailure(batch) ? batch.failure : new ErasureRaceLostError(),
         );
       }
-      // A standing job with this request's own `job_id`, after a batch whose
-      // call failed, is this batch, committed though its call failed: this
-      // request scheduled it. After a batch that wrote no tombstone, the job
-      // that stands is another request's.
       if (!Result.isFailure(batch) || standing.jobId !== jobId) {
         return {
           accountId,
@@ -633,8 +504,6 @@ export const requestErasure = <E = never>(
       }
     }
 
-    // Side-effect metrics outside the tx so a failed metric never aborts the
-    // soft-delete write.
     metricSecurityEventRecorded("account_deletion_scheduled");
     metricSessionSecurityInvalidation("session_revoke_all");
     metricAccountDeletionCompleted("soft", "user");
@@ -647,17 +516,13 @@ export const requestErasure = <E = never>(
     };
   }).pipe(withAccountDeletion("soft"));
 
-/** One field of a profile's entry in a restore record, for the `users` row being updated. */
 const restoredField = (record: string, field: "handle" | "displayName" | "avatarUrl"): SQL =>
   sql`(SELECT json_extract(r.value, ${sql.raw(`'$.${field}'`)}) FROM json_each(${record}, '$.profiles') r WHERE json_extract(r.value, '$.id') = ${users.id})`;
 
-/** A second name for `users`, for a statement on `users` that reads other profiles. */
 const otherProfile = alias(users, "other_profile");
 
-/** A second name for `app_enrollments`, for a statement on it that reads the account's other rows. */
 const otherEnrolment = alias(appEnrollments, "other_enrolment");
 
-/** A third name for `app_enrollments`, for the row of an app a cancel reopens. */
 const firstEnrolment = alias(appEnrollments, "first_enrolment");
 
 /**
@@ -687,23 +552,10 @@ const firstEnrolment = alias(appEnrollments, "first_enrolment");
  */
 export const cancelErasure = <E = never>(
   accountId: string,
-  /**
-   * Runs once the cancel is accepted — a job stands, inside its window, with
-   * no purge begun — and before anything is written, with the job it cancels
-   * (`jobId` null for a job written before jobs had one). The route records
-   * the withdrawal here; a caller re-applying a recorded one passes none.
-   */
   beforeWrite: (job: {
     readonly jobId: string | null;
     readonly at: number;
   }) => Effect.Effect<void, E> = () => Effect.void,
-  /**
-   * A withdrawal accepted before a database restore, applied again from its
-   * deletion record (`services/deletion-replay.ts`): cancels only the job it
-   * names (`jobId` null: a job written before jobs had an id), and only if
-   * that job's window was open at `asOf`, the unix milliseconds the
-   * withdrawal was accepted. The purge guard holds as for any cancel.
-   */
   only?: { readonly jobId: string | null; readonly asOf: number },
 ): Effect.Effect<{ cancelled: boolean }, AccountErasureDbError | E, Db> =>
   Effect.gen(function* () {
@@ -719,29 +571,10 @@ export const cancelErasure = <E = never>(
     const nowMs = only?.asOf ?? Date.now();
     const now = Math.floor(nowMs / 1_000);
 
-    // Cancellation is only honoured INSIDE the grace window and before any
-    // purge. Once `hardDeleteAt` has passed, the fan-out sweep may already be
-    // purging Pulse / Zap data — resurrecting the OSN account at that point
-    // would leave it half-erased downstream with no way to re-trigger the
-    // purge (the per-account purge ledger treats it as already processed).
-    // Checked here to answer the common case with no write, and again in the
-    // delete below.
     if (existing[0].hardDeleteAt <= now || existing[0].purgeStartedAt !== null) {
       return { cancelled: false };
     }
 
-    // The job goes first: the job this request read, by its `job_id`, and
-    // only while no sweep has claimed it, the window is open and the account
-    // is tombstoned, so a soft delete whose batch is part way on bun:sqlite
-    // keeps its job and finishes. A job written
-    // before `job_id` existed is named by its `soft_deleted_at`, and only
-    // while the job standing has no `job_id` either, so a cancel of it never
-    // removes a newer job. Every later statement runs only once no job stands,
-    // and the event only while the account row exists. The event's id is the
-    // job's own, so a job's cancellation is recorded once: a second cancel of
-    // the same job finds the id taken and writes nothing. So a refused cancel
-    // writes nothing, whether a sweep, another cancel or a new request came
-    // first.
     const { softDeletedAt, jobId, restore: record } = existing[0];
     yield* beforeWrite({ jobId, at: nowMs });
     const jobGone = notExists(
@@ -802,9 +635,6 @@ export const cancelErasure = <E = never>(
           .where(
             and(
               eq(users.accountId, accountId),
-              // Redacted: `deleted_<id suffix>`, alone or with the random
-              // tail the soft delete adds when another profile had that.
-              // `substr`, not LIKE, whose `_` matches any character.
               sql`substr(${users.handle}, 1, length(${redactedPrefix})) = ${redactedPrefix}`,
               sql`${handle} IS NOT NULL`,
               jobGone,
@@ -823,10 +653,6 @@ export const cancelErasure = <E = never>(
             ),
           ),
         db.delete(handleHolds).where(and(eq(handleHolds.accountId, accountId), jobGone)),
-        // One row per app reopens: the earliest the record names that is
-        // still closed at the soft delete's time, and only while the app has
-        // no open row. SQLite reads the WHERE of every row before it changes
-        // one, so the open-row check alone would reopen two such rows.
         db
           .update(appEnrollments)
           .set({ leftAt: null })
@@ -870,11 +696,7 @@ export const cancelErasure = <E = never>(
     }
 
     const released = yield* Effect.tryPromise({
-      // One batch on D1; one statement at a time on bun:sqlite.
       try: async () => {
-        // The names and handles go back before the tombstone clears, so a
-        // write that waits for a live account (a rename, a new profile) never
-        // lands between the two on bun:sqlite and is never written over.
         const [result] = canBatch(db)
           ? await db.batch([release, ...putBack, restore, audit])
           : await inOrder([release, ...putBack, restore, audit]);
@@ -923,14 +745,9 @@ export const getDeletionStatus = (
     };
   });
 
-// ---------------------------------------------------------------------------
-// Owned organisations — the deletion's open actions
-// ---------------------------------------------------------------------------
-
 /** What happens to an owned organisation at the hard delete. */
 export type OrganisationChoice = "transfer" | "successor" | "delete";
 
-/** The open action id of an owned organisation. */
 const ORGANISATION_ACTION_PREFIX = "osn:organisation:";
 
 export const organisationActionId = (orgId: string): string =>
@@ -967,12 +784,6 @@ export const organisationChoices = (org: OwnedOrganisation): ReadonlyArray<Organ
 export const organisationDefaultChoice = (org: OwnedOrganisation): "transfer" | null =>
   org.successor?.role === "admin" ? "transfer" : null;
 
-/**
- * The profile `orgId` passes to at the hard delete of `accountId`: the
- * successor named for it in `named` (a JSON object of organisation id to
- * profile id) while that profile is still a member from another account, else
- * the best successor ({@link successorRow}). NULL when there is none.
- */
 const successorOf = (orgId: SQL | AnySQLiteColumn, accountId: string, named: string): SQL =>
   sql`COALESCE(
     (SELECT m.profile_id FROM organisation_members m JOIN users u ON u.id = m.profile_id
@@ -1034,7 +845,6 @@ export const listOwnedOrganisations = (
     }));
   });
 
-/** Most members a preview offers as a named successor for one organisation. */
 const MAX_SUCCESSOR_CANDIDATES = 50;
 
 /** A member a `successor` answer may name. */
@@ -1107,21 +917,14 @@ export interface AppAction {
 /** What {@link checkErasureChoices} found. */
 export type ErasureChoicesCheck =
   | { readonly kind: "ok"; readonly choices: ErasureChoices }
-  /** An answer that names an action of the account and is not one of its choices. */
   | { readonly kind: "invalid"; readonly action: string }
-  /**
-   * An answer to an app action the fresh preview does not list: the preview
-   * changed under the person, and their answer would be lost.
-   */
   | { readonly kind: "stale" }
-  /** Actions with choices, no default and no answer: the person must choose. */
   | {
       readonly kind: "open";
       readonly organisations: ReadonlyArray<OwnedOrganisation>;
       readonly appActions: ReadonlyArray<AppAction>;
     };
 
-/** The app an answer's action id belongs to, if it is an app's. */
 const appOfAction = (action: string): AppPreview["app"] | null =>
   DELETION_APPS.find((entry) => action.startsWith(`${entry.app}:`))?.app ?? null;
 
@@ -1247,16 +1050,10 @@ export const checkErasureChoices = (
     return { kind: "ok", choices: Object.fromEntries(chosen) } as const;
   });
 
-// ---------------------------------------------------------------------------
-// Cross-service fan-out
-// ---------------------------------------------------------------------------
-
-/** A stored `choices` value that cannot be read: the fan-out of that job fails until it is fixed. */
 class StoredChoicesUnreadable extends Data.TaggedError("StoredChoicesUnreadable")<{
   readonly cause: unknown;
 }> {}
 
-/** Each stored answer's choice, by action id; anything else in the record is left out. */
 const storedAnswers = (
   stored: string | null,
 ): Effect.Effect<Record<string, { readonly choice: string }>, StoredChoicesUnreadable> =>
@@ -1277,7 +1074,6 @@ const storedAnswers = (
     catch: (cause) => new StoredChoicesUnreadable({ cause }),
   });
 
-/** What every app is sent about one job, before its own choices are picked out. */
 interface FanOutJobBody {
   readonly accountId: string;
   readonly profileIds: ReadonlyArray<string>;
@@ -1285,7 +1081,6 @@ interface FanOutJobBody {
   readonly deleteEverything: boolean;
 }
 
-/** The profile ids the fan-out read holds as a JSON array; anything else fails the job. */
 const readProfileIds = (
   stored: string,
 ): Effect.Effect<ReadonlyArray<string>, AccountErasureDbError> =>
@@ -1300,18 +1095,10 @@ const readProfileIds = (
     catch: (cause) => new AccountErasureDbError({ cause }),
   });
 
-/** The JSON path of `app`'s entry in `app_outcomes`. */
 const outcomePath = (app: DeletionAppEntry["app"]): string => `$.${app}`;
 
-/** `{ "status": "skipped" }`, as `app_outcomes` records an app the tier does not run. */
 const SKIPPED_OUTCOME = JSON.stringify({ status: "skipped" });
 
-/**
- * Marks the fan-out done with `entry`'s app and records what it reported, in
- * one statement, only while the mark still reads pending: a mark already set
- * is never overwritten, and neither is that app's outcome. Answers whether
- * this call wrote the mark.
- */
 const markAppDone = (
   entry: DeletionAppEntry,
   accountId: string,
@@ -1337,7 +1124,6 @@ const markAppDone = (
     return rowsChanged(marked) === 1;
   });
 
-/** Stamps the job's `fanout_failed_at`, so the next pass reads it after every job that has not failed. */
 const stampFanOutFailure = (accountId: string, nowSec: number): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -1358,19 +1144,6 @@ const stampFanOutFailure = (accountId: string, nowSec: number): Effect.Effect<vo
     ),
   );
 
-/**
- * Marks the account's purge as begun, before a sweep purges anything, and
- * answers whether the sweep may go on: true when this call wrote the mark —
- * the job still exists, no other sweep has marked it, its grace window has
- * passed by `nowSec`, and it carries no replay hold (a sweep that read the job
- * before the hold was written claims nothing). A cancel that comes after is refused; one that came
- * before has removed the job, and this answers false.
- *
- * For the hard delete (`appsDone`), the mark is written only while every
- * app's mark reads done. For the fan-out, each app in `skipped` (one the tier
- * does not run) is marked done, its outcome `skipped`, in the same statement:
- * no fan-out has written a mark on a job not yet claimed.
- */
 const claimPurge = (
   accountId: string,
   nowSec: number,
@@ -1408,7 +1181,6 @@ const claimPurge = (
     return rowsChanged(claimed) === 1;
   });
 
-/** Counts and logs an app the fan-out marked skipped. */
 const recordSkipped = (entry: DeletionAppEntry): Effect.Effect<void> =>
   Effect.suspend(() => {
     metricAccountDeletionFanout(entry.app, "skipped");
@@ -1417,13 +1189,6 @@ const recordSkipped = (entry: DeletionAppEntry): Effect.Effect<void> =>
     });
   });
 
-/**
- * Finishes the fan-out with one app: skipped where the tier does not run it,
- * sent and recorded where it does. Answers whether the app is finished; a
- * failure is counted and logged, with no ids, and the mark stays pending.
- * The result is counted only when this call wrote the mark: a mark another
- * pass wrote first, or a job gone since, counts nothing.
- */
 const finishApp = (
   config: DeletionAppsConfig,
   entry: DeletionAppEntry,
@@ -1470,7 +1235,6 @@ const finishApp = (
   );
 };
 
-/** A job as the fan-out reads it: its marks, its claim, and what every app is sent. */
 interface FanOutJob extends Pick<
   DeletionJob,
   | "accountId"
@@ -1481,21 +1245,11 @@ interface FanOutJob extends Pick<
   | "choices"
   | "deleteEverything"
 > {
-  /** The account's profile ids, a JSON array. */
   readonly profileIds: string;
 }
 
 const markOf = (job: FanOutJob, entry: DeletionAppEntry): number | null => job[entry.doneKey];
 
-/**
- * Runs the fan-out for one job: every app whose mark reads pending, all at
- * once. A job the sweep read unclaimed is claimed first ({@link claimPurge}),
- * at `nowSec`, the sweep's clock, and the claim marks each app the tier does
- * not run as skipped; if the claim answers false (a cancel landed since the
- * sweep read the job) nothing is sent. A job already claimed by an earlier
- * pass is not claimed again. When any app is not finished, the job's
- * `fanout_failed_at` is stamped and the next pass tries that app again.
- */
 const runFanOut = (
   job: FanOutJob,
   config: DeletionAppsConfig,
@@ -1522,10 +1276,6 @@ const runFanOut = (
     if (finished.some((done) => !done)) yield* stampFanOutFailure(job.accountId, nowSec);
   });
 
-// ---------------------------------------------------------------------------
-// Hard-delete sweeper
-// ---------------------------------------------------------------------------
-
 /** What a hard delete did. */
 export interface HardDeleteResult {
   /** False when a cancel landed first and nothing was deleted. */
@@ -1538,12 +1288,6 @@ export interface HardDeleteResult {
 
 const NOTHING_DELETED: HardDeleteResult = { deleted: false, transfers: [], orgsDeleted: 0 };
 
-/**
- * An organisation the account owned, as the hard delete's batch read it before
- * any of its writes: who it passes to (null when it is deleted), with that
- * profile's handle and account address, for the notices sent once the batch
- * has removed the account.
- */
 interface OwnedAtHardDelete {
   readonly orgId: string;
   readonly handle: string;
@@ -1552,21 +1296,12 @@ interface OwnedAtHardDelete {
   readonly successorEmail: string | null;
 }
 
-/** A hard delete and what its notices need: the organisations it read, and whether it removed the account row. */
 interface HardDeleteOutcome {
   readonly result: HardDeleteResult;
   readonly owned: ReadonlyArray<OwnedAtHardDelete>;
-  /** True only when this batch's `accounts` delete removed the row. */
   readonly accountRemoved: boolean;
 }
 
-/**
- * A job's stored `choices`, as the hard delete uses them: each named
- * successor by organisation id, and each organisation to delete. `transfer`
- * needs nothing: it is what happens with no answer. An action id that is not
- * an organisation's is ignored; anything else unreadable fails, as a failure
- * of this account alone.
- */
 const readStoredChoices = (stored: string | null) =>
   Effect.try({
     try: () => {
@@ -1596,17 +1331,11 @@ const readStoredChoices = (stored: string | null) =>
     catch: (cause) => new ErasureChoicesError({ cause }),
   });
 
-/** A log-safe summary of why an account's hard delete failed: the error's tag, never ids. */
 const failureSummary = (cause: Cause.Cause<unknown>) => ({
   defect: Cause.hasDies(cause),
   ...safeErrorSummary(Cause.squash(cause)),
 });
 
-/**
- * After a hard delete fails: logs it with no ids, counts it, and stamps the
- * job's `hard_delete_failed_at`, so the next pass reads it after every job
- * that has not failed. A failed stamp is logged and changes nothing else.
- */
 const recordHardDeleteFailure = (accountId: string, nowSec: number, cause: Cause.Cause<unknown>) =>
   Effect.gen(function* () {
     yield* Effect.logError("account.deletion hard delete failed", failureSummary(cause));
@@ -1629,12 +1358,6 @@ const recordHardDeleteFailure = (accountId: string, nowSec: number, cause: Cause
     );
   });
 
-/**
- * How many hard deletes in a row may fail before a pass stops: past that the
- * cause is more likely the database (an outage, or the Worker's per-invocation
- * query cap) than the accounts, and each further attempt would spend calls
- * and count a failure no account caused.
- */
 const HARD_DELETE_FAILURES_BEFORE_STOP = 3;
 
 /** Where the deletion's notices point, and the name they sign with. */
@@ -1645,26 +1368,18 @@ export interface DeletionNotices {
   readonly instanceName: string;
 }
 
-/** Most ownership notices one account's hard delete sends in a pass: one Resend batch. */
 const MAX_OWNERSHIP_NOTICES = 100;
 
-/**
- * Most ownership notices one account's hard delete sends in a pass on a
- * transport with no batch send, where each is a subrequest of its own.
- */
 const MAX_SINGLE_OWNERSHIP_NOTICES = 10;
 
-/** How long a hard delete's notice send may take before the sweep gives up on it. */
 const NOTICE_SEND_TIMEOUT = "10 seconds";
 
-/** The app's name as people know it, for the kept items an app reported. */
 const APP_NAMES = new Map<string, string>([
   ["pulse", "Pulse"],
   ["zap", "Zap"],
   ["cire", "Cire"],
 ]);
 
-/** Each handle a restore record holds, as the profiles had them before the soft delete. */
 const heldHandles = (restore: string | null): string[] => {
   if (restore === null) return [];
   try {
@@ -1679,10 +1394,6 @@ const heldHandles = (restore: string | null): string[] => {
   }
 };
 
-/**
- * What each app reported it keeps, from `app_outcomes`. A value that does not
- * read as the contract wrote it is left out: the notice still goes.
- */
 const keptByApps = (stored: string | null): KeptAfterDeletion[] => {
   if (stored === null) return [];
   try {
@@ -1713,16 +1424,6 @@ const keptByApps = (stored: string | null): KeptAfterDeletion[] => {
   }
 };
 
-/**
- * After a hard delete removed the account: `account-deleted` to the address it
- * had and, alongside it, `organisation-ownership-received` to each member an
- * organisation passed to — at most {@link MAX_OWNERSHIP_NOTICES} in one batch,
- * or {@link MAX_SINGLE_OWNERSHIP_NOTICES} one by one on a transport with no
- * batch send. Best effort: each send gives up after
- * {@link NOTICE_SEND_TIMEOUT}, a failure is logged with the template alone,
- * never an address or an id, and the sweep goes on. The account is gone by
- * then, so a send that gives up loses only its email.
- */
 const sendHardDeleteNotices = (
   mailer: EmailServiceImpl,
   notices: DeletionNotices,
@@ -1820,16 +1521,8 @@ export const runHardDeleteSweep = (
     const { db } = yield* Db;
     const batchSize = opts.batchSize ?? 100;
     const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1_000);
-    // The notices go only where the caller provides a transport and says
-    // where the app is; a sweep without either still erases, and mails
-    // nothing.
     const mailer = yield* Effect.serviceOption(EmailService);
 
-    // The gating predicate is in SQL, not a filter after the read: a handful
-    // of permanently-stuck apps (a pending mark) would otherwise fill the
-    // batch and starve the rows whose fan-out is complete. SQLite uses the
-    // `deletion_jobs_hard_delete_idx` for `hard_delete_at` and checks the
-    // marks row by row; the candidate set is only in-flight deletions.
     const ready = yield* Effect.tryPromise({
       try: () =>
         db
@@ -1837,8 +1530,6 @@ export const runHardDeleteSweep = (
             accountId: deletionJobs.accountId,
             purgeStartedAt: deletionJobs.purgeStartedAt,
             choices: deletionJobs.choices,
-            // What the account-deleted notice needs, read now: the job and
-            // the account go in the hard delete's batch.
             email: accounts.email,
             restore: deletionJobs.restore,
             appOutcomes: deletionJobs.appOutcomes,
@@ -1927,12 +1618,6 @@ export const hardDeleteAccount = (
 
 const successorAccount = alias(accounts, "successor_account");
 
-/**
- * {@link hardDeleteAccount}, with what its notices need: each owned
- * organisation and where it went, read by the batch's first statement, and
- * whether the batch removed the account row (a second pass over an account
- * already gone removes nothing, and sends nothing).
- */
 const hardDeleteWithOutcome = (
   job: Pick<DeletionJob, "accountId" | "purgeStartedAt" | "choices">,
   nowSec: number,
@@ -1952,10 +1637,6 @@ const hardDeleteWithOutcome = (
     const namedJson = JSON.stringify(Object.fromEntries(named));
     const kept = notInArray(organisations.id, jsonEachIn(deletes));
 
-    // 0. Each owned organisation and who it passes to, by the transfer's own
-    //    rule, read before any statement writes, as `promote` reads it: the
-    //    notices sent once the account is gone. No query of its own: it rides
-    //    the batch.
     const ownedNow = db
       .select({
         orgId: organisations.id,
@@ -1974,8 +1655,7 @@ const hardDeleteWithOutcome = (
         orgId: ownedNow.orgId,
         handle: ownedNow.handle,
         successorProfileId: ownedNow.successorProfileId,
-        // Named apart: D1 answers a batched select keyed by column name, and
-        // the organisation's own `handle` would fold over the profile's.
+        // WARNING: D1 keys a batched select's rows by column name, so the profile's `handle` must be aliased apart from the organisation's or it folds over it.
         successorHandle: sql<string | null>`${successorProfile.handle}`.as("successor_handle"),
         successorEmail: sql<string | null>`${successorAccount.email}`.as("successor_email"),
       })
@@ -1983,9 +1663,6 @@ const hardDeleteWithOutcome = (
       .leftJoin(successorProfile, eq(successorProfile.id, ownedNow.successorProfileId))
       .leftJoin(successorAccount, eq(successorAccount.id, successorProfile.accountId));
 
-    // 1. The successor of each organisation that will pass on becomes an
-    //    admin, if a member. The same rule as the transfer below, read before
-    //    either writes: an admin stays an admin, so both agree.
     const promote = db
       .update(organisationMembers)
       .set({ role: "admin" })
@@ -1999,13 +1676,10 @@ const hardDeleteWithOutcome = (
               AND o.id NOT IN ${jsonEachIn(deletes)})`,
         ),
       );
-    // 2. Each organisation that has a successor passes to it.
     const transfer = db
       .update(organisations)
       .set({
         ownerId: successorOf(organisations.id, accountId, namedJson),
-        // The new owner received it by succession, and may decline it for
-        // `OWNERSHIP_DECLINE_WINDOW_SECONDS` from now.
         ownerInheritedAt: nowSec,
         updatedAt: new Date(nowSec * 1_000),
       })
@@ -2017,7 +1691,6 @@ const hardDeleteWithOutcome = (
         ),
       )
       .returning({ orgId: organisations.id, ownerProfileId: organisations.ownerId });
-    // 3, 4. Every organisation still owned goes, its memberships first.
     const stillOwned = db
       .select({ id: organisations.id })
       .from(organisations)
@@ -2030,15 +1703,7 @@ const hardDeleteWithOutcome = (
       .where(inArray(organisations.ownerId, profiles))
       .returning({ id: organisations.id });
 
-    // Profile-scoped child rows (FK order), then the profiles, then
-    // account-scoped rows, with the `accounts` row deleted LAST.
     const rest: BatchItem<"sqlite">[] = [
-      // 5. The graph, the account's memberships in organisations it does not
-      //    own, and its OIDC provider records (Art. 17). `oauth_consents`
-      //    names every relying party the user linked;
-      //    `oauth_authorization_codes` is a live grant in flight, and a
-      //    deletion mid-flow takes it too. Both carry a `profile_id`
-      //    referencing `users.id`, so they go before the profiles.
       db
         .delete(connections)
         .where(
@@ -2053,35 +1718,18 @@ const hardDeleteWithOutcome = (
       db.delete(organisationMembers).where(inArray(organisationMembers.profileId, profiles)),
       db.delete(oauthConsents).where(eq(oauthConsents.accountId, accountId)),
       db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.accountId, accountId)),
-      // 6. The profiles, then the account's sessions, rotation records and
-      //    credentials. Each references the account, so one left behind
-      //    fails the batch on the foreign key.
       db.delete(users).where(eq(users.accountId, accountId)),
       db.delete(sessions).where(eq(sessions.accountId, accountId)),
       db.delete(rotatedSessions).where(eq(rotatedSessions.accountId, accountId)),
       db.delete(passkeys).where(eq(passkeys.accountId, accountId)),
       db.delete(recoveryCodes).where(eq(recoveryCodes.accountId, accountId)),
       db.delete(totpCredentials).where(eq(totpCredentials.accountId, accountId)),
-      // 7. The app enrolments, open and closed: they name the account.
       db.delete(appEnrollments).where(eq(appEnrollments.accountId, accountId)),
-      // 8. The handle holds outlive the account by 30 days, keyed by digest
-      //    alone.
       db
         .update(handleHolds)
         .set({ accountId: null, releaseAt: nowSec + HANDLE_HOLD_AFTER_ERASURE_SECONDS })
         .where(eq(handleHolds.accountId, accountId)),
-      // 9. The job and the clients the account registered; the account goes
-      //    last, below. The job goes only while every app's mark still reads
-      //    done; otherwise it stays, the `accounts` delete fails on the job's
-      //    foreign key, and D1 rolls the whole batch back, so the fan-out
-      //    reaches every app before the account is erased.
       db.delete(deletionJobs).where(and(eq(deletionJobs.accountId, accountId), allAppsDone())),
-      // Clients the account REGISTERED (owner side): disable them and
-      // sever the ownership link. The rows themselves stay — other users'
-      // consents reference them by client_id, and once unlinked they hold
-      // no personal data — but a client whose steward is gone must stop
-      // authorising (disabled reads as absent everywhere). A client its
-      // owner disabled earlier keeps the time they did.
       db
         .update(oauthClients)
         .set({
@@ -2090,25 +1738,12 @@ const hardDeleteWithOutcome = (
         })
         .where(eq(oauthClients.ownerAccountId, accountId)),
     ];
-    // Last, the account. Its RETURNING says whether this batch removed it, so
-    // a pass over an account already gone sends no notice.
-    //
-    // Kept on purpose, as security records (Art. 6(1)(c)+(f)), for the
-    // retention window wiki/compliance/retention.md sets for each:
-    //   - security_events   — 12 months
-    //   - email_changes     — 90 days
-    // Both retain the now-orphaned `account_id`. PII linkage is broken
-    // because `users.handle` was redacted at soft-delete and the
-    // `accounts.email` row is gone here.
     const dropAccount = db
       .delete(accounts)
       .where(eq(accounts.id, accountId))
       .returning({ id: accounts.id });
 
     const { owned, transfers, dropped, removed } = yield* Effect.tryPromise({
-      // Atomic batch on D1; one statement at a time on bun:sqlite. Either
-      // way the owned read's rows and the transfer's, the organisation
-      // delete's and the account delete's RETURNING rows come back.
       try: async () => {
         if (canBatch(db)) {
           const results = await db.batch([
@@ -2162,16 +1797,8 @@ export const deletionSweepMaxJobs = (raw: string | undefined): number | "invalid
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 200 ? parsed : "invalid";
 };
 
-/** An app's oldest unfinished job past this age is logged as overdue. */
 const FANOUT_OVERDUE_SECONDS = 86_400;
 
-/**
- * Records, for each app, how long ago its oldest unfinished job became due
- * (0 when it has none), and logs an app whose oldest is more than a day old.
- * A job a replay after a database restore holds is left out of the ages, and
- * counted: while any due job is held, every run logs how many, until the
- * operator releases them. One read over every due job.
- */
 const recordOldestPending = (nowSec: number): Effect.Effect<void, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -2248,10 +1875,6 @@ export const runFanOutRetrySweep = (opts: {
                 purgeStartedAt: deletionJobs.purgeStartedAt,
                 choices: deletionJobs.choices,
                 deleteEverything: deletionJobs.deleteEverything,
-                // The job's own account, qualified: a select that reads one
-                // table writes a column in a `sql` field bare, and a bare
-                // `"account_id"` inside this subquery would bind to `p`'s own,
-                // naming every profile in the database.
                 profileIds: sql<string>`(SELECT json_group_array(p.id) FROM users p WHERE p.account_id = ${sql`${deletionJobs.accountId}`})`,
               })
               .from(deletionJobs)
@@ -2268,9 +1891,6 @@ export const runFanOutRetrySweep = (opts: {
       { concurrency: "unbounded" },
     );
 
-    // Each job's failure, a defect included, is logged with no ids and
-    // stamped on its job, so the next pass reads it after every job that has
-    // not failed; the next job still runs.
     yield* Effect.forEach(
       pending,
       (job) =>
@@ -2285,10 +1905,6 @@ export const runFanOutRetrySweep = (opts: {
     );
     return { retried: pending.length };
   });
-
-// ---------------------------------------------------------------------------
-// External callback — Pulse / Zap notify osn-api that "leave-app" is done
-// ---------------------------------------------------------------------------
 
 /**
  * Marks an account's enrollment as left from the app side. Called via the

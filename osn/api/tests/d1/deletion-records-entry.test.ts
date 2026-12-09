@@ -16,14 +16,6 @@ import { createAuthService } from "../../src/services/auth";
 import { createProfileService } from "../../src/services/profile";
 import { createFakeNamespace } from "../helpers/coordination-namespace";
 
-/**
- * The Worker's own `fetch` hands its `DELETION_RECORDS` binding to the routes,
- * so a profile deletion lands in the bucket production binds. Every other
- * deletion-record test builds the routes with an in-memory store, and the
- * end-to-end suite runs the Bun entry, so without this a broken binding would
- * show first as every deletion answering 503 on dev.
- */
-
 setDefaultTimeout(30_000);
 
 const ORIGIN = "http://localhost:5173";
@@ -64,8 +56,6 @@ afterAll(async () => {
 
 describe("the Worker entry's deletion records", () => {
   it("records a profile deletion in the bucket bound as DELETION_RECORDS", async () => {
-    // An account with two profiles, written to the same D1 database, and an
-    // access token signed with the key the Worker reads from `env`.
     const layer = Layer.merge(makeDbD1Live(env.DB as D1Database), makeLogEmailLive().layer);
     const built = await buildAppDeps(env as Record<string, string | undefined>, {
       coordination: () => createInMemoryCoordination(),

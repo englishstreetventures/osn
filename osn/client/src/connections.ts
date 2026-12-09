@@ -1,16 +1,3 @@
-/**
- * OIDC connections client — the apps this account has authorised through the
- * OSN OpenID Connect provider.
- *
- * Drives Settings → Connected apps: list the third-party (and first-party)
- * relying parties the user has consented to, and revoke one. Revoking marks
- * the consent row and kills any authorization code in flight for the pair, so
- * the app's next sign-in gets `consent_required` (Art. 7(3): revoking must be
- * as easy as granting).
- *
- * Access-token authed like every other settings surface.
- */
-
 import { OsnApiError } from "./api-error";
 import { reach, readJson, responseError } from "./auth-fetch";
 import type { AuthFetch } from "./runtime";

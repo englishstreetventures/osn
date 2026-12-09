@@ -23,7 +23,6 @@ describe("createRecommendationClient", () => {
     await client.suggestConnections();
     const call = vi.mocked(fetch).mock.calls[0]!;
     expect(call[0]).toBe(`${base}/connections`);
-    // `authFetch` supplies the token; the cookie stays home on these routes.
     expect(new Headers((call[1] as RequestInit).headers).get("authorization")).toBeNull();
     expect((call[1] as RequestInit).credentials).toBe("same-origin");
   });

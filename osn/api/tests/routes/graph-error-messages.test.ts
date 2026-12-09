@@ -1,11 +1,3 @@
-/**
- * The graph routes' error contract. Handlers run service effects through
- * `ManagedRuntime.runPromise`, which rejects with a `FiberFailure`, not the
- * tagged error. `makeSafeError` unwraps it, so a business-rule refusal
- * ("Connection already exists", "Cannot connect to yourself") reaches the
- * client with its own message, and anything else reads "Request failed".
- */
-
 import type { Db } from "@osn/db/service";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
@@ -115,8 +107,6 @@ describe("graph route error messages", () => {
       auth.issueTokens(user.id, user.accountId, user.email, user.handle, user.displayName),
     );
 
-    // Break the graph tables underneath the service so the send path fails
-    // with a DatabaseError rather than a tagged business-rule error.
     sqlite.run("DROP TABLE connections");
 
     const res = await brokenApp.handle(
@@ -129,7 +119,6 @@ describe("graph route error messages", () => {
     const raw = await res.text();
     const body = JSON.parse(raw) as { error?: string };
     expect(body.error).toBe("Request failed");
-    // The SQLite failure detail must never reach the client.
     expect(raw).not.toContain("no such table");
     expect(raw).not.toContain("SQLITE");
   });

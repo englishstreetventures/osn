@@ -23,7 +23,7 @@ packages:
   - "@osn/api"
   - "@zap/api"
   - "@cire/api"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-09
 ---
 
 # Backend Code Patterns
@@ -209,6 +209,18 @@ the Workers trace mirror (`osnLoggerLayer`), installs `ctx.tracing` at the top
 of `fetch` and `scheduled`, and sets `includeObservabilityPlugin: false` (the
 per-request plugin times requests with `process.hrtime.bigint()`, which workerd
 has only as a `nodejs_compat` polyfill). See [[logging]] and [[tracing]].
+
+**Every route factory gets the shared auth config.** `createApp` (`osn/api/src/app.ts`) joins `authConfig` with the coordination stores — the step-up jti store, the passkey challenge claims, the ceremony stores — into `sharedAuthConfig`, and hands that to every factory. A factory given the bare `authConfig` builds its auth service on in-memory defaults, so its step-up guard is single-use only within one isolate, not across all of them.
+
+### Elysia behaviour osn-api works around
+
+- **Response schemas strip and refuse.** Elysia checks a body against the route's `response:` schema before sending it: a key the schema does not declare is deleted, and a value of the wrong type turns the answer into a 500. The check runs on the value before serialisation, so a `Date` never passes `t.String({ format: "date-time" })`; call `toISOString()` first (`osn/api/src/routes/response-schemas.ts`, `routes/auth/response-schemas.ts`). A wrong schema loses data with no error.
+- **JWK schemas allow extra members.** The JWKS schemas in `routes/auth/well-known.ts` and `routes/arc-jwks.ts` set `additionalProperties`, because a JWK member the schema forgot would be deleted and leave a relying party or app unable to import the key.
+- **A stream declares no 200 schema.** `GET /account/export` (`routes/account-export.ts`) lists its 200 in `detail.responses` only: a schema on 200 would make Elysia try to check, and so consume, the NDJSON stream.
+- **A schema refusal answers before the handler.** `POST /token` checks `profile_id` in the handler, not the schema, so a bad value can still retract the session marker.
+- **`aot: false` on Workers.** Elysia's ahead-of-time compiler uses `new Function`, which workerd forbids; the flag set on the root app reaches every plugin composed with `.use()`.
+- **CORS `exposeHeaders`.** The plugin's default exposes only request header names, so `createApp` lists each response header an app reads across origins: `Content-Disposition` (the export's file name, read by `@osn/client`'s `exportAccount`) and `Retry-After` (the client's pause after a refused grant). A new one goes on that list.
+- **OpenAPI plugin.** Its static-asset rule drops any path with a dot in it, which would hide `/.well-known/openid-configuration` and `/.well-known/jwks.json`, so osn-api sets `staticFile: false`. Its `exclude.paths` matches with `includes` and ignores RegExp entries, so `osn/api/scripts/generate-openapi.ts` drops the internal prefixes (`/internal/`, `/graph/internal/`, `/organisations/internal/`) itself.
 
 ## Error Handling Pattern
 

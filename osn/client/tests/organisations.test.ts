@@ -8,7 +8,6 @@ const authFetch = authFetchSpy();
 const client = createOrgClient({ issuerUrl: "https://osn.example.com", authFetch });
 const base = "https://osn.example.com/organisations";
 
-/** An organisation as the routes answer with it. */
 const ORGANISATION = {
   handle: "acme",
   name: "Acme",
@@ -33,7 +32,6 @@ describe("createOrgClient — listing & reads", () => {
     await client.listMyOrgs();
     const call = vi.mocked(fetch).mock.calls[0]!;
     expect(call[0]).toBe(base);
-    // `authFetch` supplies the token; the cookie stays home on these routes.
     expect(new Headers((call[1] as RequestInit).headers).get("authorization")).toBeNull();
     expect((call[1] as RequestInit).credentials).toBe("same-origin");
   });

@@ -18,11 +18,6 @@ import { applySchema } from "../src/testing";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");
-  // Derived from the live Drizzle schema, never a hand-written mirror: a local
-  // CREATE TABLE drifts silently, and a seed test that builds its own tables
-  // fails on any column change it has no opinion about. `applySchema` also
-  // turns foreign keys ON, so the insert order below is checked against the
-  // constraints production actually enforces.
   applySchema(sqlite);
   return drizzle({ client: sqlite });
 }
@@ -40,7 +35,6 @@ describe("buildSeedUsers", () => {
 
 describe("seedProfileRows", () => {
   it("leaves a seeded default plain when its account already has another default", async () => {
-    // An account holds one default profile, and its index refuses a second.
     const db = createTestDb();
     const now = new Date();
     await db.insert(schema.accounts).values(buildSeedAccounts(now)).onConflictDoNothing();
@@ -70,9 +64,6 @@ describe("seedProfileRows", () => {
   });
 });
 
-// A seed writes its rows directly, past osn-api's checks, so each seeded
-// display name goes through the rule itself, and a name the rule would refuse
-// or change stops the seed.
 describe("seedDisplayName", () => {
   it.each([
     ["a right-to-left override", "\u202Enimda", "hidden"],
@@ -111,10 +102,6 @@ describe("buildSeedConnections", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Idempotency
-// ---------------------------------------------------------------------------
-
 describe("seed idempotency", () => {
   it("inserting all seed data twice does not duplicate rows", async () => {
     const db = createTestDb();
@@ -133,7 +120,6 @@ describe("seed idempotency", () => {
       .values(buildSeedServiceAccounts(now))
       .onConflictDoNothing();
 
-    // Second run — onConflictDoNothing must prevent duplicates.
     await db.insert(schema.accounts).values(buildSeedAccounts(now)).onConflictDoNothing();
     await db.insert(schema.users).values(buildSeedUsers(now)).onConflictDoNothing();
     await db.insert(schema.connections).values(buildSeedConnections(now)).onConflictDoNothing();

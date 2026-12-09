@@ -7,18 +7,6 @@ import { Miniflare } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-/**
- * Migration 20261126014432_end_passkeyless_sessions, on a real D1 database. It ends the
- * ordinary sessions of every account that holds no passkey, and nothing else —
- * not a session of an account with a passkey, not a restricted session (a
- * recovery's or a sign-up's), and no session of an account with a deletion
- * job, whose kept session may be its only way to cancel. No other table
- * changes.
- *
- * The database is built from the migration files up to the one under test,
- * and the rows are stored before it runs, as a deployed database holds them.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -26,7 +14,6 @@ const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "drizzle");
 const END = "20261126014432_end_passkeyless_sessions.sql";
 
 const CHAIN = listMigrations(MIGRATIONS_DIR);
-/** The chain before the migration: the database it meets. */
 const BEFORE_END = CHAIN.slice(0, CHAIN.indexOf(END));
 
 const statementsOf = (file: string): readonly string[] =>
@@ -52,7 +39,6 @@ const addPasskey = (d1: D1Database, id: string, accountId: string) =>
     .bind(id, accountId, `cred_${id}`)
     .run();
 
-/** A session; `restrictedUntil` set makes it a restricted one, with `amr` as its record. */
 const addSession = (
   d1: D1Database,
   id: string,
@@ -91,19 +77,14 @@ beforeAll(async () => {
   expect(CHAIN).toContain(END);
   for (const file of BEFORE_END) await applyFile(d1, file);
 
-  // An account with a passkey: its sessions are its own business.
   await addAccount(d1, "acc_keyed");
   await addPasskey(d1, "pk_keyed", "acc_keyed");
   await addSession(d1, "ses_keyed", "acc_keyed");
-  // An account with none, signed in the way a sign-up before this release
-  // left it, beside a sign-up's restricted session and a recovery's.
   await addAccount(d1, "acc_bare");
   await addSession(d1, "ses_bare_a", "acc_bare");
   await addSession(d1, "ses_bare_b", "acc_bare");
   await addSession(d1, "ses_bare_signup", "acc_bare", { until: 900, amr: "signup" });
   await addSession(d1, "ses_bare_recovery", "acc_bare", { until: 900, amr: "otp" });
-  // An account with none and a deletion job, as a job written before the
-  // restore record leaves it: the kept session is how it cancels.
   await addAccount(d1, "acc_leaving");
   await addSession(d1, "ses_leaving", "acc_leaving");
   await d1

@@ -1,13 +1,3 @@
-/**
- * A passkey row no authenticator holds, for a test whose subject is not the
- * passkey but which needs the account's ordinary sessions to count: an
- * account with no passkey and no deletion job holds none
- * (`ordinarySessionAllowed` in `src/services/auth/sessions.ts`), so its
- * sessions neither renew at `/token` nor sign in at `/authorize`. The public
- * key is not a key, so no assertion verifies against it, and the row's
- * provenance is `webauthn`, as an account's own first passkey's is.
- */
-
 import type { Database } from "bun:sqlite";
 
 import { passkeys, sessions } from "@osn/db/schema";

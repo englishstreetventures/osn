@@ -31,9 +31,6 @@ describe("createOriginGuard", () => {
   });
 
   it("exempts a service-secret POST under /graph/internal (Authorization: Bearer)", () => {
-    // Service registration from pulse-api and zap-api. They send no Origin,
-    // and pulse-api swallows a failed registration at boot, so nothing else
-    // would notice this exemption going away.
     const ctx = makeContext(
       "POST",
       "http://localhost:4000/graph/internal/register-service",
@@ -55,10 +52,6 @@ describe("createOriginGuard", () => {
     }
   });
 
-  // The internal prefixes skip the Origin check only for a request that
-  // carries credentials. A browser can attach a cookie cross-site but not an
-  // Authorization header, so a credential-less request there is checked like
-  // any other route.
   it("checks Origin on a POST under /internal that carries no Authorization", () => {
     const ctx = makeContext("POST", "http://localhost:4000/internal/step-up/verify");
     const result = guard(ctx) as { error: string };
@@ -91,8 +84,6 @@ describe("createOriginGuard", () => {
     expect(result.error).toBe("forbidden");
   });
 
-  // A PUT is state-changing like a POST or a DELETE: a browser request to
-  // the scope renewal without the service secret is Origin-checked.
   it("checks Origin on a PUT of a service's scopes that carries no Authorization", () => {
     const ctx = makeContext("PUT", "http://localhost:4000/graph/internal/service-scopes/cire-api");
     const result = guard(ctx) as { error: string };
@@ -206,8 +197,6 @@ describe("createOriginGuard", () => {
   });
 
   it("still rejects a literal `null` Origin", () => {
-    // A sandboxed iframe sends `Origin: null`, which must never match an
-    // allowlist entry regardless of scheme.
     const ctx = makeContext("POST", "http://localhost:4000/handle/alice", "null");
     const result = guard(ctx) as { error: string };
     expect(ctx.set.status).toBe(403);
@@ -215,8 +204,6 @@ describe("createOriginGuard", () => {
   });
 
   it("rejects an origin that merely has an allowed origin as a string prefix", () => {
-    // `http://localhost:5173.evil.com` starts with the allowed origin as a
-    // substring — the guard must match the whole origin, not a prefix.
     const ctx = makeContext(
       "POST",
       "http://localhost:4000/handle/alice",

@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { AccountClient, StepUpClient } from "@osn/client";
 import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -8,8 +7,6 @@ import { dialogDescription } from "./helpers/dialog";
 import { DETAILS, WAIT, alertsText, apiError } from "./helpers/errors";
 import { withoutAnimations } from "./helpers/motion";
 
-// The step-up sheet closes at once, as under reduced motion, and hands its
-// outcome over then (`helpers/motion.ts`).
 withoutAnimations();
 
 interface AccountStub {
@@ -71,7 +68,6 @@ describe("ChangeEmailForm", () => {
     ));
   }
 
-  /** From the address field to the step-up: the link sent, then confirmed elsewhere. */
   async function toStepUp() {
     account.changeEmailBegin.mockResolvedValue(CHANGE_REQUEST);
     account.changeEmailStatus.mockResolvedValue({ status: "confirmed" });
@@ -90,7 +86,6 @@ describe("ChangeEmailForm", () => {
     window.dispatchEvent(new Event("focus"));
   }
 
-  // The sheet says why, in one line under its title.
   it("says why on the step-up sheet once the new address is confirmed", async () => {
     account.changeEmailBegin.mockResolvedValue(CHANGE_REQUEST);
     account.changeEmailStatus.mockResolvedValue({ status: "confirmed" });
@@ -143,7 +138,6 @@ describe("ChangeEmailForm", () => {
     },
   );
 
-  // The button holds focus through its wait: `busy`, not `disabled`.
   it("keeps Send a link busy, not disabled, while it sends", async () => {
     account.changeEmailBegin.mockReturnValue(new Promise(() => {}));
     mount();
@@ -157,8 +151,6 @@ describe("ChangeEmailForm", () => {
     expect(account.changeEmailBegin).toHaveBeenCalledTimes(1);
   });
 
-  // A refused complete goes back to the wait with the map's sentence; the
-  // poll then says whether the request can still be completed.
   it("reads a refused complete in the wait, without the server's text", async () => {
     account.changeEmailComplete.mockRejectedValue(
       apiError("PLANTED-complete-429", 429, "rate_limited"),

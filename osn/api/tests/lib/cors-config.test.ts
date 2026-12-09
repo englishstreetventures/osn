@@ -47,8 +47,6 @@ describe("resolveCorsOrigins", () => {
   });
 
   it("never allowlists a literal `null` origin", () => {
-    // Nothing needs `null` — allowlisting it would admit every sandboxed
-    // iframe on the web.
     expect(resolveCorsOrigins({}, false)).not.toContain("null");
     expect(resolveCorsOrigins({ OSN_CORS_ORIGIN: "https://app.example.com" }, true)).not.toContain(
       "null",

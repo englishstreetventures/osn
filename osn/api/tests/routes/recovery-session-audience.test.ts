@@ -1,19 +1,3 @@
-/**
- * Route-level pins on the `osn-recovery` audience.
- *
- * The service-level tests prove `verifyAccessToken` rejects the audience. These
- * prove the rejection actually reaches the wire at every route that could turn a
- * restricted session into something more, and that the two enrolment routes
- * which DO accept it accept it for the right reason. The third reader,
- * `POST /login/recovery/end`, only ends the token's own session; its pins are
- * in `recovery-end.test.ts`.
- *
- * Every test carries an ordinary-access-token control, because a 401 is also
- * what a broken harness returns.
- *
- * See `wiki/osn/account-recovery-factors.md` §B.
- */
-
 import { passkeys, sessions } from "@osn/db/schema";
 import type { Db } from "@osn/db/service";
 import { eq } from "drizzle-orm";
@@ -28,13 +12,8 @@ import { createAuthService } from "../../src/services/auth";
 import { ACCESS_TOKEN_AUDIENCE } from "../../src/services/auth/constants";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
-// Wrapped factory (trust XFF under app.handle). See helpers/routes.
 import { createAuthRoutes } from "../helpers/routes";
 
-// `/passkey/register/complete` runs a real WebAuthn attestation through
-// `@simplewebauthn/server`, which no route test can produce. Only the verifier
-// is stubbed, so `/begin` still plants a real challenge and the route composition
-// under test — principal, caller classification, lift — is untouched.
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   return {
@@ -56,10 +35,8 @@ vi.mock("@simplewebauthn/server", async (importOriginal) => {
   };
 });
 
-/** Matches the route factories' default: no TLS locally, so no `__Host-` prefix. */
 const COOKIE_CONFIG = { secure: false } as const;
 
-/** The body `/passkey/register/complete` takes; the attestation is stubbed above. */
 const FAKE_ATTESTATION = {
   id: "x",
   rawId: "x",
@@ -97,7 +74,6 @@ describe("the osn-recovery audience at the route boundary", () => {
   const runWithLayer = <A>(eff: Effect.Effect<A, unknown, Db>): Promise<A> =>
     Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
 
-  /** An account holding both kinds of token, so every test has its own control. */
   async function tokensFor(email: string, handle: string) {
     const user = await runWithLayer(auth.registerProfile(email, handle));
     const ordinary = await runWithLayer(
@@ -117,19 +93,15 @@ describe("the osn-recovery audience at the route boundary", () => {
       user,
       ordinary: ordinary.accessToken,
       restricted: restricted.accessToken,
-      // The opaque half of the recovery session, for the routes that need the
-      // cookie as well as the bearer.
       restrictedRefresh: restricted.refreshToken,
     };
   }
 
-  /** The `Cookie` header a recovery route's `Set-Cookie` produces. */
   const cookieHeaderFor = (refreshToken: string): string =>
     buildSessionCookies(refreshToken, COOKIE_CONFIG)
       .map((c) => c.split(";")[0])
       .join("; ");
 
-  /** Seeds one credential, so the account is past the step-up gate's trigger. */
   const seedPasskey = (accountId: string, id: string, credentialId: string) =>
     runWithLayer(
       Effect.promise(() =>
@@ -150,12 +122,6 @@ describe("the osn-recovery audience at the route boundary", () => {
         }),
       ),
     );
-
-  // ---------------------------------------------------------------------------
-  // The three routes that call `verifyAccessToken` directly rather than through
-  // `resolveAccessTokenPrincipal`. Each is its own copy of the check, so each
-  // is its own way to fail open.
-  // ---------------------------------------------------------------------------
 
   it("graph refuses a recovery bearer", async () => {
     const { ordinary, restricted } = await tokensFor("ra-graph@example.com", "ragraph");
@@ -210,18 +176,8 @@ describe("the osn-recovery audience at the route boundary", () => {
     expect(allowed.status).toBe(200);
   });
 
-  // ---------------------------------------------------------------------------
-  // The two routes that re-mint. These matter most: both turn one credential
-  // into another, so accepting the recovery audience at either would launder a
-  // restricted session into a full one in a single call.
-  // ---------------------------------------------------------------------------
-
   it("POST /profiles/switch refuses a recovery bearer", async () => {
-    // It mints a fresh access token on the ORDINARY audience from whatever
-    // token authenticated the call — so this gate is the only thing between a
-    // recovery token and a full one.
     const { user, ordinary, restricted } = await tokensFor("ra-switch@example.com", "raswitch");
-    // A passkey, so the ordinary control's session may mint at all.
     await seedPasskey(user.accountId, "pk_raswitch0001", "ra-switch-credential");
     const body = JSON.stringify({ profile_id: user.id });
 
@@ -245,20 +201,12 @@ describe("the osn-recovery audience at the route boundary", () => {
   });
 
   it("POST /login/cross-device/:id/approve refuses a recovery bearer", async () => {
-    // The worst of the two. Approval issues a full, unrestricted session for
-    // ANOTHER device, so without this gate a restricted session becomes an
-    // unrestricted one on hardware of the caller's choosing.
     const { user, ordinary, restricted } = await tokensFor("ra-cdl@example.com", "racdl");
-    // A passkey, so the ordinary control's session may approve at all.
     await seedPasskey(user.accountId, "pk_racdl0000001", "ra-cdl-credential");
 
     const begun = await authApp.handle(
       new Request("http://localhost/login/cross-device/begin", { method: "POST" }),
     );
-    // The wire field is `cdlSecret` (it matches the log-redaction deny-list);
-    // the approve body calls it `secret`. Reading the wrong one produces a 422
-    // from body validation BEFORE the auth check, which would make this test
-    // pass for a reason that has nothing to do with the audience.
     const { requestId, cdlSecret } = (await begun.json()) as {
       requestId: string;
       cdlSecret: string;
@@ -286,21 +234,12 @@ describe("the osn-recovery audience at the route boundary", () => {
     expect(allowed.status).toBe(200);
   });
 
-  // ---------------------------------------------------------------------------
-  // The one place the audience IS accepted.
-  // ---------------------------------------------------------------------------
-
   it("/passkey/register/begin takes a recovery bearer past the step-up gate", async () => {
     const { user, ordinary, restricted } = await tokensFor("ra-enrol@example.com", "raenrol");
-    // Losing the phone does not delete its passkey row, so the account still
-    // holds a credential — the common recovery case, and the one the step-up
-    // gate would otherwise make unrecoverable.
     await seedPasskey(user.accountId, "pk_raenrol00001", "ra-enrol-credential");
     const url = "http://localhost/passkey/register/begin";
     const body = JSON.stringify({ profileId: user.id });
 
-    // An ordinary token with no step-up token is refused: "Step-up required" is
-    // an AuthError, which `publicError` maps to 400 invalid_request.
     const refused = await authApp.handle(
       new Request(url, {
         method: "POST",
@@ -322,14 +261,7 @@ describe("the osn-recovery audience at the route boundary", () => {
   });
 
   it("a recovery bearer still cannot reach the step-up ceremony it bypasses", async () => {
-    // The bypass must not be reachable as a general privilege. If a restricted
-    // session could mint a step-up token it would reach /recovery/generate,
-    // DELETE /account, GET /account/export and /account/email/:id/complete — every
-    // route the restriction exists to prevent.
     const { user, ordinary, restricted } = await tokensFor("ra-stepup@example.com", "rastepup");
-    // The ceremony needs a credential to challenge, so the control is only a
-    // control once the account holds one — otherwise it answers "no passkeys
-    // registered" and proves nothing about the audience.
     await seedPasskey(user.accountId, "pk_rastepup0001", "ra-stepup-credential");
     const url = "http://localhost/step-up/passkey/begin";
 
@@ -349,8 +281,6 @@ describe("the osn-recovery audience at the route boundary", () => {
         body: JSON.stringify({}),
       }),
     );
-    // An exact status and the ceremony's options: a control that failed for
-    // another reason (400, 429, 500) must not pass.
     expect(allowed.status).toBe(200);
     const options = (await allowed.json()) as {
       options?: { challenge?: string; allowCredentials?: { id: string }[] };
@@ -360,9 +290,6 @@ describe("the osn-recovery audience at the route boundary", () => {
   });
 
   it("a recovery bearer cannot begin a step-up by emailed link either", async () => {
-    // The restricted session was minted by proving the mailbox, so a step-up
-    // link to that same mailbox would hand it every gate the emailed factor
-    // reaches. The route takes ordinary access tokens only.
     const { ordinary, restricted } = await tokensFor("ra-stepup-link@example.com", "rastepuplink");
     const url = "http://localhost/step-up/email/begin";
     const body = JSON.stringify({ purpose: "account_export" });
@@ -387,17 +314,6 @@ describe("the osn-recovery audience at the route boundary", () => {
     expect((await allowed.json()) as { requestId?: string }).toHaveProperty("requestId");
   });
 
-  // ---------------------------------------------------------------------------
-  // `/passkey/register/complete` — the route that lifts the restriction.
-  //
-  // It composes three things no service test composes: the resolver accepting
-  // the recovery audience, `readSessionCookie` + `classifyCallerSession` naming
-  // the caller's own restricted session, and the lift firing on the hash that
-  // comes back. Break any one and the enrolment still returns 200 or 409 while
-  // the restriction is silently never lifted — leaving a user whose session dies
-  // fifteen minutes after a successful recovery.
-  // ---------------------------------------------------------------------------
-
   it("/passkey/register/complete lifts the restriction on a recovery caller", async () => {
     const { user, restricted, restrictedRefresh } = await tokensFor(
       "ra-complete@example.com",
@@ -407,7 +323,6 @@ describe("the osn-recovery audience at the route boundary", () => {
     const headers = {
       Authorization: `Bearer ${restricted}`,
       "Content-Type": "application/json",
-      // Exactly what `POST /login/recovery/complete` sets.
       cookie: cookieHeaderFor(restrictedRefresh),
     };
 
@@ -430,7 +345,6 @@ describe("the osn-recovery audience at the route boundary", () => {
     expect(completed.status).toBe(200);
     expect((await completed.json()) as { passkeyId?: string }).toHaveProperty("passkeyId");
 
-    // The restriction is gone from the row the caller still holds...
     const rows = await runWithLayer(
       Effect.promise(() =>
         db
@@ -443,8 +357,6 @@ describe("the osn-recovery audience at the route boundary", () => {
     expect(rows[0]?.restrictedUntil).toBeNull();
     expect(rows[0]?.restrictedAmr).toBeNull();
 
-    // ...and the session it leaves behind is an ordinary one on the wire: the
-    // next grant returns a token every verifier accepts.
     const granted = await authApp.handle(
       new Request("http://localhost/token", {
         method: "POST",
@@ -464,10 +376,6 @@ describe("the osn-recovery audience at the route boundary", () => {
   });
 
   it("/passkey/register/complete answers 409 when it cannot name the caller's session", async () => {
-    // A recovery token whose `osn_sid` names no live row: the session expired,
-    // was rotated out or was LRU-evicted. Wiping every session on the account
-    // is the wrong answer — the caller plainly has a session — and lifting
-    // nothing while returning 200 would hide a dead recovery. It fails closed.
     const { user, restricted, restrictedRefresh } = await tokensFor(
       "ra-stale@example.com",
       "rastale",
@@ -488,7 +396,6 @@ describe("the osn-recovery audience at the route boundary", () => {
     );
 
     const completed = await authApp.handle(
-      // No cookie, and the binding now names nothing.
       new Request("http://localhost/passkey/register/complete", {
         method: "POST",
         headers: { Authorization: `Bearer ${restricted}`, "Content-Type": "application/json" },

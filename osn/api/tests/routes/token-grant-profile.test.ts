@@ -7,14 +7,6 @@ import type { AuthRouteContext } from "../../src/routes/auth/context";
 import { DEV_PRINCIPAL } from "../../src/routes/auth/dev-login";
 import { createTokenRoutes } from "../../src/routes/auth/tokens";
 
-/**
- * `POST /token`'s optional `profile_id`, at the HTTP boundary. Which
- * profile the grant mints for is the service's to decide
- * (`tests/services/auth/tokens.test.ts`); the route's job is to hand it the
- * field as sent, and to refuse a value that is not a profile id before any
- * grant runs. A stub context records what the route passes on.
- */
-
 const cookieConfig: CookieSessionConfig = { secure: false };
 const runtime = ManagedRuntime.make(Layer.empty);
 
@@ -33,7 +25,6 @@ function recordingApp() {
   return { app: createTokenRoutes(ctx), grants };
 }
 
-/** A grant as the browser client sends it: form-encoded, with the session cookie. */
 function grant(app: ReturnType<typeof createTokenRoutes>, fields: Record<string, string>) {
   return app.handle(
     new Request("http://localhost/token", {
@@ -62,9 +53,6 @@ describe("POST /token profile_id", () => {
   });
 
   it("hands the dev principal's profile id to the grant", async () => {
-    // Not in the 12-hex form `genId` mints. Refused here, the client would
-    // read the 4xx as a refused grant and sign the page out at its first
-    // renewal.
     const { app, grants } = recordingApp();
 
     const res = await grant(app, { profile_id: DEV_PRINCIPAL.profileId });
@@ -82,11 +70,6 @@ describe("POST /token profile_id", () => {
     expect(grants).toEqual([["ses_live", undefined]]);
   });
 
-  // A page whose active profile id is empty sends it as `profile_id=`. Read as
-  // "none", the grant would mint the cookie account's default profile for a
-  // page that may hold another account. Refused like a grant naming a profile
-  // the account does not own, the marker goes with it, so the next cold load
-  // does not take up the cookie's account either.
   it.each([
     ["an empty profile_id", ""],
     ["a value that is not a profile id", "usr_0123456789ab' OR 1=1"],
@@ -104,7 +87,6 @@ describe("POST /token profile_id", () => {
       expect(cookies.some((c) => c.startsWith("osn_has_session=;"))).toBe(true);
       expect(cookies.some((c) => c.startsWith("osn_session="))).toBe(false);
       expect(grants).toEqual([]);
-      // Counted apart from a live cookie's refused grant: no cookie was read.
       expect(counted).toHaveBeenCalledTimes(1);
     },
   );

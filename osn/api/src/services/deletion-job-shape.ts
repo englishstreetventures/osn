@@ -1,15 +1,4 @@
-/**
- * The one test for a deletion job written before the restore record existed:
- * `deletion_jobs.restore` is NULL. The soft delete that wrote such a job also
- * deleted the account's passkeys, recovery codes and TOTP, so the session it
- * kept is that account's only way to cancel. `cancelErasure` reads it to
- * restore the account only (no profiles, no enrolments); a sign-in over that
- * job's cancel handle (`endFamilyOfToken` in `auth/sessions.ts`) spares the
- * handle and marks it replaced instead of ending it.
- *
- * Removed with englishstreetventures/osn#2299.
- */
-
+// DEFER: this module, for deletion jobs written before the restore record, stays until englishstreetventures/osn#2299 lands.
 import { deletionJobs, type DeletionJob } from "@osn/db/schema";
 import type { DbService } from "@osn/db/service";
 import { and, eq, exists, isNull, sql, type SQL } from "drizzle-orm";

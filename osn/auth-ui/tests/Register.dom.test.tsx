@@ -1,19 +1,5 @@
-// @vitest-environment happy-dom
 import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
 import { vi, describe, it, expect, beforeEach, afterEach, onTestFinished } from "vitest";
-
-/**
- * Register.tsx is the consumer of the entire registration flow. It
- * orchestrates input sanitisation, debounced handle availability, the
- * details/verify/passkey/done step machine, the WebAuthn auto-skip branch,
- * and the adoptSession hand-off. None of those is covered anywhere else.
- *
- * Strategy: inject a stub RegistrationClient directly via the `client` prop,
- * mock `@osn/client/solid` (useAuth → adoptSession spy), and mock
- * `@simplewebauthn/browser` (toggleable support flag). The WebAuthn mock is
- * hoisted via vi.hoisted() so tests can flip `webauthnSupported` between
- * renders before the component imports it.
- */
 
 const hoisted = vi.hoisted(() => {
   return {
@@ -42,7 +28,6 @@ vi.mock("@shared/toast", () => ({
 
 import type { RegistrationClient } from "@osn/client";
 import { toast } from "@shared/toast";
-// Import after mocks so the component picks them up.
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 
 import { hasPendingSignUp, keepEnrolling } from "../src/pending-sign-up";
@@ -79,7 +64,6 @@ function makeClientStub(): ClientStub {
   };
 }
 
-/** A sign-up as `beginRegistration` answers it; `n` tells two apart. */
 function begun(n = 1) {
   return {
     requestId: `signup_00000000000${n}`,
@@ -90,7 +74,6 @@ function begun(n = 1) {
   };
 }
 
-/** What the completing status poll answers. */
 function completed() {
   return {
     status: "complete" as const,
@@ -101,7 +84,6 @@ function completed() {
   };
 }
 
-/** A promise and the functions that settle it. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
@@ -112,17 +94,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-// Cast site: the stub shape intentionally loosens RegistrationClient's
-// precise function signatures (each method is a plain vi.fn) so tests can
-// mock return values without dealing with mock-type gymnastics. The
-// component only ever reads from `props.client`, so the runtime shape is
-// all that matters.
 const asClient = (s: ClientStub): RegistrationClient => s as unknown as RegistrationClient;
 
-/**
- * Where the host keeps its terms and privacy notice. Neither is a path any
- * host uses, so a link the view wrote for itself fails the agreement test.
- */
 const LEGAL = { termsHref: "/fixture/terms", privacyHref: "/fixture/privacy" };
 
 let stub: ClientStub;
@@ -134,13 +107,11 @@ const sampleSession = {
   scopes: [],
 };
 
-/** A JWT for `sub` on `aud`, as osn-api writes one; the signature is never read here. */
 function jwtFor(sub: string, aud: string): string {
   const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, "");
   return `${part({ alg: "ES256" })}.${part({ sub, aud })}.sig`;
 }
 
-/** The ordinary session the cookie renews into once the passkey is in. */
 const renewedSession = {
   accessToken: jwtFor("usr_abc", "osn-access"),
   idToken: null,
@@ -148,7 +119,6 @@ const renewedSession = {
   scopes: [],
 };
 
-/** The number the waiting view shows, or null: the digits after its hidden "Your number:". */
 function shownNumber(): string | null {
   const label = screen.queryByText("Your number:");
   return label?.parentElement?.querySelector('[translate="no"]')?.textContent ?? null;
@@ -178,8 +148,6 @@ describe("Register component", () => {
     stub = makeClientStub();
     hoisted.adoptSession.mockReset();
     hoisted.refreshHeldSession.mockReset();
-    // Once the passkey is in, the cookie renews into the account's ordinary
-    // session, which is what the view publishes.
     hoisted.refreshHeldSession.mockResolvedValue({ held: true, session: renewedSession });
     hoisted.startRegistration.mockReset();
     sessionStorage.clear();
@@ -216,10 +184,6 @@ describe("Register component", () => {
           legal={LEGAL}
         />
       ));
-      // Empty after sanitisation? No — we want a string that survives
-      // sanitisation but fails HANDLE_RE. The sanitiser strips everything
-      // except [a-z0-9_], so any input that survives is by construction valid.
-      // Instead, drive the "invalid" branch via length: > 30 chars.
       fillHandle("a".repeat(31));
       expect(screen.getByText("Use 30 characters or fewer.")).toBeTruthy();
       expect(stub.checkHandle).not.toHaveBeenCalled();
@@ -237,11 +201,9 @@ describe("Register component", () => {
         />
       ));
       fillHandle("alice");
-      // Synchronously transitions to "checking".
       expect(screen.getByText(/Checking/)).toBeTruthy();
       expect(stub.checkHandle).not.toHaveBeenCalled();
 
-      // Advance past the 300ms debounce.
       await vi.advanceTimersByTimeAsync(350);
       await waitFor(() => {
         expect(screen.getByText(/@alice is available/)).toBeTruthy();
@@ -292,10 +254,6 @@ describe("Register component", () => {
     });
 
     it("shows a network error (not a format error) when checkHandle throws", async () => {
-      // Regression: a thrown checkHandle used to flip the status to "invalid",
-      // which rendered the "1–30 chars…" format error even though the user's
-      // input was perfectly valid. Network/server failures must surface
-      // separately so the user isn't told their handle is the wrong shape.
       stub.checkHandle.mockRejectedValue(new Error("network down"));
       render(() => (
         <Register
@@ -315,9 +273,7 @@ describe("Register component", () => {
     });
 
     it("submit is disabled while handle status is 'checking'", () => {
-      stub.checkHandle.mockImplementation(
-        () => new Promise(() => {}), // never resolves
-      );
+      stub.checkHandle.mockImplementation(() => new Promise(() => {}));
       render(() => (
         <Register
           host="page"
@@ -329,16 +285,12 @@ describe("Register component", () => {
       ));
       fillEmail("alice@example.com");
       fillHandle("alice");
-      // Still "checking" — debounce hasn't fired but the synchronous status
-      // change to "checking" is enough to keep detailsValid() false.
       const submit = screen.getByRole("button", {
         name: /Send verification link/i,
       }) as HTMLButtonElement;
       expect(submit.disabled).toBe(true);
     });
 
-    // The client mirrors the server's under-13 gate for immediate
-    // feedback — the submit button stays disabled and the copy explains why.
     it("keeps submit disabled and warns for an under-13 birthdate", async () => {
       stub.checkHandle.mockResolvedValue({ available: true });
       render(() => (
@@ -367,9 +319,6 @@ describe("Register component", () => {
     });
   });
 
-  // Creating an account agrees to the host's terms, so the details step says
-  // so beside the send, links the host's own pages, and opens each in its own
-  // tab, so reading one keeps what was typed here.
   describe("the agreement line", () => {
     const SENTENCE =
       "By creating an account you agree to the Terms of Service and acknowledge the Privacy Notice.";
@@ -412,10 +361,6 @@ describe("Register component", () => {
     });
   });
 
-  // The address verifies the account, is the emailed way back into an
-  // account whose passkeys are gone, and receives security notices. The form
-  // said none of it, and the recovery job is the one that should steer which
-  // address a person types in.
   describe("email explainer", () => {
     it("names the trigger, since a circled glyph announces nothing", () => {
       render(() => (
@@ -467,11 +412,6 @@ describe("Register component", () => {
       expect(panel.textContent).toMatch(/Security notices/);
     });
 
-    // The form is filled to valid first on purpose. `submitDetails` returns
-    // early while the details are invalid, and happy-dom's `requestSubmit`
-    // runs `checkValidity()` against three required inputs — so on an empty
-    // form a trigger that DID submit would still reach nothing, and this
-    // assertion would pass without proving anything.
     it("opening it does not submit the form or advance the step", async () => {
       stub.checkHandle.mockResolvedValue({ available: true });
       render(() => (
@@ -500,13 +440,11 @@ describe("Register component", () => {
       expect(await screen.findByRole("dialog")).toBeTruthy();
 
       expect(stub.beginRegistration).not.toHaveBeenCalled();
-      // Still on the details step: its submit button is the one on screen.
       expect(submit.isConnected).toBe(true);
       expect(screen.queryByText(/Check your email/)).toBeNull();
     });
   });
 
-  /** Fills the details and submits them; resolves once the waiting view shows. */
   async function submitDetailsAs(email = "alice@example.com", handle = "alice") {
     stub.checkHandle.mockResolvedValue({ available: true });
     fillEmail(email);
@@ -840,12 +778,10 @@ describe("Register component", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /Start again/i }));
       await waitFor(() => screen.getByRole("button", { name: /Send verification link/i }));
-      // The handle is edited, but the account the server made is the first's.
       fillHandle("alice_two");
       late.resolve({ ...completed(), handle: "alice" });
       await waitFor(() => screen.getByRole("button", { name: /^Add a passkey$/ }));
       expect(hoisted.adoptSession).not.toHaveBeenCalled();
-      // The step names the handle the server answered, not the one typed.
       expect(screen.getByText("@alice")).toBeTruthy();
       expect(screen.queryByText("@alice_two")).toBeNull();
     });
@@ -867,9 +803,6 @@ describe("Register component", () => {
       late.resolve(completed());
       await vi.advanceTimersByTimeAsync(0);
 
-      // The session is the new account's restricted one, which reaches
-      // nothing but enrolment: it is never published. The browser keeps the
-      // account instead, so the next view opens on its passkey step.
       expect(hoisted.adoptSession).not.toHaveBeenCalled();
       expect(JSON.parse(localStorage.getItem("osn.signup.enrolling")!)).toMatchObject({
         profileId: "usr_abc",
@@ -956,7 +889,6 @@ describe("Register component", () => {
       await waitFor(() => screen.getByRole("button", { name: /Send verification link/i }));
       const alert = screen.getByRole("alert");
       expect(alert.id).not.toBe("");
-      // After the standing hint, which the field always names.
       const names = screen.getByLabelText("Handle").getAttribute("aria-describedby")!.split(" ");
       expect(names).toHaveLength(2);
       expect(document.getElementById(names[0]!)?.textContent).toMatch(/^Up to 30 lowercase/);
@@ -972,7 +904,6 @@ describe("Register component", () => {
       await waitFor(() => screen.getByRole("button", { name: /Send verification link/i }));
       const field = fillHandle("alice_2");
       expect(screen.queryByText(/taken while you waited/i)).toBeNull();
-      // Only the standing hint is left.
       const names = field.getAttribute("aria-describedby")!.split(" ");
       expect(names).toHaveLength(1);
       expect(document.getElementById(names[0]!)?.textContent).toMatch(/^Up to 30 lowercase/);
@@ -982,11 +913,9 @@ describe("Register component", () => {
   describe("the entry other tabs of the browser read", () => {
     const LIVE = "osn.signup.live";
 
-    /** The shared entry as stored, or null. */
     const live = () =>
       JSON.parse(localStorage.getItem(LIVE) ?? "null") as Record<string, unknown> | null;
 
-    /** Every value `localStorage` holds. */
     function localValues(): string[] {
       const values: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -995,14 +924,12 @@ describe("Register component", () => {
       return values;
     }
 
-    /** What a new tab of the same browser starts with: no session storage, the same local storage. */
     function newTab(view: { unmount: () => void }) {
       view.unmount();
       sessionStorage.clear();
       return renderRegister();
     }
 
-    /** An entry another tab wrote for request `n`. */
     function seedLive(n: number, expiresAt = Math.floor(Date.now() / 1000) + 600) {
       localStorage.setItem(
         LIVE,
@@ -1092,13 +1019,11 @@ describe("Register component", () => {
       expect(localStorage.getItem(LIVE)).toBeNull();
       view.unmount();
 
-      // A new sign-up from a fresh tab, with no account waiting for a passkey.
       sessionStorage.clear();
       localStorage.removeItem("osn.signup.enrolling");
       renderRegister();
       await submitDetailsAs();
       expect(live()?.requestId).toBe(begun(1).requestId);
-      // Another tab began since, for its own request.
       seedLive(3);
       await vi.advanceTimersByTimeAsync(2_000);
       await waitFor(() => screen.getByRole("button", { name: /^Add a passkey$/ }));
@@ -1136,7 +1061,6 @@ describe("Register component", () => {
       renderRegister();
       await submitDetailsAs();
       expect(live()?.requestId).toBe(begun(1).requestId);
-      // Another tab began since, for its own request.
       seedLive(3);
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
@@ -1212,8 +1136,6 @@ describe("Register component", () => {
       expect(localStorage.getItem(LIVE)).toBeNull();
     });
 
-    // `AuthDialogs` and `/authorize` read it to reopen `Register`, which then
-    // opens on the passkey step of the account the browser kept.
     it("reports an account waiting for its first passkey, and drops one whose session has ended", () => {
       const ENROLLING = "osn.signup.enrolling";
       localStorage.setItem(
@@ -1262,7 +1184,6 @@ describe("Register component", () => {
       await submitDetailsAs();
       fireEvent.click(screen.getByRole("button", { name: /Start again/i }));
       await waitFor(() => screen.getByRole("button", { name: /Send verification link/i }));
-      // Another tab began since, for another address.
       seedLive(3);
       fillEmail("ALICE@example.com");
       await vi.advanceTimersByTimeAsync(350);
@@ -1297,7 +1218,6 @@ describe("Register component", () => {
           retireSecret: begun(1).retireSecret,
         });
         await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-        // A rate limit holds Send for its minute.
         if (!dropped) await vi.advanceTimersByTimeAsync(60_000);
 
         fireEvent.click(screen.getByRole("button", { name: /Send verification link/i }));
@@ -1312,8 +1232,6 @@ describe("Register component", () => {
   });
 
   describe("the ended steps on the /authorize page", () => {
-    // The page host has no sign-in of its own to pass: its Cancel is "Sign in
-    // instead", and the ended steps send the person there.
     it("a ran-out sign-up sends the person to the host's Cancel when no sign-in is given", async () => {
       localStorage.setItem(
         "osn.signup.enrolling",
@@ -1345,11 +1263,6 @@ describe("Register component", () => {
       await waitFor(() => screen.getByRole("button", { name: /^Add a passkey$/ }));
     }
 
-    // The passkey step is the whole reason this component holds `accessToken`
-    // in a signal: enrollment is authenticated by that explicit bearer token,
-    // not by an adopted session. Adopting early published a session to the
-    // app while the account still had zero passkeys — and in `@musubi/social`
-    // that unmounted the dialog mid-flow, skipping enrollment entirely.
     it("does not adopt the session when the account is made — enrollment carries its own token", async () => {
       await reachPasskey();
       expect(hoisted.adoptSession).not.toHaveBeenCalled();
@@ -1365,8 +1278,6 @@ describe("Register component", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /^Add a passkey$/ }));
 
-      // What is published is the session the cookie renews into once the
-      // passkey is in, never the restricted one the step held.
       await waitFor(() => {
         expect(hoisted.adoptSession).toHaveBeenCalledWith(renewedSession);
       });
@@ -1390,16 +1301,9 @@ describe("Register component", () => {
         expect(screen.getByRole("alert").textContent).toContain(PASSKEY_GENERAL);
       });
       expect(alertsText()).not.toContain("PLANTED");
-      // No session, so no half-made account signed in behind a dismissed
-      // dialog — the user is still on the step that can finish the job.
       expect(hoisted.adoptSession).not.toHaveBeenCalled();
     });
 
-    // `adoptSession` writes the session to `localStorage`, which throws when
-    // storage is disabled or full — Safari private mode, quota exceeded. The
-    // credential exists by then, so the account is fine; what must not happen
-    // is the user being parked on the "done" step, which has no error slot and
-    // no retry, while the app still considers them signed out.
     it("stays on the passkey step when adopting the session fails", async () => {
       await reachPasskey();
       stub.passkeyRegisterBegin.mockResolvedValue({ challenge: "ch" });
@@ -1415,7 +1319,6 @@ describe("Register component", () => {
         );
       });
       expect(alertsText()).not.toContain("PLANTED");
-      // The passkey is in: a press only tries the sign-in again.
       hoisted.adoptSession.mockResolvedValue(undefined);
       fireEvent.click(screen.getByRole("button", { name: /^Try again$/ }));
       await waitFor(() => expect(hoisted.adoptSession).toHaveBeenCalledTimes(2));
@@ -1451,9 +1354,6 @@ describe("Register component", () => {
       expect(screen.queryByRole("button", { name: /Skip/i })).toBeNull();
     });
 
-    // onSuccess is the contract this prop exists for — consumers that
-    // own navigation (cire's standalone login page) redirect from it. Pin
-    // that it fires exactly once on the enrollment success path.
     it("fires onSuccess after a successful enrollment", async () => {
       const onSuccess = vi.fn();
       await reachPasskey({ onSuccess });
@@ -1463,19 +1363,13 @@ describe("Register component", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /^Add a passkey$/ }));
 
-      // onSuccess now sits behind the adoptSession await, one microtask hop
-      // further out than `waitFor`'s fake-timer loop drains on its own.
       await vi.advanceTimersByTimeAsync(0);
       await waitFor(() => {
         expect(onSuccess).toHaveBeenCalledTimes(1);
       });
-      // It must follow a real enrollment, never precede it.
       expect(stub.passkeyRegisterComplete).toHaveBeenCalled();
     });
 
-    // The "every account has ≥1 passkey" invariant rests on onSuccess
-    // (and the redirect it drives) NOT firing until enrollment truly
-    // succeeds. A failed ceremony must keep the user on the passkey step.
     it("does not fire onSuccess and surfaces an error when enrollment fails", async () => {
       const onSuccess = vi.fn();
       await reachPasskey({ onSuccess });
@@ -1491,12 +1385,9 @@ describe("Register component", () => {
       });
       expect(alertsText()).not.toContain("PLANTED");
       expect(onSuccess).not.toHaveBeenCalled();
-      // Still on the passkey step — enrollment remains required.
       expect(screen.getByRole("button", { name: /^Add a passkey$/ })).toBeTruthy();
     });
 
-    // onSuccess is optional — consumers that react to session()
-    // directly (musubi/social) omit it. Omission must not break completion.
     it("completes to the done step when onSuccess is omitted", async () => {
       await reachPasskey();
       stub.passkeyRegisterBegin.mockResolvedValue({ challenge: "ch" });
@@ -1508,16 +1399,9 @@ describe("Register component", () => {
       await waitFor(() => {
         expect(screen.getByText(/You.re all set/)).toBeTruthy();
       });
-      // The done step names the product it is loading. It named a different
-      // one for as long as this component was written for a single consumer,
-      // so the assertion is on the name and not just on the sentence.
       expect(screen.getByText(/You.re all set\. Loading Musubi/)).toBeTruthy();
     });
 
-    // The passkey-step marker is one slot for the whole browser. Another tab's
-    // sign-up may have written its own account over this tab's since, and this
-    // tab must not remove it: that tab would reopen at the details for an
-    // address that already has an account.
     describe("another account's marker", () => {
       const other = { profileId: "usr_other", handle: "bob", expiresAt: Date.now() + 600_000 };
       const markerOwner = () =>
@@ -1544,8 +1428,6 @@ describe("Register component", () => {
       it("survives this tab's sign-up ending on a renewal for that account", async () => {
         await reachPasskey();
         keepEnrolling(other);
-        // The cookie is the other sign-up's now, so the held token's renewal
-        // answers for that account.
         stub.passkeyRegisterBegin.mockRejectedValue(apiError("unauthorized", 401));
         hoisted.refreshHeldSession.mockResolvedValue({
           held: true,
@@ -1616,7 +1498,6 @@ describe("Register component", () => {
         expect(alert.textContent).toContain(sentence);
         expect(alertsText()).not.toContain("PLANTED");
         expect(toast.error).not.toHaveBeenCalled();
-        // The line comes before the button it is about.
         expect(
           alert.compareDocumentPosition(send()) & Node.DOCUMENT_POSITION_FOLLOWING,
         ).toBeTruthy();
@@ -1635,7 +1516,6 @@ describe("Register component", () => {
       ));
       const field = screen.getByLabelText(/Email/) as HTMLInputElement;
       fireEvent.input(field, { target: { value: "alice@" } });
-      // Not announced on every keystroke.
       expect(screen.queryByRole("alert")).toBeNull();
       fireEvent.blur(field);
       const alert = await screen.findByRole("alert");
@@ -1668,8 +1548,6 @@ describe("Register component", () => {
       expect(field.getAttribute("aria-invalid")).toBe("true");
     });
 
-    // Only the button that started the wait shows it, and nothing leaves the
-    // dialog while it runs.
     it("keeps the send busy, not disabled, and holds Cancel while it sends", async () => {
       await fillValidDetails();
       stub.beginRegistration.mockReturnValueOnce(new Promise(() => {}));
@@ -1691,8 +1569,6 @@ describe("Register component", () => {
 
       beforeEach(() => {
         reset = vi.fn();
-        // Like Cloudflare's: a token on render, and another only once the
-        // challenge runs again after `reset`.
         (globalThis as unknown as { turnstile?: unknown }).turnstile = {
           render: vi.fn((_el: HTMLElement, opts: { callback?: (t: string) => void }) => {
             deliver = opts.callback;
@@ -1721,8 +1597,6 @@ describe("Register component", () => {
         await waitFor(() => expect(send().disabled).toBe(false));
       });
 
-      // A sign-up that sends runs one challenge: the spent token goes with the
-      // details step's widget, and the waiting view runs none of its own.
       it("runs no second challenge once the link is sent", async () => {
         const challenges = (
           globalThis as unknown as { turnstile: { render: ReturnType<typeof vi.fn> } }
@@ -1741,7 +1615,6 @@ describe("Register component", () => {
   });
 
   describe("WebAuthn-unsupported environment", () => {
-    // Every case after this one needs the form.
     afterEach(() => {
       hoisted.webauthnSupported = true;
     });
@@ -1757,7 +1630,6 @@ describe("Register component", () => {
           legal={LEGAL}
         />
       ));
-      // No form fields render; only the fallback copy.
       expect(screen.queryByLabelText(/Email/)).toBeNull();
       expect(
         screen.getByText(
@@ -1811,7 +1683,6 @@ describe("Register in a dialog", () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
-  /** The view in an open sheet, with the host's `onOpenChange` watched. */
   function renderInDialog(onCancel = vi.fn(), onOpenChange = vi.fn()) {
     render(() => (
       <Dialog open onOpenChange={onOpenChange}>
@@ -1829,8 +1700,6 @@ describe("Register in a dialog", () => {
     return { onCancel, onOpenChange };
   }
 
-  // The header holds the title alone; Cancel leads the footer pair,
-  // calls the view's handler once and leaves closing to it.
   it("puts Cancel first in the footer, beside the send, with no button in the header", () => {
     const { onCancel, onOpenChange } = renderInDialog();
     const title = screen.getByRole("heading", { name: "Create your Musubi account" });
@@ -1863,7 +1732,6 @@ describe("Register in a dialog", () => {
     expect(screen.queryByRole("button", { name: "Sign in instead" })).toBeNull();
   });
 
-  // The footer's Cancel is the dialog's way out, so it holds while the send runs.
   it("holds the footer's Cancel while the send runs", async () => {
     vi.useFakeTimers();
     onTestFinished(() => {
@@ -1901,7 +1769,6 @@ describe("Register in a dialog", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  // The footer sits inside the form, so Enter in a field submits.
   it("keeps the send the form's submit, so Enter in a field sends it", () => {
     renderInDialog();
     const email = screen.getByLabelText("Email") as HTMLInputElement;

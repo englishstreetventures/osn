@@ -20,13 +20,6 @@ import {
 } from "../helpers/step-up-link";
 import { mintingSession, mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * Build a fresh email recorder + test layer. Tests that need to capture
- * sent links destructure `captured` (a getter over the recorded mail)
- * and provide `layer` at `Effect.provide` time. Also exposes the raw
- * SQLite handle behind the layer for tests that need to install a
- * fault-injection trigger the service layer has no route to create.
- */
 function makeEmailCapture() {
   const { layer, sqlite, email } = createTestLayerWithSqlite();
   return {
@@ -34,7 +27,6 @@ function makeEmailCapture() {
     sqlite,
     captured: {
       recorded: () => email.recorded(),
-      /** Every `email-changed` notice sent so far. */
       notices: () => email.recorded().filter((e) => e.template === "email-changed"),
     },
   };
@@ -42,7 +34,6 @@ function makeEmailCapture() {
 
 type RawSqlite = ReturnType<typeof createTestLayerWithSqlite>["sqlite"];
 
-/** How many `email_changed` security events `accountId` holds. */
 const changeEventsOf = (sqlite: RawSqlite, accountId: string): number =>
   (
     sqlite
@@ -52,12 +43,10 @@ const changeEventsOf = (sqlite: RawSqlite, accountId: string): number =>
       .get(accountId) as { n: number }
   ).n;
 
-/** Who each notice went to. */
 const recipientsOf = (notices: readonly RecordedEmail[]): string[] => notices.map((e) => e.to);
 
 type AuthService = ReturnType<typeof createAuthService>;
 
-/** Completes a confirmed change, waiting for the notice it forks. */
 const completeSettled = (
   auth: AuthService,
   profile: { readonly id: string; readonly accountId: string },
@@ -78,23 +67,12 @@ const completeSettled = (
     ),
   );
 
-/**
- * Email-change ceremony:
- *   • begin sends a link to the NEW email (verifying deliverability).
- *   • complete requires BOTH that link confirmed AND a valid step-up token.
- *   • On success every OTHER session is revoked atomically with the
- *     accounts.email swap.
- *   • Hard cap of 2 successful changes per trailing 7 days — honours
- *     typo-and-correction but blocks account-stuffing churn.
- */
-
 let baseConfig: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
   baseConfig = await makeTestAuthConfig();
 });
 
-/** Shared helper: register and mint a step-up token through the emailed link. */
 const setup = (
   email: string,
   handle: string,
@@ -122,7 +100,6 @@ describe("beginEmailChange + completeEmailChange", () => {
         captured,
       );
 
-      // Caller's "current" session; should survive the change.
       const me = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -130,7 +107,6 @@ describe("beginEmailChange + completeEmailChange", () => {
         profile.handle,
         profile.displayName,
       );
-      // Another device.
       const other = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -155,7 +131,6 @@ describe("beginEmailChange + completeEmailChange", () => {
       );
       expect(result.email).toBe("ec-happy-new@example.com");
 
-      // Current session survives; other is gone.
       yield* auth.verifyRefreshToken(me.refreshToken);
       const err = yield* Effect.flip(auth.verifyRefreshToken(other.refreshToken));
       expect(err._tag).toBe("AuthError");
@@ -200,14 +175,6 @@ describe("beginEmailChange + completeEmailChange", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  // Write-time guard: the begin-time collision check only sees
-  // accounts as they stand *right then*. Account B can grab the target
-  // address (via its own, independent change) in the gap between account
-  // A's begin (collision check passes — nobody holds it yet) and A's
-  // complete. At that point the write hits UNIQUE(email) for real, and
-  // the catch in `completeEmailChange` must turn that into the same
-  // generic AuthError an unconfirmed link returns — never a raw
-  // DatabaseError, and never a hint that the address is taken.
   it.effect("rejects at complete time when another account wins the email in the meantime", () => {
     const { layer, captured, sqlite } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -217,8 +184,6 @@ describe("beginEmailChange + completeEmailChange", () => {
 
       const target = "ec-race-target@example.com";
 
-      // A begins first — target is free, so the collision check passes
-      // and a pending change is stored.
       const codeA = yield* confirmedEmailChange(
         a.auth,
         a.profile.accountId,
@@ -226,9 +191,6 @@ describe("beginEmailChange + completeEmailChange", () => {
         captured.recorded,
       );
 
-      // B independently begins AND completes a change to the same
-      // address before A completes — same target is still free from
-      // B's point of view too.
       const codeB = yield* confirmedEmailChange(
         b.auth,
         b.profile.accountId,
@@ -238,8 +200,6 @@ describe("beginEmailChange + completeEmailChange", () => {
       const bResult = yield* completeSettled(b.auth, b.profile, codeB, b.stepUpToken);
       expect(bResult.email).toBe(target);
 
-      // A refreshes before the failed complete — proves A's session is
-      // untouched by the collision, not just A's email.
       const aTokens = yield* a.auth.issueTokens(
         a.profile.id,
         a.profile.accountId,
@@ -248,19 +208,11 @@ describe("beginEmailChange + completeEmailChange", () => {
         a.profile.displayName,
       );
 
-      // A's write now collides for real: B already owns `target`.
       const err = yield* Effect.flip(completeSettled(a.auth, a.profile, codeA, a.stepUpToken));
       expect(err._tag).toBe("AuthError");
       expect(err.message).toMatch(/invalid or expired link/i);
-      // The conflict branch sets its metric bucket itself rather than leaving
-      // it to classifyError's substring match, which would also match here.
       expect(err).toMatchObject({ metricResult: "conflict" });
 
-      // Invariant pins, not half-applied-batch/rollback detectors: the
-      // first batch statement (the accounts update) is what throws the
-      // UNIQUE violation, so the emailChanges insert and sessions delete
-      // never execute. These assert nothing about A changed, not that a
-      // partial write was rolled back.
       const [aAccount] = yield* Effect.promise(async () =>
         db.select().from(accounts).where(eq(accounts.id, a.profile.accountId)).all(),
       );
@@ -274,21 +226,13 @@ describe("beginEmailChange + completeEmailChange", () => {
       );
       expect(aEmailChanges).toHaveLength(0);
 
-      // A's pre-existing session still verifies — the failed complete
-      // didn't touch sessions at all (its claim removes only the pending
-      // ceremony state, never a session).
       yield* a.auth.verifyRefreshToken(aTokens.refreshToken);
 
-      // The refused change records no event and mails no notice; B's change
-      // mailed the address B held before it.
       expect(changeEventsOf(sqlite, a.profile.accountId)).toBe(0);
       expect(recipientsOf(captured.notices())).toEqual(["ec-race-b@example.com"]);
     }).pipe(Effect.provide(layer));
   });
 
-  // Positive control for the race test above: proves the ceremony still
-  // succeeds end-to-end when the target address really is free, on the
-  // same shared email recorder / call-ordering the race test relies on.
   it.effect("succeeds completing a change to a free address (positive control)", () => {
     const { layer, captured } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -336,8 +280,6 @@ describe("beginEmailChange + completeEmailChange", () => {
     const { layer, captured } = makeEmailCapture();
     return Effect.gen(function* () {
       const { auth, profile } = yield* setup("ec-selfcase@example.com", "ecselfcase", captured);
-      // EmailSchema accepts uppercase (the guard normalises before comparing,
-      // so decode alone must not swallow this).
       const err = yield* Effect.flip(
         auth.beginEmailChange(profile.accountId, "EC-SELFCASE@EXAMPLE.COM"),
       );
@@ -346,9 +288,6 @@ describe("beginEmailChange + completeEmailChange", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  // begin is capped per account, apart from the per-IP rate limiter.
-  // makeTestAuthConfig() sets no cap, so this case builds a service with its
-  // own emailChangeBeginCap.
   it.effect("caps the number of email-change begins per account", () => {
     const { layer } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -367,14 +306,6 @@ describe("beginEmailChange + completeEmailChange", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  // A constraint failure other than uniqueness at the write surfaces as
-  // DatabaseError, never folded into the same generic
-  // AuthError the refused-link/UNIQUE-conflict paths return. FK enforcement
-  // is on in this tree (`PRAGMA foreign_keys = ON`, see `@osn/db/testing`),
-  // but `email_changes.accountId` deliberately carries no FK reference (see
-  // the schema comment on that column), so no real FK violation is reachable
-  // through this table — a fault-injection trigger stands in for "some other
-  // constraint failed".
   it.effect("surfaces a non-uniqueness constraint failure as DatabaseError", () => {
     const { layer, captured, sqlite } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -397,10 +328,6 @@ describe("beginEmailChange + completeEmailChange", () => {
 
       const err = yield* Effect.flip(completeSettled(auth, profile, code, stepUpToken));
       expect(err._tag).toBe("DatabaseError");
-      // bun:sqlite runs the statements one at a time, so the swap stands
-      // although its audit row failed. The account holds the new address, so
-      // the address it replaced still hears of it. (On D1 the batch rolls back
-      // whole; tests/d1/conditional-writes.test.ts covers that.)
       const row = sqlite
         .query("SELECT email FROM accounts WHERE id = ?")
         .get(profile.accountId) as {
@@ -434,8 +361,6 @@ describe("beginEmailChange + completeEmailChange", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  // The link store reads Date.now(), so the case moves Date past otpTtl rather
-  // than TestClock.
   it.live("rejects completing after the pending change has expired", () => {
     const { layer, captured } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -455,7 +380,6 @@ describe("beginEmailChange + completeEmailChange", () => {
         captured.recorded,
       );
 
-      // One millisecond past the 1 s otpTtl.
       vi.setSystemTime(Date.now() + 1_001);
 
       const err = yield* Effect.flip(
@@ -473,13 +397,6 @@ describe("beginEmailChange + completeEmailChange", () => {
     }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())), Effect.provide(layer));
   });
 
-  // Proves a conflicted change spends its request. Extends the race test's
-  // world: A's complete already lost the genuine UNIQUE race once, after its
-  // claim spent the request. A second, non-uniqueness fault is then installed
-  // and A resubmits with a fresh token — with the request spent this
-  // short-circuits (AuthError) rather than ever reaching the write and turning
-  // into a DatabaseError. Were the request to survive the conflict, this
-  // assertion would catch it.
   it.effect("a conflicted pending change cannot be resurrected by retrying", () => {
     const { layer, captured, sqlite } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -510,8 +427,6 @@ describe("beginEmailChange + completeEmailChange", () => {
         NO_LIVE_SESSION,
       );
 
-      // Genuine UNIQUE conflict must happen first — installing the second
-      // trigger before this would mask it.
       const firstErr = yield* Effect.flip(
         a.auth.completeEmailChange(
           a.profile.accountId,
@@ -546,10 +461,6 @@ describe("beginEmailChange + completeEmailChange", () => {
           NO_LIVE_SESSION,
         ),
       );
-      // The request was claimed by the conflicted complete, so this
-      // short-circuits at the poll — AuthError. A surviving entry would reach the write, where
-      // `ec_block_update` fires a non-UNIQUE message that the complete
-      // re-throws as DatabaseError.
       expect(secondErr._tag).toBe("AuthError");
     }).pipe(Effect.provide(layer));
   });
@@ -588,18 +499,12 @@ describe("beginEmailChange + completeEmailChange", () => {
 
       yield* performChange("ec-cap-1@example.com");
       yield* performChange("ec-cap-2@example.com");
-      // Third change inside 7 days must be rejected.
       const err = yield* Effect.flip(performChange("ec-cap-3@example.com"));
       expect(err._tag).toBe("AuthError");
       expect(err.message).toMatch(/limit reached/i);
     }).pipe(Effect.provide(layer));
   });
 
-  // The 7-day cap check must run BEFORE the collision probe, so a
-  // capped caller can't tell a taken address from a free one by comparing
-  // which failure they get. Drives the cap directly via raw rows (cheaper
-  // than two full ceremonies) rather than reusing "enforces 2-per-7-days
-  // cap" above.
   it.effect("caps identically regardless of whether the target address is taken", () => {
     const { layer, captured, sqlite } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -608,7 +513,6 @@ describe("beginEmailChange + completeEmailChange", () => {
         "eccapcollision",
         captured,
       );
-      // Another account already owns this address.
       yield* registerWithPasskey(auth, "ec-capcollision-taken@example.com", "eccapcollisiontaken");
 
       const nowSec = Math.floor(Date.now() / 1000);
@@ -641,19 +545,12 @@ describe("beginEmailChange + completeEmailChange", () => {
   });
 });
 
-/**
- * A completed change is recorded as an `email_changed` security event, in the
- * commit, and mailed to the address it replaced, after the commit. A refused
- * change does neither. Every completion whose mail is counted runs under
- * `settle`, so a notice it wrongly sent is on record before the count.
- */
 describe("the change notice", () => {
   it.effect(
     "a completed change records one email_changed event, with the device it came from",
     () => {
       const { layer, captured, sqlite } = makeEmailCapture();
       return Effect.gen(function* () {
-        // With a pepper configured, so the IP is stored hashed, not dropped.
         const auth = createAuthService({ ...baseConfig, sessionIpPepper: "x".repeat(32) });
         const profile = yield* registerWithPasskey(auth, "ec-ev@example.com", "ecev");
         const token = yield* mintStepUpToken(auth, profile.accountId, "otp", "email_change");
@@ -685,8 +582,6 @@ describe("the change notice", () => {
         "ecmail",
         captured,
       );
-      // A first letter and a domain unlike the old address's, so the body
-      // shows which of the two it names.
       const request = yield* confirmedEmailChange(
         auth,
         profile.accountId,
@@ -716,8 +611,6 @@ describe("the change notice", () => {
         "ec-capev-new@example.com",
         captured.recorded,
       );
-      // Two changes land on record after the begin, so the complete's
-      // preflight finds the cap reached.
       const nowSec = Math.floor(Date.now() / 1000);
       for (const suffix of ["1", "2"]) {
         sqlite
@@ -779,11 +672,6 @@ describe("the change notice", () => {
     }).pipe(Effect.provide(Layer.merge(base, refusingNotice)));
   });
 
-  // The commit can report a failure for a change that stands: D1 can fail a
-  // batch it has committed, and on bun:sqlite a later statement can throw
-  // after the change is on record. The change is then the account's, so its
-  // notice still goes out — once: a retry of the same request that finds the
-  // change on record answers it, writes the missing event, and mails nothing.
   it.effect(
     "a change on record whose commit reported a failure is mailed once and answered on retry",
     () => {
@@ -814,7 +702,6 @@ describe("the change notice", () => {
         expect(recipientsOf(captured.notices())).toEqual(["ec-ambig@example.com"]);
         expect(changeEventsOf(sqlite, profile.accountId)).toBe(0);
 
-        // The fault passes; the tab steps up again and retries.
         sqlite.exec("DROP TRIGGER ec_event_fault");
         const again = yield* stepUpThroughService(
           auth,
@@ -831,7 +718,6 @@ describe("the change notice", () => {
         expect(changeEventsOf(sqlite, profile.accountId)).toBe(1);
         expect(recipientsOf(captured.notices())).toEqual(["ec-ambig@example.com"]);
 
-        // Spent: a third try is refused and writes nothing.
         const third = yield* stepUpThroughService(
           auth,
           profile.accountId,
@@ -847,14 +733,7 @@ describe("the change notice", () => {
   );
 });
 
-/**
- * The cap holds at the commit, not only at the preflight: two different
- * requests — one claimed, then a second begun and completed — each pass their own
- * preflight with one change on record, and only one may commit. Each case
- * holds a statement of the first completion's commit while the second runs.
- */
 describe("the 2-per-7-days cap under concurrent completions", () => {
-  /** The service on a database whose statements a test can hold. */
   function makeHeldEmailCapture() {
     const { db, sqlite, email } = createTestLayerWithSqlite();
     const held = holdQueries(db);
@@ -867,7 +746,6 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
     };
   }
 
-  /** One completed change on record for `accountId`, inside the window. */
   const seedOneChange = (sqlite: ReturnType<typeof makeHeldEmailCapture>["sqlite"], id: string) =>
     sqlite
       .query(
@@ -908,8 +786,6 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
         "ec-edge-a@example.com",
         recorded,
       );
-      // A's commit waits at its first statement, after its claim and its
-      // preflight have read one change on record.
       const commitA = hold(/^update "accounts" set "email"/);
       const a = yield* Effect.forkChild(
         Effect.result(completeSettled(auth, profile, codeA, tokenA!)),
@@ -924,7 +800,6 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
       );
       const b = yield* completeSettled(auth, profile, codeB, tokenB!);
       expect(b.email).toBe("ec-edge-b@example.com");
-      // A session opened after B's change, which A's commit must not end.
       const later = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -946,16 +821,11 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
       ]);
       expect(emailOf(sqlite, profile.accountId)).toBe("ec-edge-b@example.com");
       yield* auth.verifyRefreshToken(later.refreshToken);
-      // Only the change that stands is recorded and mailed: A's statements
-      // all find the cap reached, its security event included.
       expect(changeEventsOf(sqlite, profile.accountId)).toBe(1);
       expect(recipientsOf(notices())).toEqual(["ec-edge@example.com"]);
     }).pipe(Effect.provide(layer));
   });
 
-  // A's preflight reads the address, then its commit waits while B's whole
-  // change commits. A's swap names the address A read, so it moves nothing
-  // once B has moved it, and only B's change is recorded and mailed.
   it.live("a completion whose preflight address was since replaced is refused", () => {
     const { layer, sqlite, hold, recorded, notices } = makeHeldEmailCapture();
     return Effect.gen(function* () {
@@ -995,17 +865,11 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  // A commit that reports a failure after its change went on record still
-  // mails the address it replaced, even once a later change has moved the
-  // account on: the account's address alone no longer shows the change stood.
   it.live("a recorded change whose commit then failed is mailed after a later change", () => {
     const { layer, sqlite, hold, recorded, notices } = makeHeldEmailCapture();
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
       const profile = yield* registerWithPasskey(auth, "ec-later@example.com", "eclater");
-      // Both tokens are the caller's device's, which each change spares: a
-      // change sweeps every other session, and a token outlives no sweep of
-      // the session that minted it.
       const device = yield* mintingSession(profile.accountId);
       const [tokenA, tokenB] = yield* Effect.all(
         [0, 1].map(() => auth.issueStepUpToken(device, "otp", "email_change")),
@@ -1017,7 +881,6 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
         "ec-later-a@example.com",
         recorded,
       );
-      // A's change is on record; its security event waits.
       const eventA = hold(/^insert into "security_events"/);
       const a = yield* Effect.forkChild(
         Effect.result(
@@ -1034,7 +897,6 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
       );
       yield* completeSettled(auth, profile, codeB, tokenB!, undefined, device.sessionHash);
 
-      // A's event now fails, so A's commit reports a failure.
       sqlite.exec(
         `CREATE TRIGGER ec_later_fault BEFORE INSERT ON security_events
          BEGIN SELECT RAISE(ABORT, 'simulated failure after the change is on record'); END;`,
@@ -1043,7 +905,6 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
       const outcome = yield* Fiber.join(a);
       expect(outcome._tag).toBe("Failure");
       expect(emailOf(sqlite, profile.accountId)).toBe("ec-later-b@example.com");
-      // B mailed the address it replaced; A mailed the one A replaced.
       expect(recipientsOf(notices())).toEqual(["ec-later-a@example.com", "ec-later@example.com"]);
     }).pipe(Effect.provide(layer));
   });
@@ -1060,7 +921,6 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
           [0, 1].map(() => mintStepUpToken(auth, profile.accountId, "otp", "email_change")),
         );
 
-        // A's address goes in; its audit row waits.
         const codeA = yield* confirmedEmailChange(
           auth,
           profile.accountId,
@@ -1073,7 +933,6 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
         );
         yield* Effect.promise(() => recordA.reached);
 
-        // B's address goes in over A's; its audit row waits too.
         const codeB = yield* confirmedEmailChange(
           auth,
           profile.accountId,

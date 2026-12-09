@@ -1,5 +1,6 @@
 import { Skeleton } from "@shared/ui/ui/skeleton";
 
+// DEFER: two blocks, one per width, until englishstreetventures/osn#2261 lands.
 /**
  * One `SettingsRow`'s place while a settings panel's first read is out: as
  * tall as the row that replaces it, at every width, so nothing below the list
@@ -13,7 +14,6 @@ import { Skeleton } from "@shared/ui/ui/skeleton";
  * type mapping (18px lines); a host with other leading draws rows of another
  * height. Internal to this package.
  */
-// Two blocks until englishstreetventures/osn#2261 gives `Skeleton` a phone height.
 export function RowPlaceholder(props: { tagged?: boolean }) {
   return (
     <>
@@ -30,9 +30,6 @@ export function RowPlaceholder(props: { tagged?: boolean }) {
   );
 }
 
-/** A row's height in spacing steps from `md`: three 18px lines, 2px apart, 16px inside, a 1px edge. */
 const ROW_HEIGHT = 23;
-/** A row's height in spacing steps below `md`: the same, then 12px and the 40px actions. */
 const ROW_HEIGHT_BELOW_MD = 36;
-/** A tagged row's height in spacing steps below `md`: the same, then 12px and the 22px tag. */
 const TAGGED_ROW_HEIGHT_BELOW_MD = 31.5;

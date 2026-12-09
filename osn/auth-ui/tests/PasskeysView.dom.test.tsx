@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import {
   AuthExpiredError,
   type PasskeysClient,
@@ -29,17 +28,7 @@ vi.mock("@shared/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-// The step-up sheet closes at once, as under reduced motion, and hands its
-// outcome over then (`helpers/motion.ts`).
 withoutAnimations();
-
-/**
- * Settings → Passkeys view. Covers the orchestration logic that
- * isn't exercised at the service / HTTP layer: list rendering, inline
- * rename, removal through the step-up sheet, and step-up threading into the delete
- * call. The `PasskeysClient` + `StepUpClient` are stubbed so we assert
- * on the wire-contract rather than real network calls.
- */
 
 interface PasskeysStub {
   list: ReturnType<typeof vi.fn>;
@@ -78,16 +67,6 @@ const asStepUp = (s: StepUpStub): StepUpClient => s as unknown as StepUpClient;
 
 const stepUpToken: StepUpToken = { token: "stpup_xxx", expiresIn: 300 };
 
-/**
- * Rename and delete both mint `passkey_delete`, and `passkeyDeleteAllowedAmr`
- * admits `webauthn` alone — so the step-up dialog offers no emailed code for
- * either. These tests used to drive that path because it needed no ceremony
- * runner; it minted a token the delete call would then have refused, so the
- * shortcut was rehearsing a dead end. They drive the passkey factor instead.
- *
- * The add-passkey tests below still use the emailed code, correctly: they mint
- * `passkey_register`, which admits `otp`.
- */
 const assertion = {
   id: "cred",
   rawId: "cred",
@@ -100,7 +79,6 @@ const assertion = {
   type: "public-key" as const,
 };
 
-/** Arms the step-up stubs so the passkey factor completes with `stepUpToken`. */
 function armPasskeyStepUp(stub: StepUpStub) {
   stub.passkeyBegin.mockResolvedValue({ options: { challenge: "abc" } });
   stub.passkeyComplete.mockResolvedValue(stepUpToken);
@@ -108,7 +86,6 @@ function armPasskeyStepUp(stub: StepUpStub) {
 
 const runPasskeyCeremony = () => Promise.resolve(assertion);
 
-/** Clicks through the step-up dialog's passkey factor. */
 async function useThePasskeyFactor() {
   await waitFor(() => screen.getByRole("button", { name: /Use passkey/i }));
   fireEvent.click(screen.getByRole("button", { name: /Use passkey/i }));
@@ -137,7 +114,6 @@ const passkeyRows = [
   },
 ];
 
-/** A third passkey, named, for a list that must keep two after a removal. */
 const phoneRow = {
   id: "pk_cccccccccccc",
   label: "Phone",
@@ -149,13 +125,8 @@ const phoneRow = {
   lastUsedAt: null,
 };
 
-/** The rule under the list that a lone passkey's Remove is described by. */
 const LAST_PASSKEY = "You can't remove your last passkey.";
 
-/**
- * A host's read showing `rows` at once, with its read again still out:
- * `settled()` waits for `answer`, which says what the read again found.
- */
 function heldRead(rows: PasskeySummary[]) {
   let answer: (found: PasskeySummary[]) => void = () => {};
   const settled = new Promise<PasskeySummary[]>((resolve) => (answer = resolve));
@@ -170,7 +141,6 @@ function heldRead(rows: PasskeySummary[]) {
   return { read, answer };
 }
 
-/** The ids an element's `aria-describedby` names. */
 const describedBy = (el: Element) => (el.getAttribute("aria-describedby") ?? "").split(" ");
 
 let pk: PasskeysStub;
@@ -193,8 +163,6 @@ describe("PasskeysView", () => {
 
   afterEach(() => cleanup());
 
-  // A read under a host's Suspense boundary would hand the whole boundary to
-  // the host's fallback; the view shows its own placeholder instead.
   it("holds its place under a host's Suspense while the list loads", async () => {
     pk.list.mockReturnValue(new Promise(() => {}));
     render(() => (
@@ -215,9 +183,7 @@ describe("PasskeysView", () => {
     render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
 
     await waitFor(() => {
-      // First row: user-provided label.
       expect(screen.getByText(/Work laptop/)).toBeTruthy();
-      // Second row: null label + backupEligible → "Synced passkey" fallback.
       expect(screen.getByText(/Synced passkey/)).toBeTruthy();
       expect(screen.getAllByText(/\(synced\)/)).toHaveLength(1);
     });
@@ -268,9 +234,6 @@ describe("PasskeysView", () => {
       },
     ],
   ])("offers no emailed code for %s", async (_, openSheet) => {
-    // Both mint `passkey_delete`, whose gate accepts `webauthn` alone. Offering
-    // the emailed code here used to send a real code for an action the server
-    // then refused — a dead end that looked like a working flow.
     pk.list.mockResolvedValue({ passkeys: passkeyRows });
     render(() => (
       <PasskeysView
@@ -299,12 +262,8 @@ describe("PasskeysView", () => {
     expect(save.disabled).toBe(true);
   });
 
-  // The deleted row leaves at once. The list is read again behind the rest,
-  // and a Remove pressed meanwhile is busy until that read lands: acting on a
-  // row the read takes off would run a whole step-up for a passkey that is gone.
   it("takes a deleted row off at once, and holds a Remove pressed while the list is read again", async () => {
     let answerReread: (value: unknown) => void = () => {};
-    // Three, so two are left and the next Remove is not the last passkey's.
     pk.list.mockResolvedValueOnce({ passkeys: [...passkeyRows, phoneRow] });
     pk.list.mockReturnValueOnce(new Promise((resolve) => (answerReread = resolve)));
     pk.delete.mockResolvedValue({ success: true, remaining: 1 });
@@ -333,12 +292,10 @@ describe("PasskeysView", () => {
       (screen.getByRole("button", { name: "Add a passkey" }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(screen.queryByRole("dialog")).toBeNull();
-    // The read again says the passkey is gone: nothing opens.
     answerReread({ passkeys: [] });
     await waitFor(() => expect(screen.queryByText("Synced passkey")).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole("dialog")).toBeNull();
-    // One step-up ran, for the first removal; none for the second.
     expect(su.passkeyBegin).toHaveBeenCalledTimes(1);
   });
 
@@ -364,7 +321,6 @@ describe("PasskeysView", () => {
       .join(" ");
     expect(described).toContain("You'll need another credential to sign in.");
     expect(confirm).not.toHaveBeenCalled();
-    // Nothing red commits it: the factor does.
     expect(screen.queryByRole("button", { name: /^(Remove|Delete)$/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -401,7 +357,6 @@ describe("PasskeysView", () => {
     const input = screen.getByDisplayValue("Work laptop") as HTMLInputElement;
     fireEvent.input(input, { target: { value: "New label" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
-    // Drive the step-up to actually fire the rename call.
     await useThePasskeyFactor();
 
     const alert = await screen.findByRole("alert");
@@ -432,7 +387,6 @@ describe("PasskeysView", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(WAIT);
     expect(alertsText()).not.toContain("PLANTED");
-    // Toasts are for success only.
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -446,7 +400,6 @@ describe("PasskeysView", () => {
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("Your passkeys didn't load.");
-      // The map's 5xx sentence would only repeat the lead beside a Try again.
       expect(alert.textContent).not.toContain(SERVER);
       expect(alertsText()).not.toContain("PLANTED");
       expect(screen.getByRole("heading", { name: "Passkeys" })).toBeTruthy();
@@ -464,7 +417,6 @@ describe("PasskeysView", () => {
       expect(alert.textContent).toContain(WAIT);
     });
 
-    // A 401 from the server, or the client's own word that renewal failed.
     it.each([
       ["a 401", apiError("PLANTED-list-401", 401, "unauthorized")],
       ["an AuthExpiredError", new AuthExpiredError({ cause: new Error("PLANTED-expired") })],
@@ -521,11 +473,9 @@ describe("PasskeysView", () => {
     await waitFor(() => screen.getByRole("button", { name: /Add a passkey/i }));
     fireEvent.click(screen.getByRole("button", { name: /Add a passkey/i }));
 
-    // Step-up dialog — use OTP factor.
     await waitFor(() => screen.getByRole("button", { name: /Email me a link/i }));
     fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
-    // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
 
     await waitFor(() =>
@@ -541,7 +491,6 @@ describe("PasskeysView", () => {
         attestation: { id: "cred_abc" },
       }),
     );
-    // Reload after add.
     await waitFor(() => expect(pk.list).toHaveBeenCalledTimes(2));
     expect(toast.success).toHaveBeenCalledWith("Passkey added");
   });
@@ -566,7 +515,6 @@ describe("PasskeysView", () => {
     await waitFor(() => screen.getByRole("button", { name: /Email me a link/i }));
     fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
-    // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
 
     const alert = await screen.findByRole("alert");
@@ -575,10 +523,6 @@ describe("PasskeysView", () => {
     expect(pk.registerComplete).not.toHaveBeenCalled();
   });
 
-  // Most likely real-world failure shape — the user dismisses the
-  // browser's WebAuthn prompt. registerBegin already resolved, so we must
-  // surface the error AND release the `busy` / `pending` lock so the Add
-  // button is clickable again.
   it("re-enables Add passkey after the browser ceremony is cancelled", async () => {
     pk.list.mockResolvedValue({ passkeys: passkeyRows });
     pk.registerBegin.mockResolvedValue({ challenge: "chal" });
@@ -602,23 +546,18 @@ describe("PasskeysView", () => {
     await waitFor(() => screen.getByRole("button", { name: /Email me a link/i }));
     fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
-    // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
 
-    // The adding ceremony's sentence, not the signing-in one.
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(PASSKEY_NOT_ADDED);
     expect(alertsText()).not.toContain("PLANTED");
     expect(pk.registerComplete).not.toHaveBeenCalled();
-    // finally-block cleanup: the Add button must be clickable again.
     const addButton = screen.getByRole("button", {
       name: /Add a passkey/i,
     }) as HTMLButtonElement;
     await waitFor(() => expect(addButton.disabled).toBe(false));
   });
 
-  // The step-up lock must cover the Add button too — a rename/delete
-  // step-up in flight must not allow a second ceremony to kick off.
   it("disables Add passkey while a rename/delete step-up is in flight", async () => {
     pk.list.mockResolvedValue({ passkeys: passkeyRows });
 
@@ -633,8 +572,6 @@ describe("PasskeysView", () => {
 
     await waitFor(() => screen.getAllByRole("button", { name: /^Remove / }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Remove / })[0]!);
-    // "Use passkey" is the dialog-is-open signal: it is the one factor every
-    // ceremony offers.
     await waitFor(() => screen.getByRole("button", { name: /Use passkey/i }));
 
     const addButton = screen.getByRole("button", {
@@ -643,8 +580,6 @@ describe("PasskeysView", () => {
     expect(addButton.disabled).toBe(true);
   });
 
-  // passkeyOnly: a host that cannot deliver mail. A removal still waits for
-  // the person to press the passkey factor under its warning.
   it("passkeyOnly: a removal waits for the passkey press and offers no link", async () => {
     pk.list.mockResolvedValueOnce({ passkeys: passkeyRows });
     pk.list.mockResolvedValueOnce({ passkeys: [passkeyRows[1]!] });
@@ -677,8 +612,6 @@ describe("PasskeysView", () => {
     expect(su.emailBegin).not.toHaveBeenCalled();
   });
 
-  // While a step-up is in flight, every Rename / Delete button on the
-  // page is disabled to prevent a rapid double-click swapping the pending id.
   it("locks every Rename/Delete button while a step-up is in flight", async () => {
     pk.list.mockResolvedValue({ passkeys: passkeyRows });
 
@@ -686,8 +619,6 @@ describe("PasskeysView", () => {
 
     await waitFor(() => screen.getAllByRole("button", { name: /^Remove / }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Remove / })[0]!);
-    // Step-up dialog open — every Rename + Delete button on the list rows
-    // must be disabled.
     await waitFor(() => screen.getByRole("button", { name: /Use passkey/i }));
     const renameButtons = screen.getAllByRole("button", { name: /^Rename / });
     const deleteButtons = screen.getAllByRole("button", { name: /^Remove / });
@@ -695,7 +626,6 @@ describe("PasskeysView", () => {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
   });
-  // Every sheet the view opens says why, in one line under its title.
   it("says why on the sheet: adding a passkey, and renaming the one being renamed", async () => {
     pk.list.mockResolvedValue({ passkeys: passkeyRows });
     render(() => (
@@ -715,7 +645,6 @@ describe("PasskeysView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rename Work laptop" }));
     fireEvent.input(screen.getByDisplayValue("Work laptop"), { target: { value: "Primary" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
-    // The passkey as it is named now, not the name just typed.
     expect(await dialogDescription("Confirm it's you")).toBe(
       "To rename Work laptop, confirm it's you.",
     );
@@ -732,7 +661,6 @@ describe("PasskeysView", () => {
       const ids = describedBy(remove);
       const lines = ids.map((id) => document.getElementById(id)?.textContent ?? "");
       expect(lines).toContain(LAST_PASSKEY);
-      // Rename still works on it.
       expect(
         (screen.getByRole("button", { name: "Rename Work laptop" }) as HTMLButtonElement).disabled,
       ).toBe(false);
@@ -751,9 +679,6 @@ describe("PasskeysView", () => {
       }
     });
 
-    // The pressed row is still there once the list is read again, and is now
-    // the account's only one: nothing opens, and focus goes to the line that
-    // says why. (A pressed row the read took away says it is gone instead.)
     it("opens nothing for a Remove whose read again leaves it the only passkey", async () => {
       const { read, answer } = heldRead(passkeyRows);
       render(() => (
@@ -894,8 +819,6 @@ describe("PasskeysView", () => {
       expect(pk.rename).not.toHaveBeenCalled();
     });
 
-    // While Save waits for the list's read again, the rename it waits for
-    // cannot change or close, by key as by button.
     it("ignores Escape and Enter while its Save is checking", async () => {
       const { read } = heldRead(passkeyRows);
       render(() => (
@@ -942,7 +865,6 @@ describe("PasskeysView", () => {
   });
 
   describe("dates", () => {
-    // Noon, so a day either side never crosses midnight.
     const NOW = new Date(2026, 10, 30, 12, 0, 0);
     const at = (daysAgo: number) => Math.floor(NOW.getTime() / 1000) - daysAgo * 86_400;
     const row = (id: string, label: string, lastUsedAt: number | null) => ({
@@ -969,7 +891,6 @@ describe("PasskeysView", () => {
           row("pk_000000000003", "Days", at(3)),
           row("pk_000000000004", "Weeks", at(15)),
           row("pk_000000000005", "Never", null),
-          // A clock behind the server's: a use that reads as later than now.
           row("pk_000000000006", "Ahead", at(-1)),
         ],
       });
@@ -990,7 +911,6 @@ describe("PasskeysView", () => {
       expect(metaOf("Weeks")).toContain("Last used 2 weeks ago");
       expect(metaOf("Never")).toContain("Never used");
       expect(metaOf("Ahead")).toContain("Last used today");
-      // No time of day, so no seconds.
       expect(document.querySelector("ul")!.textContent).not.toMatch(/\d{1,2}:\d{2}/);
     });
   });
@@ -1015,8 +935,6 @@ describe("PasskeysView", () => {
       expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Passkeys" }));
     });
 
-    // An account switch while the request is out: the next account's screen
-    // hears nothing about the last one's passkey.
     it("says nothing when the profile changed before the removal answered", async () => {
       const [profile, setProfile] = createSignal("prof_1");
       let answerDelete: (value: unknown) => void = () => {};
@@ -1067,8 +985,6 @@ describe("PasskeysView", () => {
       answerRename({ success: true });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(toast.success).not.toHaveBeenCalled();
-      // The list is read again behind the write, so the row's name is the
-      // server's: focus is on no row's Rename, whatever it is named.
       expect(document.activeElement?.getAttribute("aria-label") ?? "").not.toMatch(/^Rename /);
     });
 
@@ -1101,8 +1017,6 @@ describe("PasskeysView", () => {
       expect(toast.success).not.toHaveBeenCalled();
     });
 
-    // The host takes the view away while the request is out, as Musubi's
-    // Settings does when the session ends: the answer says nothing anywhere.
     it("says nothing when the view has gone before a removal answered", async () => {
       let answerDelete: (value: unknown) => void = () => {};
       pk.list.mockResolvedValue({ passkeys: passkeyRows });

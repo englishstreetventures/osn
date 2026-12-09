@@ -21,7 +21,6 @@ beforeAll(async () => {
   auth = createAuthService(config);
 });
 
-// Helper — register a profile and also return the accountId for convenience.
 const registered = (email: string, handle: string) =>
   Effect.gen(function* () {
     const profile = yield* auth.registerProfile(email, handle);
@@ -51,23 +50,19 @@ describe("generateRecoveryCodesForAccount", () => {
       const first = yield* auth.generateRecoveryCodesForAccount(profile.accountId);
       const second = yield* auth.generateRecoveryCodesForAccount(profile.accountId);
 
-      // Counts match after regenerate.
       const counts = yield* auth.countActiveRecoveryCodes(profile.accountId);
       expect(counts.total).toBe(10);
 
-      // An old code from `first` should no longer consume.
       const result = yield* Effect.flip(
         auth.consumeRecoveryCode("bob@example.com", first.recoveryCodes[0]!),
       );
       expect(result._tag).toBe("AuthError");
 
-      // A code from the new set works.
       yield* auth.consumeRecoveryCode("bob@example.com", second.recoveryCodes[0]!);
     }).pipe(Effect.provide(createTestLayer())),
   );
 });
 
-// countActiveRecoveryCodes computes active/total via a SQL aggregate.
 describe("countActiveRecoveryCodes", () => {
   it.effect("returns {active: 9, total: 10} after one code is consumed", () =>
     Effect.gen(function* () {
@@ -79,7 +74,6 @@ describe("countActiveRecoveryCodes", () => {
       const counts = yield* auth.countActiveRecoveryCodes(profile.accountId);
       expect(counts.active).toBe(9);
       expect(counts.total).toBe(10);
-      // max(created_at) over the current set — dates the set as a whole.
       expect(counts.generatedAt).toBeTypeOf("number");
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -89,8 +83,6 @@ describe("countActiveRecoveryCodes", () => {
     () =>
       Effect.gen(function* () {
         const profile = yield* registered("count-none@example.com", "countnone");
-        // No generateRecoveryCodesForAccount call — zero recovery_codes rows, so
-        // the SQL SUM aggregate yields NULL and must coalesce to 0, not NaN.
         const counts = yield* auth.countActiveRecoveryCodes(profile.accountId);
         expect(counts).toEqual({ active: 0, total: 0, generatedAt: null });
       }).pipe(Effect.provide(createTestLayer())),
@@ -128,7 +120,6 @@ describe("consumeRecoveryCode", () => {
         profile.accountId,
       );
       const { profile: consumed } = yield* auth.consumeRecoveryCode("eve", codes[0]!);
-      // The handle resolved to the same account the codes were minted for.
       expect(consumed.id).toBe(profile.id);
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -143,9 +134,6 @@ describe("consumeRecoveryCode", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // Known and unknown identifiers answer with the same error;
-  // recovery-op-sequence.test.ts checks they also make the same calls and
-  // statements.
   it.effect("unknown identifier and wrong-code return the same generic error", () =>
     Effect.gen(function* () {
       const profile = yield* registered("same-error@example.com", "sameerr");
@@ -183,7 +171,6 @@ describe("consumeRecoveryCode", () => {
         profile.accountId,
       );
 
-      // Seed two active sessions for the account.
       const first = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -199,10 +186,8 @@ describe("consumeRecoveryCode", () => {
         profile.displayName,
       );
 
-      // Consume a recovery code.
       yield* auth.consumeRecoveryCode("gus@example.com", codes[0]!);
 
-      // Both previous session tokens should now be invalid.
       const e1 = yield* Effect.flip(auth.verifyRefreshToken(first.refreshToken));
       const e2 = yield* Effect.flip(auth.verifyRefreshToken(second.refreshToken));
       expect(e1._tag).toBe("AuthError");
@@ -226,11 +211,7 @@ describe("completeRecoveryLogin", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Per-account recovery-code lockout
-// ---------------------------------------------------------------------------
 describe("recovery-code lockout", () => {
-  // Fresh service per test so the in-memory lockout counter starts clean.
   const freshAuth = () => createAuthService(config);
 
   it.effect("5 fails then a correct code is still rejected (locked)", () =>
@@ -240,23 +221,18 @@ describe("recovery-code lockout", () => {
       const { recoveryCodes: codes } = yield* svc.generateRecoveryCodesForAccount(
         profile.accountId,
       );
-      // 5 wrong guesses → trips the lockout.
       for (let i = 0; i < 5; i++) {
         const err = yield* Effect.flip(
           svc.consumeRecoveryCode("lock-a@example.com", "dead-beef-cafe-0000"),
         );
         expect(err._tag).toBe("AuthError");
       }
-      // A genuinely valid code is now rejected with the SAME generic error.
       const lockedErr = yield* Effect.flip(
         svc.consumeRecoveryCode("lock-a@example.com", codes[0]!),
       );
       expect(lockedErr._tag).toBe("AuthError");
       expect(lockedErr.message).toBe("Invalid request");
 
-      // The locked branch must be READ-ONLY — the correct code presented
-      // while locked must NOT have been consumed. Every recovery_codes row for
-      // the account still has used_at IS NULL.
       const { db } = yield* Db;
       const rows = yield* Effect.promise(() =>
         db
@@ -278,21 +254,17 @@ describe("recovery-code lockout", () => {
       const { recoveryCodes: codes } = yield* svc.generateRecoveryCodesForAccount(
         profile.accountId,
       );
-      // 4 fails (one below threshold), then a success resets the counter.
       for (let i = 0; i < 4; i++) {
         yield* Effect.flip(
           svc.consumeRecoveryCode("lock-reset@example.com", "dead-beef-cafe-0000"),
         );
       }
-      // The reset runs after the answer; `settle` waits for it.
       yield* settle(svc.consumeRecoveryCode("lock-reset@example.com", codes[0]!));
-      // After the reset, 4 more fails still don't lock (would need 5 fresh).
       for (let i = 0; i < 4; i++) {
         yield* Effect.flip(
           svc.consumeRecoveryCode("lock-reset@example.com", "dead-beef-cafe-0000"),
         );
       }
-      // The 9th remaining valid code still works → not locked.
       const { profile: consumed } = yield* svc.consumeRecoveryCode(
         "lock-reset@example.com",
         codes[1]!,
@@ -310,13 +282,11 @@ describe("recovery-code lockout", () => {
         other.accountId,
       );
       yield* svc.generateRecoveryCodesForAccount(victim.accountId);
-      // Lock the victim out.
       for (let i = 0; i < 5; i++) {
         yield* Effect.flip(
           svc.consumeRecoveryCode("lock-victim@example.com", "dead-beef-cafe-0000"),
         );
       }
-      // The other account is unaffected — a valid code still works.
       const { profile: consumed } = yield* svc.consumeRecoveryCode(
         "lock-other@example.com",
         otherCodes[0]!,
@@ -332,12 +302,9 @@ describe("recovery-code lockout", () => {
       const { recoveryCodes: codes } = yield* svc.generateRecoveryCodesForAccount(
         profile.accountId,
       );
-      // 10 attempts against an identifier that resolves to NO account — these
-      // must not move any per-account counter.
       for (let i = 0; i < 10; i++) {
         yield* Effect.flip(svc.consumeRecoveryCode("ghost@example.com", "dead-beef-cafe-0000"));
       }
-      // The real account is not locked — its valid code still works.
       const { profile: consumed } = yield* svc.consumeRecoveryCode(
         "lock-unknown@example.com",
         codes[0]!,
@@ -351,8 +318,6 @@ describe("recovery-code lockout", () => {
       const svc = freshAuth();
       const profile = yield* svc.registerProfile("lock-sev@example.com", "locksev");
       yield* svc.generateRecoveryCodesForAccount(profile.accountId);
-      // The row is written after the refusal answers, in the background;
-      // `settle` waits for it.
       for (let i = 0; i < 5; i++) {
         yield* Effect.flip(
           settle(svc.consumeRecoveryCode("lock-sev@example.com", "dead-beef-cafe-0000")),
@@ -364,8 +329,6 @@ describe("recovery-code lockout", () => {
   );
 });
 
-// A lockout counter that cannot be reached: the shared store answers
-// `"unknown"` when its backend fails; these fix what the ceremony does then.
 describe("recovery-code lockout store unavailable", () => {
   const unreachable: RecoveryLockoutStore = {
     backend: "memory",
@@ -382,7 +345,6 @@ describe("recovery-code lockout store unavailable", () => {
         profile.accountId,
       );
 
-      // Every write the refusal forks has finished before the list is read.
       const err = yield* Effect.flip(
         settle(svc.consumeRecoveryCode("lock-down@example.com", codes[0]!)),
       );
@@ -397,8 +359,6 @@ describe("recovery-code lockout store unavailable", () => {
           .where(eq(recoveryCodes.accountId, profile.accountId)),
       );
       expect(rows.every((row) => row.usedAt === null)).toBe(true);
-      // Nothing crossed a threshold anyone can see, so the owner is not told
-      // that one did.
       const { events } = yield* svc.listUnacknowledgedSecurityEvents(profile.accountId);
       expect(events.some((e) => e.kind === "recovery_code_lockout")).toBe(false);
     }).pipe(Effect.provide(createTestLayer())),
@@ -418,8 +378,6 @@ describe("recovery-code lockout store unavailable", () => {
       );
       const err = yield* Effect.flip(svc.consumeRecoveryCode("lock-do@example.com", codes[0]!));
       expect(err.message).toBe("Invalid request");
-      // The lookup, then a wrong code's failure record — padded, since the
-      // counter could not be read, so the refusal costs what any refusal does.
       expect(fake.calls.map((call) => `${call.store}.${call.op}`)).toEqual([
         "recovery_lockout.count",
         "recovery_lockout.increment",
@@ -429,8 +387,6 @@ describe("recovery-code lockout store unavailable", () => {
 
   it.effect("writes no lockout event when a failure cannot be recorded", () =>
     Effect.gen(function* () {
-      // The counter reads as open but every write fails: each wrong guess is
-      // refused, and none is known to have crossed the threshold.
       const svc = createAuthService({
         ...config,
         recoveryLockoutStore: {
@@ -440,7 +396,6 @@ describe("recovery-code lockout store unavailable", () => {
       });
       const profile = yield* svc.registerProfile("lock-nowrite@example.com", "locknowrite");
       yield* svc.generateRecoveryCodesForAccount(profile.accountId);
-      // Every write each refusal forks has finished before the list is read.
       for (let i = 0; i < 6; i++) {
         const err = yield* Effect.flip(
           settle(svc.consumeRecoveryCode("lock-nowrite@example.com", "dead-beef-cafe-0000")),

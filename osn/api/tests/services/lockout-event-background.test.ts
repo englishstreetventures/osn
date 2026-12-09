@@ -12,25 +12,12 @@ import { settle } from "../helpers/background";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { latestLinkTo } from "../helpers/registration";
 
-/**
- * Only a real account can cross a lockout threshold, and crossing it writes an
- * audit row. If the refusal waited on that write, the guess that crosses the
- * threshold would answer measurably later than the guesses before it — and
- * than any guess at an address that names nobody — so a list of addresses
- * could be sorted into real and not by timing the fifth wrong code. The row is
- * written after the answer, in the background.
- *
- * Each case makes the audit insert never finish, then requires the crossing
- * guess to answer within a second all the same.
- */
-
 let base: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
   base = await makeTestAuthConfig();
 });
 
-/** A database whose `security_events` inserts never settle; everything else is real. */
 function auditNeverFinishes() {
   const { db } = createTestLayerWithSqlite();
   let hanging = false;
@@ -55,7 +42,6 @@ function auditNeverFinishes() {
   };
 }
 
-/** `run` must fail with the generic refusal inside a second. */
 const refusedPromptly = <A, E extends { readonly _tag: string }, R>(run: Effect.Effect<A, E, R>) =>
   run.pipe(
     Effect.timeout("1 second"),
@@ -84,7 +70,6 @@ describe("the guess that crosses a lockout threshold answers without its audit r
     const auth = createAuthService(base);
     return Effect.gen(function* () {
       yield* auth.registerProfile("bg-email@example.com", "bgemail");
-      // A request per wrong number, each mailed: a wrong number ends its request.
       const requests = [];
       for (let n = 0; n < RECOVERY_LOCKOUT_THRESHOLD; n++) {
         const begun = yield* settle(
@@ -102,8 +87,6 @@ describe("the guess that crosses a lockout threshold answers without its audit r
         });
         expect(answer).toBe("expired");
       }
-      // A wrong number answers `expired` rather than failing, so the crossing
-      // one is timed as an answer within the second.
       const last = requests.at(-1)!;
       const crossing = yield* auth
         .confirmEmailLink(last.begun.requestId, {
@@ -119,7 +102,6 @@ describe("the guess that crosses a lockout threshold answers without its audit r
     const auth = createAuthService(base);
     return Effect.gen(function* () {
       const profile = yield* auth.registerProfile("bg-stepup@example.com", "bgstepup");
-      // A request per wrong number, each mailed: a wrong number ends its request.
       const requests = [];
       for (let n = 0; n < RECOVERY_LOCKOUT_THRESHOLD; n++) {
         const begun = yield* settle(

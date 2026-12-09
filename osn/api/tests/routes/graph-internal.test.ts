@@ -29,14 +29,11 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/** One structured log line, as `Logger.formatStructured` writes it. */
 type LogLine = { level: string; message: unknown; annotations: Record<string, unknown> };
 
-/** A logger layer that keeps every line in `lines`. */
 const keepLines = (lines: LogLine[]): Layer.Layer<never> =>
   Logger.layer([Logger.map(Logger.formatStructured, (line) => void lines.push(line))]);
 
-/** The error lines the routes wrote. */
 const errorLines = (lines: LogLine[]): LogLine[] => lines.filter((line) => line.level === "ERROR");
 
 describe("internal graph routes (ARC-protected)", () => {
@@ -48,7 +45,6 @@ describe("internal graph routes (ARC-protected)", () => {
   const runWithLayer = <A>(eff: Effect.Effect<A, unknown, DbTag>): Promise<A> =>
     Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
 
-  /** Register a service account and return a valid ARC token for it. */
   async function setupArcService(
     serviceId: string = "pulse-api",
     scopes: string = "graph:read",
@@ -97,13 +93,11 @@ describe("internal graph routes (ARC-protected)", () => {
     return { token, keyPair: kp, keyId };
   }
 
-  /** Register a user in the OSN DB. */
   async function registerProfile(email: string, handle: string): Promise<string> {
     const user = await runWithLayer(auth.registerProfile(email, handle));
     return user.id;
   }
 
-  /** The account that owns a profile, read from `users`. */
   async function accountIdOf(profileId: string): Promise<string> {
     const rows = await runWithLayer(
       Effect.gen(function* () {
@@ -125,10 +119,6 @@ describe("internal graph routes (ARC-protected)", () => {
     auth = createAuthService(config);
     graph = createGraphService();
   });
-
-  // -------------------------------------------------------------------------
-  // ARC auth guard
-  // -------------------------------------------------------------------------
 
   describe("ARC auth guard", () => {
     it("returns 401 without authorization header", async () => {
@@ -175,7 +165,6 @@ describe("internal graph routes (ARC-protected)", () => {
 
     it("returns 401 with wrong audience", async () => {
       const { keyPair: kp, keyId } = await setupArcService("pulse-api", "graph:read", "osn-api");
-      // Create token with wrong audience
       const badToken = await createArcToken(kp.privateKey, {
         iss: "pulse-api",
         aud: "wrong-service",
@@ -193,7 +182,6 @@ describe("internal graph routes (ARC-protected)", () => {
 
     it("returns 401 with wrong scope", async () => {
       const { keyPair: kp, keyId } = await setupArcService("pulse-api", "graph:read", "osn-api");
-      // Create token with wrong scope (service is only allowed graph:read)
       const badToken = await createArcToken(kp.privateKey, {
         iss: "pulse-api",
         aud: "osn-api",
@@ -211,14 +199,12 @@ describe("internal graph routes (ARC-protected)", () => {
 
     it("returns 401 with expired ARC token", async () => {
       const { keyPair: kp, keyId } = await setupArcService("pulse-api", "graph:read", "osn-api");
-      // Create token with minimum TTL (1 second)
       const expiredToken = await createArcToken(
         kp.privateKey,
         { iss: "pulse-api", aud: "osn-api", scope: "graph:read", kid: keyId },
         1,
       );
 
-      // The verifier reads `Date`, so moving it 2 s on expires the token.
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
         vi.setSystemTime(Date.now() + 2_000);
@@ -275,15 +261,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Fallback runtime with an observability layer
-  // -------------------------------------------------------------------------
-
-  // The logger layer is merged into the fallback runtime, the path production
-  // never takes because it passes the shared `appRuntime`. A layer graph that
-  // fails to build, or a merge that shadows the DB layer, shows as a failed
-  // request, so a status check is enough and does not tie the test to log
-  // format.
   describe("fallback runtime with a logger layer", () => {
     it("serves an ARC-authed request under the merged db + logger layer", async () => {
       const { token } = await setupArcService();
@@ -299,7 +276,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
 
     it("still fails closed with no ARC token", async () => {
-      // The error path is where a handler would actually log.
       const withLogger = createInternalGraphRoutes(layer, undefined, undefined, osnLoggerLayer);
 
       const res = await withLogger.handle(
@@ -310,10 +286,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // A handler's failure line goes through the same runtime as its query. When
-  // that runtime will not build, the line cannot be written either; the route
-  // must still answer its own 500, not let the rejection reach Elysia's
-  // default handler.
   describe("a runtime that will not build", () => {
     const SECRET = "test-internal-secret";
     const unbuildable = Layer.effect(Db, Effect.die(new Error("no database")));
@@ -340,8 +312,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(await res.json()).toEqual({ error: "Request failed" });
     });
 
-    // The failure line is built from the error's chain. An error whose chain
-    // cannot be read still leaves the route answering its own generic 500.
     it("register-service answers 500 with the generic body when the error's chain cannot be read", async () => {
       const unreadable = {
         get cause(): unknown {
@@ -383,10 +353,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // Each ARC route answers its own 500 when its read fails, and writes one line
-  // naming its route's pattern: never an id the caller sent in the query or
-  // the body. The tables these routes read are dropped; the key tables the ARC
-  // check reads stay, so every request reaches its handler's query.
   describe("an ARC route whose read fails", () => {
     const ids = {
       a: "usr_leakcheck_a",
@@ -468,10 +434,6 @@ describe("internal graph routes (ARC-protected)", () => {
     );
   });
 
-  // -------------------------------------------------------------------------
-  // /graph/internal/either-blocked
-  // -------------------------------------------------------------------------
-
   describe("GET /graph/internal/either-blocked", () => {
     it("returns false when neither user has blocked the other", async () => {
       const { token } = await setupArcService();
@@ -518,7 +480,6 @@ describe("internal graph routes (ARC-protected)", () => {
 
       await runWithLayer(graph.blockProfile(bob, alice));
 
-      // Query with alice as userA, bob as userB — should still detect the block
       const res = await app.handle(
         new Request(
           `http://localhost/graph/internal/either-blocked?profileA=${alice}&profileB=${bob}`,
@@ -532,10 +493,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(body.blocked).toBe(true);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // /graph/internal/connection-status
-  // -------------------------------------------------------------------------
 
   describe("GET /graph/internal/connection-status", () => {
     it("returns 'none' for unrelated users", async () => {
@@ -595,18 +552,12 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // /graph/internal/connections
-  // -------------------------------------------------------------------------
-
   describe("GET /graph/internal/connections", () => {
     it("returns empty list for user with no connections", async () => {
       const { token } = await setupArcService();
       const alice = await registerProfile("alice@example.com", "alice");
       const bob = await registerProfile("bob@example.com", "bob");
       const carol = await registerProfile("carol@example.com", "carol");
-      // A pending request from alice and an accepted pair she is not in: a list
-      // that ignored the status or the profile would return one of them.
       await runWithLayer(graph.sendConnectionRequest(alice, bob));
       await runWithLayer(graph.sendConnectionRequest(bob, carol));
       await runWithLayer(graph.acceptConnection(carol, bob));
@@ -639,10 +590,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(body.connectionIds).toContain(bob);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // POST /graph/internal/profile-displays
-  // -------------------------------------------------------------------------
 
   describe("POST /graph/internal/profile-displays", () => {
     it("returns empty array for empty input", async () => {
@@ -694,8 +641,6 @@ describe("internal graph routes (ARC-protected)", () => {
 
   describe("POST /graph/internal/profile-displays — a large batch", () => {
     it("binds 150 ids as one parameter and returns every match", async () => {
-      // A batch may hold more ids than D1 allows parameters in one statement.
-      // The real-D1 run of this is in tests/d1/.
       const capturing = createCapturingTestLayer();
       layer = capturing.layer;
       app = createInternalGraphRoutes(layer);
@@ -723,7 +668,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
 
     it("accepts 200 ids, the schema's cap, and refuses 201", async () => {
-      // Pulse's attendee list sends up to 200 ids, so the cap may not drop below it.
       const { token } = await setupArcService();
       const send = (count: number) =>
         app.handle(
@@ -741,20 +685,11 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // GET /graph/internal/profile-account
-  // -------------------------------------------------------------------------
-
   describe("GET /graph/internal/profile-account", () => {
-    // The endpoint requires the dedicated graph:resolve-account scope,
-    // granted alongside graph:read as in the real pulse-api / cire-api
-    // registrations.
     const RESOLVE_SCOPES = "graph:read,graph:resolve-account";
 
     it("returns the accountId that owns the profile", async () => {
       const { token } = await setupArcService("pulse-api", RESOLVE_SCOPES);
-      // Another account's profile first, so a read that ignored the profile id
-      // would answer bob's account.
       await registerProfile("bob@example.com", "bob");
       const alice = await registerProfile("alice@example.com", "alice");
 
@@ -830,10 +765,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // GET /graph/internal/profile-by-handle
-  // -------------------------------------------------------------------------
-
   describe("GET /graph/internal/profile-by-handle", () => {
     it("resolves a handle to its profile id, handle, and display name", async () => {
       const { token } = await setupArcService();
@@ -896,8 +827,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const { token } = await setupArcService();
       const alice = await registerProfile("alice@example.com", "alice");
 
-      // Soft-delete the owning account — it must become invisible to S2S
-      // resolution during the grace window, exactly like /profile-account.
       await runWithLayer(
         Effect.gen(function* () {
           const { db } = yield* Db;
@@ -934,9 +863,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
 
     it("rejects a token with the wrong scope with 401 (pins requireArc args on this route)", async () => {
-      // The service is allowed graph:read; a graph:write token must be rejected.
-      // Asserted directly on /profile-by-handle so a fat-fingered scope constant
-      // on this route is caught even though the guard is shared.
       const { keyPair: kp, keyId } = await setupArcService("pulse-api", "graph:read", "osn-api");
       const badToken = await createArcToken(kp.privateKey, {
         iss: "pulse-api",
@@ -971,16 +897,9 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // GET /graph/internal/profile-search  (co-host autocomplete)
-  // -------------------------------------------------------------------------
-
   describe("GET /graph/internal/profile-search", () => {
     it("returns profiles whose handle starts with the prefix, in the handle index's order", async () => {
       const { token } = await setupArcService();
-      // alina first, so insertion order is not handle order. The range seek on
-      // the handle index returns rows in handle order with or without the
-      // query's ORDER BY, so this checks the order, not the ORDER BY.
       const alina = await registerProfile("alina@example.com", "alina");
       const alice = await registerProfile("alice@example.com", "alice");
       await registerProfile("bob@example.com", "bob");
@@ -992,8 +911,6 @@ describe("internal graph routes (ARC-protected)", () => {
       );
       expect(res.status).toBe(200);
       const body = (await res.json()) as { profiles: { id: string; handle: string }[] };
-      // Both al* handles match, bob is excluded, ordered alphabetically by handle
-      // ("alice" < "alina").
       expect(body.profiles.map((p) => p.handle)).toEqual(["alice", "alina"]);
       expect(body.profiles.map((p) => p.id)).toEqual([alice, alina]);
     });
@@ -1016,8 +933,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const { token } = await setupArcService();
       const alice = await registerProfile("alice@example.com", "alice");
 
-      // A leading space, as a paste or a phone keyboard's auto-space adds,
-      // must not keep the `@` in place.
       const res = await app.handle(
         new Request("http://localhost/graph/internal/profile-search?prefix=%20%40al%20", {
           headers: { Authorization: `ARC ${token}` },
@@ -1040,7 +955,6 @@ describe("internal graph routes (ARC-protected)", () => {
       );
       expect(res.status).toBe(200);
       const body = (await res.json()) as { profiles: { handle: string }[] };
-      // "brob" would match if `_` were a single-char wildcard.
       expect(body.profiles.map((p) => p.handle)).toEqual(["b_ob"]);
     });
 
@@ -1050,11 +964,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const user19 = await registerProfile("u19@example.com", "user19");
       await registerProfile("u2@example.com", "user2");
 
-      // `user1` → range ["user1", "user2"). The half-open bound must include
-      // "user1" itself and everything extending it, and exclude "user2". Only
-      // a real query can catch a divergence between JS `<` and SQLite's BINARY
-      // collation — the unit test in @shared/db-utils re-implements the
-      // comparison in JS, which is not the same proof.
       const res = await app.handle(
         new Request("http://localhost/graph/internal/profile-search?prefix=user1", {
           headers: { Authorization: `ARC ${token}` },
@@ -1070,8 +979,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const { token } = await setupArcService();
       await registerProfile("alice@example.com", "alice");
 
-      // Handles are `^[a-z0-9_]+$`, so a query with a space, a dot or a `%`
-      // cannot prefix one — the route skips the query rather than scanning.
       for (const prefix of ["al%25", "al.ice", "al%20ice"]) {
         // eslint-disable-next-line no-await-in-loop -- sequential assertions
         const res = await app.handle(
@@ -1119,7 +1026,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const alice = await registerProfile("alice@example.com", "alice");
       await registerProfile("alina@example.com", "alina");
 
-      // Soft-delete alice's account — it must drop out of search results.
       await runWithLayer(
         Effect.gen(function* () {
           const { db } = yield* Db;
@@ -1152,7 +1058,6 @@ describe("internal graph routes (ARC-protected)", () => {
 
     it("caps the result count at the hard maximum (10) even when limit is larger", async () => {
       const { token } = await setupArcService();
-      // 12 handles sharing the "user" prefix — more than the hard cap.
       for (let i = 0; i < 12; i++) {
         const n = String(i).padStart(2, "0");
         // eslint-disable-next-line no-await-in-loop -- sequential seeding
@@ -1249,7 +1154,6 @@ describe("internal graph routes (ARC-protected)", () => {
         await registerProfile("samuel@example.com", "samuel");
         await runWithLayer(graph.blockProfile(sam, owner));
 
-        // "sam" sorts first; with it left out the two after it fill the page.
         expect(await search(token, `prefix=sam&limit=2&requesterId=${owner}`)).toEqual([
           "samantha",
           "samuel",
@@ -1329,12 +1233,7 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // GET /graph/internal/connection-search  (co-host autocomplete, own graph)
-  // -------------------------------------------------------------------------
-
   describe("GET /graph/internal/connection-search", () => {
-    /** Set a profile's display name — registerProfile leaves it unset. */
     async function setDisplayName(profileId: string, displayName: string): Promise<void> {
       await runWithLayer(
         Effect.gen(function* () {
@@ -1347,7 +1246,6 @@ describe("internal graph routes (ARC-protected)", () => {
       );
     }
 
-    /** Establish an accepted connection between two profiles. */
     async function connect(a: string, b: string): Promise<void> {
       await runWithLayer(graph.sendConnectionRequest(a, b));
       await runWithLayer(graph.acceptConnection(b, a));
@@ -1370,14 +1268,11 @@ describe("internal graph routes (ARC-protected)", () => {
       const alice = await registerProfile("alice@example.com", "alice");
       const bob = await registerProfile("bob@example.com", "bob");
       const zoe = await registerProfile("zoe@example.com", "zoe");
-      // zoe first, so connection order is not handle order; bob asks alice, so
-      // she is the addressee of one pair and the requester of the other.
       await connect(alice, zoe);
       await connect(bob, alice);
 
       const res = await search(token, `profileId=${alice}&q=`);
       expect(res.status).toBe(200);
-      // Ordered by handle, both directions of the pair resolved to the peer.
       expect(await handlesOf(res)).toEqual(["bob", "zoe"]);
     });
 
@@ -1396,7 +1291,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const { token } = await setupArcService();
       const alice = await registerProfile("alice@example.com", "alice");
       const bob = await registerProfile("bob@example.com", "bob");
-      // bob is the REQUESTER here — alice must still see bob, not herself.
       await connect(bob, alice);
 
       const res = await search(token, `profileId=${alice}`);
@@ -1424,12 +1318,8 @@ describe("internal graph routes (ARC-protected)", () => {
       await setDisplayName(pk, "Anaya Priyadarshini");
       await connect(alice, pk);
 
-      // "priya" is neither a prefix of the handle nor of the display name.
       const res = await search(token, `profileId=${alice}&q=priya`);
       const body = (await res.json()) as { profiles: unknown[] };
-      // Assert the WHOLE row, not just the handle: this is the exact shape
-      // cire's ARC bridge parses, and a dropped column would otherwise be
-      // invisible here and degrade silently to nameless suggestions there.
       expect(body.profiles).toEqual([
         { id: pk, handle: "pk_1994", displayName: "Anaya Priyadarshini", avatarUrl: null },
       ]);
@@ -1442,12 +1332,7 @@ describe("internal graph routes (ARC-protected)", () => {
       await setDisplayName(rao, "Alina Rao");
       await connect(alice, rao);
 
-      // `a%o` holds a character no handle can contain, so the prefix range is
-      // null and ONLY the display-name LIKE runs — the one production call site
-      // in this endpoint where the escaping matters. Unescaped, `%a%o%` would
-      // match "Alina Rao".
       expect(await handlesOf(await search(token, `profileId=${alice}&q=a%25o`))).toEqual([]);
-      // Control: the same row IS reachable by a literal substring.
       expect(await handlesOf(await search(token, `profileId=${alice}&q=rao`))).toEqual(["arao"]);
     });
 
@@ -1467,8 +1352,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const bob = await registerProfile("bob@example.com", "bob");
       await connect(alice, bob);
 
-      // The floor on /profile-search exists to stop namespace enumeration; a
-      // single accepted-connection list has no namespace to enumerate.
       const res = await search(token, `profileId=${alice}&q=b`);
       expect(await handlesOf(res)).toEqual(["bob"]);
     });
@@ -1482,7 +1365,6 @@ describe("internal graph routes (ARC-protected)", () => {
       await connect(alice, plain);
 
       const res = await search(token, `profileId=${alice}&q=b_o`);
-      // "brob" would match if `_` were a single-char wildcard.
       expect(await handlesOf(res)).toEqual(["b_ob"]);
     });
 
@@ -1490,8 +1372,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const { token } = await setupArcService();
       const alice = await registerProfile("alice@example.com", "alice");
       const bob = await registerProfile("bob@example.com", "bob");
-      // Requested but never accepted — not a connection, and surfacing it would
-      // leak that a request is in flight.
       await runWithLayer(graph.sendConnectionRequest(alice, bob));
 
       const res = await search(token, `profileId=${alice}`);
@@ -1503,8 +1383,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const alice = await registerProfile("alice@example.com", "alice");
       const bob = await registerProfile("bob@example.com", "bob");
       const carol = await registerProfile("carol@example.com", "carol");
-      // A pending request from alice and an accepted pair she is not in: a
-      // search that ignored the status or the viewer would return one of them.
       await runWithLayer(graph.sendConnectionRequest(alice, bob));
       await connect(bob, carol);
 
@@ -1518,7 +1396,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const alice = await registerProfile("alice@example.com", "alice");
       const bob = await registerProfile("bob@example.com", "bob");
       const carol = await registerProfile("carol@example.com", "carol");
-      // bob↔carol are connected; alice is connected to neither.
       await connect(bob, carol);
 
       const res = await search(token, `profileId=${alice}`);
@@ -1562,8 +1439,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const alice = await registerProfile("alice@example.com", "alice");
       const bob = await registerProfile("bob@example.com", "bob");
       await connect(alice, bob);
-      // Blocking deletes the connection row, so no separate block filter is
-      // needed for a blocked pair to disappear from suggestions.
       await runWithLayer(graph.blockProfile(bob, alice));
 
       const res = await search(token, `profileId=${alice}`);
@@ -1603,24 +1478,13 @@ describe("internal graph routes (ARC-protected)", () => {
       const { token } = await setupArcService();
       const alice = await registerProfile("alice@example.com", "alice");
       const bob = await registerProfile("bob@example.com", "bob");
-      // A display name long enough that an over-long query CAN legitimately
-      // match a substring of it. Without this the assertion would hold whether
-      // or not the guard existed — handles cap at 30 characters, so any long
-      // query returns nothing anyway, and the test would prove nothing.
       await setDisplayName(bob, `Bartholomew ${"o".repeat(100)}`);
       await connect(alice, bob);
 
-      // 70 chars — past MAX_CONNECTION_QUERY_LEN (64), so the guard fires
-      // before any LIKE pattern is built.
       const over = await search(token, `profileId=${alice}&q=${"o".repeat(70)}`);
-      // Degrades to "no suggestions" rather than an error the caller must
-      // special-case — every failure on an autocomplete path should.
       expect(over.status).toBe(200);
       expect(await handlesOf(over)).toEqual([]);
 
-      // 60 chars — inside the guard, and a real substring of that display
-      // name. This is the half that makes the guard the only difference
-      // between the two outcomes.
       const under = await search(token, `profileId=${alice}&q=${"o".repeat(60)}`);
       expect(await handlesOf(under)).toEqual(["bob"]);
     });
@@ -1641,10 +1505,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // POST /graph/internal/register-service
-  // -------------------------------------------------------------------------
-
   describe("POST /graph/internal/register-service", () => {
     const SECRET = "test-internal-secret";
     let validBody: {
@@ -1655,10 +1515,7 @@ describe("internal graph routes (ARC-protected)", () => {
     };
 
     beforeEach(async () => {
-      // The secret is a factory argument, so this block rebuilds the app with
-      // it set.
       app = createInternalGraphRoutes(layer, undefined, SECRET);
-      // The registration endpoint requires a genuinely importable JWK — generate a real key pair.
       const kp = await generateArcKeyPair();
       validBody = {
         serviceId: "zap-api",
@@ -1730,7 +1587,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
 
     it("returns 501 when INTERNAL_SERVICE_SECRET is unset", async () => {
-      // Build with the secret undefined — the endpoint must answer 501.
       const unconfigured = createInternalGraphRoutes(layer, undefined, undefined);
       const res = await unconfigured.handle(
         new Request("http://localhost/graph/internal/register-service", {
@@ -1770,10 +1626,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
 
     it("accepts account:email-read scope (needed for cire-api's retention sweep)", async () => {
-      // Without this scope in PERMITTED_SCOPES the registration curl in the
-      // deploy runbook is rejected, and cire-api can never obtain a key that
-      // reaches POST /internal/accounts/emails — the year-end gift summary then
-      // has no address to send to and fails silently in production.
       const res = await app.handle(
         new Request("http://localhost/graph/internal/register-service", {
           method: "POST",
@@ -1791,8 +1643,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
 
     it("accepts org:read scope (needed for cire-api org-membership resolvers)", async () => {
-      // org:read must be in PERMITTED_SCOPES so the registration curl in
-      // the §6.2 runbook can widen cire-api's grant to include org:read.
       const res = await app.handle(
         new Request("http://localhost/graph/internal/register-service", {
           method: "POST",
@@ -1827,7 +1677,6 @@ describe("internal graph routes (ARC-protected)", () => {
       const body = (await res.json()) as { ok: boolean };
       expect(body.ok).toBe(true);
 
-      // Verify key row was inserted
       const rows = await runWithLayer(
         Effect.gen(function* () {
           const { db } = yield* Db;
@@ -1899,18 +1748,10 @@ describe("internal graph routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // workerd has no `crypto.timingSafeEqual` on the global Web Crypto object,
-  // so the secret compare uses a constant-time equality that runs there.
-  // These tests hide it on the global `crypto` for their duration.
-  // -------------------------------------------------------------------------
   describe("secret compare without a global crypto.timingSafeEqual", () => {
     const SECRET = "test-internal-secret";
     beforeEach(() => {
       app = createInternalGraphRoutes(layer, undefined, SECRET);
-      // Simulate workerd: the global Web Crypto exposes no timingSafeEqual.
-      // In Bun it lives on the Crypto prototype, so shadow it on the instance
-      // with `undefined` (configurable so afterEach can remove the shadow).
       Object.defineProperty(globalThis.crypto, "timingSafeEqual", {
         value: undefined,
         configurable: true,
@@ -1919,8 +1760,6 @@ describe("internal graph routes (ARC-protected)", () => {
     });
 
     afterEach(() => {
-      // Remove the instance-level shadow so the prototype method is visible
-      // again to the rest of the suite.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       delete (globalThis.crypto as any).timingSafeEqual;
     });
@@ -1990,15 +1829,10 @@ describe("internal graph routes (ARC-protected)", () => {
     );
   });
 
-  // -------------------------------------------------------------------------
-  // DELETE /graph/internal/service-keys/:keyId
-  // -------------------------------------------------------------------------
-
   describe("DELETE /graph/internal/service-keys/:keyId", () => {
     const SECRET = "test-internal-secret";
 
     beforeEach(() => {
-      // Secret threaded into the factory — rebuild with it set for this block.
       app = createInternalGraphRoutes(layer, undefined, SECRET);
     });
 
@@ -2096,7 +1930,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(res.status).toBe(500);
       expect(await res.text()).not.toContain("refused by test");
       expect(await revokedAtOf(keyId)).toBeNull();
-      // The route is the pattern, not the path, so the key id stays out of it.
       expect(errorLines(lines).map((line) => line.annotations)).toEqual([
         {
           route: "/graph/internal/service-keys/:keyId",
@@ -2107,8 +1940,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(JSON.stringify(lines)).not.toContain(keyId);
     });
 
-    // Workers serve these routes without ahead-of-time compilation, where
-    // Elysia fills `route` on another path; the line still names the pattern.
     it("names the route's pattern on its failure line when served without compilation", async () => {
       const withSqlite = createTestLayerWithSqlite();
       layer = withSqlite.layer;
@@ -2193,9 +2024,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(await revokedAtOf("key-reregister-1")).toBe(firstRevokedAt);
     });
 
-    // A revoke that commits between register-service's read of the key and
-    // its upsert: the trigger revokes the key as the service row is written,
-    // which lands after the read and before the key upsert.
     it("refuses a key id revoked while its registration runs, and keeps it revoked", async () => {
       const withSqlite = createTestLayerWithSqlite();
       layer = withSqlite.layer;
@@ -2267,7 +2095,6 @@ describe("internal graph routes (ARC-protected)", () => {
     it("after revocation, ARC-protected requests using the key return 401", async () => {
       const { token, keyId } = await setupArcService("evict-test-svc", "graph:read");
 
-      // Confirm the token works before revocation
       const pre = await app.handle(
         new Request("http://localhost/graph/internal/either-blocked?profileA=a&profileB=b", {
           headers: { Authorization: `ARC ${token}` },
@@ -2275,7 +2102,6 @@ describe("internal graph routes (ARC-protected)", () => {
       );
       expect(pre.status).toBe(200);
 
-      // Revoke the key — also evicts cache entry
       await app.handle(
         new Request(`http://localhost/graph/internal/service-keys/${keyId}`, {
           method: "DELETE",
@@ -2283,7 +2109,6 @@ describe("internal graph routes (ARC-protected)", () => {
         }),
       );
 
-      // Same token now rejected (cache evicted + key revoked in DB)
       const post = await app.handle(
         new Request("http://localhost/graph/internal/either-blocked?profileA=a&profileB=b", {
           headers: { Authorization: `ARC ${token}` },
@@ -2292,13 +2117,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(post.status).toBe(401);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // PUT /graph/internal/service-scopes/:serviceId
-  //
-  // Sets the scopes of a service that already has a row and a live key, with
-  // no key in the request. Every refusal leaves the service's row as it was.
-  // -------------------------------------------------------------------------
 
   describe("PUT /graph/internal/service-scopes/:serviceId", () => {
     const SECRET = "test-internal-secret";
@@ -2326,7 +2144,6 @@ describe("internal graph routes (ARC-protected)", () => {
         ),
       );
 
-    /** A service row with an old `updated_at`, and one key row per entry. */
     async function seedService(
       serviceId: string,
       allowedScopes: string,
@@ -2390,7 +2207,6 @@ describe("internal graph routes (ARC-protected)", () => {
         }),
       );
 
-    /** The service's row is exactly as seeded. */
     async function expectUntouched(serviceId: string, allowedScopes: string): Promise<void> {
       const row = await serviceRow(serviceId);
       expect(row?.allowedScopes).toBe(allowedScopes);
@@ -2418,8 +2234,6 @@ describe("internal graph routes (ARC-protected)", () => {
       await expectUntouched("scopes-401-svc", "graph:read");
     });
 
-    // The secret is checked before anything else, so a caller without it
-    // learns nothing about scope names or which services exist.
     it.each([
       ["a scope PERMITTED_SCOPES does not hold", "scopes-order-svc", ["admin:write"]],
       ["a service with no row", "no-such-order-svc", ["graph:read"]],
@@ -2573,8 +2387,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect((await eitherBlocked(token)).status).toBe(200);
 
       expect((await renew("scopes-reach-svc", { scopes: ["org:read"] })).status).toBe(200);
-      // The cache is unchanged by the renewal: this isolate keeps the key's
-      // old scopes until its entry expires.
       expect((await eitherBlocked(token)).status).toBe(200);
       clearPublicKeyCache();
       expect((await eitherBlocked(token)).status).toBe(401);

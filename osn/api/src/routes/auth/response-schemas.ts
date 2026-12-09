@@ -1,28 +1,3 @@
-/**
- * Shared TypeBox response schemas for every route that funnels its failures
- * through `publicError` — the auth groups, and also account erasure, account
- * export and profiles, which sit outside `routes/auth/` but answer with the
- * same envelope. The split against `routes/response-schemas.ts` is by envelope,
- * not by folder: that file serves the groups whose `error` field IS the
- * human-readable message.
- *
- * These exist for one reason: `@elysiajs/openapi` can only describe a
- * response it has a schema for. Without them every operation in
- * `shared/openapi/osn.json` generates with an empty `responses` object,
- * and a generated client (Swift, TS, anything) gets back `Void`.
- *
- * Two things to know before adding one.
- *
- * 1. Elysia VALIDATES and CLEANS against `response:` at runtime. A key the
- *    schema doesn't declare is deleted from the body before it is sent, and
- *    a value that doesn't type-check 500s the route. A wrong schema here is
- *    a silent data-loss bug, not a docs bug. Model what the handler actually
- *    returns, not what you wish it returned.
- * 2. The schema is checked against the PRE-serialisation value. A `Date`
- *    never satisfies `t.String({ format: "date-time" })` — the handler has
- *    to `.toISOString()` first.
- */
-
 import { t } from "elysia";
 
 /**
@@ -157,9 +132,6 @@ export const publicKeyCredentialCreationOptions = t.Object({
   hints: t.Optional(t.Array(t.String())),
   attestation: t.Optional(t.String()),
   attestationFormats: t.Optional(t.Array(t.String())),
-  // `credProps` is injected unconditionally by the library. Other extensions
-  // are client-input blobs with no fixed shape, so the object passes them
-  // through instead of enumerating a spec surface that changes per browser.
   extensions: t.Optional(
     t.Object({ credProps: t.Optional(t.Boolean()) }, { additionalProperties: true }),
   ),

@@ -14,12 +14,6 @@ import {
 import { createTestLayer } from "../helpers/db";
 import { appStandIns, arcClaims, type AppAnswer } from "../helpers/deletion-apps";
 
-/**
- * Where the deletion reaches each app, and what one app's preview answer can
- * do to the deletion: an answer outside the contract, or none in time, holds
- * the deletion as `could_not_check`; an app the tier does not run is skipped.
- */
-
 afterEach(() => {
   _resetOutboundKeyForTests();
   vi.restoreAllMocks();
@@ -28,10 +22,6 @@ afterEach(() => {
 const SECRET = "i".repeat(32);
 const KID_SECRET = "k".repeat(32);
 
-/**
- * The message `deletionAppsConfig` refuses `env` with, as a
- * `DeletionAppsConfigError`; throws when it accepts `env` or throws anything else.
- */
 function refusalOf(env: Parameters<typeof deletionAppsConfig>[0]): string {
   let caught: unknown;
   try {
@@ -46,7 +36,6 @@ function refusalOf(env: Parameters<typeof deletionAppsConfig>[0]): string {
 }
 
 describe("deletionAppsConfig", () => {
-  /** A deployed tier's ARC secrets, so each refusal below is the one its row names. */
   const DEPLOYED = {
     OSN_ENV: "dev",
     INTERNAL_SERVICE_SECRET: SECRET,
@@ -245,8 +234,6 @@ describe("previewDeletionApps", () => {
           "a link that is not https",
           () => ({ body: { openActions: [{ ...action, link: "http://pulse.example/e/1" }] } }),
         ],
-        // The shapes a deletion record takes: an answer in another shape
-        // would be refused by the record after the person's step-up.
         [
           "an action id a deletion record refuses",
           () => ({ body: { openActions: [{ ...action, id: "pulse:event:Ann's party" }] } }),
@@ -280,8 +267,6 @@ describe("previewDeletionApps", () => {
 
   it.effect("follows an http link to this machine on a local run only", () =>
     Effect.gen(function* () {
-      // The local and E2E stacks run on http over loopback: their links work
-      // there, and a deployed tier still holds the deletion on any http link.
       const local = { ...action, link: "http://localhost:4322/#/w/wed_1/settings/export" };
       pulseAnswer = () => ({ body: { openActions: [local] } });
       const config = apps.config();
@@ -305,10 +290,6 @@ describe("previewDeletionApps", () => {
   );
 
   it.effect("holds the deletion when an app does not answer in time, and counts a timeout", () => {
-    // The timeout is a real `AbortSignal.timeout`, so only pulse is called (a
-    // local tier skips an app with no URL), and its answer waits on a gate the
-    // case opens when it ends: nothing races the 50 ms budget, and no timer
-    // outlives the case.
     const gate = Promise.withResolvers<void>();
     return Effect.gen(function* () {
       const counted = vi.spyOn(metrics, "metricAccountDeletionAppPreview");

@@ -11,7 +11,7 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-09
 ---
 # Identity Model
 
@@ -292,6 +292,8 @@ enrol a passkey — see [[recovery-codes]] and [[account-recovery-factors]].
 | ARC S2S | No profile context | Service-to-service only |
 | Login response | `{ session, profile: PublicProfile }` | Wire format + SDK types renamed to match identity model |
 
+Deleting one profile (`osn/api/src/services/profile.ts`) does not reach these rows: Pulse RSVPs and Zap chat memberships that name it stay, keyed on a profile id nothing resolves, and do nothing. Account erasure is different; it fans out to every app ([[account-deletion]]).
+
 ## Privacy Rules
 
 1. **`accountId` never appears in**: API responses, JWT claims (except refresh tokens, which only the account holder sees), log entries (enforced via redaction deny-list), metric attributes, span attributes, or any data sent to other services. Exceptions: the account deletion's erasure call to each app (`POST /internal/account-deleted`, once the deletion window has passed), where it keys the app's record of the erasure so a repeat answers the same, and the data export's call to each app (`account_id` beside the profile ids). No other call to an app carries it: the deletion preview and Pulse's session end send the profile ids alone ([[account-deletion#The app contract]]). An app also reads it back from `/internal/step-up/verify`, for the person who stepped up to that app's own deletion purpose; for a host's removal of their Cire data, that answer adds every profile id of the account, released only to a request the person confirmed on Musubi ([[step-up#App step-up requests]]).
@@ -307,7 +309,7 @@ Settings-surface operations over an account's existing credentials. All routes b
 
 | Endpoint | Purpose | Step-up required? |
 |----------|---------|-------------------|
-| `GET /passkeys` | List credentials with label / created / last-used / backup-eligible flags | No |
+| `GET /passkeys` | List credentials with label / created / last-used / backup-eligible flags. Never the `credentialId`: a bundled dependency could read it and learn which authenticator models a person uses, for targeted phishing | No |
 | `PATCH /passkeys/:id` | Rename (label-only, 1–64 chars trimmed) | No |
 | `DELETE /passkeys/:id` | Remove + invalidate other sessions + write `security_events{kind: "passkey_delete"}` | **Yes** |
 

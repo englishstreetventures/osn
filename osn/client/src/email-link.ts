@@ -1,15 +1,3 @@
-/**
- * The calls the page an emailed link opens makes, shared by every flow that
- * emails a link. Unauthenticated, and no cookies: confirming never signs this
- * browser in — the tab that began the flow gets the result.
- *
- * Each call answers the way the confirm page needs: every refusal (an unknown
- * request, a wrong secret, a spent or expired one, a wrong pick, a refused
- * decline) is `expired`, which ends the page; only a rate limit, a server
- * error or no usable answer throws, which offers Try again. What it throws is
- * an `EmailLinkError` with the response's status (`0` when none arrived) and
- * the server's code, which `describeAuthError` reads.
- */
 import { OsnApiError } from "./api-error";
 import { reach, responseError } from "./auth-fetch";
 import { safeJson } from "./response-body";
@@ -17,7 +5,6 @@ import { safeJson } from "./response-body";
 /** The flows whose links this client confirms, as the confirm page names them. */
 export type EmailLinkPurpose = "sign-up" | "recovery" | "step-up" | "email-change";
 
-/** Request-id prefixes, one per flow, as osn-api mints them. */
 const PURPOSE_BY_PREFIX = {
   signup: "sign-up",
   recovery: "recovery",
@@ -53,7 +40,6 @@ export interface EmailLinkClientConfig {
 /** What a confirm answered: the number accepted, the decline accepted, or a refusal. */
 export type EmailLinkConfirmAnswer = "confirmed" | "declined" | "expired";
 
-/** The pick that tells osn-api the reader did not ask for the request. */
 const DECLINE_PICK = "none";
 
 /** What the candidates read found. */
@@ -82,7 +68,6 @@ export interface EmailLinkClient {
   ): Promise<EmailLinkConfirmAnswer>;
 }
 
-/** The fields the two routes answer with; anything else in the body is ignored. */
 interface LinkAnswer {
   readonly status?: unknown;
   readonly pairingCandidates?: unknown;
@@ -91,10 +76,6 @@ interface LinkAnswer {
 export function createEmailLinkClient(config: EmailLinkClientConfig): EmailLinkClient {
   const base = config.issuerUrl.replace(/\/$/, "");
 
-  /**
-   * POSTs `body`; null for a refusal, the JSON body otherwise. Throws on a
-   * rate limit, a server error, no answer, or a success whose body is not JSON.
-   */
   async function post(path: string, body: unknown): Promise<LinkAnswer | null> {
     const res = await reach(EmailLinkError, `${base}${path}`, {
       method: "POST",
@@ -127,8 +108,6 @@ export function createEmailLinkClient(config: EmailLinkClientConfig): EmailLinkC
         linkSecret: input.linkSecret,
         pairingPick: declining ? DECLINE_PICK : input.pick,
       });
-      // Only the answer that fits what was sent: a number is never declined,
-      // and a decline never confirmed.
       if (declining) return body?.status === "declined" ? "declined" : "expired";
       return body?.status === "confirmed" ? "confirmed" : "expired";
     },

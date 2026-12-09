@@ -389,7 +389,7 @@
           "musubi/social/tests/pages/OrgDetailPage.decline.browser.test.tsx": 1,
           "osn/api/tests/d1/change-notices.test.ts": 1,
           "osn/api/tests/d1/waituntil.test.ts": 1,
-          "osn/auth-ui/tests/turnstile-theme.test.tsx": 2,
+          "osn/auth-ui/tests/turnstile-theme.dom.test.tsx": 2,
           "shared/billing/tests/billing/access.test.ts": 1,
           "shared/observability/tests/plugin.test.ts": 1,
           "shared/observability/tests/wrangler/workers-observability.e2e.ts": 1,

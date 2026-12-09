@@ -1,6 +1,5 @@
 import type { RecoveryClient, StepUpClient } from "@osn/client";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
-// @vitest-environment happy-dom
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import { Suspense } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -14,27 +13,7 @@ import { dialogDescription } from "./helpers/dialog";
 import { WAIT, alertsText, apiError } from "./helpers/errors";
 import { exitThatNeverEnds, withoutAnimations } from "./helpers/motion";
 
-// The step-up sheet closes at once, as under reduced motion, and hands its
-// outcome over then (`helpers/motion.ts`).
 withoutAnimations();
-
-/**
- * Show-once recovery-code view. Tests cover:
- *  - status drives the pre-generate copy (no codes → warning; a set → counts)
- *  - generate runs the step-up ceremony first and forwards the minted token
- *  - codes render → acknowledge → view clears + onSaved fires
- *  - Done button is gated on the "I've saved" checkbox
- *  - generate failures surface an inline error without rendering any codes
- *  - a failed status read never blocks generation, but still warns before it
- *  - "Copied" leaves after two seconds, a second press says it again, and a
- *    browser with no clipboard API gets the refused line
- *  - Leave hands its answer over once the sheet has gone, or after the
- *    fallback where its exit never ends
- *
- * The question before leaving unsaved codes, the copy row and the layout are
- * walked in a real browser, in Musubi:
- * `musubi/social/tests/pages/SettingsPage.recovery-codes.browser.test.tsx`.
- */
 
 interface ClientStub {
   generateRecoveryCodes: ReturnType<typeof vi.fn>;
@@ -73,10 +52,6 @@ function makeStepUpStub(): StepUpStub {
 const asClient = (s: ClientStub): RecoveryClient => s as unknown as RecoveryClient;
 const asStepUp = (s: StepUpStub): StepUpClient => s as unknown as StepUpClient;
 
-/**
- * A minimal but well-formed WebAuthn assertion. The view forwards it to the
- * step-up client untouched, so only the shape matters.
- */
 const assertion: AuthenticationResponseJSON = {
   id: "cred",
   rawId: "cred",
@@ -117,7 +92,6 @@ function renderView(extra: Record<string, unknown> = {}) {
   ));
 }
 
-/** Sets `navigator.clipboard` for one test; returns the restore. */
 function stubClipboard(clipboard: { writeText: (text: string) => Promise<void> } | undefined) {
   const own = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
@@ -127,15 +101,10 @@ function stubClipboard(clipboard: { writeText: (text: string) => Promise<void> }
   };
 }
 
-/** Picks the step-up sheet's passkey factor once the sheet is up. */
 async function usePasskey() {
   fireEvent.click(await screen.findByRole("button", { name: "Use passkey" }));
 }
 
-/**
- * Waits for the status read to settle — the button stays disabled until then —
- * and clicks it.
- */
 async function clickGenerate(name: RegExp = /Generate recovery codes/i) {
   const button = await waitFor(() => {
     const b = screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -167,7 +136,6 @@ describe("RecoveryCodesView", () => {
     await waitFor(() => {
       expect(screen.getByText(/7 of 10 codes unused/i)).toBeTruthy();
     });
-    // An existing set turns the call to action into an explicit rotation.
     expect(screen.getByRole("button", { name: /Generate new codes/i })).toBeTruthy();
   });
 
@@ -197,20 +165,15 @@ describe("RecoveryCodesView", () => {
     });
     renderView();
 
-    // Clicking the primary button opens a confirmation dialog rather than
-    // starting the ceremony — the existing set must not be rotated yet.
     await clickGenerate(/Generate new codes/i);
     await waitFor(() => expect(screen.getByText(/Generate a new set\?/i)).toBeTruthy());
     expect(stepUp.passkeyBegin).not.toHaveBeenCalled();
 
-    // Declining the dialog leaves the existing set untouched — the ceremony
-    // never starts.
     fireEvent.click(screen.getByRole("button", { name: /^Cancel$/ }));
     expect(stepUp.passkeyBegin).not.toHaveBeenCalled();
     expect(stub.generateRecoveryCodes).not.toHaveBeenCalled();
   });
 
-  // The header holds the title alone; Cancel leads the footer pair.
   it("puts Cancel first in the rotation dialog's footer, beside Generate new set", async () => {
     stub.getRecoveryCodesStatus.mockResolvedValue({
       active: 10,
@@ -225,13 +188,11 @@ describe("RecoveryCodesView", () => {
     expect([...cancel.parentElement!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(
       ["Cancel", "Generate new set"],
     );
-    // Opened on Cancel, which reads what Generate costs.
     const line = document.getElementById(cancel.getAttribute("aria-describedby") ?? "");
     expect(line?.textContent).toContain("stop working immediately");
     expect(line?.textContent).toContain("confirm it's you");
   });
 
-  // The sheet says why, in one line under its title.
   it("says why on the step-up sheet before a new set is generated", async () => {
     stub.getRecoveryCodesStatus.mockResolvedValue({
       active: 10,
@@ -246,8 +207,6 @@ describe("RecoveryCodesView", () => {
     );
   });
 
-  // The confirm dialog closes in the same tick the step-up sheet opens, so two
-  // modal layers overlap for the length of the confirm's exit.
   it("opens the step-up sheet from the rotation dialog, and Escape leaves the set untouched", async () => {
     stub.getRecoveryCodesStatus.mockResolvedValue({
       active: 10,
@@ -273,7 +232,6 @@ describe("RecoveryCodesView", () => {
     expect(stub.generateRecoveryCodes).not.toHaveBeenCalled();
   });
 
-  // The generate holds focus through the wait: `busy`, not `disabled`.
   it("keeps the generate button busy, not disabled, while it generates", async () => {
     stub.generateRecoveryCodes.mockReturnValue(new Promise(() => {}));
     renderView();
@@ -332,7 +290,6 @@ describe("RecoveryCodesView", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
 
-    // Codes no longer rendered — the view returns to the pre-generate state.
     await waitFor(() => {
       expect(screen.queryByText(sampleCodes[0]!)).toBeNull();
     });
@@ -386,7 +343,6 @@ describe("RecoveryCodesView", () => {
   });
 
   it("says nothing for a copy that lands after its codes have gone", async () => {
-    // Each answer a new set, as the server's are.
     stub.generateRecoveryCodes.mockImplementation(async () => ({ codes: [...sampleCodes] }));
     let land!: () => void;
     const restore = stubClipboard({
@@ -400,7 +356,6 @@ describe("RecoveryCodesView", () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy" }));
       fireEvent.click(screen.getByRole("checkbox"));
       fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
-      // A new set on screen before the old set's write lands.
       await clickGenerate();
       await usePasskey();
       await waitFor(() => screen.getByText(sampleCodes[0]!));
@@ -422,12 +377,10 @@ describe("RecoveryCodesView", () => {
     await waitFor(() => screen.getByText(sampleCodes[0]!));
     expect(unsaved).not.toBeNull();
 
-    // Exit at once: the answer follows the sheet's unmount.
     const first = unsaved!.askToLeave();
     fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     await expect(first).resolves.toBe(true);
 
-    // A hidden tab runs no exit: the fallback answers.
     const stop = exitThatNeverEnds();
     try {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -435,7 +388,6 @@ describe("RecoveryCodesView", () => {
       void unsaved!.askToLeave().then((leave) => (answered = leave));
       await vi.advanceTimersByTimeAsync(0);
       fireEvent.click(screen.getByRole("button", { name: "Leave" }));
-      // Asked again while the sheet leaves: refused.
       await expect(unsaved!.askToLeave()).resolves.toBe(false);
       await vi.advanceTimersByTimeAsync(0);
       expect(answered).toBeUndefined();
@@ -456,10 +408,8 @@ describe("RecoveryCodesView", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(WAIT);
     expect(alertsText()).not.toContain("PLANTED");
-    // Above the action it is about, so it is read before the button again.
     const button = screen.getByRole("button", { name: /Generate/ });
     expect(alert.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // None of the stale-set sample codes ever rendered.
     expect(screen.queryByText(sampleCodes[0]!)).toBeNull();
   });
 
@@ -482,8 +432,6 @@ describe("RecoveryCodesView", () => {
     await waitFor(() => {
       expect(screen.getByText(/Your recovery codes didn't load/i)).toBeTruthy();
     });
-    // An unreadable count is treated conservatively as "might have codes", so
-    // the rotation dialog gates generation — confirm it to proceed.
     await clickGenerate();
     await waitFor(() => screen.getByRole("button", { name: /Generate new set/i }));
     fireEvent.click(screen.getByRole("button", { name: /Generate new set/i }));
@@ -491,9 +439,6 @@ describe("RecoveryCodesView", () => {
     await waitFor(() => screen.getByText(sampleCodes[0]!));
   });
 
-  // An unreadable count is not proof there is nothing to lose. The
-  // warning has to appear anyway, or a failed status read silently skips the
-  // one prompt standing between the user and a destroyed set.
   it("still warns before rotating when the status read fails", async () => {
     stub.getRecoveryCodesStatus.mockRejectedValue(new Error("offline"));
     renderView();
@@ -501,8 +446,6 @@ describe("RecoveryCodesView", () => {
     await waitFor(() => {
       expect(screen.getByText(/Your recovery codes didn't load/i)).toBeTruthy();
     });
-    // An unreadable count is treated as "might have codes", so the confirmation
-    // dialog must still gate the ceremony.
     await clickGenerate();
     await waitFor(() => expect(screen.getByText(/Generate a new set\?/i)).toBeTruthy());
 
@@ -510,8 +453,6 @@ describe("RecoveryCodesView", () => {
     expect(stub.generateRecoveryCodes).not.toHaveBeenCalled();
   });
 
-  // A failed status read is the panel's own line, never a throw into the
-  // host's boundary, and its Try again reads the status again.
   it("says a failed status read in its place, with a Try again, and keeps the panel", async () => {
     stub.getRecoveryCodesStatus
       .mockRejectedValueOnce(apiError("PLANTED-status", 503, "unavailable"))
@@ -551,29 +492,21 @@ describe("RecoveryCodesView", () => {
     );
     renderView();
 
-    // Until the count lands the view can't tell a first set from a rotation,
-    // so the button is held — but it must say why. A disabled button under a
-    // blank gap reads as broken, which is what the skeleton + "Checking…"
-    // label exist to prevent.
     const button = await waitFor(
       () => screen.getByRole("button", { name: /Checking/i }) as HTMLButtonElement,
     );
     expect(button.disabled).toBe(true);
-    // The line's place is held by a block a reader skips, in a busy region.
     const region = document.querySelector('[aria-busy="true"]');
     expect(region?.querySelector('[aria-hidden="true"]')).toBeTruthy();
 
     release({ active: 0, total: 0, generatedAt: null });
     await waitFor(() => expect(button.disabled).toBe(false));
-    // Settled: the placeholder is gone and the button says what it will do.
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     expect(screen.getByText(/You don't have any recovery codes yet/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Generate recovery codes/i })).toBeTruthy();
   });
 });
 
-// A read under a host's Suspense boundary would hand the whole boundary to the
-// host's fallback, on the first read and on the refetch after Done.
 describe("RecoveryCodesView — under a host's Suspense", () => {
   beforeEach(() => {
     stub = makeClientStub();
@@ -619,7 +552,6 @@ describe("RecoveryCodesView — under a host's Suspense", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Generate new set/i }));
     await usePasskey();
     await screen.findByText(sampleCodes[0]!);
-    // Read again at once, behind the codes on screen.
     await waitFor(() => expect(stub.getRecoveryCodesStatus).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
@@ -629,7 +561,6 @@ describe("RecoveryCodesView — under a host's Suspense", () => {
     expect(screen.queryByText(/7 of 10 codes unused/)).toBeNull();
     expect(screen.getByRole("button", { name: /Checking/i })).toBeTruthy();
     expect(document.querySelector('[aria-busy="true"] [aria-hidden="true"]')).toBeTruthy();
-    // Done reads nothing more.
     expect(stub.getRecoveryCodesStatus).toHaveBeenCalledTimes(2);
   });
 });
@@ -643,8 +574,6 @@ describe("recoveryCodesFileName", () => {
     expect(recoveryCodesFileName("結び")).toBe("recovery-codes.txt");
   });
 
-  // The accent sits mid-word: a trailing one would hide a stray hyphen, since
-  // the ends of the name are trimmed.
   it("keeps an accented letter as its plain form rather than splitting the word", () => {
     expect(recoveryCodesFileName("Müller Café")).toBe("muller-cafe-recovery-codes.txt");
   });
