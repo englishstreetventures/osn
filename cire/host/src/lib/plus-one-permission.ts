@@ -1,15 +1,3 @@
-// Who may bring a plus-one, as the organiser portal reads and writes it.
-//
-// The permission lives on each guest's row (`plusOneAllowed`); a plus-one is a
-// row of its own whose `plusOneOf` names the guest who brought them. An editor
-// sets the permission for one guest or for every member of a household, and
-// turning it off where a plus-one is already named deletes that plus-one with
-// their replies — which the API refuses (409 `plus_one_named`) unless the
-// request lists every plus-one in scope as confirmed. The contract is
-// `wiki/cire/cire-plus-ones.md`.
-//
-// `authFetch` is a parameter, never an import (see `api.ts`). Frontend code:
-// no Effect.
 import type { AuthFetch } from "@shared/rp-auth";
 
 import { apiUrl, weddingPath } from "./api";
@@ -86,7 +74,6 @@ export function householdPermission(
   return { allowed, total };
 }
 
-/** Is `row` one whose permission a write to `scope` sets? */
 function isCoveredBy(row: PermissionRow, scope: PlusOneScope): boolean {
   if (isPlusOne(row)) return false;
   return scope.kind === "guest" ? row.guestId === scope.guestId : row.familyId === scope.familyId;
@@ -128,7 +115,6 @@ export function withPermission<T extends PermissionRow>(
   const next: T[] = [];
   for (const row of rows) {
     if (gone.has(row.guestId)) continue;
-    // A copy, never the cached row itself: the cache is replaced, not edited.
     next.push(isCoveredBy(row, scope) ? Object.assign({}, row, { plusOneAllowed: allowed }) : row);
   }
   return next;
@@ -149,18 +135,11 @@ export interface ConfirmedPlusOne {
 
 /** What the API said to a permission write. */
 type PermissionAnswer =
-  /** Written. `removed` counts the plus-ones deleted with it. */
   | { kind: "saved"; removed: number }
-  /** Refused: a plus-one in scope was not among those confirmed — none were
-   *  sent, or the household changed its plus-ones since the list was read. */
   | { kind: "named"; named: number }
-  /** The session is gone. */
   | { kind: "unauthenticated" }
-  /** Any other refusal. */
   | { kind: "refused"; status: number; error: string | null };
 
-/** The fields of the API's answer this reads. Each is type-checked before use:
- *  the body is whatever came back, a proxy's error page included. */
 interface PermissionReply {
   plusOneRemoved?: boolean;
   plusOnesRemoved?: number;
@@ -191,7 +170,6 @@ export async function putPlusOnePermission(
   allowed: boolean,
   remove: readonly ConfirmedPlusOne[] | null,
 ): Promise<PermissionAnswer> {
-  // Only the three fields: the API refuses any key it does not know.
   const removePlusOnes = remove?.map(({ guestId, firstName, lastName }) => ({
     guestId,
     firstName,
@@ -216,8 +194,6 @@ export async function putPlusOnePermission(
     return { kind: "saved", removed };
   }
   const error = typeof body?.error === "string" ? body.error : null;
-  // 409 also answers `plus_one_cannot_invite`, so the code decides, not the
-  // status.
   if (res.status === 409 && error === "plus_one_named") {
     return { kind: "named", named: typeof body?.named === "number" ? body.named : 1 };
   }

@@ -1,15 +1,3 @@
-// IANA timezone helpers, shared by the two places the portal asks an organiser
-// "which zone is this in?" — the settings panel's RSVP-by deadline and the
-// events editor's per-event zone.
-//
-// The events editor used to ask for a raw UTC offset from a fixed ten-item list
-// alongside a free-text IANA name, which is two ways of saying the same thing
-// and one of them is a trap: an offset is a fact ABOUT a zone on a particular
-// date, not a property of the event, so "+10:00" typed for a Sydney wedding in
-// November is simply wrong and nothing catches it. The zone is now the only
-// thing an organiser picks, and {@link zoneOffset} derives the offset from it —
-// DST-correctly, for that event's own date.
-
 /**
  * Resolve a zone to its canonical IANA spelling, or null when this runtime's tz
  * data can't take it. A client-side twin of `canonicalTimeZone` in
@@ -43,10 +31,8 @@ export function canonicalTimeZone(zone: string): string | null {
   }
 }
 
-/** No IANA zone name or link comes near this many characters. */
 const MAX_ZONE_NAME_LENGTH = 64;
 
-/** Zone names that resolved, keyed as {@link isKnownTimeZone} keys them. */
 const knownZones = new Set<string>();
 
 /**
@@ -70,11 +56,6 @@ export function isKnownTimeZone(zone: string): boolean {
   return true;
 }
 
-/** The organiser's own zone, used to seed a new event / stamp a deadline they
- *  have just picked. A browser that won't name its zone (ancient/locked-down)
- *  falls back to UTC — the same default the API applies to a zone-less value.
- *  Resolved once: constructing a formatter costs ~70µs and the browser's zone
- *  cannot change within a page lifetime. */
 let ownZone: string | null = null;
 
 export function browserTimeZone(): string {
@@ -87,10 +68,6 @@ export function browserTimeZone(): string {
   return ownZone;
 }
 
-/** Zone-name formatters, cached by CANONICAL zone. Construction is the
- *  expensive part (~187µs, vs ~2µs to reuse one). Keyed on the canonical form,
- *  so neither an unresolvable zone nor an alternate spelling of a real one can
- *  grow the map — see {@link canonicalTimeZone}. */
 const zoneNameFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function zoneNameFormatter(canonical: string): Intl.DateTimeFormat | null {
@@ -123,11 +100,6 @@ export function describeTimeZone(zone: string, on: string | null): string {
   return short && short !== zone ? `${zone} (${short})` : zone;
 }
 
-// ── Offsets ──────────────────────────────────────────────────────────────────
-
-/** Same cache-by-zone shape as the abbreviation formatters above, for the
- *  `longOffset` ("GMT+11:00") style. Separate map: a formatter carries its
- *  `timeZoneName` option, so the two styles can't share one instance. */
 const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function offsetFormatter(canonical: string): Intl.DateTimeFormat | null {
@@ -145,10 +117,6 @@ function offsetFormatter(canonical: string): Intl.DateTimeFormat | null {
   }
 }
 
-/** Minutes east of UTC that `zone` is on at the given INSTANT, or null when the
- *  runtime can't resolve the zone. `longOffset` renders "GMT+11:00", "GMT-05:00"
- *  or a bare "GMT" at zero; an older runtime that only manages "GMT+11" parses
- *  too (the minutes group is optional). */
 function offsetMinutesAt(canonical: string, at: Date): number | null {
   const name = offsetFormatter(canonical)
     ?.formatToParts(at)
@@ -161,9 +129,6 @@ function offsetMinutesAt(canonical: string, at: Date): number | null {
   return m[1] === "-" ? -minutes : minutes;
 }
 
-/** `±HH:MM` for a count of minutes east of UTC. Zero renders `+00:00` (not
- *  `Z`) — the events editor's canonical Start/End shape spells the offset out,
- *  and `isIsoTimestamp` accepts both. */
 function formatOffsetMinutes(minutes: number): string {
   const sign = minutes < 0 ? "-" : "+";
   const abs = Math.abs(minutes);
@@ -210,14 +175,6 @@ export function zoneOffset(zone: string, date: string, time: string): string | n
   return formatOffsetMinutes(second ?? first);
 }
 
-// ── The dropdown's option list ───────────────────────────────────────────────
-
-/**
- * The zones offered when the runtime can't enumerate its own tz database
- * (`Intl.supportedValuesOf` is ES2022; every browser we target has it, but a
- * dropdown with no options would be a dead end, so this is the floor). Broad
- * rather than Australia-only: the portal is not a single-wedding product.
- */
 const FALLBACK_ZONES = [
   "Pacific/Auckland",
   "Australia/Sydney",
@@ -239,9 +196,6 @@ const FALLBACK_ZONES = [
   "UTC",
 ] as const;
 
-/** Lazily-resolved tz database. Deliberately not computed at module scope: it
- *  is several hundred entries, and a portal session that never opens an event
- *  drawer should never pay for it. */
 let supportedZones: Set<string> | null = null;
 
 function allZones(): Set<string> {
@@ -264,17 +218,8 @@ interface TimeZoneGroup {
   zones: string[];
 }
 
-/** Zones whose id carries no "Region/" prefix (`UTC`, `GMT`) — grouped under a
- *  name of their own rather than dropped or filed under an empty heading. */
 const UNGROUPED_LABEL = "UTC";
 
-/** The grouped list, built once. Held so {@link timeZoneGroups} can return the
- *  SAME array identity on every call for a known zone — a `<For>` reconciles by
- *  item reference, so a freshly-allocated list of freshly-allocated groups would
- *  make every zone change tear down and rebuild ~900 `<optgroup>`/`<option>`
- *  nodes. The content never depends on the selection, so there is nothing to
- *  rebuild; and replacing every `<option>` under a `<select>` is also how an
- *  element loses the selection it was just given. */
 let groupedZones: TimeZoneGroup[] | null = null;
 
 function allGroups(): TimeZoneGroup[] {

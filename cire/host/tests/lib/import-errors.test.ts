@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { formatImportError } from "../../src/lib/import-errors";
 
-/**
- * The contract these lock down: every locating field the API sends (reason, row,
- * column, sheet) reaches the organiser, and the message says what to change.
- * The regression being guarded is the original one — a 422 rendering as the bare
- * word "Malformed spreadsheet" for fourteen different problems.
- */
 describe("formatImportError — malformed spreadsheet", () => {
   it("names the sheet, the row and the column", () => {
     const msg = formatImportError(422, {
@@ -20,8 +14,6 @@ describe("formatImportError — malformed spreadsheet", () => {
     expect(msg).toContain("events sheet");
     expect(msg).toContain("row 4");
     expect(msg).toContain("column 2");
-    // And an example of the shape actually wanted, not just the format's name —
-    // a LOCAL time, with no offset to work out.
     expect(msg).toContain("2026-11-14T15:00");
     expect(msg).not.toContain("2026-11-14T15:00+");
   });
@@ -38,8 +30,6 @@ describe("formatImportError — malformed spreadsheet", () => {
     expect(msg).toContain("row 4");
     expect(msg).toContain("column 4");
     expect(msg).toContain("Australia/Sydney");
-    // A raw offset is exactly what this reason exists to steer an organiser
-    // away from — the message names it explicitly as one of the wrong answers.
     expect(msg).toMatch(/offset/i);
   });
 
@@ -101,8 +91,6 @@ describe("formatImportError — malformed spreadsheet", () => {
     expect(msg).toMatch(/empty/i);
   });
 
-  // The address rule refuses accented letters and spaces, which a host would
-  // otherwise read as "one email address" and retype unchanged.
   it("says a Guest Email cell takes no spaces or accented letters", () => {
     const msg = formatImportError(422, {
       error: "Malformed spreadsheet",
@@ -117,10 +105,6 @@ describe("formatImportError — malformed spreadsheet", () => {
 });
 
 describe("formatImportError — every reason arm resolves", () => {
-  // The module claims its switch is exhaustive against the server's closed
-  // `MalformedSpreadsheetReason` union. A per-reason case makes that testable —
-  // and the derived-label arms (Pinterest vs Maps, Start vs End) are exactly
-  // where a copy-paste slip yields a confidently wrong sentence.
   const REASONS: [string, RegExp][] = [
     ["too many rows", /5,000 rows/],
     ["too many events", /200 events/],
@@ -183,8 +167,6 @@ describe("formatImportError — every reason arm resolves", () => {
   });
 
   it("ignores a sheet value that isn't one of the two literals", () => {
-    // The body is cast from res.json(), so `sheet` is unvalidated at runtime —
-    // indexing a record with it would return an inherited prototype key.
     const msg = formatImportError(422, {
       error: "Malformed spreadsheet",
       reason: "empty events sheet",
@@ -214,7 +196,6 @@ describe("formatImportError — column problems", () => {
       sheet: "guests",
     });
     expect(msg).toContain('"Sangeet"');
-    // The fix is order-of-operations: the event has to exist first.
     expect(msg).toMatch(/events sheet|Events tab/i);
   });
 
@@ -270,8 +251,6 @@ describe("formatImportError — non-parse failures", () => {
   });
 
   it("falls back to a plain upgrade line for a tier it cannot name", () => {
-    // An API that predates tiers sends no `tier`; a future one might send a
-    // tier this build has never heard of. Neither is named.
     for (const tier of [undefined, "platinum"]) {
       const msg = formatImportError(402, {
         error: "payment_required",

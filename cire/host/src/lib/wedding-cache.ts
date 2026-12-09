@@ -1,20 +1,3 @@
-// One per-wedding cache of one read, with the contract every organiser cache
-// shares (wiki: cire-host-portal-layout, "Organiser client caches"): a fresh
-// value answers without a request; a stale one stays on screen while the next
-// load reads again; a load that lands after an invalidate, a write's answer or
-// a patch caches nothing; a refused read blanks the value; a closed wedding
-// loads and keeps nothing.
-//
-// A patch is the one write that keeps the value's age. With a load in flight it
-// drops that load and marks the patched value stale, since the read was sent
-// before the write and its answer may not hold it; the next load reads again.
-//
-// On top of that, a value goes stale on its own `maxAgeMs` after it was read.
-// The caches built here hold data that guests, co-hosts and other organisers
-// change with no push reaching this tab, so a revisit soon after a read answers
-// from memory and a later one reads again behind the value it shows.
-//
-// Frontend code: no Effect.
 import { type Accessor, createSignal, type Setter } from "solid-js";
 
 import { isWeddingClosed } from "./wedding-scope";
@@ -69,13 +52,8 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
   }
 
   const cache = new Map<string, CacheEntry>();
-  /** When each wedding's value was last read or answered, by `Date.now()`. */
   const readAt = new Map<string, number>();
-  /** Weddings whose value is known out of date but still worth showing. */
   const stale = new Set<string>();
-  /** Bumped by every invalidate, write answer and drop, and by a patch that
-   *  lands while a load is out: a load from an older generation has been
-   *  replaced, and drops what it fetches. */
   const generation = new Map<string, number>();
   const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
   const bump = (weddingId: string) => generation.set(weddingId, generationOf(weddingId) + 1);
@@ -97,7 +75,6 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
   }
 
   function ensureLoaded(weddingId: string, fetcher: () => Promise<T>): Promise<boolean> {
-    // A closed wedding loads nothing: the caller is a view already torn down.
     if (isWeddingClosed(weddingId)) return Promise.resolve(false);
     if (has(weddingId)) return Promise.resolve(true);
     let pending = inflight.get(weddingId);
@@ -106,8 +83,6 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       const load = fetcher()
         .then(
           (value) => {
-            // A newer invalidate or write answer landed while this was out: a
-            // newer load owns the entry, so the value is dropped.
             if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
             entryFor(weddingId).setValue(() => value);
             readAt.set(weddingId, Date.now());
@@ -115,9 +90,6 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
             return true;
           },
           (err: unknown) => {
-            // The read was refused or failed. The value on screen was read
-            // under an authorisation this request could not confirm, so it
-            // stops being shown — unless a newer load owns the entry.
             if (generationOf(weddingId) === startedAt) {
               cache.get(weddingId)?.setValue(null);
               stale.delete(weddingId);
@@ -140,9 +112,6 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
     peek: (weddingId) => cache.get(weddingId)?.value() ?? null,
     setCached(weddingId, value) {
       if (isWeddingClosed(weddingId)) return;
-      // A load sent before the write could land after it and put back what
-      // the write changed: it drops what it fetches, and the patched value is
-      // read again on the next load.
       if (inflight.has(weddingId)) {
         bump(weddingId);
         inflight.delete(weddingId);
@@ -159,8 +128,6 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       stale.delete(weddingId);
     },
     invalidate(weddingId) {
-      // A mounted view keeps the value it shows; the mark makes the next load
-      // read again, and the bump drops a load sent before the change.
       stale.add(weddingId);
       inflight.delete(weddingId);
       bump(weddingId);
@@ -174,8 +141,6 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
     },
     ensureLoaded,
     drop(weddingId) {
-      // Bumped, never deleted: a deleted generation reads as 0, the value an
-      // old load captured, and that load would then cache.
       cache.get(weddingId)?.setValue(null);
       cache.delete(weddingId);
       readAt.delete(weddingId);

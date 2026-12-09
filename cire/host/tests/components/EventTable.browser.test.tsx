@@ -4,14 +4,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The Events list's details, measured in Chromium: organiser text can hold a
- * link or a word longer than a card is wide, and only an engine can say
- * whether it stays inside the card. The factories below are written literally:
- * the shared-factory idiom in `test-support/mocks.ts` does not resolve in the
- * browser project.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/api", async (importOriginal) => ({

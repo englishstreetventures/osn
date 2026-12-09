@@ -5,32 +5,8 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The Guests views' marks, as painted: what the design pass promises and only
- * a stylesheet and a compositor can show (`cire/host/DESIGN.md` §Status marks,
- * §Names and meta lines, §Chips).
- *
- * - every reply's status is a filled circle with a glyph and a word in caps,
- *   no outlined badge: the word clears 4.5:1 on what it is painted over and
- *   the glyph 4.5:1 on its circle, in both themes;
- * - a guest's name holds one line and ends in an ellipsis, never breaking
- *   mid-word, with its relationship and provenance on a muted line under it;
- * - a plus-one is "+1" to the eye, never "Plus-one", while a screen reader
- *   still hears whose plus-one they are;
- * - a provenance badge is an icon, named, with nothing written beside it;
- * - the module's sections and the RSVP page's events read as two groups —
- *   two glass strips with a divider between them — and the chosen event wears
- *   the strips' glass in the readable gold;
- * - the reply filter is one more glass strip of radios (owner, 2026-11-04):
- *   one row that scrolls sideways, the chosen reply on the glass in the
- *   readable gold, a second press keeping it and All clearing it; on a phone
- *   the replies show as their marks, "All" keeping its word.
- */
-
 const { authFetch, changes } = vi.hoisted(() => ({
   authFetch: vi.fn(),
-  // The rows a guest changed since the organiser last looked; none unless a
-  // test says so.
   changes: {
     value: null as null | { markSeq: number; rows: { guestId: string; eventId: string | null }[] },
   },
@@ -78,12 +54,8 @@ const ROUTES = {
   events: EVENTS_300,
   households: HOUSEHOLDS_300,
 };
-/** A guest row: a table row on a wide panel, a block on a narrow one. The
- *  list draws only the replies near the screen, between spacers that are no
- *  guest's, and an open editor is a table row of its own. */
 const ROWS =
   'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
-/** How many guests the first event, the one the page opens on, lists. */
 const FIRST_EVENT = RSVPS_300.events[0]!.guests.length + RSVPS_300.events[0]!.unresponded.length;
 const THEMES = ["light", "dark"] as const;
 
@@ -105,11 +77,6 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-/**
- * Wait until the RSVP list holds the first event's guests (its screen-reader
- * line names how many), has drawn the first of them, and is no longer
- * reading: it draws only the replies near the screen.
- */
 async function repliesIn() {
   await vi.waitFor(
     () => {
@@ -140,8 +107,6 @@ async function households(compact: boolean) {
       weddingSlug="rosa-and-viktor"
     />
   ));
-  // The list draws only the households near the screen: it is in once a few
-  // are drawn and the page is as long as all 300.
   await vi.waitFor(
     () =>
       expect(
@@ -158,7 +123,6 @@ const inkRatio = (el: Element) => {
   return contrastRatio(over(getComputedStyle(el).color, ground), ground)!;
 };
 
-/** The words a sighted reader sees in `el`: every text node outside hidden text. */
 function visibleText(el: Element): string {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const out: string[] = [];
@@ -171,7 +135,6 @@ function visibleText(el: Element): string {
   return out.join(" ").replace(/\s+/g, " ").trim();
 }
 
-/** A probe's computed property, for a utility class. */
 function probe(className: string, property: "backgroundColor" | "color"): string {
   const el = document.createElement("div");
   el.className = className;
@@ -189,15 +152,12 @@ describe("a reply's status", () => {
         await page.viewport(compact ? 390 : 1280, 844);
         await rsvps(compact);
         for (const status of ["attending", "declined", "maybe", "none"]) {
-          // The list draws only the replies near the screen: the first guest
-          // with this reply is scrolled to.
           const selector = `[data-status="${status}"]`;
           const row = await revealWhere((r) => r.querySelector(selector) !== null, ROWS);
           const mark = row.querySelector(selector)!;
           expect([status, mark !== null]).toEqual([status, true]);
           const dot = mark.querySelector("[data-status-dot]")!;
           const word = mark.querySelector("[data-status-label]")!;
-          // A circle, and no outlined badge round the word.
           const r = dot.getBoundingClientRect();
           expect([status, Math.abs(r.width - r.height) < 0.5]).toEqual([status, true]);
           expect([status, parseFloat(getComputedStyle(dot).borderRadius) >= r.height / 2]).toEqual([
@@ -208,11 +168,8 @@ describe("a reply's status", () => {
             expect([status, getComputedStyle(el).borderTopWidth]).toEqual([status, "0px"]);
           }
           expect([status, getComputedStyle(word).textTransform]).toEqual([status, "uppercase"]);
-          // The word on the page, at the text floor.
           const wordRatio = inkRatio(word);
           expect([status, theme, wordRatio >= WCAG_TEXT_MIN]).toEqual([status, theme, true]);
-          // The glyph on its circle, at the text floor. No reply has no
-          // glyph: its ring, at 3:1, is checked below.
           const glyph = dot.querySelector("svg");
           const fill = backdrop(dot);
           const ink = glyph ? contrastRatio(over(getComputedStyle(glyph).color, fill), fill)! : 0;
@@ -240,7 +197,6 @@ describe("a guest's name", () => {
     it(`holds one line and ends in an ellipsis at ${width}`, async () => {
       await page.viewport(width, 844);
       await rsvps(compact);
-      // The longest surname, on a plus-one, so the row has a meta line too.
       const long = await revealWhere(
         (row) =>
           row.querySelector("[data-name]")?.textContent?.includes("Wolfeschlegel") === true &&
@@ -255,7 +211,6 @@ describe("a guest's name", () => {
       expect(name.getBoundingClientRect().height).toBeLessThanOrEqual(
         parseFloat(style.lineHeight) + 1,
       );
-      // Its meta line sits under it, muted; nothing in the row runs past it.
       const meta = long.querySelector<HTMLElement>("[data-meta]")!;
       expect(meta.getBoundingClientRect().top).toBeGreaterThanOrEqual(
         name.getBoundingClientRect().bottom - 1,
@@ -269,9 +224,6 @@ describe("a guest's name", () => {
   }
 
   it("is the household list's too, on the narrowest phone", async () => {
-    // 320px, the reflow floor. Whether the fixture's longest surname overflows
-    // its block there depends on the platform's font metrics, so the name is
-    // doubled to overflow in any font.
     await page.viewport(320, 844);
     await households(true);
     const group = await revealWhere(
@@ -304,8 +256,6 @@ describe("a plus-one", () => {
       __resetGuestsCache();
       __resetEventsCache();
       await households(compact);
-      // Of the households drawn, one of them a plus-one's: the list draws
-      // only those near the screen, so that is what this reads.
       await revealWhere(
         (g) => g.textContent?.includes("Plus-one of") === true,
         "[role=group][aria-labelledby]",
@@ -357,15 +307,12 @@ describe("the RSVP page's bar", () => {
       it(`sets the sections apart from the events at ${width}, ${theme}`, async () => {
         document.documentElement.dataset.theme = theme;
         await page.viewport(width, height);
-        // A guest on every event changed a reply, so each tab, the chosen one
-        // included, says "New".
         changes.value = { markSeq: 1, rows: [{ guestId: "g1", eventId: null }] };
         routeFetch(authFetch, ROUTES);
         renderOrganiserPage({ module: "guests", sub: "rsvps" });
         await repliesIn();
         const sections = within(bar()).getByRole("tablist", { name: "Views" });
         const events = within(bar()).getByRole("tablist", { name: "Events" });
-        // Two groups, a divider between them, each its own glass strip.
         const divider = bar().querySelector("[data-bar-divider]")!;
         expect(divider).not.toBeNull();
         expect(divider.getBoundingClientRect().left).toBeGreaterThanOrEqual(
@@ -378,15 +325,12 @@ describe("the RSVP page's bar", () => {
           expect(strip.getBoundingClientRect().height).toBeCloseTo(28, 0);
           expect(getComputedStyle(strip).borderTopWidth).toBe("1px");
         }
-        // The chosen event's word reads on the glass under it; an unchosen
-        // one's count is muted on the track beside its name.
         const [chosen, other] = within(events).getAllByRole("tab");
         expect(getComputedStyle(chosen!).color).toBe(probe("text-gold-ink", "color"));
         const glass = getComputedStyle(events.querySelector("[data-segmented-glass]")!);
         const onGlass = over(glass.backgroundColor, backdrop(chosen!));
         const onGlassRatio = (el: Element) =>
           contrastRatio(over(getComputedStyle(el).color, onGlass), onGlass)!;
-        // The chosen tab's word, its count and its "New", each on the glass.
         const chosenNew = await vi.waitFor(() => {
           const mark = [...chosen!.querySelectorAll("span")].find((s) => s.textContent === "New");
           expect(mark).toBeDefined();
@@ -423,13 +367,11 @@ describe("the RSVP page's bar", () => {
         expect.stringMatching(/^Maybe, \d+ guests?$/),
         expect.stringMatching(/^No reply, \d+ guests?$/),
       ]);
-      // One 28px track with a hairline, on one row, inside a box that scrolls.
       expect(strip.getBoundingClientRect().height).toBeCloseTo(28, 0);
       expect(getComputedStyle(strip).borderTopWidth).toBe("1px");
       const tops = new Set(radios.map((r) => Math.round(r.getBoundingClientRect().top)));
       expect(tops.size).toBe(1);
       expect(getComputedStyle(strip.parentElement!).overflowX).toBe("auto");
-      // On a phone a reply is its mark and its count; All keeps its word.
       const [all, , declined] = radios as [HTMLElement, HTMLElement, HTMLElement];
       const word = (r: HTMLElement) => r.querySelector<HTMLElement>("[data-label]")!;
       expect(word(all).className).not.toContain("sr-only");
@@ -437,14 +379,11 @@ describe("the RSVP page's bar", () => {
         expect(word(reply).className).toContain("sr-only");
         expect(reply.querySelector("[data-status-dot]")).not.toBeNull();
       }
-      // At rest a reply's count reads on the track.
       const count = (r: HTMLElement) => r.querySelector<HTMLElement>("[data-count]")!;
       expect([theme, inkRatio(count(declined)) >= WCAG_TEXT_MIN]).toEqual([theme, true]);
 
       await userEvent.click(declined);
       expect(declined.getAttribute("aria-checked")).toBe("true");
-      // Chosen, it sits on the strip's glass, its count in the readable gold
-      // at medium weight.
       const glass = strip.querySelector<HTMLElement>("[data-segmented-glass]")!;
       await vi.waitFor(() =>
         expect(
@@ -456,11 +395,8 @@ describe("the RSVP page's bar", () => {
       const onGlass = over(getComputedStyle(glass).backgroundColor, backdrop(declined));
       const ratio = contrastRatio(over(getComputedStyle(count(declined)).color, onGlass), onGlass)!;
       expect([theme, ratio >= WCAG_TEXT_MIN]).toEqual([theme, true]);
-      // How many guests the list holds, as its screen-reader line names
-      // them: it draws only those near the screen.
       const before = rangeTotal();
       expect(before).toBeLessThan(400);
-      // A second press keeps the reply; All clears it.
       await userEvent.click(declined);
       expect(declined.getAttribute("aria-checked")).toBe("true");
       expect(rangeTotal()).toBe(before);

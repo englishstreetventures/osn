@@ -62,7 +62,6 @@ export interface EnquiryReach {
   canReceive: boolean;
 }
 
-/** What the composer assumes when the read fails: no line, and Send stays. The API still refuses an undisclosed email. */
 const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
 
 /**

@@ -1,19 +1,4 @@
 /**
- * Client-side CSV starter-template generator for the organiser import.
- *
- * SOURCE OF TRUTH: `cire/api/src/services/spreadsheet.ts`. The header labels
- * and truthy-cell convention below MUST stay byte-for-byte in lockstep with the
- * parser there — a rename on either side is caught by `import-templates.test.ts`.
- * Keep this list ordered required-first, then optional, matching the parser's
- * `REQUIRED_EVENT_COLUMNS` / `REQUIRED_GUEST_COLUMNS` + optional lookups.
- *
- * Templates are generated entirely in the browser (no server, no hosted asset)
- * so the headers can never drift from the code that consumes them, and there is
- * no formula-injection surface: every cell here is a static, code-authored
- * literal — no user-supplied data is ever interpolated.
- */
-
-/**
  * Required event columns, in parser order. MUST match `REQUIRED_EVENT_COLUMNS`
  * in `cire/api/src/services/spreadsheet.ts` — the minimum to render and order
  * an event on the invite.
@@ -79,7 +64,6 @@ export const GUEST_OPTIONAL_HEADERS = ["Guest Nickname", "Guest Email"] as const
  */
 export const GUEST_TEMPLATE_EXAMPLE_EVENTS = ["Ceremony", "Reception"] as const;
 
-/** Quote a CSV field iff it contains a comma, quote, or newline (RFC 4180). */
 function csvField(value: string): string {
   if (/[",\r\n]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
@@ -87,7 +71,7 @@ function csvField(value: string): string {
   return value;
 }
 
-/** Join a 2D array into a CRLF-terminated CSV string (RFC 4180 line endings). */
+// WARNING: toCsv leaves formula cells (=, +, -, @) live; give it code-authored text only.
 function toCsv(rows: readonly (readonly string[])[]): string {
   return rows.map((row) => row.map(csvField).join(",")).join("\r\n");
 }
@@ -130,7 +114,6 @@ export function buildEventsTemplateCsv(): string {
       "By invitation",
       "",
     ],
-    // Second row shows the optional End left blank — an open-ended event.
     [
       "Reception",
       "2026-11-14T18:00",
@@ -161,13 +144,8 @@ export function buildEventsTemplateCsv(): string {
 export function buildGuestsTemplateCsv(): string {
   const rows: string[][] = [
     [...GUEST_TEMPLATE_FIXED_HEADERS, ...GUEST_OPTIONAL_HEADERS, ...GUEST_TEMPLATE_EXAMPLE_EVENTS],
-    // Two guests, same Family ID → one household (nickname is ignored for a
-    // multi-guest code, shown here only to illustrate the column).
-    // The Guest Email cells are left blank: a starter sheet should hold no
-    // real address an organiser has not confirmed.
     ["fam-001", "Nguyen", "An", "Nguyen", "", "", "x", "x"],
     ["fam-001", "Nguyen", "Binh", "Nguyen", "", "", "x", ""],
-    // A second household with a single guest → greeted "Dear Chi" via the nickname.
     ["fam-002", "Okafor", "Chidi", "Okafor", "Chi", "", "", "yes"],
   ];
   return toCsv(rows);

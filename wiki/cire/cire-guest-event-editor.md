@@ -7,7 +7,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[d1-read-replication]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-11-23
+last-reviewed: 2026-12-09
 ---
 # Guest + Event Editor — plan
 
@@ -217,6 +217,9 @@ The `/import/{preview,apply,revert,list}` one-release alias (the repo's decided 
 - **`ImportPanel`**: gains "Download current events" / "Download current guests" export buttons, for owners only; the explainer notes the export/import round trip. An apply refused with any 409 but `change_in_progress`, or with a 402 `head_moved`, drops the preview, which can never apply; a 409 `preview_expired` says "This preview has expired. Press Preview to upload your sheet again." The sheet stays chosen, so Preview uploads it again. A `head_moved` refusal, 409 or 402, also drops the cached events, guests and households, and the 402's capacity message adds "Some of it may already be saved, so press Preview to compare your sheet with the guest list as it is now." A 402 with no reason, or a 409 `change_in_progress`, keeps the preview: it applies after an upgrade, or once the other change finishes.
 - **`ImportHistory` → `ChangeHistory`**: entries labelled "Spreadsheet import" / "In-app edit" with the same human summaries; Revert on any applied entry with a usable before-image. The revert confirm names only the halves the row's `scope` restores (a row without one gets the both-halves text, the server's default), and adds how many linked checklist tasks stay unlinked and how many removed ones are not restored when the change met any.
 - **IA**: build into the existing Events/Guests tabs — they are the future module homes either way; nothing here waits on platform PR 3's sidebar.
+- **Loading and saving safely** (`EventsEditor.tsx`, `GuestsEditor.tsx`): a save posts the whole draft, so a slice whose load resolves without filling its cache fails the load. It never falls back to an empty list, which the save would read as "delete every row in this slice" — for a `scope: 'events'` save, every event. After a successful save the editor drops the draft before any redirect: the draft lacks the ids the server just assigned, and saving it again would create every new row a second time.
+- **Dates in the drawer**: Kobalte 0.13 has no date picker, so `DatePicker.tsx` is a small month grid on Kobalte's `Popover` rather than a new dependency. It reads and writes `YYYY-MM-DD` as a local date, not as UTC. Start and End must match the anchored `YYYY-MM-DDTHH:MM` shape that `parseWallTime` in cire-api accepts (`lib/guest-validation.ts` mirrors it), so the editor refuses a free-text date exactly as the sheet path does; the shape matters because the retention sweep sorts these values as text.
+- **`ImportPanel` and the chosen file**: any change of the chosen file clears the preview, since Apply commits the `changeId` the server computed for the old bytes. The panel refuses a file over the API's per-import payload cap before reading it; the cap mirrors `cire/api/src/routes/organiser-changes.ts`, where the server also answers 413 on `Content-Length` and on the bytes it parses. An import sends only its own module's sheet: an omitted key tells the API that half is untouched, while an empty string would mean an empty sheet and delete every row in it.
 
 ## 9. Testing
 

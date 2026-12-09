@@ -8,12 +8,6 @@ import {
   visibilityPayload,
 } from "../../../src/components/invite/model";
 
-/**
- * The switches' per-key default, where it is decided. A payload may carry no
- * `visibility`, or only some of its keys (an API that predates a section), and
- * every key it leaves out must read as on — in the draft the builder seeds and
- * in the body it saves.
- */
 const BASE: InviteCustomisation = {
   hero: { title: null, subtitle: null, imageUrl: null, imageCrop: null },
   story: { eyebrow: null, heading: null, body: null, imageUrl: null, imageCrop: null },

@@ -684,6 +684,8 @@ production. Every response header they send comes from
 ([[infrastructure-as-code#Production sites]]). `astro dev` does
 not read that file, so the devloop runs with no CSP at all.
 
+**The organiser portal's fonts are self-hosted.** `cire/host/astro.config.mjs` downloads the faces at build time rather than linking `fonts.googleapis.com`, which cost a DNS lookup, a TLS handshake and a render-blocking round trip, and told Google about every host who opened the portal. Astro emits the preloads and fallback font metrics, so the swap does not shift the layout. A build therefore needs the network.
+
 **The committed file is the production policy.** Its `connect-src`, `img-src`,
 `report-uri` and `Reporting-Endpoints` name `https://api.cireweddings.com` and
 nothing else, except that the organiser portal's `connect-src` also names

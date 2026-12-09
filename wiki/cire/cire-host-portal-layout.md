@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-09
 ---
 # Host Portal Layout System
 
@@ -212,7 +212,15 @@ component was previously reading a container it did not live in.
   download logic is `lib/wedding-archive.ts`, which saves nothing unless the
   archive ends with a ZIP end record; the delete-wedding dialog links to it
   through `lib/link-click.ts`. Its address is the link osn-api's account export
-  gives an owner ([[cire-development#CSV exports]]).
+  gives an owner ([[cire-development#CSV exports]]), and the flows that delete
+  an account or a person's Cire data link to it too, so the `export` segment
+  must not change. The archive streams with no length, and the portal cannot
+  read a cross-origin `Content-Disposition`; a Worker cut short leaves a short
+  ZIP, which is why the end record decides. The download folds its chunks into
+  a `Blob` every 8 MiB — a `Blob` built from `Blob`s refers to their bytes
+  rather than copying them — so the tab holds about one copy of the archive.
+  The download state is per wedding, so a second press cannot spend another of
+  the owner's ten archives a day.
   Above them it names the wedding's plan and, below Crimson, offers a **Have a
   code?** link (`UnlockCodeDialog.tsx`) for an unlock code. The keyboard path
   is pinned in real Chromium by

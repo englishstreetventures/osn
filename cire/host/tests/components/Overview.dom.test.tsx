@@ -1,0 +1,594 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shared/rp-auth/solid", async () => {
+  const { rpAuthSolidMock } = await import("../test-support/mocks");
+  return rpAuthSolidMock();
+});
+
+vi.mock("../../src/lib/api", async () => {
+  const { organiserApiMock } = await import("../test-support/mocks");
+  return organiserApiMock();
+});
+
+vi.mock("../../src/components/GettingStarted", () => ({
+  default: (p: { weddingId: string }) => <div data-testid="getting-started">{p.weddingId}</div>,
+}));
+
+import Overview from "../../src/components/Overview";
+import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { __resetEventsCache, invalidateEvents } from "../../src/lib/events-store";
+import { __resetGuestsCache, invalidateGuests, setCachedGuests } from "../../src/lib/guests-store";
+import { peekCachedRsvps, rsvpChangesAccessor } from "../../src/lib/rsvps-store";
+import { settingsAccessor } from "../../src/lib/settings-store";
+import { __resetTasksCache } from "../../src/lib/tasks-store";
+import { __resetVendorsCache } from "../../src/lib/vendors-store";
+import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function routeFetch(opts: {
+  settings?: unknown;
+  rsvps?: unknown;
+  events?: unknown;
+  guests?: unknown;
+  tasks?: unknown;
+  vendors?: unknown;
+}) {
+  authFetchMock.mockImplementation((url: string) => {
+    if (url.endsWith("/settings")) return Promise.resolve(json({ wedding: opts.settings ?? {} }));
+    if (url.endsWith("/rsvps")) return Promise.resolve(json({ events: opts.rsvps ?? [] }));
+    if (url.endsWith("/events")) return Promise.resolve(json(opts.events ?? []));
+    if (url.endsWith("/guests")) return Promise.resolve(json(opts.guests ?? []));
+    if (url.endsWith("/tasks")) return Promise.resolve(json({ tasks: opts.tasks ?? [] }));
+    if (url.endsWith("/vendors")) return Promise.resolve(json({ vendors: opts.vendors ?? [] }));
+    return Promise.resolve(json({}, 404));
+  });
+}
+
+const GUESTS = [
+  {
+    familyId: "fam_a",
+    publicId: "P1",
+    familyName: "A",
+    firstName: "Al",
+    lastName: "A",
+    events: ["e1"],
+    codeSharedAt: null,
+    firstOpenedAt: null,
+    deactivatedAt: null,
+  },
+  {
+    familyId: "fam_a",
+    publicId: "P1",
+    familyName: "A",
+    firstName: "Bo",
+    lastName: "A",
+    events: ["e1"],
+    codeSharedAt: null,
+    firstOpenedAt: null,
+    deactivatedAt: null,
+  },
+  {
+    familyId: "fam_b",
+    publicId: "P2",
+    familyName: "B",
+    firstName: "Cy",
+    lastName: "B",
+    events: ["e1"],
+    codeSharedAt: null,
+    firstOpenedAt: null,
+    deactivatedAt: null,
+  },
+];
+const EVENTS = [{ id: "e1", name: "Ceremony" }];
+const RSVPS = [
+  {
+    id: "e1",
+    name: "Ceremony",
+    invited: 10,
+    attending: 6,
+    declined: 2,
+    maybe: 1,
+    responded: 9,
+    noResponse: 1,
+  },
+  {
+    id: "e2",
+    name: "Reception",
+    invited: 8,
+    attending: 4,
+    declined: 1,
+    maybe: 0,
+    responded: 5,
+    noResponse: 3,
+  },
+];
+
+describe("Overview", () => {
+  afterEach(() => {
+    cleanup();
+    resetOrganiserMocks();
+    __resetBudgetCache();
+    __resetEventsCache();
+    __resetGuestsCache();
+    __resetTasksCache();
+    __resetVendorsCache();
+  });
+
+  it("shows the getting-started empty-state for a brand-new wedding", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: [],
+      events: [],
+      guests: [],
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId("getting-started")).toBeTruthy());
+    expect(screen.queryByText(/attending across/i)).toBeNull();
+  });
+
+  it("renders a countdown, RSVP totals, and household/event counts once populated", async () => {
+    const future = new Date();
+    future.setDate(future.getDate() + 30);
+    const iso = future.toISOString().slice(0, 10);
+    routeFetch({
+      settings: {
+        weddingDate: iso,
+        guestCountEstimate: 40,
+        currency: "AUD",
+        budgetTotalMinor: 5_000_00,
+      },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    await waitFor(() => expect(screen.getByText(/days to go/i)).toBeTruthy());
+    const headline = screen.getByText(/days to go/i).previousElementSibling!;
+    const count = headline.textContent!.trim();
+    expect(count).toMatch(/^\d+$/);
+    expect(screen.getAllByText(count, { exact: true })).toHaveLength(1);
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
+    const guestsCard = screen.getByText("Households").closest("div")!;
+    expect(guestsCard.textContent).toContain("2");
+  });
+
+  it("draws a revisit at once from the caches, sending nothing", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    const routed = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation((url: string) =>
+      url.endsWith("/rsvp-changes")
+        ? Promise.resolve(
+            json({
+              households: 0,
+              truncated: false,
+              items: [],
+              digest: { available: false, enabled: true },
+            }),
+          )
+        : routed(url),
+    );
+    const first = render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
+    first.unmount();
+    const reads = authFetchMock.mock.calls.length;
+
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    expect(document.querySelector("[data-skeleton-outline]")).toBeNull();
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
+    expect(authFetchMock.mock.calls.length).toBe(reads);
+  });
+
+  it("holds the outline, not Getting started, while empty rows known stale are read again", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: [],
+      guests: [],
+    });
+    const first = render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId("getting-started")).toBeTruthy());
+    first.unmount();
+    invalidateEvents("wed_1");
+    invalidateGuests("wed_1");
+    let releaseEvents!: () => void;
+    const eventsHeld = new Promise<void>((resolve) => (releaseEvents = resolve));
+    const routed = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/events")) {
+        await eventsHeld;
+        return json(EVENTS);
+      }
+      if (url.endsWith("/guests")) return json(GUESTS);
+      return routed(url);
+    });
+
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    expect(screen.queryByTestId("getting-started")).toBeNull();
+    expect(document.querySelector("[data-skeleton-outline]")).not.toBeNull();
+
+    releaseEvents();
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
+    expect(screen.queryByTestId("getting-started")).toBeNull();
+  });
+
+  it("draws the briefing at once from stale rows that are not empty", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    const first = render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
+    first.unmount();
+    invalidateGuests("wed_1");
+
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    expect(document.querySelector("[data-skeleton-outline]")).toBeNull();
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
+  });
+
+  it("starts the RSVP-changes read with its own and shows the card once the page loads", async () => {
+    let feedStartedBeforePageLoaded = false;
+    let settingsRequested = false;
+    const inner = (url: string) => {
+      if (url.endsWith("/rsvp-changes")) {
+        feedStartedBeforePageLoaded = !settingsRequested;
+        return Promise.resolve(
+          json({
+            households: 1,
+            truncated: false,
+            items: [
+              {
+                familyId: "fam_a",
+                familyName: "A",
+                kinds: ["reply_new"],
+                at: new Date().toISOString(),
+              },
+            ],
+            digest: { available: false, enabled: true },
+          }),
+        );
+      }
+      return null;
+    };
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    const routed = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation((url: string) => {
+      const feed = inner(url);
+      if (feed) return feed;
+      if (url.endsWith("/settings")) settingsRequested = true;
+      return routed(url);
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    expect(await screen.findByText("RSVP changes since your last visit")).toBeTruthy();
+    expect(feedStartedBeforePageLoaded).toBe(true);
+    expect(screen.getByText(/No date yet/i)).toBeTruthy();
+  });
+
+  it("keeps the page when the RSVP-changes read fails", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText(/No date yet/i)).toBeTruthy());
+    expect(screen.queryByText("RSVP changes since your last visit")).toBeNull();
+  });
+
+  function routeWithRefusals(refused: Record<string, number>) {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    const routed = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation((url: string) => {
+      const path = Object.keys(refused).find((p) => url.endsWith(p));
+      return path ? Promise.resolve(json({ error: "refused" }, refused[path])) : routed(url);
+    });
+  }
+
+  it("sends a signed-out organiser to sign in from a page read, and caches nothing", async () => {
+    routeWithRefusals({ "/settings": 401 });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+    expect(settingsAccessor("wed_1")()).toBeNull();
+  });
+
+  it("caches nothing from a page read the API refused", async () => {
+    routeWithRefusals({ "/settings": 403, "/rsvps": 500 });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() =>
+      expect(authFetchMock.mock.calls.map(([url]) => String(url).split("/").pop())).toEqual(
+        expect.arrayContaining(["settings", "rsvps"]),
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settingsAccessor("wed_1")()).toBeNull();
+    expect(peekCachedRsvps("wed_1")).toBeNull();
+    expect(redirectSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the digest switch's new state in the card's cache", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    const routed = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith("/rsvp-changes/digest")) {
+        return Promise.resolve(json({ enabled: JSON.parse(String(init?.body)).enabled }));
+      }
+      if (url.endsWith("/rsvp-changes")) {
+        return Promise.resolve(
+          json({
+            households: 0,
+            truncated: false,
+            items: [],
+            digest: { available: true, enabled: true },
+          }),
+        );
+      }
+      return routed(url);
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    const box = await screen.findByRole("checkbox", { name: "Email me a daily summary" });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    await waitFor(() => expect(box).not.toBeChecked());
+    expect(rsvpChangesAccessor("wed_1")()?.digest.enabled).toBe(false);
+  });
+
+  it("prompts to set a date when none is set (no fabricated countdown)", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText(/No date yet/i)).toBeTruthy());
+    expect(screen.getByText(/Set your wedding date/i)).toBeTruthy();
+  });
+
+  it("renders the Checklist live widget and Budget live widget", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+      tasks: [],
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("Checklist")).toBeTruthy());
+    expect(screen.getByText("Budget")).toBeTruthy();
+    expect(screen.queryByText(/Coming soon/i)).toBeNull();
+    await waitFor(() => expect(screen.getByText(/No tasks yet/i)).toBeTruthy());
+  });
+
+  it("shows the live vendor count once the cold vendors cache resolves", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+      tasks: [],
+      vendors: [
+        { id: "v1", weddingId: "wed_1", name: "Florist", category: "florals", status: "booked" },
+        { id: "v2", weddingId: "wed_1", name: "Caterer", category: "catering", status: "quoted" },
+        { id: "v3", weddingId: "wed_1", name: "DJ", category: "music", status: "researching" },
+      ],
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    const vendorsCard = (await screen.findByText("Vendors")).closest("button")!;
+    await waitFor(() =>
+      expect(vendorsCard.textContent!.replace(/\s+/g, " ").trim()).toMatch(/3 vendors tracked/i),
+    );
+    expect(vendorsCard.textContent).not.toMatch(/Loading your vendors…/i);
+  });
+
+  it("drops the Vendors card, and its fetch, when the module is locked", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+      tasks: [],
+      vendors: [
+        { id: "v1", weddingId: "wed_1", name: "Florist", category: "florals", status: "booked" },
+      ],
+    });
+    render(() => <Overview weddingId="wed_1" tier="gold" onNavigate={vi.fn()} />);
+    await screen.findByText(/Guests/i);
+    expect(screen.queryByText("Vendors")).toBeNull();
+    expect(authFetchMock.mock.calls.some(([url]) => String(url).endsWith("/vendors"))).toBe(false);
+  });
+
+  it("keeps an Ivory wedding's counts, and reads neither tasks nor budget", async () => {
+    authFetchMock.mockImplementation((url: string) => {
+      if (url.endsWith("/settings")) {
+        return Promise.resolve(
+          json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } }),
+        );
+      }
+      if (url.endsWith("/rsvps")) return Promise.resolve(json({ events: RSVPS }));
+      if (url.endsWith("/events")) return Promise.resolve(json(EVENTS));
+      if (url.endsWith("/guests")) return Promise.resolve(json(GUESTS));
+      if (url.endsWith("/tasks") || url.endsWith("/budget") || url.endsWith("/vendors")) {
+        return Promise.resolve(json({ error: "payment_required", tier: "gold" }, 402));
+      }
+      return Promise.resolve(json({}, 404));
+    });
+    render(() => <Overview weddingId="wed_1" tier="ivory" onNavigate={vi.fn()} />);
+
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
+    expect(screen.queryByTestId("getting-started")).toBeNull();
+    const counts = screen.getByText("Households").closest("dl")!;
+    expect(counts.textContent).toMatch(/Households\s*2/);
+    expect(counts.textContent).toMatch(/Events\s*1/);
+
+    expect(screen.queryByText("Checklist")).toBeNull();
+    expect(screen.queryByText("Budget")).toBeNull();
+    expect(screen.queryByText("Vendors")).toBeNull();
+
+    const requested = authFetchMock.mock.calls.map(([url]) => String(url));
+    for (const path of ["/tasks", "/budget", "/vendors"]) {
+      expect(
+        requested.some((url) => url.endsWith(path)),
+        `${path} requested`,
+      ).toBe(false);
+    }
+  });
+
+  it("shows the Checklist and Budget cards on Gold and reads both", async () => {
+    routeFetch({
+      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+      tasks: [],
+    });
+    render(() => <Overview weddingId="wed_1" tier="gold" onNavigate={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText(/No tasks yet/i)).toBeTruthy());
+    expect(screen.getByText("Budget")).toBeTruthy();
+    const requested = authFetchMock.mock.calls.map(([url]) => String(url));
+    expect(requested.some((url) => url.endsWith("/tasks"))).toBe(true);
+    expect(requested.some((url) => url.endsWith("/budget"))).toBe(true);
+  });
+
+  it("renders the RSVP progress bar and per-event attending breakdown", async () => {
+    authFetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/settings"))
+        return json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } });
+      if (url.endsWith("/rsvps"))
+        return json({
+          events: [
+            {
+              id: "e1",
+              name: "Ceremony",
+              invited: 50,
+              attending: 42,
+              declined: 3,
+              maybe: 1,
+              responded: 46,
+              noResponse: 4,
+            },
+            {
+              id: "e2",
+              name: "Reception",
+              invited: 60,
+              attending: 48,
+              declined: 2,
+              maybe: 0,
+              responded: 50,
+              noResponse: 10,
+            },
+          ],
+        });
+      if (url.endsWith("/tasks")) return json({ tasks: [] });
+      if (url.endsWith("/events")) return json([]);
+      if (url.endsWith("/guests")) return json([]);
+      if (url.endsWith("/budget"))
+        return json({ items: [], payments: [], budgetTotalMinor: null, currency: "AUD" });
+      return json({}, 404);
+    });
+    setCachedGuests("wed_1", [{ familyId: "fam_a", firstName: "Al" } as never]);
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    const ceremony = await screen.findByText("Ceremony");
+    expect(ceremony.closest("div,li,p")?.textContent).toMatch(/42/);
+    expect(screen.getByText("Reception")).toBeInTheDocument();
+    expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
+  });
+  it("counts a date gone by in days ago, and one event in the singular", async () => {
+    const past = new Date();
+    past.setDate(past.getDate() - 3);
+    routeFetch({
+      settings: { weddingDate: past.toISOString().slice(0, 10), currency: "AUD" },
+      rsvps: [RSVPS[0]],
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/days ago$/)).toBeTruthy();
+    expect(screen.queryByText(/to go$/)).toBeNull();
+    expect(screen.getByText("attending across 1 event")).toBeTruthy();
+  });
+
+  it("lists the first five events' attending counts, then how many more", async () => {
+    const six = Array.from({ length: 6 }, (_, i) => ({
+      ...RSVPS[0]!,
+      id: `e${i + 1}`,
+      name: `Event ${i + 1}`,
+      attending: i,
+    }));
+    routeFetch({ rsvps: six, events: EVENTS, guests: GUESTS });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    const list = await screen.findByRole("list", { name: "Attending by event" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Event 10",
+      "Event 21",
+      "Event 32",
+      "Event 43",
+      "Event 54",
+      "+1 more",
+    ]);
+  });
+
+  it("lists five events with no line for more", async () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({
+      ...RSVPS[0]!,
+      id: `e${i + 1}`,
+      name: `E${i}`,
+    }));
+    routeFetch({ rsvps: five, events: EVENTS, guests: GUESTS });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    const card = (await screen.findByText("Attending by event")).parentElement!;
+    expect(within(card).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(card).queryByText(/more$/)).toBeNull();
+  });
+
+  it("draws no attending-by-event card when no event has a tally", async () => {
+    routeFetch({ rsvps: [], events: EVENTS, guests: GUESTS });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    await screen.findByText("Guests & events");
+    expect(screen.queryByText("Attending by event")).toBeNull();
+  });
+});

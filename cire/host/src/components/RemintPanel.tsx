@@ -63,10 +63,6 @@ export default function RemintPanel(props: RemintPanelProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) return;
       const rows = (await res.json()) as GuestRow[];
-      // Dedupe to families (guest rows repeat per member). A family is "out
-      // there" — and thus loses its code on remint — if the organiser has copied
-      // its message (codeSharedAt) OR a guest has actually opened it
-      // (firstOpenedAt); either means someone may already hold the live link.
       const byFamily = new Map<string, boolean>();
       for (const r of rows) {
         byFamily.set(
@@ -78,8 +74,6 @@ export default function RemintPanel(props: RemintPanelProps) {
       setSharedCount(Array.from(byFamily.values()).filter(Boolean).length);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
-      // A failed count just means the warning is omitted — the remint endpoint
-      // is still authoritative.
     } finally {
       setLoading(false);
     }
@@ -102,17 +96,13 @@ export default function RemintPanel(props: RemintPanelProps) {
         toast.error("Could not re-mint the codes. Please try again.");
         return;
       }
-      // Every code just changed, so the cached rosters now hold dead codes:
-      // without this, Guests → Households would copy them until a reload.
       invalidateGuests(props.weddingId);
       invalidateHouseholds(props.weddingId);
-      // The RSVP replies carry each household's code too.
       guestListChanged(props.weddingId);
       const body = (await res.json()) as { reminted: number };
       haptic("commit");
       toast.success(`Re-minted ${body.reminted} family codes`);
       setConfirming(false);
-      // The new codes start un-shared.
       setSharedCount(0);
       props.onReminted?.();
     } catch (err) {

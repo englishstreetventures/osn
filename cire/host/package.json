@@ -14,9 +14,9 @@
     "dev:app": "dev-env astro dev",
     "build": "astro build && bun run ../../scripts/check-astro-fonts.ts dist && ../../scripts/guard-bundle-size.sh .",
     "preview": "astro preview",
-    "test": "bunx --bun vitest --project unit",
+    "test": "bunx --bun vitest --project 'unit*'",
     "test:mutation": "TZ=Australia/Sydney bun ../../tools/stryker/src/cli.ts",
-    "test:run": "bunx --bun vitest run --project unit",
+    "test:run": "bunx --bun vitest run --project 'unit*'",
     "test:browser": "bunx --bun vitest run --project browser",
     "typecheck": "bun ../../scripts/astro-typecheck.ts"
   },

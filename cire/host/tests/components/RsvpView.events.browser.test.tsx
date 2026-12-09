@@ -4,32 +4,6 @@ import { cdp, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The RSVP page shows one event at a time, picked from a tab list the view
- * lends the module shell's view bar, and its table scrolls with the page with
- * its head row stuck under that bar. What only a real engine can answer:
- *
- * - that the event tabs and the shell's sub-tabs share a document without an id
- *   meeting another, sit together in the bar outside the module's tab panel,
- *   and that Chrome exposes both as tab lists;
- * - that the keyboard moves through the event tabs and selects only on Enter or
- *   Space, and that Tab leaves the strip for the search beside it;
- * - that a strip of many events scrolls sideways on its own, brings a focused
- *   or deep-linked tab into view, and never moves the page while it does;
- * - that a sort head says its order in `aria-sort` and orders the rows;
- * - that the head row sticks under the view bar and stays on top while the page
- *   scrolls, and that a phone draws stacked rows instead of a table, sorts
- *   them from a select and records a reply in a block under the guest;
- * - that a chip focused from the keyboard wears the focus ring, whole;
- * - that the reply key opens from the keyboard, takes the focus and gives it
- *   back on Escape, and names every mark a guest's meta line can carry.
- *
- * The whole stack — every Guests tab, both sizes, focus, search and sub-tab
- * moves — is measured in `GuestsStack.browser.test.tsx`. It renders the real
- * `ModuleShell` on Guests → RSVPs through `test-support/organiser-page.tsx`.
- * Screenshots land in `__screenshots__/` beside this file (gitignored).
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("@shared/toast", () => ({
@@ -46,7 +20,6 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   isAuthExpired: () => false,
   redirectToLogin: () => {},
 }));
-// One Reception reply changed since the last visit, so its tab says New.
 vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/rsvp-changes")>()),
   fetchRsvpChangeRows: async () => ({
@@ -92,7 +65,6 @@ const TWELVE: Payload = {
 const rowsOf = (payload: Payload, index = 0) =>
   payload.events[index]!.guests.length + payload.events[index]!.unresponded.length;
 
-/** The page on Guests → RSVPs, its RSVP read answering with `payload`. */
 function renderPage(
   payload: Payload,
   opts: { canEdit?: boolean; rsvpEvent?: string; onRsvpEvent?: (id: string) => void } = {},
@@ -107,14 +79,9 @@ function renderPage(
   });
 }
 
-/** A guest row: a table row on a wide panel, a block on a narrow one. The
- *  list draws only the replies near the screen, between spacers that are no
- *  guest's, and an open editor is a table row of its own. */
 const ROWS =
   'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
 
-/** Wait until the list holds `rows` guests (its screen-reader line names how
- *  many), has drawn the first of them, and is no longer reading. */
 async function ready(rows: number) {
   await vi.waitFor(
     () => {
@@ -127,7 +94,6 @@ async function ready(rows: number) {
   await document.fonts.ready;
 }
 
-/** Wait `n` animation frames. */
 function frames(n = 2): Promise<void> {
   return new Promise((resolve) => {
     const step = (left: number) =>
@@ -136,11 +102,6 @@ function frames(n = 2): Promise<void> {
   });
 }
 
-/**
- * What `read` finds in each of the list's first `count` rows, top down. The
- * list draws only the rows near the screen, so this scrolls down from the top
- * until it has seen that many, then goes back to the top.
- */
 async function firstRows<T>(count: number, read: (row: HTMLElement) => T): Promise<T[]> {
   const seen = new Map<number, T>();
   window.scrollTo(0, 0);
@@ -161,8 +122,6 @@ async function firstRows<T>(count: number, read: (row: HTMLElement) => T): Promi
   return [...seen].toSorted(([a], [b]) => a - b).map(([, value]) => value);
 }
 
-/** A guest still to answer's reply button, its row scrolled into the drawn
- *  part of the list. */
 const RECORD = '[data-reply][aria-label^="Record reply for "]';
 async function recordButton(): Promise<HTMLElement> {
   const row = await revealWhere((r) => r.querySelector(RECORD) !== null, ROWS);
@@ -175,7 +134,6 @@ const eventTab = (name: string) =>
     name: new RegExp(`^${name},`),
   });
 const strip = () => screen.getByRole("tablist", { name: "Events" });
-/** What scrolls: the glass strip sits in a scroller with room for the ring. */
 const scroller = () => strip().parentElement!;
 const eventPanel = () =>
   document.getElementById(strip().querySelector("[role=tab]")!.getAttribute("aria-controls")!)!;
@@ -184,14 +142,11 @@ const head = (name: string) =>
   [...document.querySelectorAll<HTMLTableCellElement>("thead th")].find((th) =>
     th.textContent?.trim().toLowerCase().startsWith(name.toLowerCase()),
   )!;
-/** The surnames of the first `count` rows. The Guest cell draws
- *  `{firstName} {lastName}` as three text nodes, then its badges. */
 const surnames = (count: number) =>
   firstRows(count, (row) =>
     row.querySelector("td:first-child [data-name]")?.childNodes[2]?.textContent?.trim(),
   );
 
-/** What a utility class paints, read off a throwaway element. */
 function probe(className: string, property: "color" | "backgroundColor"): string {
   const el = document.createElement("div");
   el.className = className;
@@ -201,8 +156,6 @@ function probe(className: string, property: "color" | "backgroundColor"): string
   return value;
 }
 
-/** Whether the element painted at a box's centre is that box or inside it;
- *  when not, the message names what is painted there instead. */
 function expectOnTop(el: Element, what: string) {
   const r = el.getBoundingClientRect();
   const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -216,7 +169,6 @@ function expectOnTop(el: Element, what: string) {
 }
 
 beforeAll(() => {
-  // A theme flip and a hover read colours: no transition may sit between.
   const style = document.createElement("style");
   style.textContent = "*, *::before, *::after { transition: none !important; }";
   document.head.append(style);
@@ -228,11 +180,6 @@ afterEach(async () => {
   authFetch.mockReset();
   delete document.documentElement.dataset.theme;
   window.scrollTo(0, 0);
-  // `cleanup()` does not move the pointer. Left where a test hovered or
-  // clicked, it would lift whatever the next render draws there, the same
-  // test run again included. `unhover` moves it to the middle of the page, and
-  // here it runs whether the test passed or failed, so a failure is reported
-  // once, by the test that failed.
   await userEvent.unhover(document.body);
 });
 
@@ -247,7 +194,6 @@ interface Frame {
   childFrames?: Frame[];
 }
 
-/** Chrome's accessibility tree for the frame this test runs in. */
 async function accessibilityTree(): Promise<AXNode[]> {
   const session = cdp();
   const { frameTree } = (await session.send("Page.getFrameTree")) as { frameTree: Frame };
@@ -267,9 +213,6 @@ describe("the RSVP page's event tabs", () => {
     renderPage(THREE);
     await ready(rowsOf(THREE));
 
-    // The shell's own strip and panel are there. The event strip is in the
-    // view bar with it — a landmark named for the module — and outside the
-    // module's tab panel, which the sub-tabs still control.
     const views = screen.getByRole("tablist", { name: "Views" });
     const modulePanel = document.getElementById("subpanel-guests")!;
     const bar = screen.getByRole("region", { name: "Guests controls" });
@@ -281,15 +224,12 @@ describe("the RSVP page's event tabs", () => {
     for (const tab of within(views).getAllByRole("tab")) {
       expect(tab.getAttribute("aria-controls")).toBe("subpanel-guests");
     }
-    // The search beside the strip acts on the event on screen, and names its
-    // panel to say so.
     expect(
       screen
         .getByRole("searchbox", { name: "Search Ceremony guests" })
         .getAttribute("aria-controls"),
     ).toBe(eventPanel().id);
 
-    // No id repeats, and every reference names an element that exists.
     const ids = [...document.querySelectorAll("[id]")].map((el) => el.id);
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
     const refs = [...document.querySelectorAll("[aria-controls], [aria-labelledby]")].flatMap(
@@ -304,7 +244,6 @@ describe("the RSVP page's event tabs", () => {
       expect(tab.getAttribute("aria-controls")?.startsWith("subpanel-")).toBe(false);
     }
 
-    // One event panel, labelled by the chosen tab.
     expect(eventTabs().map((t) => t.getAttribute("aria-selected"))).toEqual([
       "true",
       "false",
@@ -313,8 +252,6 @@ describe("the RSVP page's event tabs", () => {
     expect(eventPanel().getAttribute("role")).toBe("tabpanel");
     expect(eventPanel().getAttribute("aria-labelledby")).toBe(eventTabs()[0]!.id);
 
-    // Chrome exposes both strips as tab lists, and names each event tab by its
-    // event and its count, as written rather than in the label's capitals.
     const nodes = await accessibilityTree();
     const tabNames = nodes
       .filter((node) => !node.ignored && node.role?.value === "tab")
@@ -334,7 +271,6 @@ describe("the RSVP page's event tabs", () => {
     await ready(rowsOf(THREE));
     const [ceremony, reception, brunch] = eventTabs();
 
-    // Only the chosen tab is a tab stop.
     expect(eventTabs().map((t) => t.tabIndex)).toEqual([0, -1, -1]);
     ceremony!.focus();
     await userEvent.keyboard("{ArrowRight}");
@@ -348,16 +284,12 @@ describe("the RSVP page's event tabs", () => {
     expect(document.activeElement).toBe(brunch);
     await userEvent.keyboard("{Home}");
     expect(document.activeElement).toBe(ceremony);
-    // Passing over a tab chose nothing and drew nothing new.
     expect(chosen).toEqual([]);
     expect(rangeTotal()).toBe(rowsOf(THREE, 0));
 
     await userEvent.keyboard("{ArrowRight}{Enter}");
     expect(reception!.getAttribute("aria-selected")).toBe("true");
     expect(chosen).toEqual(["evt_reception"]);
-    // What a sighted host sees of the choice: the chosen tab's word in the
-    // readable gold at medium weight, on the glass that slides to it, while
-    // the others keep the secondary ink at normal weight.
     expect(getComputedStyle(reception!).color).toBe(probe("text-gold-ink", "color"));
     expect(getComputedStyle(reception!).fontWeight).toBe("500");
     expect(getComputedStyle(ceremony!).color).toBe(probe("text-text-muted", "color"));
@@ -370,8 +302,6 @@ describe("the RSVP page's event tabs", () => {
     expect(brunch!.getAttribute("aria-selected")).toBe("true");
     expect(chosen).toEqual(["evt_reception", "evt_brunch"]);
 
-    // Tab leaves the strip for the download that ends its row, then the
-    // search box that starts the next, in reading order.
     await userEvent.tab();
     expect(document.activeElement).toBe(
       within(viewBar()).getByRole("button", { name: "Download RSVPs CSV" }),
@@ -387,14 +317,11 @@ describe("the RSVP page's event tabs", () => {
     renderPage(TWELVE, { rsvpEvent: "evt_10" });
     await ready(rowsOf(TWELVE, 10));
 
-    // The strip overflows and scrolls; its box stays inside the page measure.
     const track = scroller();
     expect(track.scrollWidth).toBeGreaterThan(track.clientWidth);
     const main = document.querySelector("main")!.getBoundingClientRect();
     expect(track.getBoundingClientRect().right).toBeLessThanOrEqual(main.right);
 
-    // A deep-linked tab far along the strip was brought into it on load, and
-    // the page itself did not move.
     const inStrip = (tab: Element) => {
       const t = tab.getBoundingClientRect();
       const s = track.getBoundingClientRect();
@@ -404,7 +331,6 @@ describe("the RSVP page's event tabs", () => {
     expect(inStrip(eventTab("Farewell brunch"))).toBe(true);
     expect(window.scrollY).toBe(0);
 
-    // Home takes focus to a tab now off the strip's left edge, and brings it in.
     eventTab("Farewell brunch").focus({ preventScroll: true });
     await userEvent.keyboard("{Home}");
     expect(document.activeElement).toBe(eventTab("Welcome drinks"));
@@ -419,8 +345,6 @@ describe("the RSVP page's event tabs", () => {
   });
 
   it("brings a tab mid-strip just into view, and leaves the strip alone for one in view", async () => {
-    // A small tablet: the strip shares the bar's row with the sub-tabs, and at
-    // this width it holds two tabs side by side while still overflowing.
     await page.viewport(600, 844);
     renderPage(TWELVE, { rsvpEvent: "evt_5" });
     await ready(rowsOf(TWELVE, 5));
@@ -437,17 +361,12 @@ describe("the RSVP page's event tabs", () => {
       return t.left >= inner().left - 0.5 && t.right <= inner().right + 0.5;
     };
 
-    // A deep link to the middle of the strip lands with the tab at its end
-    // edge, inside the track's 4px padding — not scrolled past it. Within a
-    // pixel: the strip scrolls by `offsetLeft` and `offsetWidth`, which are
-    // whole pixels, while a label's box need not be (it is not on CI's fonts).
     const cocktails = eventTab("Cocktail hour");
     const gap = inner().right - cocktails.getBoundingClientRect().right;
     expect(gap).toBeGreaterThanOrEqual(3);
     expect(gap).toBeLessThanOrEqual(5);
     expect(track.scrollLeft).toBeLessThan(track.scrollWidth - track.clientWidth);
 
-    // Arrowing to a neighbour already in view does not move the strip.
     const ceremony = eventTab("Ceremony");
     expect(inStrip(ceremony)).toBe(true);
     const before = track.scrollLeft;
@@ -456,14 +375,12 @@ describe("the RSVP page's event tabs", () => {
     expect(document.activeElement).toBe(ceremony);
     expect(track.scrollLeft).toBe(before);
 
-    // Arrowing on past the edge brings each tab in as it gets focus.
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
     expect(document.activeElement).toBe(eventTab("Reception"));
     expect(inStrip(eventTab("Reception"))).toBe(true);
     await userEvent.keyboard("{ArrowRight}");
     expect(inStrip(eventTab("After party"))).toBe(true);
 
-    // The keys the strip uses are its own: Home does not also scroll the page.
     window.scrollTo(0, 120);
     expect(window.scrollY).toBe(120);
     eventTab("After party").focus({ preventScroll: true });
@@ -482,8 +399,6 @@ describe("the RSVP table's sort heads", () => {
     const sortedBy = (xs: (string | undefined)[], direction: 1 | -1) =>
       xs.every((x, i) => i === 0 || direction * collator.compare(xs[i - 1]!, x!) <= 0);
 
-    // Opened replies first: the API's order, which the surname check below
-    // must fail, and the Status head says so. The other heads offer one.
     expect((await surnames(40)).every(Boolean)).toBe(true);
     expect(sortedBy(await surnames(40), 1)).toBe(false);
     expect(head("Status").getAttribute("aria-sort")).toBe("ascending");
@@ -499,7 +414,6 @@ describe("the RSVP table's sort heads", () => {
       true,
     );
 
-    // Status turned round: the guests still to answer come first.
     await userEvent.click(within(head("Status")).getByRole("button", { name: "Status" }));
     expect(head("Status").getAttribute("aria-sort")).toBe("descending");
     const turned = await replied();
@@ -509,8 +423,6 @@ describe("the RSVP table's sort heads", () => {
     );
 
     const guestButton = within(head("Guest")).getByRole("button", { name: "Guest" });
-    // The label is in capitals like every head, though a button does not
-    // inherit the head's transform.
     expect(getComputedStyle(guestButton).textTransform).toBe("uppercase");
 
     await userEvent.click(guestButton);
@@ -525,7 +437,6 @@ describe("the RSVP table's sort heads", () => {
     expect(sortedBy(await surnames(40), -1)).toBe(true);
     expect(head("Guest").querySelector("svg.lucide-arrow-down")).not.toBeNull();
 
-    // The keyboard sorts the other head; only one head says it is sorted.
     const householdButton = within(head("Household")).getByRole("button", { name: "Household" });
     householdButton.focus();
     await userEvent.keyboard("{Enter}");
@@ -536,7 +447,6 @@ describe("the RSVP table's sort heads", () => {
     );
     expect(sortedBy(households, 1)).toBe(true);
 
-    // The sort stays when the event changes.
     await userEvent.click(eventTab("Reception"));
     await vi.waitFor(() => expect(rangeTotal()).toBe(rowsOf(THREE, 1)));
     expect(head("Household").getAttribute("aria-sort")).toBe("ascending");
@@ -570,7 +480,6 @@ describe("the RSVP table's stuck head row", () => {
       ]);
       expectOnTop(head(name), `the ${name} head`);
     }
-    // The page is what scrolls: the table is clipped, never a scroll box.
     const box = document.querySelector("table")!.parentElement!;
     expect(getComputedStyle(box).overflowX).toBe("clip");
     expect(box.scrollWidth).toBe(box.clientWidth);
@@ -587,7 +496,6 @@ describe("the RSVP table's stuck head row", () => {
     const list = screen.getByRole("list", { name: "Replies for Ceremony" });
     expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
-    // The sort is a select in the bar; the reply filter its strip of radios.
     expect(within(viewBar()).getByRole("combobox", { name: "Sort guests" })).toBeTruthy();
     const replies = within(viewBar()).getByRole("radiogroup", { name: "Filter Ceremony by reply" });
     expect(within(replies).getAllByRole("radio")).toHaveLength(5);
@@ -604,8 +512,6 @@ describe("the RSVP table's stuck head row", () => {
       await userEvent.click(within(head("Guest")).getByRole("button", { name: "Guest" }));
       expect(head("Guest").getAttribute("aria-sort")).toBe("ascending");
       window.scrollTo(0, 4000);
-      // What the picture shows: the bar under the top bar, the head row under
-      // the bar, the rows sorted beneath.
       expect(viewBar().getBoundingClientRect().top).toBeCloseTo(
         topBar().getBoundingClientRect().bottom,
         0,
@@ -635,12 +541,9 @@ describe("the RSVP table's stuck head row", () => {
 });
 
 describe("the RSVP page on a phone", () => {
-  /** A stacked row's household. */
   const householdOf = (row: Element) =>
     row.querySelector("[data-name] + span")?.textContent?.trim() ?? "";
 
-  /** The households of the list's first and last stacked rows. The list draws
-   *  only the rows near the screen, so the last is read at the page's end. */
   async function ends(): Promise<[string, string]> {
     const at = (index: number) =>
       document.querySelector(`ul[aria-label^="Replies"] > li[data-index="${index}"]`);
@@ -665,7 +568,6 @@ describe("the RSVP page on a phone", () => {
     const select = within(viewBar()).getByRole<HTMLSelectElement>("combobox", {
       name: "Sort guests",
     });
-    // Opened replies first, and either reply order is a choice.
     expect([...select.options].map((option) => option.textContent)).toEqual([
       "Replied first",
       "Not replied first",
@@ -696,15 +598,11 @@ describe("the RSVP page on a phone", () => {
     const guest = record.getAttribute("aria-label")!.replace("Record reply for ", "");
     const row = record.closest("li")!;
     await userEvent.click(record);
-    // The editor opens inside the guest's own block, its picker inline.
     const presets = await vi.waitFor(() =>
       within(row).getByRole("group", { name: `Dietary requirements for ${guest}` }),
     );
-    // The inline presets are one long row; the editor holds it in the panel
-    // rather than widening the block or the page.
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
-    // The pill is the label; its checkbox is hidden under it.
     await userEvent.click(within(presets).getByText("Vegetarian"));
     expect(
       (within(presets).getByRole("checkbox", { name: /Vegetarian/ }) as HTMLInputElement).checked,
@@ -713,7 +611,6 @@ describe("the RSVP page on a phone", () => {
       authFetch.mock.calls.filter(
         ([, init]) => (init as RequestInit | undefined)?.method === "PUT",
       );
-    // A preset is dietary data: saving it needs the consent box ticked.
     await userEvent.click(within(row).getByRole("button", { name: /Save reply/ }));
     expect((await within(row).findByRole("alert")).textContent).toMatch(
       /consented before storing dietary requirements/,
@@ -739,7 +636,6 @@ describe("the RSVP page on a phone", () => {
     const record = await recordButton();
     const guest = record.getAttribute("aria-label")!.replace("Record reply for ", "");
     await userEvent.click(record);
-    // The trigger holds the value where a narrow panel draws the pills.
     const trigger = await vi.waitFor(() =>
       screen.getByRole("button", { name: /Add dietary requirements/ }),
     );
@@ -751,7 +647,6 @@ describe("the RSVP page on a phone", () => {
 });
 
 describe("the event tabs' and reply chips' focus ring", () => {
-  /** Whether `el`'s ring — its outline, offset and width — lies inside `box`. */
   function ringInside(el: Element, box: Element): boolean {
     const style = getComputedStyle(el);
     const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
@@ -774,11 +669,8 @@ describe("the event tabs' and reply chips' focus ring", () => {
     expect(document.activeElement).toBe(reception);
     expect(getComputedStyle(reception!).outlineStyle).toBe("solid");
     expect(parseFloat(getComputedStyle(reception!).outlineWidth)).toBeGreaterThanOrEqual(2);
-    // Not cut by the strip, which scrolls sideways and so clips on both axes.
     expect(ringInside(reception!, scroller())).toBe(true);
 
-    // The reply filter is one tab stop, its checked radio; its strip scrolls
-    // sideways too, so the ring must fit inside the box that clips.
     const replies = within(viewBar()).getByRole("radiogroup", { name: /^Filter .* by reply$/ });
     within(viewBar()).getByRole("searchbox").focus();
     await userEvent.keyboard("{Tab}");
@@ -796,16 +688,12 @@ describe("the reply key", () => {
     renderPage(THREE);
     await ready(rowsOf(THREE));
     const key = within(viewBar()).getByRole("button", { name: "What the reply icons mean" });
-    // One stop for the whole page: the marks in the rows are none.
     expect(
       document.querySelectorAll("tbody [data-provenance] button, tbody button[data-tip]"),
     ).toHaveLength(0);
     key.focus();
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });
-    // Kobalte moves the focus on a timer of its own: into the panel a task
-    // after it mounts, and back to the key a task after it unmounts. So each
-    // move is waited for, never read the moment the panel appears or goes.
     await vi.waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     for (const words of [
       "Changed by the guest since you last looked",
@@ -818,7 +706,6 @@ describe("the reply key", () => {
     ]) {
       expect([words, dialog.textContent?.includes(words)]).toEqual([words, true]);
     }
-    // Each line ends on one full stop, whether its words carry their own or not.
     expect(dialog.textContent).not.toMatch(/\.\./);
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -840,7 +727,6 @@ describe("the reply key", () => {
   });
 });
 
-/** A colour as one comparable paint, whatever form the engine reports it in. */
 function paint(color: string): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -884,7 +770,6 @@ describe("the RSVP bar's one pill language", () => {
     expect(download.textContent).toBe("Download RSVPs CSV");
     expect(box.width).toBeGreaterThan(28);
     expect(download.querySelector("svg")!.getBoundingClientRect().width).toBe(14);
-    // `outline`'s word: the readable gold, as on every page's download.
     expect(getComputedStyle(download).color).toBe(probe("text-gold-ink", "color"));
   });
 
@@ -896,7 +781,6 @@ describe("the RSVP bar's one pill language", () => {
     const rest = getComputedStyle(search);
     expect(paint(rest.borderTopColor)).toBe(paint(rootToken("--border")));
     expect(paint(rest.backgroundColor)).toBe(paint(getComputedStyle(strip()).backgroundColor));
-    // The 3:1 mark that says "a field": a magnifier in the secondary ink.
     const glyph = search.parentElement!.querySelector("svg[data-filter-glyph]")!;
     expect(glyph).toBeTruthy();
     expect(glyph.getBoundingClientRect().left).toBeLessThan(
@@ -921,7 +805,6 @@ describe("the RSVP bar's one pill language", () => {
     const sort = within(viewBar()).getByRole("combobox", { name: "Sort guests" });
     const search = within(viewBar()).getByRole("searchbox");
     expect(sort.getBoundingClientRect().height).toBe(28);
-    // Its call site's own cap (`max-w-34`) reaches it through the part.
     expect(sort.getBoundingClientRect().width).toBeLessThanOrEqual(136);
     expect(paint(getComputedStyle(sort).borderTopColor)).toBe(paint(rootToken("--border")));
     expect(paint(getComputedStyle(sort).backgroundColor)).toBe(
@@ -941,28 +824,22 @@ describe("the RSVP bar's one pill language", () => {
     const bar = within(viewBar());
     const key = bar.getByRole("button", { name: "What the reply icons mean" });
     const search = bar.getByRole("searchbox");
-    /** `button`'s fill, edge and ink, each as one comparable paint. */
     const look = (button: Element) => {
       const style = getComputedStyle(button);
       return [style.backgroundColor, style.borderTopColor, style.color].map(paint);
     };
-    // The surface at 60%, as the portal paints it, read off a probe.
     const ground = document.createElement("div");
     ground.style.backgroundColor = "color-mix(in oklab, var(--surface) 60%, transparent)";
     document.body.append(ground);
     const lifted = getComputedStyle(ground).backgroundColor;
     ground.remove();
-    // At rest: the search box's ground and the hairline.
     expect(key.getBoundingClientRect().width).toBe(28);
     expect(paint(getComputedStyle(key).borderTopColor)).toBe(paint(rootToken("--border")));
     expect(paint(getComputedStyle(key).backgroundColor)).toBe(
       paint(getComputedStyle(search).backgroundColor),
     );
-    // Under the pointer: the ground at 60%, the body ink, a gold edge.
     await userEvent.hover(key);
     expect(look(key)).toEqual([lifted, rootToken("--gold"), rootToken("--text")].map(paint));
-    // Open, the pointer still on it: the raised surface, the body ink and the
-    // hairline, which the pointer does not move.
     await userEvent.click(key);
     const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });
     expect(look(key)).toEqual(
@@ -972,7 +849,6 @@ describe("the RSVP bar's one pill language", () => {
     const panel = getComputedStyle(dialog);
     expect(paint(panel.backgroundColor)).toBe(paint(rootToken("--surface-raised")));
     expect(panel.borderTopLeftRadius).toBe("10px");
-    // The inner lip and the floating shadow, as every panel draws them.
     expect(panel.boxShadow).toMatch(/inset/);
     expect(panel.boxShadow).toMatch(/12px 32px -8px/);
     await userEvent.keyboard("{Escape}");
@@ -988,7 +864,6 @@ describe("the RSVPs page's own lines", () => {
     const heading = screen.getByRole("heading", { level: 2, name: "RSVPs" });
     const box = heading.getBoundingClientRect();
     expect(box.width <= 1 && box.height <= 1).toBe(true);
-    // Every word "RSVPs" a host can see is a control in the bar: the sub-tab.
     const seen = [...document.querySelectorAll("body *")].filter((el) => {
       const own = [...el.childNodes].some(
         (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim() === "RSVPs",
@@ -1008,7 +883,6 @@ describe("the RSVPs page's own lines", () => {
     expect(download.getBoundingClientRect().height).toBe(28);
     expect(download.getBoundingClientRect().width).toBe(28);
     expect(download.getAttribute("data-tip")).toBe("Download RSVPs CSV");
-    // The bar's icon button, drawn as the reply key beside it is.
     const key = within(viewBar()).getByRole("button", { name: "What the reply icons mean" });
     for (const property of ["borderTopColor", "backgroundColor", "color"] as const) {
       expect(getComputedStyle(download)[property]).toBe(getComputedStyle(key)[property]);
@@ -1019,8 +893,6 @@ describe("the RSVPs page's own lines", () => {
   });
 });
 
-/** A picture of the window, not the whole page: an element screenshot of a
- *  box fixed over the viewport. */
 async function screenshotWindow(path: string) {
   const frame = document.createElement("div");
   frame.style.cssText = "position:fixed;inset:0;pointer-events:none";

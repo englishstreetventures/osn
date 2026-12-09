@@ -2,13 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { __resetChangeBasis, basisFor, dropBasis, recordBasis } from "../../src/lib/change-basis";
 
-/**
- * The change editors seed a draft from cached rows only under a basis: rows
- * read after a head the editor read, unchanged since. A basis given back
- * wrongly pairs a head with rows older than it, and a save would then read a
- * co-host's row as removed. Each case is one way the answer could be wrong.
- */
-
 const events = [{ id: "evt_1" }];
 const guests = [{ id: "gst_1" }];
 const households = [{ id: "fam_1" }];
@@ -55,12 +48,10 @@ describe("basisFor", () => {
         households: fresh(households),
       }),
     ).toBe("7");
-    // The events editor asks for its one slice.
     expect(basisFor("wed_1", { events: fresh(events) })).toBe("7");
   });
 
   it("gives nothing for a slice no editor recorded", () => {
-    // The events editor opened first; the guests editor then asks for all three.
     recordBasis("wed_1", "7", { events });
     expect(
       basisFor("wed_1", {

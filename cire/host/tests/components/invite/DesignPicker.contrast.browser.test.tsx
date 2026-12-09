@@ -5,17 +5,6 @@ import { commands } from "vitest/browser";
 
 import "../../../src/styles/global.css";
 
-/**
- * The design picker's small gold words, as painted.
- *
- * "Current", "Preview live" and the note under the cards are text, so they owe
- * the 4.5:1 WCAG 1.4.3 asks. `--gold` has no such contract (DESIGN.md §2); the
- * words use `--gold-ink`, and only a stylesheet and a compositor can say that
- * the class emitted CSS and what it contrasts with in each ramp. "Locked" is
- * left out: DESIGN.md allows half opacity on a card that cannot be used.
- * Same method as `ImportPanel.browser.test.tsx`.
- */
-
 vi.mock("@cire/invite-designs", () => ({
   DESIGNS: [
     { id: "classic", name: "Classic", tier: "free" },
@@ -71,7 +60,6 @@ describe("DesignPicker small text, as painted", () => {
           currentId="classic"
           saving={false}
           onSelect={() => {}}
-          // A link pill draws only an absolute http(s) address.
           previewHref={(id) => `https://invites.example/preview?design=${id}`}
         />
       ));

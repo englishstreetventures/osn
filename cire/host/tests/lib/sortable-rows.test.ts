@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { sameButOrder } from "../../src/lib/sortable-rows";
 
-/** Loose, so a test can add or swap keys the way a changed API shape would. */
 type Row = { sortOrder: number } & Record<string, unknown>;
 
 describe("sameButOrder", () => {

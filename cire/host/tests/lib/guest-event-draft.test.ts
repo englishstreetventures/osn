@@ -17,14 +17,6 @@ import {
 } from "../../src/lib/guest-event-draft";
 import type { OrganiserGuestRow } from "../../src/lib/guests-store";
 
-/**
- * The guest+event draft store (E5) — the client-side reconcile-input builder.
- * These pin the behaviours the DOM tests can't cheaply reach: id-stable rows
- * (rename ⇒ UPDATE not remove+create), dirty tracking against the loaded
- * baseline, in-session undo/discard, the attendance matrix, and the draft →
- * DesiredState serialisation both front doors funnel through.
- */
-
 const EVENTS: EventRow[] = [
   {
     id: "evt_1",
@@ -116,7 +108,6 @@ describe("createGuestEventDraft — load + dirty", () => {
     createRoot((dispose) => {
       const store = loaded();
       const [ada, ben] = store.draft.families[0]!.guests;
-      // Ada: both events; Ben: ceremony only.
       expect(ada!.eventKeys).toHaveLength(2);
       expect(ben!.eventKeys).toHaveLength(1);
       dispose();
@@ -190,7 +181,7 @@ describe("createGuestEventDraft — id-stable rows", () => {
       store.updateGuest(key, { firstName: "Adaeze" });
       const wire = store.toWire();
       const g = wire.families[0]!.guests.find((x) => x.firstName === "Adaeze")!;
-      expect(g.id).toBe("g_1"); // id preserved ⇒ diff treats as update
+      expect(g.id).toBe("g_1");
       dispose();
     });
   });
@@ -217,9 +208,8 @@ describe("createGuestEventDraft — id-stable rows", () => {
       const wire = store.toWire();
       const fam = wire.families.find((f) => f.familyName === "Nguyen")!;
       expect(fam.id).toBeUndefined();
-      expect(fam.publicId).toBeUndefined(); // reconcile auto-mints the code
+      expect(fam.publicId).toBeUndefined();
       expect(fam.guests[0]!.id).toBeUndefined();
-      // Blank but for the name typed: no address, no invitation.
       expect(fam.guests[0]).toMatchObject({ lastName: "", nickname: null, eventNames: [] });
       expect(fam.guests[0]).not.toHaveProperty("email");
       dispose();
@@ -233,7 +223,6 @@ describe("createGuestEventDraft — attendance matrix", () => {
       const store = loaded();
       const ben = store.draft.families[0]!.guests[1]!;
       const receptionKey = store.draft.events.find((e) => e.name === "Reception")!.key;
-      // Ben starts NOT invited to Reception.
       expect(ben.eventKeys.includes(receptionKey)).toBe(false);
       store.toggleAttendance(ben.key, receptionKey);
       expect(toDesiredState(store.draft).families[0]!.guests[1]!.eventNames).toContain("Reception");
@@ -293,7 +282,6 @@ describe("createGuestEventDraft — serialisation preserves nickname", () => {
       const store = loaded();
       const wire = store.toWire();
       expect(wire.events.map((e) => e.name).toSorted()).toEqual(["Ceremony", "Reception"]);
-      // Existing events keep their id ⇒ id-matched update, never remove+create.
       expect(wire.events.every((e) => typeof e.id === "string")).toBe(true);
       dispose();
     });
@@ -304,8 +292,8 @@ describe("validateDraft — client mirror of the server field rules", () => {
   it("flags a blank household name and a blank first name", () => {
     createRoot((dispose) => {
       const store = loaded();
-      const famKey = store.addFamily(); // blank name
-      store.addGuest(famKey); // blank first name
+      const famKey = store.addFamily();
+      store.addGuest(famKey);
       const errors = validateDraft(store.draft);
       expect(errors.some((e) => e.message.includes("Household name is required"))).toBe(true);
       expect(errors.some((e) => e.message.includes("First name is required"))).toBe(true);
@@ -316,7 +304,6 @@ describe("validateDraft — client mirror of the server field rules", () => {
   it("flags two guests in one household sharing a first name (case-insensitive)", () => {
     createRoot((dispose) => {
       const store = loaded();
-      // Rename Ben → 'ada' (matches Ada, case-folded) within the same household.
       store.updateGuest(store.draft.families[0]!.guests[1]!.key, { firstName: "ada" });
       const errors = validateDraft(store.draft);
       expect(errors.some((e) => e.message.includes("share a first name"))).toBe(true);
@@ -333,8 +320,6 @@ describe("validateDraft — client mirror of the server field rules", () => {
   });
 });
 
-// ── event editing on the shared draft ─────────────────────────────────────
-
 describe("createGuestEventDraft — event editing (E6)", () => {
   it("edits an existing event id-stably (rename ⇒ UPDATE, keeps id)", () => {
     createRoot((dispose) => {
@@ -343,7 +328,7 @@ describe("createGuestEventDraft — event editing (E6)", () => {
       store.updateEvent(key, { name: "Wedding Ceremony", address: "St Andrew's" });
       const wire = store.toWire();
       const evt = wire.events.find((e) => e.name === "Wedding Ceremony")!;
-      expect(evt.id).toBe("evt_1"); // preserved ⇒ id-matched update, no remove+create
+      expect(evt.id).toBe("evt_1");
       expect(evt.address).toBe("St Andrew's");
       dispose();
     });
@@ -361,7 +346,7 @@ describe("createGuestEventDraft — event editing (E6)", () => {
       const wire = store.toWire();
       const brunch = wire.events.find((e) => e.name === "Brunch")!;
       expect(brunch.id).toBeUndefined();
-      expect(brunch.sortOrder).toBe(2); // after Ceremony(0) + Reception(1)
+      expect(brunch.sortOrder).toBe(2);
       dispose();
     });
   });
@@ -373,7 +358,6 @@ describe("createGuestEventDraft — event editing (E6)", () => {
       store.removeEvent(receptionKey);
       const wire = store.toWire();
       expect(wire.events.some((e) => e.name === "Reception")).toBe(false);
-      // No guest should still reference the removed event by name.
       const stillInvited = wire.families
         .flatMap((f) => f.guests)
         .some((g) => g.eventNames.includes("Reception"));
@@ -385,7 +369,6 @@ describe("createGuestEventDraft — event editing (E6)", () => {
   it("reorders events and rewrites sortOrder to the new index", () => {
     createRoot((dispose) => {
       const store = loaded();
-      // Ceremony(0), Reception(1) → drag Reception to the top.
       store.reorderEvents(1, 0);
       const wire = store.toWire();
       const reception = wire.events.find((e) => e.name === "Reception")!;
@@ -400,7 +383,6 @@ describe("createGuestEventDraft — event editing (E6)", () => {
   it("splices rather than swaps when moving across the middle of the list", () => {
     createRoot((dispose) => {
       const store = loaded();
-      // A 2-element list can't tell a splice from a swap, so add a third.
       const key = store.addEvent();
       store.updateEvent(key, {
         name: "Brunch",
@@ -411,8 +393,6 @@ describe("createGuestEventDraft — event editing (E6)", () => {
 
       store.reorderEvents(0, 2);
 
-      // Splice: Ceremony lands LAST and the others close up. A swap would have
-      // produced ["Brunch", "Reception", "Ceremony"].
       expect(store.draft.events.map((e) => e.name)).toEqual(["Reception", "Brunch", "Ceremony"]);
       expect(store.toWire().events.map((e) => [e.name, e.sortOrder])).toEqual([
         ["Reception", 0],
@@ -431,8 +411,6 @@ describe("createGuestEventDraft — event editing (E6)", () => {
 
       store.undo();
 
-      // reorderEvents is the only mutation that both checkpoints AND renumbers;
-      // a misordered checkpoint would restore the order but not the sortOrder.
       expect(store.draft.events.map((e) => e.name)).toEqual(["Ceremony", "Reception"]);
       expect(store.toWire().events.map((e) => [e.name, e.sortOrder])).toEqual([
         ["Ceremony", 0],
@@ -451,7 +429,6 @@ describe("createGuestEventDraft — event editing (E6)", () => {
       store.reorderEvents(0, 5);
       store.reorderEvents(-1, 1);
       expect(store.draft.events.map((e) => e.name)).toEqual(before);
-      // No checkpoint was recorded, so the draft is untouched.
       expect(store.dirty()).toBe(false);
       expect(store.canUndo()).toBe(false);
       dispose();
@@ -472,8 +449,6 @@ describe("createGuestEventDraft — event editing (E6)", () => {
 });
 
 describe("an event's description and venue name", () => {
-  // The server refuses either over its cell cap (`MAX_CELL_LENGTH`); the
-  // drawer says so before the save does.
   it("flags a description or venue name longer than the server takes", () => {
     createRoot((dispose) => {
       const store = loaded();
@@ -501,8 +476,6 @@ describe("an event's description and venue name", () => {
     });
   });
 
-  // `location` stays on the wire, null, because an API older than the venue
-  // name requires the key; the current API ignores it.
   it("sends both on the wire, with location null", () => {
     createRoot((dispose) => {
       const store = loaded();
@@ -519,8 +492,6 @@ describe("an event's description and venue name", () => {
     });
   });
 
-  // The guests editor's save governs no event: its events are there only so
-  // the attendance can name them, and an absent field leaves what is stored.
   it("leaves both out of a guests save", () => {
     createRoot((dispose) => {
       const store = loaded();
@@ -539,7 +510,6 @@ describe("an event's description and venue name", () => {
     });
   });
 
-  // The server holds every value the editor stores to its cell cap.
   it("flags a Pinterest link, maps link or swatch name longer than the server takes", () => {
     createRoot((dispose) => {
       const store = loaded();
@@ -600,7 +570,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     guestPolicyNote: "Hats encouraged.",
   };
   const items = (event: DraftEvent) => event.runOfShow.map(({ time, label }) => ({ time, label }));
-  /** The events as a current API reads them: every event carries the keys. */
   const CURRENT: EventRow[] = EVENTS.map((e) => ({
     runOfShow: [],
     gettingThere: null,
@@ -615,8 +584,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     return store;
   };
 
-  // What the events read sends is what the drawer opens on; an API older
-  // than these fields sends none, which is none of each.
   it("loads them from the events read, and an API that sends none as empty", () => {
     createRoot((dispose) => {
       const store = createGuestEventDraft();
@@ -641,9 +608,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     });
   });
 
-  // An events save states all of them, in the organiser's order, trimmed, so
-  // a download of what is stored re-imports unchanged; blank notes are none.
-  // A guests save governs no event and leaves them out.
   it("sends them on an events save and leaves them out of a guests save", () => {
     createRoot((dispose) => {
       const store = loadedCurrent();
@@ -688,12 +652,8 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     });
   });
 
-  // An API older than the fields sends none of them on any event, and would
-  // drop them from a save unstored: the draft says so, and the events save
-  // leaves them out. With no events there is nothing to tell by.
   it("leaves them out of a save to an API whose events read carries none of them", () => {
     createRoot((dispose) => {
-      // Nothing loaded, or the draft dropped: no API has said otherwise yet.
       const unloaded = createGuestEventDraft();
       expect(unloaded.eventDetails()).toBe(true);
       const store = loaded();
@@ -717,7 +677,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
       const empty = createGuestEventDraft();
       empty.load([], GUESTS, [], REVISION);
       expect(empty.eventDetails()).toBe(true);
-      // A reload against the older API says so too.
       const current = loadedCurrent();
       current.rebase(EVENTS, GUESTS, [], "rev-2");
       expect(current.eventDetails()).toBe(false);
@@ -725,7 +684,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     });
   });
 
-  // The drawer says what the server would refuse, before the save does.
   it("flags a run of show or notes the server would refuse", () => {
     createRoot((dispose) => {
       const store = loaded();
@@ -734,8 +692,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
         store.updateEvent(key, patch);
         return validateDraft(store.draft).map((e) => e.message);
       };
-      // An item's own errors name it by its number and say which field, so
-      // the drawer shows each under that item's field.
       const named = runOfShowItem("16:00", "Tea");
       const blank = runOfShowItem("", "  ");
       store.updateEvent(key, { runOfShow: [named, blank] });
@@ -743,7 +699,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
         { key, item: blank.key, field: "time", message: "Item 2 needs a time." },
         { key, item: blank.key, field: "label", message: "Item 2 needs a name." },
       ]);
-      // "Add item" opens an empty row.
       expect(runOfShowItem()).toMatchObject({ time: "", label: "" });
       const long = runOfShowItem("16:00", "x".repeat(201));
       store.updateEvent(key, { runOfShow: [long] });
@@ -764,7 +719,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
       expect(messagesFor({ gettingThere: null, guestPolicyNote: "x".repeat(10_001) })).toContain(
         "The guest policy note is too long.",
       );
-      // At the cap, measured after the trim the save applies.
       store.updateEvent(key, {
         runOfShow: Array.from({ length: 40 }, () => runOfShowItem("23:59", ` ${"x".repeat(200)} `)),
         gettingThere: `${"x".repeat(10_000)}\n`,
@@ -775,8 +729,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     });
   });
 
-  // Someone else's change landed; the organiser's unsaved run of show, policy
-  // and notes go back on top, and what they did not touch takes the new rows.
   it("keeps unsaved changes to them across a stale reload, and takes fresh ones it did not touch", () => {
     createRoot((dispose) => {
       const store = createGuestEventDraft();
@@ -807,8 +759,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     });
   });
 
-  // Removing an item and adding it back as it was ends where it started, so
-  // it is no edit, and someone else's change to the list stands.
   it("takes the fresh run of show over one the organiser put back as it was", () => {
     createRoot((dispose) => {
       const store = createGuestEventDraft();
@@ -828,8 +778,6 @@ describe("an event's run of show, getting-there notes and guest policy", () => {
     });
   });
 
-  // The drawer's rows follow their items: an item moved or edited is the same
-  // item in the store, so its row and the input being typed in stay.
   it("keeps each item's identity when the list is reordered or edited", () => {
     createRoot((dispose) => {
       const store = createGuestEventDraft();
@@ -852,7 +800,7 @@ describe("validateDraft — event field rules (E6)", () => {
   it("flags a blank name + start on a new event", () => {
     createRoot((dispose) => {
       const store = loaded();
-      store.addEvent(); // all-blank except the seeded zone
+      store.addEvent();
       const errors = validateDraft(store.draft);
       expect(errors.some((e) => e.message.includes("Event name is required"))).toBe(true);
       expect(errors.some((e) => e.message.includes("Start date & time is required"))).toBe(true);
@@ -889,17 +837,11 @@ describe("validateDraft — event field rules (E6)", () => {
     createRoot((dispose) => {
       const store = loaded();
       const key = store.addEvent();
-      // What the drawer writes when a day is picked but no time typed yet.
       store.updateEvent(key, { name: "Party", startAt: "2026-11-14", endAt: "2026-11-15" });
       const errors = validateDraft(store.draft).map((e) => e.message);
       expect(errors).toContain("Start time is required.");
       expect(errors).toContain("End time is required.");
-      // Named, not merely rejected: the generic "not a valid date, time &
-      // timezone offset" is true but doesn't say which half is missing.
       expect(errors).not.toContain("Start must be a valid date, time & timezone offset.");
-      // (That these BLOCK the save is pinned where it is observable — the
-      // disabled Save button in `EventsEditor.test.tsx`. Asserting a non-empty
-      // array here could not fail, given the two `toContain`s above it.)
       dispose();
     });
   });
@@ -961,9 +903,7 @@ describe("validateDraft — event field rules (E6)", () => {
         startAt: "2026-11-14T18:00:00+11:00",
         endAt: "2026-11-14T15:00:00+11:00",
       });
-      // Not a blocking error…
       expect(validateDraft(store.draft).some((e) => e.message.includes("ends before"))).toBe(false);
-      // …but a warning.
       expect(draftWarnings(store.draft).some((w) => w.includes("ends before it starts"))).toBe(
         true,
       );
@@ -1014,8 +954,6 @@ describe("validateDraft — event field rules (E6)", () => {
           "End must be a valid date and time.",
         ]);
       }
-      // A stamped value passes in either offset spelling. A space around it
-      // does not: the save sends Start and End as held, as the API stores them.
       for (const startAt of [
         "2026-11-14T15:00:00+11:00",
         "2026-11-14T15:00:00+1100",
@@ -1050,12 +988,6 @@ describe("validateDraft — event field rules (E6)", () => {
   });
 });
 
-/**
- * An event stored before the API checked its name, times and zone can hold
- * values those checks refuse. A save is refused only for a field it changes
- * or an event it adds, so the draft reports such a value as `stored`: shown,
- * never a reason to keep Save shut.
- */
 describe("validateDraft — a value stored before the checks", () => {
   const LEGACY: EventRow = {
     ...EVENTS[0]!,
@@ -1093,13 +1025,11 @@ describe("validateDraft — a value stored before the checks", () => {
     createRoot((dispose) => {
       const { store, key } = legacyStore();
       store.updateEvent(key, { startAt: "2026-11-14T16:00", name: "   " });
-      // The Start the save now sets holds the zone too.
       expect(messagesOf(store.errors(), key)).toEqual([
         "Event name is required.",
         "Re-enter the start time.",
         "Choose a timezone from the list.",
       ]);
-      // The End, left as stored, stays reported, and out of the way.
       expect(messagesOf(store.storedErrors(), key)).toEqual(["Re-enter the end time."]);
       dispose();
     });
@@ -1141,7 +1071,6 @@ describe("validateDraft — a value stored before the checks", () => {
     ["an End with no offset", { endAt: "2026-11-14T18:00" }, "Re-enter the end time."],
     ["a zone cleared", { timezone: "" }, "Timezone is required."],
   ] as const)("blocks %s on a loaded event", (_case, patch, message) => {
-    // A loaded event with clean values: each field the save sets is held.
     createRoot((dispose) => {
       const store = loaded();
       const key = store.draft.events[0]!.key;
@@ -1162,14 +1091,10 @@ describe("validateDraft — a value stored before the checks", () => {
   });
 
   it("holds the zone when the save sets a time, as the API does", () => {
-    // The drawer stamps a time's offset from its zone. On one that does not
-    // resolve it keeps the stored offset or writes `+00:00`, a value that reads
-    // as an instant and is hours out, so the zone must be fixed first.
     createRoot((dispose) => {
       const { store, key } = legacyStore();
       store.updateEvent(key, { startAt: "2026-11-14T16:00:00+00:00" });
       expect(messagesOf(store.errors(), key)).toEqual(["Choose a timezone from the list."]);
-      // Clearing the End sets no time, so the zone stays as stored.
       store.updateEvent(key, { startAt: LEGACY.startAt, endAt: "" });
       expect(store.errors()).toEqual([]);
       dispose();
@@ -1215,8 +1140,6 @@ describe("createGuestEventDraft — deletions reach the wire", () => {
       const ben = store.draft.families[0]!.guests[1]!;
       store.removeGuest(ben.key);
       expect(store.draft.families[0]!.guests.map((g) => g.firstName)).toEqual(["Ada"]);
-      // The wire is what the server diffs — a deletion is expressed by absence,
-      // so a row that survives serialisation is a deletion that never happens.
       expect(store.toWire().families[0]!.guests.map((g) => g.id)).toEqual(["g_1"]);
       expect(store.dirty()).toBe(true);
       dispose();
@@ -1235,23 +1158,17 @@ describe("createGuestEventDraft — deletions reach the wire", () => {
 });
 
 describe("createGuestEventDraft — discard after a save", () => {
-  /** `commit()` adopts the saved draft as the new baseline. If it ever stopped
-   *  doing so, "discard" after a successful save would rewind to the PRE-save
-   *  state — resurrecting every row the organiser just deleted, in the UI, with
-   *  `dirty()` reporting false. Same silent resurrection this store exists to
-   *  prevent, one layer up, and the fingerprint-only dirty check can't see it. */
   it("discards back to the COMMITTED state, not the loaded one", () => {
     createRoot((dispose) => {
       const store = loaded();
       store.removeGuest(store.draft.families[0]!.guests[1]!.key);
-      store.commit(); // as handleApply does after a successful save
+      store.commit();
       expect(store.dirty()).toBe(false);
 
       store.addGuest(store.draft.families[0]!.key);
       expect(store.dirty()).toBe(true);
       store.discard();
 
-      // Back to one guest — the save stands, the post-save edit is gone.
       expect(store.draft.families[0]!.guests.map((g) => g.firstName)).toEqual(["Ada"]);
       expect(store.dirty()).toBe(false);
       dispose();
@@ -1260,9 +1177,6 @@ describe("createGuestEventDraft — discard after a save", () => {
 });
 
 describe("createGuestEventDraft — guest-less households", () => {
-  /** A household holding no guests can't be described by the guest rows, so the
-   *  editor loads it separately. Dropping it from the draft would read as a
-   *  deletion on the next save and take its claim code with it. */
   const EMPTY_HOUSEHOLD = {
     familyId: "fam_empty",
     publicId: "EMPTY-CODE-0001",
@@ -1302,10 +1216,7 @@ describe("createGuestEventDraft — guest-less households", () => {
       expect(empty).toBeDefined();
       expect(empty!.publicId).toBe("EMPTY-CODE-0001");
       expect(empty!.guests).toHaveLength(0);
-      // Loading it is not an edit.
       expect(store.dirty()).toBe(false);
-      // …and it survives serialisation, so the diff matches it by id instead of
-      // reading its absence as a removal.
       const wire = store.toWire();
       expect(wire.families.map((f) => f.id)).toEqual(["fam_a", "fam_empty"]);
       dispose();
@@ -1322,15 +1233,10 @@ describe("createGuestEventDraft — guest-less households", () => {
 });
 
 describe("createGuestEventDraft — discard past the undo limit", () => {
-  /** Every keystroke checkpoints, so a real editing session overflows the undo
-   *  stack easily. Discard used to rewind to the OLDEST retained snapshot — a
-   *  mid-edit state once the earliest ones had been evicted — and then declare
-   *  the draft clean, silently keeping edits the organiser asked to throw away. */
   it("restores the loaded state, not the oldest surviving undo snapshot", () => {
     createRoot((dispose) => {
       const store = loaded();
       const key = store.draft.families[0]!.guests[0]!.key;
-      // 150 mutations > UNDO_LIMIT (100), so the earliest snapshots are evicted.
       for (let i = 0; i < 150; i++) {
         store.updateGuest(key, { firstName: `Ada${i}` });
       }
@@ -1386,8 +1292,6 @@ describe("createGuestEventDraft — plus-ones", () => {
   });
 });
 
-// ── replayDraft ───────────────────────────────────────────────────────────────
-
 describe("replayDraft — keeping unsaved edits across a reload", () => {
   function evt(key: string, id: string | null, name: string, sortOrder: number): DraftEvent {
     return {
@@ -1425,14 +1329,12 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
     } satisfies DraftFamily;
   }
 
-  /** The loaded draft: events A, B; household Sharma with Ada (at A). */
   function baseline(): DraftState {
     return {
       events: [evt("e1", "evt_a", "A", 0), evt("e2", "evt_b", "B", 1)],
       families: [fam("f1", "fam_s", "Sharma", [guest("g1", "g_ada", "Ada", ["e1"])])],
     };
   }
-  /** The same rows as the server now sends them, under fresh keys. */
   function freshOf(state: DraftState): DraftState {
     const keyOf = new Map(state.events.map((e) => [e.key, `x${e.key}`]));
     return {
@@ -1449,10 +1351,6 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
     };
   }
 
-  // The organiser's address edit was made against the address they saw. If a
-  // guest saved their own since, the replayed edit must still name what the
-  // organiser saw, so the server finds it stale and skips it rather than
-  // clearing the guest's new address.
   it("replays an address edit against the address the organiser saw", () => {
     const base = baseline();
     Object.assign(base.families[0]!.guests[0]!, {
@@ -1476,8 +1374,6 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
     });
   });
 
-  // An address the organiser did not touch is not an edit after a reload
-  // either, even when the guest changed it meanwhile: the save sends none.
   it("sends no address for a guest whose address the organiser left alone across a reload", () => {
     const base = baseline();
     Object.assign(base.families[0]!.guests[0]!, {
@@ -1528,7 +1424,7 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
     const base = baseline();
     base.families[0]!.guests.push(guest("g2", "g_ben", "Ben"));
     const current = structuredClone(base);
-    current.families[0]!.guests.splice(1, 1); // remove Ben
+    current.families[0]!.guests.splice(1, 1);
     current.families[0]!.guests.push(guest("n1", null, "Cy"));
     current.families.push(fam("n2", null, "Nguyen", [guest("n3", null, "Di", ["e2"])]));
     const fresh = freshOf(base);
@@ -1540,7 +1436,6 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
       ["g_raj", "Raj"],
       [null, "Cy"],
     ]);
-    // The new household stays new, and its tick points at the reloaded B.
     expect(draft.families[1]).toMatchObject({ id: null, familyName: "Nguyen" });
     expect(draft.families[1]!.guests[0]!.eventKeys).toEqual(["xe2"]);
   });
@@ -1548,10 +1443,10 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
   it("replays ticks and unticks, and keeps the other change's tick on the same guest", () => {
     const base = baseline();
     const current = structuredClone(base);
-    current.families[0]!.guests[0]!.eventKeys = ["e2"]; // untick A, tick B
+    current.families[0]!.guests[0]!.eventKeys = ["e2"];
     const fresh = freshOf(base);
     fresh.events.push(evt("xe3", "evt_c", "C", 2));
-    fresh.families[0]!.guests[0]!.eventKeys = ["xe1", "xe3"]; // co-host ticked C
+    fresh.families[0]!.guests[0]!.eventKeys = ["xe1", "xe3"];
 
     const { draft } = replayDraft(base, current, fresh);
     expect(draft.families[0]!.guests[0]!.eventKeys.toSorted()).toEqual(["xe2", "xe3"]);
@@ -1565,9 +1460,9 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
     current.families[0]!.guests[0]!.eventKeys = ["e1", "e2"];
     current.events[0]!.address = "Somewhere";
     const fresh = freshOf(base);
-    fresh.families.splice(1, 1); // Patel deleted elsewhere
-    fresh.events.splice(1, 1); // B deleted elsewhere
-    fresh.events.splice(0, 1); // A deleted elsewhere
+    fresh.families.splice(1, 1);
+    fresh.events.splice(1, 1);
+    fresh.events.splice(0, 1);
 
     const { draft, notes } = replayDraft(base, current, fresh);
     expect(draft.families.map((f) => f.familyName)).toEqual(["Sharma"]);
@@ -1587,7 +1482,6 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
     fresh.families.push(fam("xf9", "fam_n", "nguyen ", []));
 
     const { draft, notes } = replayDraft(base, current, fresh);
-    // Kept — the organiser decides — but named.
     expect(draft.families).toHaveLength(3);
     expect(notes).toEqual([
       "A household called “Nguyen” was also added elsewhere — check for a duplicate.",
@@ -1629,10 +1523,9 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
       families: [],
     };
     const current = structuredClone(base);
-    current.events.splice(0, 1); // remove A; B and C renumber to 0, 1
+    current.events.splice(0, 1);
     current.events.forEach((e, i) => (e.sortOrder = i));
     const fresh = freshOf(base);
-    // The other change swapped B and C.
     fresh.events = [fresh.events[0]!, fresh.events[2]!, fresh.events[1]!];
 
     const { draft } = replayDraft(base, current, fresh);
@@ -1662,7 +1555,6 @@ describe("createGuestEventDraft — rebase", () => {
         "Ben",
         "Raj",
       ]);
-      // Discard goes back to the rows loaded at the new head, not the old ones.
       store.discard();
       expect(store.draft.families[0]!.guests.map((g) => g.firstName)).toEqual([
         "Ada",
@@ -1713,7 +1605,6 @@ describe("replayDraft — edge branches", () => {
       },
     ],
   });
-  /** The same rows under fresh keys (`x` + key). */
   const fresh = (state: DraftState): DraftState => ({
     events: state.events.map((e) => ({ ...e, key: `x${e.key}` })),
     families: state.families.map((f) => ({
@@ -1778,10 +1669,6 @@ describe("replayDraft — edge branches", () => {
 });
 
 describe("guest addresses in the draft", () => {
-  // A save posts the whole draft, but an address only for a guest the
-  // organiser changed: an address the draft merely carries — a guest's own,
-  // saved on the invite while the editor was open — must never ride along, or
-  // an unrelated save would put the loaded value back over the guest's.
   const WITH_EMAILS: OrganiserGuestRow[] = [
     { ...GUESTS[0]!, email: "ada@example.test", emailSource: "guest", emailOptedOut: false },
     { ...GUESTS[1]!, email: null, emailSource: null, emailOptedOut: false },
@@ -1810,7 +1697,6 @@ describe("guest addresses in the draft", () => {
       store.updateGuest(guestKey(store, "Ben"), { nickname: "B" });
       expect(wireGuest(store, "Ada")).not.toHaveProperty("email");
       expect(wireGuest(store, "Ben")).not.toHaveProperty("email");
-      // The same address retyped in another case is no change either.
       store.updateGuest(guestKey(store, "Ada"), { email: " ADA@example.test " });
       expect(wireGuest(store, "Ada")).not.toHaveProperty("email");
       dispose();
@@ -1835,14 +1721,11 @@ describe("guest addresses in the draft", () => {
     });
   });
 
-  // An API older than the column serves no `email`: the draft then knows
-  // nothing about addresses, and must not send one that would clear them.
   it("sends no address at all when the rows carried none", () => {
     createRoot((dispose) => {
       const store = loaded();
       store.updateGuest(guestKey(store, "Ada"), { nickname: "A" });
       expect(wireGuest(store, "Ada")).not.toHaveProperty("email");
-      // Nor does the draft itself, so the editor draws no address field.
       for (const family of store.draft.families) {
         for (const guest of family.guests) expect(guest).not.toHaveProperty("email");
       }
@@ -1850,8 +1733,6 @@ describe("guest addresses in the draft", () => {
     });
   });
 
-  // Every guest without an address carries `email: ""`: flagging a blank —
-  // empty, or only spaces — would block every save in a wedding with one.
   it("lets a blank or a valid address save", () => {
     createRoot((dispose) => {
       const store = createGuestEventDraft();

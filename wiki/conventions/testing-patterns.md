@@ -12,7 +12,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[realtime]]"
   - "[[tracing]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Testing Patterns
@@ -821,6 +821,11 @@ What the configs depend on, and what breaks without it:
 - **`@cire/host`'s script sets `TZ=Australia/Sydney`.** The vitest runner forces
   the `threads` pool, where a project's `env: { TZ }` cannot take effect, and the
   zone-dependent tests then fail the dry run.
+  The zone is non-UTC on purpose in the plain unit run too (`cire/host/vitest.config.ts`):
+  a test of the organiser's own zone must fail if the code falls back to UTC,
+  and under a UTC runner a `browserTimeZone` rewritten to return `"UTC"` passed
+  them all. `TZ` does not reach the browser project; a browser test that needs
+  a zone sets `contextOptions.timezoneId`.
 - **`@cire/api` needs `STRYKER_TESTS`.** The full suite takes over a minute and
   boots workerd; the command runner would run it once per mutant, several at a
   time. Keep `tests/db/` out of it: a Miniflare test that times out is counted as

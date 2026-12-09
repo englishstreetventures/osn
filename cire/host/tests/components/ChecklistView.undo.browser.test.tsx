@@ -6,19 +6,6 @@ import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * A checklist task's ✕, painted: the task leaves at once, a toast offers Undo
- * for five seconds, Undo puts the task back where it stood, and only a toast
- * that goes without Undo sends the `DELETE`. A re-read the open wedding's
- * socket asks for in the meantime must not bring the task back.
- *
- * The three-toast stack is pictured at 390 and 1280px in both ramps into
- * `e2e-artifacts/cire-host/undo-delete/` at the repository root (gitignored).
- *
- * The factories below are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const { authFetch, redirectToLogin } = vi.hoisted(() => ({
   authFetch: vi.fn(),
   redirectToLogin: vi.fn(),
@@ -61,7 +48,6 @@ const TASKS = [
   row({ id: "c", title: "Order the cake", sortOrder: 2 }),
 ];
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/cire-host/undo-delete";
 
 const json = (body: unknown, status = 200) =>
@@ -70,11 +56,6 @@ const json = (body: unknown, status = 200) =>
     headers: { "Content-Type": "application/json" },
   });
 
-/**
- * The server's tasks: a `DELETE` takes one off unless its id is in `refuse`,
- * or meets an expired session if it is in `expired`; a read answers what is
- * left.
- */
 let server: TaskRow[] = [];
 let refuse: Set<string>;
 let expired: Set<string>;
@@ -112,7 +93,6 @@ afterEach(async () => {
   await commands.emulateMedia({ reducedMotion: "no-preference" });
 });
 
-/** The checklist and the portal's toast mount, with a hand on the socket's signal. */
 function mount() {
   const [changed, setChanged] = createSignal(0);
   render(() => (
@@ -140,11 +120,9 @@ const toastOf = (title: string) =>
 const undoButton = (title: string) =>
   within(toastOf(title)).getByRole("button", { name: `Undo deleting “${title}”` });
 const undo = (title: string) => userEvent.click(undoButton(title));
-/** End one toast's life as its clock would. */
 const expire = (title: string) =>
   toast.dismiss(toasts().find((t) => t.message === `Deleted “${title}”`)!.id);
 
-/** What `var(--dur-slow)` resolves to here, in ms. */
 function slowRungMs(): number {
   const probe = document.createElement("div");
   probe.style.transitionDuration = "var(--dur-slow)";
@@ -158,9 +136,6 @@ describe("deleting a task", () => {
   it("Undo puts the task back where it stood, and nothing is deleted", async () => {
     mount();
     await screen.findByText("Send the invitations");
-    // A move first: the row keeps its object across an order-only change, so
-    // the copy put back must be the list's, not the row's.
-    // The screen reader\'s move button: the grip covers it from the pointer.
     fireEvent.click(screen.getByRole("button", { name: "Move Send the invitations up" }));
     await waitFor(() =>
       expect(titles()).toEqual(["Send the invitations", "Book the venue", "Order the cake"]),
@@ -190,7 +165,6 @@ describe("deleting a task", () => {
       expect(titles()).toEqual(["Book the venue", "Send the invitations", "Order the cake"]),
     );
 
-    // A co-host adds a task, and the socket says so.
     server = [...server, row({ id: "d", title: "Hire the band", sortOrder: 3 })];
     socket.tasksChanged();
 
@@ -271,7 +245,6 @@ describe("deleting a task", () => {
 
     await deleteTask("Send the invitations");
     socket.tasksChanged();
-    // The server still holds the task while its toast is up: the re-read waits.
     await new Promise((done) => setTimeout(done, 300));
     expect(titles()).toEqual(["Book the venue", "Order the cake"]);
     expect(deletes()).toEqual([]);
@@ -287,7 +260,6 @@ describe("deleting a task", () => {
   });
 
   it("stacks three toasts for three quick deletes, and each Undo restores its own task", async () => {
-    // Wide enough that the stack, in its corner, covers no row's ✕.
     await page.viewport(1280, 800);
     mount();
     await screen.findByText("Send the invitations");
@@ -324,7 +296,6 @@ describe("deleting a task", () => {
       .find((a) => (a as CSSAnimation).animationName === "row-return");
     expect(fade, "the restored row runs row-return").toBeDefined();
     expect(Number(fade!.effect!.getTiming().duration)).toBeCloseTo(slowRungMs(), 0);
-    // Opacity alone: a transform would move the box the sortable measures.
     const moved = new Set(
       (fade!.effect as KeyframeEffect)
         .getKeyframes()
@@ -337,7 +308,6 @@ describe("deleting a task", () => {
     expect([...moved]).toEqual(["opacity"]);
     await fade!.finished;
     await waitFor(() => expect(back.classList.contains("row-return")).toBe(false));
-    // A row that was never deleted does not fade.
     expect(rowOf("Book the venue").getAnimations()).toHaveLength(0);
   });
 
@@ -346,7 +316,6 @@ describe("deleting a task", () => {
     mount();
     await screen.findByText("Send the invitations");
     await deleteTask("Send the invitations");
-    // The fade still runs, so `row-return` still ends; it ends at once.
     const ended: AnimationEvent[] = [];
     const listen = (e: AnimationEvent) => {
       if (e.animationName === "row-return") ended.push(e);
@@ -378,9 +347,6 @@ describe("the undo stack, pictured", () => {
         mount();
         await screen.findByText("Send the invitations");
 
-        // Clicked in script, at once: the picture is of the stack, and three
-        // pointer clicks under a loaded run can outlast a toast's five seconds.
-        // `detail: 1` is a pointer's click, which leaves focus where it is.
         for (const title of ["Book the venue", "Send the invitations", "Order the cake"]) {
           fireEvent.click(within(rowOf(title)).getByRole("button", { name: "Delete task" }), {
             detail: 1,
@@ -399,7 +365,6 @@ describe("the undo stack, pictured", () => {
           "no toast left before it was pictured",
         ).toHaveLength(3);
 
-        // Each toast sits inside the window, whole, with its Undo in reach.
         for (const el of shown) {
           const box = el.getBoundingClientRect();
           expect(box.left).toBeGreaterThanOrEqual(0);

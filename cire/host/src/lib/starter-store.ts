@@ -1,13 +1,3 @@
-// The starter checklist's preview (`GET …/tasks/templates/starter`), cached per
-// wedding so the dialog opens at once on a later visit.
-//
-// The preview marks each item new, already added or deleted by the couple, and
-// dates it from the wedding date, so it is out of date as soon as the tasks
-// change: the tasks store marks it stale on every change it learns of (its own
-// writes, a push, a wedding date this tab changed). A co-host's date change
-// sends no push when no task moves, which the cache's max age covers.
-//
-// Frontend code: no Effect.
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 
 /** One template item as the preview gives it. */

@@ -3,12 +3,9 @@ import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { createSignal, For, Show } from "solid-js";
 
 import type { EnquiryListItem } from "../lib/enquiries-store";
-// Formatters are shared and memoised: this renders inside a `<For>`, so a
-// per-call `new Intl.NumberFormat` would cost one construction per row per render.
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 
-/** Short, human-readable date from a ms-epoch timestamp. */
 function shortDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
@@ -19,8 +16,6 @@ const STATUS_CHIP = {
   closed: "Closed",
 } satisfies Record<EnquiryListItem["status"], string>;
 
-/** The tone each status wears, the same as on the vendor portal's inbox, so an
- *  enquiry reads alike from both ends. */
 const STATUS_TONE = {
   open: "pending",
   quoted: "accent",
@@ -44,9 +39,6 @@ interface EnquiryInboxProps {
 }
 
 export default function EnquiryInbox(props: EnquiryInboxProps) {
-  // After a next page lands, focus moves to its first row and the count is
-  // announced: the button pressed may be gone (the last page) and the new rows
-  // arrive below it, out of view of a screen reader.
   const rowButtons = new Map<string, HTMLButtonElement>();
   const [announcement, setAnnouncement] = createSignal("");
   const loadMore = async () => {
@@ -72,9 +64,6 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
               const isOpen = () => props.selectedId != null && props.selectedId === item.id;
               return (
                 <li>
-                  {/* Raw: the whole row is the control and wraps its contents,
-                      which `tile` (centred, one line) does not; it takes the
-                      tile's corner. */}
                   <button
                     type="button"
                     ref={(el) => rowButtons.set(item.id, el)}
@@ -86,25 +75,20 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
                       "border-border bg-surface/10 hover:bg-surface/20": !isOpen(),
                     }}
                   >
-                    {/* Vendor name */}
                     <span class="text-text text-ui-base min-w-40 flex-1 font-medium">
                       {item.vendorName}
                     </span>
 
-                    {/* Category chip */}
                     <Chip treatment="tag">{categoryLabel(item.category)}</Chip>
 
-                    {/* Status chip */}
                     <Chip tone={STATUS_TONE[item.status]}>{STATUS_CHIP[item.status]}</Chip>
 
-                    {/* Quote (when present) */}
                     <Show when={item.quotedMinor != null}>
                       <span class="text-text text-ui-sm">
                         {formatMinor(item.quotedMinor!, props.currency)}
                       </span>
                     </Show>
 
-                    {/* Last message date */}
                     <span class="text-text-muted text-ui-sm shrink-0">
                       {shortDate(item.lastMessageAt)}
                     </span>
@@ -115,8 +99,6 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
           </For>
         </ul>
         <Show when={props.hasMore}>
-          {/* `aria-disabled`, not `disabled`, so the button keeps focus while
-              the page loads; `Button` swallows the click meanwhile. */}
           <Button
             variant="quiet"
             size="sm"

@@ -4,25 +4,6 @@ import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The seating chart in real Chromium, for the two things no DOM without layout
- * can show, and the pictures a reviewer checks without running anything:
- *
- * - a guest dragged with a real pointer onto a table is seated there, the row
- *   being dragged paints above the cards it crosses rather than under them,
- *   and a dropped guest does not ease into place as a list row does;
- * - printing the page prints the chart and nothing of the portal around it;
- * - a guest's menu opens, seats and closes from the keyboard, focus and all.
- *
- * The organiser portal has no end-to-end flow yet (englishstreetventures/osn#1591),
- * so this tier, against a fake of the seating routes, is the proof of the
- * screen. The API's own behaviour is proven in cire-api's route tests.
- *
- * Artifact: `cire/host/.vitest/attachments/seating/` — the chart at desktop
- * width in the dark ramp, at phone width in the light ramp, and the print
- * layout. Same fixture and viewport every run.
- */
-
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/api", async (importOriginal) => ({
@@ -55,8 +36,6 @@ function chart(): SeatingChart {
   });
   return {
     event: { id: "e_rec", name: "Reception" },
-    // Two plans, the one in use on screen, so the plan row and the review
-    // notice are in every screenshot.
     plans: [
       { id: "p1", name: "Plan 1", selected: true },
       { id: "p2", name: "Garden layout", selected: false },
@@ -105,7 +84,6 @@ beforeEach(() => {
   authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     if (method === "GET") {
-      // The alternative plan reads as the same chart under its own id.
       const planId = url.endsWith("?plan=p2") ? "p2" : "p1";
       return new Response(JSON.stringify({ ...state, planId }), { status: 200 });
     }
@@ -125,7 +103,6 @@ afterEach(async () => {
 
 async function renderChart() {
   render(() => (
-    // The module panel is a named container; the chart's two columns key on it.
     <div class="bg-bg text-text @container/panel min-h-screen p-6">
       <SeatingView weddingId="wed_1" weddingSlug="ada-and-bo" canEdit={true} canManage={true} />
     </div>
@@ -178,13 +155,9 @@ describe("SeatingView in Chromium", () => {
     await mouse("mousePressed", from);
     await mouse("mouseMoved", { x: from.x + 10, y: from.y + 10 });
     await mouse("mouseMoved", to);
-    // Mid-drag: the card lights, and what is under the pointer is the row
-    // being dragged, not the card it is over.
     await waitFor(() => expect(target.getAttribute("data-over")).toBe("true"));
     expect(row.contains(document.elementFromPoint(to.x, to.y))).toBe(true);
     await mouse("mouseReleased", to);
-    // A guest is a free item, and a free item does not settle: no guest row,
-    // the old node or the one its new table mounts, eases its transform.
     const guestSettles = document
       .getAnimations()
       .filter(
@@ -210,7 +183,6 @@ describe("SeatingView in Chromium", () => {
   it("drags the same guest again after a move to an earlier table, and after the menu unseats one", async () => {
     await page.viewport(1280, 900);
     await renderChart();
-    // The print sheet names seated guests too; the row is the one on screen.
     const rowOf = (name: string) =>
       screen
         .getAllByText(name)
@@ -228,11 +200,8 @@ describe("SeatingView in Chromium", () => {
       await mouse("mouseReleased", to);
       await waitFor(() => expect(within(target).getByText(name)).toBeTruthy());
     };
-    // Eve moves to the table before hers and back: her row is unmounted from
-    // one card and mounted in the other each time.
     await drag("Eve Echo", "Table 1");
     await drag("Eve Echo", "Table 2");
-    // Bo is unseated from his menu, then dragged from the list.
     const trigger = screen.getByRole("button", { name: "Move Bo Alpha" });
     trigger.dispatchEvent(
       new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }),
@@ -260,7 +229,6 @@ describe("SeatingView in Chromium", () => {
     await page.viewport(390, 844);
     await commands.emulateMedia({ colorScheme: "light" });
     await renderChart();
-    // One column at phone width: the unseated list sits above the tables.
     const pool = screen.getByRole("region", { name: "Not seated" }).getBoundingClientRect();
     const first = screen.getByRole("region", { name: "Table 1" }).getBoundingClientRect();
     expect(first.top).toBeGreaterThanOrEqual(pool.bottom);
@@ -298,11 +266,8 @@ describe("SeatingView in Chromium", () => {
     const duplicate = screen.getByRole("button", { name: "Duplicate" });
     duplicate.focus();
     await userEvent.keyboard("{Enter}");
-    // The write is in flight: the button is locked and still holds the focus,
-    // which a `disabled` button would drop to the page.
     await waitFor(() => expect(duplicate.matches(":disabled, [aria-disabled='true']")).toBe(true));
     expect(document.activeElement).toBe(duplicate);
-    // A second press while it runs sends nothing.
     await userEvent.keyboard("{Enter}");
     release();
     await screen.findByText("Could not copy that plan.");
@@ -322,7 +287,6 @@ describe("SeatingView in Chromium", () => {
     trigger.focus();
     await userEvent.keyboard("{Enter}");
     await screen.findByRole("menuitemradio", { name: /^Table 2/ });
-    // A menu button's Enter lands on the first item.
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Not seated"));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -361,7 +325,6 @@ describe("SeatingView in Chromium", () => {
   it("opens a guest's menu on a real press and on a tap, and not on a touch that scrolls", async () => {
     await page.viewport(1280, 900);
     await renderChart();
-    // A real press and release, where the press swaps the button for the menu's trigger.
     const ada = centre(screen.getByRole("button", { name: "Seat Ada Alpha" }));
     await mouse("mouseMoved", ada);
     await mouse("mousePressed", ada);
@@ -373,7 +336,6 @@ describe("SeatingView in Chromium", () => {
     await page.screenshot({ path: `${ARTIFACTS}/menu-open.png` });
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    // Pressed again, the menu's own trigger now takes the press and its click.
     await mouse("mousePressed", ada);
     await mouse("mouseReleased", ada);
     await screen.findByRole("menu");
@@ -383,7 +345,6 @@ describe("SeatingView in Chromium", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
-    // A tap.
     const cy = centre(await waitFor(() => screen.getByRole("button", { name: "Seat Cy Charlie" })));
     await touch("touchStart", cy);
     await touch("touchEnd");
@@ -391,8 +352,6 @@ describe("SeatingView in Chromium", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
-    // A touch that moves 40px is a scroll, not a tap.
-    // The closed menu's outside-hiding clears a frame later.
     const dot = await waitFor(() => screen.getByRole("button", { name: "Move Dot Delta" }));
     const from = centre(dot);
     await touch("touchStart", from);
@@ -407,7 +366,6 @@ describe("SeatingView in Chromium", () => {
   it("prints the chart and nothing of the page around it", async () => {
     await page.viewport(1280, 900);
     await renderChart();
-    // Nothing is built for paper until the page prints.
     expect(document.querySelector("body > [data-print-sheet]")).toBeNull();
     window.dispatchEvent(new Event("beforeprint"));
     await commands.emulateMedia({ media: "print" });
@@ -425,7 +383,6 @@ describe("SeatingView in Chromium", () => {
     expect(sheet.textContent).toContain("Table 1");
     expect(sheet.textContent).toContain("Bo Alpha (declined)");
     expect(sheet.textContent).toContain("Eve Echo");
-    // Paper is light whatever the screen ramp is.
     expect(getComputedStyle(sheet).color).toBe("rgb(0, 0, 0)");
     await page.screenshot({ path: `${ARTIFACTS}/print.png` });
     window.dispatchEvent(new Event("afterprint"));

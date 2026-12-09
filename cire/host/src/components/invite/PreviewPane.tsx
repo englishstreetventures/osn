@@ -1,22 +1,3 @@
-/**
- * The persistent composed preview: the whole guest invite as one continuous
- * column — hero, Our Story, Code Entry & Welcome, Events, FAQ, Closing — in guest
- * scroll order, on their tone surfaces, styled with the same derived tokens
- * the guest site consumes. Shown as a sticky side pane at the builder's wide
- * breakpoint (the inline per-section previews take over on narrow layouts).
- * This is where the tone rhythm down the page — the whole point of the tone
- * system — is actually visible while editing.
- *
- * Sections the guest site would hide (a hero, story, FAQ or closing section
- * that is empty or switched off) render as a labelled placeholder strip saying which,
- * mirroring the section tabs.
- *
- * The pane follows the wedding's DESIGN PACK as well as its scheme: hero
- * anchoring, copy alignment, the code-entry panel and the events rule all come
- * from `design-layout.ts`, so switching Classic → Gala visibly re-shapes the
- * miniature instead of leaving it a centred stack with new radio card.
- */
-
 import { DESIGNS } from "@cire/invite-designs";
 import type { SectionState } from "@cire/theme";
 import { createSignal, Show } from "solid-js";
@@ -57,8 +38,6 @@ export interface PreviewPaneProps {
 export default function PreviewPane(props: PreviewPaneProps) {
   const [device, setDevice] = createSignal<PreviewDevice>("desktop");
   const layout = () => designLayout(props.design);
-  /** The catalog's display name for the pack, falling back to the raw id for a
-   *  design this build's catalog doesn't carry (mid-deploy). */
   const designName = () => DESIGNS.find((d) => d.id === props.design)?.name ?? props.design;
   const heroCrop = () =>
     device() === "phone" ? (props.hero.cropMobile ?? props.hero.crop) : props.hero.crop;
@@ -79,9 +58,6 @@ export default function PreviewPane(props: PreviewPaneProps) {
         <span class="font-body text-text-muted text-ui-sm">Live invite preview</span>
         <DeviceToggle value={device()} onChange={setDevice} />
       </span>
-      {/* Which pack the miniature below is showing. Named, because the two packs
-          differ in layout rather than colour: without the label a re-shaped
-          preview reads as a rendering glitch instead of the design changing. */}
       <span
         data-testid="preview-design"
         class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase"
@@ -119,8 +95,6 @@ export default function PreviewPane(props: PreviewPaneProps) {
             body={sampleCopy(props.story.body, DEFAULTS.storyBody)}
           />
         </Show>
-        {/* The code-entry section is `panel` in the packs that inset it (gala);
-            `SectionSample` ignores the flag for the packs that don't. */}
         <SectionSample
           surface={props.toneSurface("welcome")}
           design={props.design}
@@ -138,7 +112,6 @@ export default function PreviewPane(props: PreviewPaneProps) {
           body="Your events, from the spreadsheet import."
           card={{ name: "Ceremony", meta: "Saturday, 4pm · St Mary's" }}
         />
-        {/* The FAQ sits under the events on the events section's surface. */}
         <Show when={props.faq.state === "shown"} fallback={hiddenStrip("FAQ", props.faq.state)}>
           <SectionSample
             surface={props.toneSurface("details")}
@@ -148,8 +121,6 @@ export default function PreviewPane(props: PreviewPaneProps) {
             body={faqSampleBody(props.faq.questions)}
           />
         </Show>
-        {/* The closing section paints the WELCOME surface — the couple's two
-            direct addresses to their guests read as a matched pair. */}
         <Show
           when={props.closing.state === "shown"}
           fallback={hiddenStrip("Closing", props.closing.state)}

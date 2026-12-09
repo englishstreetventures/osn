@@ -18,7 +18,6 @@ import SectionIntro from "./SectionIntro";
 const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-6`;
 const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
 
-/** What the archive holds, as its own `README.txt` says it. */
 const CONTENTS = [
   "The wedding's settings",
   "Every guest, with their household's code and invitations, and every household",
@@ -31,8 +30,6 @@ const CONTENTS = [
   "The schedule and guest list in the form Cire imports them, to set the wedding up again",
 ] as const;
 
-/** What went wrong, and what to do about it. Nothing is retried for the owner:
- *  the button is the retry. */
 const FAILURE_COPY = {
   forbidden:
     "Only an owner can download the whole wedding. If your access has changed, reload the page.",
@@ -44,7 +41,6 @@ const FAILURE_COPY = {
   cut: "The download stopped before it finished, so nothing was saved. Try again.",
 } as const satisfies Record<ArchiveFailure, string>;
 
-/** The saved state's name: what an end-to-end flow waits for. */
 const READY_NAME = "Wedding downloaded";
 
 /**
@@ -97,7 +93,6 @@ export default function WeddingExport(props: {
 }) {
   const { authFetch } = useAuth();
   const contentsId = createUniqueId();
-  // Read once: the page belongs to one wedding for its whole life.
   const state = weddingArchiveState(props.weddingId);
 
   const preparing = () => {
@@ -113,8 +108,6 @@ export default function WeddingExport(props: {
     return s.phase === "failed" ? s.reason : undefined;
   };
 
-  // A press while one runs is swallowed by `aria-disabled`, and the store
-  // starts nothing while one runs.
   async function start() {
     await startWeddingArchive(authFetch, props.weddingId, props.weddingSlug);
     if (failure()) haptic("reject");
@@ -138,7 +131,6 @@ export default function WeddingExport(props: {
             >
               Download wedding
             </Button>
-            {/* The count, for the eye: a reader hears the state once, below. */}
             <Show when={preparing()?.received}>
               {(received) => (
                 <span class={hintClass} aria-hidden="true" data-numeric>
@@ -183,8 +175,6 @@ export default function WeddingExport(props: {
             )}
           </Show>
 
-          {/* The other way to keep the wedding: the flows that delete an
-              account or a person's Cire data send an owner here. */}
           <Show when={props.coHosts}>
             {(link) => (
               <p class={`${hintClass} mt-4 max-w-prose`}>

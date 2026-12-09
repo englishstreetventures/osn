@@ -1,12 +1,3 @@
-// The upgrade endpoints, as the portal calls them.
-//
-// `authFetch` is a PARAMETER, never an import: every cire/api call goes through
-// `useAuth().authFetch` so the session cookie rides along, and that lives in the
-// AuthProvider context rather than in a module singleton (see `api.ts`).
-//
-// NOTHING HERE GRANTS ANYTHING. `startUpgrade` returns a payment page; only a
-// signature-verified Stripe webhook can raise a wedding's tier. That is why the
-// return from Stripe polls `fetchPurchase` instead of assuming success.
 import { apiUrl, weddingPath } from "./api";
 import type { Module } from "./dashboard-route";
 import { isPaidTier, isTier, type PaidTier, type Tier } from "./tiers";
@@ -75,7 +66,6 @@ interface PurchaseState {
   tier: PaidTier | null;
 }
 
-/** The catalogue answer when the deployment sells nothing. */
 const NOTHING_FOR_SALE: Catalogue = { tier: null, upgrades: [] };
 
 /**

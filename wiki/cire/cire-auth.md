@@ -15,7 +15,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[social-graph]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Cire auth model
@@ -344,6 +344,8 @@ It merges **two ARC-gated (`graph:read`) sources, in this order**:
 
 A profile in both sets is emitted once, from the connections source (so `connected` is never understated); the caller themselves is filtered out of both (whoever is adding already holds a seat — `POST /hosts` answers 409 `already_host`); the merged list is capped at 8. Neither source suggests someone with a block against the caller, so the list never offers a person `POST /hosts` would refuse; the add still checks, since a handle can be typed rather than picked.
 
+The co-host panel (`HostsPanel.tsx`) aborts a superseded search, since each one costs two upstream S2S calls, and reads the connections list once per mount, since its upstream query scans the organiser's whole connection list. When `GET /hosts` reports more seats than rows it returned, the panel says the list is partial: an owner must not believe it names everyone who can read their guests' data. A re-read sent before one of the panel's own writes started is dropped when it lands, and one read goes out after the last write ends.
+
 An **empty query is valid and is not the same as a missing one**: it returns the organiser's first page of connections and nothing from the global search, which is what lets the portal open its dropdown on focus, before a keystroke. Both sources are **key-optional + fail-soft**, and are caught **independently** so one failing lookup degrades only itself — a missing/malformed ARC key, or an osn-api that is unreachable or takes longer than 5 s, returns `{ profiles: [] }` (or just the surviving half), never a 503/500, and the manual type-and-submit add path on `POST /hosts` is unaffected throughout.
 
 **Enumeration guardrails live in osn-api**, and differ per source because the two have different exposure:
@@ -510,6 +512,8 @@ can be removed after it goes off.
 One confirmation arms both parts. The guest removal spends it, so the host
 part asks for a fresh one afterwards; a refusal or a failure keeps it for a
 retry. The host removal leaves links alone and says where to remove them.
+
+The portal moves the removal code out of the address into `sessionStorage` as soon as it reads it, before it checks the session (`cire/host/src/lib/removal-code.ts`): a sign-in bounce copies the whole address into `/login/?returnTo=…`, which would put the code in cire-api's request line and the tab's history. The code alone removes nothing, since cire-api also needs the removal cookie. Once the guest-link removal succeeds the code is spent and cire-api clears the cookie, so the portal forgets the code too.
 
 Every path that deletes a link clears the mark first, in the same batch: this
 removal, the unlink on the invite (below) and an account deletion's erasure

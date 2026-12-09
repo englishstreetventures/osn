@@ -7,12 +7,6 @@ import {
   openWeddingScope,
 } from "../../src/lib/wedding-scope";
 
-/**
- * The factory behind the portal's newer per-wedding caches. Each case is one
- * way such a cache can go wrong: a second request it should not send, rows it
- * should not keep, or rows a torn-down or refused read puts back.
- */
-
 const MAX_AGE = 60_000;
 
 function deferred<T>() {
@@ -252,7 +246,6 @@ describe("createWeddingCache", () => {
     cache.invalidate("wed_1");
     const inFlight = deferred<string>();
     const load = cache.ensureLoaded("wed_1", () => inFlight.promise);
-    // A write's answer patched the value while the read sent before it was out.
     cache.setCached("wed_1", "patched");
     inFlight.resolve("read before the write");
     await expect(load).resolves.toBe(false);

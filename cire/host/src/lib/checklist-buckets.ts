@@ -1,7 +1,3 @@
-// Client mirror of the server's checklist bucket list
-// (cire/api/src/lib/checklist-buckets.ts). The organiser can't import cire/api,
-// so the labels + order live here too — keep the two in sync when a bucket is
-// added or a label reworded ([[platform-plan]] §4.1).
 export const TIMEFRAME_BUCKETS = [
   { key: "12m", label: "12+ months out" },
   { key: "9m", label: "9 months out" },

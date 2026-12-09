@@ -114,7 +114,6 @@ export const servePhotos = defineBrowserCommand<[]>(async (ctx) => {
   });
 });
 
-/** A 96px square portrait for `name`, as PNG bytes. */
 function standInPhoto(name: string): Buffer {
   let hash = 0;
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;

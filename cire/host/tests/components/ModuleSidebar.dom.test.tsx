@@ -1,0 +1,776 @@
+import { buttonClass } from "@cire/ui/button";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import ModuleSidebar from "../../src/components/ModuleSidebar";
+import { MODULE_NAV } from "../../src/lib/module-nav";
+import { __resetModuleRowsStore, moduleRowsAccessor } from "../../src/lib/module-rows-store";
+import type { Tier } from "../../src/lib/tiers";
+
+let moduleRows: () => Response;
+const authFetch = vi.fn(async (url: string) => {
+  if (url.endsWith("/module-rows")) return moduleRows();
+  if (url.endsWith(".csv")) return new Response("Header\r\n", { status: 200 });
+  return new Response(JSON.stringify({ upgrades: [] }), { status: 200 });
+});
+vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
+vi.mock("@shared/toast", () => ({ toast }));
+const downloadBlob = vi.fn();
+vi.mock("../../src/lib/download", () => ({
+  downloadBlob: (name: string, blob: Blob) => downloadBlob(name, blob),
+}));
+
+const counts = (body: Partial<{ budgetLines: number; tasks: number; gifts: number }>) => () =>
+  new Response(JSON.stringify({ budgetLines: 0, tasks: 0, gifts: 0, ...body }), { status: 200 });
+
+class NarrowResizeObserver {
+  constructor(private readonly callback: ResizeObserverCallback) {}
+  observe(target: Element) {
+    queueMicrotask(() =>
+      this.callback(
+        [{ target, contentRect: { width: 1, height: 1 } } as unknown as ResizeObserverEntry],
+        this as unknown as ResizeObserver,
+      ),
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", NarrowResizeObserver);
+  moduleRows = counts({ budgetLines: 0, tasks: 0 });
+  authFetch.mockClear();
+  downloadBlob.mockReset();
+  toast.success.mockReset();
+  toast.error.mockReset();
+  __resetModuleRowsStore();
+});
+
+const TOP: Tier = "crimson";
+
+describe("ModuleSidebar", () => {
+  beforeAll(async () => {
+    await import("../../src/components/MenuSheet");
+  });
+  afterEach(() => cleanup());
+
+  const rail = () => {
+    const navs = screen.getAllByRole("navigation", { name: /Wedding modules/i });
+    const found = navs.find((nav) => !nav.closest('[role="dialog"]'));
+    if (!found) throw new Error("no module rail outside the sheet");
+    return found;
+  };
+
+  it("inks the rail's selected label for reading and leaves its icon gold", () => {
+    render(() => (
+      <ModuleSidebar
+        weddingId="wed_test"
+        weddingSlug="test-wedding"
+        canManage={false}
+        active="guests"
+        tier={TOP}
+        onSelect={vi.fn()}
+      />
+    ));
+    for (const row of within(rail()).getAllByRole("button")) {
+      const active = row.getAttribute("aria-current") === "page";
+      expect(row.classList.contains("text-gold-ink")).toBe(active);
+      expect(row.classList.contains("text-gold")).toBe(false);
+      expect(row.querySelector("svg")!.classList.contains("text-gold")).toBe(active);
+    }
+    expect(
+      within(rail())
+        .getAllByRole("button")
+        .some((b) => b.hasAttribute("aria-current")),
+    ).toBe(true);
+  });
+
+  it("inks the sheet's selected label for reading and leaves its icon gold", async () => {
+    render(() => (
+      <ModuleSidebar
+        weddingId="wed_test"
+        weddingSlug="test-wedding"
+        canManage={false}
+        active="guests"
+        tier={TOP}
+        onSelect={vi.fn()}
+      />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+    const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+    const selected = within(sheet)
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-current") === "page");
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.classList.contains("text-gold-ink")).toBe(true);
+    expect(selected[0]!.classList.contains("text-gold")).toBe(false);
+    expect(selected[0]!.querySelector("svg")!.classList.contains("text-gold")).toBe(true);
+  });
+
+  it("draws the sheet's own × as the frame's close, not as one of the page's pills", async () => {
+    render(() => (
+      <ModuleSidebar
+        weddingId="wed_test"
+        weddingSlug="test-wedding"
+        canManage={false}
+        active="guests"
+        tier={TOP}
+        onSelect={vi.fn()}
+      />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+    const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+    const close = within(sheet).getByRole("button", { name: "Close modules" });
+    expect(close.className).toContain(buttonClass({ variant: "bare", size: "icon" }));
+  });
+
+  it("names the open module on More when the bar does not hold it", () => {
+    render(() => (
+      <ModuleSidebar
+        weddingId="wed_test"
+        weddingSlug="test-wedding"
+        canManage={false}
+        active="budget"
+        tier={TOP}
+        onSelect={vi.fn()}
+      />
+    ));
+    const bar = screen.getByRole("navigation", { name: "Main modules" });
+    expect(within(bar).queryAllByRole("button", { current: "page" })).toHaveLength(0);
+    const more = within(bar).getByRole("button", {
+      name: /^Budget, open wedding navigation$/,
+    });
+    expect(more.textContent).toBe("Budget");
+  });
+
+  it("marks the active module with aria-current and no others", () => {
+    render(() => (
+      <ModuleSidebar
+        weddingId="wed_test"
+        weddingSlug="test-wedding"
+        canManage={false}
+        active="invite"
+        tier={TOP}
+        onSelect={vi.fn()}
+      />
+    ));
+    const marked = within(rail())
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-current") === "page");
+    expect(marked).toHaveLength(1);
+    expect(marked[0]!.textContent).toContain("Invite");
+  });
+
+  it("opens a sheet listing every module and closes it on a selection", async () => {
+    const onSelect = vi.fn();
+    render(() => (
+      <ModuleSidebar
+        weddingId="wed_test"
+        weddingSlug="test-wedding"
+        canManage={false}
+        active="overview"
+        tier={TOP}
+        onSelect={onSelect}
+      />
+    ));
+
+    const bar = screen.getByRole("navigation", { name: "Main modules" });
+    expect(
+      within(bar)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Overview", "Guests", "Events", "Invite", "More"]);
+    expect(within(bar).getByRole("button", { name: "Overview" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    const trigger = screen.getByRole("button", {
+      name: /^More, open wedding navigation$/,
+    });
+    expect(trigger.textContent).toBe("More");
+    fireEvent.click(trigger);
+
+    const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+    const sheetLabels = within(sheet)
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-label") !== "Close modules")
+      .map((b) => b.textContent);
+    expect(sheetLabels).toHaveLength(MODULE_NAV.length);
+    expect(sheetLabels[0]).toContain("Overview");
+    expect(sheetLabels.some((l) => l?.includes("Settings"))).toBe(true);
+
+    const rows = within(sheet)
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-label") !== "Close modules");
+    for (const row of rows) {
+      const icons = row.querySelectorAll("svg.size-icon");
+      expect(icons).toHaveLength(1);
+      const active = row.textContent?.startsWith("Overview");
+      expect(icons[0]!.classList.contains(active ? "text-gold" : "text-gold-dim")).toBe(true);
+    }
+
+    fireEvent.click(within(sheet).getByRole("button", { name: /Budget/ }));
+    expect(onSelect).toHaveBeenCalledWith("budget");
+    await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
+  });
+
+  it("reports the selected module up via onSelect", () => {
+    const onSelect = vi.fn();
+    render(() => (
+      <ModuleSidebar
+        weddingId="wed_test"
+        weddingSlug="test-wedding"
+        canManage={false}
+        active="overview"
+        tier={TOP}
+        onSelect={onSelect}
+      />
+    ));
+    fireEvent.click(within(rail()).getByRole("button", { name: /Settings/ }));
+    expect(onSelect).toHaveBeenCalledWith("settings");
+  });
+
+  describe("a locked module", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    const lockedRow = () => within(rail()).getByRole("button", { name: /Registry/ });
+
+    it("fades the row, names the lock and its tier, and drops its native tooltip", () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      const row = lockedRow();
+      expect(row.getAttribute("aria-label")).toBe("Registry — locked. Included with Gold.");
+      expect(row.hasAttribute("disabled")).toBe(false);
+      expect(row.hasAttribute("aria-disabled")).toBe(false);
+      expect(row.getAttribute("class")).toContain("text-text-faint");
+      expect(row.getAttribute("class")).not.toContain("opacity-");
+      expect(row.hasAttribute("title")).toBe(false);
+    });
+
+    it("reports the card's state on the trigger", () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      expect(lockedRow().getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(lockedRow());
+      expect(lockedRow().getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("navigates nowhere when clicked, and offers the upgrade instead", async () => {
+      const onSelect = vi.fn();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={onSelect}
+        />
+      ));
+      fireEvent.click(lockedRow());
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(await screen.findByText("Gift registry")).toBeTruthy();
+      expect(screen.getByText(/List the gifts you'd like/)).toBeTruthy();
+    });
+
+    it("names the tier that includes the module in the card", async () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.click(lockedRow());
+      expect(await screen.findByText("Included with Gold")).toBeTruthy();
+    });
+
+    it("names Crimson on the Vendors card, the one module Gold does not open", async () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="gold"
+          onSelect={vi.fn()}
+        />
+      ));
+      const vendors = within(rail()).getByRole("button", { name: /Vendors/ });
+      expect(vendors.getAttribute("aria-label")).toBe("Vendors — locked. Included with Crimson.");
+      fireEvent.click(vendors);
+      expect(await screen.findByText("Included with Crimson")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: /^upgrade to crimson$/i }));
+      expect(await screen.findByRole("dialog", { name: /upgrade: crimson/i })).toBeTruthy();
+    });
+
+    it("opens nothing until the pointer has rested for three seconds", async () => {
+      vi.useFakeTimers();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.pointerEnter(lockedRow(), { pointerType: "mouse" });
+
+      await vi.advanceTimersByTimeAsync(2900);
+      expect(screen.queryByText("Gift registry")).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(200);
+      expect(screen.getByText("Gift registry")).toBeTruthy();
+    });
+
+    it("offers a live Upgrade button that opens the purchase dialog", async () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.click(lockedRow());
+      await screen.findByText("Gift registry");
+      const upgrade = screen.getByRole("button", { name: /^upgrade to gold$/i });
+      expect((upgrade as HTMLButtonElement).disabled).toBe(false);
+
+      fireEvent.click(upgrade);
+      const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
+      expect(dialog).toBeTruthy();
+    });
+
+    it("opens nothing on keyboard focus alone", async () => {
+      vi.useFakeTimers();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.focus(lockedRow());
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(screen.queryByText("Gift registry")).toBeNull();
+    });
+
+    it("closes a card the pointer opened once the pointer has left it", async () => {
+      vi.useFakeTimers();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      const row = lockedRow();
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(lockedRow().getAttribute("aria-expanded")).toBe("true");
+
+      fireEvent.pointerLeave(row, { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(400);
+      expect(lockedRow().getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("closes a previewed card when the row is pressed", async () => {
+      vi.useFakeTimers();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      const row = lockedRow();
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(lockedRow().getAttribute("aria-expanded")).toBe("true");
+
+      fireEvent.click(row);
+      expect(lockedRow().getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("keeps a card the pointer opened while the pointer is on the card", async () => {
+      vi.useFakeTimers();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      const row = lockedRow();
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(3000);
+      const card = screen.getByRole("dialog", { name: "Gift registry" });
+
+      fireEvent.pointerLeave(row, { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(100);
+      fireEvent.pointerEnter(card, { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(lockedRow().getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("keeps a pressed card when the pointer leaves", async () => {
+      vi.useFakeTimers();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      const row = lockedRow();
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      fireEvent.click(row);
+      fireEvent.pointerLeave(row, { pointerType: "mouse" });
+
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(lockedRow().getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("opens nothing when the pointer leaves before the dwell is up", async () => {
+      vi.useFakeTimers();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      const row = lockedRow();
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(2000);
+      fireEvent.pointerLeave(row, { pointerType: "mouse" });
+
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(screen.queryByText("Gift registry")).toBeNull();
+    });
+
+    it("opens nothing for a touch pointer, which is why the click path exists", async () => {
+      vi.useFakeTimers();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.pointerEnter(lockedRow(), { pointerType: "touch" });
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(screen.queryByText("Gift registry")).toBeNull();
+    });
+
+    it("closes the card on a second tap", async () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.click(lockedRow());
+      await screen.findByText("Gift registry");
+
+      fireEvent.click(lockedRow());
+      await waitFor(() => expect(lockedRow().getAttribute("aria-expanded")).toBe("false"));
+    });
+
+    it("locks the sheet's row too, and a tap there offers the upgrade", async () => {
+      const onSelect = vi.fn();
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={onSelect}
+        />
+      ));
+      fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+      const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+
+      const row = within(sheet).getByRole("button", { name: /Registry/ });
+      expect(row.getAttribute("aria-label")).toBe("Registry — locked. Included with Gold.");
+      expect(row.getAttribute("class")).toContain("text-text-faint");
+
+      fireEvent.click(row);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(await screen.findByText("Gift registry")).toBeTruthy();
+      expect(screen.getByRole("dialog", { name: /Wedding modules/i })).toBeTruthy();
+    });
+
+    it("opens nothing in the sheet for a resting pointer", async () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+      const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+      vi.useFakeTimers();
+      const row = within(sheet).getByRole("button", { name: /Registry/ });
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(row.getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("unlocks the row when the tier rises, without a remount", () => {
+      const [tier, setTier] = createSignal<Tier>("ivory");
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier={tier()}
+          onSelect={vi.fn()}
+        />
+      ));
+      expect(lockedRow().getAttribute("aria-label")).toContain("locked");
+
+      setTier("gold");
+      const row = within(rail()).getByRole("button", { name: /Registry/ });
+      expect(row.getAttribute("aria-label")).toBeNull();
+      expect(row.getAttribute("title")).toBe("Your gift list and what has arrived");
+    });
+
+    it("locks only the modules the tier does not include", () => {
+      const lockedOn = (tier: Tier) => {
+        const { unmount } = render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="test-wedding"
+            canManage={false}
+            active="overview"
+            tier={tier}
+            onSelect={vi.fn()}
+          />
+        ));
+        const locked = within(rail())
+          .getAllByRole("button")
+          .filter((b) => (b.getAttribute("aria-label") ?? "").includes("locked"))
+          .map((b) => b.textContent);
+        unmount();
+        return locked;
+      };
+      expect(lockedOn("ivory")).toEqual([
+        "Checklist",
+        "Run sheet",
+        "Budget",
+        "Vendors",
+        "Registry",
+        "Seating",
+      ]);
+      expect(lockedOn("gold")).toEqual(["Vendors"]);
+      expect(lockedOn("crimson")).toEqual([]);
+    });
+
+    describe("the rows the couple entered before it locked", () => {
+      const asOwner = (tier: Tier = "ivory") =>
+        render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="our-day"
+            canManage
+            active="overview"
+            tier={tier}
+            onSelect={vi.fn()}
+          />
+        ));
+      const row = (name: RegExp) => within(rail()).getByRole("button", { name });
+      const probes = () =>
+        authFetch.mock.calls.filter(([url]) => String(url).endsWith("/module-rows"));
+
+      it("asks nothing until an owner opens the card", () => {
+        asOwner();
+        expect(probes()).toHaveLength(0);
+      });
+
+      it("offers the budget as a CSV, with how many lines it holds", async () => {
+        moduleRows = counts({ budgetLines: 2, tasks: 0 });
+        asOwner();
+        fireEvent.click(row(/^Budget/));
+
+        expect(await screen.findByText("Your 2 budget lines are still here.")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Download as CSV" }));
+
+        await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+        expect(downloadBlob.mock.calls[0]![0]).toBe("cire-budget-our-day.csv");
+        expect(authFetch.mock.calls.map(([url]) => String(url))).toContainEqual(
+          expect.stringMatching(/\/api\/organiser\/weddings\/wed_test\/budget\.csv$/),
+        );
+        expect(toast.success).toHaveBeenCalledWith("Budget downloaded");
+      });
+
+      it("offers the checklist as tasks.csv, and names one task as one", async () => {
+        moduleRows = counts({ budgetLines: 0, tasks: 1 });
+        asOwner();
+        fireEvent.click(row(/^Checklist/));
+
+        expect(await screen.findByText("Your 1 task is still here.")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Download as CSV" }));
+        await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+        expect(downloadBlob.mock.calls[0]![0]).toBe("cire-tasks-our-day.csv");
+      });
+
+      it("offers nothing when the module holds no rows", async () => {
+        moduleRows = counts({ budgetLines: 0, tasks: 5 });
+        asOwner();
+        fireEvent.click(row(/^Budget/));
+        await waitFor(() => expect(moduleRowsAccessor("wed_test")()).not.toBeNull());
+        expect(screen.queryByRole("button", { name: "Download as CSV" })).toBeNull();
+        expect(screen.queryByText(/still here/)).toBeNull();
+      });
+
+      it("asks once for the wedding, however many cards open", async () => {
+        moduleRows = counts({ budgetLines: 3, tasks: 4 });
+        asOwner();
+        fireEvent.click(row(/^Budget/));
+        expect(await screen.findByText("Your 3 budget lines are still here.")).toBeTruthy();
+        fireEvent.click(row(/^Checklist/));
+        expect(await screen.findByText("Your 4 tasks are still here.")).toBeTruthy();
+        expect(probes()).toHaveLength(1);
+      });
+
+      it("still offers the download when the count cannot be read", async () => {
+        moduleRows = () => new Response(JSON.stringify({ error: "rate_limited" }), { status: 429 });
+        asOwner();
+        fireEvent.click(row(/^Budget/));
+        expect(await screen.findByText("Anything in your budget is still here.")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Download as CSV" })).toBeTruthy();
+      });
+
+      it("says so when the download fails, and saves nothing", async () => {
+        moduleRows = counts({ budgetLines: 2, tasks: 0 });
+        asOwner();
+        fireEvent.click(row(/^Budget/));
+        await screen.findByText("Your 2 budget lines are still here.");
+        authFetch.mockImplementationOnce(
+          async () => new Response(JSON.stringify({ error: "rate_limited" }), { status: 429 }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Download as CSV" }));
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith("Budget download failed. Try again."),
+        );
+        expect(downloadBlob).not.toHaveBeenCalled();
+      });
+
+      it("offers a co-host nothing and asks nothing", async () => {
+        moduleRows = counts({ budgetLines: 2, tasks: 2 });
+        render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="our-day"
+            canManage={false}
+            active="overview"
+            tier="ivory"
+            onSelect={vi.fn()}
+          />
+        ));
+        fireEvent.click(row(/^Budget/));
+        expect(await screen.findByText("Included with Gold")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Download as CSV" })).toBeNull();
+        expect(probes()).toHaveLength(0);
+      });
+
+      it("offers the download from the sheet's locked card too", async () => {
+        moduleRows = counts({ budgetLines: 2 });
+        asOwner();
+        fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+        const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+        fireEvent.click(within(sheet).getByRole("button", { name: /^Budget/ }));
+
+        expect(await screen.findByText("Your 2 budget lines are still here.")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Download as CSV" }));
+        await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+        expect(downloadBlob.mock.calls[0]![0]).toBe("cire-budget-our-day.csv");
+      });
+
+      it("offers the gift log as gifts.csv on the Registry card", async () => {
+        moduleRows = counts({ gifts: 3 });
+        asOwner();
+        fireEvent.click(lockedRow());
+        expect(await screen.findByText("Your 3 gifts are still here.")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Download as CSV" }));
+        await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+        expect(downloadBlob.mock.calls[0]![0]).toBe("cire-gifts-our-day.csv");
+        expect(toast.success).toHaveBeenCalledWith("Gift log downloaded");
+      });
+
+      it("offers nothing on a card whose module has no export", async () => {
+        moduleRows = counts({ budgetLines: 2, tasks: 2, gifts: 2 });
+        asOwner("gold");
+        fireEvent.click(row(/^Vendors/));
+        expect(await screen.findByText("Included with Crimson")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Download as CSV" })).toBeNull();
+        expect(probes()).toHaveLength(0);
+      });
+    });
+  });
+});

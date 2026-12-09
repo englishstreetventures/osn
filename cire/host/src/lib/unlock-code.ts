@@ -1,16 +1,10 @@
-// An owner redeeming an unlock code: the request and its copy. The API decides
-// everything — whether the code is good, whether the wedding needs it — and
-// this only turns its answer into words.
-// Frontend code: no Effect.
 import type { AuthFetch } from "@shared/rp-auth";
 
 import { apiUrl, weddingPath } from "./api";
 import { isPaidTier, isTier, TIER_LABEL } from "./tiers";
 import type { PaidTier } from "./tiers";
 
-/** The refusals worded the same whatever else the body says. */
 const REFUSALS = {
-  // Unknown, expired and used up are one answer from the API, by design.
   unlock_code_invalid:
     "That code is not valid, or it has expired or been used. Check it against the one you were given.",
   purchase_in_flight:

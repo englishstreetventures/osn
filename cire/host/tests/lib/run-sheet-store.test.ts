@@ -23,13 +23,6 @@ import {
 import { dropWeddingCaches } from "../../src/lib/wedding-caches";
 import { __resetWeddingScope, closeWeddingScope } from "../../src/lib/wedding-scope";
 
-/**
- * The run sheet's cache: a reread cache over `GET …/run-sheet` that shares the
- * checklist's write tracker, because a checklist write (a time set, a task
- * ticked or deleted) changes the run sheet too. A read the server may have
- * answered from before such a write must never land on top of it.
- */
-
 const sheet = (taskIds: string[], over: Partial<RunSheet> = {}): RunSheet => ({
   scope: "full",
   viewerHostId: "whost_me",
@@ -54,8 +47,6 @@ const sheet = (taskIds: string[], over: Partial<RunSheet> = {}): RunSheet => ({
 const ids = (weddingId = "wed_1") => runSheetAccessor(weddingId)()?.items.map((i) => i.id);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** A stand-in server: each read answers what it holds when answered, and a
- *  held read waits for `release()`. */
 function server(initial: RunSheet) {
   let value = initial;
   const gates: (() => void)[] = [];
@@ -95,7 +86,6 @@ describe("run-sheet-store and the checklist's writes", () => {
     const pending = rereadRunSheet("wed_1", api.fetcher);
     await settle();
     const end = beginTaskWrite("wed_1");
-    // Answered from before the write committed: dropped, not shown.
     api.release();
     await settle();
     expect(api.reads()).toBe(1);
@@ -149,7 +139,6 @@ describe("run-sheet-store and the checklist's writes", () => {
     await ensureRunSheetLoaded("wed_1", fetcher);
     expect(reads).toBe(1);
 
-    // A time is set on the checklist; no signal reaches this tab.
     const end = beginTaskWrite("wed_1");
     end();
 
@@ -272,7 +261,6 @@ describe("readRunSheet", () => {
           eventRemoved: false,
           assigneeHostIds: ["whost_me"],
         },
-        // A kind a later API might add, and rows missing what a row needs.
         { kind: "vendor", id: "vnd_1" },
         { kind: "task", title: "No id" },
         { kind: "event", id: "evt_2" },
@@ -300,25 +288,20 @@ describe("readRunSheet", () => {
         { ...event, id: "evt_no_zone", name: "N", timezone: 10 },
         { kind: "task", id: "tsk_ok", title: "Rings", assigneeHostIds: ["whost_me", 3, null] },
         { kind: "task", id: "tsk_no_title" },
-        // A kind the portal does not know, carrying everything a task has.
         { kind: "vendor", id: "vnd_1", title: "Florist", status: "open" },
       ],
       people: [
         null,
         "whost_me",
         { hostId: "whost_me", avatarUrl: "https://photos.example/me.png" },
-        // A seat OSN could not name: kept, with nothing but its seat.
         { hostId: "whost_nameless", osnProfileId: "usr_from_an_older_api" },
         { handle: "no_seat" },
       ],
     });
     expect(read.scope).toBe("full");
     expect(read.items.map((i) => i.id)).toEqual(["evt_ok", "tsk_ok"]);
-    // An event that states no end reads as one with none.
     expect(read.items[0]).toMatchObject({ endAt: "" });
     expect(read.items[1]).toMatchObject({ assigneeHostIds: ["whost_me"] });
-    // Only what the answer gave, and no profile id an older API sends: no
-    // handle or name that was not sent.
     expect(read.people).toEqual([
       { hostId: "whost_me", avatarUrl: "https://photos.example/me.png" },
       { hostId: "whost_nameless" },
