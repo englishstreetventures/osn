@@ -4,7 +4,7 @@
 // jest-dom's `(string | RegExp)` that the fast tier's tests call.
 /// <reference types="@testing-library/jest-dom/vitest" />
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -264,9 +264,11 @@ describe("the page's one tooltip", () => {
     control("Reactivate").focus();
     await opened();
     setThere(false);
+    flush();
     await closed();
     // Hovered, with the pointer left still where the control was.
     setThere(true);
+    flush();
     await userEvent.hover(control("Reactivate"));
     await opened();
     setThere(false);

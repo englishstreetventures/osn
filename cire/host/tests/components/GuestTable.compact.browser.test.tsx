@@ -305,7 +305,8 @@ describe("the one household menu", () => {
     expect(box.top - button.bottom).toBeLessThanOrEqual(12);
     expect(box.left < button.right && box.right > button.left).toBe(true);
     await closeMenu();
-    expect(document.activeElement).toBe(jones);
+    // Kobalte 2 hands the focus back once the closed panel has painted.
+    await vi.waitFor(() => expect(document.activeElement).toBe(jones));
   });
 
   it("mounts no menu or tooltip of Kobalte's per household", async () => {

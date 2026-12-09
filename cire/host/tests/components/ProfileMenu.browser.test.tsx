@@ -67,7 +67,8 @@ describe("the profile menu's motion", () => {
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(open.isConnected).toBe(false));
-    expect(document.activeElement).toBe(trigger);
+    // Kobalte 2 hands the focus back once the closed panel has painted.
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });
 

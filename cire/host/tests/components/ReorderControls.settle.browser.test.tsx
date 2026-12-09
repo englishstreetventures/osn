@@ -8,7 +8,7 @@ import {
 } from "@shared/sortable";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal, For } from "solid-js";
+import { createSignal, flush, For } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -161,8 +161,10 @@ const shown = (el: HTMLElement) => {
   return { x: m.m41, y: m.m42 };
 };
 
-/** The row's look as the engine paints it: lifted or at rest. */
+/** The row's look as the next frame paints it, lifted or at rest: writes
+ *  made by the drag's own events and promises are drawn first. */
 const look = (el: HTMLElement) => {
+  flush();
   const style = getComputedStyle(el);
   return { shadow: style.boxShadow, fill: style.backgroundColor, edge: style.borderTopColor };
 };
