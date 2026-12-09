@@ -889,8 +889,10 @@ describe("account-erasure: cancelErasure", () => {
 
   it.effect(
     "reopens one enrolment of an app whose restore record holds two closed at the deletion's time",
-    () =>
-      Effect.gen(function* () {
+    () => {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      sqlite.run("DROP INDEX app_enrollments_active_idx");
+      return Effect.gen(function* () {
         const { accountId } = yield* seedAccountAndProfile();
         const { db } = yield* Db;
         yield* Effect.promise(() =>
@@ -909,7 +911,8 @@ describe("account-erasure: cancelErasure", () => {
 
         const open = (yield* enrolmentsOf(accountId)).filter((e) => e.leftAt === null);
         expect(open).toEqual([{ id: "aenr_pulse_early", app: "pulse", leftAt: null }]);
-      }).pipe(Effect.provide(createTestLayer())),
+      }).pipe(Effect.provide(layer));
+    },
   );
 });
 

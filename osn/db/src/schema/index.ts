@@ -607,7 +607,7 @@ export const appEnrollments = sqliteTable(
   },
   (t) => [
     index("app_enrollments_account_idx").on(t.accountId),
-    index("app_enrollments_active_idx")
+    uniqueIndex("app_enrollments_active_idx")
       .on(t.accountId, t.app)
       .where(sql`${t.leftAt} IS NULL`),
   ],

@@ -1416,7 +1416,7 @@ const appEnrollmentJoined = createCounter<AppEnrollmentJoinedAttrs>({
 
 const appEnrollmentLeft = createCounter<AppEnrollmentLeftAttrs>({
   name: OSN_METRICS.appEnrollmentLeft,
-  description: "App enrollments closed (Flow B leave-app or Flow A cascade)",
+  description: "App enrollment rows closed by an app's leave; result error counts failed leaves",
   unit: "{enrollment}",
 });
 
@@ -1503,8 +1503,11 @@ export const metricOrgBillingForgets = (outcome: OrgBillingForgetOutcome, count:
 export const metricAppEnrollmentJoined = (app: AppEnrollmentApp): void =>
   appEnrollmentJoined.inc({ app });
 
-export const metricAppEnrollmentLeft = (app: AppEnrollmentApp, result: Result): void =>
-  appEnrollmentLeft.inc({ app, result });
+export const metricAppEnrollmentLeft = (
+  app: AppEnrollmentApp,
+  result: Result,
+  count: number,
+): void => appEnrollmentLeft.add(count, { app, result });
 
 /**
  * Wraps a deletion phase Effect with span + duration histogram. Counter
