@@ -82,9 +82,11 @@ design" model as Yoti.
 **One verified account per real-world identity.** A document whose hash
 already backs a verified account does not verify a second one; the person
 may keep other accounts, unverified. A second document of the same person
-(a passport after a licence) is caught by a keyed hash of the normalised
-legal name and date of birth. Verification moves to a new account only
-after a fresh document check, and the old account loses it. An age check
+(a passport after a licence) is flagged by a keyed hash of the normalised
+legal name and date of birth; that match alone never refuses, since two
+people can share both, and goes to review. Every refusal reads the same.
+Verification moves to a new account only after a fresh document check; the
+old account is told and keeps what verification unlocked for a grace period. An age check
 that identifies no one (an estimate, or an ID showing only the age) is
 allowed on any account. The reasons are in
 [[one-account-with-profiles-over-osn-multi-profile]].
