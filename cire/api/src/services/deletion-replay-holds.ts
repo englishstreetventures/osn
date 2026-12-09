@@ -3,9 +3,10 @@ import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { OperatorEntry } from "@shared/db-utils/deletion-replay";
 import { and, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { Clock, Data, Effect } from "effect";
 
-import { bound, DbService, outerColumn } from "../db";
+import { bound, type Db, DbService, outerColumn } from "../db";
 import { RESTORE_WINDOW_S } from "../db/live-wedding";
 
 /** The `kind` of a held wedding's entry in the operator's holds list. */
@@ -98,37 +99,33 @@ export const placeWeddingHolds = (
     return rowsChanged(result);
   }).pipe(Effect.withSpan("cire.deletion_replay.place_holds", { attributes: { dry_run: dryRun } }));
 
-const holdWhere = (
-  which: SQL,
-  sinceMs: number,
-): Effect.Effect<number, WeddingHoldError, DbService> =>
-  Effect.gen(function* () {
-    const db = yield* DbService;
-    const placedAt = yield* now;
-    const result = yield* Effect.tryPromise({
-      try: () =>
-        Promise.resolve(
-          db
-            .insert(weddingReplayHolds)
-            .select(
-              db
-                .select(holdColumns(sinceMs, placedAt))
-                .from(weddings)
-                .where(
-                  and(which, isNotNull(weddings.deletedAt), ownerSeatOn(outerColumn(weddings.id))),
-                ),
-            )
-            .onConflictDoUpdate({
-              target: [weddingReplayHolds.weddingId, weddingReplayHolds.since],
-              set: { deletedAt: sql`excluded.deleted_at` },
-              setWhere: sql`${weddingReplayHolds.releasedAt} IS NULL AND ${weddingReplayHolds.deletedAt} <> excluded.deleted_at`,
-            })
-            .run(),
-        ),
-      catch: (cause) => new WeddingHoldError({ op: "hold", cause }),
+const holdStatement = (db: Db, which: SQL, sinceMs: number, placedAt: Date) =>
+  db
+    .insert(weddingReplayHolds)
+    .select(
+      db
+        .select(holdColumns(sinceMs, placedAt))
+        .from(weddings)
+        .where(and(which, isNotNull(weddings.deletedAt), ownerSeatOn(outerColumn(weddings.id)))),
+    )
+    .onConflictDoUpdate({
+      target: [weddingReplayHolds.weddingId, weddingReplayHolds.since],
+      set: { deletedAt: sql`excluded.deleted_at` },
+      setWhere: sql`${weddingReplayHolds.releasedAt} IS NULL AND ${weddingReplayHolds.deletedAt} <> excluded.deleted_at`,
     });
-    return rowsChanged(result);
-  });
+
+/**
+ * {@link holdWedding} for every wedding of `weddingIds`, as one statement not
+ * yet sent, placed at `placedAt`: for a caller that sends it in its own
+ * batch. Its result's change count (`rowsChanged`) is the rows it wrote.
+ */
+export const holdWeddingsStatement = (
+  db: Db,
+  weddingIds: ReadonlyArray<string>,
+  sinceMs: number,
+  placedAt: Date,
+): BatchItem<"sqlite"> =>
+  holdStatement(db, inArray(weddings.id, jsonEachIn(weddingIds)), sinceMs, placedAt);
 
 /**
  * Holds one wedding for the restore at `sinceMs` as it stands now: when it is
@@ -142,23 +139,16 @@ export const holdWedding = (
   weddingId: string,
   sinceMs: number,
 ): Effect.Effect<number, WeddingHoldError, DbService> =>
-  holdWhere(eq(weddings.id, weddingId), sinceMs).pipe(
-    Effect.withSpan("cire.deletion_replay.hold_wedding"),
-  );
-
-/**
- * {@link holdWedding} for every wedding of `weddingIds`, in one statement;
- * none for an empty list. Answers the rows written.
- */
-export const holdWeddings = (
-  weddingIds: ReadonlyArray<string>,
-  sinceMs: number,
-): Effect.Effect<number, WeddingHoldError, DbService> =>
-  weddingIds.length === 0
-    ? Effect.succeed(0)
-    : holdWhere(inArray(weddings.id, jsonEachIn(weddingIds)), sinceMs).pipe(
-        Effect.withSpan("cire.deletion_replay.hold_weddings"),
-      );
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const placedAt = yield* now;
+    const result = yield* Effect.tryPromise({
+      try: () =>
+        Promise.resolve(holdStatement(db, eq(weddings.id, weddingId), sinceMs, placedAt).run()),
+      catch: (cause) => new WeddingHoldError({ op: "hold", cause }),
+    });
+    return rowsChanged(result);
+  }).pipe(Effect.withSpan("cire.deletion_replay.hold_wedding"));
 
 /**
  * Every hold that still stands ({@link replayHoldStands}), as entries of the
