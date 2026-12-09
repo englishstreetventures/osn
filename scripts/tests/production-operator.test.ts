@@ -1689,12 +1689,12 @@ describe("plan-display-names and normalise-display-names", () => {
     const dry = harness({ env: { DRY_RUN: "true" } });
     expect(await run(["plan-display-names"], dry.deps)).toBe(0);
     expect(dry.text()).toContain("It changes nothing.");
-    expect(dry.text()).not.toContain("7 days");
+    expect(dry.text()).not.toContain("Run it again");
     const apply = harness({ env: { DRY_RUN: "false" } });
     expect(await run(["plan-display-names"], apply.deps)).toBe(0);
     expect(apply.files.get("/github/summary")).toContain("stores none");
     expect(apply.files.get("/github/summary")).toContain(
-      "again at least 7 days after the first applied run finished",
+      "Run it again after any restore of osn-db-prod.",
     );
     expect([...dry.sent, ...apply.sent]).toEqual([]);
   });
@@ -1774,7 +1774,7 @@ describe("plan-display-names and normalise-display-names", () => {
     ]) {
       expect(summary).toContain(`${line}\n`);
     }
-    expect(summary).toContain("again at least 7 days after the first applied run finished");
+    expect(summary).toContain("Run it again after any restore of osn-db-prod.");
     expect(summary).not.toContain("lost");
     clean(h);
   });
@@ -1795,7 +1795,7 @@ describe("plan-display-names and normalise-display-names", () => {
     expect(text).toContain("Dry run of the display-name rule, finished: nothing was changed.");
     expect(text).toContain("Call 1: 200 read, 0 trimmed, 0 blank, 1 refused.");
     expect(text).not.toContain("written");
-    expect(text).not.toContain("7 days");
+    expect(text).not.toContain("Run it again");
   });
 
   test("D5: an answer it does not read stops the run and prints nothing from it", async () => {

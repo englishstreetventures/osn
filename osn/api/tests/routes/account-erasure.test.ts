@@ -596,6 +596,58 @@ describe("POST /account/restore asks for an account_restore step-up", () => {
   });
 });
 
+describe("POST /account/restore puts back a display name by the display-name rule", () => {
+  it.each([
+    { kind: "a name the rule refuses", planted: "Erase\u202EMe", stored: null },
+    { kind: "a padded name", planted: "  Erase Me  ", stored: "Erase Me" },
+    { kind: "a name of spaces", planted: "   ", stored: null },
+  ])("$kind comes back as $stored", async ({ planted, stored }) => {
+    const layer = createTestLayer();
+    const { auth, profile, app, authed } = await seed(layer);
+    const profileRow = Effect.gen(function* () {
+      const { db } = yield* Db;
+      const [row] = yield* Effect.promise(() =>
+        db
+          .select({ handle: users.handle, displayName: users.displayName })
+          .from(users)
+          .where(eq(users.id, profile.id)),
+      );
+      return row;
+    });
+    await runOn(
+      layer,
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        yield* Effect.promise(() =>
+          db.update(users).set({ displayName: planted }).where(eq(users.id, profile.id)),
+        );
+      }),
+    );
+    const requested = await requestDeletion(app, authed, {
+      confirm_handle: profile.handle,
+      step_up_token: await stepUpFor(auth, profile.accountId, "account_delete", layer),
+    });
+    expect(requested.status).toBe(202);
+    expect((await runOn(layer, profileRow))?.displayName).toBeNull();
+
+    const cancelled = await app.handle(
+      new Request("http://localhost/account/restore", {
+        method: "POST",
+        headers: {
+          ...authed,
+          "x-step-up-token": await stepUpFor(auth, profile.accountId, "account_restore", layer),
+        },
+      }),
+    );
+    expect({ status: cancelled.status, body: await cancelled.json() }).toEqual({
+      status: 200,
+      body: { cancelled: true },
+    });
+
+    expect(await runOn(layer, profileRow)).toEqual({ handle: "eraser", displayName: stored });
+  });
+});
+
 describe("a handle held through the erasure routes", () => {
   it("is refused by registration, the handle check, profile and organisation creation, pending and erased", async () => {
     const layer = createTestLayer();

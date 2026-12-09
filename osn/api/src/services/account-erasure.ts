@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { displayNameRefusal, trimDisplayName } from "@osn/db/display-name";
 import {
   accounts,
   appEnrollments,
@@ -60,6 +61,7 @@ import {
   safeErrorSummary,
   withAccountDeletion,
 } from "../metrics";
+import { heldProfiles } from "./account-export";
 import { leaveApp } from "./app-enrollments";
 import {
   appTarget,
@@ -520,6 +522,17 @@ export const requestErasure = <E = never>(
 const restoredField = (record: string, field: "handle" | "displayName" | "avatarUrl"): SQL =>
   sql`(SELECT json_extract(r.value, ${sql.raw(`'$.${field}'`)}) FROM json_each(${record}, '$.profiles') r WHERE json_extract(r.value, '$.id') = ${users.id})`;
 
+const ruledDisplayNames = (record: string): string =>
+  JSON.stringify({
+    profiles: Array.from(heldProfiles(record), ([id, { displayName }]) => ({
+      id,
+      displayName:
+        displayName === null || displayNameRefusal(displayName) !== undefined
+          ? null
+          : trimDisplayName(displayName),
+    })),
+  });
+
 const otherProfile = alias(users, "other_profile");
 
 const otherEnrolment = alias(appEnrollments, "other_enrolment");
@@ -531,9 +544,10 @@ const firstEnrolment = alias(appEnrollments, "first_enrolment");
  * what the soft delete took from the job's `restore` record — each profile's
  * handle, display name and avatar, the app enrolments it closed — and
  * releases the account's handle holds, then clears `accounts.deleted_at` and
- * records the cancel. The route admits a caller holding a live session
- * of the account and a step-up token for `account_restore`; nothing here
- * checks either again.
+ * records the cancel. Each display name comes back by the display-name rule
+ * ({@link ruledDisplayNames}), whatever the record holds. The route admits a
+ * caller holding a live session of the account and a step-up token for
+ * `account_restore`; nothing here checks either again.
  * Idempotent: returns `{ cancelled: false }` when no job exists, and when
  * the account is not tombstoned: a job alone is a soft delete still part way.
  *
@@ -629,7 +643,7 @@ export const cancelErasure = <E = never>(
           .update(users)
           .set({
             handle,
-            displayName: restoredField(record, "displayName"),
+            displayName: restoredField(ruledDisplayNames(record), "displayName"),
             avatarUrl: restoredField(record, "avatarUrl"),
             updatedAt: new Date(now * 1_000),
           })

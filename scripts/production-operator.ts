@@ -1080,8 +1080,7 @@ export const DISPLAY_NAME_COUNTS: readonly (readonly [string, string])[] = [
 const DISPLAY_NAME_COUNT_KEYS = new Set(DISPLAY_NAME_COUNTS.map(([key]) => key));
 const DISPLAY_NAME_FLAGS = new Set(["ok", "dryRun", "finished"]);
 const DISPLAY_NAME_ERRORS = new Set(["no_run", "busy", "internal"]);
-const DISPLAY_NAME_AGAIN =
-  "Run it again at least 7 days after the first applied run finished, and after any restore of osn-db-prod.";
+const DISPLAY_NAME_AGAIN = "Run it again after any restore of osn-db-prod.";
 
 type DisplayNameAnswer =
   | {
