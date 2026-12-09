@@ -1820,7 +1820,7 @@ describe("a run", () => {
     ]);
   });
 
-  it("a too_large account whose sessions cost more than the call has left waits for the next call", async () => {
+  it("a too_large account ends its sessions in a call with one statement left, and waits for the next call with none", async () => {
     const live = makeDb();
     seedAccount(live);
     const record = await liveErase(live, "account_erased", at(30));
@@ -1839,6 +1839,18 @@ describe("a run", () => {
     expect(last.done).toBe(true);
     expect(tally(last.counts)).toEqual({ account_erased: { needs_operator: 1 } });
     expect(rowsOf(db).organiser_sessions).toEqual(
+      withSessionsEnded(rows, PROFILES).organiser_sessions,
+    );
+
+    const exact = makeDb();
+    seedAccount(exact);
+    wedding(exact, "w_first");
+    seat(exact, "w_first", Q, "owner");
+    const one = await replay(exact, bucket, {
+      budget: CIRE_REPLAY_COST.wedding + REPLAY_ERASURE_COST.endSessions,
+    });
+    expect(one.done).toBe(true);
+    expect(rowsOf(exact).organiser_sessions).toEqual(
       withSessionsEnded(rows, PROFILES).organiser_sessions,
     );
   });
@@ -1897,6 +1909,237 @@ describe("a run", () => {
     ]);
     expect(weddingRow(db, "w_del")?.deletedAt).toEqual(seconds(at(40)));
     expect(holdsOf(db).map((h) => h.weddingId)).toEqual(["w_del"]);
+  });
+
+  const batchesOf = (db: TestDb) => {
+    const batches: number[] = [];
+    Object.defineProperty(db, "batch", {
+      configurable: true,
+      value: async (statements: ReadonlyArray<PromiseLike<unknown>>) => {
+        batches.push(statements.length);
+        const results: unknown[] = [];
+        for (const statement of statements) results.push(await statement);
+        return results;
+      },
+    });
+    return batches;
+  };
+  const placedHolds = () =>
+    counterValue(CIRE_METRICS.deletionReplayHolds, { action: "placed", dry_run: false });
+  const seatOf = (profileId: string) => [{ weddingId: "w1", profileId }];
+  const ACCOUNT_SHAPES = [
+    {
+      shape: "every stage but the later-settled read",
+      records: () => [
+        erasure(
+          "account_erased",
+          at(10),
+          outcome({
+            deletedWeddings: ["w1"],
+            removedSeats: seatOf(P),
+            cleanUp: "done",
+            finished: true,
+          }),
+        ),
+        linksRemoved(at(11)),
+      ],
+      cost: ERASED_ONCE_COST + REPLAY_ERASURE_COST.removeGuestLinks,
+      held: 1,
+    },
+    {
+      shape: "links alone",
+      records: () => [linksRemoved(at(10))],
+      cost: REPLAY_ERASURE_COST.removeGuestLinks,
+      held: 0,
+    },
+    {
+      shape: "a finished erasure with no clean-up",
+      records: () => [
+        erasure("account_erased", at(10), outcome({ deletedWeddings: ["w1"], finished: true })),
+      ],
+      cost:
+        REPLAY_ERASURE_COST.deleteWeddings +
+        CIRE_REPLAY_COST.holdDeleted +
+        REPLAY_ERASURE_COST.clearDeleters +
+        REPLAY_ERASURE_COST.endSessions,
+      held: 1,
+    },
+    {
+      shape: "a host's clean-up alone",
+      records: () => [erasure("organiser_data_removed", at(10), outcome({ cleanUp: "done" }))],
+      cost: REPLAY_ERASURE_COST.cleanUp.host + CIRE_REPLAY_COST.deletersKept,
+      held: 0,
+    },
+    {
+      shape: "a wedding a later record settled",
+      records: () => [
+        erasure("account_erased", at(10), outcome({ unsettledWeddings: ["w1"] })),
+        erasure(
+          "account_erased",
+          at(11),
+          outcome({ deletedWeddings: ["w1"], removedSeats: seatOf(P) }),
+        ),
+      ],
+      cost:
+        REPLAY_ERASURE_COST.deleteWeddings +
+        REPLAY_ERASURE_COST.removeSeats +
+        CIRE_REPLAY_COST.seatsLeft +
+        CIRE_REPLAY_COST.holdDeleted +
+        REPLAY_ERASURE_COST.endSessions,
+      held: 1,
+    },
+    {
+      shape: "seats alone",
+      records: () => [
+        erasure("organiser_data_removed", at(10), outcome({ removedSeats: seatOf(P) })),
+      ],
+      cost: REPLAY_ERASURE_COST.removeSeats,
+      held: 0,
+    },
+  ];
+  const seedShape = (db: TestDb) => {
+    wedding(db, "w1");
+    seat(db, "w1", P, "owner");
+    seat(db, "w1", Q, "owner");
+    signedIn(db, P);
+  };
+
+  it.each(ACCOUNT_SHAPES)(
+    "a live account sends exactly its charge as one batch, and counts the holds it places: $shape",
+    async ({ records, cost, held }) => {
+      const db = makeDb();
+      seedShape(db);
+      const { bucket } = await bucketWith(records());
+      const batches = batchesOf(db);
+      const before = await placedHolds();
+
+      expect((await replay(db, bucket)).done).toBe(true);
+      expect(batches).toEqual([cost]);
+      expect((await placedHolds()) - before).toBe(held);
+    },
+  );
+
+  it.each(ACCOUNT_SHAPES)(
+    "a dry call charges an account exactly the reads it sends: $shape",
+    async ({ records }) => {
+      const db = makeDb();
+      seedShape(db);
+      const gone = Array.from({ length: CIRE_REPLAY_STATEMENT_BUDGET }, (_, i) =>
+        deleted(`w_gone_${i}`, Q, at(20) + i),
+      );
+      const { bucket } = await bucketWith([...records(), ...gone]);
+      const statements = recordStatements(db);
+
+      const result = await replay(db, bucket, { dryRun: true });
+      expect(result.done).toBe(false);
+      expect(statements).toHaveLength(CIRE_REPLAY_STATEMENT_BUDGET + 1);
+    },
+  );
+
+  it("a dry call counts a record applied when one stage alone would change a row, as the live call does", async () => {
+    const cases = [
+      {
+        records: [erasure("organiser_data_removed", at(10), outcome({ removedSeats: seatOf(P) }))],
+        seed: (db: TestDb) => {
+          wedding(db, "w1");
+          seat(db, "w1", P, "owner");
+          seat(db, "w1", Q, "owner");
+        },
+      },
+      {
+        records: [erasure("cire_data_erased", at(10), outcome({}))],
+        seed: (db: TestDb) => signedIn(db, P),
+      },
+      {
+        records: [erasure("account_erased", at(10), outcome({ finished: true }))],
+        seed: (db: TestDb) => {
+          wedding(db, "w_by", new Date(SINCE_MS - DAY), P);
+          seat(db, "w_by", Q, "owner");
+        },
+      },
+    ];
+    for (const { records, seed } of cases) {
+      const db = makeDb();
+      seed(db);
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      const { bucket } = await bucketWith(records);
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      const dry = await replay(db, bucket, { dryRun: true });
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      const live = await replay(db, bucket);
+      expect(tally(dry.counts)).toEqual(tally(live.counts));
+      expect(Object.values(tally(live.counts))).toEqual([{ applied: 1 }]);
+    }
+  });
+
+  it("a dry call counts a record unchanged when no stage would change a row, as the live call does", async () => {
+    const cases = [
+      { records: [linksRemoved(at(10))], seed: () => undefined },
+      {
+        records: [erasure("organiser_data_removed", at(10), outcome({ cleanUp: "done" }))],
+        seed: (db: TestDb) => {
+          wedding(db, "w_by", new Date(SINCE_MS - DAY), P);
+          seat(db, "w_by", Q, "owner");
+          db.insert(weddingHosts)
+            .values({
+              id: "whost_w_by_kept",
+              weddingId: "w_by",
+              osnProfileId: P,
+              addedByOsnProfileId: Q,
+              role: "owner",
+              createdAt: SEEDED,
+            })
+            .run();
+        },
+      },
+    ];
+    for (const { records, seed } of cases) {
+      const db = makeDb();
+      seed(db);
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      const { bucket } = await bucketWith(records);
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      const dry = await replay(db, bucket, { dryRun: true });
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      const live = await replay(db, bucket);
+      expect(tally(dry.counts)).toEqual(tally(live.counts));
+      expect(Object.values(tally(live.counts))).toEqual([{ unchanged: 1 }]);
+    }
+  });
+
+  it("a wedding already as its record left it sends its hold alone, and counts the hold it places", async () => {
+    const db = makeDb();
+    wedding(db, "w_old", new Date(SINCE_MS - 8 * DAY), Q);
+    seat(db, "w_old", Q, "owner");
+    const { bucket } = await bucketWith([deleted("w_old", Q, at(40))]);
+    const batches = batchesOf(db);
+    const before = await placedHolds();
+
+    const result = await replay(db, bucket);
+    expect(tally(result.counts)).toEqual({ wedding_deleted: { unchanged: 1 } });
+    expect(batches).toEqual([1]);
+    expect((await placedHolds()) - before).toBe(1);
+    expect(holdsOf(db).map((h) => h.weddingId)).toEqual(["w_old"]);
+  });
+
+  it("a too_large account with no sessions to end is charged nothing", async () => {
+    const db = makeDb();
+    const gone = Array.from({ length: CIRE_REPLAY_STATEMENT_BUDGET }, (_, i) =>
+      deleted(`w_gone_${i}`, Q, at(20) + i),
+    );
+    const { bucket } = await bucketWith([
+      erasure("organiser_data_removed", at(10), outcome({ cleanUp: "done" })),
+      ...gone,
+    ]);
+    const budget = REPLAY_ERASURE_COST.cleanUp.host + CIRE_REPLAY_COST.deletersKept - 1;
+    const statements = recordStatements(db);
+
+    const result = await replay(db, bucket, { dryRun: true, budget });
+    expect(tally(result.counts)).toEqual({
+      organiser_data_removed: { needs_operator: 1 },
+      wedding_deleted: { refused: budget },
+    });
+    expect(statements).toHaveLength(budget + 1);
   });
 
   it("a dry call charges each subject the reads it sends, and still sends an account too big for a live call to the operator", async () => {
