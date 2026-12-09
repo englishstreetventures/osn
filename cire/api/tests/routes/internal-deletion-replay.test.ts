@@ -23,9 +23,11 @@ import { createApp } from "../../src/app";
 import type { AppOptions } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
 import { CIRE_REPLAY_RELEASE_MAX } from "../../src/services/deletion-replay";
 import { failStatements, jsonBody, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SECRET = "deletion-replay-".repeat(3);
@@ -448,6 +450,28 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
       statuses.push((await call({ app }, replayBody(), `Bearer ${WRONG}`, own)).status);
     }
     expect(statuses).toEqual([...Array.from({ length: 10 }, () => 401), 429]);
+  });
+
+  it("counts each refused bearer on cire.deletion.replay.bearer_refusals by result alone, and the operator's bearer not at all", async () => {
+    const refusals = (result: string) =>
+      counterValue(CIRE_METRICS.deletionReplayBearerRefusals, { result });
+    const before = [await refusals("unauthorised"), await refusals("limited")];
+    const limiter = countedLimiter(createRateLimiter({ maxRequests: 2, windowMs: 60_000 }));
+    const h = await setup({ limiter });
+    for (let i = 0; i < 3; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      await call(h, replayBody(), `Bearer ${WRONG}`);
+    }
+    await call(h, { release: ["a".repeat(32)], dryRun: true }, null, {
+      "cf-connecting-ip": "not-an-address",
+    });
+    expect((await call(h, replayBody({ dryRun: true }))).status).toBe(200);
+    expect((await call(h, { dryRun: "no" }, `Bearer ${WRONG}`)).status).toBe(422);
+
+    expect([await refusals("unauthorised"), await refusals("limited")]).toEqual([
+      before[0]! + 2,
+      before[1]! + 2,
+    ]);
   });
 
   it("answers 501 no_bucket with no bucket bound, before the window's bounds or the release's keys", async () => {

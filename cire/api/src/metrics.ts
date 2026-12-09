@@ -121,6 +121,7 @@ export const CIRE_METRICS = {
   deletionRecordWrites: "cire.deletion.record.writes",
   deletionReplayRecords: "cire.deletion.replay.records",
   deletionReplayHolds: "cire.deletion.replay.holds",
+  deletionReplayBearerRefusals: "cire.deletion.replay.bearer_refusals",
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
@@ -1950,6 +1951,19 @@ export const metricDeletionReplayHolds = (
   count: number,
   dryRun: boolean,
 ): void => deletionReplayHolds.add(count, { action, dry_run: dryRun });
+
+/** Why the replay route refused a bearer: `unauthorised` (401) or `limited` (429). */
+export type DeletionReplayBearerRefusal = "unauthorised" | "limited";
+
+const deletionReplayBearerRefusals = createCounter<{ result: DeletionReplayBearerRefusal }>({
+  name: CIRE_METRICS.deletionReplayBearerRefusals,
+  description:
+    "Calls to the deletion replay route refused for their bearer, by whether the address's limit had run out",
+  unit: "{request}",
+});
+
+export const metricDeletionReplayBearerRefused = (result: DeletionReplayBearerRefusal): void =>
+  deletionReplayBearerRefusals.inc({ result });
 
 /** The binding methods cire-api calls (`services/billing.ts`). */
 export type BillingCallMethod = "check" | "status" | "checkout" | "portal" | "catalogue";

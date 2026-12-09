@@ -12,6 +12,7 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { getClientIp, isUnresolvedIp } from "../lib/client-ip";
+import { metricDeletionReplayBearerRefused } from "../metrics";
 import { runCire } from "../observability";
 import {
   CIRE_REPLAY_RELEASE_MAX,
@@ -91,7 +92,8 @@ const refuse = <A>(set: SetStatus, status: number, body: A): A => {
  * **Refusals, in order**, each before the bucket or the database is read: a
  * body neither shape takes (422); the secret off (501); a bearer missing or
  * wrong (401, or 429 with `retry-after: 60` once its address has spent the
- * limiter, or when its address cannot be resolved); no bucket bound (501
+ * limiter, or when its address cannot be resolved; each counted on
+ * `cire.deletion.replay.bearer_refusals` by `result` alone); no bucket bound (501
  * `no_bucket`); a window out of bounds (400
  * `bad_restore_point`, `bad_restored_at`), a cursor that is not one (400
  * `bad_cursor`) or a repeated key (400 `bad_release`). Then a live replay
@@ -125,9 +127,11 @@ export const createInternalDeletionReplayRoutes = (
       if (presented === null || !timingSafeEqualString(presented, `Bearer ${secret}`)) {
         const ip = getClientIp(request.headers);
         if (isUnresolvedIp(ip) || !(await limiter.check(ip))) {
+          metricDeletionReplayBearerRefused("limited");
           set.headers["retry-after"] = "60";
           return refuse(set, 429, { error: "Too many requests" });
         }
+        metricDeletionReplayBearerRefused("unauthorised");
         return refuse(set, 401, { error: "Unauthorized" });
       }
       if (bucket === null) return refuse(set, 501, { error: "no_bucket" });
