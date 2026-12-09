@@ -1070,26 +1070,46 @@ const countIn = <K extends string>(rows: ReadonlyArray<Record<K, number>>, key: 
 
 const restoredBeforeS = (untilMs: number): number => Math.ceil(untilMs / 1_000);
 
-/**
- * Soft-deletes each listed wedding that is live, as the live erasure's
- * per-wedding batch does: `deleted_at` is the record's time (`atMs`, kept in
- * whole seconds as the live write keeps it), and the deleter is the oldest
- * owner seat among `profileIds` on the restored rows, or none. It deletes
- * whoever else the restored rows seat there: the record says the live call
- * deleted it. Answers the ids it changed; a dry run answers the ids it would,
- * and writes nothing. One statement.
- */
-export function replayDeleteWeddings(input: {
+/** The weddings one record lists as deleted, with its time and its profiles. */
+export interface ReplayDelete {
   readonly weddingIds: ReadonlyArray<string>;
   readonly profileIds: ReadonlyArray<string>;
   readonly atMs: number;
+}
+
+/**
+ * Soft-deletes each listed wedding that is live, as the live erasure's
+ * per-wedding batch does, for every record's weddings in one statement: a
+ * wedding's `deleted_at` is the time of the first record in `deletes` that
+ * lists it (kept in whole seconds, as the live write keeps it), and its
+ * deleter the oldest owner seat on the restored rows among that record's
+ * profiles, or none. It deletes whoever else the restored rows seat there:
+ * the record says the live call deleted it. Answers the ids it changed; a dry
+ * run answers the ids it would, and writes nothing. No statement when no
+ * record lists a wedding.
+ */
+export function replayDeleteWeddings(input: {
+  readonly deletes: ReadonlyArray<ReplayDelete>;
   readonly dryRun: boolean;
 }): Effect.Effect<ReadonlyArray<string>, ReplayErasureError, DbService> {
   return Effect.gen(function* () {
-    if (input.weddingIds.length === 0) return [];
+    const byWedding = new Map<string, { weddingId: string; at: number; profileIds: string[] }>();
+    for (const { weddingIds, profileIds, atMs } of input.deletes) {
+      for (const weddingId of weddingIds) {
+        if (byWedding.has(weddingId)) continue;
+        byWedding.set(weddingId, {
+          weddingId,
+          at: Math.floor(atMs / 1_000),
+          profileIds: [...profileIds],
+        });
+      }
+    }
+    if (byWedding.size === 0) return [];
     const db = yield* DbService;
+    const listed = JSON.stringify([...byWedding.values()]);
+    const own = sql`json_extract(listed.value, '$.weddingId') = ${outerColumn(weddings.id)}`;
     const listedLive = allOf(
-      inArray(weddings.id, jsonEachIn(input.weddingIds)),
+      inArray(weddings.id, jsonEachIn([...byWedding.keys()])),
       isNull(weddings.deletedAt),
     );
     const rows = yield* replayQuery("deleteWeddings", () =>
@@ -1098,8 +1118,8 @@ export function replayDeleteWeddings(input: {
         : db
             .update(weddings)
             .set({
-              deletedAt: new Date(input.atMs),
-              deletedByOsnProfileId: deleterAmong(outerColumn(weddings.id), input.profileIds),
+              deletedAt: sql`(SELECT json_extract(listed.value, '$.at') FROM json_each(${listed}) listed WHERE ${own})`,
+              deletedByOsnProfileId: sql`(SELECT ${weddingHosts.osnProfileId} FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(weddings.id)} AND ${weddingHosts.role} = 'owner' AND ${weddingHosts.osnProfileId} IN (SELECT profile.value FROM json_each(${listed}) listed, json_each(json_extract(listed.value, '$.profileIds')) profile WHERE ${own}) ORDER BY ${weddingHosts.createdAt}, ${weddingHosts.id} LIMIT 1)`,
             })
             .where(listedLive)
             .returning({ id: weddings.id })
