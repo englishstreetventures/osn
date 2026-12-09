@@ -1221,6 +1221,39 @@ describe("the records of one account", () => {
     expect(weddingRow(finished, "w_d")?.deletedByOsnProfileId).toBeNull();
   });
 
+  it("an account's records that delete weddings send one delete for all of them, so twenty fit a call", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `w_many_${i}`);
+    const db = makeDb();
+    for (const id of ids) {
+      wedding(db, id);
+      seat(db, id, P, "owner");
+    }
+    signedIn(db, P);
+    seedBystander(db);
+    const bystander = bystanderRows(db);
+    const records = ids.map((id, i) =>
+      erasure(
+        "account_erased",
+        at(10 + i),
+        outcome({ deletedWeddings: [id], cleanUp: "done", finished: i === ids.length - 1 }),
+      ),
+    );
+    const { bucket } = await bucketWith(records);
+    const statements = recordStatements(db);
+
+    const results = await replayAll(db, bucket);
+    expect(results).toHaveLength(1);
+    expect(tally(results[0]!.counts)).toEqual({ account_erased: { applied: ids.length } });
+    expect(
+      statements.filter((s) => s.sql.startsWith('update "weddings" set "deleted_at"')),
+    ).toHaveLength(REPLAY_ERASURE_COST.deleteWeddings);
+    for (const [i, id] of ids.entries()) {
+      expect(weddingRow(db, id)).toMatchObject({ deletedAt: seconds(at(10 + i)) });
+    }
+    expect(await operatorEntries(bucket)).toEqual([]);
+    expect(bystanderRows(db)).toEqual(bystander);
+  });
+
   it("an account runs when the budget covers its cost exactly, and goes to the operator too_large one statement short", async () => {
     const seed = () => {
       const db = makeDb();

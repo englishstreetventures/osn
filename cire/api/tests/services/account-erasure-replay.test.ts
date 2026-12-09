@@ -182,9 +182,13 @@ describe("replayDeleteWeddings", () => {
     run(
       db,
       replayDeleteWeddings({
-        weddingIds: ["w_listed", "w_shared", "w_gone", "w_missing"],
-        profileIds: PROFILES,
-        atMs: AT_MS,
+        deletes: [
+          {
+            weddingIds: ["w_listed", "w_shared", "w_gone", "w_missing"],
+            profileIds: PROFILES,
+            atMs: AT_MS,
+          },
+        ],
         dryRun,
       }),
     );
@@ -222,15 +226,45 @@ describe("replayDeleteWeddings", () => {
     const changed = await run(
       db,
       replayDeleteWeddings({
-        weddingIds: ["w_theirs"],
-        profileIds: PROFILES,
-        atMs: AT_MS,
+        deletes: [{ weddingIds: ["w_theirs"], profileIds: PROFILES, atMs: AT_MS }],
         dryRun: false,
       }),
     );
 
     expect(changed).toEqual(["w_theirs"]);
     expect(deletion(db, "w_theirs")).toEqual({ deletedAt: AT, deletedBy: null });
+    expect(deletion(db, "w_bystander")).toEqual({ deletedAt: null, deletedBy: null });
+  });
+
+  it("deletes the weddings of several records in one statement, each at its own record's time and by its own record's profiles", async () => {
+    const db = makeDb();
+    wedding(db, "w_first");
+    seat(db, "w_first", P, "owner");
+    wedding(db, "w_second");
+    seat(db, "w_second", P, "owner", 30);
+    seat(db, "w_second", P2, "owner", 10);
+    wedding(db, "w_bystander");
+    seat(db, "w_bystander", B, "owner");
+    const later = AT_MS + 60 * 60 * 1000;
+    const deletes = [
+      { weddingIds: ["w_first"], profileIds: [P], atMs: AT_MS },
+      { weddingIds: ["w_second", "w_first"], profileIds: [P2], atMs: later },
+    ];
+    const before = snapshot(db);
+
+    const dry = await run(db, replayDeleteWeddings({ deletes, dryRun: true }));
+    expect(dry.toSorted()).toEqual(["w_first", "w_second"]);
+    expect(snapshot(db)).toBe(before);
+    const recorded = recordStatements(db);
+    const changed = await run(db, replayDeleteWeddings({ deletes, dryRun: false }));
+
+    expect(recorded).toHaveLength(REPLAY_ERASURE_COST.deleteWeddings);
+    expect(changed.toSorted()).toEqual(["w_first", "w_second"]);
+    expect(deletion(db, "w_first")).toEqual({ deletedAt: AT, deletedBy: P });
+    expect(deletion(db, "w_second")).toEqual({
+      deletedAt: new Date(Math.floor(later / 1000) * 1000),
+      deletedBy: P2,
+    });
     expect(deletion(db, "w_bystander")).toEqual({ deletedAt: null, deletedBy: null });
   });
 
@@ -763,9 +797,7 @@ function seedAll(db: TestDb): void {
 
 const replayCalls = (dryRun: boolean) => ({
   deleteWeddings: replayDeleteWeddings({
-    weddingIds: ["w_sole"],
-    profileIds: PROFILES,
-    atMs: AT_MS,
+    deletes: [{ weddingIds: ["w_sole"], profileIds: PROFILES, atMs: AT_MS }],
     dryRun,
   }),
   removeSeats: replayRemoveSeats({
@@ -854,11 +886,10 @@ describe("REPLAY_ERASURE_COST", () => {
   it("an empty list of weddings, seats or profiles sends nothing and answers nothing done", async () => {
     const empty = {
       deleteWeddings: replayDeleteWeddings({
-        weddingIds: [],
-        profileIds: PROFILES,
-        atMs: AT_MS,
+        deletes: [{ weddingIds: [], profileIds: PROFILES, atMs: AT_MS }],
         dryRun: false,
       }),
+      noDeletes: replayDeleteWeddings({ deletes: [], dryRun: false }),
       removeSeats: replayRemoveSeats({ seats: [], untilMs: UNTIL_MS, dryRun: false }),
       endSessions: replayEndSessions({ profileIds: [], dryRun: false }),
       clearDeleters: replayClearDeleters({ profileIds: [], dryRun: false }),
@@ -873,7 +904,13 @@ describe("REPLAY_ERASURE_COST", () => {
       clearDeleters: await run(db, empty.clearDeleters),
     };
 
-    expect(sent).toEqual({ deleteWeddings: 0, removeSeats: 0, endSessions: 0, clearDeleters: 0 });
+    expect(sent).toEqual({
+      deleteWeddings: 0,
+      noDeletes: 0,
+      removeSeats: 0,
+      endSessions: 0,
+      clearDeleters: 0,
+    });
     expect(answers).toEqual({
       deleteWeddings: [],
       removeSeats: { removed: 0, wouldLeaveNoOwner: [] },

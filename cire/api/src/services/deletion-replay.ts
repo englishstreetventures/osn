@@ -32,6 +32,7 @@ import {
   replayClearDeleters,
   replayDeleteWeddings,
   replayEndSessions,
+  type ReplayDelete,
   type ReplayErasureError,
   replayRemoveGuestLinks,
   replayRemoveSeats,
@@ -265,11 +266,7 @@ interface WeddingCase {
 }
 
 interface AccountPlan {
-  readonly deletes: ReadonlyArray<{
-    readonly atMs: number;
-    readonly weddingIds: ReadonlyArray<string>;
-    readonly profileIds: ReadonlyArray<string>;
-  }>;
+  readonly deletes: ReadonlyArray<ReplayDelete>;
   readonly deleted: ReadonlyArray<string>;
   readonly seats: ReadonlyArray<ReplaySeat>;
   readonly seatRecords: ReadonlyMap<string, ReadonlySet<ReadRecord<ErasureRecord>>>;
@@ -361,7 +358,7 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
   const linkProfiles = links.length === 0 ? null : profilesOf(links);
 
   const cost =
-    deletes.length * REPLAY_ERASURE_COST.deleteWeddings +
+    (deletes.length > 0 ? REPLAY_ERASURE_COST.deleteWeddings : 0) +
     (seats.size > 0 ? REPLAY_ERASURE_COST.removeSeats : 0) +
     (settledLater.length > 0 ? CIRE_REPLAY_COST.seatsLeft : 0) +
     (deleted.size > 0 ? CIRE_REPLAY_COST.holdDeleted : 0) +
@@ -427,10 +424,7 @@ const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) 
     }
     if (plan.cost > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
 
-    let changed = 0;
-    for (const { atMs, weddingIds, profileIds } of plan.deletes) {
-      changed += (yield* replayDeleteWeddings({ weddingIds, profileIds, atMs, dryRun })).length;
-    }
+    let changed = (yield* replayDeleteWeddings({ deletes: plan.deletes, dryRun })).length;
     const seats = yield* replayRemoveSeats({ seats: plan.seats, untilMs: step.untilMs, dryRun });
     changed += seats.removed;
     const left =
