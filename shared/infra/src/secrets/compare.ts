@@ -2,6 +2,7 @@ import { forbiddenCredentials, requiredCredentials } from "../accounts";
 import type { Tier } from "../stage";
 import {
   ENVIRONMENT_WORKER_SECRETS,
+  PER_RUN_WORKFLOW_SECRETS,
   SECRET_INVENTORY,
   WORKFLOW_SECRETS,
   type WorkerKey,
@@ -115,21 +116,35 @@ export function githubExpectations(tier: Tier): string[] {
 }
 
 /**
+ * Names the tier's GitHub Environment may hold but need not: each Worker's
+ * optional secrets, on a tier whose secrets stay on the Workers its required
+ * ones too (a workflow that sets a Worker secret may keep its value in the
+ * Environment), and the secrets one operator run puts and deletes
+ * (`PER_RUN_WORKFLOW_SECRETS`).
+ */
+export function githubAllowed(tier: Tier): string[] {
+  return [
+    ...new Set([
+      ...SECRET_INVENTORY.flatMap((entry) =>
+        entry.tiers[tier].source === "environment"
+          ? entry.tiers[tier].optional
+          : entry.tiers[tier].secrets.concat(entry.tiers[tier].optional),
+      ),
+      ...PER_RUN_WORKFLOW_SECRETS[tier],
+    ]),
+  ].toSorted();
+}
+
+/**
  * Missing required names and forbidden credentials (`forbiddenCredentials`)
- * fail. A Worker's optional secrets are not unexpected, nor, on a tier whose
- * secrets stay on the Workers, are its required ones: a workflow that sets a
- * Worker secret may keep its value in the Environment.
+ * fail. A name in `githubAllowed` is not unexpected.
  */
 export function githubDiff(tier: Tier, actual: readonly string[]): NameDiff {
   return diffNames(
     `GitHub Environment ${tier}`,
     githubExpectations(tier),
     actual,
-    SECRET_INVENTORY.flatMap((entry) =>
-      entry.tiers[tier].source === "environment"
-        ? entry.tiers[tier].optional
-        : entry.tiers[tier].secrets.concat(entry.tiers[tier].optional),
-    ),
+    githubAllowed(tier),
     forbiddenCredentials(tier),
   );
 }

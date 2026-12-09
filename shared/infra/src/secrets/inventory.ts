@@ -276,6 +276,19 @@ export const WORKFLOW_SECRETS = {
 } as const satisfies Readonly<Record<Tier, readonly string[]>>;
 
 /**
+ * Secrets a tier's GitHub Environment holds for one operator run alone: put
+ * before the run, deleted after it, and read by a workflow job only while it
+ * stands. `secrets:check-github` allows each and requires none, since the
+ * Environment lacks it between runs. No Worker holds one past a run: each is
+ * forbidden on the Worker row that takes it for the run.
+ * `tests/secrets/environments.test.ts` counts these among what the jobs read.
+ */
+export const PER_RUN_WORKFLOW_SECRETS = {
+  dev: [],
+  production: ["CIRE_DELETION_REPLAY_SECRET"],
+} as const satisfies Readonly<Record<Tier, readonly string[]>>;
+
+/**
  * Worker secret names a `worker`-sourced tier's GitHub Environment still
  * holds, because a workflow reads the value: no stack uploads them.
  * `secrets:check-github` requires each. On an `environment` tier every
