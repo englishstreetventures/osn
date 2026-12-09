@@ -6,7 +6,11 @@ import { describe, expect, test } from "vitest";
 
 import { requiredCredentials } from "../../src/accounts";
 import { githubExpectations } from "../../src/secrets/compare";
-import { SECRET_INVENTORY, WORKFLOW_SECRETS } from "../../src/secrets/inventory";
+import {
+  PER_RUN_WORKFLOW_SECRETS,
+  SECRET_INVENTORY,
+  WORKFLOW_SECRETS,
+} from "../../src/secrets/inventory";
 import type { Tier } from "../../src/stage";
 
 const TIERS: readonly Tier[] = ["dev", "production"];
@@ -130,7 +134,11 @@ describe("the secrets jobs bound to a GitHub Environment read", () => {
   test.each(TIERS.map((tier) => [tier] as const))(
     "%s: every name a job reads is one secrets:check-github expects there, required or optional",
     (tier) => {
-      const known = new Set([...githubExpectations(tier), ...workerSecrets(tier)]);
+      const known = new Set([
+        ...githubExpectations(tier),
+        ...workerSecrets(tier),
+        ...PER_RUN_WORKFLOW_SECRETS[tier],
+      ]);
       const strays = READS.filter((read) => read.tier === tier && !known.has(read.name)).map(
         (read) => `${read.where}: ${read.name}`,
       );
@@ -139,7 +147,7 @@ describe("the secrets jobs bound to a GitHub Environment read", () => {
   );
 
   test.each(TIERS.map((tier) => [tier] as const))(
-    "%s: WORKFLOW_SECRETS is exactly what its jobs read beyond Worker secrets and credentials",
+    "%s: WORKFLOW_SECRETS and PER_RUN_WORKFLOW_SECRETS, apart, are exactly what its jobs read beyond Worker secrets and credentials",
     (tier) => {
       const others = new Set([...workerSecrets(tier), ...requiredCredentials(tier)]);
       const workflowOnly = [
@@ -149,7 +157,9 @@ describe("the secrets jobs bound to a GitHub Environment read", () => {
           ),
         ),
       ].toSorted();
-      expect([...WORKFLOW_SECRETS[tier]].toSorted()).toEqual(workflowOnly);
+      expect([...WORKFLOW_SECRETS[tier], ...PER_RUN_WORKFLOW_SECRETS[tier]].toSorted()).toEqual(
+        workflowOnly,
+      );
     },
   );
 });
