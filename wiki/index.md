@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # OSN Wiki
@@ -182,6 +182,7 @@ decided it — see [[decisions/README]] for what belongs here and what does not.
 - [[closing-band-width-bound-over-height-clip]] — the closing band takes the crop's aspect, and its height bound is applied to the width so nothing is clipped
 - [[d1-session-first-primary]] — one D1 session per request, `first-primary` Worker-wide, over a per-route constraint
 - [[coordination-store-on-durable-objects]] — why osn-api's shared state lives on one Durable Object per key; rotated sessions in D1, per-user minute limiters on native bindings, production on Workers Paid
+- [[one-account-with-profiles-over-osn-multi-profile]] — one account per person, public profiles in OSN, personal alts in each app, per-app follows reported to OSN; decided, not built
 
 ## Compliance
 

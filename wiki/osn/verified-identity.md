@@ -2,6 +2,7 @@
 title: Verified Identity (Yoti-style)
 tags: [identity, verification, kyc, age-assurance, selective-disclosure, sd-jwt, australia, design-doc]
 related:
+  - "[[one-account-with-profiles-over-osn-multi-profile]]"
   - "[[identity-model]]"
   - "[[passkey-primary]]"
   - "[[step-up]]"
@@ -17,7 +18,7 @@ packages:
   - "@osn/auth-ui"
   - "@musubi/social"
   - "@shared/crypto"
-last-reviewed: 2026-10-24
+last-reviewed: 2026-12-09
 status: design — not yet implemented
 ---
 
@@ -77,6 +78,16 @@ replay/duplicate-account defence, and the raw image is destroyed within
 the verification provider's retention window. Only derived attributes
 + an evidence hash live in OSN's database — the same "privacy by
 design" model as Yoti.
+
+**One verified account per real-world identity.** A document whose hash
+already backs a verified account does not verify a second one; the person
+may keep other accounts, unverified. A second document of the same person
+(a passport after a licence) is caught by a keyed hash of the normalised
+legal name and date of birth. Verification moves to a new account only
+after a fresh document check, and the old account loses it. An age check
+that identifies no one (an estimate, or an ID showing only the age) is
+allowed on any account. The reasons are in
+[[one-account-with-profiles-over-osn-multi-profile]].
 
 ## Verification methods (Australia)
 
