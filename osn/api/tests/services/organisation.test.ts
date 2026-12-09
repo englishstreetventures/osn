@@ -1,5 +1,5 @@
 import { it, expect, describe } from "@effect/vitest";
-import { organisationMembers, organisations } from "@osn/db/schema";
+import { organisationBillingForgets, organisationMembers, organisations } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Fiber, Layer, type Result } from "effect";
@@ -878,6 +878,7 @@ describe("a membership write holds only while what it checked still holds", () =
       expect((yield* org.getOrganisation(orgId)).ownerId).toBe(bob.id);
       expect(yield* org.getMemberRole(orgId, bob.id)).toBe("admin");
       expect(yield* org.getMemberRole(orgId, carol.id)).toBe("member");
+      expect(yield* queuedForgets).toEqual([]);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -895,6 +896,7 @@ describe("a membership write holds only while what it checked still holds", () =
       expect(deleted).toBe("Only the owner can delete the organisation");
       expect((yield* org.getOrganisation(orgId)).ownerId).toBe(bob.id);
       expect(yield* org.getMemberRole(orgId, bob.id)).toBe("admin");
+      expect(yield* queuedForgets).toEqual([]);
     }).pipe(Effect.provide(h.layer));
   });
 });
@@ -985,6 +987,7 @@ describe("declineOwnership", () => {
 
         expect(yield* declineById(organisation.id, alice.id)).toEqual({
           outcome: "deleted",
+          orgId: organisation.id,
         });
         const left = yield* Effect.promise(() =>
           db.select().from(organisations).where(eq(organisations.id, organisation.id)),
@@ -1062,4 +1065,80 @@ describe("declineOwnership", () => {
       }).pipe(Effect.provide(createTestLayer())),
     );
   });
+});
+
+const queuedForgets = Effect.gen(function* () {
+  const { db } = yield* Db;
+  const rows = yield* Effect.promise(() =>
+    db.select({ id: organisationBillingForgets.organisationId }).from(organisationBillingForgets),
+  );
+  return rows.map((row) => row.id).toSorted();
+});
+
+describe("the billing forget queue", () => {
+  it.effect("the owner's delete queues the organisation it deletes, and no other", () =>
+    Effect.gen(function* () {
+      const { alice, organisation } = yield* setupOrgWithOwner;
+      const bystander = yield* org.createOrganisation(alice.id, "globex", "Globex");
+      yield* org.deleteOrganisation(organisation.id, alice.id);
+      expect(yield* queuedForgets).toEqual([organisation.id]);
+      expect((yield* org.getOrganisation(bystander.id)).id).toBe(bystander.id);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a delete of an organisation whose id is still queued queues it again", () =>
+    Effect.gen(function* () {
+      const { alice, organisation } = yield* setupOrgWithOwner;
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db
+          .insert(organisationBillingForgets)
+          .values({ organisationId: organisation.id, queuedAt: 1_000, failedAt: 2_000 }),
+      );
+      yield* org.deleteOrganisation(organisation.id, alice.id);
+      const [row] = yield* Effect.promise(() =>
+        db
+          .select({
+            queuedAt: organisationBillingForgets.queuedAt,
+            failedAt: organisationBillingForgets.failedAt,
+          })
+          .from(organisationBillingForgets),
+      );
+      expect(row!.queuedAt).toBeGreaterThan(2_000);
+      expect(row!.failedAt).toBeNull();
+      expect(yield* queuedForgets).toEqual([organisation.id]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a refused delete queues nothing", () =>
+    Effect.gen(function* () {
+      const { organisation } = yield* setupOrgWithOwner;
+      const bob = yield* registerProfile("bob@example.com", "bob");
+      yield* org.addMember(organisation.id, organisation.ownerId, bob.id, "admin");
+      yield* Effect.flip(org.deleteOrganisation(organisation.id, bob.id));
+      expect(yield* queuedForgets).toEqual([]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a decline that deletes the organisation queues it, and no other", () =>
+    Effect.gen(function* () {
+      const { alice, organisation } = yield* setupOrgWithOwner;
+      const bystander = yield* org.createOrganisation(alice.id, "globex", "Globex");
+      yield* inheritedNow(organisation.id);
+      yield* inheritedNow(bystander.id);
+      expect((yield* declineById(organisation.id, alice.id)).outcome).toBe("deleted");
+      expect(yield* queuedForgets).toEqual([organisation.id]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a decline that passes the organisation on queues nothing", () =>
+    Effect.gen(function* () {
+      const { alice, organisation } = yield* setupOrgWithOwner;
+      const bob = yield* registerProfile("bob@example.com", "bob");
+      yield* org.addMember(organisation.id, alice.id, bob.id, "member");
+      yield* inheritedNow(organisation.id);
+      expect((yield* declineById(organisation.id, alice.id)).outcome).toBe("passed");
+      expect(yield* queuedForgets).toEqual([]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
 });

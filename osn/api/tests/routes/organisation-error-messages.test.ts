@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
 import { createOrganisationRoutes } from "../../src/routes/organisation";
 import { createAuthService } from "../../src/services/auth";
+import { NO_ORGANISATION_BILLING } from "../../src/services/organisation-billing";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
 
@@ -20,7 +21,14 @@ describe("organisation route error messages", () => {
 
   beforeEach(() => {
     layer = createTestLayer();
-    orgApp = createOrganisationRoutes(config, layer);
+    orgApp = createOrganisationRoutes(
+      config,
+      layer,
+      undefined,
+      undefined,
+      undefined,
+      NO_ORGANISATION_BILLING,
+    );
     auth = createAuthService(config);
   });
 

@@ -139,16 +139,16 @@ export interface VendorBillingDeps {
   readonly vendorPortalOrigin: string;
   /** `VENDOR_BILLING_INR_ENABLED`: list INR prices. */
   readonly inrEnabled: boolean;
+  /** `VENDOR_BILLING_ENFORCED`: the read says whether the enquiry gate routes by `vendor_pro`. */
+  readonly enforced: boolean;
   /** Per profile, across all three routes. */
   readonly limiter: RateLimiterBackend;
 }
 
 export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: VendorBillingDeps) {
-  const { billing, orgMembership, inrEnabled, limiter } = deps;
-  const back = (path: string) => new URL(path, deps.vendorPortalOrigin).href;
-  const successUrl = back("/billing?checkout=done");
-  const cancelUrl = back("/billing?checkout=cancelled");
-  const returnUrl = back("/billing");
+  const { billing, orgMembership, inrEnabled, enforced, limiter } = deps;
+  const back = (how: "done" | "cancelled" | "return") =>
+    new URL(`/?billing=${how}`, deps.vendorPortalOrigin).href;
 
   return new Elysia({ prefix: "/api/vendor/orgs/:orgId/billing" })
     .use(osnAuth(osnAuthOptions))
@@ -166,6 +166,7 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
             status: statusView(status),
             plans: plans.map((plan) => planView(plan, inrEnabled)),
             canManage: role === "admin",
+            enforced,
           })),
           Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
           Effect.catchDefect(() => internal(set)),
@@ -191,7 +192,12 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
             const { plan } = yield* Schema.decodeUnknownEffect(CheckoutPlanBody)(raw).pipe(
               Effect.mapError(() => "unknown_plan" as const),
             );
-            return yield* billing.checkout(params.orgId, { plan, currency, successUrl, cancelUrl });
+            return yield* billing.checkout(params.orgId, {
+              plan,
+              currency,
+              successUrl: back("done"),
+              cancelUrl: back("cancelled"),
+            });
           }).pipe(
             Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
             Effect.catch((field) => Effect.sync(() => badRequest(set, field))),
@@ -209,7 +215,7 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
       if (role !== "admin") return forbidden(set);
 
       return runCire(
-        billing.portal(params.orgId, returnUrl).pipe(
+        billing.portal(params.orgId, back("return")).pipe(
           Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
           Effect.catchDefect(() => internal(set)),
           Effect.withSpan("cire.billing_routes.portal"),

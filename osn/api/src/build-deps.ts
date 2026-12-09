@@ -35,6 +35,10 @@ import {
 import changeNotices from "./services/change-notices.json";
 import { cireOrganiserRevokeConfig } from "./services/cire-organiser-revoke";
 import { deletionAppsConfig } from "./services/deletion-apps";
+import {
+  organisationBillingConfig,
+  type OrganisationBillingBinding,
+} from "./services/organisation-billing";
 
 export const SERVICE_NAME = "osn-api";
 
@@ -288,6 +292,12 @@ export interface BuildParts {
    * entry. Absent ⇒ the replay answers 501.
    */
   deletionRecordBucket?: DeletionRecordBucket | null;
+  /**
+   * The billing Worker's `forget`: the `BILLING` service binding on Workers,
+   * the loopback stand-in `BILLING_HTTP_URL` names on the Bun entry. Absent ⇒
+   * nothing is forgotten and every queued forget waits.
+   */
+  billing?: OrganisationBillingBinding | null;
 }
 
 /**
@@ -488,6 +498,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     cireOrganiserRevoke: cireOrganiserRevokeConfig(env),
     deletionApps: deletionAppsConfig(env),
     deletionRecords,
+    organisationBilling: organisationBillingConfig(env, parts.billing ?? null),
     aot: includeObservabilityPlugin,
   };
 

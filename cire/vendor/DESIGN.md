@@ -111,7 +111,10 @@ Not `cire.host.*`. `localStorage` is partitioned by origin and the two portals
 are two hosts, so they could not share a value even if the names matched — a
 shared name would only promise a continuity it cannot deliver.
 `tests/lib/preferences.dom.test.ts` pins this, because the obvious way to add a preference
-here is to paste one from the host portal.
+here is to paste one from the host portal. `sessionStorage` keys take the same
+prefix: `cire.vendor.claim-token` and `cire.vendor.claimed-listing` across the
+claim's redirects, and `cire.vendor.billing-trip`, the organisation a tab sent
+to Stripe (`tests/lib/billing-trip.dom.test.ts` pins that one).
 
 ### Navigation: a two-tab strip, no command palette
 
@@ -129,6 +132,37 @@ Nor is the strip an ARIA `tablist` (`semantics="current"`). The tab pattern prom
 sibling of the strip plus roving arrow-key focus, and neither is true — these
 swap the whole page and push history. Two buttons, with `aria-current` naming
 the one you are on.
+
+### An organisation's two views: a strip inside the view
+
+An open organisation shows one of two things: its **Listing** (the editor) or
+its **Billing** (Vendor Pro). It picks one from a glass strip inside the view,
+`OrgView`'s `SegmentedTabs`, on a row with "← All organisations" before it —
+host §7, "A tab strip inside a view": a view that shows one of several things
+at a time picks it from a strip. The other two places were weighed and do not
+fit. A third tab in the top bar would sit beside Listings and Enquiries though
+it belongs to one organisation, and would have no organisation to show before
+one is picked. A section under the listing editor would put the price of a
+subscription at the foot of a long form, where a vendor editing their listing
+scrolls past it, and would make the past-due warning a thing to scroll to.
+
+The strip takes `semantics="current"`, as the top bar's does, not the host's
+`tabs`: each choice moves the address (`#/orgs/<id>` and
+`#/orgs/<id>/billing`), so Back undoes it, and a link or a return from Stripe
+can open either view. Two buttons, with `aria-current` naming the one shown.
+
+The listing editor stays mounted, hidden, while Billing shows, so an edit not
+yet saved survives a look at billing and back. Billing is a lazy chunk
+(`BillingPanel`), fetched when an organisation opens rather than when the tab
+is pressed. Both views share one billing read, taken as the organisation
+opens (`src/lib/org-billing.ts`), so a switch sends no second request.
+
+The Listing view leads with one line when billing needs the vendor: past due
+("Your last Vendor Pro payment didn't go through.", `warn`) or off until
+billing is sorted out (`danger`), each a small `Notice` ending in an "Open
+billing" `NoticeAction`. It shows nothing in any other state, and nothing when
+the read fails: the billing view says why, and the listing is not about
+billing.
 
 ### Account: a link out, not a panel
 
@@ -156,12 +190,14 @@ the host portal draws on (host §7).
   `SignInCard` and `SignInPanel` (the login page), `PersonAvatar` with
   `avatarTriggerClass` (the account trigger, and its placeholder while the
   menu's code loads), and `MessageThread` (an enquiry's messages and reply box,
-  host §7, An enquiry thread) from `@cire/ui`; `Notice`,
-  `EmptyState`, `Field`, `Fieldset`, `Input`, `Textarea` and `Select` from
-  `@shared/ui`.
+  host §7, An enquiry thread) and `SegmentedTabs` (the top bar's strip, an
+  organisation's two views, and the billing view's currency choice as
+  `radio`) from `@cire/ui`; `Notice`, `Stat` (a plan's price, at its default
+  `md` step), `EmptyState`, `Field`, `Fieldset`, `Input`, `Textarea` and
+  `Select` from `@shared/ui`.
 
-**Not used here:** `Meter`, `Stat`, `Table`, `CardCta`. No surface here has a bar,
-a headline figure or a table.
+**Not used here:** `Meter`, `Table`, `CardCta`. No surface here has a bar or a
+table.
 
 **Used here and not in the host portal:**
 
@@ -169,13 +205,15 @@ a headline figure or a table.
 | --- | --- | --- |
 | `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx` | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7). |
 | `Loading` | `cire/ui/src/loading.tsx` | `<p role="status">` with a pulse, for a surface waiting on its data, so no surface can forget the role: a spinner nobody announces is a blank screen. `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
+| `NoticeAction` | `shared/ui/src/ui/notice.tsx` | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, and the listing view's "Open billing". One press from the sentence that says why, without a second button row under a one-line notice. |
 | `Checkbox` | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios). |
 
 **Corners here** follow host §4. The small steps this portal draws: the
 wordmark's hover wash at 6px (a nav highlight, `Wordmark`); the profile menu's panel and
 rows take the shared menu's 10px and 6px. The quote form nested in the enquiry thread's
 card is 6px too, drawn from the card's box (`cardBoxClass({ fill: "none",
-nested: true })`) with its own 16px padding. The login card takes the 16px card
+nested: true })`) with its own 16px padding, and so is each plan card in the
+billing view. The login card takes the 16px card
 corner. The thread's messages and reply box are `MessageThread`'s, drawn as host
 §7, An enquiry thread, says; this portal adds no corner of its own to them. The round marks — the avatar, the
 haptics switch — are `rounded-full`.
@@ -199,6 +237,55 @@ and the sign-in card in Chromium at 390 and 1440px, light and dark, measures
 each box and the quote form's label, and writes each picture to
 `e2e-artifacts/cire-surfaces/vendor/`.
 
+**The billing view** is one `Card`: the organisation's name as its heading,
+with a `Chip` beside it naming the state, then one sentence of where Vendor Pro
+stands, then what the vendor can do about it. The chip's tone and word per
+state (`CHIP` in `BillingPanel.tsx`):
+
+| State | Tone | Word |
+| --- | --- | --- |
+| No subscription | `neutral` | free |
+| Trial | `accent` | trial |
+| Subscribed, or given Vendor Pro by Cire | `success` | vendor pro |
+| Cancelled at the period's end | `pending` | ending |
+| Past due, inside its grace | `pending` | payment due |
+| Off until the Stripe portal sorts it out | `danger` | on hold |
+| Ended | `neutral` | ended |
+
+Plans show only where there is nothing to manage instead: free, ended, or
+given by Cire. Each plan is a nested card with its price as a `Stat` ("A$49",
+"a month + GST") and an outline "Subscribe"; the list is an `auto-grid` at a
+13rem minimum, so the two cards sit side by side where both fit and one above
+the other on a phone. A "Plans" `Eyebrow` leads the list and names it.
+Where the catalogue lists more than one currency, a `SegmentedTabs` radio
+beside the eyebrow chooses it; an organisation that has paid before is held
+to that currency, and a line says so instead of the radio. "Manage billing"
+shows whenever the organisation has any subscription, past or present:
+`primary` when the payment needs fixing (past due, on hold), `quiet` under the
+plans, `outline` otherwise. One request runs at a time, and its button reads
+"Opening Stripe…" while it does. A member who is not an admin sees every
+button off and the line "An organisation admin manages billing." A plan list
+with nothing on offer is an `EmptyState`, "No plans on offer", naming the
+currency a lapsed organisation is held to; it has no action, since the vendor
+can do nothing to fill it. Back from
+Checkout, the state line and chip give way to "Confirming your subscription…"
+until a read finds the subscription held; Stripe still confirming after the
+poll is an `info` notice with "Check again", never a claim that it is on.
+Checkout closed and the return from the Stripe portal are small `info`
+notices, the second ending in "Refresh". Every line of a return sits in one
+`role="status"` region that stays mounted until the vendor reads again, so
+each outcome replaces "Confirming…" inside it and is announced.
+
+`tests/components/billing.browser.test.tsx` draws the billing view in Chromium
+in every state above, plus a member, no plan on offer, the return from the
+Stripe portal, a return still confirming and the listing view's past-due line,
+at 390 and 1280px, light and dark, on a pinned clock so the dates are the same
+on any day. It checks nothing runs off the screen, the strip names the view
+shown, every action is a pill, the plan cards sit side by side only at 1280px,
+and each plan card's corner is 6px, and writes each picture to
+`e2e-artifacts/cire-billing/vendor/`. It also opens a return for an
+organisation the vendor is not in, which must land on the picker.
+
 `tests/components/soft-shapes.browser.test.tsx` renders the dashboard's listing
 editor in Chromium at 390 and 1440px, light and dark, and measures the computed
 corners: "Save listing" and "← All organisations" pills, every text field and
@@ -219,9 +306,13 @@ never carries a meaning on its own.
 > **The container is continuous; only its contents change.**
 
 `VendorApp` holds one `createAutoSize` frame around the whole panel. Switching
-view, picking an organisation, and opening an enquiry are all content swaps
-inside it: the frame animates between heights and the new contents fade up
-(`panel-in`), and nothing in the top bar moves.
+view, picking an organisation, opening an enquiry, and moving between an
+organisation's Listing and Billing are all content swaps inside it: the frame
+animates between heights and the new contents fade up (`panel-in`), and
+nothing in the top bar moves. Inside an organisation the fade starts with the
+first switch, as host §4's `view-arrive` does: the view that opens with the
+organisation arrives with it, and the view it replaces goes at once. Notices
+and states inside the billing view arrive at once, as every `Notice` does.
 
 `createAutoSize` holds nothing at rest — no pixel height survives the
 transition — so a resized window or a late font never fights a stale number.

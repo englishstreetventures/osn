@@ -223,7 +223,7 @@ The claim and listing routes, `createVendorPortalRoutes` in [`vendor-portal.ts`]
 
 ## Vendor billing
 
-A vendor organisation subscribes to Cire Vendor Pro (`vendor_pro`) through the billing Worker ([[billing-api]]). With `VENDOR_BILLING_ENFORCED` on, a new enquiry to a listing an organisation owns asks billing first: one to a subscriber opens a thread as above, and one to any other organisation goes to the listing's address by email, with the couple's address, after the composer has told the couple so. The flags, the billing routes, the vendor gate, what the couple sees, the email retries and the launch order are in [[cire-vendor-billing]].
+A vendor organisation subscribes to Cire Vendor Pro (`vendor_pro`) through the billing Worker ([[billing-api]]). With `VENDOR_BILLING_ENFORCED` on, a new enquiry to a listing an organisation owns asks billing first: one to a subscriber opens a thread as above, and one to any other organisation goes to the listing's address by email, with the couple's address, after the composer has told the couple so. The flags, the billing routes, the vendor gate, what the couple sees, the portal's billing view, the email retries and the launch order are in [[cire-vendor-billing]].
 
 ---
 
@@ -238,6 +238,7 @@ The vendor self-service portal (`vendor.cireweddings.com`) is a static Astro + S
 | Sign-in | `/login` | `@cire/ui`'s `SignInCard`, the host portal's page but for the portal's name ("Cire · Vendor portal"). One button. `SignInPanel` calls `startSignIn` from `@shared/rp-auth` — a top-level navigation to cire-api's `/api/auth/oidc/start` — and the passkey ceremony happens on musubi's own origin. A second "Create account with musubi" button (`startCreateAccount`, the same call plus `prompt=create`) was removed 2026-08-06: only the issuer knows whether this person already has an account, its sign-in screen carries its own "No account yet? Create one", and asking here just made cire guess. On mount the panel also calls `resumeSession`, which asks `GET /api/auth/session` behind the rendered page and sends a vendor who still holds a cire session to the page they were bounced off (`?returnTo`, a same-origin path) or the dashboard — the button shows either way. After the press it reads "Connecting to musubi…", and a declined or failed sign-in comes back to this page with its notice |
 | Org picker | `/` (authenticated, no listing) | `OrgPicker` island — lists the vendor's existing OSN orgs; on pick, transitions to the listing editor. **The portal does NOT create organisations** — an org is an OSN account-level entity created in the OSN app. A vendor with no org sees an `EmptyState` and must create one in musubi first. _Follow-up closed 2026-08-06:_ the empty state is now a **link** to `PUBLIC_OSN_ACCOUNT_URL`/settings/organisations, not two paragraphs of instructions with nothing to click. |
 | Listing editor | `/` (authenticated, listing found) | `ListingEditor` island — loads the vendor's directory listing via `GET /api/vendor/listing` and lets them update name, description, category, website URL; saves via `PUT /api/vendor/listing` |
+| Organisation billing | `/#/orgs/<id>/billing` (authenticated) | `BillingPanel`, the open organisation's Billing view beside its listing, picked from a strip: Vendor Pro's state, its plans and "Manage billing", and where Stripe sends the vendor back. See [[cire-vendor-billing#What the vendor sees]] |
 | Claim landing | `/claim` | `ClaimApp` island — renders a claim preview (listing name + organiser) from `GET /api/vendor/claim/preview?token=<raw>`; on "Accept" calls `POST /api/vendor/claim` with the raw token + selected org id; strips the token from the URL via `history.replaceState` immediately on mount (**token-strip**). Sign-in is a redirect to musubi and back, which unloads the page, so the token waits in `sessionStorage` until the claim lands, then goes |
 
 ### API surface
@@ -361,7 +362,7 @@ Still open.
 - [[cire-checklist-tasks]] — tasks that vendor bookings will tick (deferred linkage)
 - [[arc-tokens]] — ARC token pattern used by the `org:read` bridge
 - [[billing-api]] — the billing Worker the vendor gate and the billing routes ask
-- [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate and what the couple sees
+- [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate, what the couple sees and the portal's billing view
 - [[compliance/data-map]] — vendor contact PII fields
 - [[compliance/retention]] — vendor data retention rows
 - [[production-deploy]] — §6.2 cire-api ARC key re-registration with `org:read`

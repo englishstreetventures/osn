@@ -1129,6 +1129,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
             orgMembership: vendorOrgMembership,
             vendorPortalOrigin,
             inrEnabled: vendorBillingInrEnabled,
+            enforced: vendorBillingEnforced,
             limiter: vendorBillingLimiter,
           })
         : new Elysia(),

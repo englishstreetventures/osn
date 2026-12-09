@@ -6,6 +6,7 @@ import {
   appEnrollments,
   deletionJobs,
   handleHolds,
+  organisationBillingForgets,
   organisationMembers,
   organisations,
   passkeys,
@@ -159,6 +160,14 @@ const accountGone = async (accountId: string) =>
   (await db.select().from(accounts).where(eq(accounts.id, accountId))).length === 0;
 
 const action = (orgId: string) => `osn:organisation:${orgId}`;
+
+const forgetQueued = async (orgId: string) =>
+  (
+    await db
+      .select()
+      .from(organisationBillingForgets)
+      .where(eq(organisationBillingForgets.organisationId, orgId))
+  ).length === 1;
 
 describe("an account enrolled in an app, hard-deleted on D1", () => {
   it("D1 refuses to delete an account while an app enrolment row names it", async () => {
@@ -353,6 +362,37 @@ describe("an account that owns organisations, hard-deleted on D1 with foreign ke
     expect(await orgState(orgId)).toEqual({ gone: true, members: 0 });
     expect(await accountGone(bob.accountId)).toBe(false);
   });
+
+  it("queues the billing forget of the organisation it deletes, in the batch, and not of the one it passes on", async () => {
+    const owner = await person("d1owner6");
+    const bob = await person("d1bob6");
+    const deleted = await organisation(owner.profileId, "d1org6a", []);
+    const passed = await organisation(owner.profileId, "d1org6b", [
+      { profileId: bob.profileId, role: "admin", joined: 10 },
+    ]);
+
+    const result = await purge(owner.accountId);
+
+    expect(result.orgsDeleted).toBe(1);
+    expect(await forgetQueued(deleted)).toBe(true);
+    expect(await forgetQueued(passed)).toBe(false);
+  });
+});
+
+describe("the owner's delete of an organisation, on D1", () => {
+  const orgs = createOrganisationService({ heldHandleDigest: digest });
+
+  it("deletes it and queues its billing forget in one batch, and nothing for another", async () => {
+    const owner = await person("d1deleter1");
+    const orgId = await organisation(owner.profileId, "d1delorg1", []);
+    const bystander = await organisation(owner.profileId, "d1delorg2", []);
+
+    await run(orgs.deleteOrganisation(orgId, owner.profileId));
+
+    expect(await orgState(orgId)).toEqual({ gone: true, members: 0 });
+    expect(await forgetQueued(orgId)).toBe(true);
+    expect(await forgetQueued(bystander)).toBe(false);
+  });
 });
 
 describe("two deletions of one account at once on D1", () => {
@@ -514,6 +554,7 @@ describe("a decline of an organisation received by succession, on D1", () => {
       ownerId: bob.profileId,
       members: [{ profileId: bob.profileId, role: "admin" }],
     });
+    expect(await forgetQueued(orgId)).toBe(false);
   });
 
   it("deletes it in one batch when no one else could take it", async () => {
@@ -523,7 +564,9 @@ describe("a decline of an organisation received by succession, on D1", () => {
 
     expect(await run(orgs.declineOwnership("d1heirorg2", heir.profileId))).toEqual({
       outcome: "deleted",
+      orgId,
     });
     expect(await orgState(orgId)).toEqual({ gone: true, members: 0 });
+    expect(await forgetQueued(orgId)).toBe(true);
   });
 });

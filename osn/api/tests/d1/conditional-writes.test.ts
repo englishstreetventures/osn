@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from "bu
 import type { D1Database as DrizzleD1 } from "@cloudflare/workers-types";
 import {
   accounts,
+  appEnrollments,
   connections,
   deletionJobs,
   emailChanges,
@@ -16,7 +17,7 @@ import { Db } from "@osn/db/service";
 import { createSchemaSql } from "@osn/db/testing";
 import { createD1Db } from "@shared/db-utils";
 import { type EmailService, makeLogEmailLive } from "@shared/email";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -26,7 +27,7 @@ import {
   requestErasure,
   runFanOutRetrySweep,
 } from "../../src/services/account-erasure";
-import { joinApp } from "../../src/services/app-enrollments";
+import { joinApp, leaveApp } from "../../src/services/app-enrollments";
 import { createAuthService } from "../../src/services/auth";
 import { createGraphService } from "../../src/services/graph";
 import { createOrganisationService } from "../../src/services/organisation";
@@ -544,5 +545,18 @@ describe("erasure cancel and purge on D1", () => {
         ),
       );
     expect(events).toHaveLength(1);
+  });
+
+  it("a leave while the deletion is pending stays left after the cancel", async () => {
+    const { accountId } = await scheduled("ced1leave");
+
+    expect(await run(leaveApp(accountId, "pulse"))).toEqual({ closed: true });
+    expect(await run(cancelErasure(accountId))).toEqual({ cancelled: true });
+
+    const open = await db
+      .select({ app: appEnrollments.app })
+      .from(appEnrollments)
+      .where(and(eq(appEnrollments.accountId, accountId), isNull(appEnrollments.leftAt)));
+    expect(open).toEqual([{ app: "zap" }]);
   });
 });

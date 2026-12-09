@@ -126,6 +126,7 @@ export const OSN_METRICS = {
   graphBlockOps: "osn.graph.block.operations",
   orgOps: "osn.org.operations",
   orgMemberOps: "osn.org.member.operations",
+  orgBillingForgets: "osn.org.billing.forgets",
   profileSwitchAttempts: "osn.auth.profile_switch.attempts",
   profileCrudOps: "osn.profile.crud.operations",
   profileCrudDuration: "osn.profile.crud.duration",
@@ -1300,6 +1301,19 @@ type DeletionAppCallAttrs = {
  * passed it to another member, or deleted it.
  */
 export type DeletionOrganisationOutcome = "transferred" | "deleted";
+/**
+ * What came of one queued billing forget: the Worker forgot a customer, held
+ * none, answered `unavailable`, refused it otherwise, failed (threw, timed out
+ * or answered outside the contract), or the tier has no binding or issuer.
+ */
+export type OrgBillingForgetOutcome =
+  | "forgotten"
+  | "none_held"
+  | "unavailable"
+  | "refused"
+  | "failed"
+  | "not_configured";
+type OrgBillingForgetAttrs = { outcome: OrgBillingForgetOutcome };
 type DeletionOrganisationAttrs = { outcome: DeletionOrganisationOutcome };
 type AppEnrollmentJoinedAttrs = { app: AppEnrollmentApp };
 type AppEnrollmentLeftAttrs = { app: AppEnrollmentApp; result: Result };
@@ -1388,6 +1402,12 @@ const accountDeletionOrganisation = createCounter<DeletionOrganisationAttrs>({
   unit: "{organisation}",
 });
 
+const orgBillingForgets = createCounter<OrgBillingForgetAttrs>({
+  name: OSN_METRICS.orgBillingForgets,
+  description: "Queued billing forgets of deleted organisations, by outcome",
+  unit: "{organisation}",
+});
+
 const appEnrollmentJoined = createCounter<AppEnrollmentJoinedAttrs>({
   name: OSN_METRICS.appEnrollmentJoined,
   description: "App enrollment rows created (lazy provisioning on first authenticated app call)",
@@ -1396,7 +1416,7 @@ const appEnrollmentJoined = createCounter<AppEnrollmentJoinedAttrs>({
 
 const appEnrollmentLeft = createCounter<AppEnrollmentLeftAttrs>({
   name: OSN_METRICS.appEnrollmentLeft,
-  description: "App enrollments closed (Flow B leave-app or Flow A cascade)",
+  description: "App enrollment rows closed by an app's leave; result error counts failed leaves",
   unit: "{enrollment}",
 });
 
@@ -1477,11 +1497,17 @@ export const metricAccountDeletionOrganisation = (
   count: number,
 ): void => accountDeletionOrganisation.add(count, { outcome });
 
+export const metricOrgBillingForgets = (outcome: OrgBillingForgetOutcome, count: number): void =>
+  orgBillingForgets.add(count, { outcome });
+
 export const metricAppEnrollmentJoined = (app: AppEnrollmentApp): void =>
   appEnrollmentJoined.inc({ app });
 
-export const metricAppEnrollmentLeft = (app: AppEnrollmentApp, result: Result): void =>
-  appEnrollmentLeft.inc({ app, result });
+export const metricAppEnrollmentLeft = (
+  app: AppEnrollmentApp,
+  result: Result,
+  count: number,
+): void => appEnrollmentLeft.add(count, { app, result });
 
 /**
  * Wraps a deletion phase Effect with span + duration histogram. Counter

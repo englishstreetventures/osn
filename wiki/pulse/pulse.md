@@ -248,7 +248,7 @@ A leave-Pulse cancel unschedules the host's events only while its leave job stil
 
 ### Enrolment notices
 
-osn-api keeps an `app_enrollments` row for each app an account uses: an OSN account deletion closes them and its cancel reopens them, while the deletion's fan-out reaches every app whatever they say ([[account-deletion]]). Pulse tells it the account joined (the first onboarding completion, a restore, a profile Pulse maps while the last ask is `left`) or left (the leave of the account's last profile that uses Pulse), from one row per account in `pulse_enrollment_notices` ([`services/enrollmentNotices.ts`](../../pulse/api/src/services/enrollmentNotices.ts)):
+osn-api keeps an `app_enrollments` row for each app an account uses: an OSN account deletion closes them and its cancel reopens them, while the deletion's fan-out reaches every app whatever they say ([[account-deletion]]). An account holds at most one open row per app: a partial unique index refuses a second, and a join opens a row only when the account has no open one in that app, checked in the insert's own statement, so two joins at once open one; a leave closes every open row of the account in that app, and one made while an OSN deletion is pending keeps the row closed through a cancel ([`osn/api/src/services/app-enrollments.ts`](../../osn/api/src/services/app-enrollments.ts)). Pulse tells it the account joined (the first onboarding completion, a restore, a profile Pulse maps while the last ask is `left`) or left (the leave of the account's last profile that uses Pulse), from one row per account in `pulse_enrollment_notices` ([`services/enrollmentNotices.ts`](../../pulse/api/src/services/enrollmentNotices.ts)):
 
 | Column | Holds |
 |---|---|
@@ -269,9 +269,8 @@ Limits:
 
 - Only the Bun host runs the sweep, every six hours by default and not at boot, skipping a turn while the last pass still runs; the Worker runs none (englishstreetventures/osn#644). A host restarted more often than that settles nothing, and its leaves reach the hard delete unsettled and count as `abandoned` though osn-api may have them.
 - osn-api answers a join for an account whose OSN deletion is pending with 2xx and `enrolled: false`, and Pulse settles it. A cancel of that deletion reopens only the enrolments the deletion closed.
-- Pulse hears of no OSN profile deletion, so a mapped profile counts as one that uses Pulse until its own leave's hard delete or the account's erasure. Pulse maps a profile on its first onboarding read or completion, or on its leave; a profile that has done none of these does not count.
+- Pulse hears of no OSN profile deletion, so a mapped profile counts as one that uses Pulse until its own leave's hard delete or the account's erasure (englishstreetventures/osn#2768). Pulse maps a profile on its first onboarding read or completion, or on its leave; a profile that has done none of these does not count.
 - Only the Bun host runs the hard delete, so only there does a standing `left` turn into a `joined` when another profile uses Pulse. The joins written with the change itself (a first mapping, onboarding, a restore) run on every host.
-- Two joins at once can open two osn-api rows (englishstreetventures/osn#2727).
 - On bun:sqlite a batch runs one statement at a time, so a crash between a leave job's write and its ask can leave them apart; a D1 batch is atomic.
 
 The Bun host (`src/local.ts`) runs the sweepers in one process. Their writes are per row and idempotent, so one host is safe; several would need a lock between them. The E2E stack binds the host to a loopback address, since the secrets it hands it are committed placeholders.

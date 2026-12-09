@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import {
   adoptedBucketOf,
+  BILLING_ERASURE,
   adoptedWorkerOf,
   declaredDomains,
   notAHost,
@@ -24,6 +25,7 @@ import {
   type ResourceKinds,
   type RetainedBucketInput,
   type RetainedD1Input,
+  type ServiceTarget,
   type SiteMode,
   type SiteSurface,
   type SiteWorkerInput,
@@ -34,6 +36,7 @@ import {
 export type BindingDescription =
   | { readonly kind: "d1" }
   | { readonly kind: "r2" }
+  | { readonly kind: "service"; readonly target: ServiceTarget }
   | { readonly kind: "durable-object"; readonly className: string }
   | {
       readonly kind: "ratelimit";
@@ -205,8 +208,9 @@ export function deletionAppVars(hosts: StageHosts): DeletionAppVars {
 
 /**
  * Each musubi API Worker's logical id, the dev one, which keys its state row
- * on every stage. `BillingApi` is also the id a product's service binding
- * names in this stack (`BILLING_SERVICE`).
+ * on every stage. `BillingApi` is also the id a service binding names in this
+ * stack: a product's, from another stack (`BILLING_SERVICE`), and osn-api's,
+ * from this one (`BILLING_ERASURE`).
  */
 export const API_LOGICAL_IDS = {
   osn_api: "OsnApi",
@@ -294,11 +298,13 @@ export function musubiProductionApis(input: {
         CIRE_OIDC_CLIENT_ID: "cid_cire",
         ...deletionAppVars(hosts),
         OSN_DELETION_FANOUT_MAX_JOBS: "50",
+        OSN_BILLING_FORGET_MAX_PASSES: "3",
       },
       bindings: {
         DB: { kind: "d1" },
         DELETION_RECORDS: { kind: "r2" },
         COORDINATION: { kind: "durable-object", className: "CoordinationStore" },
+        BILLING: { kind: "service", target: BILLING_ERASURE },
         ...Object.fromEntries(
           PRODUCTION_RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,
@@ -512,6 +518,7 @@ export function musubiDeclaration(input: {
         DB: { kind: "d1" },
         DELETION_RECORDS: { kind: "r2" },
         COORDINATION: { kind: "durable-object", className: "CoordinationStore" },
+        BILLING: { kind: "service", target: BILLING_ERASURE },
         ...Object.fromEntries(
           RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,
