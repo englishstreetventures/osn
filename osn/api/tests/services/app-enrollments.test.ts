@@ -17,7 +17,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** A test database whose statements can be held ({@link holdQueries}). */
 function held() {
   const { db, email } = createTestLayerWithSqlite();
   const queries = holdQueries(db);
@@ -43,7 +42,6 @@ const seedAccount = Effect.gen(function* () {
   return accountId;
 });
 
-/** The apps of `accountId`'s open enrolment rows, one entry per row. */
 const openRows = (accountId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -57,7 +55,6 @@ const openRows = (accountId: string) =>
     return rows.map((row) => row.app);
   });
 
-/** The `left_at` of the enrolment row `id`. */
 const leftAtOf = (id: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -76,7 +73,6 @@ describe("app enrolments", () => {
     return Effect.gen(function* () {
       const accountId = yield* seedAccount;
 
-      // The first join waits at its insert while the second runs to the end.
       const insert = h.hold(/^insert into "app_enrollments"/);
       const first = yield* Effect.forkChild(joinApp(accountId, "pulse"));
       yield* Effect.promise(() => insert.reached);
@@ -91,7 +87,6 @@ describe("app enrolments", () => {
   it.effect(
     "one leave closes every open row of the account and app, and leaves closed rows and other apps' as they are",
     () => {
-      // Two open rows of one app, as a database held before the unique index.
       const { layer, sqlite } = createTestLayerWithSqlite();
       sqlite.run("DROP INDEX app_enrollments_active_idx");
       return Effect.gen(function* () {
@@ -112,7 +107,6 @@ describe("app enrolments", () => {
         expect(yield* leftAtOf("aenr_pulse_closed")).toBe(95);
         expect(left).toHaveBeenLastCalledWith("pulse", "ok", 2);
 
-        // Nothing open is left to close, and the counter adds nothing.
         expect(yield* leaveApp(accountId, "pulse")).toEqual({ closed: false });
         expect(left).toHaveBeenLastCalledWith("pulse", "ok", 0);
       }).pipe(Effect.provide(layer));
@@ -121,8 +115,6 @@ describe("app enrolments", () => {
 
   it.effect("a leave while the account's deletion is pending stays left after a cancel", () =>
     Effect.gen(function* () {
-      // The leave lands in the soft delete's own second, the time the cancel
-      // reopens rows by.
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
       const accountId = yield* seedAccount;
