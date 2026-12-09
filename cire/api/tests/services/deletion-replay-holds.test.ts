@@ -9,6 +9,7 @@ import type { Db } from "../../src/db";
 import { RESTORE_WINDOW_S } from "../../src/db/live-wedding";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { runCire } from "../../src/observability";
 import {
   CIRE_HOLD_REASONS,
   HELD_WEDDING_KIND,
@@ -18,6 +19,7 @@ import {
   releaseWeddingHolds,
   WeddingHoldError,
 } from "../../src/services/deletion-replay-holds";
+import { captureSpans } from "../test-helpers/capture-spans";
 import { insertWedding } from "../test-helpers/wedding";
 
 const S = 1_000;
@@ -342,5 +344,38 @@ describe("a statement that fails", () => {
       expect({ tag: error._tag, op: error.op }).toEqual({ tag: "WeddingHoldError", op });
       expect(error.cause).toBeInstanceOf(Error);
     }
+  });
+});
+
+describe("the spans", () => {
+  it("names each call's span, flags a dry run where a call has one, and carries no wedding id or key", async () => {
+    const db = createDb(":memory:");
+    wedding(db, "wed_span", SINCE_S - DAY_S);
+    let key = "";
+    const spans = await captureSpans(() =>
+      runCire(
+        Effect.gen(function* () {
+          yield* placeWeddingHolds(SINCE_MS, UNTIL_MS, true);
+          yield* placeWeddingHolds(SINCE_MS, UNTIL_MS, false);
+          yield* holdWedding("wed_span", SINCE_MS);
+          const [entry] = yield* readWeddingHolds(SINCE_MS);
+          key = entry!.key;
+          yield* releaseWeddingHolds([key], true);
+          yield* releaseWeddingHolds([key], false);
+        }).pipe(Effect.provideService(DbService, db)),
+      ),
+    );
+
+    expect(spans.filter((span) => span.name.startsWith("cire.deletion_replay."))).toEqual([
+      { name: "cire.deletion_replay.place_holds", attributes: { dry_run: true } },
+      { name: "cire.deletion_replay.place_holds", attributes: { dry_run: false } },
+      { name: "cire.deletion_replay.hold_wedding", attributes: {} },
+      { name: "cire.deletion_replay.read_holds", attributes: {} },
+      { name: "cire.deletion_replay.release_holds", attributes: { dry_run: true } },
+      { name: "cire.deletion_replay.release_holds", attributes: { dry_run: false } },
+    ]);
+    expect(key).toMatch(HEX_KEY);
+    expect(JSON.stringify(spans)).not.toContain("wed_span");
+    expect(JSON.stringify(spans)).not.toContain(key);
   });
 });
