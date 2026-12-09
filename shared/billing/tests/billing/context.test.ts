@@ -94,4 +94,48 @@ describe("createBilling's checks on products", () => {
   it("refuses products with no onPurchaseChanges hook", async () => {
     await expect(build({ products: [gold] })).rejects.toThrow(/onPurchaseChanges/);
   });
+
+  it.each([
+    ["59 minutes", 59 * 60_000],
+    ["23 h 50 min and 1 ms", (23 * 60 + 50) * 60_000 + 1],
+  ])("refuses a purchase session of %s", async (_, purchaseSessionMs) => {
+    await expect(build({ tuning: { purchaseSessionMs } })).rejects.toThrow(/purchaseSessionMs/);
+  });
+
+  it.each([
+    ["60 minutes", 60 * 60_000],
+    ["23 h 50 min", (23 * 60 + 50) * 60_000],
+  ])("accepts a purchase session of %s", async (_, purchaseSessionMs) => {
+    expect(await build({ tuning: { purchaseSessionMs } })).toBeDefined();
+  });
+
+  it("accepts the default tuning with products", async () => {
+    expect(await build({ products: [gold], hooks: { onPurchaseChanges } })).toBeDefined();
+  });
+
+  it("refuses, with products, an event lease no longer than the webhook budget", async () => {
+    await expect(
+      build({
+        products: [gold],
+        hooks: { onPurchaseChanges },
+        tuning: { eventLeaseMs: 18_000, webhookBudgetMs: 18_000 },
+      }),
+    ).rejects.toThrow(/eventLeaseMs must exceed webhookBudgetMs/);
+  });
+
+  it("refuses, with products, a webhook budget no longer than the purchase hook's timeout", async () => {
+    await expect(
+      build({
+        products: [gold],
+        hooks: { onPurchaseChanges },
+        tuning: { webhookBudgetMs: 3_000, purchaseHookTimeoutMs: 3_000 },
+      }),
+    ).rejects.toThrow(/webhookBudgetMs must exceed purchaseHookTimeoutMs/);
+  });
+
+  it("leaves the webhook budget unchecked without products", async () => {
+    expect(
+      await build({ tuning: { eventLeaseMs: 18_000, webhookBudgetMs: 18_000 } }),
+    ).toBeDefined();
+  });
 });

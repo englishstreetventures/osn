@@ -24,8 +24,11 @@ import type { BillingStorage } from "../storage/port";
 /**
  * Timings, with defaults sized to fit a webhook inside Stripe's 20 s. Every
  * value is a finite number above zero, and `createBilling` throws unless
- * `leaseMs` exceeds `hookTimeoutMs + accessBudgetMs` and `eventLeaseMs` exceeds
- * that plus one provider call (`BillingProvider.callTimeoutMs`).
+ * `leaseMs` exceeds `hookTimeoutMs + accessBudgetMs`, `eventLeaseMs` exceeds
+ * that plus one provider call (`BillingProvider.callTimeoutMs`), and
+ * `purchaseSessionMs` is within its bounds. With products it also throws
+ * unless `eventLeaseMs` exceeds `webhookBudgetMs`, and that exceeds
+ * `purchaseHookTimeoutMs`.
  */
 export interface Tuning {
   /** How long an access lease lasts. Longer than the hook timeout plus the budget. */
@@ -56,6 +59,32 @@ export interface Tuning {
   /** An active period not yet confirmed paid is reconciled once older than the first, until the second. */
   readonly unconfirmedMinAgeMs: number;
   readonly unconfirmedMaxAgeMs: number;
+  /**
+   * How long a purchase's Checkout page stays open, fixed on the purchase when
+   * it is first started. Between 60 min and 23 h 50 min: Stripe allows 30 min
+   * to 24 h from its own clock.
+   */
+  readonly purchaseSessionMs: number;
+  /** A refund whose create failed or is still pending is tried again after this. */
+  readonly refundRetryMs: number;
+  /** A refund not succeeded this long after it was asked for is reported `refund_failed`. */
+  readonly refundGiveUpMs: number;
+  /** An open purchase whose page Stripe still calls open past its expiry is checked again after this. */
+  readonly openCheckRetryMs: number;
+  /** For this long after a purchase's status changes, it is sent again every `resendEarlyGapMs`. */
+  readonly resendEarlyWindowMs: number;
+  readonly resendEarlyGapMs: number;
+  /** After the early window, an unacknowledged purchase is sent again every this long. */
+  readonly resendLateGapMs: number;
+  /** An unacknowledged purchase this long after its status changed is logged and counted as stuck. */
+  readonly stuckAfterMs: number;
+  /**
+   * The most a purchase event's handling may take from receipt, inside
+   * Stripe's 20 s. Every Stripe call and the purchase hook fit in what is left.
+   */
+  readonly webhookBudgetMs: number;
+  /** The most `onPurchaseChanges` may take. */
+  readonly purchaseHookTimeoutMs: number;
 }
 
 export const DEFAULT_TUNING: Tuning = {
@@ -75,6 +104,16 @@ export const DEFAULT_TUNING: Tuning = {
   reconcileRetryMs: 60 * 60_000,
   unconfirmedMinAgeMs: 2 * 60 * 60_000,
   unconfirmedMaxAgeMs: 7 * 24 * 60 * 60_000,
+  purchaseSessionMs: 23 * 60 * 60_000,
+  refundRetryMs: 60 * 60_000,
+  refundGiveUpMs: 13 * 24 * 60 * 60_000,
+  openCheckRetryMs: 60 * 60_000,
+  resendEarlyWindowMs: 2 * 60 * 60_000,
+  resendEarlyGapMs: 15 * 60_000,
+  resendLateGapMs: 6 * 60 * 60_000,
+  stuckAfterMs: 48 * 60 * 60_000,
+  webhookBudgetMs: 18_000,
+  purchaseHookTimeoutMs: 3_000,
 };
 
 export interface PaidPeriodStatus {

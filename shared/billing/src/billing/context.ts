@@ -15,6 +15,9 @@ import {
 
 export type PurchaseChangesHook = NonNullable<BillingHooks<string, string>["onPurchaseChanges"]>;
 
+const PURCHASE_SESSION_MIN_MS = 60 * 60_000;
+const PURCHASE_SESSION_MAX_MS = (23 * 60 + 50) * 60_000;
+
 /** Everything a billing instance's modules share, resolved once at `createBilling`. */
 export interface BillingContext {
   readonly plans: readonly AnyPlan[];
@@ -77,6 +80,12 @@ export function createContext(input: {
       "tuning.eventLeaseMs must exceed hookTimeoutMs + accessBudgetMs + the provider's callTimeoutMs",
     );
   }
+  if (
+    tuning.purchaseSessionMs < PURCHASE_SESSION_MIN_MS ||
+    tuning.purchaseSessionMs > PURCHASE_SESSION_MAX_MS
+  ) {
+    throw new Error("tuning.purchaseSessionMs must be between 60 min and 23 h 50 min");
+  }
   const returnOrigins = new Set<string>();
   for (const origin of input.returnOrigins) {
     if (originOf(origin) !== origin) {
@@ -88,6 +97,14 @@ export function createContext(input: {
   const selling = input.products.length > 0;
   if (selling && input.onPurchaseChanges === undefined) {
     throw new Error("products need hooks.onPurchaseChanges, or a purchase change reaches no one");
+  }
+  if (selling && tuning.eventLeaseMs <= tuning.webhookBudgetMs) {
+    throw new Error("tuning.eventLeaseMs must exceed webhookBudgetMs when products are configured");
+  }
+  if (selling && tuning.webhookBudgetMs <= tuning.purchaseHookTimeoutMs) {
+    throw new Error(
+      "tuning.webhookBudgetMs must exceed purchaseHookTimeoutMs when products are configured",
+    );
   }
   const features = new Set<string>();
   for (const plan of input.plans) for (const feature of plan.features) features.add(feature.id);
