@@ -90,8 +90,9 @@ export const CIRE_REPLAY_STATEMENT_BUDGET = 40;
 export const CIRE_REPLAY_RELEASE_MAX = 200;
 
 /**
- * What the statements this module sends cost, charged to a subject before it
- * runs, live or dry; the erasure's stages cost `REPLAY_ERASURE_COST`.
+ * What the statements this module sends cost on a live call, charged to a
+ * subject before it runs; the erasure's stages cost `REPLAY_ERASURE_COST`. A
+ * dry call charges {@link CIRE_REPLAY_DRY_COST} instead.
  */
 export const CIRE_REPLAY_COST = {
   /** A wedding's read, the write of its end state, and its hold. */
@@ -104,6 +105,17 @@ export const CIRE_REPLAY_COST = {
   holdDeleted: 1,
   /** The read of the deleters the clean-up's "no seat left" guard kept. */
   deletersKept: 1,
+} as const;
+
+/**
+ * What a dry call charges a subject: the reads it sends. A wedding and a guest
+ * each read their row once; an account reads once for each stage it has, and
+ * places no hold.
+ */
+export const CIRE_REPLAY_DRY_COST = {
+  wedding: 1,
+  guest: 1,
+  accountStage: 1,
 } as const;
 
 /**
@@ -292,6 +304,7 @@ interface AccountPlan {
   readonly linkProfiles: ReadonlyArray<string> | null;
   readonly needsOperator: ReadonlyMap<string, CireReplayReason>;
   readonly cost: number;
+  readonly dryCost: number;
 }
 
 const isErasure = (entry: ReadRecord<AccountRecord>): entry is ReadRecord<ErasureRecord> =>
@@ -378,6 +391,17 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
         : CIRE_REPLAY_COST.deletersKept) +
     (sessionProfiles.length > 0 ? REPLAY_ERASURE_COST.endSessions : 0) +
     (linkProfiles === null ? 0 : REPLAY_ERASURE_COST.removeGuestLinks);
+  const dryCost =
+    CIRE_REPLAY_DRY_COST.accountStage *
+    [
+      deletes.length > 0,
+      seats.size > 0,
+      settledLater.length > 0,
+      cleanUp !== null,
+      sessionProfiles.length > 0,
+      finishedProfiles.length > 0 || cleanUp !== null,
+      linkProfiles !== null,
+    ].filter(Boolean).length;
 
   return {
     deletes,
@@ -393,6 +417,7 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
     linkProfiles,
     needsOperator,
     cost,
+    dryCost,
   };
 }
 
@@ -558,7 +583,8 @@ const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) 
       }
       return { spent: 0, stoppedAt: null };
     }
-    if (plan.cost > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
+    const charge = step.dryRun ? plan.dryCost : plan.cost;
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
 
     const ran: AccountRun = step.dryRun
       ? yield* dryAccount(accountId, plan, step.untilMs)
@@ -589,7 +615,7 @@ const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) 
       const { key, kind } = plan.cleanUp;
       step.toOperator({ key, kind, reason: "deleter_kept", subject: accountId });
     }
-    return { spent: plan.cost, stoppedAt: null };
+    return { spent: charge, stoppedAt: null };
   }).pipe(
     Effect.withSpan("cire.deletion_replay.account", {
       attributes: { dry_run: step.dryRun, records: subject.records.length },
@@ -633,9 +659,8 @@ const atSeconds = (s: number | null): Date | null => (s === null ? null : new Da
 
 const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
-    if (CIRE_REPLAY_COST.wedding > step.budgetLeft) {
-      return { spent: 0, stoppedAt: subject.records[0]!.key };
-    }
+    const charge = step.dryRun ? CIRE_REPLAY_DRY_COST.wedding : CIRE_REPLAY_COST.wedding;
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
     const weddingId = idOf(subject.id);
     const db = yield* DbService;
     const [row] = yield* weddingQuery(() =>
@@ -649,7 +674,7 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       for (const { key, record } of subject.records) {
         step.record(operatorCase(key, record.kind, "refused", "refused"));
       }
-      return { spent: CIRE_REPLAY_COST.wedding, stoppedAt: null };
+      return { spent: charge, stoppedAt: null };
     }
     const start: WeddingState = {
       deletedAtS: row.deletedAt === null ? null : sec(row.deletedAt.getTime()),
@@ -704,7 +729,7 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
             : applied(key, record.kind, moves && changed),
       );
     });
-    return { spent: CIRE_REPLAY_COST.wedding, stoppedAt: null };
+    return { spent: charge, stoppedAt: null };
   }).pipe(
     Effect.withSpan("cire.deletion_replay.wedding", {
       attributes: { dry_run: step.dryRun, records: subject.records.length },
@@ -719,9 +744,8 @@ const guestQuery = <A>(query: () => A | Promise<A>) =>
 
 const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
-    if (CIRE_REPLAY_COST.guest > step.budgetLeft) {
-      return { spent: 0, stoppedAt: subject.records[0]!.key };
-    }
+    const charge = step.dryRun ? CIRE_REPLAY_DRY_COST.guest : CIRE_REPLAY_COST.guest;
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
     const guestId = idOf(subject.id);
     const newest = subject.records[subject.records.length - 1]!.record;
     const db = yield* DbService;
@@ -785,7 +809,7 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
           : applied(key, record.kind, changed),
       );
     }
-    return { spent: CIRE_REPLAY_COST.guest, stoppedAt: null };
+    return { spent: charge, stoppedAt: null };
   }).pipe(
     Effect.withSpan("cire.deletion_replay.guest", {
       attributes: { dry_run: step.dryRun, records: subject.records.length },

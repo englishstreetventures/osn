@@ -22,7 +22,11 @@ import type { Db } from "../../src/db/index";
 import { DDL } from "../../src/db/setup";
 import handler from "../../src/index";
 import { REPLAY_ERASURE_COST } from "../../src/services/account-erasure";
-import { CIRE_REPLAY_COST, CIRE_REPLAY_STATEMENT_BUDGET } from "../../src/services/deletion-replay";
+import {
+  CIRE_REPLAY_COST,
+  CIRE_REPLAY_DRY_COST,
+  CIRE_REPLAY_STATEMENT_BUDGET,
+} from "../../src/services/deletion-replay";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { ownerSeat } from "../test-helpers/wedding";
 
@@ -469,7 +473,10 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
           wedding_deleted: {
             applied: 0,
             unchanged: 0,
-            refused: Math.floor(CIRE_REPLAY_STATEMENT_BUDGET / CIRE_REPLAY_COST.wedding),
+            refused: Math.floor(
+              CIRE_REPLAY_STATEMENT_BUDGET /
+                (dryRun ? CIRE_REPLAY_DRY_COST.wedding : CIRE_REPLAY_COST.wedding),
+            ),
             needs_operator: 0,
           },
         },
