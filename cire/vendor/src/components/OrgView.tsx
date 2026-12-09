@@ -34,11 +34,6 @@ const PANES: ReadonlyArray<{ value: OrgPane; label: string }> = [
   { value: "billing", label: "Billing" },
 ];
 
-/**
- * Where a payment problem shows on the listing view, from the org view's one
- * billing read. A read that failed — the routes not mounted, billing down, a
- * limit reached — shows nothing here; only the billing view says so.
- */
 function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
   const kind = createMemo(() => {
     const read = props.billing.read();
@@ -120,8 +115,6 @@ export default function OrgView(props: {
 
       <Show when={props.pane === "billing"}>
         <div class={arrive()}>
-          {/* Its own boundary, with no fallback, so only the billing view waits
-              on its chunk. */}
           <Suspense>
             <BillingPanel orgId={props.org.id} orgName={props.org.name} billing={props.billing} />
           </Suspense>

@@ -1,8 +1,3 @@
-// The half of the billing store that leaves for Stripe: Checkout and the
-// customer portal, and the currency a lapsed organisation is held to. Only the
-// billing view (`BillingPanel`, its own chunk) uses it, so it loads with that
-// chunk rather than before the dashboard's first frame; the read, the poll and
-// the state the listing view needs stay in `billing-store.ts`.
 import { apiUrl } from "./api";
 import {
   type AuthFetch,
@@ -15,16 +10,11 @@ import {
 } from "./billing-store";
 import { rememberBillingTrip } from "./billing-trip";
 
-/** The two origins Stripe serves Checkout and the customer portal from. */
 const STRIPE_ORIGINS: ReadonlySet<string> = new Set([
   "https://checkout.stripe.com",
   "https://billing.stripe.com",
 ]);
 
-/**
- * The answered URL when its parsed origin is one of Stripe's two exactly:
- * https, that host, the default port. Anything else is not followed.
- */
 function stripeUrl(value: unknown): string {
   if (typeof value !== "string") throw new BadRedirectError();
   let url: URL;
@@ -37,14 +27,8 @@ function stripeUrl(value: unknown): string {
   return url.href;
 }
 
-/** Leave for Stripe in this tab, so its return lands back here. */
 const leaveFor = (url: string) => window.location.assign(url);
 
-/**
- * Follow a session answer to Stripe: only a Stripe URL, and only after noting
- * which organisation this tab is leaving for (`billing-trip.ts`), since the
- * return URL does not name it.
- */
 async function leaveWith(res: Response, orgId: string, go: (url: string) => void): Promise<void> {
   await ensureOk(res);
   const body = await safeJson<{ url: unknown }>(res);

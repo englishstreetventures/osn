@@ -1,7 +1,3 @@
-// One organisation's billing read, shared by its listing view and its billing
-// view: the org view reads it once as it opens, so switching between the two
-// costs no second request against the per-profile limit of ten a minute
-// cire-api keeps across every organisation (`vendor-billing.ts`).
 import { type Accessor, createSignal, onCleanup } from "solid-js";
 
 import { redirectToLogin } from "./api";
@@ -24,10 +20,6 @@ const RETURNING: ReadonlySet<string> = new Set(["done", "cancelled", "return"]);
 export const isReturning = (value: string | null): value is Returning =>
   value !== null && RETURNING.has(value);
 
-/**
- * A first read that failed in one of these ways starts no poll: the routes
- * are not there, the session has ended, or the vendor is not a member.
- */
 const NO_POLL: ReadonlySet<string> = new Set(["not_mounted", "auth", "not_org_member"]);
 
 /** The confirmation after Checkout: running, or how it ended. */
@@ -92,8 +84,6 @@ export function createOrgBilling(
     }
   }
 
-  // The poll's own abort, chained to the organisation's, so a refresh stops
-  // it rather than reading beside it.
   let stopPoll: () => void = () => {};
 
   async function confirm(first: BillingRead | undefined) {

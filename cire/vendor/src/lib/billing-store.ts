@@ -1,8 +1,3 @@
-// Data layer for an organisation's Cire Vendor Pro billing. Pure async helpers
-// over `authFetch`, as vendor-store.ts is, plus the pure reading of a billing
-// answer into the one state the screen shows. Every call goes to cire-api's
-// billing routes (`cire/api/src/routes/vendor-billing.ts`), which answer 404
-// wherever they are not mounted.
 import { isAuthExpired } from "@shared/rp-auth";
 
 import { apiUrl } from "./api";
@@ -128,7 +123,6 @@ export async function fetchBilling(
   };
 }
 
-/** Stripe statuses that end a subscription for good (`@shared/billing`'s policy). */
 const TERMINAL: ReadonlySet<string> = new Set(["canceled", "incomplete_expired"]);
 export const isOver = (subscription: BillingSubscription) => TERMINAL.has(subscription.status);
 
@@ -141,7 +135,6 @@ export type PollOutcome = "active" | "processing" | "rate_limited";
 /** After Checkout: 1s, 2s, 4s, 8s, 8s, five reads in about 23 seconds. */
 export const POLL_DELAYS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 8_000];
 
-/** Wait `ms`, or less if `signal` aborts first; true when it aborted. */
 function wait(ms: number, signal?: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve(true);
@@ -266,8 +259,6 @@ export interface BillingProblem {
   readonly message: string;
 }
 
-// The key is a server-supplied code, so the contract is an index signature and
-// the `??` below is the real miss handler.
 interface BillingMessages {
   readonly [code: string]: string;
 }

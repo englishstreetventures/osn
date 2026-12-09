@@ -15,11 +15,6 @@ import {
 import { CIRE_API_URL } from "../../src/lib/osn";
 import fixture from "../fixtures/billing-read.json";
 
-/**
- * The vendor portal's billing store, one case per way it can go wrong,
- * listed in NEW-FEAT.md before the store was written (F4-F11).
- */
-
 type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 const json = (body: unknown, status = 200) =>
@@ -43,7 +38,6 @@ const sub = (over: Partial<BillingSubscription> = {}): BillingSubscription => ({
   ...over,
 });
 
-/** A read with no subscription, no grant and no access, over the fixture's plans. */
 const free = (over: Partial<BillingRead["status"]> = {}): BillingRead => ({
   status: {
     subscriptions: [],
@@ -56,7 +50,6 @@ const free = (over: Partial<BillingRead["status"]> = {}): BillingRead => ({
   enforced: false,
 });
 
-/** A recording `authFetch` answering each call with the next of `answers`. */
 function recording(...answers: Array<Response | Error>) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const authFetch: AuthFetch = async (input, init) => {
@@ -127,7 +120,6 @@ describe("fetchBilling", () => {
       expect(message).not.toContain("_");
       expect(message.length).toBeGreaterThan(10);
     }
-    // The kinds the portal names itself have words of their own too.
     for (const err of [
       new AuthExpiredError(),
       new BadRedirectError(),
@@ -141,7 +133,6 @@ describe("fetchBilling", () => {
       expect(message).not.toContain("_");
       expect(message.length).toBeGreaterThan(10);
     }
-    // A code it does not know is not shown either.
     const strange = billingError(new BillingRequestError(409, "<b>raw_server_code</b>"));
     expect(strange.kind).toBe("unknown");
     expect(strange.message).not.toContain("raw_server_code");
@@ -385,7 +376,6 @@ describe("billingState", () => {
         NOW,
       ),
     ).toEqual({ kind: "past_due", graceEnds: new Date("2026-12-12T12:00:00.000Z") });
-    // A grant decides first: its until is the grant's, not the grace's.
     expect(
       billingState(
         free({
@@ -459,7 +449,6 @@ describe("billingState", () => {
         NOW,
       ),
     ).toEqual({ kind: "granted", until: null });
-    // A grant that ends at this very instant is over.
     expect(
       billingState(
         free({
@@ -469,7 +458,6 @@ describe("billingState", () => {
         NOW,
       ),
     ).toEqual({ kind: "free" });
-    // A grant that ran out after the read is no grant.
     expect(
       billingState(
         free({

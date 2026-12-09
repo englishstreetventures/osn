@@ -4,22 +4,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The billing view in a real engine, in every state it draws: free with the
- * gate enforced and not, trial, active, cancelling, past due, on hold, lapsed
- * and held to its past currency, given by Cire, no plan on offer, back from
- * the Stripe portal, still confirming after Checkout, and a member who is not
- * an admin — plus the listing view's past-due warning.
- *
- * Each picture is the whole dashboard, at a phone's width and a desktop's,
- * light and dark, written to `e2e-artifacts/cire-billing/vendor/` at the
- * repository root (gitignored). Each also measures what a picture can hide:
- * nothing wider than the screen, the plan cards side by side only where two
- * fit with the 6px corner of a nested box, and every action a pill. The clock
- * is pinned, so a rerun on another day draws the same dates.
- */
-
-// What the billing read answers in the case being drawn.
 let billingAnswer: unknown = null;
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -44,14 +28,11 @@ vi.mock("@shared/rp-auth/solid", async () => {
     }),
   };
 });
-// Signed in throughout, so this never fires; mocked so a slip cannot navigate
-// the test frame away.
 vi.mock("../../src/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/api")>()),
   redirectToLogin: () => {},
   signOutToLogin: async () => {},
 }));
-// The poll's five reads take 23 seconds; the confirming case draws how it ends.
 vi.mock("../../src/lib/billing-store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/billing-store")>()),
   pollUntilActive: async () => "processing" as const,
@@ -70,14 +51,10 @@ const VIEWPORTS = [
 ] as const;
 const THEMES = ["light", "dark"] as const;
 
-/** `path` resolves from this file's directory: four levels up is the repo root. */
 const shot = (name: string) => `../../../../e2e-artifacts/cire-billing/vendor/${name}.png`;
 
 const ORG = ORGS[0]!;
 
-// One instant for every run, so the dates the states print, and the pictures,
-// are the same on any day. The clock is pinned for `Date` alone: the timers
-// and animation frames the view's motion runs on keep running.
 const NOW = Date.parse("2026-12-08T09:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
 const inDays = (days: number) => new Date(NOW + days * DAY).toISOString();
@@ -124,7 +101,6 @@ function answer(
   };
 }
 
-/** A plan Stripe holds no active price for: never offered. */
 function withdrawn(plan: BillingPlan): BillingPlan {
   return { ...plan, available: false };
 }
@@ -132,11 +108,8 @@ function withdrawn(plan: BillingPlan): BillingPlan {
 interface Case {
   name: string;
   read: BillingRead;
-  /** The address the dashboard opens on; the billing view unless it says. */
   at?: string;
-  /** This tab left for Stripe on the organisation's behalf (`lib/billing-trip.ts`), so a return opens it. */
   trip?: true;
-  /** Text the drawn state must show, so a picture of the wrong state fails. */
   shows: RegExp;
   plans: boolean;
 }
@@ -271,7 +244,6 @@ const CASES: Case[] = [
   },
 ];
 
-/** The page the portal ships, in the fallback faces, once the view has landed. */
 async function renderAt(state: Case) {
   useFallbackFonts();
   billingAnswer = state.read;
@@ -289,7 +261,6 @@ async function renderAt(state: Case) {
   ));
   await screen.findByText(state.shows, {}, { timeout: 5_000 });
   await document.fonts.ready;
-  // The panel grows to the view and fades it up; read it once it has landed.
   await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
 }
 
@@ -317,10 +288,8 @@ describe("the vendor billing view, drawn", () => {
           await renderAt(state);
           expect(document.documentElement.dataset.theme).toBe(theme);
 
-          // Nothing runs off the side of the screen.
           expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(viewport.width);
 
-          // The strip names the view, and every action is a pill.
           const strip = screen.getByRole("group", { name: ORG.name });
           const current = within(strip).getByRole("button", { current: "page" });
           expect(current.textContent).toBe(
@@ -332,8 +301,6 @@ describe("the vendor billing view, drawn", () => {
             expect(pill(button)).toBe(true);
           }
 
-          // The plan cards: side by side on a desktop, one above the other on
-          // a phone, and none where the state offers no plan.
           const list = screen.queryByRole("list", { name: "Plans" });
           const [a, b] = (list ? within(list).getAllByRole("listitem") : []).map((card) =>
             card.getBoundingClientRect(),
@@ -347,7 +314,6 @@ describe("the vendor billing view, drawn", () => {
                   ? "column"
                   : "overlap";
           expect(layout).toBe(!state.plans ? "none" : viewport.width >= 1280 ? "row" : "column");
-          // Each plan card is a box nested in the billing card: the 6px corner.
           for (const card of list ? within(list).getAllByRole("listitem") : []) {
             expect(getComputedStyle(card).borderTopLeftRadius).toBe("6px");
           }
@@ -360,9 +326,6 @@ describe("the vendor billing view, drawn", () => {
   }
 });
 
-// A browser fires no `hashchange` on `replaceState`, so here, unlike in
-// happy-dom, the restore itself must end its loading line when the
-// organisation a return names is not the vendor's.
 describe("a return for an organisation the vendor is not in", () => {
   it("lands on the picker, with the address clean", async () => {
     billingAnswer = answer();

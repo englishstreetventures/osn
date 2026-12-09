@@ -30,7 +30,6 @@ import {
 import type { OrgBilling } from "../lib/org-billing";
 import { haptic } from "../lib/touch-feedback";
 
-/** The state's word on the heading's chip, and its tone. */
 const CHIP = {
   free: { tone: "neutral", word: "free" },
   trial: { tone: "accent", word: "trial" },
@@ -42,13 +41,10 @@ const CHIP = {
   granted: { tone: "success", word: "vendor pro" },
 } as const satisfies Record<BillingState["kind"], { tone: ChipTone; word: string }>;
 
-/** States in which Checkout is open: no subscription is held. */
 const OFFERS_PLANS: ReadonlySet<BillingState["kind"]> = new Set(["free", "lapsed", "granted"]);
 
-/** States where something in Stripe needs doing, so Manage billing is the commit. */
 const NEEDS_ACTION: ReadonlySet<BillingState["kind"]> = new Set(["past_due", "needs_portal"]);
 
-/** States in which a subscription is on: what a finished Checkout may announce. */
 const SUBSCRIBED: ReadonlySet<BillingState["kind"]> = new Set(["trial", "active", "cancelling"]);
 
 const DAY = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric" });
@@ -57,7 +53,6 @@ function Day(props: { date: Date }) {
   return <time datetime={props.date.toISOString()}>{DAY.format(props.date)}</time>;
 }
 
-/** A price in minor units as its currency writes it: A$49, ₹1,999, A$49.50. */
 function formatPrice(minor: number, currency: string): string {
   const digits =
     new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
@@ -70,18 +65,15 @@ function formatPrice(minor: number, currency: string): string {
   }).format(major);
 }
 
-/** How often a plan's price is charged, in words, or nothing for an interval it does not know. */
 const perInterval = (interval: string | null) =>
   interval === "month" ? "a month" : interval === "year" ? "a year" : null;
 
-/** What the price leaves out: GST in Australia, whatever tax applies elsewhere. */
 function taxWords(currency: string, taxBehavior: string | null): string {
   const tax = currency === "AUD" ? "GST" : "tax";
   if (taxBehavior === "inclusive") return `${tax} included`;
   return currency === "AUD" ? "+ GST" : "+ tax where applicable";
 }
 
-/** Every currency an available plan has an amount in, in the catalogue's order. */
 function offeredCurrencies(plans: readonly BillingPlan[]): string[] {
   const seen: string[] = [];
   for (const plan of plans) {
@@ -99,7 +91,6 @@ interface PlanCard {
   hint: string;
 }
 
-/** The words that say where the organisation stands, per state. */
 function Standing(props: { state: BillingState; enforced: boolean }) {
   const line = (children: JSX.Element) => (
     <p class="text-text text-ui-base leading-ui-normal">{children}</p>
@@ -222,7 +213,6 @@ function Standing(props: { state: BillingState; enforced: boolean }) {
   );
 }
 
-/** Why a held subscription leaves the organisation without Vendor Pro, and what to do. */
 function onHoldWords(status: string): string {
   switch (status) {
     case "unpaid":
@@ -257,7 +247,6 @@ export default function BillingPanel(props: {
   const { authFetch } = useAuth();
   const plansId = createUniqueId();
 
-  /** What is out: a plan id for Checkout, `portal` for the portal. One at a time. */
   const [pending, setPending] = createSignal<string | null>(null);
   const [actionError, setActionError] = createSignal<string | null>(null);
   const [chosenCurrency, setChosenCurrency] = createSignal<string | null>(null);
@@ -270,7 +259,6 @@ export default function BillingPanel(props: {
   const canManage = () => read()?.canManage === true;
   const busy = () => pending() !== null;
 
-  /** Back from Checkout and not yet sure: the plans and the state's words wait. */
   const confirming = () => {
     const poll = props.billing.poll();
     return poll === "polling" || poll === "processing" || poll === "rate_limited";
@@ -314,7 +302,6 @@ export default function BillingPanel(props: {
     setPending(what);
     setActionError(null);
     try {
-      // On success the page is on its way to Stripe; the buttons stay off.
       await go();
     } catch (err) {
       const problem = billingError(err);
@@ -355,8 +342,6 @@ export default function BillingPanel(props: {
           <Match when={props.billing.loading()}>
             <Loading label="Loading billing…" />
           </Match>
-          {/* The poll is reading on its schedule: a "Try again" beside it
-              would only spend the same budget. */}
           <Match when={props.billing.poll() === "polling"}>
             <Loading label="Confirming your subscription…" />
           </Match>
@@ -379,9 +364,6 @@ export default function BillingPanel(props: {
       <Show when={read() && state()}>
         {(s) => (
           <>
-            {/* Back from Stripe. One polite live region, mounted for the
-                whole return, so each outcome replaces "Confirming…" inside it
-                and a screen reader announces whether the subscription took. */}
             <Show when={props.billing.returning() !== null}>
               {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- `<output>` means the result of a calculation and is form-associated; this is a region whose words change as Stripe answers. */}
               <div role="status">
@@ -428,7 +410,6 @@ export default function BillingPanel(props: {
               <Standing state={s()} enforced={read()!.enforced} />
             </Show>
 
-            {/* A refresh that failed, with the last read still on screen. */}
             <Show when={props.billing.problem()}>
               {(problem) => (
                 <Notice tone="danger" alert size="sm">
@@ -477,9 +458,6 @@ export default function BillingPanel(props: {
                     aria-labelledby={plansId}
                     class="auto-grid list-none p-0 [--auto-grid-min:13rem]"
                   >
-                    {/* By position: the catalogue's order holds, so a new read
-                        updates each card's words in place instead of rebuilding
-                        it, and a focused Subscribe keeps its focus. */}
                     <Index each={cards()}>
                       {(card) => (
                         <li
@@ -511,7 +489,6 @@ export default function BillingPanel(props: {
               )}
             </Show>
 
-            {/* Any subscription, held or past, means a billing account with invoices to see. */}
             <Show when={read()!.status.subscriptions.length > 0}>
               <Button
                 variant={manageVariant()}
