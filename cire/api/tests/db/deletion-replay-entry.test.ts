@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
-import { organiserSessions, weddingHosts, weddingReplayHolds, weddings } from "@cire/db";
+import {
+  emailSuppressions,
+  families,
+  guests,
+  organiserSessions,
+  weddingHosts,
+  weddingReplayHolds,
+  weddings,
+} from "@cire/db";
 import {
   type DeletionRecord,
   type ErasureOutcome,
@@ -13,7 +21,7 @@ import {
   REPLAY_MAX_RECORDS,
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -27,6 +35,7 @@ import {
   CIRE_REPLAY_DRY_COST,
   CIRE_REPLAY_STATEMENT_BUDGET,
 } from "../../src/services/deletion-replay";
+import { hashGuestEmail } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { ownerSeat } from "../test-helpers/wedding";
 
@@ -52,7 +61,11 @@ const W_SHARED = "wed_shared_seed9";
 const W_KEPT = "wed_kept_seed9";
 const W_STOOD = "wed_stood_seed9";
 const W_BYSTANDER = "wed_bystander_seed9";
-const W_DELETED = ["wed_a_seed9", "wed_b_seed9", "wed_c_seed9", "wed_d_seed9"];
+const W_DELETED = ["wed_a_seed9", "wed_b_seed9"];
+const W_GUESTS = "wed_guests_seed9";
+const G_HELD = "gst_held_seed9";
+const G_GONE = "gst_gone_seed9";
+const G_ADDRESS = "ada.seed9@example.test";
 
 let mf: Miniflare;
 let d1: D1Database;
@@ -198,7 +211,15 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of ["wedding_replay_holds", "organiser_sessions", "wedding_hosts", "weddings"]) {
+  for (const table of [
+    "wedding_replay_holds",
+    "organiser_sessions",
+    "email_suppressions",
+    "guests",
+    "families",
+    "wedding_hosts",
+    "weddings",
+  ]) {
     // oxlint-disable-next-line no-await-in-loop -- children before their weddings
     await d1.prepare(`DELETE FROM "${table}"`).run();
   }
@@ -239,7 +260,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
     });
   });
 
-  it("holds the wedding that stood soft-deleted and replays one erasure and four deletes, a dry call and a live one each inside the call's statements", async () => {
+  it("holds the wedding that stood soft-deleted and replays one erasure, two deletes and two guests' removals, a dry call and a live one each inside the call's statements", async () => {
     const since = Date.now() - 2 * HOUR;
     const restoredAt = since + HOUR;
     const run = since + 90 * MIN;
@@ -262,6 +283,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         wedding(W_KEPT),
         wedding(W_STOOD, new Date(since - DAY)),
         wedding(W_BYSTANDER),
+        wedding(W_GUESTS),
         ...W_DELETED.map((id) => wedding(id)),
       ]);
     await db
@@ -273,8 +295,29 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         ownerSeat(W_KEPT, P, SEEDED),
         ownerSeat(W_STOOD, Q, SEEDED),
         ownerSeat(W_BYSTANDER, BYSTANDER, SEEDED),
+        ownerSeat(W_GUESTS, Q, SEEDED),
         ...W_DELETED.map((id) => ownerSeat(id, Q, SEEDED)),
       ]);
+    await db.insert(families).values({
+      id: `fam_${G_HELD}`,
+      weddingId: W_GUESTS,
+      publicId: "CODE-SEED9",
+      familyName: "Family",
+      createdAt: SEEDED,
+      updatedAt: SEEDED,
+    });
+    await db.insert(guests).values({
+      id: G_HELD,
+      familyId: `fam_${G_HELD}`,
+      firstName: "Ada",
+      createdAt: SEEDED,
+      updatedAt: SEEDED,
+      email: G_ADDRESS,
+      emailSource: "organiser_attested",
+      emailHash: await hashGuestEmail(W_GUESTS, G_ADDRESS),
+      emailConsentAt: SEEDED,
+      emailConsentVersion: "organiser-email-2026-10-21",
+    });
     await db.insert(organiserSessions).values(
       [P, BYSTANDER].map((profile) => ({
         id: `oss_${profile}`,
@@ -313,7 +356,14 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       weddingId,
       profileId: Q,
     }));
-    await writeRecords([erasure, links, ...deletes]);
+    const removals = [G_HELD, G_GONE].map((guestId, i): DeletionRecord => ({
+      v: 1,
+      kind: "guest_email_removed",
+      at: at(20 + i),
+      weddingId: W_GUESTS,
+      guestId,
+    }));
+    await writeRecords([erasure, links, ...deletes, ...removals]);
     await bucket.put(SWEEP_STOP_KEY, "restore");
 
     const accountCost =
@@ -324,9 +374,11 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       REPLAY_ERASURE_COST.clearDeleters +
       REPLAY_ERASURE_COST.endSessions +
       REPLAY_ERASURE_COST.removeGuestLinks;
-    expect(accountCost + W_DELETED.length * CIRE_REPLAY_COST.wedding).toBe(
-      CIRE_REPLAY_STATEMENT_BUDGET,
-    );
+    expect(
+      accountCost +
+        W_DELETED.length * CIRE_REPLAY_COST.wedding +
+        removals.length * CIRE_REPLAY_COST.guest,
+    ).toBe(CIRE_REPLAY_STATEMENT_BUDGET);
 
     const body = { since, restoredAt, run, dryRun: true };
     const bystanderBefore = JSON.stringify(await rowsBesideHolds());
@@ -343,7 +395,8 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       counts: {
         account_erased: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
         guest_links_removed: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
-        wedding_deleted: { applied: 4, unchanged: 0, refused: 0, needs_operator: 0 },
+        wedding_deleted: { applied: 2, unchanged: 0, refused: 0, needs_operator: 0 },
+        guest_email_removed: { applied: 1, unchanged: 0, refused: 1, needs_operator: 0 },
       },
     });
     expect(dry.statements).toBeGreaterThan(0);
@@ -362,13 +415,14 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       records: 6,
       holdsPlaced: 1,
       held: 1 + W_DELETED.length,
-      operatorList: 1,
+      operatorList: 2,
       holdsList: true,
       sweepsStopped: true,
       counts: {
         account_erased: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
         guest_links_removed: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
-        wedding_deleted: { applied: 4, unchanged: 0, refused: 0, needs_operator: 0 },
+        wedding_deleted: { applied: 2, unchanged: 0, refused: 0, needs_operator: 0 },
+        guest_email_removed: { applied: 1, unchanged: 0, refused: 1, needs_operator: 0 },
       },
     });
     expect(live.statements).toBeLessThanOrEqual(CALL_LIMIT);
@@ -395,8 +449,24 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
           reason: "would_leave_no_owner",
           subject: W_KEPT,
         },
+        {
+          key: expect.any(String),
+          kind: "guest_email_removed",
+          reason: "refused",
+          subject: G_GONE,
+        },
       ],
     });
+    const [held] = await db
+      .select({ email: guests.email })
+      .from(guests)
+      .where(eq(guests.id, G_HELD));
+    expect(held).toEqual({ email: null });
+    const suppressed = await db
+      .select({ guestId: emailSuppressions.guestId })
+      .from(emailSuppressions)
+      .where(eq(emailSuppressions.weddingId, W_GUESTS));
+    expect(suppressed).toEqual([{ guestId: G_HELD }]);
 
     for (const [i, id] of W_DELETED.entries()) {
       // oxlint-disable-next-line no-await-in-loop -- one at a time
@@ -430,6 +500,10 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       W_KEPT,
       W_STOOD,
       W_BYSTANDER,
+      W_GUESTS,
+      G_HELD,
+      G_GONE,
+      G_ADDRESS,
       ...W_DELETED,
       ...holds.map((hold) => hold.key),
     ]) {
