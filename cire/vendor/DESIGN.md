@@ -110,7 +110,7 @@ no call site is a name the next person will find a use for.
 Not `cire.host.*`. `localStorage` is partitioned by origin and the two portals
 are two hosts, so they could not share a value even if the names matched — a
 shared name would only promise a continuity it cannot deliver.
-`tests/lib/preferences.test.ts` pins this, because the obvious way to add a preference
+`tests/lib/preferences.dom.test.ts` pins this, because the obvious way to add a preference
 here is to paste one from the host portal.
 
 ### Navigation: a two-tab strip, no command palette

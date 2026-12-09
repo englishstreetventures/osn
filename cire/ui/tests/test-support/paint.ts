@@ -1,13 +1,3 @@
-/**
- * What the browser painted, read back as numbers a test can compare.
- *
- * Chromium reports a computed colour in the form it was written — `oklch(…)`
- * for cire's ramps, with an alpha where the token has one — so a string
- * comparison says nothing about contrast. Painting the layers on a 1px canvas
- * and reading the pixel back gives plain sRGB, composited the way the screen
- * shows it, which is what WCAG's ratio is defined on.
- */
-
 /** Paint `layers` bottom-up on a 1px canvas and read back `[r, g, b]`, 0–255. */
 export function composite(layers: readonly string[]): [number, number, number] {
   const canvas = document.createElement("canvas");

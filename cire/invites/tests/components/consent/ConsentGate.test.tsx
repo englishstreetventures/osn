@@ -14,13 +14,6 @@ import {
 } from "../../../src/lib/consent/store";
 import { resetConsentForTest, seedConsentForTest } from "../../test-support/consent";
 
-/**
- * A child that records whether it was ever constructed. This is the assertion
- * that matters for the whole framework: a gate that merely HIDES its children
- * would still have run their side effects — mounted an iframe, injected a
- * tracker — before anything was hidden. Consent has to prevent construction,
- * not appearance.
- */
 function makeSpyChild() {
   const mounted = vi.fn();
   const Child = () => {
@@ -39,8 +32,6 @@ describe("ConsentGate", () => {
   });
 
   it("does NOT construct its children for an undecided guest: an embed waits to be allowed", () => {
-    // Third-party content is off until the guest allows it. An undecided guest
-    // gets the fallback, and no vendor request can escape before they choose.
     const { Child, mounted } = makeSpyChild();
     const { queryByTestId } = render(() => (
       <ConsentGate category="pinterest" vendor="pinterest">
@@ -50,9 +41,6 @@ describe("ConsentGate", () => {
 
     expect(mounted).not.toHaveBeenCalled();
     expect(queryByTestId("gated")).toBeNull();
-    // ...and the default applies WITHOUT fabricating a decision. If rendering
-    // wrote a record the prompt would stop appearing and the guest would lose
-    // the chance to choose.
     expect(readConsentFromDocument()).toBeNull();
   });
 
@@ -94,14 +82,9 @@ describe("ConsentGate", () => {
   });
 
   describe("the default placeholder", () => {
-    // Under opt-out the placeholder is the RESULT of a refusal, so every case
-    // here starts from one.
     beforeEach(() => seedConsentForTest({ pinterest: false }));
 
     it("names the vendor and what it would do, in a sentence that reads", () => {
-      // The purpose is written for the privacy notice ("Pinterest moodboards —
-      // Shows the couple's…"), so it follows "It" and must open on a
-      // third-person verb. The whole sentence is pinned so the grammar is too.
       const { container } = render(() => (
         <ConsentGate category="pinterest" vendor="pinterest">
           <div>content</div>
@@ -115,17 +98,11 @@ describe("ConsentGate", () => {
     });
 
     it("can say what every vendor does after “It”", () => {
-      // The placeholder writes "It" + the purpose with its first letter
-      // lowered, and the privacy notice writes the purpose after a dash: both
-      // need it to open on a third-person verb. A new vendor whose purpose
-      // opens "Show…" would read wrongly in one place or the other.
       const firstWords = CONSENT_VENDORS.map((vendor) => vendor.purpose.split(" ")[0] ?? "");
       expect(firstWords.filter((word) => !/^[A-Z][a-z]+s$/.test(word))).toEqual([]);
     });
 
     it("offers allowing as a quiet choice, at a 44px target, beside Privacy choices", () => {
-      // An in-place grant drawn as the call to action nudges a guest towards
-      // consent; and both controls sit in rows a thumb has to hit.
       const { getByRole } = render(() => (
         <ConsentGate category="pinterest" vendor="pinterest">
           <div>content</div>
@@ -222,8 +199,6 @@ describe("ConsentGate", () => {
   });
 
   it("reveals gated content across independent gates of the same switch the moment it is allowed", () => {
-    // Two gates rendered separately (as two moodboards in different event
-    // sheets are) share the module-level store, so one grant unblocks both.
     seedConsentForTest({ pinterest: false });
     const a = render(() => (
       <ConsentGate category="pinterest" vendor="pinterest">
@@ -246,7 +221,6 @@ describe("ConsentGate", () => {
   });
 
   it("leaves the other switch's gates closed when one is allowed", () => {
-    // Allowing the moodboard is not allowing the map.
     const moodboard = render(() => (
       <ConsentGate category="pinterest" vendor="pinterest">
         <div data-testid="moodboard">A</div>
@@ -265,11 +239,6 @@ describe("ConsentGate", () => {
   });
 
   it("DISPOSES gated children when consent is withdrawn on a mounted tree", () => {
-    // The withdrawal direction, and the compliance-critical one: it is what
-    // makes the standing "Privacy choices" footer link a real revocation rather
-    // than a record-keeping gesture. It also reaches teardown that no
-    // grant-direction test can — a `<Show>` that failed to dispose would leave
-    // the gated component's timers, observers and injected script tags live.
     seedConsentForTest({ pinterest: true });
     const disposed = vi.fn();
     const Child = () => {
@@ -291,12 +260,6 @@ describe("ConsentGate", () => {
   });
 
   it("holds at the FLOOR before hydration, even for a guest who allowed the switch", () => {
-    // The subtle one. Before hydration we do not know what this guest chose,
-    // so the gate must deny — and a grant on file must not be honoured before
-    // it has been read either: the floor, not a guess, applies.
-    //
-    // A render() can't observe this directly (onMount hydrates immediately), so
-    // this asserts the store contract the gate depends on.
     seedConsentForTest({ pinterest: true });
     expect(isCategoryGranted("pinterest")).toBe(false);
     expect(isCategoryGranted("necessary")).toBe(true);

@@ -16,7 +16,7 @@
     "preview": "astro preview",
     "typecheck": "bun ../../scripts/astro-typecheck.ts && bun check --no-script -p tests/tsconfig.json",
     "favicon": "bun scripts/favicon.ts",
-    "test": "vitest run --project unit --project ssr",
+    "test": "vitest run --project 'unit*' --project ssr",
     "test:mutation": "bun ../../tools/stryker/src/cli.ts",
     "test:browser": "vitest run --project browser"
   },

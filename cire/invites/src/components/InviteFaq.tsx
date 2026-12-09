@@ -1,17 +1,3 @@
-/**
- * The FAQ section's pieces both design packs share: its fixed header copy and
- * the list of questions. Each pack draws its own section around the list — the
- * header, the alignment and the rule come from the pack, as they do for the
- * events above it. The guard every entry passes first is `faq-entries.ts`.
- *
- * Only the packs' lazily loaded `FaqSection` modules import this, so none of it
- * is in the page's first-load chunk: it renders only after a household claims,
- * and only on an invite that has a FAQ.
- *
- * The questions and answers are organiser-written free text. They render as
- * text nodes only (Solid escapes them); nothing here parses markup or links.
- */
-
 import Disclosure from "@cire/ui/disclosure";
 import { For } from "solid-js";
 

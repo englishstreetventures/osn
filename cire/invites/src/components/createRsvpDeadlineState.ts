@@ -3,8 +3,6 @@ import { createEffect, createSignal, onCleanup } from "solid-js";
 import { rsvpDeadlineState, RSVP_SOON_WINDOW_DAYS, type RsvpDeadlineState } from "./rsvp-deadline";
 import type { RsvpDeadline } from "./types";
 
-/** setTimeout's delay is clamped to a signed 32-bit int (~24.8 days); a longer
- *  one fires immediately, which would flip the invite closed months early. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 const SOON_WINDOW_MS = RSVP_SOON_WINDOW_DAYS * 24 * 60 * 60 * 1000;
@@ -27,10 +25,6 @@ export function createRsvpDeadlineState(
 
   createEffect(() => {
     const current = deadline();
-    // Reading the clock signal here is what chains the timers: each firing
-    // re-runs this effect, which then waits for the NEXT boundary. One timer is
-    // ever live, and both boundaries are reached even when only the first was
-    // inside `setTimeout`'s range when the invite opened.
     const at = now();
     if (!current) return;
     const closesAt = Date.parse(current.closesAt);
@@ -40,14 +34,9 @@ export function createRsvpDeadlineState(
     const soonAt = closesAt - SOON_WINDOW_MS;
     const next = nowMs < soonAt ? soonAt : closesAt;
 
-    // Already past it (nothing to wait for), or so far off that no session will
-    // still be open — either way, don't schedule.
     const delay = next - nowMs;
     if (delay <= 0 || delay > MAX_TIMEOUT_MS) return;
 
-    // A second of slack so the re-read lands strictly after the boundary, not
-    // on a timer that fired a tick early and would compute the state it just
-    // left.
     const timer = setTimeout(() => setNow(new Date()), delay + 1000);
     onCleanup(() => clearTimeout(timer));
   });

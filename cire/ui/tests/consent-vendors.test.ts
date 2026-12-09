@@ -8,11 +8,6 @@ import {
   vendorsInCategory,
 } from "../src/consent-vendors";
 
-/**
- * The registry's own shape. Its join with the guest site's CSP, and with the
- * `<ConsentGate>` ids in that site's source, is checked in
- * `cire/invites/tests/lib/consent/vendors.test.ts`, beside the CSP it reads.
- */
 describe("vendor registry shape", () => {
   it("gives every vendor a known category", () => {
     for (const vendor of CONSENT_VENDORS) {
@@ -25,9 +20,6 @@ describe("vendor registry shape", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  // What decides whether withdrawing consent reloads the page. The Pinterest
-  // widget's `pinit_main.js` runs in the invite page itself; the map runs only
-  // inside its own iframe, which unmounting destroys.
   it("records which gated vendors run code in the page itself", () => {
     const runsInPage = Object.fromEntries(
       CONSENT_VENDORS.filter((vendor) => vendor.enforcement === "gated").map((vendor) => [
@@ -39,17 +31,12 @@ describe("vendor registry shape", () => {
   });
 
   it("never marks a `necessary` vendor as gated", () => {
-    // A strictly-necessary vendor by definition loads without consent; claiming
-    // the toggle governs it would be false, and the toggle can't be switched off
-    // anyway.
     for (const vendor of vendorsInCategory("necessary")) {
       expect(vendor.enforcement).toBe("always");
     }
   });
 
   it("gives every third party a privacy policy link and a named transfer destination", () => {
-    // The privacy notice is generated from these fields, so a missing one is a
-    // gap in the published disclosure rather than a cosmetic omission.
     for (const vendor of CONSENT_VENDORS.filter((v) => v.origins.length > 0)) {
       expect(vendor.privacyUrl, `${vendor.name} has no privacy URL`).toBeTruthy();
       expect(vendor.transfer, `${vendor.name} has no transfer destination`).toBeTruthy();
@@ -57,11 +44,6 @@ describe("vendor registry shape", () => {
   });
 
   it("only ever puts an https URL in the privacy-policy link", () => {
-    // `privacyUrl` is rendered straight into an <a href> by both the
-    // preferences dialog and the privacy notice. The values are hardcoded
-    // today, but the registry is the documented "add a vendor here" extension
-    // point — so a `javascript:` or `data:` URL pasted in later should fail the
-    // test run rather than become a same-origin script-execution sink on click.
     for (const vendor of CONSENT_VENDORS) {
       if (vendor.privacyUrl === null) continue;
       expect(
@@ -79,8 +61,6 @@ describe("vendor registry shape", () => {
 
 describe("category partitioning", () => {
   it("gives each consent switch exactly its own vendor", () => {
-    // Two switches, one third party each, so a guest can allow the moodboard
-    // without the map, or the map without the moodboard.
     expect(gatedVendorsInCategory("pinterest").map((vendor) => vendor.id)).toEqual(["pinterest"]);
     expect(gatedVendorsInCategory("maps").map((vendor) => vendor.id)).toEqual(["google-maps"]);
   });
@@ -95,9 +75,6 @@ describe("category partitioning", () => {
   });
 
   it("defines no advertising, marketing, analytics or preferences category", () => {
-    // Deliberate: the site does no personal tracking, and everything else it
-    // stores is necessary. An unused switch is a claim we would have to keep
-    // true.
     for (const absent of ["marketing", "analytics", "functional", "embeds"]) {
       expect(CONSENT_CATEGORIES as readonly string[]).not.toContain(absent);
     }

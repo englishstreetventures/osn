@@ -32,11 +32,6 @@ export const emulateMedia = defineBrowserCommand<
   await ctx.page.emulateMedia(options);
 });
 
-/*
- * The press commands below are twins of `shared/ui`'s, copied for the same
- * reason as `emulateMedia`.
- */
-
 /**
  * Move the real pointer to the centre of an element and hold its button down,
  * until `releasePointer`. A press is `:active` only while the browser holds a

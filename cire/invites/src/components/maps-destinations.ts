@@ -1,17 +1,6 @@
-/**
- * What "Open in maps" offers for a venue: the guest's own map app rather than
- * Google's alone.
- *
- * A module of its own so that only the event sheet loads it: `MapPreview` is
- * its one importer, and the sheet is fetched when a guest first opens one.
- * `event-details.ts`, which every invite page loads up front, keeps what the
- * page needs before then — whether there is anywhere to go at all
- * (`resolveMapsUrl`) and the one parse of the organiser's link both share.
- */
 import { GOOGLE_MAPS_SEARCH, organiserMapsUrl, venueQuery } from "./event-details";
 import type { EventSummary } from "./types";
 
-/** The map apps "Open in maps" offers, in the order it offers them. */
 const MAPS_PROVIDERS = ["google", "apple", "waze"] as const;
 type MapsProvider = (typeof MAPS_PROVIDERS)[number];
 
@@ -21,26 +10,12 @@ const PROVIDER_LABEL = {
   waze: "Waze",
 } as const satisfies Record<MapsProvider, string>;
 
-/**
- * Each app's search, given a query already `encodeURIComponent`-escaped — so it
- * is escaped once, by {@link mapsDestinations}, and organiser text cannot end
- * the query value or add a parameter (Waze's `navigate=`) of its own.
- */
 const SEARCH = {
   google: (q) => `${GOOGLE_MAPS_SEARCH}${q}`,
   apple: (q) => `https://maps.apple.com/?q=${q}`,
   waze: (q) => `https://waze.com/ul?q=${q}&navigate=yes`,
 } as const satisfies Record<MapsProvider, (q: string) => string>;
 
-/**
- * Google's own domains, each a host Google holds outright: `google.com`, and
- * country domains that are either a country's top level (`google.de`) or sit
- * under a second level its registry runs (`google.co.uk`, `google.com.au`). A
- * closed list rather than a pattern: under a country whose registry runs no
- * `co.` or `com.`, `google.com.de` is an ordinary domain anyone may register.
- * It names the countries an organiser is likely to paste a link from; a link
- * from any other is still shown, as "Venue map".
- */
 const GOOGLE_DOMAINS = [
   "google.com",
   "google.co.uk",
@@ -60,18 +35,10 @@ const GOOGLE_DOMAINS = [
   "google.co.jp",
 ] as const;
 
-/** Each of {@link GOOGLE_DOMAINS}, bare and under `www.` and `maps.`. */
 const GOOGLE_HOSTS: ReadonlySet<string> = new Set(
   GOOGLE_DOMAINS.flatMap((domain) => [domain, `www.${domain}`, `maps.${domain}`]),
 );
 
-/**
- * Which map app an organiser's link opens, or null for any other site. A
- * Google host counts only under `/maps` (or on `maps.`), since the same hosts
- * serve search; `goo.gl` only under `/maps/`, since it shortened every kind
- * of link. A miss costs the link its label, not its safety: the organiser
- * wrote it, and it is shown as the venue's own map.
- */
 function providerOf(url: URL): MapsProvider | null {
   const host = url.hostname;
   if (GOOGLE_HOSTS.has(host)) {

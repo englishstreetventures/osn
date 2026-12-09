@@ -50,11 +50,9 @@ const naina: FamilyMember = {
   firstName: "Naina",
   lastName: "Sharma",
   nickname: null,
-  // Not invited to event-1
   eventIds: ["event-2"],
 };
 
-/** Locate the fieldset containing the named member. */
 function fieldsetFor(name: string): HTMLElement {
   const legends = document.querySelectorAll("legend");
   for (const l of legends) {
@@ -65,29 +63,21 @@ function fieldsetFor(name: string): HTMLElement {
   throw new Error(`fieldset for ${name} not found`);
 }
 
-/** Open the free-text box the way a guest does — by picking "Other" — and
- *  return it. Nothing reaches that input without going through the picker. */
 const openOtherText = (fs: HTMLElement): HTMLInputElement => {
   const other = within(fs).getByRole("checkbox", { name: /^other$/i }) as HTMLInputElement;
   if (!other.checked) fireEvent.click(other);
   return within(fs).getByPlaceholderText(/onion/i) as HTMLInputElement;
 };
 
-/** Tick a preset for a member, by its visible label. */
 const pickPreset = (fs: HTMLElement, label: RegExp) =>
   fireEvent.click(within(fs).getByRole("checkbox", { name: label }));
 
-/** The ONE household consent box, which lives in the sheet footer rather than
- *  in any member's fieldset. */
 const consentBox = () =>
   screen.getByRole("checkbox", { name: /being stored and shared with the caterers/i });
 
 const queryConsentBox = () =>
   screen.queryByRole("checkbox", { name: /being stored and shared with the caterers/i });
 
-/** The household's own consent box and the attestation box it gives for its
- *  plus-ones. Both end "…stored and shared with the caterers", so each is
- *  found by how it opens. */
 const ownBox = () => screen.getByRole("checkbox", { name: /^I agree/ }) as HTMLInputElement;
 const queryOwnBox = () => screen.queryByRole("checkbox", { name: /^I agree/ });
 const attestBox = () => screen.getByRole("checkbox", { name: /^I confirm/ }) as HTMLInputElement;
@@ -103,7 +93,6 @@ const bo: FamilyMember = {
   plusOneOf: null,
 };
 
-/** Bo's plus-one. */
 const sam: FamilyMember = {
   guestId: "guest-sam",
   firstName: "Sam",
@@ -115,10 +104,6 @@ const sam: FamilyMember = {
 };
 
 describe("RsvpPanel", () => {
-  // The picker renders its checkboxes inline below the `md:` breakpoint and
-  // collapses them behind a popover trigger above it. happy-dom reports 1024px,
-  // so without this every `getByRole("checkbox")` here would find a closed
-  // trigger instead of the control it means.
   let restoreViewport = () => {};
   beforeEach(() => {
     restoreViewport = mockViewport(false);
@@ -130,14 +115,9 @@ describe("RsvpPanel", () => {
 
   afterEach(() => {
     cleanup();
-    // `restoreAllMocks` does not cover the timer mock, and a leaked fake clock
-    // would silently freeze every later test that waits on one.
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    // The toast mock is a module-level singleton (the factory runs
-    // once for the whole file), so its call history survives across tests
-    // unless cleared here.
     vi.mocked(toast.success).mockClear();
   });
 
@@ -182,8 +162,6 @@ describe("RsvpPanel", () => {
 
     const fs = fieldsetFor("Priya");
     fireEvent.click(within(fs).getByText("Attending"));
-    // Presets cover the nameable cases, so the keyboard stays shut until the
-    // guest says the list does not have what they need.
     expect(within(fs).queryByPlaceholderText(/onion/i)).toBeNull();
 
     pickPreset(fs, /^other$/i);
@@ -191,9 +169,6 @@ describe("RsvpPanel", () => {
   });
 
   it("opens a legacy prose-only reply with its text visible", () => {
-    // Written before the picker existed: free text, no presets, and nothing
-    // back-fills one into the other. The box has to show anyway or the guest's
-    // own answer is invisible to them.
     render(() => (
       <RsvpPanel
         event={event}
@@ -235,7 +210,6 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    // Nobody answered — there is nothing worth sending.
     fireEvent.click(getByText("Save"));
 
     await waitFor(() => {
@@ -276,13 +250,10 @@ describe("RsvpPanel", () => {
         onClose={() => {}}
         onSubmitted={onSubmitted}
         onConfirmed={onConfirmed}
-        // A page that shows nobody answering: the API refuses a null member.
         answeringAs={null}
       />
     ));
 
-    // Only Priya answered — Raj is left null. The household no longer has to
-    // finish the whole party in one sitting.
     fireEvent.click(within(fieldsetFor("Priya")).getByText("Attending"));
     fireEvent.click(getByText("Save"));
 
@@ -296,9 +267,6 @@ describe("RsvpPanel", () => {
     expect(parsed).not.toHaveProperty("memberGuestId");
     expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps);
 
-    // A partial reply gets the toast, same as a complete one, but not the
-    // Respond-button celebration — only every invited member answering earns
-    // that.
     expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
       `Your RSVP for ${event.name} has been recorded.`,
@@ -308,10 +276,6 @@ describe("RsvpPanel", () => {
   });
 
   it("keeps rows it cannot vouch for out of the page after a successful save", async () => {
-    // A 200 means the write happened, so the sheet confirms it. But rows of
-    // the wrong shape would replace the page's own copy and seed the next
-    // sheet — a string where the preset list belongs is iterated letter by
-    // letter — so they never reach `onSubmitted`.
     const fetchSpy = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -380,9 +344,6 @@ describe("RsvpPanel", () => {
     vi.stubGlobal("fetch", fetchSpy);
     const onSubmitted = vi.fn();
     const onClose = vi.fn();
-    // Fake clock from the outset: the dwell is a real `setTimeout`, so it has
-    // to be mocked BEFORE the submit registers it. Waited out for real, it
-    // would add a dwell of pure sleep to every suite run.
     vi.useFakeTimers();
 
     const { getByText } = render(() => (
@@ -395,19 +356,16 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    // Priya: attending + dietary (+ consent box ticked, required for dietary)
     const priyaFs = fieldsetFor("Priya");
     fireEvent.click(within(priyaFs).getByText("Attending"));
     const dietary = openOtherText(priyaFs);
     fireEvent.input(dietary, { target: { value: "Vegetarian" } });
     fireEvent.click(consentBox());
 
-    // Raj: declined
     fireEvent.click(within(fieldsetFor("Raj")).getByText("Not attending"));
 
     fireEvent.click(getByText("Save"));
 
-    // Flushes the fetch promise chain without letting the dwell elapse.
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchSpy).toHaveBeenCalled();
 
@@ -440,9 +398,6 @@ describe("RsvpPanel", () => {
       ],
     });
 
-    // The fresh rows reach the page as soon as the server confirms them, so the
-    // events section behind the sheet is already correct while the confirmation
-    // is still on screen. The close comes later, on its own timer.
     expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps);
     expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
@@ -451,10 +406,6 @@ describe("RsvpPanel", () => {
   });
 
   it("does not fire onConfirmed when EDITING a reply that was already complete — toast only", async () => {
-    // The sweep marks the moment a whole response is captured, so it belongs to
-    // the save that crosses that line. Here the party was already complete when
-    // the sheet opened (both members have rows), so flipping one answer and
-    // re-saving captures nothing new about completeness: toast, no celebration.
     vi.useFakeTimers();
     const alreadyComplete: RsvpSummary[] = [
       {
@@ -496,7 +447,6 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    // Change Raj's answer — a real edit, still a complete party afterwards.
     fireEvent.click(within(fieldsetFor("Raj")).getByText("Not attending"));
     fireEvent.click(document.querySelector("button[type='submit']")!);
     await vi.advanceTimersByTimeAsync(0);
@@ -508,8 +458,6 @@ describe("RsvpPanel", () => {
   });
 
   it("fires onConfirmed on the save that COMPLETES a partly-answered party", async () => {
-    // The mirror of the case above: Priya already had a row, Raj did not, so
-    // this save is the crossing and earns the sweep.
     vi.useFakeTimers();
     const both: RsvpSummary[] = [
       {
@@ -586,8 +534,6 @@ describe("RsvpPanel", () => {
   });
 
   it("distinguishes a deadline 403 from an authorisation 403", async () => {
-    // The deadline can pass with this sheet already open, so the server's
-    // `rsvp_closed` code is the only way to tell "too late" from "not yours".
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -638,7 +584,6 @@ describe("RsvpPanel", () => {
   });
 
   it("swallows AbortError silently when the modal unmounts mid-submit", async () => {
-    // Simulate a fetch that rejects with AbortError after the modal unmounts.
     let rejectFetch: ((err: Error) => void) | null = null;
     vi.stubGlobal(
       "fetch",
@@ -663,7 +608,6 @@ describe("RsvpPanel", () => {
     abort.name = "AbortError";
     rejectFetch!(abort);
 
-    // No error message should land — abort is silent.
     await new Promise((r) => setTimeout(r, 0));
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
@@ -704,7 +648,6 @@ describe("RsvpPanel", () => {
 
     const rajFs = fieldsetFor("Raj");
     expect(within(rajFs).getByText("Not attending").getAttribute("aria-pressed")).toBe("true");
-    // Raj declined: no dietary input visible
     expect(within(rajFs).queryByPlaceholderText(/onion/i)).toBeNull();
   });
 
@@ -745,8 +688,6 @@ describe("RsvpPanel", () => {
     fireEvent.click(within(fs).getByText("Attending"));
     expect(queryConsentBox()).toBeNull();
 
-    // A preset alone earns the gate: `vegan` is no less special-category than
-    // the sentence it replaces.
     pickPreset(fs, /^vegan$/i);
     const checkbox = consentBox() as HTMLInputElement;
     expect(checkbox.checked).toBe(false);
@@ -773,8 +714,6 @@ describe("RsvpPanel", () => {
     pickPreset(priyaFs, /^vegan$/i);
     pickPreset(rajFs, /^nuts$/i);
 
-    // One box, not one per member — a household of four ticking four boxes that
-    // say the same thing is the friction this collapse removes.
     expect(
       screen.getAllByRole("checkbox", { name: /stored and shared with the caterers/i }),
     ).toHaveLength(1);
@@ -782,10 +721,6 @@ describe("RsvpPanel", () => {
   });
 
   it("never pre-ticks consent on behalf of a member who has never given it", () => {
-    // THE fan-out rule. Priya consented at a previous submit; Raj is answering
-    // for the first time. Collapsing four boxes into one is only safe if the
-    // survivor refuses to open ticked here — otherwise one tick nobody made for
-    // Raj would stamp his first-ever Art. 9(2)(a) consent.
     render(() => (
       <RsvpPanel
         event={event}
@@ -805,10 +740,8 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    // Priya alone: her own record covers her, so the box opens ticked.
     expect((consentBox() as HTMLInputElement).checked).toBe(true);
 
-    // Raj now offers dietary data of his own, with no record behind it.
     const rajFs = fieldsetFor("Raj");
     fireEvent.click(within(rajFs).getByText("Attending"));
     pickPreset(rajFs, /^nuts$/i);
@@ -817,11 +750,6 @@ describe("RsvpPanel", () => {
   });
 
   it("lets a pre-ticked consent box be unticked, and then blocks submit", async () => {
-    // Withdrawal. The box opens ticked because Priya's saved reply is already
-    // covered; unticking it has to actually untick it. Under a derived
-    // `given() || alreadyCovers()` the click was a no-op write, the binding
-    // never re-ran, and the guest was left looking at an unticked box while the
-    // request carried `dietaryConsent: true`.
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 
@@ -856,9 +784,6 @@ describe("RsvpPanel", () => {
   });
 
   it("re-asks when the stored consent predates the current copy", () => {
-    // `dietaryConsentCurrent` is the server's verdict, not "a record exists".
-    // Consent given against superseded wording is not consent to the wording on
-    // screen, and a pre-ticked box is not consent at all.
     render(() => (
       <RsvpPanel
         event={event}
@@ -881,9 +806,6 @@ describe("RsvpPanel", () => {
   });
 
   it("opens a row from an API that sends neither dietary field with nothing picked and no consent", () => {
-    // What the claim guard lets through when this site reaches production
-    // before the API that serves the fields. No pill may light, and the consent
-    // box must not open ticked on the strength of a verdict that never arrived.
     render(() => (
       <RsvpPanel
         event={event}
@@ -904,9 +826,6 @@ describe("RsvpPanel", () => {
   });
 
   it("sends back a preset key this build does not know after the guest edits the picker", async () => {
-    // The key is still the guest's answer — possibly an allergy the server added
-    // after this page was built. Ticking another pill must not drop it, or the
-    // save stores the shorter answer under a freshly stamped consent.
     const fetchSpy = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ rsvps: [] }), {
         status: 200,
@@ -944,10 +863,6 @@ describe("RsvpPanel", () => {
   });
 
   it("shows a stored key this build does not know, and asks for consent over it", async () => {
-    // The key is missing from this build's vocabulary, but it is still
-    // special-category data on its way back to the server. It shows as a checked
-    // pill labelled from the key, so "the dietary requirements above" names
-    // something the guest can see, and the consent gate has to count it.
     const fetchSpy = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ rsvps: [] }), {
         status: 200,
@@ -994,9 +909,6 @@ describe("RsvpPanel", () => {
   });
 
   it("lets the guest untick a stored key this build does not know", async () => {
-    // Seeing the key is half of it; the guest must also be able to take it back
-    // out. With it gone Priya has no dietary data left, so no consent is asked
-    // for and none is stamped.
     const fetchSpy = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ rsvps: [] }), {
         status: 200,
@@ -1078,7 +990,6 @@ describe("RsvpPanel", () => {
     const fs = fieldsetFor("Priya");
     fireEvent.click(within(fs).getByText("Attending"));
     pickPreset(fs, /^vegan$/i);
-    // Leave the consent box unticked.
     fireEvent.click(getByText("Save"));
 
     await waitFor(() => {
@@ -1102,7 +1013,6 @@ describe("RsvpPanel", () => {
       <RsvpPanel event={event} members={[priya]} apiUrl="https://api.test" onClose={() => {}} />
     ));
 
-    // Attending, no dietary text → no consent gate.
     fireEvent.click(within(fieldsetFor("Priya")).getByText("Attending"));
     fireEvent.click(getByText("Save"));
 
@@ -1197,7 +1107,6 @@ describe("RsvpPanel", () => {
       />
     ));
     expect(getByText(/Nothing you send here is saved/i)).toBeTruthy();
-    // A standing note, so a status region rather than an alert.
     expect(getByText(/Nothing you send here is saved/i).closest("[role='status']")).not.toBeNull();
   });
 
@@ -1224,15 +1133,11 @@ describe("RsvpPanel", () => {
 
     await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
     expect(onClose).toHaveBeenCalled();
-    // The deliberate no-op: nothing left the browser and nothing was "saved".
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(onSubmitted).not.toHaveBeenCalled();
   });
 
   it("plays the guest's confirmation in preview without claiming anything was stored", async () => {
-    // The point of preview is that a host feels exactly what a guest feels. If
-    // the confirmation were skipped here, the one piece of feedback a host most
-    // needs to sign off on would be the one thing preview never showed them.
     const onSubmitted = vi.fn();
     vi.stubGlobal("fetch", vi.fn());
 
@@ -1256,9 +1161,6 @@ describe("RsvpPanel", () => {
   });
 
   it("allows a partial submit in preview mode too, without the celebration cue", async () => {
-    // Preview follows the same partial-save rule as the real path — it must,
-    // since the whole point of preview is showing a host exactly what a guest
-    // would experience.
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     const onClose = vi.fn();
@@ -1276,7 +1178,6 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    // Only Priya answered.
     fireEvent.click(within(fieldsetFor("Priya")).getByText("Attending"));
     fireEvent.click(getByText("Save"));
 
@@ -1304,7 +1205,6 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    // Nobody answered — blocked even in preview.
     fireEvent.click(getByText("Save"));
 
     await waitFor(() =>
@@ -1336,26 +1236,16 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    // Says WHEN it shut, not just that it did.
     expect(getByText(/RSVPs closed on Tuesday 1 September 2026/)).toBeTruthy();
-    // In a status region, so a screen reader is told the sheet is shut.
     expect(
       getByText(/RSVPs closed on Tuesday 1 September 2026/).closest("[role='status']"),
     ).not.toBeNull();
 
-    // No submit at all — a disabled Save invites clicking at a door that won't
-    // open — and the one remaining button says "Close", not "Cancel".
     expect(queryByText("Save")).toBeNull();
     expect(document.querySelector("button[type='submit']")).toBeNull();
-    // The action bar's own button (the sheet's dismiss "×" also labels itself
-    // Close, so match on the visible text node, not the accessible name).
     expect(getByText("Close")).toBeTruthy();
     expect(queryByText("Cancel")).toBeNull();
 
-    // The reply already on file is still visible, and frozen. The answer is
-    // written out rather than shown as a pressed button: with nothing left to
-    // press, which of two greyed buttons is lit would be the only cue, and
-    // colour alone is not one.
     const fs = fieldsetFor("Priya");
     expect(within(fs).getByText("Attending").tagName).toBe("P");
     expect(within(fs).queryByRole("button", { name: /attending/i })).toBeNull();
@@ -1363,10 +1253,6 @@ describe("RsvpPanel", () => {
   });
 
   it("states what is stored in place of the consent boxes once closed", () => {
-    // Past the deadline the boxes cannot be pressed, so they would read as
-    // the record — and an unticked "I agree" beside stored dietary data says
-    // the guest refused what is in fact stored, here on a basis the guest's
-    // box never recorded (`dietaryConsentCurrent: false`).
     render(() => (
       <RsvpPanel
         event={event}
@@ -1459,9 +1345,6 @@ describe("RsvpPanel", () => {
   });
 
   it("shows a plus-one's reply and both households' dietary answers read-only once closed", () => {
-    // "RSVP given" opens this view after the deadline, so everything a
-    // household sent has to be on it and none of it editable: the plus-one's
-    // fieldset, the dietary picks and text, and both consent boxes.
     render(() => (
       <RsvpPanel
         event={event}
@@ -1513,9 +1396,6 @@ describe("RsvpPanel", () => {
   });
 
   it("says “Not decided” for a member whose reply on file is maybe, once closed", () => {
-    // The sheet's buttons are binary, so a stored "maybe" opens with neither
-    // pressed. Past the deadline that would read as "no answer" on a sheet
-    // the guest opened from "RSVP given"; the line says what is on file.
     render(() => (
       <RsvpPanel
         event={event}
@@ -1547,14 +1427,11 @@ describe("RsvpPanel", () => {
     const priyaSet = fieldsetFor("Priya");
     expect(within(priyaSet).getByText("Not decided")).toBeTruthy();
     expect(within(priyaSet).queryByRole("button", { name: "Attending" })).toBeNull();
-    // A decided member reads as their decision.
     expect(within(fieldsetFor("Raj")).getByText("Not attending")).toBeTruthy();
     expect(within(fieldsetFor("Raj")).queryByText("Not decided")).toBeNull();
   });
 
   it("shows a maybe member's dietary data on file once closed, and says it is shared", () => {
-    // The caterers' sheet carries every reply that is not a decline, so a
-    // "maybe" with dietary data is shared. The read-only view states the same.
     render(() => (
       <RsvpPanel
         event={event}
@@ -1586,8 +1463,6 @@ describe("RsvpPanel", () => {
   });
 
   it("shows only what is on file when the deadline passes over unsaved edits", async () => {
-    // Priya has no reply stored; Raj's stored decline is being changed. Neither
-    // edit was saved, so the closed view says what is on file and nothing else.
     const [closed, setClosed] = createSignal(false);
     render(() => (
       <RsvpPanel
@@ -1628,8 +1503,6 @@ describe("RsvpPanel", () => {
   });
 
   it("says “Not decided” only for that member's own maybe on this event", () => {
-    // Raj has no reply to this event — only a stray "maybe" on another one —
-    // and Priya's "maybe" here is hers, not his. Nothing is on file for him.
     render(() => (
       <RsvpPanel
         event={event}
@@ -1688,8 +1561,6 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    // There is no submit button, but a stray Enter in the form would still fire
-    // the handler — the guard has to live there, not only in the markup.
     fireEvent.submit(document.querySelector("form")!);
 
     await waitFor(() => expect(fetchSpy).not.toHaveBeenCalled());
@@ -1697,9 +1568,6 @@ describe("RsvpPanel", () => {
   });
 
   it("rescues focus into the sheet when the deadline passes with Save focused", async () => {
-    // The deadline can flip on a live timer while this sheet is open, and that
-    // unmounts the submit button. If focus was ON it, focus would revert to
-    // <body> — outside an `aria-modal` dialog, with no keyboard way back in.
     const [closed, setClosed] = createSignal(false);
     render(() => (
       <RsvpPanel
@@ -1728,14 +1596,11 @@ describe("RsvpPanel", () => {
     setClosed(true);
 
     await waitFor(() => expect(document.querySelector("button[type='submit']")).toBeNull());
-    // Focus landed on the sheet's dismiss button, not on <body>.
     expect(document.activeElement).not.toBe(document.body);
     expect((document.activeElement as HTMLElement).textContent).toContain("Close");
   });
 
   it("rescues focus the same way when the deadline passes with an answer button focused", async () => {
-    // Closed, the answer pair gives way to the answer in words, so a focused
-    // "Attending" leaves the DOM just as Save does.
     const [closed, setClosed] = createSignal(false);
     render(() => (
       <RsvpPanel
@@ -1755,9 +1620,6 @@ describe("RsvpPanel", () => {
   });
 
   it("rescues nothing while it is hidden behind the details", async () => {
-    // Kept mounted but hidden, the panel holds no focus the guest can see, and
-    // a rescue here would move focus somewhere invisible. The panel on screen
-    // looks after its own focus.
     const [closed, setClosed] = createSignal(false);
     render(() => (
       <RsvpPanel
@@ -1779,8 +1641,6 @@ describe("RsvpPanel", () => {
   });
 
   it("leaves focus alone when it was never inside the sheet", async () => {
-    // The rescue must not YANK focus from wherever the guest actually is —
-    // only recover it when the element being destroyed held it.
     const [closed, setClosed] = createSignal(false);
     const outside = document.createElement("button");
     outside.textContent = "elsewhere";
@@ -1817,19 +1677,7 @@ describe("RsvpPanel", () => {
     expect(getByText(/RSVPs have closed/)).toBeTruthy();
   });
 
-  /**
-   * A successful RSVP must not read as a mis-tap, with the sheet simply gone.
-   * These pin the confirmation that says it was recorded — the gold sweep,
-   * the tick, and the held beat before the sheet closes itself.
-   *
-   * happy-dom and jsdom compute no CSS, so none of this can assert what the
-   * guest actually SEES. What is checkable is the contract the visuals hang
-   * off: which classes are present, which state flags flip, and what the
-   * component does with focus and callbacks. The durations themselves are
-   * guarded in `rsvp-saved.test.ts`.
-   */
   describe("confirmed state", () => {
-    /** Stub a 200 and answer for Priya, leaving the sheet mid-confirmation. */
     async function confirmOnce(props: Partial<{ onClose: () => void; withDietary: boolean }> = {}) {
       const rsvps: RsvpSummary[] = [
         {
@@ -1881,10 +1729,6 @@ describe("RsvpPanel", () => {
     });
 
     it("carries no fill sweep or tick — that confirmation now plays on the Respond button", async () => {
-      // PR #380 put a gold fill sweep and a drawn tick on THIS button, which is
-      // gone by the time a guest could register either — the sheet closes over
-      // it. The choreography moved to `EventCard`'s Respond button, which is
-      // still on screen once this sheet closes; see `rsvp-responded.ts`.
       await confirmOnce();
       const submit = document.querySelector("button[type='submit']") as HTMLElement;
       expect(submit.querySelector("span[aria-hidden='true']")).toBeNull();
@@ -1892,14 +1736,6 @@ describe("RsvpPanel", () => {
     });
 
     it("holds onConfirmed until the sheet actually closes, so the celebration is not spent behind it", async () => {
-      // The regression this guards. `onConfirmed` cues the `TOTAL_DURATION_MS`
-      // celebration on the Respond button BEHIND this sheet, and the sheet sits
-      // over that button for the whole dwell after a reply is recorded. Firing the cue at `setSaved` — as this did when the
-      // confirmation first moved off the Save button — burns the sweep-in, the
-      // tick draw and the entire hold while the button is still covered, so the
-      // guest is uncovered onto the 500ms fade-out alone: green draining off a
-      // button they never saw fill, which reads as nothing having happened.
-      // The cue therefore has to land WITH the close, not at the top of the dwell.
       const onConfirmed = vi.fn();
       const onClose = vi.fn();
       const rsvps: RsvpSummary[] = [
@@ -1921,7 +1757,6 @@ describe("RsvpPanel", () => {
           }),
         ),
       );
-      // Fake clock before the submit registers the dwell, as above.
       vi.useFakeTimers();
       render(() => (
         <RsvpPanel
@@ -1935,32 +1770,19 @@ describe("RsvpPanel", () => {
       fireEvent.click(within(fieldsetFor("Priya")).getByText("Attending"));
       fireEvent.click(document.querySelector("button[type='submit']") as HTMLElement);
 
-      // Flush the fetch chain so the sheet is confirmed, without letting the
-      // dwell elapse: the sheet is up and still covering the Respond button.
       await vi.advanceTimersByTimeAsync(0);
       expect(document.querySelector("button[type='submit']")!.textContent).toContain("Saved");
       expect(onConfirmed).not.toHaveBeenCalled();
 
-      // Landing the dwell uncovers the button and cues the celebration together.
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
       expect(onConfirmed).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
 
-      // And in THAT order, which is load-bearing rather than incidental: the
-      // parent's `onConfirmed` is `() => setJustRespondedEventId(event().id)`,
-      // where `event()` is the accessor of the `<Show when={rsvpEvent()}>` that
-      // `onClose` (`() => setRsvpEvent(null)`) disposes. Swapped, the cue would
-      // read a disposed accessor. Both orderings otherwise pass every test here.
       expect(onConfirmed.mock.invocationCallOrder[0]!).toBeLessThan(
         onClose.mock.invocationCallOrder[0]!,
       );
     });
 
-    /**
-     * Open the sheet with a fetch the test controls, answer for Priya and
-     * submit. Returns the resolver, so the test decides how long the reply
-     * takes — the whole point of the dwell budget.
-     */
     function submitWithPendingReply(onClose: () => void) {
       let land!: (r: Response) => void;
       vi.stubGlobal(
@@ -1998,27 +1820,17 @@ describe("RsvpPanel", () => {
     }
 
     it("charges a slow reply against the dwell instead of stacking on top of it", async () => {
-      // The reported bug: the sheet used to hold a flat 900ms measured from the
-      // moment the server answered, so a guest waited `round-trip + 900ms` and
-      // the slower the network the longer the sheet sat there having already
-      // finished its job. The wait is now a budget measured from the CLICK.
       const onClose = vi.fn();
       const land = submitWithPendingReply(onClose);
 
-      // A reply that outruns the entire budget on its own.
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS + 400);
       expect(onClose).not.toHaveBeenCalled();
       land();
       await vi.advanceTimersByTimeAsync(0);
       expect(document.querySelector("button[type='submit']")!.textContent).toContain("Saved");
 
-      // It still gets the floor — "Saving…" is not a confirmation, so the
-      // confirmed state must be seen even when the budget is long gone…
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MIN_MS - 1);
       expect(onClose).not.toHaveBeenCalled();
-      // …and nothing beyond it. Landing on exactly the floor rather than
-      // somewhere under the budget is what proves the request time was
-      // deducted, not ignored.
       await vi.advanceTimersByTimeAsync(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
@@ -2027,16 +1839,11 @@ describe("RsvpPanel", () => {
       const onClose = vi.fn();
       const land = submitWithPendingReply(onClose);
 
-      // Below the knee, the one region where the budget is spent exactly.
-      // Derived from the constants — a literal would sit the wrong side of it
-      // the moment either is retuned.
       const requestMs = Math.floor((SAVED_DWELL_MS - SAVED_DWELL_MIN_MS) / 2);
       await vi.advanceTimersByTimeAsync(requestMs);
       land();
       await vi.advanceTimersByTimeAsync(0);
 
-      // Total click-to-close is the budget, whatever share of it the network
-      // took: the remaining dwell is exactly what is left over.
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS - requestMs - 1);
       expect(onClose).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
@@ -2044,13 +1851,6 @@ describe("RsvpPanel", () => {
     });
 
     it("skips the celebration when the guest dismisses the sheet mid-dwell", async () => {
-      // The contract `onConfirmed`'s doc states: an early dismissal cancels the
-      // dwell timer, so the cue never fires and no celebration plays on a card
-      // the guest has already moved on from. Worth pinning at the real exit —
-      // Cancel is `disabled` while `saved()`, so the only mid-dwell way out is
-      // Escape or a backdrop tap, and both route through `AnimatedModal` rather
-      // than through anything this component owns. Unmounting via `cleanup()`
-      // would skip that path entirely and prove nothing about it.
       const onConfirmed = vi.fn();
       const rsvps: RsvpSummary[] = [
         {
@@ -2072,12 +1872,6 @@ describe("RsvpPanel", () => {
         ),
       );
       vi.useFakeTimers();
-      // `onClose` must actually UNMOUNT, the way the page's
-      // `() => setSheet(null)` does — that unmount is what runs the
-      // `onCleanup` that clears the dwell timer, and so it is the entire
-      // mechanism under test. A bare spy leaves the sheet mounted and the dwell
-      // lands anyway; this test failed exactly that way when first written.
-      // Through the real sheet, because the dismissal is the sheet's dialog.
       const [open, setOpen] = createSignal(true);
       render(() => (
         <Show when={open()}>
@@ -2097,11 +1891,6 @@ describe("RsvpPanel", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(onConfirmed).not.toHaveBeenCalled();
 
-      // Dismiss mid-dwell, then run well past both the dwell and the
-      // celebration. The `close` event is what Escape and a backdrop click both
-      // arrive as — the gestures themselves are the user agent's, and jsdom
-      // implements no part of `<dialog>`, so dispatching the event is how this
-      // tier reaches the same code path.
       document.querySelector("dialog")!.dispatchEvent(new Event("close"));
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS * 3);
       expect(open()).toBe(false);
@@ -2109,16 +1898,11 @@ describe("RsvpPanel", () => {
     });
 
     it("fires onConfirmed for a host preview too, without ever calling onSubmitted", async () => {
-      // Preview must show the guest's confirmation without ever claiming data
-      // was written — `onConfirmed` (the celebration) fires; `onSubmitted` (the
-      // write) never does.
       const onConfirmed = vi.fn();
       const onSubmitted = vi.fn();
       const onClose = vi.fn();
       const fetchSpy = vi.fn();
       vi.stubGlobal("fetch", fetchSpy);
-      // Fake clock: since the cue moved to the close, waiting it out for real
-      // would sleep the full `SAVED_DWELL_MS` and sit on `waitFor`'s deadline.
       vi.useFakeTimers();
       render(() => (
         <RsvpPanel
@@ -2134,14 +1918,6 @@ describe("RsvpPanel", () => {
       fireEvent.click(within(fieldsetFor("Priya")).getByText("Attending"));
       fireEvent.click(document.querySelector("button[type='submit']") as HTMLElement);
 
-      // Preview spends the WHOLE budget, two-sided. Preview exists so a
-      // host feels exactly what a guest feels, and it is the one call site the
-      // two controllable-reply tests above cannot reach — it passes a literal
-      // `requestMs` of 0 because it never leaves the browser. Only the lower
-      // edge distinguishes that 0 from any other argument: "closes by the
-      // budget" is satisfied by every dwell ≤ budget, so without this the
-      // preview hold could silently collapse to the floor — half the real
-      // path's — and every test in this file would still pass.
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS - 1);
       expect(onClose).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
@@ -2153,8 +1929,6 @@ describe("RsvpPanel", () => {
     });
 
     it("announces the recorded reply in a live region", async () => {
-      // A colour sweep and a tick say nothing to a screen reader, and the
-      // button's own label is not re-read on change.
       const { getByRole } = await confirmOnce();
       const status = getByRole("status");
       expect(status.textContent).toContain("has been saved");
@@ -2163,8 +1937,6 @@ describe("RsvpPanel", () => {
     });
 
     it("keeps the live region mounted before the reply, so the change is announced", () => {
-      // A region that springs into existence with its content is routinely
-      // missed; one that was already there and changed is not.
       const { getByRole } = render(() => (
         <RsvpPanel event={event} members={[priya]} apiUrl="https://api.test" onClose={() => {}} />
       ));
@@ -2174,9 +1946,6 @@ describe("RsvpPanel", () => {
     });
 
     it("keeps focus on the Save button through the confirmation", async () => {
-      // Disabling the focused control would drop focus to <body> — outside the
-      // aria-modal dialog, with no keyboard route back in — and the success
-      // path must not do that.
       const { getByRole } = await confirmOnce();
       const save = getByRole("button", { name: "Saved" });
       expect(document.activeElement).toBe(save);
@@ -2185,8 +1954,6 @@ describe("RsvpPanel", () => {
     });
 
     it("refuses a second submit while the confirmation is on screen", async () => {
-      // `aria-disabled` is advisory to the browser, so the guard in
-      // `handleSubmit` is what actually stops a double write.
       const { getByRole, fetchSpy } = await confirmOnce();
       fireEvent.click(getByRole("button", { name: "Saved" }));
       fireEvent.submit(document.querySelector("form")!);
@@ -2197,9 +1964,6 @@ describe("RsvpPanel", () => {
     it("locks the party's controls once the reply is recorded", async () => {
       const { getByRole, fetchSpy } = await confirmOnce();
       const fs = fieldsetFor("Priya");
-      // Editing an answer that can no longer be sent is a dead end. The pair is
-      // locked with `aria-disabled`, which keeps the answer legible, so the
-      // attribute alone proves nothing: a click must change nothing either.
       const attending = within(fs).getByRole("button", { name: "Attending" });
       const declined = within(fs).getByRole("button", { name: "Not attending" });
       expect(attending.getAttribute("aria-disabled")).toBe("true");
@@ -2210,15 +1974,10 @@ describe("RsvpPanel", () => {
       expect(attending.getAttribute("aria-pressed")).toBe("true");
       expect(declined.getAttribute("aria-pressed")).toBe("false");
       expect(fetchSpy).toHaveBeenCalledTimes(1);
-      // Cancel too: there is nothing left to cancel, and an early `onClose`
-      // here would race the dwell timer for the same call.
       expect((getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
     });
 
     it("locks the dietary field and its C-H2 consent box too", async () => {
-      // Both are gated on the same `locked()` accessor as the toggles, and both
-      // carry special-category data — they must not stay live on a sheet whose
-      // reply can no longer be sent.
       await confirmOnce({ withDietary: true });
       const fs = fieldsetFor("Priya");
       expect(openOtherText(fs).disabled).toBe(true);
@@ -2226,20 +1985,12 @@ describe("RsvpPanel", () => {
     });
 
     it("never wears the in-flight fade while confirming", async () => {
-      // The confirmed button is the one state that must look most alive, so it
-      // must not inherit the 40% fade the in-flight state uses.
       await confirmOnce();
       const submit = document.querySelector("button[type='submit']") as HTMLElement;
       expect(submit.className).not.toContain("opacity-40");
     });
 
     it("still rescues focus if the deadline passes DURING the confirmation", async () => {
-      // The confirmed state deliberately keeps focus on the submit button. If
-      // the deadline flips inside the dwell, `<Show when={!props.closed}>`
-      // unmounts that focused button and focus reverts to <body>, so the
-      // deadline focus rescue has to fire. It can only do that if the dismiss button is still
-      // focusable — `.focus()` is a no-op on a disabled one, and the dwell
-      // would otherwise have disabled it.
       const [closed, setClosed] = createSignal(false);
       const rsvps: RsvpSummary[] = [
         {
@@ -2286,11 +2037,6 @@ describe("RsvpPanel", () => {
     });
 
     it("leaves the sheet fully re-submittable when the server refuses", async () => {
-      // The nastiest possible regression here is the confirmed state leaking
-      // out of the 200 branch — into a `finally`, say. The guest would then see
-      // a gold tick and "Saved", every control locked, and the sheet close
-      // itself, with nothing written. Every existing error-path test asserts
-      // only the message text, so all of them would still pass.
       const fetchSpy = vi
         .fn()
         .mockResolvedValueOnce(new Response("{}", { status: 500 }))
@@ -2322,13 +2068,11 @@ describe("RsvpPanel", () => {
       fireEvent.click(getByRole("button", { name: "Save" }));
       await findByText("Something went wrong. Please try again.");
 
-      // Assert the NEGATIVE of every signal the confirmed state owns.
       const save = getByRole("button", { name: "Save" });
       expect(save.getAttribute("aria-disabled")).toBeNull();
       const fs = fieldsetFor("Priya");
       const attending = within(fs).getByRole("button", { name: "Attending" });
       expect(attending.getAttribute("aria-disabled")).toBeNull();
-      // Unlocked for real: a different answer takes.
       fireEvent.click(within(fs).getByRole("button", { name: "Not attending" }));
       expect(attending.getAttribute("aria-pressed")).toBe("false");
       fireEvent.click(attending);
@@ -2336,20 +2080,12 @@ describe("RsvpPanel", () => {
       expect((getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(false);
       expect(onClose).not.toHaveBeenCalled();
 
-      // And the lock genuinely released: a retry goes through to a confirmation.
       fireEvent.click(getByRole("button", { name: "Save" }));
       await findByText("Saved");
       expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 
     it("is undisturbed when the parent feeds the fresh rows back mid-confirmation", async () => {
-      // `onSubmitted` now fires one dwell before the sheet closes, so the parent's
-      // `setClaimResult` lands while this component is still mounted and
-      // confirming — the real wiring in both InvitePage packs, which stub the
-      // modal out and so never exercise it. The sheet's safety rests on
-      // `initialResponses` being a signal initialiser rather than a memo; turn
-      // it into one, or add an effect re-seeding from `existingRsvps`, and the
-      // confirmation would reset to "Save" mid-sweep with nothing to catch it.
       const [rsvps, setRsvps] = createSignal<RsvpSummary[]>([]);
       const updated: RsvpSummary[] = [
         {
@@ -2387,9 +2123,7 @@ describe("RsvpPanel", () => {
       fireEvent.click(getByRole("button", { name: "Save" }));
       await findByText("Saved");
 
-      // The parent really did write back.
       expect(rsvps()).toEqual(updated);
-      // And the confirmation is untouched by it.
       const save = getByRole("button", { name: "Saved" });
       expect(save.getAttribute("aria-disabled")).toBe("true");
       expect(within(fieldsetFor("Priya")).getByText("Attending").getAttribute("aria-pressed")).toBe(
@@ -2399,8 +2133,6 @@ describe("RsvpPanel", () => {
   });
 
   it("seats the action bar on the sheet's bottom edge and balances the card insets", () => {
-    // Through the real sheet: the padding the bar has to line up with is the
-    // sheet's, not this panel's.
     const { getByRole } = render(() => (
       <EventSheet
         event={event}
@@ -2413,55 +2145,27 @@ describe("RsvpPanel", () => {
     ));
 
     const panel = document.querySelector("dialog")!;
-    // The panel is a non-scrolling frame; its last child is the scroll
-    // container that carries the padding the action bar has to line up with.
     const scroller = panel.lastElementChild as HTMLElement;
-    // The sheet hands its bottom edge to the action bar (see AnimatedModal's
-    // `flushBottom`) instead of padding underneath it.
     expect(scroller.className).toContain("pb-0");
-    // Between the two sits the sheet's panels wrapper, which steps out over
-    // the scroller's padding and back in by the same amount.
     const wrapper = document.querySelector('[data-panel="rsvp"]')!.parentElement as HTMLElement;
     expect(wrapper.parentElement).toBe(scroller);
     expect(wrapper.className).toContain("-mx-6");
     expect(wrapper.className).toContain("px-6");
 
-    // Anchor on the role, not on how deep the label's text node sits — a future
-    // icon or <span> around "Save" would silently re-point `parentElement`.
     const bar = getByRole("button", { name: "Save" }).parentElement as HTMLElement;
     expect(bar.className).toContain("sticky");
-    // No negative bottom margin: `bottom: 0` resolves against the scrollport, so
-    // one would hoist the bar up over the last card rather than stretch it down.
     expect(bar.className).not.toMatch(/-mb-/);
-    // With the panel at `pb-0` this is the ONLY bottom inset left, so it is what
-    // keeps Cancel/Save clear of the iPhone home indicator. Losing it would be
-    // invisible to every other assertion here.
     expect(bar.className).toContain("pb-[max(1rem,env(safe-area-inset-bottom))]");
-    // The bar is full-bleed only because its `-mx-6` cancels the wrapper's
-    // `px-6`, which matches the scroller's. The number is written in three
-    // places across three components — pin them together so a change to any
-    // one fails at the coupling rather than in a screenshot.
     expect(bar.className).toContain("-mx-6");
     expect(scroller.className).toContain("px-6");
 
-    // The <legend> is laid out in the top border and the block-start padding is
-    // added below it, so the card takes no top padding of its own — otherwise
-    // its top inset runs ~3x the 20px on the other three sides.
     const card = fieldsetFor("Priya");
     expect(card.className).toContain("pt-0");
     expect(card.className).toContain("pb-5");
     expect(card.className).toContain("px-5");
-    // `pt-0` is only correct while the legend carries its own bottom margin —
-    // drop that and the first control lands flush against the card's border.
     expect(card.querySelector("legend")!.className).toContain("mb-3");
   });
 
-  /**
-   * A plus-one never holds the household's code or sees the invite, so the
-   * household's tick for their dietary requirements is the household's
-   * confirmation that they agreed — worded as that, versioned apart from the
-   * household's own consent, and never folded into it.
-   */
   describe("a plus-one", () => {
     const okResponse = () =>
       vi.fn().mockResolvedValue(
@@ -2490,8 +2194,6 @@ describe("RsvpPanel", () => {
       pickPreset(fieldsetFor("Bo"), /^vegan$/i);
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
 
-      // Two boxes: the household's own consent names only Bo; the attestation
-      // is the shared wording, naming only Sam. Each is found by name once.
       const own = ownBox();
       const attest = attestBox();
       const ownWords = own.closest("label")?.textContent;
@@ -2501,7 +2203,6 @@ describe("RsvpPanel", () => {
       expect(attestWords).toContain(PLUS_ONE_DIETARY_ATTESTATION.text("Sam"));
       expect(own.checked).toBe(false);
       expect(attest.checked).toBe(false);
-      // The words read as sentences: each link is spaced from the words round it.
       expect(ownWords).toContain("for this wedding. See our privacy notice");
       expect(attestWords).toContain(
         `${PLUS_ONE_DIETARY_ATTESTATION.text("Sam")} See our privacy notice`,
@@ -2535,8 +2236,6 @@ describe("RsvpPanel", () => {
       expect(fetchSpy).not.toHaveBeenCalled();
     });
 
-    // The line sits under both boxes, so each box names it only while it
-    // speaks of that box; a failure to send is neither box's.
     it("names each consent box by its own refusal, and neither by another", async () => {
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
       render(() => (
@@ -2546,12 +2245,6 @@ describe("RsvpPanel", () => {
       fireEvent.click(within(fieldsetFor("Sam")).getByText("Attending"));
       pickPreset(fieldsetFor("Bo"), /^vegan$/i);
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
-      // Each box, and Save, is found once and held: all three stay on the page
-      // through every step, and a lookup by name reads the name of every
-      // checkbox in the sheet. A box the sheet re-created would be a detached
-      // node here, which a click cannot tick, so the next step would fail. No
-      // click follows the last step, so it checks the page still holds these
-      // two boxes and no other.
       const own = ownBox();
       const attest = attestBox();
       const save = screen.getByText("Save");
@@ -2582,8 +2275,6 @@ describe("RsvpPanel", () => {
       await waitFor(() =>
         expect(screen.getByRole("alert").textContent).toMatch(/Could not connect/),
       );
-      // One lookup matches both, since both end with these words. `toBe`, as
-      // `toEqual` would pass a re-created node with the same attributes.
       const boxes = screen.getAllByRole("checkbox", {
         name: /stored and shared with the caterers/i,
       });
@@ -2627,8 +2318,6 @@ describe("RsvpPanel", () => {
           dietaryPresets: ["nuts"],
           dietaryConsent: true,
           dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
-          // Who the attestation was shown for, so the API can refuse it once
-          // the household has renamed them.
           dietaryAttestedName: "Sam Park",
         },
       ]);
@@ -2658,9 +2347,6 @@ describe("RsvpPanel", () => {
       ]);
     });
 
-    // One person's record never carries another's, and neither box's record
-    // carries the other box: the household's own consent is not an
-    // attestation for its guest, nor the reverse.
     it("opens each box ticked only from its own people's records", () => {
       const rows = (boCurrent: boolean, samCurrent: boolean): RsvpSummary[] => [
         {
@@ -2780,9 +2466,6 @@ describe("RsvpPanel", () => {
       );
     });
 
-    // The Respond button's tick does not wait for a plus-one's reply
-    // (`hasHouseholdResponded`), so the celebration that marks crossing into it
-    // must not either.
     it("does not celebrate a save that answers only for the plus-one", async () => {
       vi.stubGlobal("fetch", okResponse());
       vi.useFakeTimers();
@@ -2830,8 +2513,6 @@ describe("RsvpPanel — the way to the details", () => {
   });
 
   it("tells the sheet it is busy while a save is in flight and once the reply has saved", async () => {
-    // Nothing to come back to: the sheet closes itself one dwell after a save,
-    // so it offers no way to the details meanwhile.
     let resolve!: (r: Response) => void;
     vi.stubGlobal(
       "fetch",
@@ -2870,8 +2551,6 @@ describe("RsvpPanel — the way to the details", () => {
       () => Promise.resolve(new Response(JSON.stringify({ error: "boom" }), { status: 500 })),
     ],
   ])("is no longer busy once a save fails because %s", async (_why, reply) => {
-    // A guest whose save failed is still in the sheet, with the error showing,
-    // and may well want the details before trying again.
     vi.stubGlobal("fetch", vi.fn(reply));
     const busy: boolean[] = [];
     const { getByRole } = render(() => (

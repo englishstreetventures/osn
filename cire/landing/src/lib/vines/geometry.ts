@@ -1,8 +1,3 @@
-// Geometry helpers for the vine generator: a tiny 2D vector type, and a
-// Catmull-Rom → cubic-Bézier smoother that turns a list of stem sample points
-// into a single smooth SVG path with C1 continuity (so the vine reads as one
-// flowing line, not a polyline).
-
 export interface Vec {
   x: number;
   y: number;
@@ -13,7 +8,6 @@ export const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y });
 export const len = (a: Vec): number => Math.hypot(a.x, a.y);
 
 const n = (v: number): string => {
-  // Compact, locale-independent number formatting for path data (≤2 dp).
   const r = Math.round(v * 100) / 100;
   return Object.is(r, -0) ? "0" : String(r);
 };

@@ -9,11 +9,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/**
- * Render the way Astro's Solid renderer does for a hydrated island:
- * `renderToStringAsync` around a `Suspense`, which awaits any resource the
- * island starts. A fetch made here is a Worker subrequest the HTML waits on.
- */
 function serverRender(island: () => JSX.Element): Promise<string> {
   return renderToStringAsync(() => <Suspense>{island()}</Suspense>);
 }
@@ -32,9 +27,6 @@ describe.each(packs)("%s InvitePage, rendered on the server", (_pack, InvitePage
       <InvitePage
         apiUrl="https://api.test"
         slug="anita-and-ben"
-        // Only the welcome tone is set, and it is the one thing that reaches the
-        // code-entry section before a claim — so the HTML carrying it proves
-        // the render used these props.
         theme={{ headingFont: null, bodyFont: null, tones: { welcome: "card" } }}
         details={null}
         welcomeMessage={null}

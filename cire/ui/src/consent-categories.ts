@@ -1,28 +1,4 @@
 /**
- * Consent categories — the switches a guest actually grants or refuses.
- *
- * The guest site does no personal tracking. What it stores to work at all —
- * the claim-code session, the record of these very choices, the bot check
- * that protects the code — is strictly necessary, needs no consent under
- * ePrivacy, and is described in the privacy notice rather than switched here.
- * Consent is asked for exactly two things, each of which sends the guest's IP
- * address and browser to another company the moment it loads: the Pinterest
- * moodboard and the Google venue map. They are separate switches, so a guest
- * can allow one without the other.
- *
- * Vendors declare which category they belong to (see `consent-vendors.ts`), so adding
- * a third party is a registry entry and a switch — never a new gate, a new
- * storage key and a new prompt of its own.
- *
- * ## `defaultGranted` — what applies before the guest decides
- *
- * Nothing optional. Both switches are OFF until the guest allows them — prior
- * consent, the ePrivacy posture for EU and UK visitors, applied to every
- * guest. The prompt asks on the first visit, and a guest who never answers it
- * simply never loads either.
- */
-
-/**
  * Every category, in the order the preferences sheet lists the switches.
  * `necessary` is first and is never shown as a switch.
  */
@@ -68,7 +44,6 @@ export const CATEGORY_META = {
     summary:
       "Shows the couple's Pinterest moodboard inside an event's details. It loads from Pinterest's servers, which see your IP address and browser.",
     required: false,
-    // OFF until the guest allows it. See the module doc.
     defaultGranted: false,
   },
   maps: {
@@ -77,7 +52,6 @@ export const CATEGORY_META = {
     summary:
       "Shows an interactive map of each venue inside an event's details. It loads from Google's servers, which see your IP address and browser.",
     required: false,
-    // OFF until the guest allows it. See the module doc.
     defaultGranted: false,
   },
 } satisfies Record<ConsentCategory, ConsentCategoryMeta>;

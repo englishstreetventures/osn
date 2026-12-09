@@ -379,7 +379,7 @@
           "cire/invites/tests/designs/gala/InviteHeader.test.tsx": 2,
           "cire/ui/tests/file-input.browser.test.tsx": 1,
           "cire/ui/tests/message-thread.browser.test.tsx": 4,
-          "cire/vendor/tests/components/VendorApp.thread-chunk.test.tsx": 1,
+          "cire/vendor/tests/components/VendorApp.thread-chunk.dom.test.tsx": 1,
           "musubi/social/tests/App.pending-deletion.test.tsx": 1,
           "musubi/social/tests/App.profile-sheet-load-failure.browser.test.tsx": 1,
           "musubi/social/tests/App.profiles.browser.test.tsx": 3,

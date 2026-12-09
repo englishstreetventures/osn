@@ -785,6 +785,12 @@ committed file names only the production API and no loopback origin:
 | A deploy (`OSN_DEPLOY_TIER` set) whose `PUBLIC_API_URL` is unset or loopback, or a production one naming any other API | Nothing: the build fails |
 | `astro dev` (portless or not) | The middleware's policy for the devloop's `PUBLIC_API_URL`; no `_headers` applies |
 
+The guest site needs the middleware because Workers Static Assets applies `public/_headers` only to responses the asset layer serves: an SSR route such as `/<slug>` never gets them. Prerendered routes skip the middleware, so a change to the policy goes in both places.
+
+The guest-site policy ships as `Content-Security-Policy-Report-Only` while the enforce flag in `src/lib/security-headers.ts` is `false`. Flip it once a walk in a real browser on the deployed site logs no violations. The header sends both `report-uri` and `report-to`, aimed at cire-api's collector. `connect-src` names no OSN issuer: the Pulse account link signs in by a top-level redirect to musubi, cire-api does the code exchange, and a top-level navigation is not a `connect-src` subject.
+
+`src/middleware.ts` also sets the charset in `Content-Type`. The palette `<style>` comes before `<meta charset>` and can push it past the first 1,024 bytes, the most the HTML standard lets a browser scan for it.
+
 ### Checking a policy change
 
 `astro dev` applies no `_headers`, so check a policy change in two places:
@@ -1037,6 +1043,8 @@ Three choices keep the bundle small; together they took it from 285 KB to
   actions (`src/actions` doesn't exist here). There's no app-level config to
   skip that code path, so it is not stubbed — it's a real, reachable Astro core
   dependency, not dead weight from an unreachable path.
+
+Two other settings in `cire/invites/astro.config.mjs` matter. The image service is `passthrough`: cire-api transforms invite images through its Cloudflare Images binding, so Astro's image handling stays inert and this Worker needs no Images binding. `vite.optimizeDeps` lists the SSR dev dependencies and the envelope scene's: a dependency Vite finds on the first request makes it re-optimise and reload, the runner then imports a chunk the optimiser has just deleted, and `astro dev` exits, or the envelope reloads half-open.
 
 ## Related
 

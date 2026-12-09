@@ -23,7 +23,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-09
 ---
 
 # Component Library (Zaidan)
@@ -2422,6 +2422,18 @@ from assistive tech, so its type requires `aria-label` or `aria-labelledby`
 when the variant or size is written as a literal. Everything else takes
 the ordinary one, whose side padding is a step wider than a rectangle's because
 a pill's round ends eat into the room beside the label.
+
+Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-w-6`, the 24px target floor of WCAG 2.2 SC 2.5.8; without it the glyph's box measures 22.3 × 18.8px. The transition names its properties rather than using `transition-colors`, which also fades `outline-color` and would ease the focus ring in over the hover's duration. And `aria-disabled` holds: the browser still fires a click on an `aria-disabled` button, so `Button` swallows it.
+
+*Unverified — no command or date recorded for the 22.3 × 18.8px glyph box.*
+
+Other `@cire/ui` rules that are easy to break:
+
+- **The dietary picker's popover form is its own entry point** (`dietary-presets-popover.tsx`). Kobalte's popover is about 18.7 KB gzip and would push the guest invite past its size guard ([[bundle-size-guards]]). It cannot sit inside a `frame` `Modal`, whose dialog is `overflow-clip` and cuts the panel off.
+- **The picker names its `<fieldset>` with `aria-label`, not a `<legend>`** (`dietary-presets.tsx`). Callers wrap it in a fieldset whose legend names the household member; a second, inner legend makes screen readers announce only that one and drop the member's name from every checkbox.
+- **`createSlidingPill` stops observing each item when its element goes**, not only when the component unmounts: a tab strip inside `<For>` rebuilds its rows on every switch, and a kept observation holds a dead subtree.
+- **`themeBootScript` accepts only a plain dotted storage key** (`lib/theme-boot.ts`). The script is inlined in `<head>`, so a key that could close the element or the string would write markup there; any other key fails the build.
+- **`Eyebrow` checks its `as` at run time.** `Dynamic` writes the tag name into the page as given, so a value cast to `EyebrowElement` from stored data must not reach it unchecked.
 
 The corner is not in the sizing tables. Each class string carries exactly one,
 `base:`-prefixed, from a contract role rather than a size step, so each cire app

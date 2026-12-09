@@ -2,15 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fetchGiftRegistry } from "../../src/lib/gift-registry-read";
 
-/**
- * The gift list's one read — the call every claimed guest's invitation makes,
- * and the one the band's own download waits on.
- *
- * Worth a test because it is silent when broken: a dropped cookie mode reads as
- * "signed out" forever with no error, and a 404 read as anything but "hidden"
- * would put a band on a wedding with no list.
- */
-
 const API = "https://api.test";
 const SLUG = "anita-and-ben";
 
@@ -34,7 +25,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The init object the last `fetch` call was given. */
 function lastInit(): RequestInit {
   return (fetchMock.mock.calls.at(-1)?.[1] ?? {}) as RequestInit;
 }
@@ -69,10 +59,6 @@ describe("fetchGiftRegistry", () => {
     });
     expect(lastUrl()).toBe(`${API}/api/invite/${SLUG}/registry`);
     expect(lastInit().cache).toBe("no-store");
-    // The list is for the couple's guests, so the read carries the household
-    // cookie — and `cire_session` is host-scoped to the API ORIGIN, a different
-    // origin from the guest site, so on the default `same-origin` mode it is
-    // dropped silently and every read reads as signed out forever.
     expect(lastInit().credentials).toBe("include");
   });
 

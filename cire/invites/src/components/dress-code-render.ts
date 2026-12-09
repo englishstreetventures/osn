@@ -6,10 +6,6 @@
  */
 export { isSafeCssColor as isValidColor } from "@cire/theme";
 
-// Cap server-supplied swatch names before they hit the DOM. Not a security
-// concern (JSX escapes attribute interpolation) but a 200KB name DoSes
-// layout / accessibility tree. 40 chars covers any realistic palette label
-// ("Champagne Gold", "Marigold Saffron", "Forest Eucalyptus") with room.
 const MAX_NAME_LENGTH = 40;
 
 export function truncateSwatchName(name: string): string {

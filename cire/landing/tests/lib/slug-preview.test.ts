@@ -6,14 +6,6 @@ import { describe, expect, it } from "vitest";
 import { MAX_DISPLAY_NAME, slugifyDisplayName } from "../../../api/src/lib/slug";
 import { MAX_NAME_LENGTH, slugPreview } from "../../src/lib/slug-preview";
 
-/**
- * The closing field previews the link a couple would get. Cire-api makes the
- * real slug (`cire/api/src/lib/slug.ts`), so the preview is only true while
- * this site's copy of the rule gives the same answer on every kind of name.
- * The field's length cap is held to the API's, and so is the organiser
- * portal's, which takes the name the field carries over.
- */
-
 const CORPUS = [
   "Amara & Sam",
   "Nadia & Sam",

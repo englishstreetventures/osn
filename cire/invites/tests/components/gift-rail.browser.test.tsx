@@ -4,14 +4,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import "../../src/styles/global.css";
 import documentSource from "../../src/components/gift-registry/GiftRegistryDocument.astro?raw";
 
-/*
- * The gift page says its way back once: the
- * sticky rail (`GiftRegistryDocument.astro`'s `data-gift-rail`) while the list
- * is open, and only the closed page's own pill (`GiftRegistryPage.tsx`'s
- * `data-gift-closed` block) once the couple have closed it. Measured under the
- * site's stylesheet, with the two marks the page and the island write.
- */
-
 afterEach(cleanup);
 
 function Page(props: { closed: boolean }) {
@@ -47,8 +39,6 @@ describe("the gift page's way back", () => {
   });
 
   it("holds the mark the document writes on its rail", () => {
-    // The island's end, `data-gift-closed`, is held by
-    // `GiftRegistryPage.test.tsx`; this is the document's.
     expect(documentSource).toMatch(/<nav[^>]*\sdata-gift-rail\b/);
   });
 });
