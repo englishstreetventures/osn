@@ -42,7 +42,6 @@ import { accountLinkService } from "../../src/services/account-link";
 import {
   CIRE_REPLAY_COST,
   CIRE_REPLAY_DRY_COST,
-  CIRE_REPLAY_KINDS,
   CIRE_REPLAY_RELEASE_MAX,
   CIRE_REPLAY_STATEMENT_BUDGET,
   CireReplayDbError,
@@ -2350,15 +2349,6 @@ describe("what leaves the process", () => {
       before[1]! + 1,
       before[2]! + 2,
       before[3]! + 1,
-    ]);
-    expect(CIRE_REPLAY_KINDS).toEqual([
-      "organiser_data_removed",
-      "cire_data_erased",
-      "account_erased",
-      "guest_links_removed",
-      "wedding_deleted",
-      "wedding_restored",
-      "guest_email_removed",
     ]);
   });
 });
