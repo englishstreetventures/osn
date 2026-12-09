@@ -1466,6 +1466,31 @@ describe("a wedding's delete and restore", () => {
     expect(bystanderRows(db)).toEqual(bystander);
   });
 
+  it("a restore whose wedding is deleted again between the replay's read and its write goes to the operator as raced, and the hold follows the later delete", async () => {
+    const db = makeDb();
+    seedOwned(db, new Date(SINCE_MS - DAY));
+    const bystander = bystanderRows(db);
+    const later = new Date(SINCE_MS + 5 * HOUR);
+    beforeStatement(db, /^update "weddings"/, () => {
+      db.update(weddings)
+        .set({ deletedAt: later, deletedByOsnProfileId: Q })
+        .where(eq(weddings.id, "w"))
+        .run();
+    });
+    const { bucket, keys } = await bucketWith([restored("w", P, at(30))]);
+    const [result] = await replayAll(db, bucket);
+
+    expect(tally(result!.counts)).toEqual({ wedding_restored: { needs_operator: 1 } });
+    expect(await operatorEntries(bucket)).toEqual([
+      { reason: "raced", subject: "w", key: keys[0], kind: "wedding_restored" },
+    ]);
+    expect(weddingRow(db, "w")).toMatchObject({ deletedAt: later, deletedByOsnProfileId: Q });
+    expect(holdsOf(db)).toEqual([
+      { weddingId: "w", deletedAt: later, releasedAt: null, key: expect.any(String) },
+    ]);
+    expect(bystanderRows(db)).toEqual(bystander);
+  });
+
   it("a restore that finds the wedding deleted after the record's time leaves it deleted and held, live or dry", async () => {
     const db = makeDb();
     seedOwned(db);
