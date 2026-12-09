@@ -17,20 +17,11 @@ function themesFor(choice: ThemeChoice): CireTheme[] {
   return choice === "both" ? ["dark", "light"] : [choice];
 }
 
-/**
- * The portals' lit top edge, `--inner-lip` (`cire/host/src/styles/global.css`),
- * which `cireStyle` leaves out: the card reads it for its lip.
- */
 const INNER_LIP = {
   dark: "inset 0 1px 0 oklch(100% 0 0 / 0.045)",
   light: "inset 0 1px 0 oklch(100% 0 0 / 0.6)",
 } as const satisfies Record<CireTheme, string>;
 
-/**
- * A stand-in for `@shared/rp-auth` that never leaves the page: a press does
- * nothing, so "Connecting to musubi…" stays up; there is no session to resume;
- * the marker is the story's.
- */
 function stubAuth(marker: string | null): SignInAuth {
   return {
     startSignIn: () => {},
@@ -40,7 +31,6 @@ function stubAuth(marker: string | null): SignInAuth {
   };
 }
 
-/** The sign-in page's body, as `sign-in-card.astro` draws it, at its 30rem measure. */
 function SignInPage(props: { theme: CireTheme; marker: string | null }) {
   return (
     <div

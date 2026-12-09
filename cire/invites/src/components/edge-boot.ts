@@ -1,20 +1,3 @@
-/**
- * Mobile-Safari edge colours for the invite (issue #1700).
- *
- * The status bar and the bottom toolbar of iOS Safari take their colour from
- * what is painted behind them, so the top and bottom edges of the viewport get
- * fixed strips coloured to match the page. The strips only exist on a device
- * that reports a safe-area inset (a notch, a home indicator); everywhere else
- * `env(safe-area-inset-*)` is 0 and nothing is drawn.
- *
- * Three layers share one set of rules here:
- * - `EDGE_BOOT_SCRIPT`: a tiny inline script rendered into `<head>` so the
- *   classes are set before first paint. It is built from the same class names
- *   and the same parse rule as the functions below, and a unit test runs it.
- * - the pure functions (`parseInsetPx`, `decideEdges`, `bottomIsHero`,
- *   `edgeStyle`, `oklchToHex`): the decisions, each unit-tested.
- * - `startEdgeColours`: the client loop that keeps the colours current.
- */
 import { parseCssColor } from "@cire/theme";
 
 /** Class on `<html>` when the top inset is non-zero. Set by the boot script and the loop. */
@@ -23,11 +6,9 @@ export const EDGE_TOP_CLASS = "has-safe-top";
 export const EDGE_BOTTOM_CLASS = "has-safe-bottom";
 /** Class on each strip element. */
 export const EDGE_STRIP_CLASS = "edge-strip";
-/** Smallest strip height. Safari needs at least 5px visible to sample the colour. */
 const EDGE_MIN_PX = 12;
 /** Attribute on the hero root element. The loop reads its position. */
 export const EDGE_HERO_ATTR = "data-edge-hero";
-/** Used when a colour cannot be read or is not a hex value. */
 const FALLBACK_HEX = "#000000";
 
 /**
@@ -132,7 +113,6 @@ interface Insets {
   bottom: number;
 }
 
-/** Read both insets in px from a probe element, using the same rule as the boot script. */
 function readInsets(doc: Document): Insets {
   const win = doc.defaultView;
   if (!win) return { top: 0, bottom: 0 };
@@ -173,7 +153,6 @@ export function startEdgeColours(
   let stripHeight = 0;
   let colours = { page: FALLBACK_HEX, heroTop: FALLBACK_HEX, heroEnd: FALLBACK_HEX };
 
-  /** The scroll listener exists only while a bottom strip can depend on it. */
   const setScrollListener = (on: boolean) => {
     if (on === scrollOn) return;
     scrollOn = on;
@@ -181,7 +160,6 @@ export function startEdgeColours(
     else win.removeEventListener("scroll", request);
   };
 
-  /** Read the palette colours once; they change only with `cire:palette`. */
   const readColours = () => {
     const cs = win.getComputedStyle(root);
     const page = oklchToHex(cs.getPropertyValue("--color-bg")) ?? FALLBACK_HEX;
@@ -192,7 +170,6 @@ export function startEdgeColours(
     };
   };
 
-  /** Re-read the insets and the palette, set the classes, then paint. */
   const measure = () => {
     const insets = readInsetsFrom(doc);
     const edges = decideEdges(insets.top, insets.bottom);
@@ -204,10 +181,6 @@ export function startEdgeColours(
     paint();
   };
 
-  /**
-   * Values this loop last wrote, keyed by property. Compared as written, not as
-   * the browser reports them, so an unchanged frame writes nothing.
-   */
   const written = new Map<string, string>();
   const setIfChanged = (name: string, value: string) => {
     if (written.get(name) === value) return;
@@ -215,7 +188,6 @@ export function startEdgeColours(
     root.style.setProperty(name, value);
   };
 
-  /** Decide the two edge colours from the hero's position and paint them. */
   const paint = () => {
     const hero = doc.querySelector<HTMLElement>(`[${EDGE_HERO_ATTR}]`);
     const top = hero ? colours.heroTop : colours.page;
@@ -239,7 +211,6 @@ export function startEdgeColours(
     if (meta.content !== top) meta.content = top;
   };
 
-  /** One pending frame for every event in it; a measure in the frame covers the paint. */
   const request = () => {
     if (frame === 0) frame = win.requestAnimationFrame(run);
   };
@@ -257,7 +228,6 @@ export function startEdgeColours(
     }
   };
 
-  // Viewport and palette events change the insets or the colours: re-measure.
   const viewportEvents = ["resize", "orientationchange", "pageshow"] as const;
   for (const name of viewportEvents) win.addEventListener(name, requestMeasure);
   const vv = win.visualViewport;

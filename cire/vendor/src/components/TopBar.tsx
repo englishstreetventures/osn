@@ -7,18 +7,6 @@ import { createSignal, lazy, onCleanup, onMount, Show, Suspense } from "solid-js
 import { accountName } from "../lib/account-name";
 import ViewTabs, { type VendorView } from "./ViewTabs";
 
-/**
- * Deferred because it is the package's only Kobalte consumer, and Kobalte's
- * dropdown-menu measures 86 KB raw / 28.6 KB gzip — about 80% of what the
- * dashboard bundle would otherwise grow by, for a menu most sessions never
- * open. The island is `client:only`, so anything on this path blocks the first
- * real frame; a vendor opens the portal to read an enquiry, not to change
- * their theme.
- *
- * The host portal pays nothing for this import — it already has Kobalte in the
- * graph for its dialogs, command palette and nav sheet — which is why the same
- * component is eager there and lazy here. A port is not always a port.
- */
 const ProfileMenu = lazy(() => import("./ProfileMenu"));
 
 /**
@@ -52,26 +40,13 @@ export default function TopBar(props: {
   onHome: () => void;
   onSignOut: () => void;
 }) {
-  // The static bar in `index.astro` paints this row before the island's script
-  // arrives, and stands in for it through the session check. It goes the moment
-  // the real one exists — mount, not module load, so the two never overlap for
-  // a frame and never both go missing.
   onMount(() => document.getElementById("boot-chrome")?.remove());
 
-  // Whether the real menu has been asked for. Once true it stays true.
   const [wantMenu, setWantMenu] = createSignal(false);
-  // Set only by a click on the placeholder, so the menu opens itself on arrival
-  // and the press is not swallowed.
   const [autoOpen, setAutoOpen] = createSignal(false);
 
-  // Warm the chunk when the browser is otherwise idle, so by the time anyone
-  // reaches for the avatar it has already landed and there is nothing to wait
-  // for. This is a prefetch, not a render — it does not mount Kobalte, and the
-  // placeholder stays until something actually wants the menu.
   onMount(() => {
     const warm = () => void import("./ProfileMenu");
-    // Safari still has no requestIdleCallback, and Safari is most of this
-    // traffic — the timer is the real path, not the fallback.
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 3000 });
       onCleanup(() => cancelIdleCallback(id));
@@ -81,20 +56,6 @@ export default function TopBar(props: {
     onCleanup(() => clearTimeout(id));
   });
 
-  /**
-   * The avatar button, without the menu behind it.
-   *
-   * Stands in twice: before anything has asked for the menu, and again for the
-   * Suspense window while the chunk is in flight. Same class and same contents
-   * as the real Kobalte trigger, so neither swap moves a pixel.
-   *
-   * Pointer-enter and focus ask for the menu ahead of the click, covering the
-   * case where the idle warm has not fired. A click asks for it *and* opens it,
-   * so a press that lands first is never swallowed.
-   */
-  // A bare `<button>`, not `@cire/ui`'s `Button`: a menu trigger wrapping an
-  // avatar, so `avatarTriggerClass` is the whole of its appearance and the
-  // avatar inside draws the circle.
   const AccountPlaceholder = () => (
     <button
       type="button"
@@ -120,38 +81,14 @@ export default function TopBar(props: {
   return (
     <header class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md">
       <div class="page-frame flex h-14 items-center gap-2 @2xl/frame:h-16">
-        {/* The wordmark, which is a way home rather than an action, so it
-            takes no button chrome: a hover wash and no frame. */}
         <Wordmark label="Cire — your listings" onClick={() => props.onHome()} />
 
-        {/* Hidden below the strip's own breakpoint: at phone width the divider
-            and the tabs together overflow the row, and the tabs are the half
-            that carries meaning. */}
         <span aria-hidden="true" class="bg-border hidden h-5 w-px shrink-0 @md/frame:block" />
 
         <ViewTabs value={props.view} onChange={props.onView} />
 
         <div class="ml-auto flex shrink-0 items-center gap-2">
-          {/*
-            The placeholder wears the same class and the same contents as the
-            real trigger (`PersonAvatar` in `avatarTriggerClass`), so the swap moves nothing and there
-            is no flash to see. It is a real button with the real accessible
-            name — not a decorative circle — because it is reachable by keyboard
-            during the window it is up, and a focusable thing that announces
-            nothing is worse than the wait it covers.
-
-            Pointer-enter and focus ask for the menu before the click arrives,
-            which covers the case where the idle warm has not fired yet. A click
-            asks for it *and* opens it, so the press is never swallowed.
-          */}
           <Show when={wantMenu()} fallback={<AccountPlaceholder />}>
-            {/*
-              The same placeholder covers the Suspense window. It must be the
-              *button*, not a decorative circle: a keyboard user who focused the
-              placeholder is the reason the chunk is loading at all, and swapping
-              their focused element for a non-focusable one drops focus to
-              `<body>` mid-interaction.
-            */}
             <Suspense fallback={<AccountPlaceholder />}>
               <ProfileMenu
                 session={props.session}

@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { CURRENCIES, FEATURE_VENDOR_PRO, plans } from "../src/plans";
 
-/**
- * `syncPlans` writes these figures to Stripe, and a price's tax behaviour is
- * fixed there once set, so a wrong value here bills vendors the wrong amount.
- */
 describe("the vendor plans", () => {
   it("price monthly and annual in AUD and INR minor units, tax-exclusive", () => {
     expect(

@@ -1,9 +1,3 @@
-/**
- * Account-level client helpers: the step-up-gated email change, and account
- * deletion. Kept in its own module so the settings UI can import only what it
- * needs without dragging in the full Effect service.
- */
-
 import { OsnApiError } from "./api-error";
 import { reach, readJson, responseError } from "./auth-fetch";
 import { errorCode, safeJson } from "./response-body";
@@ -262,7 +256,6 @@ export interface AccountDeletionPreview {
   readonly could_not_check: readonly string[];
 }
 
-/** `DELETE /account`'s body, in the route's field names. */
 interface DeleteAccountBody {
   confirm_handle: string;
   step_up_token: string;
@@ -289,17 +282,11 @@ async function postJson<T>(authFetch: AuthFetch, url: string, body: unknown): Pr
   return readJson<T>(AccountError, res);
 }
 
-/** The fields the link routes answer with; anything else in the body is ignored. */
 interface LinkAnswer {
   readonly status?: unknown;
   readonly pairingCode?: unknown;
 }
 
-/**
- * POSTs an email-change link call. Null for a refusal of the request (a 4xx
- * other than a rate limit); throws on a rate limit, a server error or no
- * answer, which a poll retries.
- */
 async function postLinkCall(
   authFetch: AuthFetch,
   url: string,
@@ -323,7 +310,6 @@ async function postLinkCall(
   return readJson<LinkAnswer>(AccountError, res);
 }
 
-/** The refusal codes whose body tells the person what to look at again. */
 const DETAILED_REFUSALS = new Set([
   "open_actions",
   "stale_choices",
@@ -331,10 +317,6 @@ const DETAILED_REFUSALS = new Set([
   "invalid_choice",
 ]);
 
-/**
- * `DELETE /account`. A refusal that carries what to look at again is an
- * {@link AccountDeletionRefusedError}; every other is an `AccountError`.
- */
 async function sendDelete(authFetch: AuthFetch, url: string, body: unknown) {
   const res = await reach(
     AccountError,
@@ -380,7 +362,6 @@ async function sendDelete(authFetch: AuthFetch, url: string, body: unknown) {
   return readJson<{ scheduled_for: number; already_pending: boolean }>(AccountError, res);
 }
 
-/** The file name a `Content-Disposition: attachment; filename="…"` header gives, if readable. */
 function attachmentName(header: string | null): string | null {
   const match = header?.match(/filename="([^"]+)"/);
   return match?.[1] ?? null;

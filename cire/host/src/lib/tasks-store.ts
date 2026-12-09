@@ -1,16 +1,3 @@
-// A `weddingId`-keyed cache for the organiser's checklist tasks — the sibling of
-// `guests-store.ts`/`events-store.ts`. Same fetch-lift so switching modules
-// doesn't refetch, and so the Overview "open tasks" widget and the Checklist
-// view share ONE fetch. Effect is deliberately NOT imported (frontend code).
-//
-// The cache itself is a `createRereadCache` (`reread-cache.ts`): the coalescing
-// re-read, the generation guard and the rule that no read lands across one of
-// the portal's own task writes all live there, shared with the run sheet,
-// whose rows the same writes change. The writes are counted by `taskWrites`.
-//
-// Every change to the tasks this store learns of also marks the starter
-// checklist's cached preview stale (`starter-store.ts`), since the preview says
-// which of its items are already on the checklist.
 import { type Accessor, createSignal, type Setter } from "solid-js";
 
 import { createRereadCache } from "./reread-cache";
@@ -33,11 +20,6 @@ export interface TaskRow {
   /** The seats (`hostId` in `GET …/hosts`) holding the task, in the order they
    *  were put on it; empty for nobody. */
   assigneeHostIds: string[];
-  // ── The task's time on the day ─────────────────────────────────────────────
-  // Every answer from an API that has run times carries all six. An older API
-  // sends none, and the row keeps none: absent reads as untimed (`?? null`).
-  // Left absent rather than filled in, so a row keeps the same keys however it
-  // reached the cache — the checklist's row memo compares them.
   /** When the task runs, `YYYY-MM-DDTHH:MM:SS±HH:MM`; for a task linked to an
    *  event, the event's start moved by `runOffsetMinutes`. */
   runAt?: string | null;
@@ -79,7 +61,6 @@ export interface TaskList {
   viewerHostId?: string | null;
 }
 
-/** The checklist's rows, per wedding. The run sheet has its own cache. */
 const cache = createRereadCache<TaskRow[]>({ writes: taskWrites, staleOnWriteEnd: false });
 
 interface SeatEntry {
@@ -87,7 +68,6 @@ interface SeatEntry {
   setSeat: Setter<string | null>;
 }
 
-/** The caller's own seat per wedding, as the last task read named it. */
 const seats = new Map<string, SeatEntry>();
 
 function seatFor(weddingId: string): SeatEntry {

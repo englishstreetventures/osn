@@ -1,32 +1,3 @@
-/**
- * An app's step-up request: how an app whose own pages cannot run a step-up
- * (cire's organiser portal holds no OSN token, and passkeys are bound to
- * Musubi's origin) gets the person's confirmation for one destructive action.
- *
- * 1. **Begin** (`POST /internal/step-up/requests`, ARC from the app). The app
- *    names the profile it signed its caller in as, the hex SHA-256 of a secret
- *    only its cookie in that browser holds (`binding`), and where Musubi sends
- *    the person back (`returnTo`, pinned to the app's configured portal
- *    origin). The request is kept for ten minutes, pending.
- * 2. **Confirm** (`POST /step-up/requests/:id/confirm`, Bearer on Musubi). The
- *    person, signed in to Musubi as the same account, steps up for the
- *    request's purpose with a passkey, one an emailed link, an authenticator
- *    code or recovery added only once it is 72 hours old; the token is spent
- *    here. The request becomes
- *    confirmed for five minutes, with the hash of a fresh code and the family
- *    of the confirming session, and Musubi sends the browser to `returnTo`
- *    with the code on its fragment.
- * 3. **Verify** (`POST /internal/step-up/verify` with a `request`, ARC from the
- *    app). The app presents the request id, its secret's hash and the code.
- *    Nothing is spent: the request serves the one removal for its five
- *    minutes.
- *
- * Someone who has stolen the app's session cookie can begin a request in
- * their own browser, but the code goes to the browser of the person who
- * confirms, and the secret stays in the browser that began: neither holds
- * both.
- */
-
 import { createHash, timingSafeEqual } from "node:crypto";
 
 import { accounts, sessions, users } from "@osn/db/schema";
@@ -49,15 +20,10 @@ export const APP_STEP_UP_ISSUER = {
   cire_app_delete: "cire-api",
 } as const satisfies Record<AppStepUpPurpose, string>;
 
-/** How long a begun request waits for the person to confirm it. */
 const PENDING_TTL_MS = 10 * 60_000;
 
 /** How long a confirmed request serves the app. */
 export const CONFIRMED_TTL_MS = 5 * 60_000;
-
-// ---------------------------------------------------------------------------
-// Where the person may be sent back to
-// ---------------------------------------------------------------------------
 
 /** Each purpose's return origin on this tier, and whether this is a local run. */
 export interface AppStepUpReturnConfig {
@@ -72,7 +38,6 @@ export interface AppStepUpReturnEnv {
   readonly CIRE_ORGANISER_ORIGIN?: string;
 }
 
-/** Plain HTTP reaches only this machine, where the local and E2E stacks run. */
 const isLoopbackHost = (hostname: string): boolean =>
   hostname === "localhost" ||
   hostname.endsWith(".localhost") ||
@@ -120,7 +85,6 @@ export function returnToAdmitted(
     : "refused";
 }
 
-/** `returnTo` with `code` added to its fragment's query. */
 function withCode(returnTo: string, code: string): string {
   const url = new URL(returnTo);
   const hash = url.hash.replace(/^#/, "");
@@ -128,16 +92,11 @@ function withCode(returnTo: string, code: string): string {
   return url.toString();
 }
 
-// ---------------------------------------------------------------------------
-// The requests
-// ---------------------------------------------------------------------------
-
 const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 const randomToken = (bytes: number): string =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
 
-/** Constant-time equality of two hex digests. */
 const sameDigest = (a: string, b: string): boolean => {
   const left = Buffer.from(a, "utf8");
   const right = Buffer.from(b, "utf8");
@@ -158,7 +117,6 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
   const store = ctx.stores.appStepUpRequests;
   const returns = ctx.config.appStepUpReturn ?? { local: true, origins: {} };
 
-  /** The account owning `profileId`, unless it is unknown or its deletion is pending. */
   const liveOwner = (profileId: string): Effect.Effect<string | null, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -175,7 +133,6 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
       return rows[0]?.accountId ?? null;
     });
 
-  /** Begin: one pending request for the account owning `profileId`. */
   const beginAppStepUp = (input: {
     readonly profileId: string;
     readonly purpose: AppStepUpPurpose;
@@ -206,7 +163,6 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
       Effect.withSpan("auth.app_step_up.begin"),
     );
 
-  /** The pending request `requestId` of `accountId`, or null. */
   const pendingOf = (requestId: string, accountId: string) =>
     Effect.gen(function* () {
       const entry = yield* storeCall(store, "get", () => store.get(requestId));
@@ -214,7 +170,6 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
       return entry;
     });
 
-  /** Read, for Musubi's confirm page: the purpose and the host it returns to. */
   const readAppStepUp = (
     requestId: string,
     accountId: string,
@@ -228,15 +183,6 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
       return { purpose: entry.purpose, returnHost: new URL(entry.returnTo).host };
     });
 
-  /**
-   * Confirm: spends `stepUpToken` for the request's purpose, then marks the
-   * request confirmed with a new code's hash and the confirming session's
-   * family, and answers where to send the person, the code on its fragment.
-   * Null when there is no such pending request of the caller's account, or
-   * another confirm took it first. A passkey still inside its hold fails with
-   * `PasskeyHeldError`, which names when the hold ends; the request stays
-   * pending and the token unspent.
-   */
   const confirmAppStepUp = (
     requestId: string,
     confirming: { readonly accountId: string; readonly familyId: string },
@@ -249,8 +195,6 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
     Effect.gen(function* () {
       const entry = yield* pendingOf(requestId, confirming.accountId);
       if (!entry) return null;
-      // Every purpose an app asks for removes that app's data: a passkey, past
-      // its hold if an emailed link, an authenticator code or recovery added it.
       yield* stepUp.verifyStepUpToken(
         stepUpToken,
         confirming.accountId,
@@ -285,12 +229,6 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
       Effect.withSpan("auth.app_step_up.confirm"),
     );
 
-  /**
-   * Verify: the confirmed request `requestId` of the account owning
-   * `profileId`, presented with its binding and code, while that account is
-   * not pending deletion and the confirming session's family is live. Answers
-   * the account and every profile of it. Spends nothing.
-   */
   const verifyAppStepUp = (input: {
     readonly requestId: string;
     readonly purpose: AppStepUpPurpose;
@@ -309,10 +247,6 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
       ) {
         return { ok: false } as const;
       }
-      // One read: every profile of the request's account, while that account
-      // is not pending deletion and the confirming family has a live,
-      // unrestricted, unexpired session. Empty when either fails; the
-      // profile asked about must be among them.
       const { db } = yield* Db;
       const nowSec = Math.floor(Date.now() / 1000);
       const profiles = yield* Effect.tryPromise({

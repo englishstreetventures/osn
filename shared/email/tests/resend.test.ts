@@ -211,8 +211,6 @@ describe("ResendEmailLive", () => {
   });
 
   it("never places the API key in the URL, body, span attributes or error cause", async () => {
-    // Capture everything the transport logs/emits across both a success and a
-    // failure path, then assert the secret never appears anywhere observable.
     const lines: string[] = [];
     const captureLogger = Logger.layer([
       Logger.make(({ message }) => {
@@ -220,7 +218,6 @@ describe("ResendEmailLive", () => {
       }),
     ]);
 
-    // Success path.
     await Effect.runPromise(
       Effect.gen(function* () {
         const email = yield* EmailService;
@@ -236,14 +233,10 @@ describe("ResendEmailLive", () => {
       }).pipe(Effect.provide(buildLayer()), Effect.provide(captureLogger)),
     );
 
-    // URL must never carry the key.
     expect(captured!.url).not.toContain(RESEND_API_KEY);
-    // Body must never carry the key (it lives in the header only).
     expect(captured!.body).not.toContain(RESEND_API_KEY);
-    // Header carries it as Bearer — and nowhere else.
     expect(captured!.headers.get("authorization")).toBe(`Bearer ${RESEND_API_KEY}`);
 
-    // Failure path — the EmailError cause must never embed the key.
     responder = () => new Response("boom", { status: 500 });
     const either = await Effect.runPromise(
       Effect.gen(function* () {
@@ -256,11 +249,8 @@ describe("ResendEmailLive", () => {
       }).pipe(Effect.provide(buildLayer()), Effect.provide(captureLogger), Effect.result),
     );
     expect(Result.isFailure(either)).toBe(true);
-    // Serialise the whole Result (error + cause) and assert the key is absent —
-    // no conditional expect needed.
     expect(JSON.stringify(either)).not.toContain(RESEND_API_KEY);
 
-    // Nothing logged should contain the key.
     expect(lines.join("\n")).not.toContain(RESEND_API_KEY);
   });
 });

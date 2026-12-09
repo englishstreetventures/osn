@@ -1,13 +1,3 @@
-/**
- * The billing Worker's own metrics: the calls products make over the binding,
- * and the cron's steps. `@shared/billing` counts webhook deliveries, checkouts
- * and access checks itself (`osn.billing.*`), so nothing here repeats them.
- *
- * Every attribute is a closed string-literal union; no customer reference,
- * subscription or event id is ever one. On Workers the meter has no reader,
- * so these record nothing there, and every failure they count is also logged.
- */
-
 import { createCounter } from "@shared/observability/metrics";
 
 export const BILLING_API_METRICS = {

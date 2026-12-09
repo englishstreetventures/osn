@@ -5,26 +5,20 @@ import { clearJwksCache, resolvePublicKeyForKid, refreshPublicKeyForKid } from "
 
 type JwkEntry = Record<string, unknown>;
 
-/** Mintable JWK for a given kid. */
 async function makeJwk(kid: string): Promise<JwkEntry> {
   const pair = await generateKeyPair("ES256");
   return { ...(await exportJWK(pair.publicKey)), kid, alg: "ES256", use: "sig" };
 }
 
-/** Distinct JWKS url per index, for the LRU-eviction test. */
 const lruUrl = (i: number) => `http://lru-${i}/.well-known/jwks.json`;
 
 describe("jwks-cache", () => {
-  let jwkA: JwkEntry; // kid "shared-kid"
-  let jwkB: JwkEntry; // kid "shared-kid" but different material
+  let jwkA: JwkEntry;
+  let jwkB: JwkEntry;
 
-  /** Per-URL JWKS payloads the stub serves. */
   let routes: Map<string, JwkEntry[]>;
-  /** Per-URL fetch counter. */
   let calls: Map<string, number>;
-  /** Optional behaviour overrides per URL. */
   let behaviour: Map<string, "network-error" | "not-ok" | "bad-json">;
-  /** Resolver to gate in-flight fetches for the single-flight test. */
   let gate: { promise: Promise<void>; release: () => void } | null;
 
   const URL_1 = "http://issuer-1/.well-known/jwks.json";
@@ -80,7 +74,6 @@ describe("jwks-cache", () => {
     expect(await resolvePublicKeyForKid("a.b.c", URL_1)).not.toBeNull();
   });
 
-  /** An ARC lookup naming `names`, fetched from `URL_1` itself, kept five minutes. */
   const lookup = (names: (published: string) => boolean) => ({
     names,
     from: URL_1,
@@ -112,8 +105,6 @@ describe("jwks-cache", () => {
 
   it("skips a published entry whose kid is not a string, and still answers the one named", async () => {
     routes.set(URL_1, [{ kid: 7 }, { kid: null }, await makeJwk("a.b.c")]);
-    // Reads the kid as a string, as `checkArcKid`'s lookup does: handed a
-    // number or null it would throw.
     const names = (published: string) => published.split(".").slice(0, 2).join(".") === "a.b";
     expect(await resolvePublicKeyForKid("a.b", URL_1, lookup(names))).not.toBeNull();
   });
@@ -162,7 +153,6 @@ describe("jwks-cache", () => {
     expect(k1).not.toBeNull();
     expect(k2).not.toBeNull();
     expect(k1).not.toBe(k2);
-    // Each issuer fetched exactly once; no cross-issuer cache hit.
     expect(calls.get(URL_1)).toBe(1);
     expect(calls.get(URL_2)).toBe(1);
   });
@@ -173,8 +163,6 @@ describe("jwks-cache", () => {
   });
 
   it("non-OK status → null", async () => {
-    // The 500 carries a well-formed JWKS holding the kid, so only the status
-    // check stands between it and a resolved key.
     routes.set(URL_1, [jwkA]);
     behaviour.set(URL_1, "not-ok");
     expect(await resolvePublicKeyForKid("shared-kid", URL_1)).toBeNull();
@@ -201,8 +189,6 @@ describe("jwks-cache", () => {
     routes.set(URL_1, [jwkA]);
     openGate();
 
-    // Each call runs synchronously up to the gated fetch, so both have asked
-    // for the JWKS before the gate opens.
     const p1 = resolvePublicKeyForKid("shared-kid", URL_1);
     const p2 = resolvePublicKeyForKid("shared-kid", URL_1);
     gate!.release();
@@ -210,7 +196,6 @@ describe("jwks-cache", () => {
     const [k1, k2] = await Promise.all([p1, p2]);
     expect(k1).not.toBeNull();
     expect(k2).not.toBeNull();
-    // The defining property of single-flight: one upstream fetch, not two.
     expect(calls.get(URL_1)).toBe(1);
   });
 
@@ -219,30 +204,25 @@ describe("jwks-cache", () => {
     const original = await resolvePublicKeyForKid("shared-kid", URL_1);
     expect(calls.get(URL_1)).toBe(1);
 
-    // Rotate material under the same kid.
     routes.set(URL_1, [jwkB]);
     const refreshed = await refreshPublicKeyForKid("shared-kid", URL_1);
     expect(refreshed).not.toBeNull();
     expect(refreshed).not.toBe(original);
     expect(calls.get(URL_1)).toBe(2);
 
-    // A subsequent resolve serves the refreshed (cached) key, no new fetch.
     const after = await resolvePublicKeyForKid("shared-kid", URL_1);
     expect(after).toBe(refreshed);
     expect(calls.get(URL_1)).toBe(2);
   });
 
   it("refresh bypasses the negative cache (genuine rotation not masked)", async () => {
-    // First lookup misses → negative cached.
     routes.set(URL_1, []);
     expect(await resolvePublicKeyForKid("shared-kid", URL_1)).toBeNull();
     expect(calls.get(URL_1)).toBe(1);
 
-    // Negative cache would block a plain resolve...
     expect(await resolvePublicKeyForKid("shared-kid", URL_1)).toBeNull();
     expect(calls.get(URL_1)).toBe(1);
 
-    // ...but a refresh must still hit upstream — the kid may now exist.
     routes.set(URL_1, [jwkA]);
     const key = await refreshPublicKeyForKid("shared-kid", URL_1);
     expect(key).not.toBeNull();
@@ -254,14 +234,9 @@ describe("jwks-cache", () => {
     await resolvePublicKeyForKid("shared-kid", URL_1);
     expect(calls.get(URL_1)).toBe(1);
 
-    // First forced refresh hits upstream (rotation pickup) and updates the cache.
     const refreshed = await refreshPublicKeyForKid("shared-kid", URL_1);
     expect(calls.get(URL_1)).toBe(2);
 
-    // A flood of further bad-sig-driven refreshes for the same kid within the
-    // cooldown must be throttled — no additional upstream fetches, and the
-    // cached key is returned so the caller can re-verify (and still reject a
-    // genuinely bad signature).
     for (let i = 0; i < 20; i++) {
       const k = await refreshPublicKeyForKid("shared-kid", URL_1);
       expect(k).toBe(refreshed);
@@ -270,29 +245,22 @@ describe("jwks-cache", () => {
   });
 
   it("LRU eviction at CACHE_MAX_SIZE (256)", async () => {
-    // Distinct cache keys via distinct urls; one shared kid + jwk per url.
     routes = new Map();
     const jwk = await makeJwk("lru-kid");
     for (let i = 0; i < 257; i++) routes.set(lruUrl(i), [jwk]);
 
-    // Fill the cache to capacity with entries 0..255, touching 0 last-ish.
-    // Sequential by design — LRU access order is the property under test.
     for (let i = 0; i < 256; i++) {
       // eslint-disable-next-line no-await-in-loop -- sequential access order is the LRU property under test
       await resolvePublicKeyForKid("lru-kid", lruUrl(i));
     }
-    // Re-touch entry 1 so entry 0 becomes the LRU victim.
     await resolvePublicKeyForKid("lru-kid", lruUrl(1));
 
-    // Insert the 257th entry → triggers an eviction of the LRU (entry 0).
     await resolvePublicKeyForKid("lru-kid", lruUrl(256));
 
-    // Entry 0 was evicted → resolving it again re-fetches.
     const before = calls.get(lruUrl(0)) ?? 0;
     await resolvePublicKeyForKid("lru-kid", lruUrl(0));
     expect(calls.get(lruUrl(0))).toBe(before + 1);
 
-    // Entry 1 was re-touched → still cached, no new fetch.
     const before1 = calls.get(lruUrl(1)) ?? 0;
     await resolvePublicKeyForKid("lru-kid", lruUrl(1));
     expect(calls.get(lruUrl(1))).toBe(before1);

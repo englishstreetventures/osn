@@ -7,7 +7,6 @@ import { createGraphRoutes } from "../../src/routes/graph";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
-// Wrapped factory (trust XFF under app.handle). See helpers/routes.
 import { createAuthRoutes } from "../helpers/routes";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
@@ -32,7 +31,6 @@ describe("graph routes", () => {
   const runWithLayer = <A>(eff: Effect.Effect<A, unknown, Db>): Promise<A> =>
     Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
 
-  /** Register a user and return a valid access token for them. */
   async function registerAndGetToken(
     email: string,
     handle: string,
@@ -43,10 +41,6 @@ describe("graph routes", () => {
     );
     return { profileId: user.id, token: tokens.accessToken };
   }
-
-  // -------------------------------------------------------------------------
-  // Auth guard
-  // -------------------------------------------------------------------------
 
   it("returns 401 without token on POST /graph/connections/:handle", async () => {
     const res = await graphApp.handle(
@@ -65,19 +59,11 @@ describe("graph routes", () => {
     expect(res.status).toBe(401);
   });
 
-  // The header is set as the first statement of the handler precisely so a
-  // rejection carries it too — a 401 is still a response tied to the request
-  // that produced it, and a cache does not care that the body was an error.
-  // The 200 tests below cannot see that: they pass either way.
   it("GET /graph/connections sets cache-control: private, no-store on the 401", async () => {
     const res = await graphApp.handle(new Request("http://localhost/graph/connections"));
     expect(res.status).toBe(401);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
-
-  // -------------------------------------------------------------------------
-  // Connection flow
-  // -------------------------------------------------------------------------
 
   it("POST /graph/connections/:handle → 201 sends a request", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
@@ -115,7 +101,6 @@ describe("graph routes", () => {
     expect(json.status).toBe("pending_sent");
   });
 
-  // per-user connection status — never cached or stored.
   it("GET /graph/connections/:handle sets cache-control: private, no-store", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     await registerAndGetToken("bob@example.com", "bob");
@@ -192,7 +177,6 @@ describe("graph routes", () => {
     expect(json.connections[0].handle).toBe("bob");
   });
 
-  // per-user connection list — never cached or stored.
   it("GET /graph/connections sets cache-control: private, no-store", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     const res = await graphApp.handle(
@@ -226,7 +210,6 @@ describe("graph routes", () => {
     expect(json.pending[0].handle).toBe("alice");
   });
 
-  // per-user pending-request list — never cached or stored.
   it("GET /graph/connections/pending sets cache-control: private, no-store", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     const bob = await registerAndGetToken("bob@example.com", "bob");
@@ -327,10 +310,6 @@ describe("graph routes", () => {
     expect(json.status).toBe("none");
   });
 
-  // -------------------------------------------------------------------------
-  // Blocks
-  // -------------------------------------------------------------------------
-
   it("DELETE /graph/blocks/:handle unblocks", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     await registerAndGetToken("bob@example.com", "bob");
@@ -383,7 +362,6 @@ describe("graph routes", () => {
     expect(json.blocks[0].handle).toBe("bob");
   });
 
-  // per-user block list — never cached or stored.
   it("GET /graph/blocks sets cache-control: private, no-store", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     const res = await graphApp.handle(
@@ -416,7 +394,6 @@ describe("graph routes", () => {
     expect(json.sent).toHaveLength(1);
     expect(json.sent[0].handle).toBe("bob2");
 
-    // The recipient's own "sent" list should not include it.
     const recipientRes = await graphApp.handle(
       new Request("http://localhost/graph/connections/sent", {
         headers: { Authorization: `Bearer ${bob.token}` },
@@ -426,7 +403,6 @@ describe("graph routes", () => {
     expect(recipientJson.sent).toHaveLength(0);
   });
 
-  // per-user sent-request list — never cached or stored.
   it("GET /graph/connections/sent sets cache-control: private, no-store", async () => {
     const alice = await registerAndGetToken("alice3@example.com", "alice3");
     const res = await graphApp.handle(
@@ -437,10 +413,6 @@ describe("graph routes", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
-
-  // -------------------------------------------------------------------------
-  // isBlocked
-  // -------------------------------------------------------------------------
 
   it("GET /graph/is-blocked/:handle returns false when no block", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
@@ -456,7 +428,6 @@ describe("graph routes", () => {
     expect(json.blocked).toBe(false);
   });
 
-  // per-user block-status check — never cached or stored.
   it("GET /graph/is-blocked/:handle sets cache-control: private, no-store", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     await registerAndGetToken("bob@example.com", "bob");
@@ -493,7 +464,6 @@ describe("graph routes", () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     const bob = await registerAndGetToken("bob@example.com", "bob");
 
-    // Bob blocks alice — but alice has NOT blocked bob
     await graphApp.handle(
       new Request("http://localhost/graph/blocks/alice", {
         method: "POST",
@@ -501,7 +471,6 @@ describe("graph routes", () => {
       }),
     );
 
-    // Alice queries is-blocked/bob → false: she has not blocked him
     const res = await graphApp.handle(
       new Request("http://localhost/graph/is-blocked/bob", {
         headers: { Authorization: `Bearer ${alice.token}` },
@@ -515,7 +484,6 @@ describe("graph routes", () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     const bob = await registerAndGetToken("bob@example.com", "bob");
 
-    // Connect first
     await graphApp.handle(
       new Request("http://localhost/graph/connections/bob", {
         method: "POST",
@@ -533,7 +501,6 @@ describe("graph routes", () => {
       }),
     );
 
-    // Block
     await graphApp.handle(
       new Request("http://localhost/graph/blocks/bob", {
         method: "POST",
@@ -541,7 +508,6 @@ describe("graph routes", () => {
       }),
     );
 
-    // Connection should be gone
     const statusRes = await graphApp.handle(
       new Request("http://localhost/graph/connections/bob", {
         headers: { Authorization: `Bearer ${alice.token}` },
@@ -551,9 +517,6 @@ describe("graph routes", () => {
     expect(json.status).toBe("none");
   });
 
-  // -------------------------------------------------------------------------
-  // Rate limiter dependency injection
-  // -------------------------------------------------------------------------
   describe("rate limiter dependency injection", () => {
     it("uses the injected rate limiter on write operations", async () => {
       const rejectAll: RateLimiterBackend = { check: () => false };
@@ -603,7 +566,6 @@ describe("graph routes", () => {
           headers: { Authorization: `Bearer ${alice.token}` },
         }),
       );
-      // Must return 429 (fail-closed), not 500 (unhandled rejection).
       expect(res.status).toBe(429);
     });
 
@@ -612,7 +574,6 @@ describe("graph routes", () => {
       const freshGraph = createGraphRoutes(config, layer, Layer.empty, rejectAll);
       const alice = await registerAndGetToken("alice@example.com", "alice");
 
-      // GET /connections is a read — should not hit the rate limiter
       const res = await freshGraph.handle(
         new Request("http://localhost/graph/connections", {
           headers: { Authorization: `Bearer ${alice.token}` },

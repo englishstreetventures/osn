@@ -17,15 +17,6 @@ import { appStandIns } from "../helpers/deletion-apps";
 import { createAccountErasureRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-/**
- * The emails the erasure routes send, and the "send me a link" route: each
- * goes to the account's own address, once, and only when the thing it reports
- * happened. Each case is red when the route sends the email in the wrong case,
- * to the wrong place, or says something the server will not do. Every request
- * waits for the work it started after its answer (`settledHandle`), so a send
- * that should not happen has happened by the time a case looks.
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
@@ -53,7 +44,6 @@ const limiters = (
 const runOn = <A, E, R>(layer: Layer.Layer<Db | EmailService>, effect: Effect.Effect<A, E, R>) =>
   Effect.runPromise(effect.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
-/** "eraser", signed in, with the routes on a fresh database and a recording mail transport. */
 async function seed(
   options: {
     readonly limiters?: Partial<AccountErasureRateLimiters>;
@@ -105,15 +95,12 @@ async function seed(
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
     );
-  /** The sends of `template` so far: every request has finished its background work. */
   const sent = (template: string) => email.recorded().filter((m) => m.template === template);
   return { layer, auth, profile, app, authed, stepUp, send, mint, sent };
 }
 
-/** 2026-12-07 00:00 UTC, as an app's choice says it keeps something until. */
 const KEPT_UNTIL = Date.UTC(2026, 11, 7) / 1_000;
 
-/** A cire stand-in that answers its preview with one wedding to answer, and Pulse with one event that has a default. */
 function appsWithActions() {
   return appStandIns((call) => {
     if (call.path !== "/internal/account-deletion-preview") return undefined;
@@ -143,7 +130,6 @@ function appsWithActions() {
                 {
                   choice: "close",
                   description: "Guests cannot give money on this wedding.",
-                  // A date the contract allows, so the line's date is read too.
                   erasedOn: KEPT_UNTIL,
                 },
               ],
@@ -209,12 +195,9 @@ describe("DELETE /account sends the scheduled notice", () => {
     const when = new Date(scheduled_for * 1_000);
     expect(mail!.text).toContain(`${when.getUTCDate()} `);
     expect(mail!.text).toContain("You own @acme.");
-    // Named by handle alone: any admin can rewrite the name.
     expect(mail!.text).not.toContain("Acme");
-    // The named successor, by handle: what the hard delete will do.
     expect(mail!.text).toContain("@bob becomes the owner.");
 
-    // A repeat inside the window answers `already_pending` and sends nothing more.
     const again = await h.send("DELETE", "/account", { confirm_handle: h.profile.handle });
     expect(((await again.json()) as { already_pending: boolean }).already_pending).toBe(true);
     expect(h.sent("account-deletion-scheduled")).toHaveLength(1);
@@ -232,11 +215,9 @@ describe("DELETE /account sends the scheduled notice", () => {
       expect(res.status).toBe(202);
 
       const [mail] = h.sent("account-deletion-scheduled");
-      // The answer given, in cire's own words.
       expect(mail!.text).toContain(
         'You are the only owner of "Ama & Jonah".\n  Deleted with its guests when your account is deleted.',
       );
-      // No answer: the event's default, with the date its kept copy goes.
       expect(mail!.text).toContain(
         "You host Launch, on 1 December.\n  Cancelled and kept for its guests. Kept until 7 December 2026 (UTC).",
       );
@@ -263,7 +244,6 @@ describe("DELETE /account sends the scheduled notice", () => {
       expect(res.status).toBe(202);
 
       const [mail] = h.sent("account-deletion-scheduled");
-      // Each app's action by the contract's rule, never its default.
       expect(mail!.text).toContain(
         'You are the only owner of "Ama & Jonah".\n  You chose to delete everything, so Cire deletes this as soon as it can.',
       );
@@ -271,12 +251,9 @@ describe("DELETE /account sends the scheduled notice", () => {
         "You host Launch, on 1 December.\n  You chose to delete everything, so Pulse deletes this as soon as it can.",
       );
       expect(mail!.text).not.toContain("Cancelled and kept for its guests.");
-      // An action whose one choice is its default happens whatever was
-      // answered, so its own words stand.
       expect(mail!.text).toContain(
         'You connected the Stripe account for money gifts on "Kofi & Esi".\n  Guests cannot give money on this wedding. Kept until 7 December 2026 (UTC).',
       );
-      // Each organisation by the succession rule: to its other admin, or gone.
       expect(mail!.text).toContain("It passes to @carol.");
       expect(mail!.text).toContain("It is deleted.");
     } finally {
@@ -330,7 +307,6 @@ describe("POST /account/data-link", () => {
     expect(more).toEqual([]);
     expect(mail!.to).toBe("eraser@example.com");
     expect(mail!.text).toContain("/settings#account");
-    // Nothing of the account rides in the mail: not even its display name.
     for (const part of [mail!.subject, mail!.text, mail!.html]) {
       expect(part).not.toContain("Erase Me");
     }
@@ -349,7 +325,6 @@ describe("POST /account/data-link", () => {
       confirm_handle: h.profile.handle,
       step_up_token: await h.stepUp("account_delete"),
     });
-    // A token minted now is on the pending-deletion audience.
     const pending = await h.mint();
     const res = await h.send("POST", "/account/data-link", undefined, {
       ...IP_HEADERS,
@@ -378,8 +353,6 @@ describe("POST /account/data-link", () => {
   });
 
   it("refuses at its per-IP limit before it reads any token", async () => {
-    // Red on a route that verifies the token first: a caller with none would
-    // then get 401, and make the server verify tokens without limit.
     const rateLimited = vi.spyOn(metrics, "metricAuthRateLimited");
     const h = await seed({ limiters: { accountDeletionStatus: deny } });
     const res = await h.send("POST", "/account/data-link", undefined, IP_HEADERS);
@@ -389,8 +362,6 @@ describe("POST /account/data-link", () => {
   });
 
   it("refuses a caller whose address cannot be told", async () => {
-    // Under `app.handle` there is no socket peer, and with no trusted hop the
-    // address is unresolved: such a caller is refused, never pooled.
     const h = await seed();
     const res = await h.send("POST", "/account/data-link", undefined, {
       Authorization: h.authed.Authorization,

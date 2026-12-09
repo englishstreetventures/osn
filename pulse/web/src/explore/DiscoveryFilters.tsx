@@ -69,8 +69,6 @@ export function DiscoveryFilters(props: {
   value: DiscoveryFilterValues;
   onApply: (v: DiscoveryFilterValues) => void;
 }) {
-  // Internal draft — applied to the outer state only when the user clicks
-  // Apply, so a partial edit doesn't trigger a refetch on every keystroke.
   const [draft, setDraft] = createSignal<DiscoveryFilterValues>({ ...props.value });
   const [geoBusy, setGeoBusy] = createSignal(false);
   const [geoError, setGeoError] = createSignal<string | null>(null);

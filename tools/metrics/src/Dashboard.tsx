@@ -19,31 +19,14 @@ import {
   toRow,
 } from "./shape.ts";
 
-// The reference categorical palette's dark-surface steps, validated against
-// the `--card` surface (#242424): every slot clears 3:1 and the worst adjacent
-// pair holds ΔE 8.4 under protanopia. Hues are assigned to keys in the fixed
-// order `Mix.keys` gives, never cycled, so a model keeps its colour across
-// charts. Everything else a plot paints comes from the page tokens via
-// `ChartTheme`, so this is the only colour the dashboard names itself.
 const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9085e9"];
 
-/**
- * Plot's `tip` mark draws its own box, and its default is a white card with a
- * `currentColor` border whatever the figure's background — the one light
- * surface left on the page once the figure itself is dark. Every mark with a
- * tip passes this instead of `tip: true`. Text stays `currentColor`, which is
- * the figure's ink.
- */
 const tipStyle = (theme: ChartTheme) => ({ fill: theme.surface, stroke: theme.border });
 
 const usd = (value: number): string => `$${value.toFixed(2)}`;
 const pct = (value: number): string => `${(value * 100).toFixed(0)}%`;
 const prLabel = (pr: number | null, branch: string): string =>
   pr === null ? branch : `#${pr} ${branch}`;
-
-// ---------------------------------------------------------------------------
-// Shared chart shapes
-// ---------------------------------------------------------------------------
 
 interface MonthlyChartProps {
   data: Monthly;
@@ -52,12 +35,6 @@ interface MonthlyChartProps {
   tickFormat: string;
 }
 
-/**
- * One facet per month: a box (quartiles, whiskers, the median as a tick) with
- * every card as a dot beside it, so an outlier reads as one dot far from the
- * box rather than dragging a line. The median is also printed, because the
- * tick inside a box is easy to miss.
- */
 function MonthlyChart(props: MonthlyChartProps) {
   return (
     <Chart
@@ -72,8 +49,6 @@ function MonthlyChart(props: MonthlyChartProps) {
           Plot.boxY(props.data.points, {
             fx: "month",
             y: "value",
-            // `--muted` is one step off the card surface, too close to read
-            // as a box on the dark ground; a translucent ink fill is not.
             fill: theme.mutedInk,
             fillOpacity: 0.2,
             stroke: theme.mutedInk,
@@ -93,8 +68,6 @@ function MonthlyChart(props: MonthlyChartProps) {
               tip: tipStyle(theme),
             }),
           ),
-          // Pinned to the top of the facet, not to the median's height, so it
-          // never sits on top of the box it describes.
           Plot.text(props.data.medians, {
             fx: "month",
             text: (d) => `median ${props.format(d.median)} · ${d.prs} PRs`,
@@ -127,8 +100,6 @@ function MixChart(props: MixChartProps) {
         options={(_width, theme) => ({
           height: 260,
           marginLeft: 48,
-          // Ordinal on purpose: a month label is a bucket, not a date to
-          // interpolate between, and Plot warns unless told so.
           x: { label: "month", padding: 0.4, type: "band" },
           y: { label: `share of ${props.label}`, tickFormat: ".0%", grid: theme.border },
           color: color(),
@@ -137,8 +108,6 @@ function MixChart(props: MixChartProps) {
               x: "month",
               y: "share",
               fill: "key",
-              // A surface-coloured gap between stacked segments, so adjacent
-              // hues never touch.
               stroke: theme.surface,
               strokeWidth: 2,
               rx: 2,
@@ -184,10 +153,6 @@ function MixChart(props: MixChartProps) {
     </>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Page chrome
-// ---------------------------------------------------------------------------
 
 interface SectionProps {
   title: string;
@@ -242,10 +207,6 @@ function Stat(props: StatProps) {
 
 export function Dashboard() {
   const cover = coverage(cards);
-  // Merged pull requests only, by merge status — never by `phase`. The CLI
-  // report draws the same line, for the reason `report.ts` gives: a remote
-  // session's card stays `at-open` forever, so a phase filter would silently
-  // keep only the work done on machines you still own.
   const rows = cards.map(toRow).filter((row) => row.mergedAt !== null);
   const mergedCards = cards.filter((card) => card.pr.merged_at !== null);
 
@@ -428,8 +389,6 @@ export function Dashboard() {
                       `${prLabel(d.pr, d.branch)}\n${usd(d.usd)} · ${d.sessions} sessions`,
                     tip: tipStyle(theme),
                   }),
-                  // The median line is ink, not a second hue: it is a summary
-                  // of the dots, not another series.
                   Plot.lineY(sessions.medians, {
                     x: "sessions",
                     y: "median",

@@ -70,8 +70,6 @@ describe("resendEmailConfig", () => {
 });
 
 describe("workerEmailLayer", () => {
-  // The cire logger runs at debug here (no OSN_ENV in the test process), as it
-  // does on a Worker whose OSN_ENV names no tier.
   const RECIPIENT = "ops-under-test-7c1e@example.test";
   const sendThrough = (deployed: boolean) =>
     captureLogs(() =>
@@ -166,8 +164,6 @@ describe("localResendConfig", () => {
 });
 
 describe("wrangler.toml", () => {
-  // A deployed tier refuses RESEND_API_URL by turning mail off, so no committed
-  // tier may set it. Comment lines may name it.
   it("sets RESEND_API_URL in no tier", async () => {
     const assignments = (await Bun.file(new URL("../../wrangler.toml", import.meta.url)).text())
       .split("\n")

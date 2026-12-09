@@ -28,7 +28,6 @@ const MARK_LINE = {
   refused: "That answer can't be used now. Choose again.",
 } as const;
 
-/** A member a `successor` answer can name, as the picker lists them. */
 function memberName(member: {
   handle: string;
   display_name: string | null;
@@ -71,7 +70,6 @@ export function OpenActionCard(props: OpenActionCardProps) {
   const choose = (choice: string) =>
     props.onAnswer({
       choice,
-      // A member already named stays named if the person comes back to it.
       successorProfileId: choice === "successor" ? props.answer?.successorProfileId : undefined,
     });
 
@@ -82,16 +80,10 @@ export function OpenActionCard(props: OpenActionCardProps) {
       data-action={props.action.id}
       data-marked={props.mark ? "" : undefined}
     >
-      {/* The app wrote these words, so they break anywhere: a name with no
-          spaces must not push the page sideways. */}
       <p id={labelId} class="text-foreground text-body wrap-anywhere">
         {props.action.label}
       </p>
 
-      {/* While "Delete everything" is on, each choice's words dim to 50%
-          (`ChoiceWords`) and each circle or box dims itself as it is
-          disabled, so the choices read as out of play at one strength. The
-          label above stays, since what the app holds is still what goes. */}
       <Switch>
         <Match when={props.action.choices.length > 1}>
           <RadioGroup
@@ -141,8 +133,6 @@ export function OpenActionCard(props: OpenActionCardProps) {
             />
           )}
         </Match>
-        {/* One choice with a default: it happens whatever is answered, so
-            "Delete everything" takes nothing out of play and its words stay. */}
         <Match when={only()}>
           {(choice) => (
             <ChoiceWords
@@ -201,7 +191,6 @@ export function OpenActionCard(props: OpenActionCardProps) {
 
       <Show when={link()}>
         {(href) => (
-          // Its own tab, so the flow and its answers stay where they are.
           <a
             href={href()}
             target="_blank"
@@ -220,11 +209,6 @@ export function OpenActionCard(props: OpenActionCardProps) {
   );
 }
 
-/**
- * A choice's words as the app wrote them, breaking anywhere, and the day it
- * deletes what it keeps: the one look of that day under a radio, a box or a
- * choice with nothing to pick. Dimmed with the choice it names.
- */
 function ChoiceWords(props: { description: string; erasedOn: number | null; dimmed: boolean }) {
   return (
     <span class="flex flex-col gap-0.5 wrap-anywhere" classList={{ "opacity-50": props.dimmed }}>

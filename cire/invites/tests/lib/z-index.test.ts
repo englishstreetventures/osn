@@ -15,11 +15,6 @@ describe("z-index layer scale", () => {
   });
 
   it("has no modal layer at all, because a modal is not in this ordering", () => {
-    // The sheets are `showModal()` dialogs, which paint in the top layer —
-    // above every stacking context in the document, whatever number anything
-    // here carries. A `MODAL` entry would read as a promise this scale cannot
-    // keep, and anything written to sit "above the modal" by out-numbering it
-    // would be wrong in a way no arithmetic here could catch.
     expect(Object.keys(Z_LAYER)).not.toContain("MODAL");
     expect(Object.keys(Z_CLASS)).not.toContain("MODAL");
   });

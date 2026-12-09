@@ -27,21 +27,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding, ownerSeat } from "../test-helpers/wedding";
 
-/**
- * Connecting a Stripe account the couple already have, through Stripe Connect
- * OAuth. Each case below is one way the connect must refuse:
- *
- *   - a `state` is good once, for the owner who started it, for the wedding it
- *     names, inside its time — and a bad one never reaches Stripe, where a
- *     code exchanged twice revokes the connection;
- *   - the callback answers a redirect to the portal, built from configuration
- *     and cire's own row, never from the query;
- *   - an account already on another wedding joins only where the reuse rules
- *     let it (the planner case is englishstreetventures/osn#2018's);
- *   - only `stripe_user_id` is kept, and an account cire connected and cannot
- *     use is handed back — unless another wedding uses it.
- */
-
 const OWNER = "usr_dev_bootstrap_owner";
 const SECOND = "usr_second_owner";
 const EDITOR = "usr_editor";
@@ -64,15 +49,12 @@ const STANDARD: StripeAccount = {
   type: "standard",
 };
 
-/** An OAuth client that records what it was asked. */
 function oauthStub(
   overrides: {
     accountId?: string;
     exchange?: () => Effect.Effect<{ accountId: string }, StripeError | OAuthReplyError>;
-    /** Runs while the exchange is in flight: another request's write. */
     duringExchange?: () => void;
     failDeauthorize?: boolean;
-    /** Runs while Stripe is revoking: another request's write. */
     duringDeauthorize?: () => void;
   } = {},
 ) {
@@ -108,7 +90,6 @@ function oauthStub(
   return { client, exchanged, deauthorized };
 }
 
-/** The API client: only `retrieveAccount` is part of the connect. */
 function stripeStub(account: StripeAccount | null = STANDARD) {
   const calls: string[] = [];
   const refuse = () => Effect.fail(new StripeError({ reason: "not used here" }));
@@ -180,7 +161,6 @@ async function post(app: App, path: string, profileId?: string): Promise<Respons
   return appRequest(app, path, { method: "POST", headers });
 }
 
-/** Start a connect as `profileId` and return the state it minted. */
 async function start(app: App, profileId = OWNER): Promise<string> {
   const res = await post(app, `${base}/oauth`, profileId);
   expect(res.status).toBe(200);
@@ -195,7 +175,6 @@ interface Landing {
   cacheControl: string | null;
 }
 
-/** The callback as Stripe's redirect reaches it, signed in as `profileId`. */
 async function callback(
   app: App,
   params: Record<string, string>,
@@ -205,7 +184,6 @@ async function callback(
   const headers: Record<string, string> = {};
   if (who.profileId) headers.Authorization = `Bearer ${await auth.sign(who.profileId)}`;
   if (who.cookie) headers.cookie = who.cookie;
-  // A top-level navigation: a GET with no Origin header.
   const res = await appRequest(app, `${CALLBACK}?${query.toString()}`, {
     method: "GET",
     headers: { ...headers, origin: "" },
@@ -224,13 +202,11 @@ const settingsRow = (db: TestDb, weddingId = BOOTSTRAP_WEDDING_ID) =>
 
 const stateRows = (db: TestDb) => db.select().from(registryStripeOAuthStates).all();
 
-/** A settings row with no account, as a wedding that opened its registry has. */
 function openedRegistry(db: TestDb, weddingId = BOOTSTRAP_WEDDING_ID) {
   const now = new Date();
   db.insert(registrySettings).values({ weddingId, createdAt: now, updatedAt: now }).run();
 }
 
-/** A second wedding naming `accountId`, connected by `connector`, owned by `owners`. */
 function otherWeddingWith(db: TestDb, accountId: string, connector: string, owners: string[]) {
   const now = new Date();
   insertWedding(db, { id: "wed_other", slug: "other-wedding", displayName: "Other", owners });
@@ -265,7 +241,6 @@ describe("starting a connect", () => {
     const state = url.searchParams.get("state") ?? "";
     expect(state).toMatch(new RegExp(`^${BOOTSTRAP_WEDDING_ID}\\.[A-Za-z0-9_-]{43}$`));
     const [row] = stateRows(db);
-    // Only the hash is kept.
     expect(row?.osnProfileId).toBe(OWNER);
     expect(row?.stateHash).not.toContain(state.split(".")[1] ?? "x");
     expect(row?.stateHash).toMatch(/^[0-9a-f]{64}$/);
@@ -558,7 +533,6 @@ describe("the callback refuses what the wedding cannot take", () => {
   it("refuses an account another couple's wedding uses, and leaves it there", async () => {
     const oauth = oauthStub();
     const { app, db } = buildApp({ oauth: oauth.client });
-    // A planner's account: on a wedding whose owners are not this wedding's.
     otherWeddingWith(db, STANDARD.id, OWNER, [OWNER, "usr_other_couple"]);
     const state = await start(app);
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("owners_differ");
@@ -568,8 +542,6 @@ describe("the callback refuses what the wedding cannot take", () => {
   });
 
   it("refuses an account a wedding retired, and keeps cire's hold on it", async () => {
-    // Another wedding retired it: its refunds and disputes still need cire's
-    // connection, so a refused connect must not hand it back.
     const oauth = oauthStub();
     const { app, db } = buildApp({
       oauth: oauth.client,
@@ -595,7 +567,6 @@ describe("the callback refuses what the wedding cannot take", () => {
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("currency_mismatch");
     expect(oauth.deauthorized).toEqual([]);
 
-    // Once Stripe has said it is no longer connected, nothing holds it back.
     db.update(registryRetiredAccounts).set({ releasedAt: new Date() }).run();
     const again = await start(app);
     expect((await callback(app, { state: again, code: "ac_x" })).outcome).toBe("currency_mismatch");
@@ -621,7 +592,6 @@ describe("the callback refuses what the wedding cannot take", () => {
   });
 
   it("answers a lost race as already connected, handing back only an unused account", async () => {
-    // Filled once the app is built; the exchange runs after that.
     const held: { db?: TestDb } = {};
     const oauth = oauthStub({
       duringExchange: () => {
@@ -654,7 +624,6 @@ describe("the callback refuses what the wedding cannot take", () => {
     const state = await start(built.app);
     expect((await callback(built.app, { state, code: "ac_x" })).outcome).toBe("already_connected");
     expect(settingsRow(db)?.stripeAccountId).toBe("acct_won");
-    // The account another owner attached first keeps its own type.
     expect(settingsRow(db)?.stripeAccountType).toBe("express");
     expect(oauth.deauthorized).toEqual([STANDARD.id]);
   });
@@ -945,7 +914,6 @@ describe("the Stripe account when the wedding changes around it", () => {
     const state = await start(app);
     await callback(app, { state, code: "ac_x" });
     const connectedAt = Math.floor((settingsRow(db)?.stripeConnectedAt?.getTime() ?? 0) / 1000);
-    // A refresh (or an `account.updated`) lands later than Stripe's revocation.
     db.update(registrySettings)
       .set({ stripeAccountUpdatedAt: new Date((connectedAt + 3600) * 1000) })
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))

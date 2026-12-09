@@ -1,37 +1,15 @@
-// Generates the placeholder images the dev seed's R2 keys point at, and uploads
-// them to the dev bucket.
-//
-//   bun run --cwd cire/db assets:seed:dev
-//
-// The seed stores R2 object KEYS, not URLs (cire/api/src/services/invite-assets.ts
-// mints them). A key with no object behind it is a broken image on every guest
-// page — the seed alone cannot make the invite look finished. So this writes
-// eight images, one per key the seed emits, straight into `cire-assets-dev`.
-//
-// The pictures are generated, not photographs: deterministic gradients tinted
-// from the key itself, so each slot is visibly its own image and no real
-// wedding photo is copied onto a tier anyone can reach. Re-running overwrites
-// them byte-for-byte.
-//
-// Manual, not CI: R2 objects survive the D1 reset, so this is a one-off per
-// bucket. See wiki/shared/dev-environment.md.
-
 import { deflateSync } from "node:zlib";
 
 import { $ } from "bun";
 
 import { customisation, events } from "./data";
 
-// Only ever this bucket. The production bucket holds real couples' photographs;
-// nothing here should be able to reach it even with a mistyped argument.
 const DEV_BUCKET = "cire-assets-dev";
 
 type Placeholder = {
   readonly key: string;
   readonly width: number;
   readonly height: number;
-  // Base hue in degrees. Picked per slot so the eight images are told apart at
-  // a glance in the R2 dashboard and on the page.
   readonly hue: number;
 };
 
@@ -51,14 +29,6 @@ export function placeholders(): readonly Placeholder[] {
   ];
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// A very small PNG encoder
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// Eight fixed placeholder images do not justify an image dependency in a
-// database package. PNG's baseline is small enough to write out: signature,
-// IHDR, one zlib-compressed IDAT of filter-0 scanlines, IEND.
-
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let n = 0; n < 256; n += 1) {
@@ -74,7 +44,6 @@ const CRC_TABLE = (() => {
 function crc32(bytes: Uint8Array): number {
   let crc = 0xff_ff_ff_ff;
   for (const byte of bytes) {
-    // The mask keeps the index inside 0-255, so the table lookup is total.
     crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
   }
   return (crc ^ 0xff_ff_ff_ff) >>> 0;
@@ -100,13 +69,11 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-// `pixel(x, y)` returns [r, g, b], each 0-255.
 function encodePng(
   width: number,
   height: number,
   pixel: (x: number, y: number) => readonly [number, number, number],
 ): Uint8Array {
-  // One filter byte (0 = None) then 3 bytes per pixel, per scanline.
   const raw = new Uint8Array(height * (1 + width * 3));
   let offset = 0;
   for (let y = 0; y < height; y += 1) {
@@ -125,9 +92,8 @@ function encodePng(
   const header = new DataView(ihdr.buffer);
   header.setUint32(0, width);
   header.setUint32(4, height);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // colour type: truecolour RGB
-  // 10-12: compression 0, filter 0, interlace 0 — all already zero.
+  ihdr[8] = 8;
+  ihdr[9] = 2;
 
   return concat([
     new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -137,9 +103,6 @@ function encodePng(
   ]);
 }
 
-// Muted, photo-ish colour from a hue and two 0-1 positions. Deliberately low
-// saturation: a placeholder should read as "image missing on purpose", not as a
-// design choice someone has to undo.
 function hsl(
   hue: number,
   saturation: number,
@@ -169,27 +132,16 @@ export function render(spec: Placeholder): Uint8Array {
   return encodePng(width, height, (x, y) => {
     const u = x / width;
     const v = y / height;
-    // Diagonal wash plus a soft band, so a crop taken from any corner still
-    // looks like a different part of one picture.
     const wash = 0.34 + 0.3 * (1 - v) + 0.08 * Math.sin((u + v) * Math.PI * 1.5);
     const band = 0.04 * Math.sin(v * Math.PI * 6);
     return hsl(hue + 24 * u, 0.16, Math.min(0.92, Math.max(0.16, wash + band)));
   });
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Upload
-// ─────────────────────────────────────────────────────────────────────────────
-
 async function upload(spec: Placeholder, dir: string): Promise<void> {
   const file = `${dir}/${spec.key.replaceAll("/", "_")}.png`;
   await Bun.write(file, render(spec));
 
-  // `$` escapes each interpolated value so it stays a single argument — which
-  // is not the same as stopping that argument being read as an option. It is
-  // safe here because every key comes from the committed seed data, not from
-  // input: `placeholders()` builds them from a fixed list. A key sourced from
-  // anywhere else would want validating before it reached this line.
   const api = new URL("../../api", import.meta.url).pathname;
   const { exitCode } =
     await $`bunx wrangler r2 object put ${`${DEV_BUCKET}/${spec.key}`} --file=${file} --content-type=image/png --remote`
@@ -209,8 +161,6 @@ if (import.meta.main) {
   const specs = placeholders();
   console.log(`Uploading ${specs.length} placeholder images to ${DEV_BUCKET}…`);
   for (const spec of specs) {
-    // Serially: eight small files, and one failure should stop rather than
-    // race seven more uploads into a bucket that is refusing them.
     await upload(spec, dir);
     console.log(`  ✓ ${spec.key} (${spec.width}×${spec.height})`);
   }

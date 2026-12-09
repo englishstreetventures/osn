@@ -1,8 +1,3 @@
-// The Pulse Swift client is generated from `Sources/PulseAPI/openapi.json`,
-// which must be a relative symlink to `shared/openapi/pulse.json`: that file is
-// the one `openapi:generate` writes and CI's drift check compares, so a plain
-// copy beside it would go stale with nothing to notice.
-
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readlinkSync, realpathSync } from "node:fs";

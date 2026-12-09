@@ -1,25 +1,3 @@
-/**
- * Cire's form parts, read from computed style and pictured: the checkboxes
- * and radios `@shared/ui`'s `Checkbox` and `RadioGroup` draw as the browser's
- * own box, the 34px portal fields and the guest site's ink fields at the touch
- * size, and the portal's file picker (`cire/host/DESIGN.md` §4 and §7). Shots
- * go to `screenshots/cire-forms/`.
- *
- * Places the `cire-soft-shapes` flow already stands in, so it signs in and
- * claims no more than it did:
- *
- * - the money wedding's gift-list settings, signed in: the visibility radios in
- *   a row and the "Let guests give money" box with its description, and no
- *   eyebrow over the panel's heading. Nothing is saved: the form saves only on
- *   its own Save, which this never presses;
- * - the guest editor's spreadsheet import, signed in: the file picker;
- * - the invitation's claim panel, opened with no code, so no claim is spent:
- *   the code field;
- * - the guest RSVP sheet the flow opens with Attending and Other: the ink
- *   "Anything else" field and the dietary consent box;
- * - the marketing site's demo sheet, open the same way: its ink field.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -34,7 +12,6 @@ const PHONE = { width: 390, height: 844 } as const;
 const DESKTOP = { width: 1440, height: 900 } as const;
 type Scheme = "light" | "dark";
 
-/** Shoots `view` at both widths in both schemes, with `settle` after each change. */
 async function shoot(
   page: Page,
   view: string,
@@ -57,7 +34,6 @@ async function shoot(
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-/** The unticked native box as the base rule and the part draw it, or what it is instead. */
 async function boxShape(target: Locator): Promise<string> {
   return target.evaluate((el) => {
     const s = getComputedStyle(el);
@@ -69,7 +45,6 @@ async function boxShape(target: Locator): Promise<string> {
 const UNTICKED = "13x13 none 2px";
 const ROUND = "13x13 none 50%";
 
-/** A field's height, type size, case and alignment. */
 async function fieldShape(target: Locator): Promise<string> {
   return target.evaluate((el) => {
     const s = getComputedStyle(el);
@@ -88,8 +63,6 @@ export async function hostForms(flow: Flow, page: Page, sample: string): Promise
   const money = page.getByRole("checkbox", { name: "Let guests give money", exact: true });
   await flow.step("forms: open a wedding's gift-list settings", async () => {
     await page.setViewportSize(DESKTOP);
-    // The gift list is a paid module: the money wedding has one, the sample
-    // wedding does not.
     await page.goto(`${ORIGINS.cireHost}/#/w/${CIRE_ORGANISER.money.weddingId}/registry/settings`);
     await expect(draft).toBeVisible({ timeout: 60_000 });
   });
@@ -167,8 +140,6 @@ export async function claimForms(
     await fieldShape(code),
   );
   await panel.setViewportSize(DESKTOP);
-  // The guest site's root is 17px from 1024px; the code is one rem and the
-  // field 3.375rem, so both grow with it, as the field's padding did.
   flow.check(
     "forms: the code field on a desk",
     "57.375 17px uppercase center",
@@ -199,7 +170,6 @@ export async function sheetForms(
   );
   flow.check(`forms: ${design}'s consent box`, UNTICKED, await boxShape(consent));
   await guest.setViewportSize(DESKTOP);
-  // 2.75rem on the guest site's 17px desk root.
   flow.check(
     `forms: ${design}'s Anything else on a desk`,
     46.75,

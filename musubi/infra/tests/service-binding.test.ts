@@ -1,13 +1,3 @@
-// A product's Worker reaches the billing Worker over a service binding, and
-// the two live in different stacks: the binding names the billing Worker by
-// its logical id in the musubi stack, never yields it, and Alchemy resolves
-// its script name at plan time from the musubi stack's state. These evaluate
-// both sides offline and resolve the reference against a state holding what
-// the musubi stack's deploy records.
-//
-// osn-api reaches it too, from inside the musubi stack: its binding is made
-// from the billing Worker resource itself, which needs no state, so a fresh
-// stage of the musubi stack plans.
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { BILLING_ERASURE, BILLING_SERVICE, serviceBinding } from "@shared/infra";
 import * as Alchemy from "alchemy";
@@ -39,7 +29,6 @@ interface LoweredBinding {
   readonly entrypoint?: string;
 }
 
-/** A Worker in another stack, at `stage`, with one binding: `BILLING`, to BILLING_SERVICE. */
 const consumer = (stage: string) =>
   evaluateStack({
     stage,
@@ -69,7 +58,6 @@ describe("a binding to BILLING_SERVICE from another stack", () => {
 
     const evaluation = await consumer("dev");
     expect(resourcesOf(evaluation).Consumer).toBeDefined();
-    // Referenced, never declared: the consumer's stack deploys no billing Worker.
     expect(Object.keys(resourcesOf(evaluation))).toEqual(["Consumer"]);
     const lowered = (evaluation.bindings.Consumer ?? []).flatMap(
       (binding) =>
@@ -83,8 +71,6 @@ describe("a binding to BILLING_SERVICE from another stack", () => {
       entrypoint: "BillingService",
     });
 
-    // What the musubi stack's deploy of BillingApi leaves in state: the
-    // Worker provider records the script name as `workerName`.
     const state: Record<string, Record<string, Record<string, ResourceState>>> = {
       musubi: {
         dev: { BillingApi: { attr: { workerName: billingName } } as unknown as ResourceState },
@@ -140,7 +126,6 @@ describe("a binding to BILLING_SERVICE from another stack", () => {
   });
 });
 
-/** osn-api's lowered `BILLING` binding in a musubi stack evaluation. */
 const osnApiBilling = (evaluation: Awaited<ReturnType<typeof evaluateMusubi>>) =>
   (evaluation.bindings.OsnApi ?? [])
     .flatMap(
@@ -166,8 +151,6 @@ describe("osn-api's binding to BILLING_ERASURE in the musubi stack", () => {
       expect(lowered).toHaveLength(1);
       const [binding] = lowered;
       expect(binding).toMatchObject({ type: "service", entrypoint: "BillingErasure" });
-      // The name comes from the billing Worker resource this stack declares,
-      // with no state to read: what the provider records for it once deployed.
       const service = await Effect.runPromise(
         Output.evaluate(binding?.service, {
           [BILLING_ERASURE.worker]: { workerName: musubi[BILLING_ERASURE.worker]?.Props.name },

@@ -26,13 +26,6 @@ import { listMessages, sendMessage } from "../../src/services/messages";
 import { holdQueries } from "../helpers/held-query";
 import { OSN_ISSUER, osnArc } from "../helpers/osn-arc";
 
-// Integration tests against a REAL (workerd-backed) D1 database via Miniflare.
-// The rest of the Zap suite runs on synchronous bun:sqlite; these exercise the
-// ASYNCHRONOUS D1 driver path that the `dev` / `staging` / `prod` environments
-// actually use — awaited `.values()` / `.select()` through the broadened `Db`
-// type. This is the only coverage of that path.
-
-// Schema setup and FK-safe truncation are inherently sequential here.
 /* eslint-disable no-await-in-loop */
 
 const ALICE = "usr_alice";
@@ -55,8 +48,6 @@ beforeAll(async () => {
   });
   const d1 = (await mf.getD1Database("DB")) as unknown as DrizzleD1;
   entryD1 = d1;
-  // Apply the reflected schema statement-by-statement — D1's `exec` splits on
-  // newlines, which breaks multi-line CREATE TABLEs, so prepare/run each.
   for (const stmt of createSchemaSql()) {
     await d1.prepare(stmt).run();
   }
@@ -69,11 +60,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  // FK-safe truncate keeps each test isolated on the shared D1.
   for (const table of [messages, chatMembers, chats, zapAccountPurges]) {
     await rawDb.delete(table);
   }
-  // Restore the real ARC-backed gate so a test that stubs it can't leak.
   resetConsentGate();
 });
 
@@ -89,13 +78,8 @@ describe("zap/api over real D1 (Miniflare)", () => {
   });
 
   it("sendMessage then listMessages persists via the async driver", async () => {
-    // A DM is exactly two people, so the second member is required — a bare
-    // `{ type: "dm" }` fails `InvalidDmMembership`. createChat then graph-gates
-    // every member, fail-closed, so the consent gate has to be stubbed open here
-    // (the fail-closed case below covers the gate on D1).
     setConsentGate(() => Promise.resolve(true));
     const chat = await run(createChat({ type: "dm", memberProfileIds: [BOB] }, ALICE));
-    // The DM lands exactly two member rows: the creator and the other member.
     const members = await rawDb
       .select({ profileId: chatMembers.profileId })
       .from(chatMembers)
@@ -112,8 +96,6 @@ describe("zap/api over real D1 (Miniflare)", () => {
     expect(msgs[0]!.ciphertext).toBe("deadbeef");
   });
 
-  // A gate that throws is the OSN graph unreachable. The create is refused
-  // before any insert, so no chat and no member row is left behind.
   it("createChat fails closed when the consent gate throws, leaving no rows, over async D1", async () => {
     setConsentGate(() => Promise.reject(new Error("graph down")));
     const refused = await run(
@@ -133,8 +115,6 @@ describe("zap/api over real D1 (Miniflare)", () => {
     expect(refused._tag).toBe("NotChatMember");
   });
 
-  // The removal answers from its delete's change count, which D1 reports under
-  // `meta.changes`: a removal that went through, and the last admin refused.
   it("removeMember removes a member, and refuses the last admin, over async D1", async () => {
     setConsentGate(() => Promise.resolve(true));
     const chat = await run(createChat({ type: "group", title: "Leaving" }, ALICE));
@@ -148,8 +128,6 @@ describe("zap/api over real D1 (Miniflare)", () => {
     expect(members.map((m) => [m.profileId, m.role])).toEqual([[ALICE, "admin"]]);
   });
 
-  // The rename answers from its update's change count, which D1 reports under
-  // `meta.changes`.
   it("updateChat renames the chat for its admin over async D1", async () => {
     const chat = await run(createChat({ type: "group", title: "Before" }, ALICE));
 
@@ -158,13 +136,9 @@ describe("zap/api over real D1 (Miniflare)", () => {
     expect(mine.chats[0]!.title).toBe("After");
   });
 
-  // The add answers from its insert's change count, which D1 reports under
-  // `meta.changes`: one for an add that went in, none for one the cap refused
-  // at the write.
   it("addMember holds the member cap in its insert over async D1", async () => {
     setConsentGate(() => Promise.resolve(true));
     const chat = await run(createChat({ type: "group", title: "Full" }, ALICE));
-    // Alice and the fillers: one member short of the cap.
     await rawDb.run(
       sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${MAX_CHAT_MEMBERS - 2})
           INSERT INTO chat_members (id, chat_id, profile_id, role, joined_at)
@@ -191,8 +165,6 @@ describe("zap/api over real D1 (Miniflare)", () => {
     expect(members.map((m) => m.profileId)).not.toContain("usr_dave");
   });
 
-  // The largest create there is: its chunked member INSERTs have to fit D1's
-  // per-statement bound-parameter limit, which bun:sqlite does not enforce.
   it("createChat writes a chat of exactly MAX_CHAT_MEMBERS over async D1", async () => {
     setConsentGate(() => Promise.resolve(true));
     const others = Array.from({ length: MAX_CHAT_MEMBERS - 1 }, (_, i) => `usr_other_${i}`);
@@ -205,8 +177,6 @@ describe("zap/api over real D1 (Miniflare)", () => {
   });
 
   it("erases an account in one batch on D1's foreign keys", async () => {
-    // A chat only the account is in goes, messages first; a chat it shares
-    // stays, without its name on what it sent.
     const now = new Date();
     await rawDb.insert(chats).values([
       {
@@ -269,12 +239,6 @@ describe("zap/api over real D1 (Miniflare)", () => {
   });
 });
 
-/**
- * The Worker's own `fetch` hands its `DELETION_RECORDS` binding to the
- * routes, so osn-api's erasure lands in the bucket production binds. The rest
- * of the suite builds the routes with an in-memory store, so without this a
- * broken binding would show first as every erasure answering 503 on dev.
- */
 describe("zap-api's Worker entry and its deletion records", () => {
   it("records osn-api's erasure in the bucket bound as DELETION_RECORDS", async () => {
     const osn = await osnArc();
@@ -313,9 +277,6 @@ describe("zap-api's Worker entry and its deletion records", () => {
     }
   });
 
-  // After a restore of zap-db-prod, the operator's replay erases again each
-  // account its records name, on D1 as workerd runs it, through the bucket
-  // the Worker binds.
   it("replays a recorded erasure on restored rows through its own fetch, leaving the bystander's chat", async () => {
     const bucket = (await mf.getR2Bucket("DELETION_RECORDS")) as unknown as R2Bucket;
     const mine = await run(createChat({ type: "group", title: "Mine" }, "usr_replayed"));
@@ -371,19 +332,12 @@ describe("zap-api's Worker entry and its deletion records", () => {
   });
 });
 
-/**
- * An `OSN_ARC_KID_SECRET` shorter than 32 characters keys no MAC, so the
- * Worker checks no kid osn-api sends; it says so once per app build, naming
- * the variable and never its value.
- */
 describe("zap-api's Worker entry and a kid secret too short to key a MAC", () => {
   const WARNING =
     "osn-api's ARC key ids are not checked: OSN_ARC_KID_SECRET is shorter than 32 characters";
   const SHORT = "x".repeat(31);
 
-  /** What the Worker logs over two requests, built for `kidSecret` on a binding it has not seen. */
   const logsFor = async (kidSecret: string | undefined): Promise<string> => {
-    // A binding the Worker has not seen, so it builds its app again.
     const fresh = {
       prepare: (query: string) => entryD1.prepare(query),
       batch: (statements: Parameters<DrizzleD1["batch"]>[0]) => entryD1.batch(statements),
@@ -398,7 +352,6 @@ describe("zap-api's Worker entry and a kid secret too short to key a MAC", () =>
     const sink = (...args: unknown[]): void => {
       lines.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
     };
-    // `globalThis.console`, so the no-console rule for production code is not tripped.
     const c = (globalThis as typeof globalThis & { console: Console }).console;
     const original = { log: c.log, info: c.info, warn: c.warn, error: c.error, debug: c.debug };
     Object.assign(c, { log: sink, info: sink, warn: sink, error: sink, debug: sink });

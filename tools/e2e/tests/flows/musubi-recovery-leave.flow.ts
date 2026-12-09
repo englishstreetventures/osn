@@ -1,24 +1,11 @@
-/**
- * Musubi: get a recovery session through an emailed link, then leave it
- * without adding a passkey. Leave ends the session on osn-api by its own
- * token: the browser's session cookie goes, and the cookie it held before
- * renews nothing when it is put back. `/logout` is never sent.
- *
- * The link is confirmed as another device would confirm it, through osn-api's
- * confirm route with the number the laptop shows, so the restricted session
- * reaches only the laptop.
- */
-
 import { ORIGINS, RECOVERY_LEAVE_PERSON } from "../../src/config";
 import { cookieNamed, expect, linkFor, test, waitingScreenNumber } from "../support/fixtures";
 
-// Musubi's forms load Turnstile, which the fixtures stand in for.
 test.use({ turnstile: true });
 
 const person = RECOVERY_LEAVE_PERSON;
 
 test("musubi-recovery-leave", async ({ page, context, browser, flow }) => {
-  // No passkey autofill runs in the background, as in `musubi-recovery`.
   await page.addInitScript(() => {
     PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
   });
@@ -35,7 +22,6 @@ test("musubi-recovery-leave", async ({ page, context, browser, flow }) => {
   const shown = await waitingScreenNumber(page);
   const link = await linkFor(person.email);
 
-  // Another device: a context of its own, which never holds the session.
   const phone = await browser.newContext();
   const confirmUrl = `${ORIGINS.osnApi}/email-link/${link.requestId}/confirm`;
   const confirmed = await flow.step("phone: confirm the link with the number shown", async () => {
@@ -78,8 +64,6 @@ test("musubi-recovery-leave", async ({ page, context, browser, flow }) => {
     (await cookieNamed(context, ORIGINS.osnApi, "osn_session")) !== undefined,
   );
 
-  // Put the cookie Leave cleared back, as someone at the browser could, and
-  // ask osn-api to renew it.
   const renewal = await flow.step("the cleared cookie renews nothing", async () => {
     await context.addCookies([held!]);
     const tokenUrl = `${ORIGINS.osnApi}/token`;

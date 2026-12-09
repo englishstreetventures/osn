@@ -22,46 +22,17 @@ import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 
 const PREFIX = "/api/auth";
 
-/** Seven days — must match `organiserSessionService`'s default TTL. */
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 const redirect = (location: string, cookies: string[]): Response => {
   const headers = new Headers({ location, "cache-control": "no-store" });
-  // One `Set-Cookie` per cookie: `Headers.append` is the only way to emit the
-  // repeated header, and a joined string would be one malformed cookie.
   for (const cookie of cookies) headers.append("set-cookie", cookie);
   return new Response(null, { status: 302, headers });
 };
 
-/**
- * Whether a portal page is worth resuming on, by the rule the portals'
- * sign-in panel applies again: a path (a URL's always is) that is not
- * protocol-relative, holds no backslash, and is neither the root nor `/login`
- * with any trailing slashes. The allowlist checked `return_to`'s origin only;
- * its path is whoever started the sign-in, so the login test is
- * start-anchored and reads a run of slashes once, not once per slash.
- */
 const isResumable = (pathname: string, page: string): boolean =>
   page !== "/" && !page.startsWith("//") && !page.includes("\\") && !/^\/login\/*$/.test(pathname);
 
-/**
- * Terminal sign-in failure on a top-level browser navigation. Rather than
- * render raw JSON the user would see in the address bar, bounce to a page the
- * SPA controls, with `?auth_error=<code>` for it to turn into a friendly
- * message:
- *
- * - a trusted `return_to` on a portal (the host or vendor origin) lands on
- *   that portal's own `/login/`, carrying the page as `returnTo`, so the sign-in
- *   panel shows the message and the next sign-in resumes there;
- * - any other trusted `return_to` (the guest site) gets the marker itself;
- * - with none — the transaction cookie missing, expired or forged — the
- *   organiser login page, `loginFallbackUrl`.
- *
- * `return_to` is trusted only once `readReturnTo`/`completeLogin` have checked
- * it against the allowlist, and `loginFallbackUrl` is server-configured, so
- * this is never an open redirect. The panel checks `returnTo` again before
- * following it.
- */
 const failureLanding = (
   returnTo: string | null,
   portalOrigins: readonly string[],
@@ -85,12 +56,6 @@ const failureLanding = (
   return fallback.toString();
 };
 
-/**
- * The portal sign-in page an unavailable sign-in lands on. The start leg's
- * `return_to` is unchecked when the tier has no OIDC config, so it only picks
- * between the two portal origins this server already knows; it is never the
- * redirect target and none of it is carried.
- */
 const portalLoginFor = (
   rawReturnTo: unknown,
   portalOrigins: readonly string[],
@@ -99,9 +64,7 @@ const portalLoginFor = (
   try {
     const origin = new URL(String(rawReturnTo)).origin;
     if (portalOrigins.includes(origin)) return new URL("/login/", origin).toString();
-  } catch {
-    // Not a URL: the organiser login page.
-  }
+  } catch {}
   return loginFallbackUrl;
 };
 
@@ -176,35 +139,10 @@ export const createAuthOidcRoutes = (
     resolveProfileDisplays,
   }: AuthOidcRouteOptions,
 ) => {
-  // Two sibling instances under the same prefix, each carrying its own scoped
-  // rate-limit middleware — the same isolation pattern the organiser read/write
-  // route factories use so one surface's limiter never gates the other. The
-  // redirect legs (pre-auth, issuer-facing) get the tight bucket; the
-  // high-frequency `/session` probe + sign-out get the loose one.
   const redirectLegs = new Elysia({ prefix: PREFIX })
     .use(rateLimitMiddleware(startLimiter))
-    // ---------------------------------------------------------------------
-    // GET /api/auth/oidc/start?return_to=…&prompt=create — leg 1.
-    //
-    // A plain link the frontends point a "Sign in" button at. `return_to` is
-    // where the browser lands afterwards; it must be an allowlisted origin.
-    //
-    // `prompt` is optional and allowlisted to two values: `create` — the
-    // "Create account" button asks the issuer to open on its sign-up screen —
-    // and `select_account`, which the guest site's account link sends so
-    // musubi always shows which account is signed in, with "Use another
-    // account", instead of re-granting silently as whoever last used the
-    // browser. Every other value is dropped rather than rejected: the query
-    // string is attacker-reachable, and forwarding it blind would let anyone
-    // turn a sign-in link into `prompt=none`, which asks for a silent grant
-    // with no screen at all. `login` stays off too: musubi's account screen
-    // already offers a fresh sign-in.
-    // ---------------------------------------------------------------------
     .get("/oidc/start", async ({ query }) => {
       if (!oidc) {
-        // A top-level navigation from the "Sign in" button — send the browser
-        // to the login page with a marker, not a raw 503 JSON body it would
-        // render in the address bar.
         metricOidcLogin("bad_request");
         return errorRedirect(
           failureLanding(
@@ -239,13 +177,6 @@ export const createAuthOidcRoutes = (
         }),
       ]);
     })
-    // ---------------------------------------------------------------------
-    // GET /api/auth/oidc/callback — leg 2.
-    //
-    // Arrives as a top-level navigation from the issuer. Every failure path
-    // clears the transaction cookie: it is single-use by construction, and
-    // leaving a spent PKCE verifier in the browser buys nothing.
-    // ---------------------------------------------------------------------
     .get("/oidc/callback", async ({ query, request }) => {
       if (!oidc) {
         metricOidcLogin("bad_request");
@@ -256,10 +187,6 @@ export const createAuthOidcRoutes = (
       }
       const tx = parseOidcTxCookie(request.headers.get("cookie"));
 
-      // The issuer refused (consent denied, `login_required`, …). Its own
-      // `error` string is never echoed onward — it is unbounded text from
-      // outside, and the frontend only needs to know the sign-in did not
-      // happen.
       if (typeof query["error"] === "string") {
         metricOidcLogin("provider_error");
         return errorRedirect(
@@ -294,8 +221,6 @@ export const createAuthOidcRoutes = (
         ),
       );
       if (!session) {
-        // D1 refused the insert. Nothing to sign the user in with, and a retry
-        // is a single click, so send them back with the same generic marker.
         metricOidcLogin("exchange_failed");
         return errorRedirect(
           failureLanding(result.returnTo, portalOrigins, loginFallbackUrl, "sign_in_failed"),
@@ -315,16 +240,6 @@ export const createAuthOidcRoutes = (
 
   const sessionRoutes = new Elysia({ prefix: PREFIX })
     .use(rateLimitMiddleware(sessionLimiter))
-    // ---------------------------------------------------------------------
-    // GET /api/auth/session — who is signed in.
-    //
-    // 200 with the session's profile, or 200 with `{ signedIn: false }`. NOT a
-    // 401: this is the probe every organiser page runs on load to decide
-    // whether to show the sign-in button, and a signed-out visitor is the
-    // expected case, not an error. The profile is asked of OSN again once it
-    // is five minutes old (`organiserSessionService.refreshProfile`), so a
-    // rename shows on the next page load after that.
-    // ---------------------------------------------------------------------
     .get("/session", async ({ request }) => {
       const token = parseOrganiserSessionToken(request.headers.get("cookie"));
       if (!token) return { signedIn: false as const };
@@ -348,13 +263,6 @@ export const createAuthOidcRoutes = (
         expiresAt: session.expiresAt.toISOString(),
       };
     })
-    // ---------------------------------------------------------------------
-    // POST /api/auth/signout — drop the session row and the cookie.
-    //
-    // `?all=1` drops every session for the profile (all browsers). Always 200,
-    // even with no cookie: signing out is idempotent, and telling a caller
-    // whether a token was live is a free oracle.
-    // ---------------------------------------------------------------------
     .post("/signout", async ({ request, query, set }) => {
       const token = parseOrganiserSessionToken(request.headers.get("cookie"));
       if (token) {

@@ -1,14 +1,10 @@
 import { venueLocation } from "./event-details";
 import type { EventSummary } from "./types";
 
-/** Zero-pad a number to a fixed width (default 2). */
 function pad(n: number, w = 2): string {
   return String(n).padStart(w, "0");
 }
 
-/**
- * Format a Date as a UTC basic ICS timestamp: YYYYMMDDTHHmmssZ.
- */
 function utcBasic(d: Date): string {
   return (
     `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}` +
@@ -16,10 +12,6 @@ function utcBasic(d: Date): string {
   );
 }
 
-/**
- * Format a Date as a local-basic ICS timestamp (no Z, in the given IANA timezone):
- * YYYYMMDDTHHmmss. Uses Intl.DateTimeFormat to extract the wall-clock parts in tz.
- */
 function localBasic(d: Date, timeZone: string): string {
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -33,15 +25,10 @@ function localBasic(d: Date, timeZone: string): string {
   });
   const parts = fmt.formatToParts(d);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
-  // Intl can return "24" for hour12:false at midnight in some engines; normalise.
   const hour = get("hour") === "24" ? "00" : get("hour");
   return `${get("year")}${get("month")}${get("day")}T${hour}${get("minute")}${get("second")}`;
 }
 
-/**
- * RFC 5545 escaping for SUMMARY / LOCATION / DESCRIPTION text values.
- * Order matters — escape backslash first so we don't double-escape it.
- */
 function escapeIcsText(s: string): string {
   return s
     .replace(/\\/g, "\\\\")
@@ -65,8 +52,6 @@ export function foldLine(line: string): string {
   const bytes = enc.encode(line);
   if (bytes.length <= 75) return line;
 
-  // Walk the cut back to the start of a UTF-8 codepoint. Continuation bytes
-  // are `10xxxxxx` (binary), so a leading byte is anything `& 0xC0 !== 0x80`.
   function safeCut(end: number): number {
     let i = end;
     while (i > 0 && (bytes[i]! & 0xc0) === 0x80) i--;
@@ -75,14 +60,11 @@ export function foldLine(line: string): string {
 
   const segments: Uint8Array[] = [];
   let offset = 0;
-  // First segment: up to 75 octets. Subsequent: up to 74 (leading space counts).
   let cut = safeCut(Math.min(offset + 75, bytes.length));
   segments.push(bytes.slice(offset, cut));
   offset = cut;
   while (offset < bytes.length) {
     cut = safeCut(Math.min(offset + 74, bytes.length));
-    // safeCut can land at offset if the first byte itself is a continuation
-    // (impossible from a valid TextEncoder input, but guard anyway).
     if (cut === offset) cut = Math.min(offset + 74, bytes.length);
     segments.push(bytes.slice(offset, cut));
     offset = cut;
@@ -90,12 +72,6 @@ export function foldLine(line: string): string {
   return segments.map((seg, i) => (i === 0 ? dec.decode(seg) : " " + dec.decode(seg))).join("\r\n");
 }
 
-/**
- * Resolve the instant a calendar entry should end at. `endAt: ""` means the
- * event has no stated end (End is optional in the organiser's events sheet) —
- * fall back to the start so the entry is zero-duration rather than inventing a
- * finish time (or emitting an Invalid Date).
- */
 function effectiveEnd(event: Pick<EventSummary, "startAt" | "endAt">): string {
   return event.endAt.trim().length > 0 ? event.endAt : event.startAt;
 }

@@ -1,17 +1,3 @@
-/**
- * The dietary pills' chosen look, motion and focus, measured in Chromium
- * against cire's two portal ramps and the marketing site's ground: the
- * guest's diet chips take `choice`'s chosen look, the house curve and the
- * house focus outline.
- *
- * Each case is one way a guest would see a pill break: a ticked pill marked
- * by colour alone, or by an edge with no ring; a word under 4.5:1; a pill
- * under the pointer that looks ticked; a focus ring drawn flush to the edge
- * instead of the house outline, or one the scrolling track cuts off; a fade on
- * Tailwind's own curve; or a muted label drawn in full ink. The organiser's
- * trigger is checked at the portals' 34px.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -28,14 +14,12 @@ type Ramp = (typeof RAMPS)[number];
 
 afterEach(async () => {
   cleanup();
-  // A test that widens the window puts it back even when it fails.
   await page.viewport(414, 896);
 });
 
 const settle = (ms = 400) => new Promise((resolve) => setTimeout(resolve, ms));
 const token = (el: Element, name: string) => getComputedStyle(el).getPropertyValue(name).trim();
 
-/** The marketing site's ground and readable gold (`cire/landing/src/styles/global.css`). */
 const LANDING = {
   "--ui-ground": "oklch(19.96% 0.0331 147.34)",
   "--ui-accent": "oklch(74.99% 0.0854 82.08)",
@@ -54,12 +38,10 @@ function Ground(props: { ramp?: Ramp; style?: JSX.CSSProperties; children: JSX.E
   );
 }
 
-/** A pill: the label that holds the checkbox named `name`. */
 function pill(name: string): HTMLElement {
   return screen.getByRole("checkbox", { name }).closest("label")!;
 }
 
-/** The ring a pill's `box-shadow` draws, as its spread in px, or 0. */
 function ringSpread(el: Element): number {
   const shadow = getComputedStyle(el).boxShadow;
   if (shadow === "none") return 0;
@@ -95,7 +77,6 @@ describe("a ticked pill", () => {
       expect(
         ratio(onGround(chosen, look.color), onGround(chosen, "transparent")),
       ).toBeGreaterThanOrEqual(4.5);
-      // No wash: a ticked pill is marked by its edge, ring and word.
       expect(look.backgroundColor).toBe("rgba(0, 0, 0, 0)");
     });
   }
@@ -176,8 +157,6 @@ describe("a pill's focus", () => {
     const box = chosen.getBoundingClientRect();
     expect(box.top - clip.top).toBeGreaterThanOrEqual(4);
     expect(clip.bottom - box.bottom).toBeGreaterThanOrEqual(4);
-    // The ends: the track's first item and, scrolled to its end, its last
-    // pill keep 4px to the clip, and the room's margin shifts nothing.
     const first = scroller.firstElementChild!.getBoundingClientRect();
     expect(first.left - clip.left).toBeGreaterThanOrEqual(4);
     expect(first.left).toBe(scroller.parentElement!.getBoundingClientRect().left);
@@ -227,7 +206,6 @@ describe("the quiet words", () => {
   }
 
   it("draws the organiser's trigger at the portals' 34px, its empty words and caret secondary", async () => {
-    // The trigger draws only on a wide screen; below it the pills are inline.
     await page.viewport(1024, 800);
     render(() => (
       <Ground>

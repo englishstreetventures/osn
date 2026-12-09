@@ -1,15 +1,8 @@
-// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RsvpPanel } from "../../src/components/RsvpPanel";
 import type { EventSummary, FamilyMember, RsvpSummary } from "../../src/components/types";
-
-/**
- * The RSVP sheet and the household member step: Save waits until the
- * household says who is answering, a 409 `member_required` hands the page the
- * step, and each stored reply says who sent it ("Answered by").
- */
 
 vi.mock("@shared/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -58,7 +51,6 @@ describe("RsvpPanel and the member step", () => {
       />
     ));
     const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
-    // Focusable, so the reason is reachable: aria-disabled, not disabled.
     expect(save.disabled).toBe(false);
     expect(save.getAttribute("aria-disabled")).toBe("true");
     expect(save.getAttribute("aria-describedby")).toBe("rsvp-member-required");

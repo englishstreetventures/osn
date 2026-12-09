@@ -11,7 +11,6 @@ import {
 
 const KEY = "a".repeat(64);
 
-/** A stand-in `<html>` holding attributes in a map. */
 function fakeRoot(attrs: Record<string, string> = {}) {
   const map = new Map(Object.entries(attrs));
   return {
@@ -27,15 +26,12 @@ interface World {
   requestPaint: boolean;
   webgl2: boolean;
   texElementSubImage2D: boolean;
-  /** `CSS.supports("interactivity", "inert")`: the head stylesheet can make the page under the cover inert. */
   interactivityInert: boolean;
   reducedMotion: boolean;
   key: string | null;
   search: string;
   stored: Record<string, string>;
-  /** The storage throws on every read and write. */
   storageThrows: boolean;
-  /** `matchMedia` throws, standing for anything the script calls that fails. */
   matchMediaThrows: boolean;
 }
 
@@ -52,11 +48,6 @@ const CAPABLE: World = {
   matchMediaThrows: false,
 };
 
-/**
- * Runs the boot string itself, as the browser does before first paint, with
- * every global it may read passed in. Timers are queued, not run, so a test
- * decides when the watchdog fires.
- */
 function boot(overrides: Partial<World> = {}) {
   const world = { ...CAPABLE, ...overrides };
   const root = fakeRoot(world.key === null ? {} : { [ENVELOPE_KEY_ATTR]: world.key });
@@ -95,7 +86,6 @@ function boot(overrides: Partial<World> = {}) {
     setTimeout: (fn: () => void, ms: number) => timers.push({ fn, ms }),
   };
   const names = Object.keys(globals);
-  // The string is the unit under test; running it is the only honest check.
   // oxlint-disable-next-line no-new-func
   new Function(...names, ENVELOPE_BOOT_SCRIPT)(...names.map((n) => globals[n]));
   return {

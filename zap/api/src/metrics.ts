@@ -1,13 +1,3 @@
-/**
- * Zap API domain metrics.
- *
- * Single source of truth — every counter/histogram for Zap lives here.
- * Services import the recording helpers (`metric*`) and call them at the
- * relevant points. Raw OTel instruments are never used.
- *
- * See `CLAUDE.md` "Observability" section for the full rules.
- */
-
 import type {
   DeletionRecordKind,
   DeletionRecordWriteResult,
@@ -21,7 +11,6 @@ import {
 } from "@shared/observability/metrics";
 import type { Result } from "@shared/observability/metrics";
 
-/** Canonical metric name consts — grep-able, refactor-safe. */
 const ZAP_METRICS = {
   chatsCreated: "zap.chats.created",
   chatsMembersAdded: "zap.chats.members.added",
@@ -36,10 +25,6 @@ const ZAP_METRICS = {
   deletionRecordWrites: "zap.deletion.record.writes",
   deletionReplayRecords: "zap.deletion.replay.records",
 } as const;
-
-// ---------------------------------------------------------------------------
-// Attribute shapes — bounded string-literal unions ONLY.
-// ---------------------------------------------------------------------------
 
 type ChatType = "dm" | "group" | "event";
 
@@ -85,10 +70,6 @@ type AccessDeniedAttrs = {
 type AccountErasedAttrs = {
   result: "ok" | "repeat" | "error";
 };
-
-// ---------------------------------------------------------------------------
-// Counters / histograms
-// ---------------------------------------------------------------------------
 
 const chatsCreated = createCounter<ChatsCreatedAttrs>({
   name: ZAP_METRICS.chatsCreated,
@@ -144,10 +125,6 @@ const accessDenied = createCounter<AccessDeniedAttrs>({
   description: "Chat access denials — a spike signals probing",
   unit: "{denial}",
 });
-
-// ---------------------------------------------------------------------------
-// Public recording helpers — the ONLY way Zap code should emit metrics.
-// ---------------------------------------------------------------------------
 
 export const metricChatCreated = (type: ChatType, result: Result): void =>
   chatsCreated.inc({ type, result });

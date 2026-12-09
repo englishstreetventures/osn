@@ -22,16 +22,29 @@ describe("the literal-host scan each stack's K7 runs", () => {
     ]);
     expect(
       literalHosts("sample.ts", 'const from = "dev@cireweddings.com"; // not a host: a sender'),
-    ).toEqual([]);
+    ).toEqual(["sample.ts:1: cireweddings.com"]);
+  });
+
+  test("K7: notAHost(…) passes a production zone named as a sender or a sector, and nothing else", () => {
+    expect(literalHosts("sample.ts", 'const from = notAHost("dev@cireweddings.com");')).toEqual([]);
     expect(
       literalHosts(
         "sample.ts",
-        'const from = "Musubi <hello@musubi.social>"; // not a host: a sender',
+        'const vars = {\n  FROM: notAHost(\n    "Musubi <hello@musubi.social>",\n  ),\n};',
       ),
     ).toEqual([]);
+    expect(literalHosts("sample.ts", 'const issuer = notAHost("id.musubi.social");')).toEqual([
+      "sample.ts:1: id.musubi.social",
+    ]);
     expect(
-      literalHosts("sample.ts", 'const issuer = "id.musubi.social"; // not a host: a sender'),
-    ).toEqual(["sample.ts:1: id.musubi.social"]);
+      literalHosts(
+        "sample.ts",
+        'const from = notAHost("dev@cireweddings.com" + "x.dev-zone.net");',
+      ),
+    ).toEqual(["sample.ts:1: cireweddings.com", "sample.ts:1: x.dev-zone.net"]);
+    expect(literalHosts("sample.ts", 'const from = mynotAHost("dev@cireweddings.com");')).toEqual([
+      "sample.ts:1: cireweddings.com",
+    ]);
   });
 
   test("K7: files, paths, template holes and comments are not hosts", () => {

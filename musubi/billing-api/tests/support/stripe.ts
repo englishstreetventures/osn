@@ -1,9 +1,3 @@
-/**
- * A scripted Stripe behind `fetch`: the calls the billing Worker makes, in
- * the shape of API version `2025-03-31.basil`, with a log of every request
- * and the decoded form it carried.
- */
-
 import { plans } from "../../src/plans";
 
 export interface StripeCall {
@@ -21,7 +15,6 @@ export const WEBHOOK_SECRET = "whsec_billing_api_test";
 const error = (status: number, code: string) =>
   Response.json({ error: { code, message: `scripted ${code}` } }, { status });
 
-/** Each plan's price as synced: AUD the price's currency, INR a currency option. */
 const priceOf = (plan: (typeof plans)[number]): Json => {
   const options = Object.fromEntries(
     Object.entries(plan.price.amounts).map(([currency, amount]) => [
@@ -112,7 +105,6 @@ export const paidInvoiceJson = (input: {
 
 export function scriptedStripe() {
   const calls: StripeCall[] = [];
-  /** The ids of the customers Stripe holds: created, and not yet deleted. */
   const customers = new Set<string>();
   const subscriptions = new Map<string, Json>();
   const invoices = new Map<string, Json>();
@@ -181,7 +173,6 @@ export function scriptedStripe() {
     customers,
     subscriptions,
     invoices,
-    /** Answer a call yourself (a failure, a hang); `undefined` lets the script answer. */
     setIntercept(fn: Intercept) {
       intercept = fn;
     },

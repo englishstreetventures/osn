@@ -7,14 +7,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { taskAssigneeIds, weddingAssignees } from "../../src/services/tasks";
 
-// D1 runs with no `sqlite_stat1`, so the planner costs every index by its shape
-// alone: an equality on the first column of any index reads as the same ~10
-// rows, and a two-column equality as fewer. Each `task_assignees` read below
-// has an index whose leading columns are exactly its equalities, so without
-// statistics the planner picks that one rather than walking every assignment
-// of the wedding to find a task's or a seat's few.
-
-/** The plan SQLite chooses for a Drizzle query, one detail line per step. */
 function planOf(db: TestDb, query: { toSQL(): { sql: string; params: unknown[] } }): string {
   const { sql, params } = query.toSQL();
   const rows = db.$client.query(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as never[])) as Array<{
@@ -44,8 +36,6 @@ describe("task_assignees indexes", () => {
     expect(plan).not.toContain("TEMP B-TREE");
   });
 
-  // A foreign key's ON DELETE CASCADE finds the child rows with an equality on
-  // every column of the child key — these two reads are those probes.
   it("finds a deleted task's assignments on both columns of its foreign key", () => {
     const db = seeded();
     const probe = db

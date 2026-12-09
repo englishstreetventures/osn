@@ -1,23 +1,3 @@
-/**
- * An owner deletes a wedding, any owner restores it, and the daily purge
- * hard-deletes it once the restore window has passed.
- *
- * Deleting is a SOFT delete: it sets `weddings.deleted_at` and touches nothing
- * else — no row, no R2 object, no session. Every read that could reach the
- * wedding carries the live-wedding predicate (`../db/live-wedding`), so from
- * that moment it is gone for guests, vendors and co-hosts, and its owners see
- * it only to restore it. A restore clears the column and everything is as it
- * was, guests' sessions and codes included.
- *
- * Every guard sits inside the statement that writes, as the owner-seat guards
- * in `hosts.ts` do: D1 offers no transaction across two requests, so a check
- * read before the write could be stale by the time it lands. A refused write
- * changes nothing, and a read in the same batch names the reason it saw.
- *
- * UNITS. `weddings.deleted_at` and the `created_at` of purchases and gifts are
- * epoch SECONDS (`mode: "timestamp"`); `weddings.change_claimed_at` is epoch
- * MILLISECONDS. Each fragment below says which it takes.
- */
 import { registryContributions, weddingHosts, weddings, weddingUpgradePurchases } from "@cire/db";
 import { and, eq, isNotNull, isNull, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -30,28 +10,12 @@ import type { WeddingDeletedResult, WeddingRestoredResult } from "../metrics";
 import { CLAIM_TTL_MS } from "./changes";
 import { STALE_PENDING_MS } from "./upgrades";
 
-/**
- * How long a pending upgrade purchase that has a Checkout session can still be
- * paid. The platform session is card-only and sets no `expires_at`, so Stripe
- * closes it this long after creation; nothing pays after that.
- */
 const PURCHASE_SESSION_LIFETIME_S = 24 * 60 * 60;
 
-/** A session-less pending purchase is another request's attempt for this long. */
 const STALE_PENDING_S = Math.ceil(STALE_PENDING_MS / 1000);
 
-/**
- * How long a gift's Checkout page can still be paid. The gift checkout sets no
- * `expires_at`, so Stripe closes it this long after creation. Counted from the
- * pending row, which is written just before the session is created.
- */
 const GIFT_SESSION_LIFETIME_S = 24 * 60 * 60;
 
-/**
- * How long a gift whose checkout has completed but whose money has not moved —
- * a delayed bank debit — blocks a delete. The debit settles days after
- * checkout; a pending row older than this does not block.
- */
 const GIFT_IN_FLIGHT_S = 7 * 24 * 60 * 60;
 
 /** A wedding reference inside a fragment: a bound id, or the outer row's id. */
@@ -61,16 +25,6 @@ type WeddingRef = SQL | string;
 export const purchaseInFlight = (wedding: WeddingRef, nowS: number): SQL =>
   sql`EXISTS (SELECT 1 FROM ${weddingUpgradePurchases} WHERE ${weddingUpgradePurchases.weddingId} = ${wedding} AND ${weddingUpgradePurchases.status} = 'pending' AND ((${weddingUpgradePurchases.checkoutSessionId} IS NOT NULL AND ${weddingUpgradePurchases.createdAt} > ${nowS - PURCHASE_SESSION_LIFETIME_S}) OR (${weddingUpgradePurchases.checkoutSessionId} IS NULL AND ${weddingUpgradePurchases.createdAt} > ${nowS - STALE_PENDING_S})))`;
 
-/**
- * A gift whose money can still move. `nowS` in seconds. Only a pending gift
- * with a Checkout session counts, and only while its page can still be paid
- * ({@link GIFT_SESSION_LIFETIME_S}) or, once the checkout has completed — the
- * settle records the payment intent and leaves the row pending — while a
- * delayed debit can still settle ({@link GIFT_IN_FLIGHT_S}). A pending row
- * with no session never got a payment page, so it never blocks: any guest can
- * write one, and it must not hold the owners' delete. The purge's own hold
- * still waits on every pending gift, so nothing that settles late is lost.
- */
 const giftInFlight = (wedding: WeddingRef, nowS: number): SQL =>
   sql`EXISTS (SELECT 1 FROM ${registryContributions} WHERE ${registryContributions.weddingId} = ${wedding} AND ${registryContributions.status} = 'pending' AND ${registryContributions.stripeCheckoutSessionId} IS NOT NULL AND (${registryContributions.createdAt} > ${nowS - GIFT_SESSION_LIFETIME_S} OR (${registryContributions.stripePaymentIntentId} IS NOT NULL AND ${registryContributions.createdAt} > ${nowS - GIFT_IN_FLIGHT_S})))`;
 
@@ -82,7 +36,6 @@ const giftInFlight = (wedding: WeddingRef, nowS: number): SQL =>
 export const changeClaimLive = (nowMs: number): SQL =>
   sql`(${weddings.changeClaim} IS NOT NULL AND ${weddings.changeClaimedAt} > ${nowMs - CLAIM_TTL_MS})`;
 
-/** The caller holds an `owner` seat on the wedding. */
 const ownerSeat = (weddingId: string, osnProfileId: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${weddingId} AND ${weddingHosts.osnProfileId} = ${osnProfileId} AND ${weddingHosts.role} = 'owner')`;
 
@@ -121,7 +74,6 @@ type DeleteRefusalRow = {
   claimed: number;
 };
 
-/** The first reason a delete is refused, in the order an owner can act on them; null when none. */
 function deleteBlock(
   row: DeleteRefusalRow | undefined,
   confirmSlug: string,
@@ -135,17 +87,12 @@ function deleteBlock(
   return null;
 }
 
-/** Why a delete's guarded write matched nothing, from a read of its guards after it. */
 function deleteRefusal(row: DeleteRefusalRow | undefined, confirmSlug: string): LifecycleRefusal {
-  // Every guard passing on that read while the write matched nothing means
-  // the wedding moved between the write and the read. Answered as the most
-  // conservative refusal rather than a success.
   return deleteBlock(row, confirmSlug) ?? "change_in_progress";
 }
 
 type RestoreRefusalRow = { deletedAt: Date | null; owner: number };
 
-/** The first reason a restore is refused; null when none. `windowStartS` in seconds. */
 function restoreBlock(
   row: RestoreRefusalRow | undefined,
   windowStartS: number,
@@ -245,8 +192,6 @@ export const weddingLifecycleService = {
         .returning({ id: weddings.id, deletedAt: weddings.deletedAt });
       const writeFailed = (e: unknown) =>
         new WeddingLifecycleWriteError({ op: "delete", reason: String(e) });
-      // With the guards read ahead, the batch is the write alone, and the
-      // guards are read again only when it matches nothing.
       const results = yield* Effect.tryPromise({
         try: () => commitBatchResults(db, beforeWrite ? [update] : [update, guards()]),
         catch: writeFailed,
@@ -327,8 +272,6 @@ export const weddingLifecycleService = {
 
       const writeFailed = (e: unknown) =>
         new WeddingLifecycleWriteError({ op: "restore", reason: String(e) });
-      // The deletion the read ahead saw: with it, the write restores that
-      // deletion and no later one, so its record names what it undid.
       let seen: Date | null = null;
       if (beforeWrite) {
         const [ahead] = yield* Effect.tryPromise({ try: () => guards(), catch: writeFailed });
@@ -351,8 +294,6 @@ export const weddingLifecycleService = {
           ),
         )
         .returning({ id: weddings.id });
-      // With the guards read ahead, the batch is the write alone, and the
-      // guards are read again only when it matches nothing.
       const results = yield* Effect.tryPromise({
         try: () => commitBatchResults(db, beforeWrite ? [update] : [update, guards()]),
         catch: writeFailed,
@@ -367,8 +308,6 @@ export const weddingLifecycleService = {
         const [row] = beforeWrite
           ? yield* Effect.tryPromise({ try: () => guards(), catch: writeFailed })
           : (results[1] as readonly RestoreRefusalRow[]);
-        // The write matched nothing while the guards read as restorable: the
-        // wedding's deletion changed between the read and the write.
         return yield* refuse(restoreBlock(row, windowStartS) ?? "change_in_progress");
       }
 

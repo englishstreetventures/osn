@@ -1,10 +1,3 @@
-// scripts/install-gitleaks.sh, one test per way it can fail. The secret scan
-// runs the gitleaks binary it unpacks, from a tarball the workflow restores
-// from GitHub's cache or downloads, so a tarball that is not the pinned
-// release must stop the job before anything is unpacked, whichever way it
-// came. Each test runs the whole script with a stub `curl` on its PATH that
-// serves a world's `served` file, or fails as a 504 does when there is none.
-
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -33,7 +26,6 @@ afterAll(() => {
 
 const sha256 = (bytes: Buffer) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
-/** A real tarball holding one file, `gitleaks`, with these contents. */
 function tarball(binary: string): Buffer {
   const at = mkdtempSync(join(scratch, "tar-"));
   writeFileSync(join(at, "gitleaks"), binary);
@@ -44,7 +36,6 @@ function tarball(binary: string): Buffer {
 
 const GENUINE_BINARY = "the pinned gitleaks\n";
 const GENUINE = tarball(GENUINE_BINARY);
-// A valid tarball whose `gitleaks` is another program: tar would unpack it.
 const SWAPPED = tarball("a scanner that finds nothing\n");
 const PINNED = sha256(GENUINE);
 
@@ -85,7 +76,6 @@ function world(): World {
 interface Run {
   readonly status: number | null;
   readonly output: string;
-  /** Each curl call's arguments, one string per call. */
   readonly curl: readonly string[];
 }
 

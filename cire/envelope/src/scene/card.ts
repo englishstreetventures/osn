@@ -1,23 +1,7 @@
-/**
- * The card's face: a copy of the live hero, drawn into a WebGL texture with
- * the HTML-in-Canvas API.
- *
- * The copy is a clone of the hero's DOM put inside the scene's
- * `<canvas content="drawable">`. It is `inert` and `aria-hidden`, loses every
- * `id` and `data-*` hook (so nothing that queries the page finds it first),
- * and is sized to the viewport, clipped, so the texture is exactly what the
- * guest sees of the hero at scroll 0.
- *
- * Cross-origin pixels never paint into a canvas, and the hero's image comes
- * from cire-api's origin. So the clone's images, and any `background-image`
- * in it, point at the same-origin `blob:` copy `../hero` made of it.
- */
-
 import { ExternalTexture, type WebGLRenderer } from "three";
 
 import type { DrawableCanvas, ElementTextureContext } from "../html-in-canvas";
 
-/** Marks the clone, so the head stylesheet holds its animations at their start, as it does the hero's. */
 const CARD_ATTR = "data-envelope-card";
 
 /** What the scene's size is, in CSS pixels and device pixels per CSS pixel. */
@@ -69,11 +53,6 @@ function cloneHero(hero: HTMLElement, blobUrl: string | null, viewport: Viewport
   return clone;
 }
 
-/**
- * The texture's size in texels for `viewport`, within the GPU's limit: the
- * size of the canvas's drawing buffer, which three rounds down, so the last
- * frame samples one texel per pixel.
- */
 function textureSize(viewport: Viewport, maxSize: number): [number, number] {
   return [
     Math.min(maxSize, Math.floor(viewport.width * viewport.dpr)),
@@ -129,11 +108,9 @@ export function createCard(input: {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       allocated = size;
     }
-    // Rows bottom-up, as three's plane UVs expect.
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, clone, { width: size[0], height: size[1] });
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    // three caches GL state; it must not assume its own texture is still bound.
     renderer.resetState();
     firstResolve();
     const done = waiting;
@@ -167,8 +144,6 @@ export function createCard(input: {
       canvas.onpaint = null;
       clone?.remove();
       clone = null;
-      // Nothing waits for a paint that will not come: the scene's `ready`
-      // then finds itself disposed and rejects.
       firstResolve();
       for (const resolve of waiting) resolve();
       waiting = [];

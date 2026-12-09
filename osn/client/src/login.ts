@@ -42,13 +42,8 @@ export interface LoginResult {
   profile: LoginProfile;
 }
 
-/** Request body of `POST /login/passkey/begin`; both fields are optional. */
 type PasskeyBeginBody = { identifier?: string; turnstileToken?: string };
 
-// `sessionFetch`, not `fetch`: `/login/passkey/complete` is where the server
-// sets the refresh cookie, and on iOS the webview cannot store it. The other
-// login routes carry no cookie and pass straight through — see
-// `./session-fetch.ts`.
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await reach(
     LoginError,

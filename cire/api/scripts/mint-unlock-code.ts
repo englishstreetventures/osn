@@ -1,27 +1,3 @@
-/**
- * Mint an unlock code: a code a friend or a comp types into the organiser
- * portal to move their wedding to a paid tier with no payment. NOT a network
- * surface — an operator tool that prints, like `grant-tier.ts`.
- *
- *   bun run --cwd cire/api mint-unlock-code --tier <gold|crimson> --by <operator>
- *       [--uses <1-1000>] [--expires <YYYY-MM-DD>]
- *
- * Prints two lines: `code: <code>`, the code to hand over, and `sql: …`, the
- * row to apply. The SQL carries only the code's SHA-256, so neither the shell
- * history it lands in nor the database holds the code as written. The hash is
- * unsalted over 64 bits and can still be searched offline, so clear the
- * command from shell history once it is applied. The code itself is shown here
- * once and stored nowhere: keep it until it has been handed over.
- *
- * `--uses` is how many weddings may redeem it (default 1). `--expires` is the
- * last day it works, through the end of that day in UTC; without it the code
- * never expires. `--by` names the operator, recorded as `script:<operator>`.
- *
- * Production: from `cire/api`, apply the printed SQL with `wrangler d1 execute
- * cire-db --env production --remote --command "<sql>"`, naming the env as every
- * production D1 command in the deploy runbook does. It is a prod D1 write,
- * which needs explicit human authorisation naming `cire-db` first.
- */
 import { generateRecoveryCode, hashRecoveryCode } from "@shared/crypto/recovery";
 
 import { isPaidTier } from "../src/services/tiers";
@@ -29,7 +5,6 @@ import type { PaidTier } from "../src/services/tiers";
 
 const OPERATOR_RE = /^[A-Za-z0-9_]+$/;
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-/** Far beyond any comp; a larger number is a typo, not a plan. */
 const MAX_USES = 1000;
 
 const USAGE =
@@ -52,7 +27,6 @@ export interface MintedCode extends MintRequest {
   createdAt: Date;
 }
 
-/** The instant after the last day `day` names, in UTC — or a reason it is not one. */
 function endOfDay(day: string, now: Date): Date {
   const match = DAY_RE.exec(day);
   if (!match) throw new Error(`--expires takes a day as YYYY-MM-DD, not ${day}`);
@@ -134,7 +108,6 @@ export function unlockCodeToSql(minted: MintedCode): string {
   );
 }
 
-// Thin main. Guarded so importing the module in tests does not execute it.
 if (import.meta.main) {
   const now = new Date();
   let minted: MintedCode;

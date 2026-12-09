@@ -27,19 +27,9 @@ import TopBar from "./TopBar";
 import VendorEnquiryInbox from "./VendorEnquiryInbox";
 import type { VendorView } from "./ViewTabs";
 
-/**
- * The enquiry thread, in its own chunk. The island is `client:only`, so every
- * byte on its first load blocks the first frame, and the thread shows only
- * once a vendor opens an enquiry. The dashboard starts the fetch as soon as
- * the enquiries view is showing, so opening a thread rarely waits on it.
- */
 const loadThread = () => import("./VendorEnquiryThread");
 const VendorEnquiryThread = lazy(loadThread);
 
-/**
- * Gate: session() is undefined while the SDK restores the session, null
- * when signed out, a Session when signed in.
- */
 function RequireAuth(props: ParentProps) {
   const { session } = useAuth();
 
@@ -61,7 +51,6 @@ function RequireAuth(props: ParentProps) {
   );
 }
 
-/** Parse the org id out of the URL hash (#/orgs/:id). */
 function hashOrgId(): string | null {
   if (typeof window === "undefined") return null;
   const m = window.location.hash.match(/^#\/orgs\/(.+)$/);
@@ -81,7 +70,6 @@ function clearOrgHash() {
     history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
 }
 
-/** Derive the initial view from the hash on first paint. */
 function initialView(): VendorView {
   if (typeof window === "undefined") return "listings";
   return window.location.hash === "#/enquiries" ? "enquiries" : "listings";
@@ -90,18 +78,12 @@ function initialView(): VendorView {
 function Dashboard() {
   const { logout, activeProfileId, session, authFetch } = useAuth();
 
-  // The enquiry inbox's pages live here rather than in the inbox, which
-  // unmounts while a thread is open.
   const inbox = createEnquiryInbox((cursor) => listEnquiries(authFetch, cursor));
 
-  // ── View toggle (account-level: "listings" | "enquiries") ────────────────
   const [view, setView] = createSignal<VendorView>(initialView());
 
-  // Selected enquiry id — null when the inbox is shown; set to render the thread.
   const [selectedEnquiryId, setSelectedEnquiryId] = createSignal<string | null>(null);
 
-  // Warm the thread's chunk while the vendor reads the inbox. The import is
-  // fetched once; every later call returns the same promise.
   createEffect(() => {
     if (view() === "enquiries") void loadThread();
   });
@@ -126,11 +108,6 @@ function Dashboard() {
     else goListings();
   }
 
-  // ── Org selection (listings view) ─────────────────────────────────────────
-  // Restore from hash on first paint. We only have the id on a bare hash
-  // restore — the full OrgSummary arrives once OrgPicker loads. Store name
-  // alongside so ListingEditor always has it; if we only have a hash-restored
-  // id with no name yet, we fall back to showing OrgPicker (see below).
   const [selectedOrg, setSelectedOrg] = createSignal<OrgSummary | null>(null);
 
   function selectAndHash(org: OrgSummary) {
@@ -143,7 +120,6 @@ function Dashboard() {
     clearOrgHash();
   }
 
-  // Re-sync from the hash on browser Back/Forward and manual edits.
   function onHashChange() {
     const hash = typeof window !== "undefined" ? window.location.hash : "";
 
@@ -152,8 +128,6 @@ function Dashboard() {
       return;
     }
 
-    // Any other hash → listings view. Clear stale thread selection so a Back/
-    // Forward navigation doesn't reopen the thread when the user navigates away.
     setView("listings");
     setSelectedEnquiryId(null);
 
@@ -161,10 +135,6 @@ function Dashboard() {
     if (!id) {
       setSelectedOrg(null);
     } else {
-      // If the hash references an org we already have selected, keep it.
-      // If it's a different id (e.g. user edited the hash), we don't have
-      // the full OrgSummary — clear and let OrgPicker reload so the user
-      // can re-pick (safe fallback, no over-engineering).
       const current = selectedOrg();
       if (!current || current.id !== id) setSelectedOrg(null);
     }
@@ -172,8 +142,6 @@ function Dashboard() {
 
   onMount(() => {
     window.addEventListener("hashchange", onHashChange);
-    // If there's a hash on load but no org selected yet, leave selectedOrg null
-    // and let OrgPicker render. OrgPicker's onPick will fill it in.
   });
 
   onCleanup(() => {
@@ -184,15 +152,8 @@ function Dashboard() {
     await signOutToLogin(logout);
   }
 
-  // The design law: the panel keeps its box and animates to the new content's
-  // height, so nothing in the chrome above it moves when a view is swapped.
-  // The frame holds no height at rest — see `@cire/ui/lib/auto-size`.
   const panel = createAutoSize();
 
-  // What the panel is currently showing, as one value. The key on the inner
-  // `panel-in` box: change it and the fade replays, leave it and it does not.
-  // Selecting an org or opening an enquiry is a content swap like any other, so
-  // both are in the key.
   const panelKey = () =>
     view() === "enquiries"
       ? `enquiries:${selectedEnquiryId() ?? "inbox"}`
@@ -210,14 +171,10 @@ function Dashboard() {
 
       <main class="page-frame py-8 @2xl/frame:py-10">
         <div ref={panel.frame}>
-          {/* `flow-root` so a child's top margin cannot escape the measured box
-              and change the height depending on whether the frame was clipped
-              at the time. */}
           <div ref={panel.content} class="flow-root">
             <Show when={panelKey()} keyed>
               {(key: string) => (
                 <div class="panel-in" data-panel={key}>
-                  {/* ── Listings view ── */}
                   <Show when={view() === "listings"}>
                     <Show
                       when={selectedOrg()}
@@ -239,16 +196,12 @@ function Dashboard() {
                     </Show>
                   </Show>
 
-                  {/* ── Enquiries view ── */}
                   <Show when={view() === "enquiries"}>
                     <Show
                       when={selectedEnquiryId()}
                       fallback={<VendorEnquiryInbox inbox={inbox} onOpen={setSelectedEnquiryId} />}
                     >
                       {(id) => (
-                        // Its own boundary, with no fallback, so only the
-                        // thread waits on its chunk: nothing else in the island
-                        // falls back while it loads.
                         <Suspense>
                           <VendorEnquiryThread
                             enquiryId={id()}
@@ -278,18 +231,9 @@ function Dashboard() {
  * knows which view is open — so the bar and the panel cannot disagree.
  */
 export default function VendorApp() {
-  // A claim that just redirected here left its listing in sessionStorage. Take
-  // it off storage now, in the body rather than an `onMount`: `ListingEditor`
-  // reads the held seed while it renders, which comes before any `onMount`,
-  // and this runs before anything renders, signed in or not. The island is
-  // `client:only`, so this never runs on the server.
   drainClaimedListing();
 
-  // Keep following the OS after the boot script's one-shot resolution: a vendor
-  // on "system" whose machine flips at sunset sees the portal flip with it.
   onMount(() => onCleanup(initTheme()));
-  // Back after sign-out must not bring the signed-in page back from the
-  // back/forward cache; see `lib/bfcache.ts`.
   onMount(() => onCleanup(reloadOnRestore()));
 
   return (
@@ -297,10 +241,6 @@ export default function VendorApp() {
       <RequireAuth>
         <Dashboard />
       </RequireAuth>
-      {/* `topLayer` so a toast stays above any `showModal()` dialog
-          (`@shared/ui`'s `Modal`) this app opens: such a dialog paints in the
-          top layer, above every stacking context, where no `z-index` on the
-          toast container could reach over it. See `ToasterProps.topLayer`. */}
       <Toaster position="bottom-right" topLayer />
     </AuthProvider>
   );

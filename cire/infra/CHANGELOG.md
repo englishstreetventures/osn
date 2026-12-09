@@ -1,5 +1,18 @@
 # @cire/infra
 
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [b7848e3]
+  - @shared/infra@0.15.3
+
+## 0.6.1
+
+### Patch Changes
+
+- 7434743: Delete prose comments, as `landmines-style/no-comments` requires. One-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and the `@license` header stay. No code changes.
+
 ## 0.6.0
 
 ### Minor Changes

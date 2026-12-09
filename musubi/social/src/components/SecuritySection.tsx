@@ -71,7 +71,6 @@ export interface SecuritySectionProps {
 }
 
 export default function SecuritySection(props: SecuritySectionProps) {
-  // A passkey added or removed signs every other device out.
   const passkeys = useSettingsRead(passkeyList, { alsoChanges: [PAGE_DATA.sessions] });
   const authenticator = useSettingsRead(authenticatorStatus);
   const recoveryCodes = useSettingsRead(recoveryCodesStatus);

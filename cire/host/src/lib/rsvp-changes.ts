@@ -1,21 +1,7 @@
-/**
- * The organiser's unseen RSVP changes: what guests changed since this organiser
- * last opened the RSVP table, their read marker, and their daily digest switch.
- * The Overview card reads a summary; the RSVP table reads the rows to badge
- * and the marker that covers exactly those, which is the only marker it posts.
- *
- * The API decides everything role-shaped. `digest.available` is its answer to
- * "does this organiser get the daily email", so the portal shows the switch
- * without reading a role itself. Every call here fails soft: a feed that cannot
- * be read hides the card and the badges, and nothing else on the page waits
- * for it.
- */
-
 import { createResource } from "solid-js";
 
 import { apiUrl, weddingPath } from "./api";
 
-/** The kinds this build words. The API may send one it does not know yet. */
 type RsvpChangeKind =
   | "reply_new"
   | "reply_edited"
@@ -109,7 +95,6 @@ function isRow(row: unknown): row is RsvpChangeRows["rows"][number] {
   return "eventId" in row && (row.eventId === null || typeof row.eventId === "string");
 }
 
-/** The body really is the card's summary, not an error or some other route's answer. */
 function isRsvpChanges(body: unknown): body is RsvpChanges {
   if (typeof body !== "object" || body === null) return false;
   if (!("households" in body) || typeof body.households !== "number") return false;
@@ -181,7 +166,6 @@ export async function markRsvpChangesSeen(
     });
     return res.ok;
   } catch {
-    // Nothing to do: the next visit shows the same changes again.
     return false;
   }
 }

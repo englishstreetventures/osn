@@ -32,14 +32,8 @@ export const createCloseFriendsRoutes = (
   dbLayer: Layer.Layer<Db> = DbLive,
   verification: OsnTokenVerification = DEFAULT_VERIFICATION,
   _testKey?: CryptoKey,
-  /**
-   * Per-USER limiter (keyed on `claims.profileId`) shared by the add +
-   * remove list mutations (W4). The composition root passes the one from
-   * `makeMemoryRateLimiters`; the default is a fresh in-memory one.
-   */
   mutateRateLimiter: RateLimiterBackend = createDefaultWriteRateLimiter("close_friend_mutate"),
 ) => {
-  // Layer graph built once per factory (convention: see osn/api/src/lib/route-runtime.ts) — not per request.
   const runtime = ManagedRuntime.make(dbLayer);
   const resolveCaller = makeCallerResolver({ runtime, verification, testKey: _testKey });
   return new Elysia({ prefix: "/close-friends" })
@@ -51,9 +45,6 @@ export const createCloseFriendsRoutes = (
           set.status = 401;
           return { message: "Unauthorized" } as const;
         }
-        // Short private cache: the list only mutates via the same
-        // POST/DELETE routes, and 30s absorbs repeat reads on rapid
-        // navigation without staleness that matters in practice.
         set.headers["cache-control"] = "private, max-age=30";
         const ids = await runtime.runPromise(listCloseFriendIds(claims.profileId));
         if (ids.length === 0) return { closeFriends: [] };
@@ -99,9 +90,6 @@ export const createCloseFriendsRoutes = (
           set.status = 401;
           return { message: "Unauthorized" } as const;
         }
-        // The eligible set is exactly the caller's accepted connections —
-        // `addCloseFriend` rejects anything else with `not_a_connection`, so
-        // the picker and the write gate read the same list.
         const connections = await runtime.runPromise(
           getConnectionIds(claims.profileId).pipe(
             Effect.flatMap((ids) => getProfileDisplays([...ids])),
@@ -110,8 +98,6 @@ export const createCloseFriendsRoutes = (
           ),
         );
         if (connections === null) {
-          // Unlike `GET /close-friends`, there's nothing to degrade to: an
-          // unnamed picker row is unusable, so say the graph is unreachable.
           set.status = 502;
           return { error: "Connections unavailable" } as const;
         }

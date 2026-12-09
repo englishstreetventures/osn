@@ -32,7 +32,6 @@ function themesFor(choice: ThemeChoice): CireTheme[] {
   return choice === "both" ? ["dark", "light"] : [choice];
 }
 
-/** A wrapper that carries cire's whole `--ui-*` mapping for one theme. */
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   return (
     <div
@@ -62,7 +61,6 @@ interface ThemeArgs extends StoryArgs {
 
 const themeControl = { cireTheme: { kind: "select" as const, options: THEME_OPTIONS } };
 
-/** One tone in a sentence, captioned with what the browser painted. */
 function Measured(props: { tone: ProseLinkTone }) {
   let link: HTMLAnchorElement | undefined;
   return (

@@ -15,13 +15,6 @@ import {
 import { makeTestAuthConfig } from "../../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../../helpers/db";
 
-/**
- * The rotated-session sweep's per-run cap is the tier's: Workers Free keeps
- * the default, Workers Paid raises it, so the deletes keep up with the
- * refreshes that write the records. A run that hits its cap on a full chunk
- * has left a backlog, and says so in the log.
- */
-
 let auth: ReturnType<typeof createAuthService>;
 
 beforeAll(async () => {
@@ -84,7 +77,6 @@ describe("runRotatedSessionSweep with a tier's cap", () => {
         [ROTATED_SESSION_SWEEP_CHUNK + 10, profile.accountId, nowMs - 1],
       );
 
-      // A cap of one chunk: a full chunk deleted, ten records left, a warning.
       const first = yield* runRotatedSessionSweep({ nowMs, maxChunks: 1 });
       expect(first.deleted).toBe(ROTATED_SESSION_SWEEP_CHUNK);
       expect(log.warnings()).toHaveLength(1);
@@ -93,7 +85,6 @@ describe("runRotatedSessionSweep with a tier's cap", () => {
         deleted: ROTATED_SESSION_SWEEP_CHUNK,
       });
 
-      // The rest: a short chunk, so nothing is left and nothing is said.
       const second = yield* runRotatedSessionSweep({ nowMs, maxChunks: 1 });
       expect(second.deleted).toBe(10);
       expect(log.warnings()).toHaveLength(1);

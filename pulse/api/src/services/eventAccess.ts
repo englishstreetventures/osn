@@ -29,9 +29,6 @@ import { DatabaseError } from "./events";
  * to a 404 (not 403, which would disclose existence).
  */
 export const canViewEvent = (
-  // Only the visibility/ownership/identity columns are consulted, so the
-  // caller can pass a trimmed projection (see `checkEventVisibility`)
-  // rather than a full event row.
   event: Pick<Event, "id" | "visibility" | "createdByProfileId">,
   viewerId: string | null,
 ): Effect.Effect<boolean, DatabaseError, Db> =>
@@ -40,9 +37,6 @@ export const canViewEvent = (
     if (viewerId == null) return false;
     if (viewerId === event.createdByProfileId) return true;
 
-    // The viewer is authenticated but not the organiser. They're allowed
-    // to see the event iff they have an RSVP row (any status — including
-    // "invited", which is the organiser's pre-RSVP marker).
     const { db } = yield* Db;
     const rows = yield* Effect.tryPromise({
       try: () =>

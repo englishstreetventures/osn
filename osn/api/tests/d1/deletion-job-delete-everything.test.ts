@@ -7,17 +7,6 @@ import { Miniflare } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-/**
- * A deletion job that deletes everything holds no stored answers, on real D1,
- * whoever writes it. Migration 20261115103320_deletion_app_contract creates
- * two triggers that refuse the pair on insert and on update.
- *
- * The database is built from the migration files, never from
- * `createSchemaSql()`, so it tests the DDL production runs rather than the
- * test copy of it, and a later migration that drops the triggers turns these
- * red.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -27,7 +16,6 @@ const REFUSAL = "a deletion job that deletes everything holds no choices";
 let mf: Miniflare;
 let d1: D1Database;
 
-/** The error a write fails with, or "accepted" when D1 takes it. */
 async function refusal(write: Promise<unknown>): Promise<string> {
   try {
     await write;

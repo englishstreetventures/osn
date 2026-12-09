@@ -40,19 +40,10 @@ const pass = (
   weddingId: weddingId as string | undefined,
   weddingIsOwner: role === "owner",
   weddingRole: role as WeddingRole | undefined,
-  // The caller's own seat id, from the row that found their seat. The
-  // checklist tells its reader which of a task's holders they are with it.
   weddingHostId: (hostId ?? undefined) as string | undefined,
-  // Read in the same query that found the caller's seat. The CSV exports name
-  // their download after it, so they need not read the wedding row a second time.
   weddingSlug: slug as string | undefined,
-  // Read in the same query too, for a `weddingTier(db, min)` mounted after
-  // this gate.
   weddingTier: tier as Tier | undefined,
-  // Read in the same query only when the mount asks for it (`inviteImages`).
   weddingInviteImages: inviteImages,
-  // The caller's RSVP-change digest setting, read in the same query only when
-  // the mount asks for it (`rsvpDigest`).
   weddingRsvpDigest: rsvpDigest,
   weddingGateError: undefined as GateError | undefined,
 });
@@ -65,7 +56,6 @@ type WeddingMemberOptions =
   | { readonly inviteImages?: true; readonly rsvpDigest?: never }
   | { readonly rsvpDigest?: true; readonly inviteImages?: never };
 
-/** The gate's one query, as wide as the mount asked for. */
 function authorizeFor(weddingId: string, osnProfileId: string, options: WeddingMemberOptions) {
   if (options.inviteImages) return hostsService.authorizeWithInviteImages(weddingId, osnProfileId);
   if (options.rsvpDigest) return hostsService.authorizeWithRsvpDigest(weddingId, osnProfileId);

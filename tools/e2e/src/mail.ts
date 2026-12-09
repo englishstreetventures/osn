@@ -69,7 +69,6 @@ export interface MailServer {
   stop(): Promise<void>;
 }
 
-/** The refusal a flow arms: Resend's 403 for a sender domain it has not verified. */
 function refusal(to: string): Response {
   return Response.json(
     {

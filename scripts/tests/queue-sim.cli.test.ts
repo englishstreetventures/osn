@@ -1,12 +1,3 @@
-// scripts/queue-sim.sh, one test per way it can fail. It is the check run
-// before the owner queues a stack: GitHub's mergeable badge compares each pull
-// request with its own base branch, while the merge queue squashes each one's
-// own diff onto `main` in order, so a stack can read clean on every pull
-// request and still conflict in the queue. A simulation that says OK when the
-// queue would refuse, or that moves a ref or leaves a worktree behind, is worse
-// than none. Each case builds a throwaway repository with a bare `origin`, so
-// the script's fetch runs offline.
-
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
@@ -20,7 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Each case runs a dozen git commands and one script that adds a worktree.
 setDefaultTimeout(30_000);
 
 const SCRIPT = join(import.meta.dir, "..", "queue-sim.sh");
@@ -56,17 +46,12 @@ function git(cwd: string, ...args: string[]): string {
 let next = 0;
 
 interface Repo {
-  /** The clone the script runs in, standing in for a worktree. */
   readonly work: string;
-  /** The bare repository the clone calls `origin`, standing in for GitHub. */
   readonly origin: string;
-  /** A TMPDIR of the case's own, so a scratch directory left behind shows. */
   readonly tmp: string;
-  /** Write `content` to `file` on `branch` (checked out from `from` when new), commit and push it. */
   commit(branch: string, file: string, content: string, from?: string): void;
 }
 
-/** A bare `origin` and a clone of it, with `main` holding `table.md` and `notes.md`. */
 function repo(): Repo {
   next += 1;
   const root = mkdtempSync(join(scratch, `case-${next}-`));
@@ -102,14 +87,12 @@ function repo(): Repo {
   };
 }
 
-/** The usual stack: `a` adds a.txt, `b` on it adds b.txt, `c` on it edits `table.md` row b. */
 function stack(r: Repo): void {
   r.commit("feat/a", "a.txt", "a\n");
   r.commit("feat/b", "b.txt", "b\n", "feat/a");
   r.commit("feat/c", "table.md", "| row | value |\n|---|---|\n| a | 1 |\n| b | 3 |\n", "feat/b");
 }
 
-/** Everything the script must leave as it found it. */
 function snapshot(work: string): string {
   return [
     git(work, "rev-parse", "HEAD"),
@@ -141,7 +124,6 @@ async function run(
   return { exitCode, output: stdout + stderr };
 }
 
-/** The verdict lines, `<WORD> <branch>`, in order. */
 const verdicts = (output: string): string[] =>
   output
     .split("\n")
@@ -163,8 +145,6 @@ describe("queue-sim.sh", () => {
   test("a layer that is clean against its parent but conflicts with main is CONFLICT, naming the file", async () => {
     const r = repo();
     stack(r);
-    // main changes the row feat/c changes, after the stack was cut. Each pull
-    // request is still clean against its own base branch.
     r.commit("main", "table.md", "| row | value |\n|---|---|\n| a | 1 |\n| b | 9 |\n");
 
     const { exitCode, output } = await run(r, ["feat/a", "feat/b", "feat/c"]);
@@ -193,8 +173,6 @@ describe("queue-sim.sh", () => {
     stack(r);
     git(r.work, "checkout", "-q", "feat/b");
     writeFileSync(join(r.work, "uncommitted.txt"), "someone's work\n");
-    // Another session's worktree whose directory is gone for the moment:
-    // git lists it as prunable, and a cleanup that prunes would forget it.
     const away = join(r.tmp, "..", "away");
     git(r.work, "worktree", "add", "-q", "-b", "elsewhere", away, "main");
     rmSync(away, { recursive: true, force: true });
@@ -246,8 +224,6 @@ describe("queue-sim.sh", () => {
     const r = repo();
     r.commit("feat/a", "a.txt", "a\n");
     expect((await run(r, ["feat/a"])).exitCode).toBe(0);
-    // Deleted on the remote, as GitHub deletes a merged branch; the clone
-    // keeps its tracking ref until something fetches it.
     git(r.origin, "branch", "-q", "-D", "feat/a");
 
     const fetched = await run(r, ["feat/a"]);
@@ -255,7 +231,6 @@ describe("queue-sim.sh", () => {
     expect(fetched.output).toContain("feat/a");
     expect(verdicts(fetched.output)).toEqual([]);
 
-    // --no-fetch says it reads the refs on disk, and does.
     const onDisk = await run(r, ["--no-fetch", "feat/a"]);
     expect(verdicts(onDisk.output)).toEqual(["OK feat/a"]);
     expect(onDisk.exitCode).toBe(0);
@@ -306,8 +281,6 @@ describe("queue-sim.sh", () => {
     const parentTable = "| row | value |\n|---|---|\n| a | 1 |\n| b | 2 |\n| c | 3 |\n";
     r.commit("feat/parent", "table.md", parentTable);
     r.commit("feat/child", "child.txt", "child\n", "feat/parent");
-    // The queue squashes the parent onto main; then another pull request
-    // edits the row the parent added.
     r.commit("main", "table.md", parentTable);
     r.commit("main", "table.md", "| row | value |\n|---|---|\n| a | 1 |\n| b | 2 |\n| c | 4 |\n");
 
@@ -319,10 +292,6 @@ describe("queue-sim.sh", () => {
   });
 
   describe("pull request numbers, read through gh", () => {
-    /**
-     * A stand-in for `gh api <path> [--jq <filter>]`: answers from
-     * `<dir>/<path with / ? & = : turned into _>.json`, through `jq -r`.
-     */
     function fakeGh(r: Repo, answers: Record<string, unknown>): Record<string, string> {
       const dir = join(r.tmp, "..", "gh");
       const bin = join(dir, "bin");
@@ -353,7 +322,6 @@ if [ "\${1:-}" = --jq ]; then jq -r "$2" "$file"; else cat "$file"; fi
 
     test("each pull request is diffed against its own base branch, whatever comes before it", async () => {
       const r = repo();
-      // feat/two is based on feat/one and edits the row feat/one changed.
       r.commit("feat/one", "table.md", "| row | value |\n|---|---|\n| a | 5 |\n| b | 2 |\n");
       r.commit(
         "feat/two",
@@ -366,7 +334,6 @@ if [ "\${1:-}" = --jq ]; then jq -r "$2" "$file"; else cat "$file"; fi
         "repos/acme/app/pulls/12": pull(12, "feat/two", "feat/one", null),
       });
 
-      // Alone, its own diff (5 -> 6) meets main's 1: the queue would refuse it.
       const alone = await run(r, ["12"], env);
       expect(verdicts(alone.output)).toEqual(["CONFLICT feat/two"]);
       expect(alone.exitCode).toBe(1);

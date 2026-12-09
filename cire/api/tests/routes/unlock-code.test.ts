@@ -20,19 +20,6 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
-/**
- * Redeeming an unlock code.
- *
- * What is load-bearing here:
- *   - only an owner may redeem: a code changes what the wedding is on, like
- *     buying a tier does;
- *   - every code that cannot be used gets the same status and the same body,
- *     so a caller guessing codes learns nothing about which exist;
- *   - a wedding already on the code's tier or above is told so, and the code
- *     is not spent;
- *   - attempts are limited per organiser.
- */
-
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_editor";
 const STRANGER = "usr_stranger";
@@ -62,7 +49,6 @@ function buildApp({
     })
     .run();
   setTier(db, WID, tier);
-  // A fresh limiter per app: the module-level default is shared process-wide.
   const app = createApp(db, { osnTestKey: auth.key, unlockCodeLimiter: limiter });
   return { app, db };
 }
@@ -203,7 +189,6 @@ describe("POST …/unlock-code", () => {
 
   it("refuses a stranger at the gate, before the limiter counts them", async () => {
     const { app } = buildApp({ limiter: createRateLimiter({ maxRequests: 2, windowMs: 60_000 }) });
-    // Were the limiter mounted first, the third would be a 429.
     expect((await redeem(app, STRANGER, { unlockCode: CODE })).status).toBe(403);
     expect((await redeem(app, STRANGER, { unlockCode: CODE })).status).toBe(403);
     expect((await redeem(app, STRANGER, { unlockCode: CODE })).status).toBe(403);
@@ -223,7 +208,6 @@ describe("POST …/unlock-code", () => {
 });
 
 describe("POST …/unlock-code with the portal's session cookie", () => {
-  /** A request carrying the organiser session cookie, as the portal sends it. */
   function withCookie(app: Built["app"], token: string, origin?: string): Promise<Response> {
     const headers: Record<string, string> = {
       cookie: `cire_org_session=${token}`,

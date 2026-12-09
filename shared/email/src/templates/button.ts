@@ -1,13 +1,3 @@
-/**
- * The one button an email draws, for a message that asks the reader to open
- * one link (`wiki/shared/email.md` §How a message looks): ink fill, white
- * words at the text's own weight, 6px corners. Every template that draws a
- * button draws it through this, so no message's button looks unlike another's.
- *
- * The link's text under it, for a client that drops the button's styles, is
- * the template's own line.
- */
-
 const esc = (s: string): string =>
   s
     .replaceAll("&", "&amp;")

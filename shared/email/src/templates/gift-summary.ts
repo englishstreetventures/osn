@@ -1,28 +1,3 @@
-/**
- * Registry gift-summary email template.
- *
- * Sent once per wedding, by cire's retention sweep, at the moment the sweep
- * deletes that wedding's guest data — a year after the last event, or three
- * years after the wedding was created when its event dates could not be read
- * or it had no events.
- * It carries the record cire keeps on `registry_settings.gift_summary_json` — the counts,
- * the totals and each money gift's amount and day — and says plainly that who
- * gave each gift, and what they wrote, is gone.
- *
- * The copy is deliberately flat about that. "Archived", "moved to cold
- * storage", or "contact support to retrieve" would all be untrue: the rows are
- * deleted and nobody can get them back. A couple reading this a year later
- * should not come away with a wrong idea of what still exists.
- *
- * No household, no name, no note — a record carrying those would be the
- * deletion undone in the email instead of the row next door. See
- * `wiki/compliance/retention.md` §Contributions.
- *
- * The template does no money maths. cire formats every amount (it owns
- * `weddings.currency` and the locale question), so there is one place for a
- * currency's minor unit to go wrong, not two.
- */
-
 import type { RenderedEmail } from "./index";
 
 /** One currency's money gifts, already formatted. */
@@ -84,11 +59,6 @@ const esc = (s: string): string =>
 const wrap = (bodyHtml: string): string =>
   `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
-/**
- * The money line. Every total names the gifts it adds: one currency is
- * "N, totalling X"; several put each count beside its own total, so a count of
- * every gift never sits next to a total that adds fewer of them.
- */
 function moneyLine(data: RegistryGiftSummaryData): string {
   if (data.giftCount === 0 || data.giftTotals.length === 0) return "Money gifts: none";
   const [only] = data.giftTotals;
@@ -103,10 +73,6 @@ function moneyLine(data: RegistryGiftSummaryData): string {
   return `Money gifts: ${data.giftCount} — ${parts.join("; ")}`;
 }
 
-/**
- * Why the guest data went now, with the day it counted from. `name` and `on`
- * arrive escaped for the HTML body and raw for the text one.
- */
 function whenLine(
   rule: RegistryGiftSummaryData["retainedFrom"]["rule"],
   name: string,
@@ -122,14 +88,12 @@ export function renderRegistryGiftSummary(data: RegistryGiftSummaryData): Render
   const money = moneyLine(data);
   const listLine = `Gifts from your list: ${data.listPurchased} bought, ${data.listReserved} reserved`;
   const coupleHasTotal = data.giftTotals.some((t) => t.currency === data.giftCurrency);
-  /** The smaller line under a gift given in another currency. */
   const outsideNote = (currency: string): string =>
     coupleHasTotal
       ? `Given in ${currency} — outside the ${data.giftCurrency} total`
       : `Given in ${currency}`;
   const listed = data.gifts.length > 0;
   const n = data.giftsUnlisted;
-  // "And N more" under a list; with no list there is nothing to be "more" than.
   const unlisted =
     n === 0
       ? null

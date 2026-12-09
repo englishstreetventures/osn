@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
@@ -10,21 +9,6 @@ import {
 } from "../../../src/components/gift-registry/GiftMoneyPanel";
 import { formatGiftPrice } from "../../../src/lib/gift-registry";
 import type { GiftRegistryFund } from "../../../src/lib/gift-registry-read";
-
-/**
- * The "give money" panel.
- *
- * What is load-bearing here:
- *   - it takes no card details and never could — the button hands the guest to
- *     Stripe's own page, and that is the only navigation it performs;
- *   - the amount is typed in MAJOR units and converted once, with the
- *     currency's real exponent: a fixed ×100 is wrong by 100× in yen;
- *   - an amount the server would refuse cannot be submitted at all;
- *   - every refusal says something the guest can act on, and the one they CAN
- *     fix — a lapsed session — hands them the way back;
- *   - a fund that closed under the guest is said in a toast whose Refresh reads
- *     the list again, and only when the guest presses it.
- */
 
 const API = "https://api.test";
 const SLUG = "anita-and-ben";
@@ -50,7 +34,6 @@ function stubFetch(response: Response) {
   return { mock, calls };
 }
 
-/** The page mounts the one `<Toaster>`, so a panel rendered alone needs its own. */
 function renderPanel(props: Partial<Parameters<typeof GiftMoneyPanel>[0]> = {}) {
   return render(() => (
     <>
@@ -66,17 +49,11 @@ const realFetch = globalThis.fetch;
 
 afterEach(() => {
   cleanup();
-  // The toast queue is one per page, and a test file is one page.
   resetToasts();
   globalThis.fetch = realFetch;
   vi.restoreAllMocks();
 });
 
-/**
- * The component's one navigation, as a stub. Passed in rather than patched onto
- * `window.location`: replacing that object breaks every later navigation in the
- * file, and the seam exists precisely so a test never has to.
- */
 function captureNavigation() {
   return vi.fn();
 }
@@ -87,7 +64,6 @@ describe("the hand-off", () => {
     const { calls } = stubFetch(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
     const { container } = renderPanel({ navigate: assign });
 
-    // No card field exists on this page, in any state.
     expect(container.querySelector('input[autocomplete*="cc-"]')).toBeNull();
     expect(container.textContent).not.toMatch(/card number|cvc|expiry/i);
 
@@ -131,16 +107,10 @@ describe("the hand-off", () => {
     const body = calls[0]?.body as
       | { message: string | null; displayName: string | null }
       | undefined;
-    // Empty means "I said nothing", which is null on the wire, not "".
     expect(body?.message).toBeNull();
     expect(body?.displayName).toBeNull();
   });
 
-  /**
-   * A full-page navigation out of a payment flow, to a string the server
-   * chose. One bad response body — a compromised or misconfigured API origin, a
-   * future proxy — would otherwise make "Continue to payment" an open redirect.
-   */
   it("refuses to send the guest anywhere but Stripe's own checkout", async () => {
     const assign = captureNavigation();
     stubFetch(json({ url: "https://checkout.stripe.com.evil.test/pay/cs_1" }));
@@ -160,7 +130,6 @@ describe("the hand-off", () => {
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
 
     await screen.findByText(/Could not reach the payment page/);
-    // Sending a guest nowhere is worse than telling them it did not work.
     expect(assign).not.toHaveBeenCalled();
   });
 });
@@ -176,7 +145,6 @@ describe("the amount a guest types", () => {
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    // Yen has no minor unit: ¥5000 is 5000 minor units, not 500 000.
     expect((calls[0]?.body as { amountMinor: number } | undefined)?.amountMinor).toBe(5000);
   });
 
@@ -192,7 +160,6 @@ describe("the amount a guest types", () => {
       fireEvent.input(input, { target: { value } });
       expect(button.disabled).toBe(true);
     }
-    // A submit that reaches the form anyway still sends nothing.
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     await Promise.resolve();
     expect(calls).toHaveLength(0);
@@ -213,7 +180,6 @@ describe("when it does not work", () => {
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     const said = await screen.findByText("The couple aren’t taking money gifts at the moment.");
     expect(said).toBeTruthy();
-    // Only a closed fund raises the toast and offers a fresh list.
     expect(screen.queryByText(FUND_CLOSED)).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
     expect(refreshList).not.toHaveBeenCalled();
@@ -307,7 +273,6 @@ describe("giving to a fund", () => {
     expect(choice.textContent).toContain("House deposit");
     const pictures = [...choice.querySelectorAll("img")];
     expect(pictures).toHaveLength(1);
-    // The small variant: the picture sits beside the name at thumbnail size.
     expect(pictures[0]?.getAttribute("src")).toContain("registry-honeymoon");
     expect(pictures[0]?.getAttribute("src")).toContain("variant=thumb");
   });
@@ -321,14 +286,7 @@ describe("giving to a fund", () => {
     });
     const honeymoon = screen.getByRole("radio", { name: /Honeymoon in Kyoto/ }) as HTMLInputElement;
     const general = screen.getByRole("radio", { name: /Wherever they choose/ }) as HTMLInputElement;
-    // The radios are visually hidden, so the border is all a sighted guest
-    // sees of their choice.
     const card = (radio: HTMLInputElement) => radio.closest("label") as HTMLLabelElement;
-    /**
-     * Chosen: the gold border, no plain one, and a mark that is not a colour
-     * (a guest who cannot tell gold from grey still sees which is chosen).
-     * Not chosen: the reverse.
-     */
     const chosen = (radio: HTMLInputElement) => [
       card(radio).classList.contains("border-gold"),
       card(radio).classList.contains("border-border"),
@@ -339,7 +297,6 @@ describe("giving to a fund", () => {
           false),
     ];
 
-    // Before any choice the money goes to the couple, and only that row says so.
     expect(general.checked).toBe(true);
     expect(honeymoon.checked).toBe(false);
     expect(chosen(general)).toEqual([true, false, true]);
@@ -373,8 +330,6 @@ describe("giving to a fund", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Honeymoon in Kyoto/ }));
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     const toast = (await screen.findByText(FUND_CLOSED)).closest(".ui-toast") as HTMLElement;
-    // Nothing to press that would do nothing — but a way to close it, since it
-    // does not leave on its own.
     expect(toast.querySelector(".ui-toast__action")).toBeNull();
     expect(toast.querySelector(".ui-toast__close")).toBeTruthy();
   });
@@ -409,20 +364,15 @@ describe("giving to a fund", () => {
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
 
     const toast = (await screen.findByText(FUND_CLOSED)).closest(".ui-toast") as HTMLElement;
-    // An error, so it is heard at once; and said once — the panel's own
-    // status line does not repeat it.
     expect(toast.getAttribute("role")).toBe("alert");
     expect(container.querySelector("[data-gift-money-status]")?.textContent).toBe("");
     expect(assign).not.toHaveBeenCalled();
-    // The list is read again when the guest asks, not before.
     expect(refreshList).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(refreshList).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByText(FUND_CLOSED)).toBeNull());
 
-    // The fresh list no longer has it, so the choice goes back to the couple
-    // rather than pointing at something that is not there.
     setFunds([HOUSE]);
     await waitFor(() =>
       expect(
@@ -438,7 +388,6 @@ describe("giving to a fund", () => {
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     await screen.findByText(FUND_CLOSED);
 
-    // The next try answers something else; the old notice must not sit over it.
     mock.mockImplementation(async () => json({ error: "cash_gifts_unavailable" }, 409));
     fireEvent.click(screen.getByRole("radio", { name: /Wherever they choose/ }));
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
@@ -467,10 +416,7 @@ describe("giving towards a group gift", () => {
     expect(row.textContent).toContain(
       "Guests give towards it together, and the couple buy it with what comes in.",
     );
-    // No target, no total, no count: nothing a guest could read as how near
-    // it is. The row carries no figure at all.
     expect(row.textContent).not.toMatch(/\d|\$/);
-    // A plain fund says neither.
     const fund = container.querySelector(`[data-gift-money-fund="${HONEYMOON.id}"]`) as HTMLElement;
     expect(fund.textContent).not.toContain("Group gift");
     expect(fund.textContent).not.toContain("Guests give towards it together");
@@ -505,7 +451,6 @@ describe("in the organiser's preview", () => {
 
     const button = screen.getByRole("button", { name: "Continue to payment" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    // A submit that reaches the form anyway still goes nowhere.
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     await Promise.resolve();
     expect(mock).not.toHaveBeenCalled();
@@ -521,7 +466,6 @@ describe("what the panel promises", () => {
   it("says where the guest is going and who reads what they wrote", () => {
     const { container } = renderPanel();
     const text = container.textContent ?? "";
-    // Said before they press, not after.
     expect(text).toContain("Stripe");
     expect(text).toMatch(/never to the other guests/i);
   });

@@ -2,14 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { renderTemplate } from "../src/templates";
 
-/**
- * Tests for the `rsvp-change-digest` template — cire's daily note to a
- * wedding's organisers that guests changed their RSVPs.
- *
- * It carries counts and a link, never a guest's name: the names stay in the
- * organiser portal, so no guest data travels through the mail provider.
- */
-
 const base = {
   weddingName: "Ama & Jonah",
   households: 4,

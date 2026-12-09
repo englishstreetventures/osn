@@ -1,24 +1,3 @@
-/**
- * Musubi's `/authorize`, signed out, end to end: osn-api's own page for a
- * request it cannot hand to Musubi, then a sign-in Pulse starts, the sign-up
- * half and back, a Cancel osn-api refuses with a 429 and one it takes (held
- * first, to read Cancel busy and the panel inert), which returns the person
- * to Pulse with `access_denied`, and the spent request
- * opened again, which ends on the one sentence for a request used or expired,
- * with its way to Musubi. Each screen is shot at 320, 768 and 1440px in light
- * and dark (`screenshots/musubi-surfaces/authorize-*`), and each names its tab
- * (`AUTHORIZE_TITLES`). The screens that need an account (the account screen,
- * the picker, consent) ride on `musubi-passkey`'s sign-in, and the deletion
- * screen on `musubi-account-deletion`'s, so this flow signs nobody in.
- *
- * Its legal links are read here too: at the foot of `/authorize`, each in a
- * tab of its own, and at the foot of the rail once the flow is in Musubi.
- *
- * It spends two of osn-api's `/authorize` a minute (the error page, Pulse's
- * start), one decline of the decision's ten, and two of Pulse's sign-in
- * starts (its start and its callback); the 429 is answered in the page.
- */
-
 import { ORIGINS, PULSE_OIDC } from "../../src/config";
 import { expect, holdMethod, refuse, test } from "../support/fixtures";
 import {
@@ -29,13 +8,10 @@ import {
   busyButtonHeld,
 } from "../support/musubi-surfaces";
 
-/** `describeAuthError`'s sentence for a 429 (`osn/client/src/error-copy.ts`). */
 const WAIT = "Too many attempts. Wait a while, then try again.";
 
-/** The one sentence for a request used or expired (`AuthorizePage.tsx`). */
 const USED_OR_EXPIRED = "This request has already been used or has expired.";
 
-// Musubi's sign-in loads Turnstile, which the fixtures stand in for.
 test.use({ turnstile: true });
 
 test("musubi-authorize", async ({ page, flow }) => {
@@ -45,8 +21,6 @@ test("musubi-authorize", async ({ page, flow }) => {
     new Set(Object.values(AUTHORIZE_TITLES)).size,
   );
 
-  // An unknown client: osn-api cannot trust any redirect URI yet, so it
-  // renders its own page rather than send the browser anywhere.
   const unknownClient = "cid_unknown_e2e";
   const errorPage = await flow.step("open /authorize for a client osn-api does not know", () => {
     const request = new URLSearchParams({
@@ -68,7 +42,6 @@ test("musubi-authorize", async ({ page, flow }) => {
     flow.cspMessages(ORIGINS.osnApi).join("\n"),
   );
 
-  // Signed out, Pulse's sign-in lands on Musubi's sign-in screen.
   const parked = page.waitForRequest((request) =>
     request.url().startsWith(`${ORIGINS.osnApi}/authorize?`),
   );
@@ -84,8 +57,6 @@ test("musubi-authorize", async ({ page, flow }) => {
   const authorizeUrl = page.url();
   flow.check("the sign-in screen names its tab", AUTHORIZE_TITLES.signIn, await page.title());
   flow.check("the sign-in screen offers one Cancel", 1, await cancel.count());
-  // At 320 by 640 the screen is taller than the viewport: it scrolls, and
-  // Cancel keeps its touch height rather than being squeezed.
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 640 });
   flow.check(
@@ -109,8 +80,6 @@ test("musubi-authorize", async ({ page, flow }) => {
   }
   await authorizeSignInSurfaces(flow, page);
 
-  // The sign-up half: its own "Sign in instead" is the way back, and the
-  // page offers no Cancel beside it.
   const signInInstead = page.getByRole("button", { name: "Sign in instead", exact: true });
   await flow.step("open the sign-up half", async () => {
     await page.getByRole("button", { name: "Create one" }).click();
@@ -134,8 +103,6 @@ test("musubi-authorize", async ({ page, flow }) => {
   });
   flow.check("back on sign-in, the tab says so", AUTHORIZE_TITLES.signIn, await page.title());
 
-  // A decline osn-api turns away for now: the screen says so in its notice
-  // slot, and Cancel is there to press again.
   const declineUrl = `${ORIGINS.osnApi}/authorize/decline`;
   const refused = refuse("POST", 429, "rate_limited");
   await page.route(declineUrl, refused);
@@ -154,10 +121,6 @@ test("musubi-authorize", async ({ page, flow }) => {
     ((await page.getByRole("alert").filter({ hasText: WAIT }).textContent()) ?? "").trim(),
   );
 
-  // Cancel again, and osn-api takes it: held first, so the wait shows — Cancel
-  // busy, the sign-in panel inert — then the browser goes back through Pulse's
-  // callback with `access_denied` and the request's own `state`, and Pulse
-  // says nothing was shared.
   const callback = page.waitForRequest((request) =>
     request.url().startsWith(`${PULSE_OIDC.redirectUri}?`),
   );
@@ -192,13 +155,10 @@ test("musubi-authorize", async ({ page, flow }) => {
   const back = new URL((await callback).url()).searchParams;
   flow.check("the decline was taken", true, flow.saw("POST osn-api /authorize/decline 200"));
   flow.check("Pulse hears access_denied", "access_denied", back.get("error") ?? "");
-  // The comparison, not the value: Pulse's `state` is random per run.
   flow.check("Pulse hears its own state back", true, back.get("state") === state);
   flow.check("the state was the request's", true, state.length > 0);
   flow.check("no code reaches Pulse", false, back.has("code"));
 
-  // The spent request, opened again: the one sentence, no retry, and a way
-  // to Musubi.
   const ended = page.getByRole("heading", { level: 1, name: USED_OR_EXPIRED });
   const toMusubi = page.getByRole("link", { name: "Go to Musubi", exact: true });
   await flow.step("open the spent request again", async () => {
@@ -232,8 +192,6 @@ test("musubi-authorize", async ({ page, flow }) => {
       (await railFoot.getByRole("link", { name, exact: true }).getAttribute("href")) ?? "",
     );
   }
-  // DESIGN.md §Layout: the rail's foot sits 8px under the account, its links
-  // 32px tall, and stays on screen on the shortest windows the rail shows in.
   const railTerms = railFoot.getByRole("link", { name: "Terms", exact: true });
   flow.check(
     "the rail's foot sits 8px under the account",

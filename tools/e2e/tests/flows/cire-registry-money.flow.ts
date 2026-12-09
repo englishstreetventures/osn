@@ -1,140 +1,3 @@
-/**
- * Cire organiser portal: an owner whose own settings take money — money gifts
- * on, a Stripe account that can charge — opens the gift list on a site that
- * takes money gifts. The stack's cire-api holds a Stripe key and the Connect
- * webhook's secret, so the registry read answers `takesPayments: true` and
- * names nothing that keeps guests from giving money, the Money gifts panel
- * says nothing of the site, a list holding one cash fund and two group gifts
- * and nothing else may be published, and the gift list hides none of them
- * from guests. What the portal says on a site that cannot take a money gift
- * is held by its own tests and cire-api's: a cire-api without the secret
- * would need a sign-in of its own.
- *
- * One group gift, an espresso machine with a $1,200 target, has had $1,400
- * given by two households beside a gift refunded in full and one not yet paid.
- * The registry read counts the two received gifts and nothing else, and its
- * row says it is past its target. The other, a stand mixer, has had one gift of
- * exactly its $500 target, and its row says the target is reached. The owner
- * adds a third group gift through the form, which the API stores as a cash
- * fund marked a group gift and whose row says what is left to raise; then
- * edits it, and the portal refuses a cleared target before sending anything
- * and stores a new one. The gifts tab lists all three together. The money a
- * guest gives towards a group gift is held by cire-api's route tests
- * (`tests/routes/registry-group-gifts.test.ts`); a guest's gift to a plain
- * cash fund is the Fund Wedding steps below.
- *
- * The wedding is `CIRE_ORGANISER.money`, which cire-api seeds for the suite
- * (`seedE2eOrganiser` in `cire/api/src/db/setup.ts`). The flow reads its
- * settings from the database first — money gifts on, an account that can
- * charge, and its holder an owner of the wedding — so what the portal says is
- * the deployment's doing, not a seed whose couple never switched money gifts
- * on.
- *
- * The wedding's other owner, Kit, connected its Stripe account, so the dev
- * profile is an owner who did not. Back on the settings tab, the panel shows
- * the account's status and offers no onboarding link: "Continue on Stripe" is
- * marked disabled and a note says only the person who connected the account
- * can. The onboarding route itself answers 403 `stripe_connector_only` to the
- * browser's own session, before it asks Stripe anything, and the row keeps its
- * account and its connector.
- *
- * Then a second wedding takes the dev profile's own account. The dev profile
- * owns Ceremony Wedding and Party Wedding alone (`CIRE_ORGANISER.shared`), and
- * connected Ceremony Wedding's account. First cire-api refuses, 404
- * `stripe_account_not_found`, to give Party Wedding Money Wedding's account,
- * which Kit connected, and writes nothing. On Party Wedding's settings,
- * pressing "Connect an account" asks which account should take its gifts —
- * the one used for Ceremony Wedding, a new one, or a Stripe account they
- * already have, nothing chosen, Money Wedding's not offered. On a second page
- * the owner chooses Ceremony Wedding's account and uses it: the panel says
- * gifts go to their account, without a trip to Stripe, and Party Wedding's row
- * names that account with the dev profile as its connector.
- *
- * Then Garden Wedding (`CIRE_ORGANISER.oauth`), which the dev profile owns
- * alone, takes a Stripe account the owner already has, through Stripe Connect
- * OAuth and the suite's Stripe stand-in (`src/stripe.ts`). Choosing it sends
- * the browser to Stripe's authorize page — answered by the flow, since the
- * stack cannot reach Stripe — with the platform's client id, `read_write`,
- * cire-api's callback as the redirect and a state naming the wedding. A
- * forged state comes back as "run out or already used", sends no code to
- * Stripe and leaves the real sign-in in place. The real return connects the
- * account: the portal lands on the wedding's settings, says the account is
- * connected, the fees and disputes are the couple's, and links their own
- * Stripe Dashboard instead of "Continue on Stripe"; the row names the Standard
- * account with the dev profile as connector, and the stand-in saw one code.
- * The same return again, on a second page, is refused and sends Stripe no
- * second code, which would revoke the connection. The onboarding route
- * answers 409 `stripe_standard_account`. That panel is the flow's screenshot.
- *
- * Then, on a second page so the screenshot stays that panel, Money Wedding's
- * budget: the owner adds a venue line with an estimate, which counts as spent
- * until an actual figure replaces it; sets a total the line runs over, and the
- * summary says so; schedules a deposit and ticks it paid; then deletes the
- * line, lets its Undo toast run out, and the line and its payment leave
- * cire-api together.
- *
- * And Enquiries Wedding (`CIRE_ORGANISER.enquiries`, on Crimson, the tier the
- * vendor directory needs): from the directory the owner enquires with a
- * florist whose listing was made in the vendor portal, so its organisation
- * owns it but no vendor profile is on it. Its first message waits on the
- * listing, the florist joins the wedding's own vendor list, and no claim link
- * is minted for an owned listing. The inbox holds that enquiry and a seeded
- * one a claimed string quartet has quoted. The stack's vendor chat runs
- * through the Zap stand-in (`src/zap.ts`), which holds that thread with the
- * quartet's one message, and the thread reads it; its quote, from the
- * enquiry itself, goes to the budget with Add to budget, and the Budget
- * module lists it.
- *
- * Then vendor billing's gate (`tests/support/cire-vendor-billing.ts`): the
- * stack's cire-api enforces it against the billing stand-in. A photographer
- * whose subscription ends between the composer opening and Send gets the
- * couple's enquiry as an email, once the composer has said the photographer
- * will receive the couple's address; from a second wedding the composer says
- * so as it opens and the first Send goes by email; subscribed again, the next
- * enquiry opens a thread. The composer saying so is
- * `screenshots/cire-registry-money/enquire-replies-by-email.png`, and as it
- * opens `enquire-replies-by-email-on-open.png`.
- *
- * Then Fund Wedding (`CIRE_ORGANISER.fund`, `tests/support/cire-fund-gift.ts`),
- * whose published list starts empty: the owner adds a cash fund through the
- * gift list's form, and a guest of its one household, in a browser of their
- * own, opens the invitation at the household's link, chooses the fund in the
- * gift page's money panel, gives $75 and is handed to Stripe's Checkout,
- * served by the Stripe stand-in. The flow pays there and delivers the signed
- * `checkout.session.completed` to cire-api's Connect webhook; the gift reads
- * `succeeded` under the fund's name, and the owner's gift log shows it
- * received. The money panel, the fund chosen, is
- * `screenshots/cire-registry-money/guest-money-panel.png`.
- *
- * The payout account's holder and handing it over take three sections of
- * their own (`tests/support/cire-payout-account.ts`). Straight after the
- * connector steps, Kit's seat on Money Wedding is marked in the hosts panel
- * and its removal refused; then on Handover Wedding the dev profile, the
- * holder, cannot step down or leave until it hands money gifts to Kit, and
- * can once it has. That hand-over comes before Party Wedding's account
- * question, which would otherwise offer Handover Wedding's account too. Last
- * before the sign-out, on Absent Holder Wedding, whose holder Kit is an
- * editor now, the owner is told why guests can't give, cannot turn money
- * gifts on, and replaces the account with a new one through the Stripe
- * stand-in. That section first has the Stripe routes' limiter open a window
- * of its own, by the limiter's answers rather than a clock.
- *
- * Then the owner signs out everywhere else on OSN, and their cire sessions end
- * too. The flow asks osn-api the way `@osn/auth-ui`'s sessions view does: an
- * access token from `POST /token` on the session cookie, then
- * `POST /sessions/revoke-all-other`. osn-api then asks cire-api, in the
- * background, to end the organiser sessions of each profile on the account
- * (`POST /internal/revoke-organiser-sessions`, with the secret the stack gives
- * both). The flow waits for cire-api's session probe to answer signed out for
- * the cookie the browser still holds, finds no `organiser_sessions` row left
- * for the dev profile, sees the gift list read with that cookie answer 401,
- * and sees the portal, opened again, send the owner to sign in. These steps,
- * like the budget, enquiry, vendor billing and fund ones, share this flow's
- * sign-in rather than
- * spend one of their own (`tests/flows.test.ts` caps them), and come last
- * because they end it. A flow after this one signs in afresh.
- */
-
 import { performance } from "node:perf_hooks";
 
 import type { Page } from "@playwright/test";
@@ -162,7 +25,6 @@ const REGISTRY_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/reg
 const ONBOARDING_URL = `${REGISTRY_URL}/stripe/session`;
 const SESSION_URL = `${ORIGINS.cireApi}/api/auth/session`;
 
-/** How many cire organiser sessions the dev profile holds. */
 function organiserSessions(): number {
   const row = queryOne<{ n: number }>(
     DB_FILES.cire,
@@ -172,7 +34,6 @@ function organiserSessions(): number {
   return row?.n ?? -1;
 }
 
-/** How many OSN sessions the dev profile's account holds. */
 function osnSessions(): number {
   const row = queryOne<{ n: number }>(
     DB_FILES.osn,
@@ -183,8 +44,6 @@ function osnSessions(): number {
 }
 
 test("cire-registry-money", async ({ page, browser, flow }) => {
-  // The absent holder's section waits for the Stripe routes' limiter to open
-  // a window of its own, up to a minute by design, on top of everything else.
   test.slow();
   const money = queryOne<{ ready: number }>(
     DB_FILES.cire,
@@ -212,8 +71,6 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
       items?: Array<{ id: string; allowPartial?: boolean; raised?: unknown }>;
     };
     const group = body.items?.find((item) => item.id === groupGift.id);
-    // Enabled once the settings have loaded and the funds count as something
-    // guests can see.
     const publish = page.getByRole("radio", { name: /^Published/ });
     await expect(publish).toBeEnabled();
     return {
@@ -247,7 +104,6 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
 
   const list = await flow.step("open the gift list", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/registry/list`);
-    // The fund's name appears three times in the gift list, so take the first.
     await expect(page.getByText(fundTitle).first()).toBeVisible();
     return page.getByTestId("funds-hidden").count();
   });
@@ -433,7 +289,6 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
       await expect(button).toBeVisible();
       const note = page.getByTestId("stripe-connector-only");
       await expect(note).toBeVisible();
-      // Below the fold: bring the money panel into the screenshot.
       await note.scrollIntoViewIfNeeded();
       return {
         status: (await status.textContent()) ?? "",
@@ -483,15 +338,12 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   flow.check("the account is unchanged", accountId, after?.account ?? "absent");
   flow.check("the connector is unchanged", connector.profileId, after?.connector ?? "absent");
 
-  // The holder's seat, then a hand-over: before Party Wedding asks which of
-  // the dev profile's accounts it may reuse, so Handover Wedding's is retired.
   await holderSeatSteps(flow, page);
   await handOverSteps(flow, page);
 
   const shared = CIRE_ORGANISER.shared;
   const partyStripe = `${ORIGINS.cireApi}/api/organiser/weddings/${shared.to.weddingId}/registry/stripe`;
   const partySettings = `${ORIGINS.cireHost}/#/w/${shared.to.weddingId}/registry/settings`;
-  /** Party Wedding's account and its connector, or "absent" with no row. */
   const partyAccount = () =>
     queryOne<{ account: string | null; connector: string | null }>(
       DB_FILES.cire,
@@ -615,20 +467,15 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   );
   flow.check("Ceremony Wedding keeps its account", shared.accountId, ceremony?.account ?? "absent");
 
-  // ── Connecting a Stripe account the owner already has (Stripe Connect
-  // OAuth), on Garden Wedding, through the Stripe stand-in. Last on `page`, so
-  // the flow's screenshot is the connected panel.
   const garden = CIRE_ORGANISER.oauth;
   const gardenStripe = `${ORIGINS.cireApi}/api/organiser/weddings/${garden.weddingId}/registry/stripe`;
   const gardenSettings = `${ORIGINS.cireHost}/#/w/${garden.weddingId}/registry/settings`;
   const CALLBACK = `${ORIGINS.cireApi}/api/organiser/stripe/oauth/callback`;
-  /** Stripe's redirect back, built with `searchParams` like the browser's. */
   const callbackUrl = (params: Record<string, string>): string => {
     const url = new URL(CALLBACK);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     return url.toString();
   };
-  /** How many calls the Stripe stand-in has answered, by kind. */
   const standIn = async () =>
     (await (await fetch(`${ORIGINS.stripe}/__e2e/stripe/calls`)).json()) as {
       token: number;
@@ -655,7 +502,6 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
     "Garden Wedding: choose a Stripe account the owner already has, and go to Stripe",
     async () => {
       let sentTo = "";
-      // Stripe's own page, which the stack cannot reach: answered here.
       await page.route("https://connect.stripe.com/**", async (route) => {
         sentTo = route.request().url();
         await route.fulfill({
@@ -795,13 +641,8 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   );
   flow.check("cire-api onboarding on a Standard account", 409, standardLink.status);
   flow.check("cire-api says why", "stripe_standard_account", standardLink.error);
-  // The flow's last call to the Stripe routes' limiter before the absent
-  // holder's section, which waits for a window of its own only while a window
-  // this call may have opened can still be open.
   const lastStripeCall = performance.now();
 
-  // On a page of its own, so the flow's screenshot stays the connected panel,
-  // and before the sign-out below, which ends the session these steps use.
   const planning = await flow.newPage(page.context());
   await budgetSteps(flow, planning);
   await enquirySteps(flow, planning);
@@ -834,10 +675,6 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   flow.check("osn-api signs every other session out", 200, signedOut);
   flow.check("the account keeps only this session", 1, osnSessions());
 
-  // Polled over HTTP, not by reading cire's database: cire-api writes the
-  // revoke while this waits, and a reader of its SQLite file then would race
-  // that write. Polls are not recorded, so the request lines stay the same on
-  // every run; the one below is.
   const stillSignedIn = await flow.step(
     "cire-api: the cookie the browser holds signs nobody in",
     async () => {
@@ -862,7 +699,6 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   );
   flow.check("cire-api gift list read with the old cookie", 401, organiserRead);
 
-  // A second page, so the flow's screenshot stays the settings panel above.
   const portal = await flow.step("organiser: the portal asks them to sign in again", async () => {
     const again = await flow.newPage(page.context());
     await again.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/registry/list`);
@@ -873,11 +709,8 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   flow.check("the portal lands on its sign-in page", "/login/", portal);
 });
 
-/** How long a deleted budget line's toast offers Undo: `UNDO_MS` in cire/host's `lib/undo-delete.ts`. */
 const UNDO_WINDOW_MS = 5_000;
 
-/** The Budget module's summary: "Spent so far", the figure, any total and any
- *  "Over budget", one line apiece, joined with spaces. */
 async function spentSoFar(page: Page): Promise<string> {
   const summary = page.getByText("Spent so far", { exact: true }).locator("..");
   return summary.evaluate((box) =>
@@ -887,7 +720,6 @@ async function spentSoFar(page: Page): Promise<string> {
   );
 }
 
-/** A wedding's budget lines, as `name category estimate quote actual`, sorted. */
 function budgetLines(wedding: string): string {
   const row = queryOne<{ lines: string | null }>(
     DB_FILES.cire,
@@ -900,7 +732,6 @@ function budgetLines(wedding: string): string {
   return row?.lines ?? "";
 }
 
-/** A wedding's budget payments, as `label amount due paid?`, sorted. */
 function budgetPayments(wedding: string): string {
   const row = queryOne<{ lines: string | null }>(
     DB_FILES.cire,
@@ -914,14 +745,7 @@ function budgetPayments(wedding: string): string {
   return row?.lines ?? "";
 }
 
-/**
- * Money Wedding's budget: the owner adds a line, records what it cost, sets a
- * total it runs over, schedules a deposit and marks it paid, then deletes the
- * line and lets its Undo toast run out. The line and its payment leave cire-api
- * together.
- */
 async function budgetSteps(flow: Flow, page: Page): Promise<void> {
-  // `weddingId` is Money Wedding's, from the top of the file.
   const BUDGET_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/budget`;
   const line = page
     .getByTestId("budget-venue")
@@ -1035,12 +859,10 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   const removed = await flow.step("delete the line and let its toast run out", async () => {
     await line.getByRole("button", { name: "Delete item" }).click();
     await expect(page.getByText("Deleted “Boathouse hire”")).toBeVisible();
-    // The line is still on cire-api while the toast offers Undo.
     const during = budgetLines(weddingId);
     const answered = page.waitForResponse(
       (r) => r.request().method() === "DELETE" && r.url().startsWith(`${BUDGET_API}/items/`),
     );
-    // Off the toast, so no pointer resting over it holds its timer.
     await page.mouse.move(0, 0);
     await page.clock.runFor(UNDO_WINDOW_MS + 1_000);
     const status = (await answered).status();
@@ -1057,13 +879,6 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("its payment went with it", "", budgetPayments(weddingId));
 }
 
-/**
- * Enquiries Wedding, on Crimson: the owner enquires with a vendor from the
- * directory whose listing has no vendor profile on it, so its first message
- * waits on the listing, then adds a claimed vendor's quote to the budget. That
- * vendor's thread reads its one message from the Zap stand-in; the quote
- * comes from the enquiry row.
- */
 async function enquirySteps(flow: Flow, page: Page): Promise<void> {
   const { weddingId: wedding, open, quoted } = CIRE_ORGANISER.enquiries;
   const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${wedding}`;

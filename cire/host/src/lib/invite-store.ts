@@ -1,13 +1,3 @@
-// The wedding's invite (`GET …/invite`), cached per wedding: the invite message
-// the guest list copies, and the hero and story Getting started checks.
-//
-// The invite builder writes every answer it holds into it — each read, each
-// save's answer, its FAQs — but never opens on it: each slice saves whole with
-// no version, so the builder reads again on every visit. A tier change can
-// change what the API answers (what the builder is offered), so it marks the
-// value stale. A co-host's edit shows once the value is a minute old.
-//
-// Frontend code: no Effect.
 import type { InviteCustomisation } from "../components/invite/model";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 

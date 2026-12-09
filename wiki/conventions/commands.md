@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-09
 ---
 
 # CLI Commands Reference
@@ -67,6 +67,8 @@ bun scripts/check-wikilinks.ts  # Every wikilink in wiki/ resolves; exit 1 lists
 
 Pre-commit hooks (via lefthook) automatically run oxlint + bun fmt on staged files, and an advisory secret scan (`scripts/secret-scan.sh staged`). Pre-push hooks run the type checker.
 
+`scripts/check-wikilinks.ts` resolves links as Obsidian does, with the vault root at `wiki/`, matching the file name without regard to case. A link to a gitignored page counts as broken: it resolves on one machine and nowhere else. It skips code blocks, because a TOML array header such as `[[env.production.d1_databases]]` has a wikilink's shape.
+
 ## Database
 
 Run these from the relevant package directory:
@@ -92,6 +94,8 @@ before generating the next. It never guesses a rename (exit 2, then pass
 hand-written one. Never run `drizzle-kit generate` or `drizzle-kit up` in a db
 package: the first writes files wrangler never applies, the second renames
 migrations every deployed database has already run.
+
+`db-generate.ts` forces `NOT NULL` onto a primary key that is not an integer. It refuses a table rebuild because D1 enforces foreign keys, so dropping a parent table cascades into its children. A deployed database records each migration it applied by file name and never reads that file again: an edited file never runs again, and a renamed one runs a second time. So a merged migration is never edited, renamed or deleted. The `migrations:rewrite` label lifts those refusals in `scripts/guard-migration-history.ts`, but not the one for an empty file.
 
 CI proves the result. The lockstep tests replay each chain against its schema;
 `scripts/check-migration-orders.ts` replays a pull request's new files in the

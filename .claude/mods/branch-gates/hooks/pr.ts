@@ -24,8 +24,6 @@ const REVIEWS = new Map<string, ReviewVerdict>([
   ["REVIEW_REQUIRED", "review-required"],
 ]);
 
-// A CheckRun's conclusion or a StatusContext's state. Anything else, an empty
-// conclusion (QUEUED, IN_PROGRESS) and PENDING included, is pending.
 const PASSING = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 const FAILING = new Set([
   "FAILURE",
@@ -77,11 +75,8 @@ const rollupVerdict = (items: readonly JsonValue[]): CiVerdict => {
   return "passing";
 };
 
-// A github.com pull-request URL, and nothing else.
 const PULL_URL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/\d+$/;
 
-// Unresolved review threads among the first page, `n+` when the page is full.
-// Owner and name go as raw strings (`-f`), the number alone typed (`-F`).
 async function readThreads($: EngineInterface, root: string, url: string, number: number) {
   const repo = PULL_URL.exec(url);
   if (!repo) return null;
@@ -109,8 +104,6 @@ async function readThreads($: EngineInterface, root: string, url: string, number
   return nodes.length >= THREAD_PAGE ? `${unresolved}+` : String(unresolved);
 }
 
-// The branch's pull request as `gh pr view` sees it from the pinned root, or
-// why gh could not say.
 export async function readPr($: EngineInterface, root: string): Promise<PrView> {
   const view = await spawn(
     $,

@@ -6,7 +6,6 @@ import {
   CARD_RENDER_TIMEOUT_MS,
 } from "../../src/components/await-event-cards";
 
-/** A section with `count` rendered event-card wrappers inside it. */
 function sectionWithCards(count: number): HTMLElement {
   const section = document.createElement("section");
   section.innerHTML = "<div data-event-card></div>".repeat(count);
@@ -50,7 +49,6 @@ describe("awaitEventCards", () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(settled).not.toHaveBeenCalled();
 
-    // The chunk lands and Solid renders the cards a frame later.
     resolveChunk();
     await vi.advanceTimersByTimeAsync(0);
     section = sectionWithCards(3);
@@ -59,8 +57,6 @@ describe("awaitEventCards", () => {
     expect(settled).toHaveBeenCalled();
   });
 
-  // Every wait here is capped: a reveal held back forever by a chunk that never
-  // arrives is the invisible invite this whole flow guards against.
   it("gives up on a chunk that never resolves", async () => {
     const settled = vi.fn();
     const p = awaitEventCards(
@@ -72,8 +68,6 @@ describe("awaitEventCards", () => {
     expect(settled).toHaveBeenCalled();
   });
 
-  // Polling for a card the chunk never delivered is dead wait bolted onto a
-  // reveal that has already been held for a second and a half.
   it("does not poll for cards after the chunk itself timed out", async () => {
     const started = Date.now();
     let finishedAt = 0;
@@ -86,8 +80,6 @@ describe("awaitEventCards", () => {
     expect(finishedAt - started).toBe(CARD_CHUNK_TIMEOUT_MS);
   });
 
-  // The chunk race leaves a loser every time, and on the warm path that loser
-  // is a 1.5s timer holding its closure alive long after the reveal is done.
   it("clears the chunk timeout when the chunk wins the race", async () => {
     const section = sectionWithCards(1);
     const p = awaitEventCards(
@@ -121,8 +113,6 @@ describe("awaitEventCards", () => {
     expect(settled).toHaveBeenCalled();
   });
 
-  // A rejected chunk is not an error here — the caller reveals without the
-  // stagger, exactly as it does when the motion chunk itself fails to load.
   it("swallows a rejected chunk instead of failing the reveal", async () => {
     const settled = vi.fn();
     const p = awaitEventCards(

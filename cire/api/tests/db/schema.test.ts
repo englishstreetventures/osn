@@ -6,10 +6,6 @@ import { eq, sql } from "drizzle-orm";
 
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 
-// Constraint-behaviour tests for the schema (uniques, FKs, cascades,
-// defaults). Runs on the primary setup.ts DDL mirror, which
-// ddl-lockstep.test.ts pins to the migration chain. Keep DDL out of this file:
-// a mirror here would be a fourth lockstep surface.
 function makeDb() {
   const db = createDb();
   seedBootstrapWedding(db);
@@ -353,8 +349,6 @@ describe("guest_account_links schema", () => {
   });
 });
 
-// The redemption batch only spends a use while one is left; these constraints
-// are the backstop that fails any statement that would get past it.
 describe("unlock_codes constraints", () => {
   const code = (fields: Partial<typeof schema.unlockCodes.$inferInsert> = {}) => ({
     id: "ulc_1",

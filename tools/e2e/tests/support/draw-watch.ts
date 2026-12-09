@@ -1,20 +1,3 @@
-/**
- * What a page draws between an action and a read: whether a loading
- * placeholder ever appeared, which words were ever drawn, and what the
- * document held the moment a given heading first appeared.
- *
- * Playwright's `expect` polls, so it cannot say a placeholder was never drawn,
- * or that a word never showed for one frame. A `MutationObserver` on
- * `document.body`, which outlives every page's `<main>`, files every node
- * added and every text written in place from the moment the watch starts.
- * Its callback runs before the page paints, so a word or placeholder it
- * never saw was in no frame. It waits on the read itself, never on a clock
- * (`tests/flows.test.ts` forbids timeouts).
- *
- * The watch goes in before the action, and one watch runs at a time: starting
- * one stops the last.
- */
-
 import type { Page } from "@playwright/test";
 
 /** A loading placeholder (`@shared/ui`'s `Skeleton`): hidden from readers, the sunk well's fill. */
@@ -57,8 +40,6 @@ export async function watchDraws(
       w.__drawWatch?.observer.disconnect();
       const drawn: Drawn = { placeholder: false, words: [], firstFrame: null };
       const holds = (text: string) => words.filter((word) => text.includes(word));
-      // The text of `node` that counts: all of it with no `within`; inside
-      // `within`, all of it; around `within`, only the matching parts.
       const counted = (node: Node): string => {
         const text = node.textContent ?? "";
         if (within === undefined) return text;

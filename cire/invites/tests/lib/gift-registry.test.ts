@@ -17,16 +17,6 @@ import {
 } from "../../src/lib/gift-registry";
 import type { GiftRegistryItem } from "../../src/lib/gift-registry-read";
 
-/**
- * The guest-side gift-registry client.
- *
- * The properties worth a test here are the ones that are silent when broken:
- * a dropped cookie mode reads as "signed out" forever with no error, a 409
- * folded into a generic failure reads as "something went wrong" when in fact
- * another guest took the last one, and an unchecked `external_url` is a script
- * sink that renders perfectly.
- */
-
 const API = "https://api.test";
 const SLUG = "anita-and-ben";
 
@@ -68,7 +58,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The init object the last `fetch` call was given. */
 function lastInit(): RequestInit {
   return (fetchMock.mock.calls.at(-1)?.[1] ?? {}) as RequestInit;
 }
@@ -85,8 +74,6 @@ describe("fetchGiftRegistryHousehold", () => {
 
     expect(result).toEqual({ kind: "ok", household: { claims: [] } });
     expect(lastUrl()).toBe(`${API}/api/invite/${SLUG}/registry/mine`);
-    // Without this the API origin's HttpOnly cookie is dropped silently and
-    // every guest reads as signed out.
     expect(lastInit().credentials).toBe("include");
     expect(lastInit().cache).toBe("no-store");
   });
@@ -153,8 +140,6 @@ describe("claimGiftRegistryItem", () => {
       retryAfterSeconds: null,
     });
 
-    // An HTTP-date `retry-after` is valid per the RFC but not a number: rather
-    // than parse `"Wed"` as a duration, say nothing about how long.
     fetchMock.mockResolvedValueOnce(
       json({}, 429, { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" }),
     );
@@ -178,14 +163,11 @@ describe("claimGiftRegistryItem", () => {
   });
 
   it("reads the preview refusal by its code, not by its status", async () => {
-    // The organiser's preview session reads the list and may not write to it.
     fetchMock.mockResolvedValueOnce(json({ error: "preview_read_only" }, 403));
     expect(await claimGiftRegistryItem(API, SLUG, "gi-1")).toEqual({ kind: "preview" });
     fetchMock.mockResolvedValueOnce(json({ error: "preview_read_only" }, 403));
     expect(await releaseGiftRegistryItem(API, SLUG, "gi-1")).toEqual({ kind: "preview" });
 
-    // The origin guard answers 403 too, and that is not a preview; nor is the
-    // code on any other status.
     fetchMock.mockResolvedValueOnce(json({ error: "forbidden" }, 403));
     expect(await claimGiftRegistryItem(API, SLUG, "gi-1")).toEqual({ kind: "error" });
     fetchMock.mockResolvedValueOnce(json({ error: "preview_read_only" }, 500));
@@ -259,16 +241,11 @@ describe("the reserve-ceiling hint", () => {
   });
 
   it("says nothing where the ceiling IS what the couple asked for", () => {
-    // Nothing has been taken, so the number is not a surprise and repeating it
-    // explains nothing. A single-quantity gift lives here, and most gifts are
-    // single-quantity — a hint on every form is a hint nobody reads.
     expect(giftRegistryQuantityHint(1, 1)).toBeNull();
     expect(giftRegistryQuantityHint(3, 3)).toBeNull();
   });
 
   it("still speaks where the claim cap bites below the couple's ask", () => {
-    // A row asking for more than any one claim may carry. The ceiling is real
-    // and is not the couple's number, so it is explained like any other.
     expect(giftRegistryQuantityHint(GIFT_REGISTRY_MAX_QUANTITY, 200)).toBe(
       "You can reserve up to 99.",
     );
@@ -283,15 +260,12 @@ describe("the reserve-ceiling hint", () => {
 
 describe("formatGiftPrice", () => {
   it("renders a two-decimal currency from minor units", () => {
-    // Locale-dependent symbol placement, so assert the digits, not the glyph.
     expect(formatGiftPrice(12_500, "AUD")).toContain("125.00");
   });
 
   it("honours the real minor-unit exponent instead of dividing by 100", () => {
-    // JPY has no minor unit: 1000 minor units is ¥1000, not ¥10.
     expect(formatGiftPrice(1000, "JPY")).toContain("1,000");
     expect(formatGiftPrice(1000, "JPY")).not.toContain("10.00");
-    // KWD uses three.
     expect(formatGiftPrice(1000, "KWD")).toContain("1.000");
   });
 
@@ -304,13 +278,6 @@ describe("formatGiftPrice", () => {
   });
 });
 
-/**
- * THE GIFT LIST'S OWN PAGE — the pure parts of it.
- *
- * What it is called, and how a whole list is read out in one line. All of it has to hold without a DOM, because the page's shell is Astro
- * (there is no Astro test harness in this workspace) and the shell is where the
- * heading, the title and the route all come from.
- */
 describe("giftPageTitle", () => {
   it("names the couple first, like the invite's own title", () => {
     expect(giftPageTitle("Gift Registry", "Anita & Ben")).toBe("Anita & Ben — Gift Registry");
@@ -334,9 +301,6 @@ describe("the ledger line", () => {
     expect(giftRegistryClaimedCopy([])).toBeNull();
     expect(giftRegistryClaimedCopy([claim(1)])).toBe("You reserved 1 gift");
     expect(giftRegistryClaimedCopy([claim(1), claim(2)])).toBe("You reserved 3 gifts");
-    // Same clamp, and the same reason, as the availability line above: a
-    // restored backup or a migration can hand this a negative quantity, and
-    // "You reserved -1 gifts" is not a thing to print on a ledger.
     expect(giftRegistryClaimedCopy([claim(-2), claim(3)])).toBe("You reserved 3 gifts");
   });
 });
@@ -362,14 +326,6 @@ describe("groupGiftRegistryItems", () => {
   });
 });
 
-/**
- * The "give money" call.
- *
- * Two properties, both silent when broken: without `credentials: "include"` the
- * host-scoped session cookie never leaves the browser and every attempt reads
- * as signed out; and a `url` that is not Stripe's own checkout is a full-page
- * navigation out of a payment flow to somewhere else entirely.
- */
 describe("contributeGift", () => {
   it("carries the household cookie, and never caches", async () => {
     fetchMock.mockResolvedValueOnce(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
@@ -404,9 +360,7 @@ describe("contributeGift", () => {
       [409, { error: "cash_gifts_unavailable" }, { kind: "unavailable" }],
       [400, { error: "Missing or invalid fields" }, { kind: "invalid" }],
       [502, { error: "stripe_unavailable" }, { kind: "error" }],
-      // The organiser's preview session may read the list and never give.
       [403, { error: "preview_read_only" }, { kind: "preview" }],
-      // The origin guard's 403 is not a preview.
       [403, { error: "forbidden" }, { kind: "error" }],
     ];
     for (const [status, body, expected] of cases) {

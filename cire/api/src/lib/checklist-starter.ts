@@ -1,21 +1,3 @@
-/**
- * The starter checklist: the tasks cire suggests to a couple who open an empty
- * checklist, each due a fixed number of days before the wedding date.
- *
- * This file is the whole of its content, kept apart so it can be reviewed on
- * its own. The rules every entry keeps:
- *
- * - It assumes nothing about the kind of ceremony, faith, culture or who is
- *   marrying whom, and names no family role. A couple deletes what does not
- *   apply, so a short neutral list beats a long specific one.
- * - `key` is the item's identity for good. A task seeded from it carries the
- *   key, and applying the starter again skips a key the wedding already has
- *   (or deleted). Reword a `title` freely; never rename or reuse a `key`.
- * - A `title` is copied into the task when the couple applies the starter, so
- *   a later rewording changes only weddings that apply it afterwards.
- * - Each item's due date is its bucket's offset below, counted from the wedding
- *   date. Without a wedding date the task has no due date until one is set.
- */
 import type { TimeframeBucket } from "./checklist-buckets";
 
 /** Days from the wedding date to the due date of an item in each bucket.

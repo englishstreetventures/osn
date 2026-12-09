@@ -6,9 +6,6 @@ const NOW = new Date("2026-10-09T12:00:00Z");
 const BRACES = "GHSA-vfj7-8cjw-p6xm";
 const CACHE = "GHSA-ch52-4w7c-c8xp";
 
-/** A lefthook file shaped like the real one: comments above `run:`, a folded
- * `run: >` holding the command and its flags. `top` goes before `pre-push:`,
- * `hook` after `parallel: true`, `extra` after the audit's `run:` block. */
 function lefthook(
   options: {
     comments?: string[];
@@ -39,7 +36,6 @@ ${options.extra ?? ""}`;
 
 const MARKED = [`# DROP AFTER ${BRACES} 2027-01-07`, `# DROP AFTER ${CACHE} 2027-01-07`];
 
-/** The single command line, for the form tests. */
 function withCommand(command: string) {
   return lefthook({ comments: MARKED, runLines: [command] });
 }
@@ -47,8 +43,6 @@ function withCommand(command: string) {
 function problems(text: string): string[] {
   return checkAuditIgnores(text, NOW).map((f) => f.problem);
 }
-
-// --- dates ------------------------------------------------------------------
 
 test("ignores whose markers are all in date pass", () => {
   expect(checkAuditIgnores(lefthook({ comments: MARKED }), NOW)).toEqual([]);
@@ -101,8 +95,6 @@ test("a marker that is not a real calendar date fails", () => {
   expect(findings[0]!.problem).toContain("not a real calendar date");
 });
 
-// `Date` rolls an out-of-range day into the next month instead of rejecting
-// it: 2026-11-31 parses as 2026-12-01, 53 days out and otherwise valid.
 test("a marker on a day the month does not have fails", () => {
   const text = lefthook({ comments: [`# DROP AFTER ${BRACES} 2026-11-31`, MARKED[1]!] });
   const findings = checkAuditIgnores(text, NOW);
@@ -125,11 +117,6 @@ test("a marker 91 days out fails", () => {
   expect(findings[0]!.problem).toContain("91 days out");
 });
 
-// --- the command's one allowed form ------------------------------------------
-
-// Anything the shell reads as more than words — a quote, an expansion, a pipe,
-// a separator, a background `&`, a comment — can change what runs while the
-// flags still look right, so only one exact form passes.
 test.each([
   ["a quoted id", `bun audit --audit-level=high --ignore="${BRACES}"`],
   ["a `$` expansion", "bun audit --audit-level=high --ignore=$IGNORED"],
@@ -154,8 +141,6 @@ test.each([
   expect(found[0]).toContain("must be exactly");
 });
 
-// Inside a folded block a `#` line is folded into the command, and the shell
-// treats everything after it as a comment — every later flag is dropped.
 test("a `#` line inside the folded command fails", () => {
   const text = lefthook({
     comments: MARKED,
@@ -176,9 +161,6 @@ test("auditCommand reads the folded command with its whitespace collapsed", () =
   );
 });
 
-// --- keys that can change or stop the command --------------------------------
-
-// A renamed or deleted command must not leave the check passing on nothing.
 test("a pre-push hook with no `audit` command fails", () => {
   const text = `pre-push:
   commands:
@@ -230,9 +212,6 @@ test.each([
   expect(found[0]).toContain(`top-level \`${key}\``);
 });
 
-// The check only matters if the hook runs it. The real file's dates are not
-// tested here: they expire on the calendar, and the CI step and the hook
-// check the real file every run.
 test("lefthook.yml's pre-push hook runs this check", async () => {
   const text = await Bun.file(new URL("../../lefthook.yml", import.meta.url)).text();
   const parsed = Bun.YAML.parse(text) as {

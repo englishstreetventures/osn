@@ -9,13 +9,8 @@ import { cireDeclaration } from "../src/declaration";
 
 const cireApiSource = fileURLToPath(new URL("../../api/src", import.meta.url));
 
-/** `env.NAME`, `env?.NAME` and `env["NAME"]`, `process.env` included. */
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
-/**
- * Names cire-api's source reads that the dev stack deliberately leaves unset,
- * each with why.
- */
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   BILLING_HTTP_URL:
     "read only by src/local.ts, the Bun dev server, for a loopback billing stand-in; the inventory forbids it on both tiers",
@@ -62,9 +57,6 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "dev does not call zap: unset, the enquiry chat bridge is off and no vendor mail is sent (index.ts)",
 };
 
-// The house lint rule's own test plants a `__house-*` file under cire/api/src for
-// the length of its run (tools/oxlint/house/tests/no-module-scope-process-env.test.ts).
-// It is not cire-api's source, and the two suites run in parallel, so it is skipped.
 const PLANTED_BY_LINT_TEST = /^__house-/;
 
 function sourceFiles(dir: string): string[] {

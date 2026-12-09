@@ -91,7 +91,6 @@ const SIZE = {
     "base:border base:p-4 base:text-ui-base base:leading-ui-relaxed",
 } satisfies Readonly<Record<NoticeSize, string>>;
 
-/** The border a tone draws round its box at `sm` and `md`; `inline` draws none. */
 const BORDER = {
   danger: "base:border-ui-danger/20",
   warn: "base:border-ui-warn/20",
@@ -100,7 +99,6 @@ const BORDER = {
   accent: "base:border-ui-accent/40",
 } satisfies Readonly<Record<NoticeTone, string>>;
 
-/** The tint a tone lays inside its box, unless the box asks for none. */
 const FILL = {
   danger: "base:bg-ui-danger/5",
   warn: "base:bg-ui-warn/5",
@@ -124,7 +122,6 @@ export interface NoticeMark {
   word: string;
 }
 
-/** A circle, and the shape inside it that says which tone this is. */
 function Circled(props: { children: JSX.Element }) {
   return (
     <svg
@@ -144,7 +141,6 @@ function Circled(props: { children: JSX.Element }) {
   );
 }
 
-/** Built on demand, so a notice that is never marked creates no SVG. */
 const MARK = {
   danger: () => ({
     icon: (
@@ -200,7 +196,6 @@ export type NoticeProps = NoticeBox & {
 
 type DataAttribute = `data-${string}`;
 
-/** A `data-*` attribute name: lower-case letters, digits and hyphens. */
 function isDataAttribute(key: string): key is DataAttribute {
   return /^data-[a-z0-9-]+$/.test(key);
 }
@@ -239,8 +234,6 @@ export function Notice(props: NoticeProps) {
       <Show when={mark()}>
         {(m) => (
           <>
-            {/* One line tall, so the icon sits beside the first line however
-                many the words wrap to. */}
             <span
               aria-hidden="true"
               inert
@@ -252,10 +245,6 @@ export function Notice(props: NoticeProps) {
           </>
         )}
       </Show>
-      {/* Its own box, so a run of text and an inline element inside it stay one
-          paragraph rather than becoming two flex items with a gap between them.
-          It fills the row, so a notice in a centred column centres its words
-          as the line it stands in for did. */}
       <div class="base:min-w-0 base:flex-1">{props.children}</div>
     </div>
   );

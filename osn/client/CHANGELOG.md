@@ -1,5 +1,11 @@
 # @osn/client
 
+## 5.1.4
+
+### Patch Changes
+
+- df6ab6c: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+
 ## 5.1.3
 
 ### Patch Changes

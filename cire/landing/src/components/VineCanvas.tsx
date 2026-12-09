@@ -3,21 +3,8 @@ import { createSignal, For, onCleanup, onMount } from "solid-js";
 import { generateField, type VineField } from "../lib/vines/generate";
 import { randomSeed } from "../lib/vines/prng";
 
-// Generative botanical backdrop. Vines emerge from the left/right page edges,
-// meander down and inward, curl into tendrils and carry leaves + flowers — and
-// "grow" (draw on) as you scroll past them.
-//
-// SSR / no-JS: a deterministic field at a default size renders fully-drawn and
-// static (this is the "roots + start points, server-rendered" baseline). On
-// mount the client measures the real document, regenerates with a FRESH per-load
-// seed (so every visit is unique), and drives each vine's growth from scroll via
-// a single CSS custom property `--p` (0→1) — cheap, one write per in-view vine
-// per frame. Reduced motion shows the vines fully drawn, no growth.
-
-// SSR baseline size — replaced by the real measured size on mount.
 const SSR_W = 1280;
 const SSR_H = 4200;
-// Fraction down the viewport that the "growth front" follows.
 const TRIGGER = 0.82;
 
 function prefersReducedMotion(): boolean {
@@ -36,12 +23,9 @@ export function VineCanvas() {
   let layerRef!: HTMLDivElement;
 
   onMount(() => {
-    // A fresh per-load seed, kept STABLE across resizes so a genuine resize
-    // re-lays-out the same plant rather than reshuffling into a new one.
     const seed = randomSeed();
     let lastW = 0;
 
-    // Regenerate at the real document size.
     const regen = () => {
       const w = document.documentElement.clientWidth;
       const h = Math.max(document.documentElement.scrollHeight, window.innerHeight);
@@ -51,7 +35,7 @@ export function VineCanvas() {
     regen();
     setAnimated(true);
 
-    if (prefersReducedMotion()) return; // CSS leaves the field fully drawn
+    if (prefersReducedMotion()) return;
 
     let ticking = false;
     const update = () => {
@@ -62,9 +46,6 @@ export function VineCanvas() {
         const top = Number(g.dataset.top);
         const span = Math.max(1, Number(g.dataset.bottom) - top);
         const p = Math.min(1, Math.max(0, (front - top) / span)).toFixed(3);
-        // Skip redundant writes: a vine whose progress is unchanged (any
-        // off-screen vine pinned at 0 or 1) needs no style recalc or repaint —
-        // this bounds per-frame paint to the few vines crossing the front.
         if (g.dataset.p === p) continue;
         g.dataset.p = p;
         g.style.setProperty("--p", p);
@@ -81,9 +62,6 @@ export function VineCanvas() {
     const onResize = () => {
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
-        // Only rebuild on a real WIDTH change. Height-only resizes (the mobile
-        // URL bar showing/hiding during scroll) must NOT trigger the costly full
-        // regenerate + SVG rebuild mid-interaction; re-run growth either way.
         if (Math.abs(document.documentElement.clientWidth - lastW) >= 24) regen();
         requestAnimationFrame(update);
       }, 200);
@@ -97,7 +75,6 @@ export function VineCanvas() {
       window.clearTimeout(resizeTimer);
     });
 
-    // First paint at the correct scroll position (avoids a grow-from-zero flash).
     requestAnimationFrame(update);
   });
 

@@ -33,10 +33,8 @@ const REQUEST: EmailChangeRequest = {
   expiresAt: 1_900_000_000,
 };
 
-/** An address with no space in it, to see the done line wrap in a phone's column. */
 const LONG_EMAIL = "alexandria.whitfield-oduya.newsletters@mail.subdomain.example.com";
 
-/** The step-up: the passkey factor answers with a placeholder token; the rest wait. */
 const stepUpClient: StepUpClient = {
   passkeyBegin: () => Promise.resolve({ options: { challenge: "Zml4dHVyZQ" } }),
   passkeyComplete: () => Promise.resolve({ token: "fixture-step-up-token", expiresIn: 300 }),
@@ -46,7 +44,6 @@ const stepUpClient: StepUpClient = {
   totpComplete: () => never(),
 };
 
-/** The passkey prompt answered: a signed assertion, every field a placeholder. */
 const passingCeremony: RunPasskeyCeremony = () =>
   Promise.resolve({
     id: "fixture-credential",
@@ -60,12 +57,10 @@ const passingCeremony: RunPasskeyCeremony = () =>
     type: "public-key",
   });
 
-/** Settles after `ms`, so a wait can be watched. */
 function after<T>(ms: number, value: () => T): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(value()), ms));
 }
 
-/** Every call waits for ever unless the story says otherwise; the send answers. */
 function account(answers: Partial<AccountClient>): AccountClient {
   return {
     changeEmailBegin: () => Promise.resolve(REQUEST),

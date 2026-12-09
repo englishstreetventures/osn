@@ -1,13 +1,3 @@
-/**
- * The event sheet's wiring: which panel it opens on, what a switch mounts,
- * hides, names and focuses, and what the RSVP deadline does to the way between
- * the two panels.
- *
- * jsdom implements no `<dialog>` and computes no CSS, so nothing here can say
- * whether a hidden panel is really off screen, whether the slide plays, or
- * where the platform puts focus on close. `EventSheet.browser.test.tsx` holds
- * those. What this tier can hold is the state behind them.
- */
 import { render, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -56,24 +46,20 @@ function open(panel: EventPanel, extra: { closed?: boolean; onClose?: () => void
   ));
 }
 
-/** The wrapper `EventSheet` puts around one panel. */
 function panelOf(name: EventPanel): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-panel="${name}"]`);
 }
 
-/** The badge in the sheet's bar, by the name it has on the panel on screen. */
 function badge(name: "Give RSVP" | "See details" | "View your RSVP"): HTMLButtonElement {
   return within(document.querySelector("dialog")!).getByRole("button", {
     name,
   }) as HTMLButtonElement;
 }
 
-/** The scroll container `AnimatedModal` lays the panels out in. */
 function scroller(): HTMLElement {
   return document.querySelector("dialog")!.lastElementChild as HTMLElement;
 }
 
-/** The headings inside `root` whose words include `text`. */
 function headingsNaming(text: string, root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")].filter((h) =>
     (h.textContent ?? "").includes(text),
@@ -95,9 +81,6 @@ describe("EventSheet", () => {
   });
 
   it("hands the details its site origin, for the calendar invite's link", () => {
-    // `siteUrl` is one of the sheet's own props, split off before the rest go
-    // to the form. Lost in that split, the calendar entry would say
-    // "Invite: undefined".
     const { getByRole, getByText } = open("details");
     fireEvent.click(getByRole("button", { name: /add to calendar/i }));
     const google = getByText("Google Calendar") as HTMLAnchorElement;
@@ -107,8 +90,6 @@ describe("EventSheet", () => {
   });
 
   it("hands the details the household, for who is invited", () => {
-    // `members` is the form's prop, passed through the split untouched; the
-    // details read it too, to name who is invited when it is not everyone.
     const { getByText } = render(() => (
       <EventSheet
         event={event}
@@ -132,8 +113,6 @@ describe("EventSheet", () => {
   });
 
   it("opens on the RSVP form when asked, and mounts nothing of the details", () => {
-    // The details carry the consent-gated map and moodboard. A guest who only
-    // answers never mounts them, as before the two sheets became one.
     const { getByRole, queryByRole } = open("rsvp");
 
     expect(getByRole("heading", { name: "Respond, Mehndi" })).toBeTruthy();
@@ -142,21 +121,14 @@ describe("EventSheet", () => {
   });
 
   it("titles the sheet in its bar, with one title per panel", () => {
-    // One title per panel, so every switch moves focus to a different
-    // element: focus sent to the element already holding it is no move at
-    // all, and nothing would be announced.
     const { getByRole, queryByRole } = open("details");
     const bar = scroller().firstElementChild as HTMLElement;
     const details = getByRole("heading", { name: "Details, Mehndi" });
-    // One title on screen: the form's waits, hidden, for its panel.
     expect(queryByRole("heading", { name: "Respond, Mehndi" })).toBeNull();
     expect(details.tagName).toBe("H2");
     expect(bar.contains(details)).toBe(true);
-    // Focusable by script only: it is where a switch sends focus, and a
-    // title has no place in the Tab order.
     expect(details.getAttribute("tabindex")).toBe("-1");
     expect(document.querySelector("dialog")!.getAttribute("aria-labelledby")).toBe(details.id);
-    // The panels carry no title of their own: the bar's is the only one.
     expect(headingsNaming("Mehndi", panelOf("details")!)).toEqual([]);
 
     fireEvent.click(badge("Give RSVP"));
@@ -179,8 +151,6 @@ describe("EventSheet", () => {
     fireEvent.click(badge("See details"));
     fireEvent.click(badge("Give RSVP"));
 
-    // The same form, not a fresh one built from the stored rows: a remount
-    // would have thrown the unsaved answer away.
     expect(document.querySelector("form")).toBe(form);
     expect(within(fieldsetFor("Priya")).getByText("Attending").getAttribute("aria-pressed")).toBe(
       "true",
@@ -188,16 +158,12 @@ describe("EventSheet", () => {
   });
 
   it("slides in only a panel the guest switched to, not the one the sheet opened on", () => {
-    // The panel the sheet opens on rides the sheet's own entry; animating it as
-    // well would play two entries on top of each other.
     open("details");
     expect(panelOf("details")!.className).not.toContain("animate-panel-from");
 
     fireEvent.click(badge("Give RSVP"));
     expect(panelOf("rsvp")!.className).toContain("animate-panel-from-end");
 
-    // Each panel arrives from its own side — the details from the start, the
-    // form from the end — and the class stays, so every later show replays it.
     fireEvent.click(badge("See details"));
     expect(panelOf("details")!.className).toContain("animate-panel-from-start");
   });
@@ -210,7 +176,6 @@ describe("EventSheet", () => {
     fireEvent.click(getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Escape and a backdrop tap arrive as the dialog's `close` event.
     fireEvent.click(badge("See details"));
     document.querySelector("dialog")!.dispatchEvent(new Event("close"));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
@@ -218,8 +183,6 @@ describe("EventSheet", () => {
 
   describe("the badge beside the close button", () => {
     it("sits in the sheet's chrome, outside both panels and the form", () => {
-      // Not in the form: it is not part of the reply, and it must not send one.
-      // Not in a panel: it stays put while the panel scrolls under it.
       const { getByRole } = open("rsvp");
       const see = badge("See details");
       expect(see.closest("form")).toBeNull();
@@ -227,9 +190,6 @@ describe("EventSheet", () => {
       expect(see.parentElement).toBe(getByRole("button", { name: "Close" }).parentElement);
     });
 
-    // jsdom plays no slide, so the panel's arrival lasts until the next
-    // microtask: a second press dispatched straight after the first lands
-    // inside it, as a double tap's second tap lands inside a real slide.
     it.each([
       ["ignores a tap", 1, "rsvp"],
       ["takes a key press", 0, "details"],
@@ -252,8 +212,6 @@ describe("EventSheet", () => {
           within(document.querySelector("dialog")!).getByRole("button", { name: "Close" }),
         ),
       ).toBe(true);
-      // The panels follow the bar, in their own wrapper: the bar is no part of
-      // either, so a swipe never moves it and never starts on it.
       expect(bar.contains(panelOf("details"))).toBe(false);
       expect(bar.compareDocumentPosition(panelOf("details")!)).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -263,7 +221,6 @@ describe("EventSheet", () => {
     it("stays on the form once RSVPs have closed — the details still are", () => {
       const { getByRole, queryByRole } = open("rsvp", { closed: true });
       expect(badge("See details").disabled).toBe(false);
-      // Nothing is left to respond to, so the title names what the form shows.
       expect(getByRole("heading", { name: "Your RSVP, Mehndi" })).toBeTruthy();
       expect(queryByRole("heading", { name: "Respond, Mehndi" })).toBeNull();
     });
@@ -312,7 +269,6 @@ describe("EventSheet", () => {
 
       setClosed(true);
 
-      // The same control, renamed: focus stays where the guest left it.
       expect(badge("View your RSVP")).toBe(give);
       expect(document.activeElement).toBe(give);
     });
@@ -375,8 +331,6 @@ describe("EventSheet", () => {
         />
       ));
 
-      // The sheet tells the details the household has a reply on file, so the
-      // notice gives the next step that fits it (F24).
       expect(getByRole("status").textContent).toBe(
         "RSVPs closed on Sunday 1 September 2999. To change your household's reply, please contact the couple directly.",
       );
@@ -389,8 +343,6 @@ describe("EventSheet", () => {
     });
 
     it("says nothing in that line while the replies are open", () => {
-      // The live region exists from the start, empty, so a deadline that passes
-      // later is a change inside a region already being watched.
       const { getByRole } = open("details");
       expect(getByRole("status").textContent).toBe("");
     });
@@ -416,8 +368,6 @@ describe("EventSheet", () => {
     });
 
     it("lands that focus on the details, not on the RSVP form hidden behind them", () => {
-      // The form stays mounted once visited, and it has a focus rescue of its
-      // own for the same deadline. Only the panel on screen may act on it.
       const [closed, setClosed] = createSignal(false);
       const { getByRole } = render(() => (
         <EventSheet
@@ -439,9 +389,6 @@ describe("EventSheet", () => {
     });
 
     it("lands focus in the form, not on the details hidden behind it, when Save goes", async () => {
-      // The other way round. The details mounted first, so their rescue runs
-      // first; told they are hidden, they leave focus for the form's own
-      // rescue to put on its Close button.
       const [closed, setClosed] = createSignal(false);
       render(() => (
         <EventSheet
@@ -467,8 +414,6 @@ describe("EventSheet", () => {
   });
 
   it("paints the sheet in the theme it is given, through the allow-list", () => {
-    // The page hands the sheet the events section's tones; the sheet hands
-    // them to the dialog, which paints outside the themed section.
     render(() => (
       <EventSheet
         event={event}

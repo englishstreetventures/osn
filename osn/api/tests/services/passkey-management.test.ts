@@ -14,7 +14,6 @@ import { holdQueries } from "../helpers/held-query";
 import { signUpCaller } from "../helpers/passkey-row";
 import { NO_LIVE_SESSION, stepUpThroughService } from "../helpers/step-up-link";
 
-/** Fresh email recorder and merged test layer. */
 function makeEmailCapture() {
   const email = makeLogEmailLive();
   return {
@@ -24,12 +23,6 @@ function makeEmailCapture() {
   };
 }
 
-/**
- * Wrap a drizzle query builder so the value it finally resolves to passes
- * through `reshape`. Builders are themselves thenable and chain by returning
- * more builders, so we proxy every method — and intercept `then`, which is the
- * one point where the driver's raw result surfaces.
- */
 function wrapChain(node: object, reshape: (real: unknown) => unknown): object {
   return new Proxy(node, {
     get(target, prop, receiver) {
@@ -54,11 +47,6 @@ function wrapChain(node: object, reshape: (real: unknown) => unknown): object {
   });
 }
 
-/**
- * A test layer whose UPDATEs report their row count the way Cloudflare D1
- * does — under `meta.changes`, with no top-level `changes` / `rowsAffected`.
- * Everything else runs for real against the in-memory SQLite.
- */
 function makeD1ShapedUpdateLayer() {
   const base = createTestLayer();
   const real = Effect.runSync(
@@ -87,14 +75,6 @@ function makeD1ShapedUpdateLayer() {
   return Layer.merge(Layer.succeed(Db, { db: proxied }), makeLogEmailLive().layer);
 }
 
-/**
- * Passkey management service tests:
- *   • list returns a public-safe shape (no publicKey / counter).
- *   • rename enforces label validation + scoping.
- *   • delete emits a security event, revokes other sessions, and refuses
- *     to drop the account below one passkey under any circumstance.
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 let auth: ReturnType<typeof createAuthService>;
 
@@ -103,12 +83,6 @@ beforeAll(async () => {
   auth = createAuthService(config);
 });
 
-/**
- * Seed a raw passkey row via the Db service. We can't run the real WebAuthn
- * ceremony in tests, but the management surface only reads/deletes by
- * `id + accountId`, so a minimal row is enough to cover every branch we
- * care about here.
- */
 function seedPasskey(
   accountId: string,
   opts: {
@@ -156,7 +130,6 @@ describe("listPasskeys", () => {
       expect(aliceRows).toHaveLength(2);
       expect(aliceRows[0]!.lastUsedAt).toBe(200);
       expect(aliceRows[1]!.lastUsedAt).toBe(100);
-      // Public shape: no publicKey / counter.
       for (const row of aliceRows) {
         expect(row).not.toHaveProperty("publicKey");
         expect(row).not.toHaveProperty("counter");
@@ -193,7 +166,6 @@ describe("renamePasskey", () => {
       const pkId = yield* seedPasskey(bob.accountId);
       const err = yield* Effect.flip(auth.renamePasskey(alice.accountId, pkId, "mine"));
       expect(err._tag).toBe("AuthError");
-      // Bob's label untouched.
       const { passkeys: bobRows } = yield* auth.listPasskeys(bob.accountId);
       expect(bobRows[0]!.label).toBeNull();
     }).pipe(Effect.provide(createTestLayer())),
@@ -208,8 +180,6 @@ describe("renamePasskey", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The rows-updated gate reads D1's shape (`{ meta: { changes } }`) as well as
-  // bun:sqlite's (`{ changes }`).
   it.effect("succeeds when the driver reports its count D1-style, under `meta.changes`", () =>
     Effect.gen(function* () {
       const alice = yield* auth.registerProfile("pk-rn-d1@example.com", "pkrnd1");
@@ -240,7 +210,6 @@ describe("deletePasskey", () => {
       const alice = yield* auth.registerProfile("pk-del-notify@example.com", "pkdelnotify");
       yield* seedPasskey(alice.accountId);
       const toDelete = yield* seedPasskey(alice.accountId);
-      // The notice is sent in the background; `settle` waits for it.
       yield* settle(auth.deletePasskey(alice.accountId, toDelete, NO_LIVE_SESSION));
 
       const emails = cap
@@ -254,7 +223,7 @@ describe("deletePasskey", () => {
     Effect.gen(function* () {
       const alice = yield* auth.registerProfile("pk-del@example.com", "pkdel");
       const pk1 = yield* seedPasskey(alice.accountId);
-      yield* seedPasskey(alice.accountId); // leave one behind so delete is allowed
+      yield* seedPasskey(alice.accountId);
 
       const current = yield* auth.issueTokens(
         alice.id,
@@ -275,16 +244,13 @@ describe("deletePasskey", () => {
       const result = yield* auth.deletePasskey(alice.accountId, pk1, currentHash);
       expect(result.remaining).toBe(1);
 
-      // Passkey row actually gone.
       const { passkeys: remaining } = yield* auth.listPasskeys(alice.accountId);
       expect(remaining).toHaveLength(1);
 
-      // Current session intact; other session revoked.
       yield* auth.verifyRefreshToken(current.refreshToken);
       const err = yield* Effect.flip(auth.verifyRefreshToken(other.refreshToken));
       expect(err._tag).toBe("AuthError");
 
-      // Security event recorded.
       const { events } = yield* auth.listUnacknowledgedSecurityEvents(alice.accountId);
       expect(events.some((e) => e.kind === "passkey_delete")).toBe(true);
     }).pipe(Effect.provide(createTestLayer())),
@@ -299,7 +265,6 @@ describe("deletePasskey", () => {
       expect(err._tag).toBe("AuthError");
       expect((err as { message: string }).message).toMatch(/another passkey/i);
 
-      // Row still there.
       const { passkeys: rows } = yield* auth.listPasskeys(alice.accountId);
       expect(rows).toHaveLength(1);
     }).pipe(Effect.provide(createTestLayer())),
@@ -307,14 +272,9 @@ describe("deletePasskey", () => {
 
   it.effect("still refuses the last-passkey delete even when recovery codes exist", () =>
     Effect.gen(function* () {
-      // Recovery codes are no substitute credential: the last passkey cannot be
-      // deleted while they exist.
       const alice = yield* auth.registerProfile("pk-last-rc@example.com", "pklastrc");
       const only = yield* seedPasskey(alice.accountId);
 
-      // Recovery codes are the "device lost" escape hatch, not a substitute
-      // credential. The invariant "every account has ≥1 passkey" holds
-      // cradle-to-grave.
       yield* auth.generateRecoveryCodesForAccount(alice.accountId);
       const err = yield* Effect.flip(auth.deletePasskey(alice.accountId, only, NO_LIVE_SESSION));
       expect(err._tag).toBe("AuthError");
@@ -345,7 +305,6 @@ describe("deletePasskey", () => {
       const err = yield* Effect.flip(auth.deletePasskey(alice.accountId, bobPk, NO_LIVE_SESSION));
       expect(err._tag).toBe("AuthError");
 
-      // Bob's row untouched.
       const { db } = yield* Db;
       const rows = yield* Effect.tryPromise(() =>
         db.select().from(passkeys).where(eq(passkeys.id, bobPk)),
@@ -365,8 +324,6 @@ describe("deletePasskey", () => {
   );
 });
 
-// Ensure the shape never grows silently — explicit projection is the
-// boundary between "safe for clients" and "internal state".
 describe("listPasskeys hides secret columns", () => {
   it.effect("never returns publicKey or counter", () =>
     Effect.gen(function* () {
@@ -381,8 +338,6 @@ describe("listPasskeys hides secret columns", () => {
   );
 });
 
-// Positively lock the PasskeySummary key set so a silent drop in the
-// explicit projection (e.g. backupEligible going missing) fails loudly.
 describe("listPasskeys public shape", () => {
   it.effect("exposes exactly the PasskeySummary field set", () =>
     Effect.gen(function* () {
@@ -390,7 +345,6 @@ describe("listPasskeys public shape", () => {
       yield* seedPasskey(alice.accountId, { lastUsedAt: 100 });
       const { passkeys: rows } = yield* auth.listPasskeys(alice.accountId);
       expect(rows).toHaveLength(1);
-      // credentialId is intentionally excluded from the public shape.
       const expectedKeys = [
         "aaguid",
         "backupEligible",
@@ -406,10 +360,6 @@ describe("listPasskeys public shape", () => {
   );
 });
 
-// Step-up gate on /passkey/register/*. A sign-up's session enrols the
-// account's first passkey with no step-up; an ordinary session steps up for
-// the first as for any other. Prevents silent passkey enrollment via a stolen
-// access token.
 describe("passkey register step-up gate", () => {
   it.effect("a sign-up's session enrols the first passkey with no step-up", () =>
     Effect.gen(function* () {
@@ -469,8 +419,6 @@ describe("passkey register step-up gate", () => {
   });
 });
 
-// MAX_PASSKEYS_PER_ACCOUNT cap enforcement — begin refuses past the
-// limit; complete's race-guard refuses even if begin was passed concurrently.
 describe("passkey count cap (MAX_PASSKEYS_PER_ACCOUNT)", () => {
   it.effect("beginPasskeyRegistration rejects once the account has 10 passkeys", () =>
     Effect.gen(function* () {
@@ -491,8 +439,6 @@ describe("passkey count cap (MAX_PASSKEYS_PER_ACCOUNT)", () => {
       for (let i = 0; i < 9; i++) {
         yield* seedPasskey(alice.accountId);
       }
-      // Begin requires step-up once the account has ≥1 passkey.
-      // Mint one through the emailed link.
       const stepUpToken = yield* stepUpThroughService(
         auth,
         alice.accountId,
@@ -505,8 +451,6 @@ describe("passkey count cap (MAX_PASSKEYS_PER_ACCOUNT)", () => {
   });
 });
 
-// Guard against silent drift: deleting a passkey must leave recovery codes
-// intact (they share the account scope but are independent).
 describe("deletePasskey does not touch recovery codes", () => {
   it.effect("preserves existing recovery codes on delete", () =>
     Effect.gen(function* () {
@@ -524,9 +468,6 @@ describe("deletePasskey does not touch recovery codes", () => {
 
 describe("two deletes of an account's two passkeys at once", () => {
   it.live("the one that finds its passkey the last is refused, and records nothing", () => {
-    // Red on answering the losing delete as a success: its guarded delete
-    // removes nothing, yet it would record a deletion, mail the owner and
-    // sweep the account's other sessions for a passkey that is still there.
     const { db, email } = createTestLayerWithSqlite();
     const queries = holdQueries(db);
     const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);

@@ -16,15 +16,6 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settledHandle } from "../helpers/background";
 import { createTestLayerWithSqlite } from "../helpers/db";
 
-/**
- * `POST /organisations/:handle/decline-ownership` as a request reaches it:
- * who may send it, what each refusal answers, and the email to the next
- * owner; and `GET` on the same path, which answers the same refusals and
- * writes nothing. Each case is red on one wrong line of the route. What the
- * decline does to the rows is `tests/services/organisation.test.ts`
- * (`declineOwnership`).
- */
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
@@ -37,10 +28,6 @@ const deny = { check: async () => false } as RateLimiterBackend;
 const runOn = <A, E, R>(layer: Layer.Layer<Db | EmailService>, effect: Effect.Effect<A, E, R>) =>
   Effect.runPromise(effect.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
-/**
- * Alice owns "acme" by succession, received now; bob is a member from another
- * account. The routes run on `limiter`, with a recording mail transport.
- */
 async function seed(limiter: RateLimiterBackend = allow, members = true) {
   const forgets: string[] = [];
   const billing = organisationBillingConfig(
@@ -159,7 +146,6 @@ describe("POST /organisations/:handle/decline-ownership", () => {
 
   it("forgets the billing of the organisation it deletes, and of no other", async () => {
     const h = await seed(allow, false);
-    // Alice's other organisation, received the same way, stays as it is.
     const orgs = createOrganisationService({ heldHandleDigest: makeHeldHandleDigest(undefined) });
     await runOn(h.layer, orgs.createOrganisation(h.alice.id, "globex", "Globex"));
     const res = await h.decline("acme", await h.tokenOf(h.alice));
@@ -196,7 +182,6 @@ describe("POST /organisations/:handle/decline-ownership", () => {
         heldHandleDigest: h.auth.heldHandleDigest,
       }),
     );
-    // Minted now, the token is on the pending-deletion audience.
     const pending = await h.tokenOf(h.alice);
     expect((await h.decline("acme", pending)).status).toBe(401);
     expect(await h.ownerOf()).toBe(h.alice.id);

@@ -39,7 +39,6 @@ interface Timed {
   readonly sentAt: number;
 }
 
-/** The furthest from 1970 a `Date` reaches, either way, in milliseconds. */
 const DATE_LIMIT_MS = 8.64e15;
 
 /** Whether `at` is a time `Date` and `Intl` can read. */
@@ -47,16 +46,10 @@ export function usableTime(at: number): boolean {
   return Number.isFinite(at) && Math.abs(at) <= DATE_LIMIT_MS;
 }
 
-/** More than this since the message before, and a new segment opens. */
 const SEGMENT_GAP_MS = 60 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * One formatter per locale, zone and shape. Building an `Intl.DateTimeFormat`
- * costs far more than formatting with one, and a thread formats every message
- * up to three times.
- */
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function formatter(
@@ -73,7 +66,6 @@ function formatter(
   return found;
 }
 
-/** The parts of a date this module reads; a part the format leaves out is absent. */
 interface DateParts {
   year?: string;
   month?: string;
@@ -81,7 +73,6 @@ interface DateParts {
   weekday?: string;
 }
 
-/** The value of each part read, so a locale's own literals never leak in. */
 function parts(at: number, fmt: Intl.DateTimeFormat): DateParts {
   const out: DateParts = {};
   for (const part of fmt.formatToParts(at)) {
@@ -97,10 +88,6 @@ function parts(at: number, fmt: Intl.DateTimeFormat): DateParts {
   return out;
 }
 
-/**
- * The calendar date of `at` in `timeZone`, as a whole number of days. Read in
- * Latin digits whatever the reader's locale, since it is arithmetic, not text.
- */
 function calendarDay(at: number, timeZone: string | undefined): number {
   const p = parts(
     at,
@@ -142,7 +129,6 @@ export function segmentMessages<T extends Timed>(
 ): T[][] {
   const segments: T[][] = [];
   let lastAt: number | undefined;
-  /** The last timed message's calendar day, kept so each day is read once. */
   let lastDay: number | undefined;
   for (const message of ordered) {
     const current = segments.at(-1);

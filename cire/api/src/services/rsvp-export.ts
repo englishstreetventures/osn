@@ -11,9 +11,6 @@ import { withPlusOnesAfterInviters } from "./claim";
 import type { ConsentSource } from "./rsvp";
 import { invitedCountsByEvent } from "./table-export";
 
-// Re-exported for existing importers (tests + `download.ts` docs reference this
-// module); the implementation moved to `../lib/csv` when the guests/events
-// exports were added.
 export { sanitiseCsvCell };
 
 /**
@@ -88,7 +85,6 @@ type RecordedBy =
   | "household_host_status"
   | "organiser";
 
-/** A guest's name as one string, the way the portal prints it. */
 const fullName = (person: { firstName: string; lastName: string }) =>
   `${person.firstName} ${person.lastName}`.trim();
 
@@ -104,7 +100,6 @@ interface RsvpExport {
   rows: RsvpExportRow[];
 }
 
-/** Human-facing label for each cell state (the value written into the CSV). */
 const CELL_LABEL = {
   not_invited: "",
   no_response: "No response",
@@ -118,10 +113,6 @@ function mapStatus(status: "attending" | "declined" | "maybe"): EventCell {
   if (status === "declined") return "not_attending";
   return "maybe";
 }
-
-// ---------------------------------------------------------------------------
-// In-dashboard read-only RSVP VIEW (JSON, grouped by event)
-// ---------------------------------------------------------------------------
 
 /** A guest's response to one event, for the in-dashboard view. `status` is the
  *  raw `rsvps.status` enum (the UI maps it to a label); `dietary` is that
@@ -213,26 +204,17 @@ export const rsvpExportService = {
   buildView(weddingId: string): Effect.Effect<RsvpView, never, EffectDbService> {
     return Effect.gen(function* () {
       const db = yield* EffectDbService;
-      // The member who brought a plus-one, joined by primary key and held to
-      // the plus-one's own household, so the joined row is as wedding-scoped as
-      // the one it hangs off. Only a plus-one's row has a key to join on, so
-      // the rest cost no lookup.
       const inviter = alias(guests, "inviter");
       const submitter = alias(guests, "submitter");
       const inviterOf = and(
         eq(guests.plusOneOfGuestId, inviter.id),
         eq(inviter.familyId, guests.familyId),
       );
-      // The member who answered, held to the same household for the same
-      // reason: a stray id never pulls in a name from another family.
       const submitterOf = and(
         eq(submitter.id, rsvps.submittedByGuestId),
         eq(submitter.familyId, guests.familyId),
       );
 
-      // All four reads are independently wedding-scoped — collapse them to one
-      // D1 round-trip (matches the parallel shape in state-export.ts
-      // and table-export.ts).
       const [eventRows, invitedByEvent, rsvpRows, invitedRows] = yield* Effect.all(
         [
           db
@@ -246,10 +228,7 @@ export const rsvpExportService = {
             .where(eq(events.weddingId, weddingId))
             .all()
             .pipe(Effect.orDie),
-          // Invite counts per event, host families excluded — aggregated in SQL
-          // (shared with the events CSV export).
           invitedCountsByEvent(weddingId),
-          // RSVP rows joined to guest + family for the per-event guest lists.
           db
             .select({
               eventId: rsvps.eventId,
@@ -279,9 +258,6 @@ export const rsvpExportService = {
             .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
             .all()
             .pipe(Effect.orDie),
-          // Every invitation (guest×event) for the wedding's guests, host families
-          // excluded — the pool of guests an organiser can record a reply for. We
-          // subtract the responded ids below to get the "not yet replied" list.
           db
             .select({
               eventId: guestEvents.eventId,
@@ -321,7 +297,6 @@ export const rsvpExportService = {
         attending: number;
         declined: number;
         maybe: number;
-        /** guestIds that have a reply — so `unresponded` excludes them. */
         responded: Set<string>;
       }
       const byEvent = new Map<string, Acc>();
@@ -364,8 +339,6 @@ export const rsvpExportService = {
         else acc.maybe += 1;
       }
 
-      // Invited-but-unresponded guests, keyed by event (with sort keys so the
-      // list orders like the responded one).
       const unrespondedByEvent = new Map<
         string,
         (RsvpViewInvitedGuest & { sortOrder: number })[]
@@ -390,9 +363,6 @@ export const rsvpExportService = {
         });
       }
 
-      // Family code, then household order, then id — and each plus-one moved
-      // to sit after the member who brought them, whose place in the household
-      // may have moved since the plus-one's own number was copied from it.
       const byHousehold = <T extends { familyCode: string; sortOrder: number; guestId: string }>(
         a: T,
         b: T,
@@ -448,15 +418,8 @@ export const rsvpExportService = {
     return Effect.gen(function* () {
       const db = yield* EffectDbService;
 
-      // (a), (b), and (c) are all independently wedding-scoped — collapse them
-      // to one D1 round-trip (matches the parallel shape in
-      // state-export.ts and table-export.ts).
       const [eventRows, guestRows, rsvpRows] = yield* Effect.all(
         [
-          // (a) Events for the wedding, ordered by start time. `start_at` is an
-          // ISO-8601 string with offset, so lexicographic order is NOT reliable
-          // across timezones — sort in JS by parsed epoch, falling back to
-          // sort_order then id for ties / unparseable timestamps.
           db
             .select({
               id: events.id,
@@ -468,8 +431,6 @@ export const rsvpExportService = {
             .where(eq(events.weddingId, weddingId))
             .all()
             .pipe(Effect.orDie),
-          // (b) Guests + family + their event memberships (left join → a guest with
-          // no invites still appears). Host families excluded.
           db
             .select({
               guestId: guests.id,
@@ -488,8 +449,6 @@ export const rsvpExportService = {
             .orderBy(asc(guests.sortOrder))
             .all()
             .pipe(Effect.orDie),
-          // (c) RSVPs for the wedding's guests (scoped via the guest→family join so
-          // a host family's preview RSVPs, if any, never leak in).
           db
             .select({
               guestId: rsvps.guestId,
@@ -498,7 +457,6 @@ export const rsvpExportService = {
               dietary: rsvps.dietary,
               dietaryPresets: rsvps.dietaryPresets,
               consentSource: rsvps.consentSource,
-              // Whether an organiser wrote the reply last; never which one.
               statusRecordedByHost: sql<number>`${rsvps.recordedByOsnProfileId} IS NOT NULL`,
             })
             .from(rsvps)
@@ -542,7 +500,6 @@ export const rsvpExportService = {
         if (row.eventId !== null) acc.invited.add(row.eventId);
       }
 
-      // guestId → eventId → {status, dietary, consentSource, statusRecordedByHost}
       const rsvpByGuest = new Map<
         string,
         Map<
@@ -571,11 +528,6 @@ export const rsvpExportService = {
         });
       }
 
-      // SORT: alphabetically by family code. `byGuest` preserves the
-      // sort_order'd insertion order, and `toSorted` is stable, so members of
-      // one family stay together and in their seeded order. Then each plus-one
-      // moves to sit after the guest who brought them — same household, so the
-      // move never crosses a family.
       const orderedGuests = withPlusOnesAfterInviters(
         Array.from(byGuest.values()).toSorted((a, b) =>
           a.publicId < b.publicId ? -1 : a.publicId > b.publicId ? 1 : 0,
@@ -591,32 +543,14 @@ export const rsvpExportService = {
           return mapStatus(rsvp.status);
         });
 
-        // Dietary, per event — index-aligned with `cells` above, and blanked on
-        // exactly the same condition: an uninvited guest gets no cell in either
-        // column, so a stale reply to an event they were later dropped from
-        // can't show a requirement beside an empty status.
         const dietary: string[] = orderedEvents.map((e) => {
           if (!g.invited.has(e.id)) return "";
           const reply = rsvpByGuest.get(g.guestId)?.get(e.id);
           if (!reply) return "";
-          // A guest who is not coming needs no catering, so their requirement
-          // stays off the sheet the caterers get (Art. 5(1)(c)). The stored
-          // answer is untouched: a reply changed back to attending shows it
-          // again. An organiser's status-only decline keeps it stored.
           if (reply.status === "declined") return "";
-          // Presets and the "Other" text collapse into the ONE existing column,
-          // so the sheet keeps its shape and an organiser's saved formulas
-          // survive. `formatDietaryCell` is what keeps a preset-only answer from
-          // gaining a trailing separator and a legacy prose-only row from
-          // gaining a leading one.
           return formatDietaryCell(parsePresets(reply.dietaryPresets), reply.dietary);
         });
 
-        // Writer provenance across the guest's replies: "organiser" if ANY
-        // reply was organiser-recorded (so the dietary/consent is attested),
-        // else "household" if any was the household's for its plus-one, else
-        // "guest" if the guest has replies at all, "" if none; either of the
-        // last two marked when an organiser set any reply's status since.
         const perGuest = rsvpByGuest.get(g.guestId);
         let recordedBy: RecordedBy = "";
         if (perGuest && perGuest.size > 0) {
@@ -655,11 +589,6 @@ export const rsvpExportService = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// CSV serialisation (shared guard + serialiser live in ../lib/csv)
-// ---------------------------------------------------------------------------
-
-/** Human-facing "Recorded By" cell (migration 0037 writer provenance). */
 const RECORDED_BY_LABEL = {
   "": "",
   guest: "Guest",
@@ -690,10 +619,6 @@ export function toCsv(data: RsvpExport): string {
     "Family Name",
     "Guest First Name",
     "Guest Last Name",
-    // Event names are organiser-supplied and not guaranteed unique, so two
-    // events called "Dinner" already produced two identical status columns
-    // before this change; the dietary column inherits that and is suffixed the
-    // same way, keeping the pair readable as a unit.
     ...data.events.flatMap((e) => [e.name, `${e.name} Dietary`]),
     "Recorded By",
     "Plus-one Of",
@@ -704,8 +629,6 @@ export function toCsv(data: RsvpExport): string {
     row.familyName,
     row.firstName,
     row.lastName,
-    // `cells` and `dietary` are built from the same ordered event list, so the
-    // index is the join key.
     ...row.cells.flatMap((c, i) => [CELL_LABEL[c], row.dietary[i] ?? ""]),
     RECORDED_BY_LABEL[row.recordedBy],
     row.plusOneOfName,

@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { HeroScrollCue } from "../../src/components/HeroScrollCue";
 
-/** jsdom has no scrolling; set the offset and fire the event the browser would. */
 function scrollPageTo(y: number) {
   window.scrollY = y;
   window.dispatchEvent(new Event("scroll"));
@@ -19,12 +18,6 @@ afterEach(() => {
   window.scrollY = 0;
 });
 
-/**
- * The cue's wiring and class contract. Whether it is painted, where it sits,
- * that it fades and that its drift really moves are layout and animation facts
- * jsdom cannot compute; `tests/designs/InviteHeader.browser.test.tsx` measures
- * those in both packs.
- */
 describe("HeroScrollCue", () => {
   it("is a hint, hidden from assistive technology and from the pointer", () => {
     const { container } = render(() => <HeroScrollCue />);
@@ -33,7 +26,6 @@ describe("HeroScrollCue", () => {
     expect(cue.getAttribute("aria-hidden")).toBe("true");
     expect(cue.getAttribute("role")).toBeNull();
     expect(cue.querySelector("a, button, [tabindex]")).toBeNull();
-    // Taps land on the hero beneath it, never on the cue.
     expect(cue.classList.contains("pointer-events-none")).toBe(true);
   });
 
@@ -43,8 +35,6 @@ describe("HeroScrollCue", () => {
 
     expect(cueOf(container).dataset.scrollCue).toBe("shown");
     expect(cueOf(container).classList.contains("opacity-0")).toBe(false);
-    // The animation sits on the glyph and the hide on the wrapper: an entry
-    // animation on the wrapper would outrank the hide class while it applies.
     expect(glyphOf(container).classList.contains("animate-scroll-cue")).toBe(true);
     expect(glyphOf(container).style.animationPlayState).toBe("");
   });

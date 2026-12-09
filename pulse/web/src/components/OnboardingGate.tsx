@@ -22,13 +22,6 @@ export function OnboardingGate() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Only the signed-in profile controls whether we fetch — NOT the pathname.
-  // Including pathname in the source signal made `createResource` re-run
-  // every time the user navigated `/welcome` ↔ another route (because the
-  // source flipped to null and back), defeating the "once per session"
-  // guarantee in the docstring. The pathname check stays, but it's
-  // moved into the redirect effect where it belongs — deciding whether to
-  // navigate, not whether to fetch.
   const fetchKey = () => {
     const profileId = session()?.osnProfileId ?? null;
     if (!profileId) return null;
@@ -40,12 +33,7 @@ export function OnboardingGate() {
 
   createEffect(() => {
     const s = status();
-    // Resource still loading or no token — nothing to do.
     if (!s) return;
-    // The resolved hint is read here too, not only in `fetchKey`: it lives in
-    // sessionStorage, which nothing tracks, so the resource keeps its
-    // pre-skip value and the navigation home would otherwise bounce straight
-    // back to /welcome.
     if (
       s.completedAt === null &&
       !isOnboardingResolvedThisSession() &&

@@ -2,11 +2,6 @@ import { Effect } from "effect";
 
 import { CurrentBackgroundSink, withBackgroundSink } from "../../src/lib/background";
 
-// Work a request starts and does not wait for — a mailed code, a tidying store
-// call — runs after its answer (`forkBackground`). A test that reads what that
-// work leaves behind waits for it through one of these, as the Worker's
-// `waitUntil` would, rather than sleeping and hoping.
-
 /**
  * Runs `effect`, then waits for the background work it started — whether it
  * succeeded or failed, as `waitUntil` would. A refusal that wrongly started

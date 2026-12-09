@@ -48,7 +48,6 @@ describe("verifyIdToken", () => {
       .setIssuer(overrides.issuer ?? ISSUER)
       .setAudience(overrides.audience ?? AUDIENCE)
       .setIssuedAt();
-    // Well outside the ±30s clock tolerance.
     return jwt.setExpirationTime(overrides.expired ? "-10m" : "5m").sign(overrides.key ?? signKey);
   };
 
@@ -170,8 +169,6 @@ describe("verifyIdToken", () => {
     expect(claims?.osnProfileId).toBe("usr_alice");
   });
 
-  // The JWKS path after a failed verify: only a signature mismatch earns one
-  // refetch, and the refetched key must verify the token or it is refused.
   describe("through the JWKS path when a verify fails", () => {
     const jwksOpts = { issuer: ISSUER, audience: AUDIENCE, nonce: "n-1" };
 
@@ -179,7 +176,6 @@ describe("verifyIdToken", () => {
     let jwkB: Record<string, unknown>;
     let rotatedSignKey: CryptoKey;
 
-    /** The JWKS the stub serves now; a case swaps it to rotate keys. */
     let served: Record<string, unknown>[];
     let fetchCount: number;
     let savedFetch: typeof fetch;

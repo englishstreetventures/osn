@@ -22,9 +22,7 @@ import { insertWedding } from "../test-helpers/wedding";
 
 const HINDU_ID = eventsData.hindu.id;
 const RECEPTION_ID = eventsData.reception.id;
-// Ada (Testfamily) is invited to catholic + hindu + reception, NOT mehendi.
 const MEHENDI_ID = eventsData.mehendi.id;
-// A UUID that exists in no wedding — stands in for "another wedding's event".
 const FOREIGN_EVENT_ID = "00000000-0000-4000-8000-ffffffffffff";
 
 interface RsvpOk {
@@ -46,11 +44,7 @@ beforeAll(() => {
   db = createDb(":memory:");
   app = createApp(db, {
     claimLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
-    // "Who are you?" spends the restore's budget; its default is one
-    // limiter shared by every app in the test process.
     claimSessionLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
-    // One module-wide app for every test here: a high cap so the RSVP limiter
-    // (tested in rsvp-rate-limit.test.ts) never trips across them.
     rsvpLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
   });
   seedDb(db);
@@ -64,8 +58,6 @@ beforeAll(() => {
 
 const post = (body: unknown, cookie: string | null) =>
   Effect.promise(() => {
-    // rsvp POST is state-changing → the origin guard requires an allowlisted
-    // Origin, and its per-IP limiter a resolvable `cf-connecting-ip`.
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Origin: "http://localhost:4321",
@@ -89,8 +81,6 @@ const claim = (publicId: string) =>
       app.fetch(
         new Request("http://localhost/api/claim", {
           method: "POST",
-          // `cf-connecting-ip` simulates the CF edge for the fail-closed limiter;
-          // `Origin` satisfies the CSRF origin guard.
           headers: {
             "Content-Type": "application/json",
             "cf-connecting-ip": "203.0.113.7",
@@ -102,7 +92,6 @@ const claim = (publicId: string) =>
     ),
   );
 
-/** `POST /api/claim/member` on `target`: say which household member is answering. */
 async function chooseMember(
   target: ReturnType<typeof createApp>,
   cookie: string,
@@ -123,13 +112,6 @@ async function chooseMember(
   expect(res.status).toBe(200);
 }
 
-/**
- * Claims `publicId` and, where the household has more than one member and so
- * no member was chosen for it, answers "Who are you?" with its first one, as
- * the guest site would. Without a member the write would stop at
- * `member_required` (household-member.test.ts) before the gate a test is
- * about.
- */
 const claimAndCookie = (publicId: string) =>
   Effect.gen(function* () {
     const res = yield* claim(publicId);
@@ -250,9 +232,6 @@ describe("POST /api/rsvp", () => {
     "returns 400 for a status outside the closed literal set",
     eff(
       Effect.gen(function* () {
-        // The schema literal is the ONLY status guard — production D1 has no
-        // CHECK constraint on rsvps.status (see ddl-lockstep.test.ts), so a
-        // loosened literal would let arbitrary strings straight into the DB.
         const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
         const res = yield* post(
           { rsvps: [{ guestId: sharmaGuestId, eventId: HINDU_ID, status: "going" }] },
@@ -283,12 +262,6 @@ describe("POST /api/rsvp", () => {
     "returns 403 (not-invited, not not-owned) for a guest with zero guest_events rows (LEFT JOIN null case)",
     eff(
       Effect.gen(function* () {
-        // Ownership and invitation come off one LEFT JOIN, which must not drop
-        // a guest who has no guest_events rows at all. Insert a guest into
-        // Ada's family with no invitations, then confirm the ownership gate
-        // still passes for them
-        // — the request must fail on the INVITATION gate (403 "not invited"),
-        // not the OWNERSHIP gate (403 "do not belong to this family").
         const noInviteGuestId = yield* Effect.sync(() => crypto.randomUUID());
         yield* Effect.sync(() => {
           const [ada] = db
@@ -338,14 +311,11 @@ describe("POST /api/rsvp", () => {
     "returns 403 for a host preview session (preview-only, no RSVP)",
     eff(
       Effect.gen(function* () {
-        // Provision the wedding's host preview code, then claim it for a cookie.
         const { publicId } = yield* hostCodeService
           .ensureForWedding(BOOTSTRAP_WEDDING_ID, "cire-wedding")
           .pipe(Effect.provideService(DbService, db));
         const cookie = yield* claimAndCookie(publicId);
 
-        // The host guest is linked to every event, so this pair IS invited —
-        // the 403 must come from the host guard, not the invitation check.
         const hostGuestId = db
           .select({ id: guests.id, firstName: guests.firstName })
           .from(guests)
@@ -398,7 +368,6 @@ describe("POST /api/rsvp", () => {
                 eventId: HINDU_ID,
                 status: "attending",
                 dietary: "Vegetarian",
-                // dietaryConsent omitted → defaults false
               },
             ],
           },
@@ -415,11 +384,6 @@ describe("POST /api/rsvp", () => {
     "returns 422 when PRESETS are submitted without consent, with no free text",
     eff(
       Effect.gen(function* () {
-        // The gate that a regression to the old free-text-only condition would
-        // silently reopen. `halal` names a religious practice and `nuts` a
-        // health condition as plainly as any sentence, so a reply carrying only
-        // those is exactly as protected as one that types them out — and would
-        // otherwise be stored with a NULL consent record.
         const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
         const blockedBefore = yield* Effect.promise(() =>
           counterValue(CIRE_METRICS.rsvpBlocked, { reason: "dietary_consent" }),
@@ -435,7 +399,6 @@ describe("POST /api/rsvp", () => {
                 eventId: HINDU_ID,
                 status: "attending",
                 dietaryPresets: ["halal", "nuts"],
-                // no `dietary`, and `dietaryConsent` omitted → defaults false
               },
             ],
           },
@@ -444,13 +407,10 @@ describe("POST /api/rsvp", () => {
         expect(res.status).toBe(422);
         const data = yield* Effect.promise(() => res.json<{ error: string }>());
         expect(data.error).toBe("Dietary requirements need your consent to store");
-        // The status alone says nothing about the counter: a 422 with the
-        // `metricRsvpBlocked` call deleted looks identical from here.
         const blockedAfter = yield* Effect.promise(() =>
           counterValue(CIRE_METRICS.rsvpBlocked, { reason: "dietary_consent" }),
         );
         expect(blockedAfter).toBe(blockedBefore + 1);
-        // Presets on a refused reply were never stored, so they feed no count.
         expect(
           yield* Effect.promise(() =>
             counterValue(CIRE_METRICS.dietaryPreset, { preset: "halal" }),
@@ -464,19 +424,6 @@ describe("POST /api/rsvp", () => {
     "counts a preset on an attending reply and not on a declined one",
     eff(
       Effect.gen(function* () {
-        // One batch, two household members, a DIFFERENT preset each. Distinct
-        // keys are what make this decisive: with the same key on both replies,
-        // inverting the route's skip to `if (rsvp.status !== "declined")` also
-        // yields a delta of 1 and this test stays green. Two deltas in opposite
-        // directions say which status is skipped.
-        //
-        // A declined guest's presets are still stored — the row can be changed
-        // back — but they feed nobody, so the counter a caterer reads must not
-        // see them.
-        //
-        // The Sampleton family, not Ada: several tests in this file read
-        // `rsvps` by `guestId` alone and take the first row, which only holds
-        // while Ada has exactly one.
         const cookie = yield* claimAndCookie("TESTTWO-OAK-BB22");
         const attending = { preset: "vegetarian" } as const;
         const declinedAttrs = { preset: "kosher" } as const;
@@ -515,8 +462,6 @@ describe("POST /api/rsvp", () => {
           yield* Effect.promise(() => counterValue(CIRE_METRICS.dietaryPreset, declinedAttrs)),
         ).toBe(declinedBefore);
 
-        // Storage is untouched by the metric rule: the declined row keeps what
-        // the guest picked.
         const data = yield* Effect.promise(() =>
           res.json<{ rsvps: { guestId: string; status: string; dietaryPresets: string[] }[] }>(),
         );
@@ -531,7 +476,6 @@ describe("POST /api/rsvp", () => {
     "counts a preset on a `maybe` reply — only `declined` is excluded",
     eff(
       Effect.gen(function* () {
-        // A kitchen has to be ready for a maybe, so a maybe counts.
         const cookie = yield* claimAndCookie("TESTTWO-OAK-BB22");
         const attrs = { preset: "jain" } as const;
         const before = yield* Effect.promise(() => counterValue(CIRE_METRICS.dietaryPreset, attrs));
@@ -560,11 +504,6 @@ describe("POST /api/rsvp", () => {
     "counts a preset once per reply, however often the reply names it",
     eff(
       Effect.gen(function* () {
-        // The schema accepts a repeated key and the row stores it once, so one
-        // guest is one plate however many times the request names it. The
-        // distinct key alongside proves the dedupe drops only the repeat, and
-        // the second guest naming `nuts` proves it is per reply, not per batch:
-        // two guests are two plates. No dedupe gives +3, per-batch dedupe +1.
         const cookie = yield* claimAndCookie("TESTTWO-OAK-BB22");
         const repeated = { preset: "nuts" } as const;
         const single = { preset: "shellfish" } as const;
@@ -610,10 +549,6 @@ describe("POST /api/rsvp", () => {
     "round-trips presets through the column, canonically ordered",
     eff(
       Effect.gen(function* () {
-        // Nothing else in this suite writes a non-empty `dietary_presets`, so
-        // without this the serialise → column → parse path is unasserted — and
-        // `parsePresets` is deliberately total, so a break returns `[]` rather
-        // than throwing and every other test stays green.
         const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
         const res = yield* post(
           {
@@ -622,8 +557,6 @@ describe("POST /api/rsvp", () => {
                 guestId: sharmaGuestId,
                 eventId: HINDU_ID,
                 status: "attending",
-                // Submitted allergy-first and with a duplicate; stored and
-                // returned diet-first and deduplicated.
                 dietaryPresets: ["nuts", "vegetarian", "nuts"],
                 dietaryConsent: true,
               },
@@ -645,16 +578,6 @@ describe("POST /api/rsvp", () => {
     "adds `other` when free text arrives with no preset naming it",
     eff(
       Effect.gen(function* () {
-        // An older cached client sends prose and no presets. Normalising rather
-        // than rejecting keeps that guest's reply working, and preserves the
-        // invariant the picker relies on to reveal its text box again.
-        //
-        // The counter is asserted alongside the stored value because the two
-        // can drift apart: the counter must walk the replies after `other` is
-        // added, not the raw `rsvp.dietaryPresets` from the request. Counting
-        // the raw list would leave the stored half of this test green while
-        // the `other` counter silently stopped seeing the legacy-client path
-        // the normalisation exists to serve.
         const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
         const otherBefore = yield* Effect.promise(() =>
           counterValue(CIRE_METRICS.dietaryPreset, { preset: "other" }),
@@ -753,7 +676,6 @@ describe("POST /api/rsvp", () => {
 });
 
 describe("POST /api/rsvp — RSVP deadline", () => {
-  /** Set (or clear, with `null`) the bootstrap wedding's RSVP-by date. */
   const setDeadline = (date: string | null, timezone: string | null) =>
     Effect.sync(() => {
       db.update(weddings)
@@ -762,9 +684,6 @@ describe("POST /api/rsvp — RSVP deadline", () => {
         .run();
     });
 
-  /** Run `body` with a deadline in place, always clearing it afterwards — the
-   *  suite shares one in-memory DB, so a leaked deadline would close every
-   *  later test's invite. */
   const withDeadline = <A, E, R>(
     date: string | null,
     timezone: string | null,
@@ -787,7 +706,6 @@ describe("POST /api/rsvp — RSVP deadline", () => {
         const res = yield* withDeadline("2020-01-01", "UTC", rsvpOnce(cookie));
         expect(res.status).toBe(403);
         const data = yield* Effect.promise(() => res.json<{ error: string }>());
-        // A machine-readable code — the guest site maps it to copy naming the date.
         expect(data.error).toBe("rsvp_closed");
       }),
     ),
@@ -798,14 +716,12 @@ describe("POST /api/rsvp — RSVP deadline", () => {
     eff(
       Effect.gen(function* () {
         const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
-        // Land a known answer BEFORE the deadline is set…
         const before = yield* post(
           { rsvps: [{ guestId: sharmaGuestId, eventId: HINDU_ID, status: "declined" }] },
           cookie,
         );
         expect(before.status).toBe(200);
 
-        // …then try to change it after the door shut.
         const after = yield* withDeadline(
           "2020-01-01",
           "UTC",
@@ -831,7 +747,6 @@ describe("POST /api/rsvp — RSVP deadline", () => {
     eff(
       Effect.gen(function* () {
         const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
-        // The unmigrated shape every pre-0055 wedding carries.
         const res = yield* withDeadline(null, null, rsvpOnce(cookie));
         expect(res.status).toBe(200);
       }),
@@ -843,14 +758,9 @@ describe("POST /api/rsvp — RSVP deadline", () => {
     eff(
       Effect.gen(function* () {
         const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
-        // "Yesterday in Sydney" is unambiguously past in every zone; the point
-        // here is that the ZONE column is read at all — a wedding storing
-        // Australia/Sydney must not be evaluated against the server's clock zone.
         const res = yield* withDeadline("2020-01-01", "Australia/Sydney", rsvpOnce(cookie));
         expect(res.status).toBe(403);
 
-        // Same date, but a zone whose day has yet to end is still open —
-        // proving the stored zone, not just the date, drives the verdict.
         const open = yield* withDeadline("2999-01-01", "Australia/Sydney", rsvpOnce(cookie));
         expect(open.status).toBe(200);
       }),
@@ -861,32 +771,19 @@ describe("POST /api/rsvp — RSVP deadline", () => {
     "fails CLOSED when the family's wedding row is missing",
     eff(
       Effect.gen(function* () {
-        // Both gates on this route read the joined row, so a zero-row result
-        // must not answer "allow" to either of them. The FK cascade makes this
-        // unreachable in practice — which is exactly why the branch needs a
-        // test that reaches it deliberately: the guard exists so the deny
-        // decision doesn't depend on FK enforcement staying switched on.
         const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
 
-        // Orphan the family by dropping its wedding with FKs off, so the
-        // family + session survive but the join finds nothing.
         yield* Effect.sync(() => {
           db.run(sql`PRAGMA foreign_keys = OFF`);
           db.delete(weddings).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
         });
 
         try {
-          // The session read joins the wedding (its live-wedding check), so
-          // the guest's session itself is refused before the route's own
-          // deny branch is reached. Either way the answer is a refusal.
           const res = yield* rsvpOnce(cookie);
           expect(res.status).toBe(401);
           const data = yield* Effect.promise(() => res.json<{ error: string }>());
           expect(data.error).toBe("Unauthorized");
         } finally {
-          // Restore the wedding row (and FK enforcement) for the rest of the
-          // suite — the whole file shares one in-memory db. Its owner seat
-          // outlived it, foreign keys being off, so only the row comes back.
           insertWedding(db, {
             id: BOOTSTRAP_WEDDING_ID,
             slug: "cire-wedding",
@@ -912,14 +809,6 @@ describe("POST /api/rsvp — RSVP deadline", () => {
   );
 });
 
-/**
- * A plus-one's reply is written by the household that brought them. It is
- * stamped `inviter_attested` and counted as a guest write. It may carry dietary
- * data only with the household's attestation that the plus-one agreed — the
- * version of the attestation wording the sheet showed, which must be the one
- * this API stamps. Its own database, so the plus-one rows never reach the suite
- * above.
- */
 describe("POST /api/rsvp — a plus-one's reply", () => {
   const setUp = async () => {
     const plusDb = createDb(":memory:");
@@ -943,8 +832,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       }),
     );
     const cookie = `cire_session=${parseSessionToken(claimRes.headers.get("Set-Cookie"))}`;
-    // Bo answers for the household, so each test meets its own gate rather
-    // than `member_required`.
     await chooseMember(plusApp, cookie, bo.id);
     const send = (rsvpBody: unknown) =>
       plusApp.fetch(
@@ -982,7 +869,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       .all();
     expect(sources.find((r) => r.guestId === samId)?.source).toBe("inviter_attested");
     expect(sources.find((r) => r.guestId === bo.id)?.source).toBe("guest");
-    // Both are guest writes on the counter; neither is an organiser's.
     expect(
       await counterValue(CIRE_METRICS.rsvpUpserted, {
         status: "attending",
@@ -997,10 +883,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     for (const reply of [
       { dietary: "Vegetarian", dietaryConsent: true },
       { dietaryPresets: ["halal"], dietaryConsent: true },
-      // Another version of the wording: the sheet showed words this API does
-      // not stamp, so the stored evidence would name the wrong copy.
       { dietaryPresets: ["halal"], dietaryConsent: true, dietaryAttestation: "inviter-2000-01-01" },
-      // The guest's own-consent version is not the attestation.
       {
         dietaryPresets: ["halal"],
         dietaryConsent: true,
@@ -1039,7 +922,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     });
     expect(res.status).toBe(422);
     expect((await res.json()) as unknown).toEqual({ error: "plus_one_dietary_unavailable" });
-    // All or nothing: the member's reply was not written either.
     expect(plusDb.select().from(rsvps).all()).toEqual([]);
     expect(await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" })).toBe(
       blocked + 1,
@@ -1066,7 +948,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           status: "attending",
           dietaryPresets: ["vegetarian"],
           dietaryConsent: true,
-          // Ignored on a member's own row: their consent is their own.
           dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
         },
       ],
@@ -1093,8 +974,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     expect(sam?.at).toBeInstanceOf(Date);
     expect(boRow).toMatchObject({ source: "guest", version: DIETARY_CONSENT_VERSION });
 
-    // Both read back as current, each against its own copy — and the answer
-    // carries only the fields the invite reads.
     const body = (await res.json()) as {
       rsvps: Array<Record<string, unknown> & { guestId: string }>;
     };
@@ -1114,13 +993,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     );
   });
 
-  /**
-   * The attestation is about a person, not a row. A page opened before the
-   * household renamed its plus-one still shows the old name and the old
-   * answers, and a save from it would stamp a fresh attestation on the new
-   * person's row. The reply names who the sheet showed, and a name the row no
-   * longer carries is refused, so the page reloads instead.
-   */
   it("refuses dietary data attested for a name the plus-one no longer has", async () => {
     const { plusDb, samId, send } = await setUp();
     const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" });
@@ -1147,11 +1019,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     );
   });
 
-  /**
-   * The check above reads the name before the write. A rename from another
-   * device that commits between that read and the save must still refuse the
-   * save, rather than store the old person's answers under the new name.
-   */
   const raceWrite = async (change: "rename" | "remove") => {
     const { plusDb, bo, samId, send } = await setUp();
     const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" });
@@ -1160,8 +1027,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       source: "guest",
       result: "ok",
     });
-    // The change lands as the route builds its first RSVP statement: after
-    // the household read, before the statement runs.
     const insert = plusDb.insert.bind(plusDb);
     let changed = false;
     Object.defineProperty(plusDb, "insert", {
@@ -1204,7 +1069,6 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     expect(await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" })).toBe(
       blocked + 1,
     );
-    // Nothing was stored, so nothing is counted as stored.
     expect(
       await counterValue(CIRE_METRICS.rsvpUpserted, {
         status: "attending",

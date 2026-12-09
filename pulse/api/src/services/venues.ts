@@ -33,13 +33,6 @@ interface ListAllVenuesParams {
 }
 
 const VENUES_MAX_LIMIT = 100;
-/**
- * No-bbox default. Deliberately the same as the ceiling: the point of this
- * change is that the query is BOUNDED, not that it returns fewer pins than
- * it did yesterday. A smaller default would silently drop venues off the
- * Explore map in the window between this landing and the client sending a
- * viewport.
- */
 const VENUES_DEFAULT_LIMIT = VENUES_MAX_LIMIT;
 
 /**
@@ -89,9 +82,6 @@ export const listAllVenues = (
           })
           .from(venues)
           .where(filters.length > 0 ? and(...filters) : undefined)
-          // A LIMIT with no ORDER BY lets SQLite return any subset it likes,
-          // and a different one per call — the map would flicker between pin
-          // sets on refresh. `id` is the only column guaranteed unique.
           .orderBy(asc(venues.id))
           .limit(limit) as Promise<VenuePin[]>,
       catch: (cause) => new DatabaseError({ cause }),
@@ -157,9 +147,6 @@ export const listVenueEvents = (
   Effect.gen(function* () {
     const { db } = yield* Db;
 
-    // 404 the whole list when the venue does not exist so the frontend
-    // can render "Venue not found" without a second request. Also gives
-    // us the venue's internal id for the FK filter.
     const venue = yield* getVenue(orgHandle, venueHandle);
 
     const now = new Date();
@@ -176,16 +163,11 @@ export const listVenueEvents = (
           .select()
           .from(events)
           .where(and(...filters))
-          // Past nights read most-recent-first so LIMIT keeps the end of
-          // the history callers actually want; upcoming reads soonest-first.
           .orderBy(scope === "past" ? desc(events.startTime) : asc(events.startTime))
           .limit(limit) as Promise<Event[]>,
       catch: (cause) => new DatabaseError({ cause }),
     }).pipe(Effect.tapError((e) => Effect.logError("venue.list_events failed", e)));
 
-    // Surface auto-derived statuses (e.g. ongoing) — same treatment as
-    // every other read path. Batched into one UPDATE per (from → to)
-    // group instead of one write per stale row.
     const transitioned = yield* applyTransitions(rows);
     metricVenueEventsListed(scope, transitioned.length);
     return transitioned;

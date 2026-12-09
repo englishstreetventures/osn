@@ -26,10 +26,6 @@ const futureIso = (days: number) => new Date(Date.now() + days * 86_400_000).toI
 const provide = <A, E>(effect: Effect.Effect<A, E, any>) =>
   effect.pipe(Effect.provide(createTestLayer()));
 
-// ---------------------------------------------------------------------------
-// RRULE parsing
-// ---------------------------------------------------------------------------
-
 it.effect("parseRRule rejects unsupported FREQ", () =>
   Effect.gen(function* () {
     const err = yield* Effect.flip(parseRRule("FREQ=YEARLY;COUNT=2"));
@@ -59,9 +55,6 @@ it.effect("parseRRule rejects BYDAY with MONTHLY", () =>
   }),
 );
 
-// An UNTIL before the series start parses as valid grammar but can never
-// yield an instance, so without this check the organiser gets a series and
-// an empty calendar with no error to explain it.
 it.effect("parseRRule rejects UNTIL before dtstart when dtstart is known", () =>
   Effect.gen(function* () {
     const dtstart = new Date("2030-06-04T18:00:00.000Z");
@@ -76,7 +69,6 @@ it.effect("parseRRule rejects UNTIL before dtstart when dtstart is known", () =>
 it.effect("parseRRule accepts UNTIL at or after dtstart", () =>
   Effect.gen(function* () {
     const dtstart = new Date("2030-06-04T18:00:00.000Z");
-    // Boundary: equal is not "before" — a single-instance series is legal.
     const same = yield* parseRRule("FREQ=WEEKLY;UNTIL=2030-06-04T18:00:00.000Z", dtstart);
     expect(same.until?.toISOString()).toBe("2030-06-04T18:00:00.000Z");
     const later = yield* parseRRule("FREQ=WEEKLY;UNTIL=2031-06-04T18:00:00.000Z", dtstart);
@@ -86,21 +78,16 @@ it.effect("parseRRule accepts UNTIL at or after dtstart", () =>
 
 it.effect("parseRRule leaves UNTIL unchecked when the caller has no dtstart", () =>
   Effect.gen(function* () {
-    // The grammar alone can't judge it, so the two-arg form must not reject.
     const parsed = yield* parseRRule("FREQ=WEEKLY;UNTIL=2030-01-01T00:00:00.000Z");
     expect(parsed.until).not.toBeNull();
   }),
 );
 
-// ---------------------------------------------------------------------------
-// expandRRule
-// ---------------------------------------------------------------------------
-
 it.effect("expandRRule WEEKLY produces N instances 7 days apart", () =>
   Effect.succeed(undefined).pipe(
     Effect.flatMap(() =>
       Effect.sync(() => {
-        const dtstart = new Date("2030-06-04T18:00:00.000Z"); // Tuesday
+        const dtstart = new Date("2030-06-04T18:00:00.000Z");
         const parsed = { freq: "WEEKLY" as const, interval: 1, byDay: null, count: 4, until: null };
         const dates = expandRRule(parsed, dtstart, new Date("2100-01-01"));
         expect(dates).toHaveLength(4);
@@ -120,9 +107,6 @@ it.effect("expandRRule MONTHLY walks by month", () =>
   }),
 );
 
-// `extend_window` hands the expander a horizon of now + 90 days, so a series
-// that starts further out than that legitimately arrives with an empty
-// window on every sweep — it must return immediately, not walk to a valve.
 it.effect("expandRRule returns nothing when the window ends before dtstart", () =>
   Effect.sync(() => {
     const dtstart = new Date("2030-06-04T18:00:00.000Z");
@@ -133,15 +117,8 @@ it.effect("expandRRule returns nothing when the window ends before dtstart", () 
   }),
 );
 
-// The valve sits at MAX_SERIES_INSTANCES and the proof that it cannot
-// truncate has a margin of exactly ONE iteration — every step past the first
-// emits an instance, so `targetCount` is reached at step 260 and the guard
-// fires at 261. This is the tightest legal walk: a BYDAY whose only weekday
-// falls BEFORE dtstart's, so week 0 emits nothing and the whole expansion is
-// shifted one iteration later — the case that would fall off the end first.
 it.effect("expandRRule emits a full COUNT even when week 0 emits nothing", () =>
   Effect.sync(() => {
-    // Saturday. BYDAY=SU is earlier in the week, so week 0 is skipped entirely.
     const dtstart = new Date("2030-06-08T18:00:00.000Z");
     expect(dtstart.getUTCDay()).toBe(6);
     const parsed = {
@@ -153,14 +130,9 @@ it.effect("expandRRule emits a full COUNT even when week 0 emits nothing", () =>
     };
     const dates = expandRRule(parsed, dtstart, new Date("2100-01-01"));
     expect(dates).toHaveLength(MAX_SERIES_INSTANCES);
-    // Nothing before dtstart leaked in from the skipped week.
     expect(dates[0]!.getTime()).toBeGreaterThan(dtstart.getTime());
   }),
 );
-
-// ---------------------------------------------------------------------------
-// createSeries
-// ---------------------------------------------------------------------------
 
 it.effect("createSeries rejects past dtstart", () =>
   provide(
@@ -187,10 +159,6 @@ it.effect("createSeries rejects invalid RRULE", () =>
   ),
 );
 
-// ---------------------------------------------------------------------------
-// listInstances + visibility
-// ---------------------------------------------------------------------------
-
 it.effect("listInstances returns upcoming by default", () =>
   provide(
     Effect.gen(function* () {
@@ -215,10 +183,6 @@ it.effect("listInstances on unknown series fails with SeriesNotFound", () =>
   ),
 );
 
-// ---------------------------------------------------------------------------
-// updateSeries — bulk propagation + override respect
-// ---------------------------------------------------------------------------
-
 it.effect("updateSeries propagates to non-override instances only", () =>
   provide(
     Effect.gen(function* () {
@@ -227,11 +191,8 @@ it.effect("updateSeries propagates to non-override instances only", () =>
         { title: "W", rrule: "FREQ=WEEKLY;COUNT=4", dtstart: futureIso(2), venue: "Original" },
         ALICE,
       );
-      // Flip one instance to override by patching it directly.
       yield* updateEvent(instances[1]!.id, { venue: "Custom" }, "usr_alice");
 
-      // The single UPDATE … RETURNING reports how many non-override
-      // instances it touched (3 of 4 — the override row is excluded).
       const result = yield* updateSeries(series.id, { venue: "Updated" }, "usr_alice");
       expect(result.updated).toBe(3);
 
@@ -245,10 +206,6 @@ it.effect("updateSeries propagates to non-override instances only", () =>
     }),
   ),
 );
-
-// ---------------------------------------------------------------------------
-// cancelSeries
-// ---------------------------------------------------------------------------
 
 it.effect("cancelSeries cancels future instances and marks series cancelled", () =>
   provide(
@@ -272,10 +229,6 @@ it.effect("cancelSeries cancels future instances and marks series cancelled", ()
   ),
 );
 
-// ---------------------------------------------------------------------------
-// Single-instance patch flips instanceOverride
-// ---------------------------------------------------------------------------
-
 it.effect("patching a series instance flips instanceOverride=true", () =>
   provide(
     Effect.gen(function* () {
@@ -298,10 +251,6 @@ it.effect("patching a series instance flips instanceOverride=true", () =>
   ),
 );
 
-// ---------------------------------------------------------------------------
-// cancelSeries lifecycle guards
-// ---------------------------------------------------------------------------
-
 it.effect("cancelSeries stamps cancelledAt and the organiser reason on each instance", () =>
   provide(
     Effect.gen(function* () {
@@ -318,7 +267,6 @@ it.effect("cancelSeries stamps cancelledAt and the organiser reason on each inst
       );
       expect(rows).toHaveLength(2);
       for (const r of rows) {
-        // Unix seconds, stamped by this call.
         expect(r.cancelledAt).toBeGreaterThanOrEqual(before);
         expect(r.cancelledAt).toBeLessThanOrEqual(after);
         expect(r.cancellationReason).toBe("organiser");
@@ -388,7 +336,6 @@ it.effect("cancelSeries leaves an instance the organiser cancelled on its own un
         db.select().from(events).where(eq(events.seriesId, series.id)).limit(1),
       );
       yield* updateEvent(first.id, { status: "cancelled" }, "usr_alice");
-      // An old write time, so a rewrite in the same second still shows.
       const written = new Date(1_000_000);
       yield* Effect.promise(() =>
         db.update(events).set({ updatedAt: written }).where(eq(events.id, first.id)),
@@ -431,11 +378,6 @@ it.effect("updateSeries refuses a cancelled series", () =>
   ),
 );
 
-// ---------------------------------------------------------------------------
-// updateSeries writes only what the organiser still owns, and checks the
-// series is open in the statements that write
-// ---------------------------------------------------------------------------
-
 const seriesRows = (seriesId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -452,8 +394,6 @@ it.effect("updateSeries leaves instances the leave flow owns", () =>
         { title: "W", rrule: "FREQ=WEEKLY;COUNT=3", dtstart: futureIso(2) },
         ALICE,
       );
-      // Cancelled by the leave, and one a status write moved off cancelled
-      // while the leave's columns stayed.
       yield* Effect.promise(() =>
         db
           .update(events)
@@ -542,7 +482,6 @@ it.effect("updateSeries returns the template it wrote without reading it again",
 it.effect("updateSeries refuses a series cancelled after it was read, writing no instance", () => {
   let target = "";
   const { layer, captured } = createCapturingTestLayer((sql, sqlite) => {
-    // The cancel lands between updateSeries's read and its template write.
     if (target && /^update "event_series"/i.test(sql.trimStart())) {
       sqlite.run("UPDATE event_series SET status = 'cancelled' WHERE id = ?", [target]);
       target = "";
@@ -565,8 +504,6 @@ it.effect("updateSeries refuses a series cancelled after it was read, writing no
 it.effect("updateSeries leaves instances a series cancel reached between its two writes", () => {
   let target = "";
   const { layer } = createCapturingTestLayer((sql, sqlite) => {
-    // cancelSeries's instance statement lands after updateSeries's template
-    // write and before its instance write.
     if (target && /^update "events"/i.test(sql.trimStart())) {
       sqlite.run(
         "UPDATE events SET status = 'cancelled', cancelled_at = 1000, cancellation_reason = 'organiser' WHERE series_id = ?",

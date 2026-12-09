@@ -39,11 +39,9 @@ beforeEach(() => {
 const run = <A, E>(eff: Effect.Effect<A, E, DbService>) =>
   Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
 
-/** Run and return the failure's tag, or "ok". */
 const tagOf = <A, E extends { _tag: string }>(eff: Effect.Effect<A, E, DbService>) =>
   run(eff.pipe(Effect.match({ onFailure: (e) => e._tag, onSuccess: () => "ok" })));
 
-/** Run and return the failure itself, or "ok". */
 const failureOf = <A, E extends object>(eff: Effect.Effect<A, E, DbService>) =>
   run(
     eff.pipe(
@@ -51,7 +49,6 @@ const failureOf = <A, E extends object>(eff: Effect.Effect<A, E, DbService>) =>
     ),
   );
 
-/** The RSVP change log, oldest first, as the plus-one writes leave it. */
 function changeLog() {
   return db
     .select({
@@ -73,8 +70,6 @@ function plusOnesOf(inviterId: string) {
 const allowedOf = (guestId: string) =>
   db.select({ a: guests.plusOneAllowed }).from(guests).where(eq(guests.id, guestId)).get()?.a;
 
-/** Every plus-one in a household as the organiser was shown them: id and name
- *  exactly as stored, the way `GET …/guests` serves them. */
 function confirmedIn(familyId: string) {
   return db
     .select({ guestId: guests.id, firstName: guests.firstName, lastName: guests.lastName })
@@ -202,7 +197,6 @@ describe("plusOneService.save", () => {
   it("counts a new plus-one against the guest cap", async () => {
     const bo = guestNamed(db, "Bo");
     allowPlusOne(db, bo.id);
-    // Fill the wedding to its base cap with filler guests in a new household.
     const now = new Date();
     db.insert(families)
       .values({
@@ -240,13 +234,6 @@ describe("plusOneService.save", () => {
   });
 });
 
-/**
- * A household rename can name a different person — or a second device, still
- * showing no plus-one, "adds" one and so renames whoever is there. The dietary
- * answers and the household's attestation on file were about the person before,
- * so they go with the old name; the replies' status stays, since the household
- * sees and can change it.
- */
 describe("plusOneService.save — a household rename", () => {
   const giveDietary = (guestId: string) =>
     db
@@ -326,7 +313,6 @@ describe("plusOneService.save — a household rename", () => {
       .from(rsvps)
       .where(eq(rsvps.guestId, samId))
       .get();
-    // The status the co-host set is still theirs; the attestation is gone.
     expect(row).toEqual({ attestedBy: null, recordedBy: "usr_cohost" });
   });
 
@@ -347,7 +333,6 @@ describe("plusOneService.save — a household rename", () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     giveDietary(samId);
-    // A second reply, status only.
     db.insert(rsvps)
       .values({
         id: crypto.randomUUID(),
@@ -360,7 +345,6 @@ describe("plusOneService.save — a household rename", () => {
         createdAt: new Date(),
       })
       .run();
-    // Count the rows the rename writes: D1 bills each one.
     db.$client.run("create temp table rsvp_writes (n integer not null)");
     db.$client.run("insert into rsvp_writes values (0)");
     db.$client.run(
@@ -397,8 +381,6 @@ describe("plusOneService.save — a household rename", () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     giveDietary(samId);
-    // Remove Sam just as the rename's batch starts: after the context read,
-    // before the writes.
     const client = db.$client;
     const prepare = client.prepare.bind(client);
     Object.defineProperty(client, "query", {
@@ -419,8 +401,6 @@ describe("plusOneService.save — a household rename", () => {
   it("clears a reply given between the read and the rename", async () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
-    // Another tab saves Sam's dietary answer after the rename has read "no
-    // answers on file", before its writes run.
     const client = db.$client;
     const prepare = client.prepare.bind(client);
     let raced = false;
@@ -441,11 +421,6 @@ describe("plusOneService.save — a household rename", () => {
     expect(replyOf(samId)).toMatchObject({ dietary: "", dietaryConsentVersion: null });
   });
 
-  /**
-   * The organiser's route is the Art. 16 correction of a misspelt name, made on
-   * the controller's own knowledge; it is not the household swapping one person
-   * for another, so the answers stay.
-   */
   it("keeps the answers when an organiser corrects the name", async () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sma" });
@@ -477,7 +452,6 @@ describe("buildCreatePlusOne — the double submit", () => {
       name: { firstName: "Pat", lastName: "" },
       now: new Date(),
     });
-    // Sequentially, as the bun:sqlite fallback runs a batch.
     for (const stmt of statements) await stmt;
 
     expect(plusOnesOf(bo.id).map((g) => g.id)).toEqual([winner]);
@@ -546,10 +520,6 @@ describe("buildCreatePlusOne — the rules checked inside the insert", () => {
 });
 
 describe("plusOneService.save — the rules change after the lookup, before the write", () => {
-  /**
-   * Runs `stage` once, just before the guest insert is prepared: after the
-   * service's own lookup and cap check passed, before its batch runs.
-   */
   function beforeCreateWrite(stage: () => void): void {
     const client = db.$client;
     const prepare = client.prepare.bind(client);
@@ -631,7 +601,6 @@ describe("plusOneService.remove", () => {
     expect(plusOnesOf(bo.id)).toHaveLength(0);
     expect(db.select().from(rsvps).where(eq(rsvps.guestId, samId)).all()).toEqual([]);
     expect(eventIdsOf(db, samId)).toEqual([]);
-    // The inviter is untouched.
     expect(guestNamed(db, "Bo").id).toBe(bo.id);
   });
 
@@ -743,7 +712,6 @@ describe("plusOneService.setHouseholdPermission", () => {
         removePlusOnes: [],
       }),
     );
-    // Bo, Cleo, Dot — not Sam.
     expect(result).toEqual({
       familyId: bo.familyId,
       plusOneAllowed: true,
@@ -797,10 +765,6 @@ describe("plusOneService.setHouseholdPermission", () => {
 });
 
 describe("plusOneService — a removal the organiser was not shown", () => {
-  // The organiser confirms a removal naming the plus-ones they were shown; the
-  // household can change them before the write lands. Everything the write
-  // would delete must still be someone on that list, by id AND name, or it
-  // writes nothing — neither the delete nor the permission.
   const off = (
     guestId: string,
     removePlusOnes: { guestId: string; firstName: string; lastName: string }[],
@@ -826,7 +790,6 @@ describe("plusOneService — a removal the organiser was not shown", () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     const shown = confirmedIn(bo.familyId);
-    // The household takes Sam back and names Kit before the organiser's yes lands.
     db.delete(guests).where(eq(guests.id, samId)).run();
     const kitId = seedPlusOne(db, bo.id, { firstName: "Kit" });
 
@@ -896,8 +859,6 @@ describe("plusOneService — a removal the organiser was not shown", () => {
   });
 
   it("counts a list entry with a missing field as confirming no one", async () => {
-    // The body schema refuses such an entry; this pins that the SQL fails closed
-    // on its own too, since `NOT IN` against a NULL would read as "confirmed".
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam", lastName: "Lee" });
     const broken = { guestId: samId, firstName: "Sam", lastName: null as unknown as string };
@@ -969,12 +930,6 @@ describe("plusOneService — a removal the organiser was not shown", () => {
 });
 
 describe("plusOneService — a plus-one named after the lookup, before the write", () => {
-  /**
-   * Runs `stage` once, just before the permission-off UPDATE is prepared: after
-   * the service's own lookup has read the household, before its batch runs. A
-   * decision taken from that lookup would miss what `stage` writes; the check
-   * inside the batch sees it.
-   */
   function beforePermissionWrite(stage: () => void): void {
     const client = db.$client;
     const prepare = client.prepare.bind(client);
@@ -1042,8 +997,6 @@ describe("plusOneService — a plus-one named after the lookup, before the write
 });
 
 describe("plusOneService — the permission-off write is one batch", () => {
-  /** The test handle with a `batch` that records each call's size, then runs
-   *  the statements in order, as the bun:sqlite fallback would. */
   function batchingDb() {
     const calls: number[] = [];
     const batching: Db = Object.create(db);
@@ -1077,7 +1030,6 @@ describe("plusOneService — the permission-off write is one batch", () => {
     await runOn(batching, household(false, []));
     seedPlusOne(db, bo.id, { firstName: "Sam" });
     await runOn(batching, household(false, confirmedIn(bo.familyId)));
-    // Turning it on deletes nothing, so it needs no batch.
     await runOn(batching, household(true, []));
     expect(calls).toEqual([2, 3]);
   });
@@ -1135,7 +1087,6 @@ describe("plusOneService — the branches either side of each rule", () => {
   it("writes nothing for a rename to the same name", async () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam", lastName: "Guest" });
-    // An old stamp, so a write in this same second would still show.
     db.update(guests)
       .set({ updatedAt: new Date("2020-01-01T00:00:00Z") })
       .where(eq(guests.id, samId))
@@ -1276,12 +1227,6 @@ describe("plusOneService — the host-preview household", () => {
 });
 
 describe("plusOneService — statements per write", () => {
-  // Every guest write reads its whole context in ONE statement. Naming is
-  // then one batch (the guarded insert, the invitations, the change row and
-  // the read-back); a rename is one batch of three (clear any dietary answers,
-  // the change row, write the name and return it); an unchanged name writes
-  // nothing; a remove is one batch of two (the change row, the delete); a
-  // remove with nothing named writes nothing.
   it("names in five statements, renames in four, removes in three, and a repeat remove in one", async () => {
     const bo = guestNamed(db, "Bo");
     allowPlusOne(db, bo.id);
@@ -1292,9 +1237,6 @@ describe("plusOneService — statements per write", () => {
       return recorded.length - before;
     };
     expect(
-      // The context read, then one batch: the guarded insert, the invitation
-      // copy, the change row and the read-back. The insert checks the cap, so
-      // no count runs first.
       await count(plusOneService.save(bo.familyId, bo.id, { firstName: "Sam", lastName: "" })),
     ).toBe(5);
     expect(
@@ -1324,14 +1266,11 @@ describe("plusOneService — statements per write", () => {
         allowed: false,
         removePlusOnes,
       });
-    // Nothing named: read, update, the read of who is left.
     expect(await count(household([]))).toBe(3);
     seedPlusOne(db, bo.id, { firstName: "Sam" });
-    // Refused: the same three, and the update wrote nothing.
     expect(await count(household([]))).toBe(3);
     expect(confirmedIn(bo.familyId)).toHaveLength(1);
     expect(allowedOf(bo.id)).toBe(true);
-    // Confirmed: read, update, delete, the read of who is left.
     expect(await count(household(confirmedIn(bo.familyId)))).toBe(4);
     expect(confirmedIn(bo.familyId)).toEqual([]);
   });
@@ -1391,11 +1330,9 @@ describe("plusOneService — the RSVP change log", () => {
 
   it("logs nothing when a write is refused", async () => {
     const bo = guestNamed(db, "Bo");
-    // No permission.
     await tagOf(plusOneService.save(bo.familyId, bo.id, { firstName: "Sam", lastName: "" }));
     expect(changeLog()).toEqual([]);
 
-    // Past the deadline: name, rename and remove are all refused.
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     db.update(weddings)
       .set({ rsvpDeadline: "2000-01-01", rsvpDeadlineTimezone: "UTC" })
@@ -1529,7 +1466,6 @@ describe("plusOneService — the RSVP change log", () => {
   it("logs no removal when the plus-one is gone before the remove's batch", async () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
-    // Another device removes Sam after this remove read its context.
     const client = db.$client;
     const prepare = client.prepare.bind(client);
     let raced = false;

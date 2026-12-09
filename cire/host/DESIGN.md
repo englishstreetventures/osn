@@ -258,7 +258,7 @@ label (the owner's choice, englishstreetventures/osn#2359): a line such as
 The hint stays where it tells a reader what is behind a module before they open
 it — the rail's tooltip and collapsed label, the mobile sheet and the command
 palette — and the run sheet's helper seat draws the same header
-(`tests/components/Overview.header.test.tsx`).
+(`tests/components/Overview.header.dom.test.tsx`).
 
 **A word a card's label already says is not repeated on its rows** (the
 owner's choice, englishstreetventures/osn#2359). The Overview's "Attending by
@@ -1092,7 +1092,7 @@ panel that closes it — Cancel, Save, "Use a fixed amount" — hands focus back
 the toggle that opened it, and a payment's ✕ hands it to the next payment's
 box, or to "Payment label" when none follows, so focus never falls to the page.
 `BudgetView.reveal.browser.test.tsx` samples the opening frame by frame and
-measures the room, the spacing and the wrapping; `BudgetView.test.tsx` holds
+measures the room, the spacing and the wrapping; `BudgetView.dom.test.tsx` holds
 the focus.
 
 **A toggled box that is not in the top layer fades out in CSS alone.**
@@ -1469,7 +1469,7 @@ behind the open one. The
 - **Sentence case.** The rail's words are tracked uppercase; at `text-ui-xs` in
   a 78px cell a tracked uppercase word does not fit, so the bar's are not.
 
-`ModuleSidebar.test.tsx` checks the bar's four and More, and More naming an
+`ModuleSidebar.dom.test.tsx` checks the bar's four and More, and More naming an
 open module the bar lacks; `ModuleSidebar.collapse.browser.test.tsx` and
 `ModuleSidebar.contrast.browser.test.tsx` check the menu's tiles, their words
 and their ink on a phone in Chromium.
@@ -2069,11 +2069,11 @@ two steps and a trip to Musubi between them; the decisions:
 `tests/components/RemoveCireData.browser.test.tsx` paints every state at 390
 and 1280px in both ramps and fails if anything runs past the page or the
 column, a 90-letter wedding name with no space included.
-`tests/components/RemoveCireData.test.tsx` holds the removal's rounds (a 429
+`tests/components/RemoveCireData.dom.test.tsx` holds the removal's rounds (a 429
 between them waited out, a failure after one), the dropped answer, the
 payout account refusals and the guest part (shown only with links, its own
 confirmation and removal, the spent code);
-`tests/components/OrganiserApp.removal-code.test.tsx` holds the code out of a
+`tests/components/OrganiserApp.removal-code.dom.test.tsx` holds the code out of a
 sign-in bounce.
 
 ### Whose account money gifts are paid into
@@ -2149,8 +2149,8 @@ held rows (above). The decisions:
 
 `tests/components/RegistrySettingsView.money.browser.test.tsx` paints the
 absent and holder views, the hand-over dialog with a 55-letter handle and the
-holder's seat at 390 and 1280px in both ramps; `RegistrySettingsView.test.tsx`,
-`HostsPanel.test.tsx` and `RegistryView.test.tsx` hold the rest. The
+holder's seat at 390 and 1280px in both ramps; `RegistrySettingsView.dom.test.tsx`,
+`HostsPanel.dom.test.tsx` and `RegistryView.dom.test.tsx` hold the rest. The
 `cire-registry-money` end-to-end flow follows the holder's note to Money
 gifts, checks that focus lands on "Connect an account" after a hand-over, and
 shoots the holder's seat, the holder's own seat, the panel after a hand-over
@@ -2206,13 +2206,13 @@ englishstreetventures/osn#2416). The decisions:
   goes at once.
 
 `tests/lib/guest-data-bound.test.ts` holds the words (the names, the reader's
-zone, an unknown state); `tests/components/GuestDataBoundNotice.test.tsx` holds
+zone, an unknown state); `tests/components/GuestDataBoundNotice.dom.test.tsx` holds
 who sees it, when it is an alert, and that a cleared one is hidden and inert
 while it leaves; `GuestDataBoundNotice.browser.test.tsx` keeps a 200-letter
 name inside the banner at 390 and 1280px and holds the shrink and the
 reduced-motion path;
 `tests/styles/pill-contrast.browser.test.tsx` holds the `outline` pill's word
-at 4.5:1 on both tints; `OrganiserApp.test.tsx` holds the announce on a save,
+at 4.5:1 on both tints; `OrganiserApp.dom.test.tsx` holds the announce on a save,
 and a save's re-read against an older read. The `cire-event-details`
 end-to-end flow shoots the `warn` banner, for each reason, at 390 and 1280px in
 both ramps and the `danger` one at 1280px, and clears the banner by saving a

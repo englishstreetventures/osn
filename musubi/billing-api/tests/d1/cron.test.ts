@@ -6,14 +6,7 @@ import { billingWebhookEvents } from "../../src/db/schema";
 import worker, { type Env } from "../../src/index";
 import { d1Database } from "../support/d1";
 
-/**
- * The Worker's `scheduled` handler on real D1 semantics: the run takes "now"
- * from the controller's `scheduledTime`, and prunes the webhook claims older
- * than 30 days before it.
- */
-
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Far from the clock, so a run that read the clock in its place would prune both claims. */
 const SCHEDULED = Date.parse("2025-06-01T04:00:00.000Z");
 
 const { boot } = d1Database();

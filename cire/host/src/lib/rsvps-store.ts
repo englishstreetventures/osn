@@ -1,21 +1,3 @@
-// The wedding's RSVP replies (`GET …/rsvps`) and the Overview's "RSVP changes"
-// card (`GET …/rsvp-changes`), cached per wedding.
-//
-// The replies hold names, household codes and dietary answers; like every
-// organiser cache they stay in memory only while the wedding's dashboard is on
-// screen (`wedding-caches.ts`). Guests change both values from the invitation
-// and no push reaches the portal for it, so each is read again once it is a
-// minute old.
-//
-// The RSVP table marks each change it shows as seen, from the badge rows it
-// reads beside the replies (`…/rsvp-changes/rows`). Replies the Overview read
-// came with no badge rows, so the table reads both again rather than draw a
-// table that never marks anything: `withBadges` says which read a value came
-// from. A write that changes what the replies hold (the guest list, the
-// schedule, the codes) drops the value through `guest-list-changed.ts`; a reply
-// the table records patches it.
-//
-// Frontend code: no Effect.
 import type { RsvpChanges } from "./rsvp-changes";
 import type { RsvpFilterEvent } from "./rsvp-filter";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";

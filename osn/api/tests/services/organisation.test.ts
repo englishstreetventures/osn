@@ -17,7 +17,6 @@ let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 let auth: ReturnType<typeof createAuthService>;
 const org = createOrganisationService({ heldHandleDigest: makeHeldHandleDigest(undefined) });
 
-/** `declineOwnership` of the organisation `orgId` names, by its handle, as the route calls it. */
 const declineById = (orgId: string, callerId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -35,27 +34,20 @@ beforeAll(async () => {
   auth = createAuthService(config);
 });
 
-/** Register a user and return them. */
 const registerProfile = (email: string, handle: string, displayName?: string) =>
   auth.registerProfile(email, handle, displayName);
 
-/** Register two users. */
 const setupTwoUsers = Effect.gen(function* () {
   const alice = yield* registerProfile("alice@example.com", "alice", "Alice");
   const bob = yield* registerProfile("bob@example.com", "bob", "Bob");
   return { alice, bob };
 });
 
-/** Register a user and create an org owned by them. */
 const setupOrgWithOwner = Effect.gen(function* () {
   const alice = yield* registerProfile("alice@example.com", "alice", "Alice");
   const organisation = yield* org.createOrganisation(alice.id, "acme", "Acme Corp");
   return { alice, organisation };
 });
-
-// ---------------------------------------------------------------------------
-// Organisation CRUD
-// ---------------------------------------------------------------------------
 
 describe("createOrganisation", () => {
   it.effect("creates an organisation and adds owner as admin", () =>
@@ -73,7 +65,6 @@ describe("createOrganisation", () => {
       expect(organisation.description).toBe("A company");
       expect(organisation.ownerId).toBe(alice.id);
 
-      // Owner should be an admin member
       const role = yield* org.getMemberRole(organisation.id, alice.id);
       expect(role).toBe("admin");
     }).pipe(Effect.provide(createTestLayer())),
@@ -91,10 +82,6 @@ describe("createOrganisation", () => {
   it.effect("fails when handle is reserved", () =>
     Effect.gen(function* () {
       const alice = yield* registerProfile("alice@example.com", "alice");
-      // Org handles share the profile handle namespace (creation cross-checks
-      // both tables), so the reserved list has to hold on this side too —
-      // otherwise `admin` or the dev-login principal's own handle is takeable
-      // as an org.
       for (const handle of ["admin", "dev_bootstrap", "dev_bootstrap_org"]) {
         const error = yield* Effect.flip(org.createOrganisation(alice.id, handle, "Squat Org"));
         expect(error._tag).toBe("OrgError");
@@ -103,9 +90,6 @@ describe("createOrganisation", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // A soft delete renames each profile to `deleted_` and its id's suffix,
-  // and profile ids are visible to other people. Organisation handles share
-  // the profile namespace, so the form is reserved here too.
   it.effect("fails when the handle has the form a soft delete gives a profile", () =>
     Effect.gen(function* () {
       const alice = yield* registerProfile("alice@example.com", "alice");
@@ -117,10 +101,6 @@ describe("createOrganisation", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The pre-check sees the handle free; a twin row written in between, as a
-  // parallel request would, makes the insert itself hit the unique index. The
-  // database's reason sits below drizzle's "Failed query" message on both
-  // drivers, so this is the case that proves it is read through the cause.
   it.effect("answers a handle taken between the check and the insert as unavailable", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
@@ -204,7 +184,6 @@ describe("updateOrganisation", () => {
     Effect.gen(function* () {
       const { organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      // Add bob as regular member
       yield* org.addMember(organisation.id, organisation.ownerId, bob.id, "member");
       const error = yield* Effect.flip(
         org.updateOrganisation(organisation.id, bob.id, { name: "Hacked" }),
@@ -271,8 +250,6 @@ describe("listProfileOrganisations", () => {
   it.effect("returns empty when user has no orgs", () =>
     Effect.gen(function* () {
       const alice = yield* registerProfile("alice@example.com", "alice");
-      // An organisation alice is not in: a list that ignored the profile would
-      // return it.
       const bob = yield* registerProfile("bob@example.com", "bob");
       yield* org.createOrganisation(bob.id, "acme", "Acme Corp");
       const list = yield* org.listProfileOrganisations(alice.id);
@@ -280,10 +257,6 @@ describe("listProfileOrganisations", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 });
-
-// ---------------------------------------------------------------------------
-// Membership management
-// ---------------------------------------------------------------------------
 
 describe("addMember", () => {
   it.effect("adds a user as a member", () =>
@@ -348,12 +321,10 @@ describe("addMember", () => {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
       const carol = yield* registerProfile("carol@example.com", "carol");
-      // Owner makes bob an admin; bob then tries to mint another admin.
       yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
       const error = yield* Effect.flip(org.addMember(organisation.id, bob.id, carol.id, "admin"));
       expect(error._tag).toBe("OrgError");
       expect(error.message).toContain("owner");
-      // ...but bob CAN still add a plain member.
       yield* org.addMember(organisation.id, bob.id, carol.id, "member");
       expect(yield* org.getMemberRole(organisation.id, carol.id)).toBe("member");
     }).pipe(Effect.provide(createTestLayer())),
@@ -422,11 +393,9 @@ describe("removeMember", () => {
       const carol = yield* registerProfile("carol@example.com", "carol");
       yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
       yield* org.addMember(organisation.id, alice.id, carol.id, "admin");
-      // bob (admin, not owner) tries to strip fellow admin carol.
       const error = yield* Effect.flip(org.removeMember(organisation.id, bob.id, carol.id));
       expect(error._tag).toBe("OrgError");
       expect(error.message).toContain("owner");
-      // The owner still can.
       yield* org.removeMember(organisation.id, alice.id, carol.id);
       expect(yield* org.getMemberRole(organisation.id, carol.id)).toBeNull();
     }).pipe(Effect.provide(createTestLayer())),
@@ -574,10 +543,6 @@ describe("getMemberRole", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// User can belong to many organisations
-// ---------------------------------------------------------------------------
-
 describe("multi-org membership", () => {
   it.effect("user can be a member of multiple orgs", () =>
     Effect.gen(function* () {
@@ -598,15 +563,7 @@ describe("multi-org membership", () => {
   );
 });
 
-/**
- * Every membership write is checked and written in separate statements, so
- * each write names what its checks read — the caller still an admin, the
- * member's row and role as read — and writes nothing once another request has
- * changed them. The refusal is the one the checks would give had they run
- * afterwards. Each case holds the write until the other request has landed.
- */
 describe("a membership write holds only while what it checked still holds", () => {
-  /** The organisation service on a database whose statements a test can hold. */
   function held() {
     const { db, sqlite, email } = createTestLayerWithSqlite();
     const queries = holdQueries(db);
@@ -624,11 +581,9 @@ describe("a membership write holds only while what it checked still holds", () =
     };
   }
 
-  /** The refusal's message, or `"ok"`. */
   const answer = (outcome: Result.Result<unknown, { readonly message?: string }>) =>
     outcome._tag === "Success" ? "ok" : (outcome.failure.message ?? "no message");
 
-  /** Runs `write` with its statement matching `pattern` held until `between` has run. */
   const across = <E extends { readonly message?: string }>(
     h: ReturnType<typeof held>,
     pattern: RegExp,
@@ -644,7 +599,6 @@ describe("a membership write holds only while what it checked still holds", () =
       return answer(yield* Fiber.join(fiber));
     });
 
-  /** alice owns "acme"; bob is an admin, carol a member, dave not in it. */
   const setupTeam = Effect.gen(function* () {
     const { alice, organisation } = yield* setupOrgWithOwner;
     const bob = yield* registerProfile("bob@example.com", "bob");
@@ -821,8 +775,6 @@ describe("a membership write holds only while what it checked still holds", () =
   it.live(
     "a role change by an owner who has since passed the organisation on changes nothing",
     () => {
-      // The owner moves in the hard delete of the owner's account or in a
-      // decline, each in one batch; this case writes the new owner directly.
       const h = held();
       return Effect.gen(function* () {
         const { alice, bob, carol, orgId } = yield* setupTeam;
@@ -872,9 +824,6 @@ describe("a membership write holds only while what it checked still holds", () =
     }).pipe(Effect.provide(h.layer));
   });
 
-  // An owner can change between a read and a write: a member who received
-  // the organisation by succession declines it, and the next one has it.
-  // The old owner's writes in flight then change nothing.
   it.live("an old owner's removal held across a decline removes no one", () => {
     const h = held();
     return Effect.gen(function* () {
@@ -894,9 +843,6 @@ describe("a membership write holds only while what it checked still holds", () =
   it.live(
     "a profile's delete held across a decline that makes it the owner deletes nothing",
     () => {
-      // The decline passes acme to bob's second profile while bob's account is
-      // deleting that profile: the delete, read before the decline, must not
-      // remove an owner or its membership, and refuses as it would now.
       const h = held();
       return Effect.gen(function* () {
         const { alice, organisation } = yield* setupOrgWithOwner;
@@ -918,8 +864,6 @@ describe("a membership write holds only while what it checked still holds", () =
   );
 
   it.live("a decline held across another decline of the same organisation writes nothing", () => {
-    // Two declines at once: the second, read before the first committed, finds
-    // its caller no longer the owner and changes nothing.
     const h = held();
     return Effect.gen(function* () {
       const { alice, bob, carol, orgId } = yield* setupTeam;
@@ -957,7 +901,6 @@ describe("a membership write holds only while what it checked still holds", () =
   });
 });
 
-/** Sets when `profileId` joined `orgId`, in seconds since the epoch. */
 const joinedAt = (orgId: string, profileId: string, seconds: number) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -974,7 +917,6 @@ const joinedAt = (orgId: string, profileId: string, seconds: number) =>
     );
   });
 
-/** Marks `orgId`'s owner as having received it by succession `secondsAgo` ago. */
 const inheritedNow = (orgId: string, secondsAgo = 0) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -986,13 +928,7 @@ const inheritedNow = (orgId: string, secondsAgo = 0) =>
     );
   });
 
-/**
- * A member who received an organisation by succession may hand it back for
- * 30 days: it passes as the hard delete would pass it without them, or is
- * deleted when no one else could take it, and they leave it either way.
- */
 describe("declineOwnership", () => {
-  /** alice received "acme"; bob and carol are members from other accounts. */
   const setup = (bobRole: "admin" | "member", carolRole: "admin" | "member") =>
     Effect.gen(function* () {
       const { alice, organisation } = yield* setupOrgWithOwner;
@@ -1000,8 +936,6 @@ describe("declineOwnership", () => {
       const carol = yield* registerProfile("carol@example.com", "carol");
       yield* org.addMember(organisation.id, alice.id, bob.id, bobRole);
       yield* org.addMember(organisation.id, alice.id, carol.id, carolRole);
-      // Bob joined first. `created_at` is in seconds, so two members added in
-      // one second would tie and the random id would choose between them.
       yield* joinedAt(organisation.id, bob.id, 100);
       yield* joinedAt(organisation.id, carol.id, 200);
       yield* inheritedNow(organisation.id);
@@ -1021,7 +955,6 @@ describe("declineOwnership", () => {
         });
         const after = yield* org.getOrganisation(orgId);
         expect(after.ownerId).toBe(carol.id);
-        // The new owner may decline in turn.
         expect(after.ownerInheritedAt).not.toBeNull();
         expect(yield* org.getMemberRole(orgId, alice.id)).toBeNull();
         expect(yield* org.getMemberRole(orgId, bob.id)).toBe("member");
@@ -1043,7 +976,6 @@ describe("declineOwnership", () => {
       Effect.gen(function* () {
         const { alice, organisation } = yield* setupOrgWithOwner;
         const { db } = yield* Db;
-        // A second profile on alice's own account, an admin of the organisation.
         const own = "usr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
         yield* Effect.sync(() =>
           db.run(
@@ -1105,7 +1037,6 @@ describe("declineOwnership", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // The window's edge, on a clock held still so the read and the write agree.
   describe("at the edge of the 30 days", () => {
     afterEach(() => {
       vi.useRealTimers();
@@ -1136,7 +1067,6 @@ describe("declineOwnership", () => {
   });
 });
 
-/** The organisations whose billing forget is queued, sorted. */
 const queuedForgets = Effect.gen(function* () {
   const { db } = yield* Db;
   const rows = yield* Effect.promise(() =>
@@ -1145,12 +1075,6 @@ const queuedForgets = Effect.gen(function* () {
   return rows.map((row) => row.id).toSorted();
 });
 
-/**
- * An organisation is deleted only with its billing forget queued, in the same
- * batch: the owner's delete and a decline that leaves no one to pass it to.
- * A refusal, or a decline that passes it on, queues nothing, and another
- * organisation is never queued.
- */
 describe("the billing forget queue", () => {
   it.effect("the owner's delete queues the organisation it deletes, and no other", () =>
     Effect.gen(function* () {

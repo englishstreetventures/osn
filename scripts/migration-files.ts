@@ -1,22 +1,5 @@
-/**
- * The migration files of a D1 database, as wrangler sees them.
- *
- * Every `migrations_dir` here holds flat `.sql` files and nothing wrangler
- * should apply besides: the numbered chain (`0001_…`, `0090_…`) and, after it,
- * files named by their UTC creation time (`20261021031500_…`). Wrangler's
- * default pattern is `<dir>/*.sql`, and it orders files by their leading
- * number, then by name (`compareMigrationPaths` in wrangler's CLI), so a
- * timestamped file sorts after every numbered one. Each replay, guard and
- * check in this repository lists migrations through here, so none of them can
- * disagree with the order a deployed database applies them in.
- *
- * Imports nothing but Node built-ins, so the CI jobs that run scripts without
- * an install can use it.
- */
-
 import { readdirSync } from "node:fs";
 
-/** A file's leading number, as wrangler reads it, or NaN when it has none. */
 const leadingNumber = (name: string): number => Number.parseInt(name.split("_")[0] ?? "", 10);
 
 function compareMigrationNames(a: string, b: string): number {

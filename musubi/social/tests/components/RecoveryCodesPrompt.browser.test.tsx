@@ -5,14 +5,6 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * The recovery-codes prompt's two controls on a phone, in a real browser: the
- * dismiss and "Go to Security settings" are 40px tall below `md`, the touch
- * floor (DESIGN.md §Responsive layout), and the dismiss is as wide. Layout
- * takes a browser; `RecoveryCodesPrompt.test.tsx` holds when it shows. The
- * prompt is shot in both schemes into `e2e-artifacts/musubi-profiles/`.
- */
-
 vi.mock("../../src/lib/authClients", () => ({
   recoveryClient: {
     getRecoveryCodesStatus: () => Promise.resolve({ active: 0, total: 0, generatedAt: null }),
@@ -21,7 +13,6 @@ vi.mock("../../src/lib/authClients", () => ({
 
 import { RecoveryCodesPrompt } from "../../src/components/RecoveryCodesPrompt";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-profiles";
 
 afterEach(() => {

@@ -16,21 +16,13 @@ function themesFor(choice: ThemeChoice): CireTheme[] {
   return choice === "both" ? ["dark", "light"] : [choice];
 }
 
-/** The portals' motion clock, which `cireStyle` leaves out: the edge fades on it. */
 const PORTAL_MOTION: JSX.CSSProperties = {
   "--dur-fast": "120ms",
   "--ease-out": "cubic-bezier(0.23, 1, 0.32, 1)",
 };
 
-/**
- * A drawn portrait in the lab's own `public/fixtures/`, addressed from the
- * lab's origin. The part draws a photo only from an https URL, so it shows
- * when the lab is served over https (`bun run dev:lab`, through portless);
- * over plain http the guard refuses it and the fallback shows instead.
- */
 const PORTRAIT = new URL("/fixtures/avatar-portrait.svg", window.location.origin).toString();
 
-/** An https URL on a reserved name, so the request fails at once. */
 const DEAD = "https://avatars.cire.invalid/gone.png";
 
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
@@ -125,7 +117,6 @@ export const FailedBlank = story(
   ),
 );
 
-/** One initial, captioned with its painted size and weight. */
 function MeasuredInitial(props: { name: string; size: "size-9" | "size-10"; label: string }) {
   let wrap: HTMLDivElement | undefined;
   const letter = () => wrap?.querySelector("[aria-hidden] span span") ?? undefined;

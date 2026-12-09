@@ -6,13 +6,6 @@ import {
   stripeConnectWords,
 } from "../../src/lib/stripe-connect-return";
 
-/**
- * Coming back from connecting a Stripe account. cire-api's callback did the
- * work and sends the browser here with one word, `stripe_connect`, saying how
- * it ended. Nothing in it grants anything: the panel reads the settings as
- * stored. The word must still be stripped, because the dashboard carries the
- * search through every later hash write and the login bounce.
- */
 describe("readStripeConnectReturn", () => {
   it("reads the outcome and nothing else", () => {
     expect(readStripeConnectReturn("?stripe_connect=connected")).toBe("connected");

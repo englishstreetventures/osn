@@ -12,14 +12,6 @@ import { Miniflare } from "miniflare";
 import { handler, type Env } from "../../src/index";
 import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 
-/**
- * The 6-hourly cron's deletion sweeps on real D1, through the Worker's own
- * `scheduled` handler: each run erases at most `OSN_DELETION_FANOUT_MAX_JOBS`
- * accounts, 4 when the setting is unset or not a whole number from 1 to 200 —
- * the number the Workers Free query budget rests on — and deletion app
- * settings that cannot be right skip the fan-out alone, never the hard delete.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -27,7 +19,6 @@ let mf: Miniflare | undefined;
 let d1: DrizzleD1;
 
 beforeEach(async () => {
-  // The outbound key is module state; each run starts as a fresh isolate does.
   _resetOutboundKeyForTests();
   await mf?.dispose();
   mf = new Miniflare({
@@ -48,10 +39,6 @@ afterAll(async () => {
 
 const DAY = 86_400;
 
-/**
- * An account whose deletion window passed a day ago, its job marked done by
- * every app (`ready`) or still pending at every app.
- */
 async function dueAccount(name: string, ready: boolean): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
   const mark = ready ? now - DAY : null;
@@ -82,7 +69,6 @@ const marksOf = async (name: string) =>
     .bind(`acc_${name}`)
     .first<{ pulse: number | null; zap: number | null; cire: number | null }>();
 
-/** What one cron run logged, each line as the console got it. */
 async function logsOf(env: Partial<Env>): Promise<string> {
   const lines: string[] = [];
   const spies = (["log", "info", "warn", "error", "debug"] as const).map((method) =>
@@ -135,9 +121,7 @@ describe("the cron's deletion sweeps on D1", () => {
     await dueAccount("done", true);
     await dueAccount("waiting", false);
     await runCron({ OSN_DELETION_ABSENT_APPS: "nope" });
-    // The hard delete ran: the account every app was done with is gone.
     expect(await accountsLeft()).toBe(1);
-    // The fan-out did not: on a local run it would have marked both apps skipped.
     expect(await marksOf("waiting")).toEqual({ pulse: null, zap: null, cire: null });
 
     await runCron({});
@@ -147,9 +131,6 @@ describe("the cron's deletion sweeps on D1", () => {
     expect(marked?.cire).toBeGreaterThan(0);
   });
 
-  // The operator stops the deletion sweeps before a database restore, so no
-  // job the restore brought back is purged before the recorded withdrawals
-  // are applied again (wiki/compliance/backup-dr.md).
   it("runs neither deletion sweep while the stop object is in the bucket, and both once it is gone", async () => {
     const bucket = (await mf!.getR2Bucket("DELETION_RECORDS")) as unknown as R2Bucket;
     await dueAccount("held", true);
@@ -160,7 +141,6 @@ describe("the cron's deletion sweeps on D1", () => {
     expect(fresh).not.toMatch(/ERROR[^\n]*deletion sweeps stopped/);
     expect(await accountsLeft()).toBe(2);
     expect(await marksOf("pending")).toEqual({ pulse: null, zap: null, cire: null });
-    // The other jobs of the run still ran: the outbound key was published.
     const keys = await d1
       .prepare("SELECT count(*) AS n FROM arc_outbound_keys")
       .first<{ n: number }>();
@@ -181,15 +161,12 @@ describe("the cron's deletion sweeps on D1", () => {
       /ERROR[^\n]*deletion sweep stop unreadable/,
     );
     expect(await accountsLeft()).toBe(1);
-    // A stop a day old or more logs at error level: the runbook's limit.
     const dayOld = {
       head: async () => ({ uploaded: new Date(Date.now() - 2 * 86_400_000) }),
     } as unknown as Env["DELETION_RECORDS"];
     expect(await logsOf({ DELETION_RECORDS: dayOld })).toMatch(
       /ERROR[^\n]*deletion sweeps stopped/,
     );
-    // A head that never answers: the deletion sweeps give up waiting after
-    // the stop's timeout, and the outbound key was published meanwhile.
     const hanging = { head: () => new Promise(() => {}) } as unknown as Env["DELETION_RECORDS"];
     await runCron({ DELETION_RECORDS: hanging });
     expect(await accountsLeft()).toBe(1);
@@ -205,8 +182,6 @@ describe("the cron's deletion sweeps on D1", () => {
     expect(await accountsLeft()).toBe(1);
   });
 
-  // A replay after a database restore holds every job that stood at the
-  // restore point until the operator releases it (services/deletion-replay.ts).
   it("neither fans out nor erases a held job, and takes the unheld jobs beside it", async () => {
     await dueAccount("heldready", true);
     await dueAccount("heldwaiting", false);
@@ -218,8 +193,6 @@ describe("the cron's deletion sweeps on D1", () => {
       )
       .run();
     const said = await logsOf({});
-    // Every run says how many due jobs are held, and leaves them out of the
-    // overdue age the fan-out reports.
     expect(said).toMatch(/account\.deletion jobs held after a restore[\s\S]*held[^0-9]*2/);
     const left = await d1.prepare("SELECT id FROM accounts ORDER BY id").all<{ id: string }>();
     expect(left.results.map((r) => r.id)).toEqual([
@@ -236,7 +209,6 @@ describe("the cron's deletion sweeps on D1", () => {
       .first<{ n: number }>();
     expect(claimed?.n).toBe(0);
 
-    // Released, the next run takes it.
     await d1
       .prepare("UPDATE deletion_jobs SET replay_hold = NULL WHERE account_id = 'acc_heldready'")
       .run();
@@ -255,14 +227,7 @@ describe("the cron's deletion sweeps on D1", () => {
   });
 });
 
-/**
- * After the hard delete, the cron sends the billing Worker a forget for each
- * organisation a deletion queued, the hard delete's own among them, and
- * deletes a row once the Worker answers `ok: true`. It waits on the
- * operator's stop object as the deletion sweeps do.
- */
 describe("the cron's billing forget, on D1", () => {
-  /** A billing Worker binding that holds `held` and records each forget. */
   function billingWorker(held: string[]) {
     const holding = new Set(held);
     const calls: string[] = [];
@@ -275,7 +240,6 @@ describe("the cron's billing forget, on D1", () => {
     return { calls, holding, binding: binding as unknown as Env["BILLING"] };
   }
 
-  /** `acc_<name>`'s profile, `usr_<name>`, owns `org_<name>`, with no other member. */
   async function ownsOrganisation(name: string): Promise<void> {
     await d1.batch([
       d1
@@ -309,7 +273,6 @@ describe("the cron's billing forget, on D1", () => {
   it("forgets the billing of the organisation the hard delete removed, and of no live one", async () => {
     await dueAccount("gone", true);
     await ownsOrganisation("gone");
-    // An account with no deletion pending, whose organisation stays.
     await d1
       .prepare(
         "INSERT INTO accounts (id, email, passkey_user_id, created_at, updated_at) VALUES ('acc_live', 'live@example.com', 'pku_live', 0, 0)",
@@ -356,7 +319,6 @@ describe("the cron's billing forget, on D1", () => {
     const bucket = (await mf!.getR2Bucket("DELETION_RECORDS")) as unknown as R2Bucket;
     await dueAccount("stopped", true);
     await ownsOrganisation("stopped");
-    // An organisation its owner deleted earlier, its forget still queued.
     await d1
       .prepare(
         "INSERT INTO organisation_billing_forgets (organisation_id, queued_at) VALUES ('org_earlier', 1)",
@@ -382,14 +344,7 @@ describe("the cron's billing forget, on D1", () => {
   });
 });
 
-/**
- * The cron hands the hard delete its email transport and where its links
- * point: the account-deleted email reaches the provider, and an
- * organisation's heir is mailed a link on the app's first `OSN_ORIGIN`. A
- * transport that cannot be built never holds up an erasure.
- */
 describe("the cron's hard delete mails, on D1", () => {
-  /** A stand-in for Resend's `/emails` and `/emails/batch`, keeping what it was sent. */
   function mailStandIn() {
     const sent: Array<{ to: string[]; subject: string; text: string }> = [];
     const keep = (payload: { to?: string | string[]; subject?: string; text?: string }) =>
@@ -419,7 +374,6 @@ describe("the cron's hard delete mails, on D1", () => {
     return { sent, url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
   }
 
-  /** `acc_<name>`'s profile owns `org_<name>`, whose other member, from `acc_<name>_heir`, is an admin. */
   async function ownsOrganisationWithHeir(name: string): Promise<void> {
     await d1.batch([
       d1
@@ -474,7 +428,6 @@ describe("the cron's hard delete mails, on D1", () => {
 
   it("erases the account when the email transport cannot be built", async () => {
     await dueAccount("nomail", true);
-    // Not a loopback origin: building the transport refuses it.
     await runCron({ RESEND_API_KEY: "re_test", RESEND_API_URL: "https://mail.example.test" });
     expect(await accountsLeft()).toBe(0);
   });

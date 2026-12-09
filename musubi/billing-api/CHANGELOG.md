@@ -1,5 +1,15 @@
 # @musubi/billing-api
 
+## 0.1.7
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/billing@0.2.6
+  - @shared/db-utils@0.15.1
+  - @shared/observability@0.28.4
+
 ## 0.1.6
 
 ### Patch Changes

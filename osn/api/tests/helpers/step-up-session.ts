@@ -1,10 +1,3 @@
-/**
- * The session a test mints a step-up token for. Every step-up token is bound
- * to the session family that minted it, and the verifier refuses it once that
- * family has no live, unrestricted, unexpired session, so a test that mints
- * one outside the routes needs a real session row to bind it to.
- */
-
 import { sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import type { StepUpFactor, StepUpPurpose } from "@shared/observability/metrics";
@@ -17,11 +10,6 @@ import type { AssertingCredential } from "../../src/services/auth/types";
 
 type AuthService = ReturnType<typeof createAuthService>;
 
-/**
- * How long a seeded session lives. Past every fake clock a test sets inside
- * a token's life: the longest is a token's `exp` plus the verifier's 30-second
- * tolerance.
- */
 const SEEDED_SESSION_TTL_S = 60 * 60;
 
 const randomHex = (bytes: number): string =>

@@ -5,28 +5,6 @@ import { commands, page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * The sticky save bar against a focused control, in a real engine.
- *
- * The fast tier (`InviteBuilder.save-bar.test.tsx`) proves the builder writes
- * the bar's height as `--save-bar-h`. Whether that keeps a focused control
- * visible is layout: the browser scrolls a focused control into view, stopping
- * at its `scroll-margin-bottom`, and only a real engine does that. This checks,
- * as the organiser sees it, that
- *
- * - the last section control, once focused, ends above the bar and its computed
- *   `scroll-margin-bottom` is the bar's height plus 8px;
- * - the same holds after a failed save grows the bar with an error row;
- * - a control reached backwards (Shift+Tab) stops below the stuck stack (top
- *   bar, and the view bar that holds Content's sections), by its computed
- *   `scroll-margin-top`;
- * - "Unsaved changes" in the bar is text, so it clears the 4.5:1 WCAG asks;
- * - the bar's own Save button carries no such margin, so focusing it does not
- *   move the page.
- *
- * Screenshots go to `e2e-artifacts/cire-host/invite-builder-save-bar/`.
- */
-
 const { authFetchMock } = vi.hoisted(() => ({ authFetchMock: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch: authFetchMock }) }));
 vi.mock("@shared/toast", () => ({
@@ -80,14 +58,10 @@ const settle = () =>
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-/** The bar: the form's sticky child that holds the Save button. */
 const bar = () => screen.getByRole("button", { name: /Save invite|Saving/ }).closest(".sticky")!;
 
-/** The last control the Design card offers above the bar. */
 const lastControl = () => screen.getAllByRole("link", { name: /^Preview live/ }).at(-1)!;
 
-/** The colour an element is painted ON and IN, composited on a canvas (same
- *  method as `ImportPanel.browser.test.tsx`). */
 function paintedRatio(element: Element): number {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -135,12 +109,9 @@ async function mount() {
   await settle();
 }
 
-/** Scrolls to the top, focuses `control`, and checks it ends above the bar with
- *  the margin the bar's measured height asks for. */
 async function expectClearOfBar(control: HTMLElement, what: string) {
   window.scrollTo(0, 0);
   await settle();
-  // `focus()` on the element that already has it scrolls nowhere.
   (document.activeElement as HTMLElement | null)?.blur();
   control.focus();
   await settle();
@@ -162,7 +133,6 @@ describe("InviteBuilder save bar, as laid out", () => {
       await expectClearOfBar(lastControl(), "idle bar");
       await page.screenshot({ path: `${SHOTS}/idle-${scheme}.png` });
 
-      // An edit, then a save the server refuses: the error row joins the bar.
       const idleHeight = bar().getBoundingClientRect().height;
       fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: "Anita & Ben" } });
       const ratio = paintedRatio(screen.getByText("Unsaved changes"));
@@ -197,9 +167,6 @@ describe("InviteBuilder save bar, as laid out", () => {
 
 describe("InviteBuilder stuck stack, as laid out", () => {
   it("stops a control reached backwards below the top bar and the view bar", async () => {
-    // The page's own wrapper defines these (`.chrome-scope`, `ModuleShell`);
-    // stand-in bars of the same heights stick above the builder. In the shell,
-    // Content's sections sit in the view bar, so `--bar-h` already counts them.
     render(() => (
       <div style={{ "--chrome-h": "3.5rem", "--bar-h": "2.5rem" }}>
         <div
@@ -228,7 +195,6 @@ describe("InviteBuilder stuck stack, as laid out", () => {
     const stackBottom = () => viewBar.getBoundingClientRect().bottom;
     const control = screen.getAllByRole("radio")[0]!;
 
-    // Scrolled to the foot, the first card is under the stack; Shift+Tab lands on it.
     window.scrollTo(0, document.documentElement.scrollHeight);
     await settle();
     expect(control.getBoundingClientRect().top, "control starts out of view").toBeLessThan(
@@ -238,7 +204,6 @@ describe("InviteBuilder stuck stack, as laid out", () => {
     control.focus();
     await settle();
 
-    // 3.5rem top bar + 2.5rem view bar and half a rem of air.
     expect(parseFloat(getComputedStyle(control).scrollMarginTop)).toBeCloseTo(104, 1);
     expect(control.getBoundingClientRect().top).toBeGreaterThanOrEqual(stackBottom() - 0.5);
   });

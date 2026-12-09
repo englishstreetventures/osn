@@ -1,19 +1,3 @@
-/**
- * Dragging a `Dialog` sheet down to dismiss it, in real Chromium at a phone's
- * 390px (the owner's design on #2288).
- *
- * Every touch goes through the browser's own input pipeline over the DevTools
- * protocol (`Input.dispatchTouchEvent`), so `touch-action`, the browser's own
- * scroll and pointer capture decide what reaches the page, as on a phone. Each
- * event carries a scripted timestamp, so a flick's speed is the one written
- * here, not the test runner's round trips. Where a case reads the sheet
- * between moves, it reads the panel's computed transform, which the drag
- * writes inline on every move.
- *
- * Every case was seen to fail against the bug it names: the drag switched
- * off, or the one guard it holds removed.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal, For, type JSX } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -53,7 +37,6 @@ interface Point {
   y: number;
 }
 
-/** This frame's point in the top-level page, where CDP input lands. */
 function toTop(p: Point): Point {
   const frame = window.frameElement?.getBoundingClientRect();
   if (!frame) return p;
@@ -61,17 +44,13 @@ function toTop(p: Point): Point {
   return { x: frame.left + p.x * scale, y: frame.top + p.y * scale };
 }
 
-/** The last timestamp sent, in seconds; each sequence starts after it, so time never runs back. */
 let clock = 0;
 
-/** A finger, driven one event at a time on a scripted clock. */
 function finger() {
   let t = Math.max(Date.now() / 1000, clock + 0.05);
   let at: Point = { x: 0, y: 0 };
   const send = async (type: "touchStart" | "touchMove" | "touchEnd", point?: Point) => {
     clock = t;
-    // Sent no earlier than its own time, so the page's clock and the script's
-    // agree and no event waits on another.
     const ahead = t * 1000 - Date.now();
     if (ahead > 0) await wait(ahead);
     return cdp().send("Input.dispatchTouchEvent", {
@@ -85,13 +64,11 @@ function finger() {
       at = p;
       await send("touchStart", p);
     },
-    /** Moves to `p`, `ms` after the last event. */
     async to(p: Point, ms = 16) {
       t += ms / 1000;
       at = p;
       await send("touchMove", p);
     },
-    /** Moves by `dy` in `steps` moves `ms` apart, calling `each` after each. */
     async by(dy: number, steps: number, ms = 16, each?: (moved: number) => void) {
       const from = at;
       for (let i = 1; i <= steps; i++) {
@@ -99,7 +76,6 @@ function finger() {
         each?.((dy * i) / steps);
       }
     },
-    /** Lifts `ms` after the last event; held still that long, the finger lifts with no speed. */
     async up(ms = 16) {
       t += ms / 1000;
       await send("touchEnd");
@@ -110,7 +86,6 @@ function finger() {
   };
 }
 
-/** A mouse button pressed at `from`, moved to `to` in `steps`, held, and let go. */
 async function mouseDrag(from: Point, to: Point, steps: number, each?: () => void) {
   const a = toTop(from);
   const b = toTop(to);
@@ -148,7 +123,6 @@ const sheet = () => {
   return found;
 };
 
-/** The scrim, which Kobalte draws just before the panel. */
 function scrimOf(el: HTMLElement): HTMLElement {
   const scrim = el.previousElementSibling;
   if (!(scrim instanceof HTMLElement) || getComputedStyle(scrim).position !== "fixed") {
@@ -157,7 +131,6 @@ function scrimOf(el: HTMLElement): HTMLElement {
   return scrim;
 }
 
-/** How far below its rest the sheet is drawn, px. */
 function offset(el = sheet()): number {
   const t = getComputedStyle(el).transform;
   return t && t !== "none" ? new DOMMatrixReadOnly(t).m42 : 0;
@@ -165,7 +138,6 @@ function offset(el = sheet()): number {
 
 const opacity = (el: HTMLElement) => Number(getComputedStyle(el).opacity);
 
-/** The middle of the sheet's title row. */
 function handle(el = sheet()): Point {
   const r = el.querySelector("[data-dialog-header]")!.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -176,12 +148,9 @@ function centre(el: Element): Point {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
-/** The inline properties the drag writes, read off the panel and its scrim. */
 function owned(el = sheet()) {
   const s = el.style;
   const veil = scrimOf(el).style;
-  // The transition's longhands as well as its shorthand: with only some of
-  // them set inline, the shorthand reads empty.
   const timing = (t: CSSStyleDeclaration) => [
     t.transitionProperty,
     t.transitionDuration,
@@ -194,10 +163,6 @@ function owned(el = sheet()) {
 }
 const NOTHING_OWNED = { panel: ["", "", "", "", "", "", ""], scrim: ["", "", "", "", ""] };
 
-/**
- * Every run on the sheet and its scrim, ended. A transition can start a frame
- * after the change that made it, so a run still pending counts as running.
- */
 async function settled(el = sheet()) {
   await frames();
   await vi.waitFor(
@@ -215,7 +180,6 @@ async function settled(el = sheet()) {
   await frames();
 }
 
-/** Back at rest, with nothing of the drag's left on it. */
 async function atRest(el = sheet()) {
   await vi.waitFor(
     () => {
@@ -230,7 +194,6 @@ async function gone() {
   await vi.waitFor(() => expect(panel()).toBeNull(), { timeout: 3000 });
 }
 
-/** A body that fits: one sentence. A tall one: thirty rows, past the 85% cap. */
 function Body(props: { tall?: boolean; field?: boolean }) {
   return (
     <>
@@ -259,7 +222,6 @@ function Body(props: { tall?: boolean; field?: boolean }) {
 
 let leaves = 0;
 
-/** A sheet with a trigger, a title row with a close glyph, a body and two actions. */
 function UncontrolledSheet(props: {
   tall?: boolean;
   field?: boolean;
@@ -296,7 +258,6 @@ function SheetParts(props: { tall?: boolean; field?: boolean }): JSX.Element {
   );
 }
 
-/** Renders an uncontrolled sheet, opens it from its trigger, and waits for it to rise. */
 async function openSheet(props: Parameters<typeof UncontrolledSheet>[0] = {}) {
   leaves = 0;
   render(() => <UncontrolledSheet {...props} />);
@@ -329,7 +290,6 @@ describe("a sheet dragged by its title row", () => {
 
   it("let go slowly past a quarter of its height, carries on down on the spring and gives focus back", async () => {
     await atSize(390);
-    // A tall sheet, whose close runs well past the class's 200ms exit.
     const { el, trigger, height } = await openSheet({ tall: true });
     const f = finger();
     await f.down(handle(el));
@@ -337,9 +297,6 @@ describe("a sheet dragged by its title row", () => {
     await wait(150);
     const released = offset(el);
     await f.up(150);
-    // The exit's timing is the spring's, on the panel's transitions and its
-    // run alike, so Kobalte keeps it mounted until it has left. Let go still,
-    // it leaves at no speed, and ends once 3px are left (the owner's choice).
     const time = el.style.transitionDuration;
     expect(time).toMatch(/ms$/);
     expect(el.style.animationDuration).toBe(time);
@@ -358,7 +315,6 @@ describe("a sheet dragged by its title row", () => {
         ),
       { timeout: 300, interval: 5 },
     );
-    // Past the class's 200ms exit, it is still on its way out.
     await wait(240);
     expect(panel(), "it was unmounted before the spring ended").not.toBeNull();
     await gone();
@@ -377,7 +333,6 @@ describe("a sheet dragged by its title row", () => {
     await atRest(el);
     expect(el.style.pointerEvents).toBe(kobalte);
     expect(el.style.getPropertyValue("--ui-dialog-header-height")).toBe(header);
-    // Cancel still closes on the class's own exit.
     await userEvent.click(screen.getByText("Stay"));
     const exit = getComputedStyle(el);
     expect(exit.transitionDuration.split(",")[0]).toBe("0.2s");
@@ -463,8 +418,6 @@ describe("the title row as the handle", () => {
     const below = getComputedStyle(header);
     expect([below.touchAction, below.userSelect, below.cursor]).toEqual(["none", "none", "grab"]);
     expect(getComputedStyle(glyph).cursor, "the close glyph lost its pointer").toBe("pointer");
-    // While a mouse drag holds it, the panel the pointer is captured on shows
-    // the grabbing hand too.
     const from = handle(el);
     const a = toTop(from);
     await cdp().send("Input.dispatchMouseEvent", {
@@ -542,7 +495,6 @@ describe("a moving sheet", () => {
 
   it("is caught as it rises, and follows the finger from where it was", async () => {
     await atSize(390);
-    // A rise slow enough to press its title row in the middle of it.
     document.documentElement.style.setProperty("--ui-dur-slow", "3000ms");
     onTestFinished(() => {
       document.documentElement.style.removeProperty("--ui-dur-slow");
@@ -551,7 +503,6 @@ describe("a moving sheet", () => {
     render(() => <UncontrolledSheet />);
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
     const el = await vi.waitFor(sheet, { timeout: 3000 });
-    // Far enough up that its title row is on screen, still rising.
     await vi.waitFor(
       () => {
         const y = offset(el);
@@ -560,8 +511,6 @@ describe("a moving sheet", () => {
       },
       { timeout: 3000, interval: 1 },
     );
-    // Stamped now, not after the last case's touches, so the press lands on the
-    // title row where it is rather than where the row will have risen to.
     clock = 0;
     const f = finger();
     await f.down(handle(el));
@@ -572,8 +521,6 @@ describe("a moving sheet", () => {
     expect(Math.abs(offset(el) - caught), "it went on rising under the finger").toBeLessThan(0.5);
     await f.by(30, 3);
     expect(Math.abs(offset(el) - (caught + 30))).toBeLessThanOrEqual(1);
-    // Past a quarter of its height, a lift would close it; a cancelled touch
-    // sends it back.
     await cdp().send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
     await atRest(el);
   });
@@ -587,9 +534,6 @@ describe("a moving sheet", () => {
     await f.up(150);
     await wait(45);
     expect(offset(el), "it had already landed").toBeGreaterThan(1);
-    // The mouse pressed straight away over the moving button, through the
-    // DevTools protocol: Playwright's click would wait for it to stop, and so
-    // for the return to land.
     const stay = toTop(centre(screen.getByText("Stay")));
     await cdp().send("Input.dispatchMouseEvent", {
       type: "mousePressed",
@@ -608,8 +552,6 @@ describe("a moving sheet", () => {
     expect(el.hasAttribute("data-closed"), "Cancel did not close it").toBe(true);
     expect(owned(el)).toEqual(NOTHING_OWNED);
     expect(getComputedStyle(el).transitionDuration.split(",")[0]).toBe("0.2s");
-    // The slide that runs is the class's, started from where the sheet was,
-    // not one the return had already timed.
     await frames(1);
     const slide = el
       .getAnimations()
@@ -645,7 +587,6 @@ describe("a moving sheet", () => {
     await g.down(centre(leave));
     await g.up(40);
     await atRest(el);
-    // A desktop Chromium holds a tap's click back for a double tap.
     await vi.waitFor(() => expect(leaves, "the tap's click was swallowed").toBe(1), {
       timeout: 1000,
     });
@@ -660,7 +601,6 @@ describe("a sheet whose body scrolls", () => {
     const box = el.getBoundingClientRect();
     const x = box.left + box.width / 2;
 
-    // Up inside the list: the list scrolls, the sheet stays.
     const f = finger();
     await f.down({ x, y: box.bottom - 160 });
     let moved = 0;
@@ -672,7 +612,6 @@ describe("a sheet whose body scrolls", () => {
     const scrolled = el.scrollTop;
     await page.screenshot({ path: shot("tall-scrolled-390-light") });
 
-    // Down inside the scrolled list: it scrolls back, the sheet stays.
     const g = finger();
     await g.down({ x, y: box.top + 300 });
     await g.by(96, 12, 16, () => (moved = Math.max(moved, Math.abs(offset(el)))));
@@ -681,7 +620,6 @@ describe("a sheet whose body scrolls", () => {
     expect(el.scrollTop).toBeLessThan(scrolled);
     expect(moved, "a drag in a scrolled list moved the sheet").toBeLessThan(0.5);
 
-    // The title row drags it, however far the list is scrolled.
     const before = el.scrollTop;
     const h = finger();
     await h.down(handle(el));
@@ -924,8 +862,6 @@ describe("a drag the browser takes back", () => {
     expect(Math.abs(offset(el) - first), "the second finger moved the sheet").toBeLessThanOrEqual(
       1,
     );
-    // A mouse is a primary pointer of its own: pressed and moved while the
-    // finger holds the sheet, it moves nothing either.
     const m = toTop({ x: one.x - 60, y: one.y + 20 });
     await cdp().send("Input.dispatchMouseEvent", {
       type: "mousePressed",
@@ -1043,8 +979,6 @@ describe("under reduced motion", () => {
     });
     expect(worst).toBeLessThanOrEqual(1);
     await f.up(150);
-    // A short drag dips: out where it is, to rest unseen, back in. Nothing
-    // is ever drawn between the two places.
     const seen: { y: number; o: number }[] = [];
     const deadline = performance.now() + 600;
     while (performance.now() < deadline) {
@@ -1062,7 +996,6 @@ describe("under reduced motion", () => {
     await atRest(el);
     expect(opacity(el)).toBe(1);
 
-    // A long one closes by fading where it was let go.
     const g = finger();
     await g.down(handle(el));
     await g.by(height * 0.5, 20);

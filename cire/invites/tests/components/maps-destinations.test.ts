@@ -1,7 +1,3 @@
-/**
- * What "Open in maps" offers: Google Maps, Apple Maps and Waze for the venue,
- * with the organiser's own link in place of the app it belongs to.
- */
 import { describe, it, expect } from "vitest";
 
 import { resolveMapsUrl } from "../../src/components/event-details";
@@ -22,7 +18,6 @@ describe("mapsDestinations", () => {
     mapsDestinations(e).map((d) => d.label);
 
   it("offers Google Maps, Apple Maps and Waze for the venue, the query escaped for each", () => {
-    // Characters that would end or split a query string unescaped.
     const address = "12 Banksia Lane & Co, #2 / Strathfield?";
     expect(mapsDestinations({ ...base, address })).toEqual([
       { label: "Google Maps", href: google(address) },
@@ -41,8 +36,6 @@ describe("mapsDestinations", () => {
     ]);
   });
 
-  // The organiser's own pin — an entrance, a car park — is better than a
-  // search, so it takes the place of the provider whose link it is.
   it.each([
     ["Google Maps", "https://maps.google.com/?q=Strathfield+Town+Hall"],
     ["Google Maps", "https://www.google.com/maps/place/Strathfield+Town+Hall"],
@@ -84,8 +77,6 @@ describe("mapsDestinations", () => {
     "https://www.google.com/search?q=strathfield",
     "https://notgoogle.com/maps/place/x",
     "https://google.com.evil/maps/x",
-    // `com.de` and `co.de` are ordinary domains, anyone's to register: only
-    // the country domains whose second level its registry runs are Google's.
     "https://maps.google.com.de/x",
     "https://maps.google.co.de/x",
     "https://apple.com/maps",
@@ -134,8 +125,6 @@ describe("mapsDestinations", () => {
     ).toEqual([]);
   });
 
-  // `hasVenue` and the row's `Show` ask `resolveMapsUrl`; the row's contents
-  // come from here. The two must agree, or the row shows with nothing in it.
   it("has somewhere to go exactly when resolveMapsUrl does", () => {
     const cases = [
       { mapsUrl: null, address: null, venueName: null },

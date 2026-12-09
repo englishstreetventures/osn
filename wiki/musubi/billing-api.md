@@ -41,6 +41,8 @@ table; they ask the Worker over a Cloudflare service binding.
 | Stack | `musubi/infra`, logical id `BillingApi` on every stage |
 | Entry | [`src/entry.ts`](../../musubi/billing-api/src/entry.ts): the handler, `BillingService`, and `BillingErasure`, which serves `forget` alone |
 
+`src/entry.ts` stays apart from `src/index.ts` because it imports `cloudflare:workers`, which exists only on workerd. Tests import `index.ts` and `service.ts`; the `BillingService` class only forwards to `service.ts`. `BillingService` is the entrypoint name every product binds to.
+
 ## The calls
 
 A product binds `BillingService` with `serviceBinding(BILLING_SERVICE)` from
@@ -150,6 +152,8 @@ read -s -x -P "Stripe key: " STRIPE_SECRET_KEY; and bun run --cwd shared/billing
 ```
 
 Without `--apply` it is a dry run and changes nothing; the owner runs it.
+
+Plan amounts reach Stripe only through this sync. At run time Stripe holds the truth, and `checkout` names a price by its lookup key. A changed amount takes a new versioned lookup key (`_v2`, as `src/plans.ts` asks). A plan id names its Stripe product, `billing_<id>`, so a plan id never changes once synced.
 
 ## The public route
 

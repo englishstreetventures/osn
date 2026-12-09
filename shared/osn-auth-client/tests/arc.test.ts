@@ -6,24 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OSN_ARC_JWKS_PATH, peekArcIssuer, verifyOsnArcToken } from "../src/arc";
 import { clearJwksCache, resolvePublicKeyForKid } from "../src/jwks-cache";
 
-/**
- * `verifyOsnArcToken` admits a token osn-api signed for this app, with a scope
- * the route needs and this app lets osn-api use, under a key osn-api
- * publishes. Every other token is refused, and one whose kid fails its MAC is
- * refused before anything is fetched.
- */
-
 const ISSUER = "https://id.osn.test";
 const JWKS_URL = `${ISSUER}${OSN_ARC_JWKS_PATH}`;
-/** `OSN_ARC_KID_SECRET`'s stand-in. */
 const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
-/** `INTERNAL_SERVICE_SECRET`'s stand-in: no key-id MAC is keyed from it. */
 const SERVICE_SECRET = "test-internal-secret-of-32-chars!";
 const AUDIENCE = "zap-api";
 const SCOPE = "account:erase";
 const ALLOWED = new Set(["account:erase", "account:export"]);
 
-/** What osn-api or an app can hold for the kid MAC. */
 const HOLDS = {
   nothing: { kidSecret: undefined },
   "the kid secret": { kidSecret: KID_SECRET },
@@ -32,23 +22,13 @@ const HOLDS = {
 
 let published: Record<string, unknown>[];
 let fetches: number;
-/** When set, osn-api's key list answers 429, as its budget does to a caller over it. */
 let refuseFetches: boolean;
-/** When set, osn-api answers as its code before key-by-id did: the whole list, whatever is asked. */
 let wholeList: boolean;
-/** The `kid` each fetch asked for, as osn-api received it; null for a fetch that asked for none. */
 let asks: (string | null)[];
-/** Settles every fetch held while it is set. */
 let hold: Promise<void> | null;
 
-/** The longest a kid's expiry may sit ahead, as osn-api reads an ask. */
 const MAX_KEY_LIFE_SECONDS = 4 * 3_600 + 300;
 
-/**
- * osn-api's answer to an ask, as its route gives it: the keys published under
- * the ask's `<uuid>.<expiry>`, and none for an ask osn-api cannot read. It
- * checks no MAC here; osn-api's own tests do.
- */
 function answer(ask: string | null): Record<string, unknown>[] {
   if (ask === null || wholeList) return published;
   const id = readArcKeyAsk(ask, Math.floor(Date.now() / 1000), MAX_KEY_LIFE_SECONDS);
@@ -68,10 +48,6 @@ async function osnKey(
   return { privateKey: pair.privateKey, kid, jwk };
 }
 
-/**
- * `key` under a 4-part kid, as an earlier osn-api minted one: its MAC under
- * the kid secret, then a MAC-shaped part this app holds no key for.
- */
 function withSecondMac(key: Awaited<ReturnType<typeof osnKey>>) {
   const kid = `${key.kid}.${crypto.randomUUID().replace(/-/g, "").slice(0, 22)}`;
   return { ...key, kid, jwk: { ...key.jwk, kid } };
@@ -238,7 +214,6 @@ describe("verifyOsnArcToken", () => {
         crypto.randomUUID(),
         await mintArcKid(HOLDS["the kid secret"], now - 1),
         await mintArcKid(HOLDS["another value"], now + 3600),
-        // A MAC keyed from the service secret's value passes no app.
         await mintArcKid({ kidSecret: SERVICE_SECRET }, now + 3600),
       ]) {
         expect(await verify(await token({ privateKey: key.privateKey, kid }))).toEqual({
@@ -305,18 +280,12 @@ describe("verifyOsnArcToken", () => {
   });
 });
 
-/**
- * What osn-api holds and what an app holds. Each cell: does the app admit
- * osn-api's real key, and does it fetch before deciding?
- */
 describe("osn-api's key ids and the secret each side holds", () => {
   type Holds = keyof typeof HOLDS;
   const cells: readonly (readonly [Holds, Holds, boolean])[] = [
     ["the kid secret", "nothing", true],
     ["the kid secret", "the kid secret", true],
     ["the kid secret", "another value", false],
-    // An osn-api holding no secret, as a local run may: its bare kids pass
-    // only an app that checks nothing.
     ["nothing", "nothing", true],
     ["nothing", "the kid secret", false],
   ];
@@ -328,7 +297,6 @@ describe("osn-api's key ids and the secret each side holds", () => {
       published.push(key.jwk);
       const verdict = await verify(await token(key), HOLDS[appHolds]);
       expect(verdict).toEqual(admitted ? { ok: true } : { ok: false, reason: "unknown_issuer" });
-      // Refused before any fetch; admitted after exactly one.
       expect(fetches).toBe(admitted ? 1 : 0);
     },
   );
@@ -359,11 +327,6 @@ describe("osn-api's key ids and the secret each side holds", () => {
     expect(fetches).toBe(0);
   });
 
-  /**
-   * A published 4-part kid carries a MAC part the app holds no key for, and
-   * anyone can replace that part. Each copy passes the check; none may cost a
-   * fetch the real kid would not, or the copies would spend the key-list budget.
-   */
   const copies = async (kid: string, count: number) => {
     const signer = await generateKeyPair("ES256");
     const out: string[] = [];
@@ -424,13 +387,6 @@ describe("peekArcIssuer", () => {
   });
 });
 
-/**
- * The app asks osn-api for the one key a token names
- * (`<issuer>/.well-known/arc-jwks.json?kid=<ask>`), never the whole list, and
- * the ask holds no part of the kid the app could not verify unless it is
- * shaped as osn-api writes one: a sender who replaces that part cannot make
- * osn-api refuse the ask, and so cannot mark the real key unknown.
- */
 describe("asking osn-api for one key", () => {
   it.each(["nothing", "the kid secret"] as const)(
     "an app holding %s asks by kid, and admits the key osn-api answers",
@@ -463,7 +419,6 @@ describe("asking osn-api for one key", () => {
     expect(fetches).toBe(0);
   });
 
-  /** A copy of `kid` with its unverified 4th part replaced by `junk`, signed by a key that is not osn-api's. */
   const copyOf = async (kid: string, junk: string) => {
     const signer = await generateKeyPair("ES256");
     const parts = kid.split(".");
@@ -537,7 +492,6 @@ describe("asking osn-api for one key", () => {
     try {
       const first = verify(header);
       await vi.waitFor(() => expect(fetches).toBe(1));
-      // The answer takes ten seconds to come back.
       clock.mockReturnValue(start + 10_000);
       release();
       expect(await first).toEqual({ ok: true });

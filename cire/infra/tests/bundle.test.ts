@@ -16,13 +16,11 @@ afterAll(removeEvaluations);
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
 const cireApiWrangler = fileURLToPath(new URL("../../api/wrangler.toml", import.meta.url));
 
-/** Workers Free's limit on a Worker's compressed size: 3 MiB. */
 const FREE_LIMIT = 3 * 1024 * 1024;
 
 const textOf = (content: string | Uint8Array): string =>
   typeof content === "string" ? content : new TextDecoder().decode(content);
 
-/** A Durable Object namespace binding whose class this Worker hosts: no script name. */
 const isHostedDurableObject = (binding: unknown): binding is { readonly className: string } =>
   typeof binding === "object" &&
   binding !== null &&
@@ -36,13 +34,10 @@ describe("cire-api's bundle", () => {
     const props = resourcesOf(evaluation).CireApi?.Props;
     if (props?.main === undefined) throw new Error("cire-api declares no main");
     const main = props.main;
-    // The stack bundles cire-api from the entry its Wrangler config names.
     const wrangler = Bun.TOML.parse(readFileSync(cireApiWrangler, "utf8")) as { main: string };
     expect(resolve(packageDir, main)).toBe(resolve(dirname(cireApiWrangler), wrangler.main));
     expect(props.bundle).toBe(true);
 
-    // What the Worker provider does for a bundled Worker declared by props
-    // alone (`@alchemy.run/cloudflare` src/Workers/WorkerProvider.ts, prepareBundle).
     const bundle = await Effect.runPromise(
       Effect.gen(function* () {
         const bundler = yield* WorkerBundle;
@@ -60,13 +55,10 @@ describe("cire-api's bundle", () => {
     const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
     expect(modules.length).toBeGreaterThan(0);
 
-    // Cloudflare refuses an upload whose bindings name a class the main
-    // module does not export, and Alchemy runs no dry run that would say so.
     const hosted = Object.values(props.env ?? {}).flatMap((binding) =>
       isHostedDurableObject(binding) ? [binding.className] : [],
     );
     expect(hosted).toEqual(["TopicHub"]);
-    // Alchemy's BundleOutput puts the entry first (alchemy src/Bundle/Bundle.ts).
     const [entry] = bundle.files;
     const exported = new Bun.Transpiler({ loader: "js" }).scan(textOf(entry.content)).exports;
     expect(hosted.filter((className) => !exported.includes(className))).toEqual([]);
@@ -75,8 +67,6 @@ describe("cire-api's bundle", () => {
       .map((file) => file.path);
     expect(naming).toEqual([]);
 
-    // Workers Free refuses a Worker over 3 MiB compressed, and Alchemy
-    // uploads every file the bundle holds, source maps included.
     const gzipBytes = bundle.files.reduce(
       (sum, file) => sum + gzipSync(file.content).byteLength,
       0,

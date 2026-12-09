@@ -1,10 +1,3 @@
-/**
- * The in-process coordination bundle: every store keeps its state in this
- * process's memory. Right for the Bun dev server, the OpenAPI generator and
- * tests, where there is one process; wrong for a Worker, where every isolate
- * would keep its own counters.
- */
-
 import { createDefaultAccountErasureRateLimiters } from "../../routes/account-erasure";
 import {
   createDefaultAuthRateLimiters,

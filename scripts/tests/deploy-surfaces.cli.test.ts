@@ -1,8 +1,3 @@
-// Runs scripts/deploy-surfaces.ts the way deploy.yml's `changes` job does, in
-// real git repositories: a push diff, a dispatch, and a base git cannot diff
-// against. The step's only product is the lines it appends to $GITHUB_OUTPUT,
-// so that file is what these read.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,7 +33,6 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Write `files`, commit them, and return the new commit's SHA. */
 async function commit(repo: string, files: Record<string, string>): Promise<string> {
   for (const [path, content] of Object.entries(files)) {
     await mkdir(dirname(join(repo, path)), { recursive: true });
@@ -218,9 +212,6 @@ test("changedFiles lists both paths of a moved file, so the surface it left rede
   });
 });
 
-// A file's name can hold any byte but NUL and `/`. Each surface's paths match
-// the name as written, and so does the production planner, which reads names
-// NUL-separated (scripts/version-bump.ts): dev has to read them the same way.
 const ODD_NAMES = [
   "cire/landing/src/my page.astro",
   "cire/landing/src/café.astro",
@@ -232,8 +223,6 @@ const ODD_NAMES = [
 
 test("changedFiles lists each name as written, whatever bytes it holds", async () => {
   await withRepo(async (repo) => {
-    // git's own default, whatever the machine running the test sets: it is
-    // what quotes a non-ASCII name.
     await git(repo, "config", "core.quotepath", "true");
     const a = await commit(repo, { "README.md": "1" });
     const b = await commit(repo, Object.fromEntries(ODD_NAMES.map((name) => [name, "1"])));
@@ -241,8 +230,6 @@ test("changedFiles lists each name as written, whatever bytes it holds", async (
   });
 });
 
-// The runner trims a log line's leading whitespace, then reads a line that
-// starts with `::` as a workflow command; it splits lines on \n and \r only.
 test("a file's name cannot write a workflow command into the run log", async () => {
   await withRepo(async (repo, output) => {
     const before = await commit(repo, { "README.md": "1" });
@@ -259,7 +246,6 @@ test("a file's name cannot write a workflow command into the run log", async () 
       { GITHUB_OUTPUT: output },
     );
     expect(exitCode).toBe(0);
-    // .NET's whitespace, which the runner trims: JavaScript's, and U+0085.
     const trimmed = (line: string) => line.replace(/^[\s\u0085]+/, "");
     const commands = stdout.split(/\r?\n|\r/).filter((line) => trimmed(line).startsWith("::"));
     expect(commands).toEqual([]);
@@ -305,7 +291,6 @@ test("isAncestor answers for commit SHAs only", async () => {
     expect(isAncestor(a, b, repo)).toBe(true);
     expect(isAncestor(b, a, repo)).toBe(false);
     expect(isAncestor(a, a, repo)).toBe(true);
-    // A ref name or an option is not a SHA, even where git would resolve it.
     expect(isAncestor(a, "main", repo)).toBe(false);
     expect(isAncestor("--help", b, repo)).toBe(false);
   });

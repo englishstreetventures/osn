@@ -3,17 +3,8 @@ import { describe, expect, test } from "vitest";
 
 import { DELETION_APP_HOSTS, musubiDeclaration, musubiProductionApis } from "../src/declaration";
 
-/**
- * osn-api's account deletion must reach every app a tier runs: on dev and on
- * production, each app with an API Worker gets that Worker's origin, and each
- * app with none is declared absent, so osn-api skips it rather than holding
- * every deletion. When an app gains an API host, this fails until osn-api is
- * given its address.
- */
-
 const URL_VARS = { pulse: "PULSE_API_URL", zap: "ZAP_API_URL", cire: "CIRE_API_URL" } as const;
 
-/** The `StageHosts` key an app's API Worker would have. */
 const API_HOST_KEYS = { pulse: "pulseApi", zap: "zapApi", cire: "cireApi" } as const;
 
 const APPS = ["pulse", "zap", "cire"] as const;
@@ -49,7 +40,6 @@ describe("where osn-api's account deletion reaches each app", () => {
         const host = (hosts as unknown as Readonly<Record<string, string | undefined>>)[
           API_HOST_KEYS[app]
         ];
-        // No API Worker for the app on this tier: no address, and skipped.
         return host === undefined
           ? { app, url: undefined, absent: true }
           : { app, url: `https://${host}`, absent: false };
@@ -65,8 +55,6 @@ describe("where osn-api's account deletion reaches each app", () => {
   test.each(tiers)(
     "on %s, Musubi may send a person back only to cire's organiser portal",
     (_tier, hosts, vars) => {
-      // osn-api pins a cire step-up request's return to this origin; unset on a
-      // deployed tier, a person could not remove their Cire data at all.
       expect(vars.CIRE_ORGANISER_ORIGIN).toBe(`https://${hosts.cireHost}`);
     },
   );

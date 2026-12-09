@@ -160,11 +160,6 @@ export class CapacityExceeded extends Data.TaggedError("CapacityExceeded")<{
   requiredTier: Tier | null;
 }> {}
 
-/**
- * The wedding's guest cap as a scalar SQL subquery, read from its tier in the
- * statement that uses it. `weddings` is named by its own table, so the
- * subquery reads the same row whatever the statement around it selects from.
- */
 function guestCapSql(weddingId: string): SQL<number> {
   const ceilings = TIERS.filter((tier) => tier !== "ivory").map(
     (tier) => sql`WHEN ${tier} THEN ${TIER_GUEST_CAP[tier]}`,
@@ -190,26 +185,14 @@ export function roomForOneMoreGuest(weddingId: string): SQL {
   return sql`${realGuestCountSql(weddingId)} < ${guestCapSql(weddingId)}`;
 }
 
-/**
- * `table.column`, spelled out. Drizzle writes a column interpolated into `sql`
- * without its table when the fragment sits in a select list, and `id` then
- * names more than one table; a qualified name reads the same column wherever
- * the fragment is used.
- */
 function qualified(table: SQLiteTable, column: Column): SQL {
   return sql`${sql.identifier(getTableName(table))}.${sql.identifier(column.name)}`;
 }
 
-/**
- * Real guests on a wedding as a scalar SQL subquery: the synthetic host-preview
- * family is excluded, and a plus-one counts. Its columns are qualified, so it
- * is safe in a select list as well as a WHERE.
- */
 function realGuestCountSql(weddingId: string): SQL<number> {
   return sql<number>`(SELECT count(*) FROM ${guests} INNER JOIN ${families} ON ${qualified(guests, guests.familyId)} = ${qualified(families, families.id)} WHERE ${qualified(families, families.weddingId)} = ${weddingId} AND ${qualified(families, families.kind)} <> 'host')`;
 }
 
-/** Count real guests on a wedding, EXCLUDING the synthetic host-preview family. */
 function countGuests(db: Db, weddingId: string): Effect.Effect<number, never, never> {
   return dbQuery(() =>
     db
@@ -221,8 +204,6 @@ function countGuests(db: Db, weddingId: string): Effect.Effect<number, never, ne
   ).pipe(Effect.map((rows) => (rows[0]?.n as number) ?? 0));
 }
 
-/** The wedding's tier and its real guest count, in one statement. A wedding
- *  that does not exist reads as Ivory with no guests. */
 function tierAndGuestCount(
   db: Db,
   weddingId: string,
@@ -249,21 +230,6 @@ interface TierGrant {
   grantedBy: string;
 }
 
-/**
- * The grant as a STATEMENT, for a caller folding it into a batch. The upgrade
- * settle commits it with its sales row and status flip in one D1 round trip;
- * `grant` runs exactly this, so the two cannot drift.
- *
- * ONLY EVER UP. The UPDATE matches a wedding only while its tier ranks below
- * `tier`, so a Crimson wedding granted Gold — a late webhook for an older
- * purchase, or an operator's mistake — keeps Crimson and its attribution, and
- * a replayed grant changes nothing. Lowering a tier is a deliberate operator
- * decision, made with `scripts/grant-tier.ts --lower`.
- *
- * `onlyIf` is a further condition for a caller batching the grant beside the
- * write that decides it: the upgrade settle raises a wedding only while the
- * purchase reads `succeeded`, checked in the same statement that raises it.
- */
 function tierGrantStatement(
   db: Db,
   weddingId: string,
@@ -284,13 +250,13 @@ function tierGrantStatement(
     );
 }
 
+// DEFER: the wedding list carries legacy entitlement keys until englishstreetventures/osn#1315 lands.
 /**
  * The legacy entitlement keys a tier stands for, plus `premium_templates`
  * when the wedding holds that row. The wedding list still carries them so a
  * portal build that reads keys rather than `tier` locks exactly what the tier
  * leaves locked.
  */
-// Removed by englishstreetventures/osn#1315.
 export function legacyEntitlementKeys(tier: Tier, holdsPremiumTemplates: boolean): string[] {
   const keys: string[] =
     tier === "crimson"
@@ -365,7 +331,6 @@ export const tierService = {
     knownTier?: Tier,
   ): Effect.Effect<boolean, never, DbService> {
     return Effect.gen(function* () {
-      // A tier the rule admits with no row costs no statement.
       if (knownTier !== undefined && mayUsePremiumTemplates(knownTier, false)) return true;
       const db = yield* DbService;
       if (knownTier !== undefined) {

@@ -43,7 +43,6 @@ export function createDraggable(id: Id): Sortable {
     isActiveDraggable,
     dragActivators: {
       onPointerDown: (event: PointerEvent) => {
-        // Primary button only, as for a sortable row.
         if (event.button !== 0) return;
         registry.startDrag(id, event);
       },

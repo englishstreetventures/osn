@@ -75,18 +75,14 @@ export function createApp(options: AppOptions = {}) {
     deletionRecordBucket = null,
   } = options;
 
-  return (
-    // `aot: false` — Elysia's ahead-of-time compilation builds handlers via
-    // `new Function`, which Cloudflare Workers forbid (no dynamic code eval).
-    new Elysia({ aot: false })
-      .use(corsOrigins ? cors({ origin: corsOrigins, credentials: true }) : cors())
-      .use(observabilityPlugin())
-      .use(healthRoutes({ serviceName: SERVICE_NAME }))
-      .get("/", () => ({ status: "ok", service: SERVICE_NAME }))
-      .use(createChatsRoutes(dbLayer, verification, undefined, rateLimiters))
-      .use(createInternalRoutes(dbLayer, verification, deletionRecords))
-      .use(createDeletionReplayRoutes(deletionRecordBucket, dbLayer))
-  );
+  return new Elysia({ aot: false })
+    .use(corsOrigins ? cors({ origin: corsOrigins, credentials: true }) : cors())
+    .use(observabilityPlugin())
+    .use(healthRoutes({ serviceName: SERVICE_NAME }))
+    .get("/", () => ({ status: "ok", service: SERVICE_NAME }))
+    .use(createChatsRoutes(dbLayer, verification, undefined, rateLimiters))
+    .use(createInternalRoutes(dbLayer, verification, deletionRecords))
+    .use(createDeletionReplayRoutes(deletionRecordBucket, dbLayer));
 }
 
 export type App = ReturnType<typeof createApp>;

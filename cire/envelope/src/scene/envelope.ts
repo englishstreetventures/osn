@@ -1,9 +1,3 @@
-/**
- * The paper envelope: a pocket, a top flap hinged on the pocket's top edge,
- * and a soft shadow. Flat layers, so they are drawn without depth testing in a
- * fixed order (`LAYER`); only the seal tests depth, among its own pieces.
- */
-
 import {
   BackSide,
   FrontSide,
@@ -115,7 +109,6 @@ function sheet(
   return mesh;
 }
 
-/** Sets the layer of everything riding the flap, by whether it now faces away. */
 function layerFlap(flap: Object3D, open: boolean): void {
   flap.traverse((object) => {
     const layers = object.userData["layers"] as { closed: number; open: number } | undefined;
@@ -145,8 +138,6 @@ export function buildEnvelope(
   );
   group.add(pocket);
 
-  // The flap hangs from its hinge on the top edge. Its outer face looks at the
-  // guest while it is closed; turned past upright, its liner does.
   const flap = new Group();
   flap.position.set(0, height / 2, 0.5);
   const outer = sheet(
@@ -170,8 +161,6 @@ export function buildEnvelope(
   group.add(flap);
 
   let isOpen = false;
-  // The envelope's own sheets, once. The seal rides in `group` too, and owns
-  // its materials: their opacity and their disposal are the seal's.
   const sheets = [shadow, pocket, outer, inner];
   const materials = sheets.map((mesh) => mesh.material as Material);
   let opacity = 1;

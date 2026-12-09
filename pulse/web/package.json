@@ -1,6 +1,6 @@
 {
   "name": "@pulse/web",
-  "version": "0.24.148",
+  "version": "0.24.151",
   "private": true,
   "description": "Pulse - Events platform for OSN",
   "type": "module",
@@ -16,8 +16,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "bun check --no-script",
-    "test": "bunx --bun vitest --project unit",
-    "test:run": "bunx --bun vitest run --project unit",
+    "test": "bunx --bun vitest --project 'unit*'",
+    "test:run": "bunx --bun vitest run --project 'unit*'",
     "test:browser": "bunx --bun vitest run --project browser"
   },
   "dependencies": {

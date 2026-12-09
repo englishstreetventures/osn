@@ -3,24 +3,7 @@ import { onMount, type Accessor } from "solid-js";
 import type { ClaimResult } from "./types";
 import { isValidClaimResponse } from "./utils";
 
-/**
- * A NON-credential, site-scoped marker that this browser has claimed at some
- * point — the "gating hint" that keeps the restore off first-time visitors.
- *
- * It exists because the real credential is invisible here: `cire_session` is
- * HttpOnly and host-scoped to the API origin, so the guest site cannot tell a
- * returning household from a stranger and would otherwise fire a guaranteed-401
- * request on every single invite page load. Workers Free is 100k requests/day
- * ACCOUNT-WIDE across cire-api and osn-api, and that budget is the binding
- * constraint on this stack (see [[wiki/shared/free-tier-limits]]) — so the
- * wasted call is the one line item that scales with page views rather than with
- * guests.
- *
- * It carries no authority whatsoever. Forging it buys an attacker exactly the
- * 401 they would have received anyway; the server still decides everything.
- */
 const CLAIMED_HINT = "cire_claimed";
-/** Matches the session TTL in `cire/api/src/routes/claim.ts` (30 days). */
 const CLAIMED_HINT_MAX_AGE = 30 * 24 * 60 * 60;
 
 /**
@@ -36,10 +19,6 @@ export function hasClaimedHint(): boolean {
   return claimedHintValue() !== null;
 }
 
-/**
- * The hint's value when this browser's claim showed the plus-one prompt. Any
- * other value means it did not.
- */
 const PLUS_ONE_SHOWN = "plus-one";
 
 /**
@@ -88,7 +67,6 @@ function claimedHintValue(): string | null {
  */
 export const CLAIM_SESSION_EVENT = "cire:claim-session";
 
-/** Tell the other islands to re-read their household state. */
 function announceClaimSession(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(CLAIM_SESSION_EVENT));
@@ -109,15 +87,9 @@ function announceClaimSession(): void {
  */
 export function noteClaimed(plusOnePromptShown = false): void {
   if (typeof document === "undefined") return;
-  // `Secure` only over HTTPS — setting it on `http://localhost:4321` would make
-  // the browser drop the cookie, silently disabling the restore in local dev.
   const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  // The value also says whether this claim showed the plus-one prompt
-  // ({@link hasPlusOneHint}). It rides in this cookie, written at this one
-  // moment, so it adds no storage and never extends the hint's life.
   const value = plusOnePromptShown ? PLUS_ONE_SHOWN : "1";
   document.cookie = `${CLAIMED_HINT}=${value}; Path=/; Max-Age=${CLAIMED_HINT_MAX_AGE}; SameSite=Lax${secure}`;
-  // The cookie alone is inert: no other island is watching `document.cookie`.
   announceClaimSession();
 }
 
@@ -125,8 +97,8 @@ export function noteClaimed(plusOnePromptShown = false): void {
  * End the household session: revoke it server-side and drop the local hint so
  * the next visit shows the code form instead of restoring.
  *
- * This is the counterpart the module header's "deliberately no clear()" note
- * carves out. That rationale is about the AMBIGUOUS 401 — where clearing would
+ * This is the one early clear {@link noteClaimed} allows. Its rationale is
+ * about the AMBIGUOUS 401 — where clearing would
  * punish a guest who merely opened someone else's link — and an explicit,
  * user-initiated sign-out is the unambiguous case it excludes.
  *
@@ -139,15 +111,10 @@ export function noteClaimed(plusOnePromptShown = false): void {
  */
 export async function signOut(apiUrl: string): Promise<boolean> {
   clearClaimedHint();
-  // Announced BEFORE the revoke round trip, and whatever it answers — the same
-  // rule the boolean below exists for: a guest on a borrowed phone who taps
-  // "Sign out" must not be left looking at the household's gift-list band.
   announceClaimSession();
   try {
     const res = await fetch(`${apiUrl}/api/claim/signout`, {
       method: "POST",
-      // The whole point: send the household cookie cross-origin so the server
-      // can revoke THIS session. Same-site, so `SameSite=Lax` permits it.
       credentials: "include",
       cache: "no-store",
     });
@@ -157,11 +124,6 @@ export async function signOut(apiUrl: string): Promise<boolean> {
   }
 }
 
-/**
- * Drop the local "this browser has claimed" marker. Only ever called from an
- * explicit sign-out — see {@link signOut} and the module header for why a 401
- * deliberately does not.
- */
 function clearClaimedHint(): void {
   if (typeof document === "undefined") return;
   const secure = window.location.protocol === "https:" ? "; Secure" : "";
@@ -206,21 +168,11 @@ interface SessionRestoreOptions {
  */
 export function createSessionRestore(options: SessionRestoreOptions): void {
   onMount(() => {
-    // The organiser's `?code=` preview deep-link auto-claims in `createClaimCode`
-    // on this same mount. Restoring first would paint a stale guest session for
-    // a beat before the host claim replaced it, so the explicit code wins and
-    // this stays out of the way entirely.
     if (typeof window !== "undefined" && new URL(window.location.href).searchParams.has("code")) {
       return;
     }
     if (options.result()) return;
-    // No hint ⇒ this browser has never claimed here, so a restore could only
-    // ever 401. Skip the request entirely rather than spend an account-wide
-    // Workers invocation to be told what we already know.
     if (!hasClaimedHint()) return;
-    // No slug ⇒ nothing to scope the restore to (unit-test callers, and any
-    // future page that renders the island without a wedding). The server
-    // requires it too and 400s without it; skipping here saves the round trip.
     const slug = options.slug;
     if (!slug) return;
 
@@ -228,34 +180,17 @@ export function createSessionRestore(options: SessionRestoreOptions): void {
       try {
         const url = `${options.apiUrl}/api/claim/session?slug=${encodeURIComponent(slug)}`;
         const res = await fetch(url, {
-          // The whole point: send the household cookie cross-origin. Same-site
-          // (both under `cireweddings.com`), so `SameSite=Lax` permits it.
           credentials: "include",
-          // Never a cached invite — RSVPs and organiser edits both move it.
           cache: "no-store",
         });
-        // 401 covers two cases the client cannot tell apart, deliberately: the
-        // session is dead (expired / invite withdrawn — the server clears the
-        // real cookie), or it is alive but belongs to a DIFFERENT wedding than
-        // this page. So the hint is NOT cleared here: dropping it on the second
-        // case would make a guest who once opened someone else's invite link
-        // retype their code on their own invite forever. A dead session costs
-        // one wasted request per visit until the 30-day hint lapses, which is
-        // much the cheaper of the two errors. Any other non-OK (500, or a 429
-        // from this route's limiter) degrades to the code form the same way.
         if (!res.ok) return;
 
         const data: unknown = await res.json();
         if (!isValidClaimResponse(data)) return;
-        // The guest may have typed their code while this was in flight — their
-        // claim is fresher and already animated in, so never clobber it.
         if (options.result()) return;
 
         options.onRestored(data);
-      } catch {
-        // Offline, or the API is unreachable. The code form stays exactly as it
-        // is today; a failed restore must never block entry by hand.
-      }
+      } catch {}
     })();
   });
 }

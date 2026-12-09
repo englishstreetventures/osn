@@ -61,17 +61,12 @@ interface GuestEmailBoxProps {
 }
 
 const INVALID_ADDRESS = "That doesn’t look like one email address. Please check it.";
-/** After removing an address the hosts added: the API records the opt-out. */
 const REMOVED_HOSTS_NOTE =
   "Removed. Your hosts won’t email that address about the wedding unless you add it again.";
-/** The same removal once RSVPs have closed, when no address can be added. */
 const REMOVED_HOSTS_NOTE_CLOSED = "Removed. Your hosts won’t email that address about the wedding.";
-/** Why there is no form: said in the status region, so the change is announced. */
 const CLOSED_NOTE = "RSVPs have closed, so we can’t take a new email address.";
-/** After removing the guest's own address, which leaves no opt-out to promise on. */
 const REMOVED_OWN_NOTE = "Removed. We’ve deleted that address from your invitation.";
 
-/** Why the save button is unavailable, naming what blocks it; null when nothing does. */
 function blockedReason(address: "empty" | "invalid" | "valid", consented: boolean): string | null {
   const fix =
     address === "empty"
@@ -83,7 +78,6 @@ function blockedReason(address: "empty" | "invalid" | "valid", consented: boolea
   return consented ? `To save, ${fix}.` : `To save, ${fix} and tick the box above.`;
 }
 
-/** What the API's refusal means for the guest, by its `error` code. */
 async function refusalOf(
   res: Response,
 ): Promise<"member" | "closed" | "invalid" | "outdated" | "other"> {
@@ -106,20 +100,10 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   const [consent, setConsent] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  // The status region's text: the note after a removal, until the next save.
-  // Only a save leads back to a stored address, so it is the one that clears it.
   const [note, setNote] = createSignal("");
-  // The server refused a save because RSVPs have closed, whatever this page's
-  // clock says: its verdict is the one that counts.
   const [serverClosed, setServerClosed] = createSignal(false);
-  // The address this seat removed while RSVPs were closed: the one save the
-  // API still takes after the deadline is this one, which undoes the removal.
-  // Held on this page only; a reload forgets it.
   const [removedAddress, setRemovedAddress] = createSignal<string | null>(null);
   const isClosed = () => props.closed === true || serverClosed();
-  // What the status region says: the removal's note, else why there is no form.
-  // After a removal while closed, the note keeps the reason beside it, since
-  // the removal also takes away the form.
   const status = () =>
     note() !== ""
       ? isClosed()
@@ -129,17 +113,12 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
         ? CLOSED_NOTE
         : "";
 
-  // Set when the guest leaves the field or presses the blocked save button;
-  // cleared once the address is valid or empty. The field's own error waits
-  // for it, so a half-typed address is not called wrong mid-word.
   const [touched, setTouched] = createSignal(false);
 
   const address = (): "empty" | "invalid" | "valid" =>
     draft().trim() === "" ? "empty" : parseGuestEmail(draft()) === null ? "invalid" : "valid";
   const blocked = () => blockedReason(address(), consent());
   const showInvalid = () => touched() && address() === "invalid";
-  // The server refused an address the browser had passed: the line under the
-  // box says so, and it is the field's to fix.
   const refused = () => error() === INVALID_ADDRESS;
   const describedBy = () =>
     [showInvalid() ? invalidId : undefined, refused() ? errorId : undefined]
@@ -148,16 +127,9 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   let section: HTMLElement | undefined;
   let heading: HTMLHeadingElement | undefined;
   let input: HTMLInputElement | undefined;
-  // Each view replaces the button that was pressed, so focus moves on with
-  // the view rather than falling to the page: to the field when editing
-  // starts, to the heading once a save or a removal lands.
-  // `quiet` is a pointer's move, drawn without the keyboard's ring.
   const focusAfterRender = (target: () => HTMLElement | undefined, quiet = false) =>
     queueMicrotask(() => moveFocus(target(), quiet));
 
-  // The deadline passing takes the form from under a guest who may be typing:
-  // focus would fall to the page, so it moves to the heading, which sits above
-  // the status line that says why.
   createEffect(
     on(isClosed, (closed, was) => {
       if (!closed || was !== false) return;
@@ -258,7 +230,6 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
             : REMOVED_HOSTS_NOTE
           : REMOVED_OWN_NOTE,
       );
-      // Closed, the form that follows offers this address back and no other.
       setRemovedAddress(isClosed() ? removed : null);
       setDraft(isClosed() && removed !== null ? removed : "");
       setConsent(false);
@@ -286,8 +257,6 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
       >
         Wedding emails
       </h3>
-      {/* Mounted for the box's whole life, empty until a removal lands: a live
-          region inserted already holding its text is not reliably announced. */}
       <output
         class="text-text-muted text-ui-sm leading-ui-normal block font-light"
         classList={{
@@ -364,17 +333,11 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
               <span
                 class="flex flex-wrap items-center gap-2"
                 onClick={(e) => {
-                  // `Button` swallows the press without calling `onClick`, so the
-                  // press is read here, as it bubbles from the blocked button.
                   if (blocked() !== null && e.target.closest("button[type=submit]")) {
                     setTouched(true);
                   }
                 }}
               >
-                {/* `aria-disabled`, not `disabled`, while the address or the
-                  consent blocks it: the button keeps its tab stop and its
-                  reason, and `Button` swallows the press. Natively disabled
-                  only while the request is in flight. */}
                 <Button
                   type="submit"
                   variant="cta"

@@ -15,12 +15,6 @@ beforeEach(() => {
   __resetModuleRowsStore();
 });
 
-/**
- * The counts behind the locked Budget, Checklist and Registry cards. Each card mounts on
- * every open, on the rail and in the sheet, and every request spends the
- * owner's per-user export allowance, so the wedding is asked once. Dropping a
- * wedding is covered with every other store in `wedding-caches.test.ts`.
- */
 describe("module-rows-store", () => {
   it("is empty until the counts load", () => {
     expect(moduleRowsAccessor("wed_a")()).toBeNull();

@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 
 import { createTurnstileVerifier, siteverify, SITEVERIFY_URL, type FetchLike } from "../src/index";
 
-/** Build a stub `fetch` that records its call and returns a canned response. */
 function stubFetch(
   body: unknown,
   init: { ok?: boolean; status?: number } = {},

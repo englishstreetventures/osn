@@ -27,9 +27,6 @@ import { failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
-// Seeded families (cire/db/seed/data/guests.ts):
-//   TESTONE-IVY-AA11 Testfamily → Ada
-//   TESTTWO-OAK-BB22 Sampleton  → Bo, Cleo, Dot
 const TESTFAMILY = "TESTONE-IVY-AA11";
 const SAMPLETON = "TESTTWO-OAK-BB22";
 const IP = "203.0.113.9";
@@ -88,7 +85,6 @@ function guestId(db: TestDb, firstName: string): string {
   return row.id;
 }
 
-/** A Sampleton session that has said it is `firstName`. */
 async function answeringAs(app: App, db: TestDb, firstName: string): Promise<string> {
   const cookie = await claim(app, SAMPLETON);
   const res = await call(app, "POST", "/api/claim/member", cookie, {
@@ -132,11 +128,6 @@ const NOTHING_STORED = {
   attestedBy: null,
 };
 
-/**
- * Store `address` on the seat as the hosts would, with its hash. `attestedBy`
- * null is a hosts' address whose attesting organiser is no longer named (their
- * erasure, or a revert after they left the wedding).
- */
 async function hostsAdded(
   db: TestDb,
   id: string,
@@ -156,7 +147,6 @@ async function hostsAdded(
     .run();
 }
 
-/** Every row of the wedding's suppression list. */
 function optOuts(db: TestDb) {
   return db
     .select({
@@ -185,8 +175,6 @@ describe("guest email routes — refusals", () => {
     expect(emailRow(db, guestId(db, "Cleo"))).toEqual(NOTHING_STORED);
   });
 
-  // The organiser's preview household is not a guest seat: nobody there can
-  // consent to anything, even with a body crafted around the hidden box.
   it("refuses the host preview household", async () => {
     const { db, app } = buildApp();
     const { publicId } = await Effect.runPromise(
@@ -207,9 +195,6 @@ describe("guest email routes — refusals", () => {
     expect(emailRow(db, hostSeat!.id)?.email).toBeNull();
   });
 
-  // In a wedding kept out of the member step while account linking is off,
-  // `POST /api/claim/member` answers 404 and the page draws no member. A
-  // session still holding an earlier member must not reach the address.
   it("answers 404 where the member step is off for the wedding", async () => {
     const { db, app } = buildApp(new Set([BOOTSTRAP_WEDDING_ID]));
     const cookie = await claim(app, TESTFAMILY);
@@ -230,8 +215,6 @@ describe("guest email routes — refusals", () => {
     expect(emailRow(db, cleo)).toEqual(NOTHING_STORED);
   });
 
-  // `DELETE` builds its own seat request, so each seat refusal is checked on
-  // it too: a refused removal leaves the address and writes no opt-out.
   describe("DELETE", () => {
     function seed(db: TestDb, id: string) {
       db.update(guests)
@@ -294,8 +277,6 @@ describe("guest email routes — refusals", () => {
     });
   });
 
-  // The page names one member; a second tab may have chosen another since.
-  // The address goes on the seat the page showed or nowhere.
   it("refuses a body naming a member the session no longer holds", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Bo");
@@ -320,8 +301,6 @@ describe("guest email routes — refusals", () => {
     expect(emailRow(db, cleo)).toEqual(NOTHING_STORED);
   });
 
-  // The version is the evidence of which words were on screen. A page built
-  // before the wording changed must not store consent to words it never showed.
   it("refuses a consent version that is not the current one, and stores nothing", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -339,7 +318,6 @@ describe("guest email routes — refusals", () => {
   });
 });
 
-/** Give the sample wedding an RSVP deadline: a date, in `timezone`. */
 function setDeadline(db: TestDb, date: string | null, timezone = "UTC") {
   db.update(weddings)
     .set({ rsvpDeadline: date, rsvpDeadlineTimezone: date === null ? null : timezone })
@@ -374,8 +352,6 @@ describe("guest email routes — after the RSVP deadline", () => {
     expect(emailRow(db, cleo)?.email).toBe(ADDRESS);
   });
 
-  // The day is measured in the wedding's own zone, so the lock falls at the
-  // end of that day there, not in UTC: Sydney is UTC+10 in June.
   it("measures the deadline day in the wedding's time zone", async () => {
     const { db, app } = buildApp();
     setSystemTime(new Date("2030-06-15T13:59:00.000Z"));
@@ -389,8 +365,6 @@ describe("guest email routes — after the RSVP deadline", () => {
     expect(emailRow(db, cleo)?.email).toBe(ADDRESS);
   });
 
-  // The deadline answers before the address and consent checks, so a closed
-  // wedding says so whatever the body holds.
   it("answers a closed wedding before it reads the address or the consent", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -404,8 +378,6 @@ describe("guest email routes — after the RSVP deadline", () => {
     expect(await jsonBody(res)).toEqual({ error: "rsvp_closed" });
   });
 
-  // A removal made after the deadline would otherwise be final, and anyone
-  // holding the household code could make it. The seat may undo its own.
   it("lets a seat give back an address it removed itself, hosts' or its own", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -420,7 +392,6 @@ describe("guest email routes — after the RSVP deadline", () => {
     expect(emailRow(db, cleo)?.email).toBe(ADDRESS);
     expect(optOuts(db)).toHaveLength(0);
 
-    // The guest's own address, removed and given back the same way.
     setDeadline(db, null);
     const own = "cleo.own@example.test";
     expect((await save(app, cookie, cleo, own)).status).toBe(200);
@@ -440,11 +411,9 @@ describe("guest email routes — after the RSVP deadline", () => {
     const cleoCookie = await answeringAs(app, db, "Cleo");
     setDeadline(db, "2020-01-01");
 
-    // Bo's wedding-wide withdrawal is not Cleo's to undo.
     const other = await save(app, cleoCookie, cleo);
     expect(other.status).toBe(403);
     expect(await jsonBody(other)).toEqual({ error: "rsvp_closed" });
-    // And a new address is refused to the seat that withdrew another.
     expect((await save(app, boCookie, bo, "bo.new@example.test")).status).toBe(403);
     expect(emailRow(db, cleo)).toEqual(NOTHING_STORED);
     expect(optOuts(db)).toHaveLength(1);
@@ -462,8 +431,6 @@ describe("guest email routes — after the RSVP deadline", () => {
     expect(emailRow(db, cleo)?.email).toBeNull();
   });
 
-  // The seat refusals come first, as they do before every other refusal here:
-  // a page whose member changed asks "Who are you?" and then renders closed.
   it("answers a body naming another member with the seat's refusal, not the deadline's", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Bo");
@@ -485,8 +452,6 @@ describe("guest email routes — after the RSVP deadline", () => {
 });
 
 describe("guest email routes — the stored record", () => {
-  // A guest's own save replaces whatever an organiser attested: the evidence
-  // is now the guest's tick, so no organiser stays named on it.
   it("stores the guest's own consent, replacing an organiser's attestation", async () => {
     const { db, app } = buildApp();
     const cleo = guestId(db, "Cleo");
@@ -515,9 +480,6 @@ describe("guest email routes — the stored record", () => {
     expect(row.consentAt?.getTime()).toBeGreaterThan(0);
   });
 
-  // Anyone holding the household code can type any address on a seat, so
-  // removing one the seat typed says nothing about whose mailbox it is: the
-  // withdrawal binds this seat alone, never the wedding's other seats.
   it("records a withdrawal for this seat only when it removes an address the guest gave", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -537,15 +499,11 @@ describe("guest email routes — the stored record", () => {
     ];
     expect(optOuts(db)).toEqual(ownRow);
 
-    // Removing again changes nothing and still answers as removed.
     const again = await remove(app, cookie, cleo);
     expect(again.status).toBe(200);
     expect(optOuts(db)).toEqual(ownRow);
   });
 
-  // The hosts put the address back on the seat that withdrew it, and the guest
-  // removes it again: that removal is of the hosts' address, so it stands for
-  // the whole wedding, not for the seat alone.
   it("turns the seat's own withdrawal into a wedding-wide opt-out when it removes the hosts' re-add", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -564,8 +522,6 @@ describe("guest email routes — the stored record", () => {
     ]);
   });
 
-  // The hosts attested that the guest agreed to this address; the guest's
-  // removal says they did not, and stands for the whole wedding.
   it("records the seat's opt-out when it removes an address the hosts added", async () => {
     const { db, app } = buildApp();
     const cleo = guestId(db, "Cleo");
@@ -594,8 +550,6 @@ describe("guest email routes — the stored record", () => {
     expect(optOuts(db)).toHaveLength(1);
   });
 
-  // What makes an address the hosts' is its source, not the attester's id,
-  // which an organiser's erasure or a revert can leave NULL.
   it("records the opt-out for a hosts' address whose attesting organiser is no longer named", async () => {
     const { db, app } = buildApp();
     const cleo = guestId(db, "Cleo");
@@ -613,8 +567,6 @@ describe("guest email routes — the stored record", () => {
     ]);
   });
 
-  // One household cannot undo another seat's opt-out by saving the same
-  // address on its own seat; only the seat that withdrew it can.
   it("clears an opt-out only when the seat that made it puts the address back", async () => {
     const { db, app } = buildApp();
     const cleo = guestId(db, "Cleo");
@@ -640,8 +592,6 @@ describe("guest email routes — the stored record", () => {
 });
 
 describe("guest email in the claim payload", () => {
-  // The household sees the address of the member it says it is, never a list
-  // of every member's.
   it("carries the chosen member's address and no other member's", async () => {
     const { db, app } = buildApp();
     const bo = guestId(db, "Bo");
@@ -676,8 +626,6 @@ describe("guest email in the claim payload", () => {
 });
 
 describe("guest email routes — logs", () => {
-  // `email` is a redacted key, but a message string is not redacted: no line
-  // may carry the address however the request ends.
   it("never writes the address to a log line", async () => {
     const { db, app } = buildApp();
     const cleo = guestId(db, "Cleo");
@@ -694,8 +642,6 @@ describe("guest email routes — logs", () => {
 });
 
 describe("guest email routes — bodies and failed writes", () => {
-  // Input refusals: a body missing a field, or carrying an address past the
-  // raw cap, is refused before anything is read or written.
   it("refuses a body missing a field or carrying an oversized address", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -739,8 +685,6 @@ describe("guest email routes — bodies and failed writes", () => {
 });
 
 describe("guest email routes — the member step and opt-outs", () => {
-  // The permit side of the excluded-wedding gate: with account linking on,
-  // the wedding has the member step and its guests reach their address.
   it("lets a guest of an excluded wedding save once account linking is on", async () => {
     const db = createDb(":memory:");
     seedDb(db);
@@ -764,8 +708,6 @@ describe("guest email routes — the member step and opt-outs", () => {
     expect(emailRow(db, ada)?.email).toBe("ada@example.test");
   });
 
-  // An organiser may store an address the guest withdrew; when the same seat
-  // removes it again, the second opt-out meets the first and must not fail.
   it("removes again after an organiser re-adds a withdrawn address", async () => {
     const { db, app } = buildApp();
     const cleo = guestId(db, "Cleo");
@@ -781,10 +723,6 @@ describe("guest email routes — the member step and opt-outs", () => {
     expect(optOuts(db)).toHaveLength(1);
   });
 
-  // The opt-out is decided on, and names, the address the row holds when the
-  // removal runs, not one read before it: an organiser's address landing in
-  // between is withdrawn for the wedding, and the guest's own in place of the
-  // hosts' is withdrawn for the seat alone.
   it("records the address the row holds when the removal runs", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -810,7 +748,6 @@ describe("guest email routes — the member step and opt-outs", () => {
         guestEmailService.removeOwn(seat).pipe(Effect.provideService(DbService, db)),
       );
 
-    // The guest's own address is read; the hosts' replaces it before the batch.
     expect((await save(app, cookie, cleo)).status).toBe(200);
     const ownRead = await readSeat();
     await hostsAdded(db, cleo, "changed@example.test");
@@ -823,7 +760,6 @@ describe("guest email routes — the member step and opt-outs", () => {
     };
     expect(optOuts(db)).toEqual([changed]);
 
-    // The hosts' address is read; the guest's own replaces it before the batch.
     await hostsAdded(db, cleo, "hosts@example.test");
     const hostsRead = await readSeat();
     db.update(guests)
@@ -848,9 +784,6 @@ describe("guest email routes — the member step and opt-outs", () => {
     ]);
   });
 
-  // Each removal of a different address adds a row, as does replacing one the
-  // hosts added; one session, typing and removing addresses on its own, must
-  // not grow the list without end.
   it(`refuses a new address once the seat holds ${MAX_OPT_OUTS_PER_SEAT} opt-outs`, async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -872,9 +805,6 @@ describe("guest email routes — the member step and opt-outs", () => {
     expect(db.select().from(emailSuppressions).all()).toHaveLength(MAX_OPT_OUTS_PER_SEAT);
   });
 
-  // Giving back an address the seat withdrew deletes that seat's row, so it
-  // never raises the count the cap bounds: the guest notice's "unless you add
-  // it back yourself" holds for a seat at the cap too.
   it("lets a seat at the cap give back an address it withdrew, and drops that opt-out", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -897,8 +827,6 @@ describe("guest email routes — the member step and opt-outs", () => {
 });
 
 describe("guest email routes — a guest's correction of a hosts' address", () => {
-  // The guest has said the hosts' address is wrong. Kept as an opt-out for
-  // the seat, so a later sheet or revert that puts it back is caught.
   it("records the hosts' address it replaces as the seat's opt-out", async () => {
     const { db, app } = buildApp();
     const cleo = guestId(db, "Cleo");
@@ -926,7 +854,6 @@ describe("guest email routes — a guest's correction of a hosts' address", () =
     expect(optOuts(db)).toEqual([]);
   });
 
-  // Saving the hosts' own address takes it as the guest's: nothing withdrawn.
   it("records nothing when the guest keeps the hosts' address as their own", async () => {
     const { db, app } = buildApp();
     const cleo = guestId(db, "Cleo");
@@ -939,9 +866,6 @@ describe("guest email routes — a guest's correction of a hosts' address", () =
 });
 
 describe("the suppression hash", () => {
-  // Stored opt-outs outlive deploys: the hash must stay exactly SHA-256 of
-  // `wedding_id:address` in lower-case hex, checked here against an
-  // independent computation rather than against itself.
   it("is the SHA-256 hex of the wedding id and the address", async () => {
     expect(await hashGuestEmail("wed_1", "ada@example.test")).toBe(
       createHash("sha256").update("wed_1:ada@example.test").digest("hex"),
@@ -974,7 +898,6 @@ describe("guest email metrics", () => {
     });
     await save(app, cookie, cleo);
     await remove(app, cookie, cleo);
-    // A second removal finds no address and changes nothing, so counts nothing.
     expect((await remove(app, cookie, cleo)).status).toBe(200);
     expect(await blocked("member_required")).toBe(before.required + 1);
     expect(await blocked("invalid")).toBe(before.invalid + 1);
@@ -984,12 +907,6 @@ describe("guest email metrics", () => {
   });
 });
 
-/**
- * A guest's removal of their own address is recorded outside the database
- * before it is written (`lib/deletion-records.ts`), so a D1 restore cannot
- * bring the address back unrecorded. Another member's address, saved first,
- * is checked untouched each time.
- */
 describe("guest email routes — the deletion record", () => {
   const BO_ADDRESS = "bo.sampleton@example.test";
 

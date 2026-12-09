@@ -1,23 +1,3 @@
-/**
- * Cire's surfaces, measured and pictured: the cards, small-caps labels and
- * disclosures every cire app now takes from `@cire/ui` (`Card`, `Eyebrow`,
- * `Disclosure`). `cire-soft-shapes` calls these from its signed-in page and its
- * guest and marketing tabs, so they spend no sign-in and no claim of their own
- * (`tests/flows.test.ts` counts both).
- *
- * Each check reads computed style against a probe drawn with the part's own
- * class, so a lost class or a token that resolves elsewhere fails it, and most
- * read a property the hand-drawn copies painted differently: the readable gold
- * and the one letter-spacing on a label, the sunk fill of a disclosure, the
- * gold rule on the getting-started card, the house focus ring on the marketing
- * FAQ. Each view is shot into `screenshots/cire-surfaces/`. On the way it reads,
- * with `cire-eyebrows.ts`, that no eyebrow repeats a heading it stands on, and
- * that the envelope picker draws its label and cards as the design picker does.
- *
- * The vendor portal is not in this stack; its cards are drawn by
- * `cire/vendor/tests/components/surfaces.browser.test.tsx`.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -39,13 +19,11 @@ const FRESH = `${HOST_APP}/${CIRE_ORGANISER.checklist.weddingId}`;
 const SEATING = `${HOST_APP}/${CIRE_ORGANISER.seating.weddingId}`;
 const FAQ_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${CIRE_GUEST.weddingId}/invite/faqs`;
 
-/** The two entries the guest FAQ shows while the flow reads it. */
 const FAQ = [
   { question: "Is there parking at the venue?", answer: "Yes, behind the hall." },
   { question: "Can we bring our children?", answer: "Children are welcome at the ceremony." },
 ] as const;
 
-/** Shoots `view` at `widths` in each scheme; `settle` runs after each change. */
 async function shoot(
   page: Page,
   view: string,
@@ -71,7 +49,6 @@ async function shoot(
   }
 }
 
-/** The portal puts the scheme it resolved on `data-theme`; wait for it. */
 const hostTheme = (page: Page, target?: Locator) => async (scheme: Scheme) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
   if (target) {
@@ -80,12 +57,6 @@ const hostTheme = (page: Page, target?: Locator) => async (scheme: Scheme) => {
   }
 };
 
-/**
- * Light, at a desktop width: where the checks read. The portal follows the
- * scheme a moment after it changes (`lib/preferences.ts` writes `data-theme` from a
- * media listener), so a read straight after a dark shot would see the dark
- * ramp; the guest and marketing sites carry no `data-theme`.
- */
 async function reading(page: Page): Promise<void> {
   await page.setViewportSize(DESKTOP);
   await page.emulateMedia({ colorScheme: "light" });
@@ -95,7 +66,6 @@ async function reading(page: Page): Promise<void> {
   });
 }
 
-/** One computed property of `target`, or of its pseudo-element. */
 function computed(target: Locator, property: string, pseudo?: string): Promise<string> {
   return target.evaluate(
     (el, [prop, ps]) => getComputedStyle(el, ps ?? null).getPropertyValue(prop!),
@@ -103,10 +73,6 @@ function computed(target: Locator, property: string, pseudo?: string): Promise<s
   );
 }
 
-/**
- * The value `property` takes on a probe that wears `classes` beside `target`,
- * so the probe sits in the same scope and the part's own class decides it.
- */
 function probed(target: Locator, classes: string, property: string): Promise<string> {
   return target.evaluate(
     (el, [cls, prop]) => {
@@ -121,7 +87,6 @@ function probed(target: Locator, classes: string, property: string): Promise<str
   );
 }
 
-/** "0.16" when a label's letter-spacing is 0.16 of its size, as `tracking-ui-widest` is. */
 async function trackingRatio(label: Locator): Promise<string> {
   const [spacing, size] = await Promise.all([
     computed(label, "letter-spacing"),
@@ -130,10 +95,8 @@ async function trackingRatio(label: Locator): Promise<string> {
   return (Number.parseFloat(spacing) / Number.parseFloat(size)).toFixed(2);
 }
 
-/** The marker of the `<details>` at `details`: the summary's `aria-hidden` glyph. */
 const markerOf = (details: Locator) => details.locator(":scope > summary > [aria-hidden='true']");
 
-/** The marker's turn once its transition has run: a read mid-turn sees the way between. */
 async function turn(details: Locator): Promise<string> {
   const marker = markerOf(details);
   await marker.evaluate((el) =>
@@ -142,21 +105,17 @@ async function turn(details: Locator): Promise<string> {
   return computed(marker, "rotate");
 }
 
-/** Waits out `target`'s running transitions, so two reads are of the same moment. */
 async function settled(target: Locator): Promise<void> {
   await target.evaluate((el) =>
     Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))),
   );
 }
 
-/** The `<details>` whose summary reads `name`. */
 const disclosure = (scope: Page | Locator, name: string) => {
-  // An inner `has` locator is matched inside each candidate, so it starts from the page.
   const page = "page" in scope ? scope.page() : scope;
   return scope.locator("details").filter({ has: page.locator("summary", { hasText: name }) });
 };
 
-/** The nearest box round `target` drawn from the card's corner. */
 const cardOf = (target: Locator) =>
   target.locator("xpath=ancestor::*[contains(@class,'rounded-ui-lg')][1]");
 
@@ -189,8 +148,6 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
   );
   const label = page.getByText("Cire · Host portal", { exact: true });
   flow.check("sign-in: the label is 0.16em wide", "0.16", await trackingRatio(label));
-  // A kept eyebrow, read by the same reader as the removed ones: the page's
-  // only words naming which portal this is.
   flow.check(
     "sign-in: the portal's name is the eyebrow over the heading",
     "Cire · Host portal",
@@ -206,9 +163,6 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
     "inset",
     (await computed(card, "box-shadow")).includes("inset") ? "inset" : "none",
   );
-  // The press, at a phone's width in the portal's own face: the label turns
-  // to "Connecting to musubi…" and the button keeps its box. The start leg is
-  // held, so the page stays to be measured.
   await flow.step(
     "surfaces: press the sign-in button at 390px with the start leg held",
     async () => {
@@ -218,8 +172,6 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
         held.push(route);
       });
       const before = await proceed.boundingBox();
-      // Pressed and read in one script: while the press's navigation is held,
-      // Playwright's locators wait for it to finish, so none can look.
       const after = await proceed.evaluate((button) => {
         (button as HTMLButtonElement).click();
         const box = button.getBoundingClientRect();
@@ -237,8 +189,6 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
       await expect(proceed).toBeVisible();
     },
   );
-  // No island owns this page's chrome: its boot script sets the scheme once,
-  // at load, so each scheme is a fresh load.
   await flow.step("surfaces: shoot the sign-in page", () =>
     shoot(page, "host-login", async (scheme) => {
       await page.reload();
@@ -270,8 +220,6 @@ export async function wordmarkSwap(flow: Flow, page: Page): Promise<void> {
         await held;
         await route.continue();
       });
-      // A fresh document: the sample's address differs from the page's only in
-      // its hash, which on its own would not reload it.
       await page.goto("about:blank");
       const loaded = page.goto(SAMPLE);
       const boot = star("#boot-chrome");
@@ -317,7 +265,6 @@ export async function overviewSurfaces(flow: Flow, page: Page): Promise<void> {
  * tables" on the Gold seating wedding. Leaves the page on the seating chart.
  */
 export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
-  // ── Settings: a full-width panel and the danger zone ───────────────────
   const profile = page.getByRole("heading", { name: "Wedding profile" });
   const danger = page.getByRole("region", { name: "Delete this wedding" });
   await flow.step("surfaces: open the sample wedding's settings", async () => {
@@ -348,7 +295,6 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
     await shoot(page, "host-danger-zone", hostTheme(page, danger));
   });
 
-  // ── The import panel, met for the first time in this context ───────────
   const importMode = page.getByRole("radio", { name: "Spreadsheet import" });
   const guide = disclosure(page, "How to structure your sheet");
   const tips = disclosure(guide, "Formatting tips").first();
@@ -467,7 +413,6 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
     )}`,
   );
 
-  // ── The co-hosts: the owner's own row ─────────────────────────────────
   const me = page.locator("li").filter({ has: page.getByText("you", { exact: true }) });
   await flow.step("surfaces: open the sample wedding's co-hosts", async () => {
     await page.goto(`${SAMPLE}/settings/hosts`);
@@ -498,7 +443,6 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
     shoot(page, "host-cohosts", hostTheme(page, me)),
   );
 
-  // ── A fresh Gold wedding: getting started and the budget's bars ────────
   const started = page.getByRole("region", { name: "Getting started" });
   await flow.step("surfaces: open a fresh wedding's overview", async () => {
     await page.goto(FRESH);
@@ -572,7 +516,6 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
     shoot(page, "host-budget", hostTheme(page, bar)),
   );
 
-  // ── The Gold seating wedding: "Arrange tables" ────────────────────────
   const arrange = disclosure(page, "Arrange tables");
   await flow.step("surfaces: open the seating chart", async () => {
     await page.goto(`${SEATING}/seating`);
@@ -611,7 +554,6 @@ export async function builderSurfaces(
   design: (name: "Classic" | "Gala") => Locator,
 ): Promise<void> {
   await reading(page);
-  // Off every card: an unchosen one goes halfway to chosen under the pointer.
   await page.mouse.move(0, 0);
   const chosen = design("Classic").locator("xpath=..");
   const other = design("Gala").locator("xpath=..");
@@ -633,8 +575,6 @@ export async function builderSurfaces(
     await eyebrowOver(page.getByRole("heading", { name: "Customise your invite" })),
   );
 
-  // The envelope picker sits in the Design card under the design picker, and
-  // draws its label and its cards as that picker does.
   const envelopes = page.getByRole("radiogroup", { name: "Invite envelope" });
   const envelopeCard = (checked: boolean) =>
     envelopes
@@ -647,9 +587,6 @@ export async function builderSurfaces(
   await settled(envelopeOther);
   const shape = async (card: Locator) =>
     `${await computed(card, "border-top-left-radius")} ${await computed(card, "padding-top")} ${await computed(card, "border-top-width")}`;
-  // The design card against fixed values first — the card's 16px corner, its
-  // small 16px padding step, the hairline, the chosen ring — so the envelope
-  // card, compared with it next, is held to them too.
   flow.check(
     "builder: a design card is the card at its small step",
     "16px 16px 1px",
@@ -719,7 +656,6 @@ export async function builderSurfaces(
     "6px",
     await computed(heroDisplay, "border-top-left-radius"),
   );
-  // What a screen reader hears for each slider, from the value it holds.
   const SLIDERS = [
     ["Hero image blur", (v: number) => (v === 0 ? "0 — sharp photo" : `${v} — softer backdrop`)],
     ["Title backdrop opacity", (v: number) => (v === 0 ? "0 — no panel" : `${v} percent opaque`)],
@@ -756,8 +692,6 @@ export async function landingSurfaces(flow: Flow, landing: Page): Promise<void> 
   });
   const served = html.slice(html.indexOf('id="faq"'));
   const entries = served.match(/<details[\s\S]*?<\/summary>/g) ?? [];
-  // A class holds `>` (the marker's `[details[open]>summary>&]` variant), so
-  // each tag is read with its attribute values blanked.
   const openTag = (entry: string) => entry.replace(/"[^"]*"/g, '""').split(">")[0]!;
   flow.check("landing: the FAQ is in the served HTML", 6, entries.length);
   flow.check(
@@ -775,8 +709,6 @@ export async function landingSurfaces(flow: Flow, landing: Page): Promise<void> 
   await reading(landing);
   const hero = landing.getByText("Digital wedding invitations", { exact: true });
   flow.check("landing: the hero's label is 0.16em wide", "0.16", await trackingRatio(hero));
-  // The hero's eyebrow stays (its heading and lede never say "wedding"); the
-  // live demo's went, since its lede and its frame say "live" already.
   flow.check(
     "landing: the hero's eyebrow over its heading",
     "Digital wedding invitations",

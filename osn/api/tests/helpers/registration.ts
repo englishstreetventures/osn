@@ -1,11 +1,3 @@
-/**
- * Sign-up through the emailed link, the way a person does it: begin, read the
- * link out of the mail, confirm it by picking the number the tab that began
- * shows, then claim the account from that tab. Tests that need an account but
- * do not test sign-up register through these, so they drive the real flow
- * rather than a shortcut into the store.
- */
-
 import type { RecordedEmail } from "@shared/email";
 import { Effect } from "effect";
 
@@ -14,7 +6,6 @@ import type { SessionMeta } from "../../src/services/auth/types";
 import { settle, settledHandle } from "./background";
 import { noneAttestation, type CreationOptions } from "./soft-authenticator";
 
-/** `/verify/<request id>#<link secret>`, as any emailed link carries it. */
 const LINK_RE = /\/verify\/((?:signup|recovery|stepup|emailchange)_[a-f0-9]{12})#([a-f0-9]{64})/;
 
 export interface EmailedLink {
@@ -169,7 +160,6 @@ export function cookieHeader(lines: readonly string[]): string {
   return lines.map((line) => line.split(";")[0]!).join("; ");
 }
 
-/** The test config's origin and RP ID, which the soft authenticator answers for. */
 const TEST_ORIGIN = "http://localhost:5173";
 
 /**
@@ -184,7 +174,6 @@ export async function enrolFirstPasskeyThroughRoutes(
   held: { profileId: string; accessToken: string; cookies: readonly string[] },
   options: { origin?: string | readonly string[]; headers?: Record<string, string> } = {},
 ): Promise<{ accessToken: string; cookies: string[] }> {
-  // The held session's own cookie, whatever else the caller's headers carry.
   const headers = {
     ...options.headers,
     "Content-Type": "application/json",
@@ -316,7 +305,6 @@ export const registerThroughService = (
     );
     if (done.status !== "complete") return yield* Effect.die(new Error(`status: ${done.status}`));
     if (options.restricted) return done;
-    // The first passkey, as the person adds it, so the session is ordinary.
     const accountId = (yield* auth.findProfileById(done.profileId))?.accountId;
     if (!accountId) return yield* Effect.die(new Error("no account for the new profile"));
     const sessionHash = auth.hashSessionToken(done.refreshToken);

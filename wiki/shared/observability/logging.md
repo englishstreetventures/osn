@@ -8,7 +8,7 @@ related:
   - "[[tracing]]"
   - "[[metrics]]"
 packages: ["@shared/observability"]
-last-reviewed: 2026-11-11
+last-reviewed: 2026-12-09
 ---
 
 # Logging
@@ -115,6 +115,14 @@ there by hand.
 - Email transport credentials: `apiKey` (Resend) and `apiToken` (Cloudflare Email Service), so a logged transport config never carries its key
 - User PII fields that exist in the schema: `email`, `handle`, `displayName`
 - Billing: the provider's `secretKey` and `webhookSecret`, and the Stripe customer fields an invoice, a Checkout session or a customer object carries into the Worker — `customer_details`, `customer_address`, `customer_email`, `customer_name`, `customer_phone`, `customer_shipping`, `customer_tax_ids`, `address`, `tax_ids` ([[billing]]). Matching is exact-key, so `address` also scrubs any other object's `address`
+- TOTP: `totpSecret`, `otpauthUri` and `secretCiphertext` (+ snake_case). A TOTP secret cannot be stored as a hash ([[totp]]), so the raw secret, the `otpauth://` URI and the ciphertext column are all on the list: a log sink holding both the ciphertext and the Worker's key would join two trust domains the code keeps apart
+- Cire: `publicId` / `public_id`, which on `families` is the family claim code, a credential exchanged for a session rather than a public id ([[cire-auth]]), and `dietary` / `dietaryPresets`, free text or presets alike: both can reveal religion or health, and a structured value is not anonymous
+
+### Why these keys and not others
+
+- **Profile ids yes, account ids no.** Log `profileId`; never `email`, `handle` or `displayName`. `accountId` is redacted because it would let an operator link two profiles of one account ([[identity-model#Privacy Rules]]). `osnProfileId` is left off the list on purpose: it is a profile id.
+- **Every spelling needs its own entry.** Matching is by exact key, case-insensitive, never by substring, so `accountId` does not cover `osnAccountId` or `osn_account_id`. Add the camelCase and snake_case spellings wherever a field reaches the logger in both forms (Drizzle returns camelCase; raw columns and OAuth wire fields are snake_case).
+- **No key too broad.** A key such as `code`, `id` or `name` would scrub far more than it should. That is why a Stripe customer's bare `name`, `phone` and `shipping` are not listed: the only customer object billing receives is its own create reply, which sets none of them.
 
 ### Deny-list maintenance rules
 

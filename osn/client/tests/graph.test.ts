@@ -12,7 +12,6 @@ function mockFetch(response: { ok: boolean; json: () => Promise<unknown> }) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
 }
 
-/** `authFetch` supplies the token; the cookie stays home on these routes. */
 function expectAuthHeader(call: Parameters<typeof fetch>) {
   const init = call[1] as RequestInit;
   expect(new Headers(init.headers).get("authorization")).toBeNull();
@@ -113,7 +112,6 @@ describe("createGraphClient — connection mutations", () => {
     mockFetch({ ok: true, json: () => Promise.resolve({ ok: true }) });
     const result = await client.removeConnection("alice");
     expect((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).method).toBe("DELETE");
-    // graph's deletes return a JSON body, unlike organisations' 204 deletes.
     expect(result).toEqual({ ok: true });
   });
 
@@ -158,8 +156,6 @@ describe("createGraphClient — error surface", () => {
   });
 
   it("throws GraphClientError (not SyntaxError) when the error body is not JSON", async () => {
-    // E.g. a proxy returns an HTML error page. The client must not leak
-    // the SyntaxError from res.json() to the caller.
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -178,8 +174,6 @@ describe("createGraphClient — error surface", () => {
   });
 
   it("throws GraphClientError on non-2xx PATCH and DELETE", async () => {
-    // Each verb closes over the caller's own error class, so assert the class
-    // per verb rather than trusting the message alone.
     mockFetch({ ok: false, json: () => Promise.resolve({ error: "Forbidden" }) });
     await expect(client.acceptConnection("alice")).rejects.toBeInstanceOf(GraphClientError);
     await expect(client.removeConnection("alice")).rejects.toBeInstanceOf(GraphClientError);

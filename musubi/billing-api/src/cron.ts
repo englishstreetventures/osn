@@ -1,17 +1,3 @@
-/**
- * The scheduled run: reconcile, then sweep, then prune, in that order. Each
- * step runs whatever the one before it did, logs and counts its own failure,
- * and the run itself never fails.
- *
- * The limits fit one invocation's budget on the Workers Free plan, 50 D1
- * queries and 50 external subrequests (`wiki/shared/billing.md` §Cron costs):
- * reconcile at most 9 queries a row plus its selection, sweep 4 a row plus its
- * listing, prune one query: 1 + 2 × 9 + 1 + 3 × 4 + 1 = 33. A reconciled
- * customer whose lease another call holds adds at most 8 (the refused lease
- * and seven polls), so both busy make 49. Reconcile makes at most 2 Stripe
- * calls a row. `tests/cron.test.ts` counts these on a filled database.
- */
-
 import { Effect } from "effect";
 
 import type { VendorBilling } from "./billing";

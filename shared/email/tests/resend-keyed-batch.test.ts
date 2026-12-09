@@ -4,17 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeResendEmailLive, RESEND_BATCH_LIMIT } from "../src/resend";
 import { EmailError, EmailService, type SendEmailInput } from "../src/service";
 
-/**
- * `sendKeyedBatch` on the Resend transport: one `POST /emails/batch` under an
- * idempotency key, in permissive validation. A sender that must neither skip
- * nor repeat anyone retries a batch whose outcome it did not learn under the
- * same key, and Resend sends nothing twice for one key within 24 hours. So the
- * key must go on the one call, a batch must never be split across calls under
- * it, and the caller must learn the status and Resend's error name of a refusal
- * — a 409 under a key means something different from a 409 without one — and
- * how many addresses Resend refused on their own.
- */
-
 const KEY = "re_test_SuperSecretApiKey_123";
 const BATCH_URL = "https://api.resend.com/emails/batch";
 const IDEMPOTENCY_KEY = "change-notice/privacy-2027/6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";

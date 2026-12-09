@@ -1,17 +1,7 @@
-/**
- * Pure helpers shared across the auth modules: id / token generation,
- * JWT sign + verify primitives, boundary schemas, identifier normalisation.
- * Nothing in here touches the DB or holds state.
- */
-
 import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
 import { SignJWT, jwtVerify } from "jose";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 export function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -75,13 +65,10 @@ export function parseDisownToken(
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [lookupId, secret] = parts;
-  // The lookup id keys a store entry, so only the shape `genDisownToken`
-  // makes is one: anything else, an over-long one included, is a wrong token.
   if (!lookupId || !secret || !DISOWN_LOOKUP_ID.test(lookupId)) return null;
   return { lookupId, secret };
 }
 
-/** A disown token's lookup id, as `genId("rdt_")` makes it. */
 const DISOWN_LOOKUP_ID = /^rdt_[0-9a-f]{12}$/;
 
 /**
@@ -96,15 +83,6 @@ export const MAX_IDENTIFIER_LENGTH = 255;
 export function now(): Date {
   return new Date();
 }
-
-// ---------------------------------------------------------------------------
-// JWT claim sets
-//
-// Every token this service mints goes through `signJwt`, so the claim sets are
-// named here rather than at each mint site: the union below is the complete
-// list of token kinds the OSN signing key ever produces. `iss`, `iat` and
-// `exp` are stamped by `signJwt` itself and so appear on none of them.
-// ---------------------------------------------------------------------------
 
 /**
  * A user access token (`aud: "osn-access"`). P6 invariant: `accountId` is
@@ -231,16 +209,8 @@ export async function signJwt(
   kid: string,
   ttl: number,
   issuer: string,
-  /**
-   * Optional `typ` header (RFC 9068 §2.1 uses "at+jwt" for access tokens).
-   * A typed header lets a verifier reject a token presented outside its class
-   * even when `aud` alone would be ambiguous. Omitted for legacy token kinds
-   * so their verifiers see byte-identical headers.
-   */
   typ?: string,
 ): Promise<string> {
-  // One clock read for both claims — `setIssuedAt()` takes its own Date.now(),
-  // so a token minted across a second boundary lived ttl + 1 seconds.
   const issuedAt = Math.floor(Date.now() / 1000);
 
   return new SignJWT(payload)
@@ -280,41 +250,13 @@ export async function verifyJwt(
     algorithms: ["ES256"],
     issuer,
     clockTolerance: JWT_CLOCK_TOLERANCE_S,
-    // jose only checks `exp` when the claim is present, so a token minted
-    // without one never expires. Every token this verifier is meant to accept
-    // carries an `exp` — the 5-minute access token and the step-up token both
-    // set it — so requiring it costs nothing and closes the case where a
-    // signing key is used to mint one that does not.
     requiredClaims: ["exp"],
   });
   return payload;
 }
 
-/**
- * Whether this process runs on a local machine (`OSN_ENV` unset or "local"),
- * the only place {@link logDevLink} writes a link with its secret.
- */
-// Resolved once and cached — `process.env` is a backed getter, not a plain
-// property read. The resolution is LAZY (first `logDevLink` call, i.e.
-// mid-request) rather than at module evaluation, so a runtime that populates
-// `process.env` after module load can never freeze an unset `OSN_ENV` into
-// "local" — and with it link logging — for the process lifetime. "Unset ⇒ local" itself matches the
-// codebase-wide convention (`isNonLocal` in index.ts).
 let isLocalEnvCached: boolean | undefined;
 
-// The Workers runtime hands `OSN_ENV` to the fetch/scheduled handler as a
-// BINDING, and that binding is authoritative — it is populated before any
-// request runs, whatever `process.env` does. `process.env` on workerd is a
-// compatibility shim: it only fills from `[vars]` when
-// `nodejs_compat_populate_process_env` is on, and only on first access. Drop
-// that flag, bump the compat date past a rename, deploy a Worker that never
-// touches `process` first — and `OSN_ENV` reads empty, "unset ⇒ local" holds,
-// and live link secrets go to the log sink. So the deployed path stamps the real
-// tier here from the binding and `process.env` is only the fallback for the Bun
-// entry (`local.ts`), where it is native and always populated.
-// An absent binding normalises to "unknown", NOT to undefined: undefined would
-// fall back to `process.env` and land back on "unset ⇒ local". Once the Workers
-// entry has stamped, the answer comes from the binding or not at all.
 let runtimeTier: string | undefined;
 export const setRuntimeTier = (tier: string | undefined): void => {
   runtimeTier = tier ?? "unknown";
@@ -362,10 +304,6 @@ export function frontendOrigin(config: {
     return base;
   }
 }
-
-// ---------------------------------------------------------------------------
-// Session token helpers (Copenhagen Book C1)
-// ---------------------------------------------------------------------------
 
 /**
  * Generates an opaque session token: 20 random bytes (160-bit entropy),
@@ -422,9 +360,6 @@ export function sessionHandleFromHash(sessionHash: string): string {
   return sessionHash.slice(0, 16);
 }
 
-// Copenhagen Book M3: cap length at 255 (the practical RFC 5321 mailbox
-// ceiling) BEFORE the regex runs — rejects absurd payloads outright and
-// keeps the stored `accounts.email` column bounded.
 export const EmailSchema = Schema.String.check(
   Schema.makeFilter((s) =>
     s.length <= 255 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? undefined : "Invalid email",
@@ -453,9 +388,7 @@ export const BirthdateSchema = Schema.String.check(
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return invalid;
     const d = new Date(`${s}T00:00:00.000Z`);
     if (Number.isNaN(d.getTime())) return invalid;
-    // Reject dates that don't round-trip (e.g. 2021-02-30 → 2021-03-02).
     if (d.toISOString().slice(0, 10) !== s) return invalid;
-    // A birthdate in the future is nonsensical.
     return d.getTime() <= Date.now() ? undefined : invalid;
   }),
 );
@@ -514,11 +447,6 @@ export function looksLikeEmail(identifier: string): boolean {
   return identifier.includes("@");
 }
 
-/**
- * Providers whose mail ignores dots in the local part, and the domain each
- * reads as: Gmail's two domains, one mailbox. The only extras the key takes
- * on top of the `+tag` cut every domain gets.
- */
 const ONE_MAILBOX_PROVIDERS = new Map([
   ["gmail.com", { domain: "gmail.com" }],
   ["googlemail.com", { domain: "gmail.com" }],

@@ -23,28 +23,6 @@ import {
 import { createTestLayer } from "../helpers/db";
 import { type Answer, type BillingEv, type Mem, type Org, list, model, seeded } from "./model";
 
-/**
- * One organisation's billing (laws/account-deletion/billing.bend) against
- * osn-api's services on bun:sqlite. Each trace seeds the organisation, owned
- * by profile 0 of account 0 and received inside the decline window, with its
- * members in order of joining, and a bystander organisation of account 9 that
- * the billing Worker bills throughout. It runs the trace's events through the
- * model and through the code, and after each one compares the two: whether
- * the organisation exists, whether the Worker holds billing for it, and
- * whether its forget is queued. The bystander's billing must never be touched.
- *
- * The Worker is a stand-in: a set of the references it bills. A checkout
- * bills a reference while its organisation exists, as cire-api allows one
- * only for an organisation osn-api lists. Its `forget` answers what the event
- * says: `Cleared` deletes the reference and answers `ok: true`; `Kept` deletes
- * nothing and answers `unavailable`, another error, something outside the
- * contract, or throws.
- *
- * At most one hard delete or one decline per trace, since either can change
- * the owner and the model does not follow who owns it; the owner's delete is
- * made by whoever owns it at the time.
- */
-
 const ISSUER = "https://id.example.test";
 const ORG = "org_target";
 const BYSTANDER = "org_bystander";
@@ -75,7 +53,6 @@ const stored = (ans: Answer): string | null => {
   }
 };
 
-/** A `forget` the Worker answers without deleting anything. */
 const KEPT: ReadonlyArray<() => ForgetReply> = [
   () => ({ ok: false, error: "unavailable" }),
   () => ({ ok: false, error: "stripe_failed" }),
@@ -88,7 +65,6 @@ const KEPT: ReadonlyArray<() => ForgetReply> = [
 interface Trace {
   readonly members: Mem[];
   readonly events: BillingEv[];
-  /** For each `Kept` drain, in order, which of {@link KEPT} the Worker gives. */
   readonly kept: number[];
 }
 
@@ -99,7 +75,6 @@ interface Seen {
   readonly bystanderQueued: boolean;
 }
 
-/** The trace through the code: the state after each event, and every reference `forget` was given. */
 async function throughCode({ members, events, kept }: Trace): Promise<Seen> {
   const now = Math.floor(Date.now() / 1_000);
   const at = new Date(now * 1_000);

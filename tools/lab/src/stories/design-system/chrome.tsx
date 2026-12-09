@@ -1,17 +1,3 @@
-/**
- * The furniture the design-system stories share: a page frame, section
- * headings, a swatch that measures its own paint, and a contrast cell that
- * measures its own ratio.
- *
- * Everything here is painted in `ui-*` utilities rather than in the lab's own
- * (musubi) vocabulary, and that is deliberate: a label inside a subtree that
- * redefines the contract must follow that subtree, or the theming story would
- * show cire's components under musubi's captions.
- *
- * Not a story file — the registry globs `*.story.tsx` only — so exports here
- * do not appear in the sidebar.
- */
-
 import type { Oklch } from "@shared/color";
 import { createEffect, createSignal, type JSX, Show } from "solid-js";
 

@@ -4,22 +4,6 @@ import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-/**
- * Whose account money gifts are paid into, painted: the Money gifts panel an
- * owner sees when the account's holder is no owner of the wedding now, the
- * holder's own panel with the hand-over dialog open, and the holder's seat in
- * the hosts panel, at 390 and 1280px in both ramps. Only a real engine can say
- * the new sentences, the extra pills and a long name in the dialog stay inside
- * the panel and the screen. Where focus lands after a hand-over, which only a
- * real `<dialog>` decides, is the `cire-registry-money` flow's step.
- *
- * Every case leaves a screenshot under `__screenshots__/` beside this file
- * (gitignored).
- *
- * The factories below are written literally: the shared-factory idiom in
- * `test-support/mocks.ts` does not resolve in the browser project.
- */
-
 const ME = "usr_me";
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -49,7 +33,6 @@ const VIEWPORTS = [
 ] as const;
 const THEMES = ["light", "dark"] as const;
 
-/** A host's own handle, with nowhere to break. */
 const LONG = "maximiliana_featherstone_wolfeschlegelsteinhausenberger";
 const SEATS = [
   { hostId: "h_me", osnProfileId: ME, handle: "me", role: "owner", createdAt: 0 },
@@ -103,11 +86,9 @@ async function painted() {
   await document.fonts.ready;
 }
 
-/** Nothing scrolls sideways, nothing inside `box` runs past it, and an open dialog sits on screen. */
 function expectLaidOut(width: number, box: HTMLElement) {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
   const right = box.getBoundingClientRect().right;
-  /** Each element's text and whether its right edge stays inside `edge`. */
   const inside = (els: Iterable<HTMLElement>, edge: number) =>
     [...els]
       .filter((el) => el.getBoundingClientRect().right > edge + 0.5)
@@ -127,7 +108,6 @@ function expectLaidOut(width: number, box: HTMLElement) {
 
 async function shot(name: string, viewport: (typeof VIEWPORTS)[number], theme: string) {
   await painted();
-  // A dialog rises in: shoot it once it has arrived, not part way.
   await Promise.all(document.getAnimations().map((animation) => animation.finished));
   const box = document.querySelector<HTMLElement>("[data-money-shot]");
   expect(box, "the panel").not.toBeNull();
@@ -150,8 +130,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // A `showModal()` dialog sits in the top layer and survives a render
-  // cleanup; the next test would mount behind it with its page inert.
   for (const d of document.querySelectorAll("dialog[open]")) (d as HTMLDialogElement).close();
   cleanup();
   delete document.documentElement.dataset.theme;
@@ -223,7 +201,6 @@ describe("whose account money gifts are paid into, painted", () => {
           },
         );
         expect(outside.map((part) => part.textContent ?? "")).toEqual([]);
-        // The role select names the note, and is not disabled: the API decides.
         const select = screen.getByRole("combobox", { name: `Role for @${LONG}` });
         expect(select.getAttribute("aria-describedby")).toBe(note.id);
         expect(select.getAttribute("aria-disabled")).toBeNull();

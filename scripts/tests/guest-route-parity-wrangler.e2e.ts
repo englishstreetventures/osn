@@ -1,18 +1,3 @@
-// The guest route comparison's reference side for real (NEW-FEAT.md PF34,
-// PF35): scripts/guest-route-parity-reference.js under Node, loading the
-// wrangler cire/invites resolves and starting it with `unstable_startWorker`
-// on the fixture Worker under fixtures/parity-worker, with the relay from
-// scripts/guest-route-parity.ts in this process. It is the only test of the
-// path a Worker's subrequest takes through workerd, Miniflare's outbound
-// service, Node's fetch and the relay to cire-api.
-//
-// Named `.e2e.ts` so `bun test ./scripts/` (the Scripts job, which installs
-// nothing) skips it; `bun run test:scripts:wrangler` runs it in CI's Build &
-// Test job, which has the install and Node. It fails, never skips, when
-// either is missing. It ends by writing what the fake origins saw to
-// test-artifacts/guest-route-parity-wrangler.json, ports and paths
-// normalised, so a rerun writes the same file.
-
 import { afterAll, describe, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -39,12 +24,9 @@ const INVITES = join(ROOT, "cire", "invites");
 const FIXTURE = join(import.meta.dir, "fixtures", "parity-worker", "worker");
 const ARTIFACT = join(ROOT, "test-artifacts", "guest-route-parity-wrangler.json");
 
-/** Each test pays esbuild, workerd's start and Miniflare's first fetch of its `cf` data. */
 const TEST_MS = 60_000;
-/** How long the child has to serve, or to exit. */
 const START_MS = 45_000;
 
-/** What one fake origin was sent: the headers this test checks, never every value. */
 interface Seen {
   readonly method: string;
   readonly path: string;
@@ -113,7 +95,6 @@ function freePort(): Promise<number> {
   });
 }
 
-/** A copy of the fixture Worker in a directory of its own, its config rewritten by `edit`. */
 function fixture(edit: (config: Record<string, unknown>) => Record<string, unknown>): {
   readonly scratch: string;
   readonly config: string;
@@ -132,12 +113,10 @@ function fixture(edit: (config: Record<string, unknown>) => Record<string, unkno
 interface Child {
   readonly port: number;
   readonly exited: Promise<number | null>;
-  /** Whether the child has exited yet. */
   readonly gone: () => boolean;
   readonly stderr: () => string;
 }
 
-/** The reference child, started from cire/invites as scripts/guest-route-parity.ts starts it. */
 async function child(
   scratch: string,
   config: string,
@@ -191,19 +170,15 @@ async function child(
     if (proc.pid === undefined) return;
     try {
       process.kill(-proc.pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
+    } catch {}
   });
   return { port, exited, gone: () => gone, stderr: () => stderr };
 }
 
-/** Whether the child serves `/robots.txt` from the fixture's assets before it exits or time runs out. */
 async function serving(one: Child): Promise<boolean> {
   const by = Date.now() + START_MS;
   while (Date.now() < by && !one.gone()) {
     try {
-      // Polled one try at a time until the child serves.
       // eslint-disable-next-line no-await-in-loop
       const response = await fetch(`http://127.0.0.1:${one.port}/robots.txt`, {
         signal: AbortSignal.timeout(2_000),
@@ -211,9 +186,7 @@ async function serving(one: Child): Promise<boolean> {
       // eslint-disable-next-line no-await-in-loop
       await response.arrayBuffer();
       if (response.ok) return true;
-    } catch {
-      // Not listening yet.
-    }
+    } catch {}
     // eslint-disable-next-line no-await-in-loop
     await Bun.sleep(250);
   }
@@ -285,8 +258,6 @@ describe("the reference on real Wrangler", () => {
         "GET /api/invite/cire-wedding?from=get 200",
         "POST /api/invite/resolve?from=post 200",
       ]);
-      // The Worker's GET sets no user agent and its POST sets one: workerd's
-      // own requests, as Miniflare hands them to the child.
       expect(relayed.map((one) => one.workerUserAgent)).toEqual(["absent", "present"]);
       expect(existsSync(join(INVITES, ".wrangler"))).toBe(hadWrangler);
     },

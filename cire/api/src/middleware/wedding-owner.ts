@@ -23,9 +23,6 @@ const fail = (status: number, error: string) => ({
 
 const pass = (weddingId: string, slug: string, tier: Tier) => ({
   weddingId: weddingId as string | undefined,
-  // Both read in the same query as the caller's seat: the slug names an
-  // export's download, and the tier is for a `weddingTier(db, min)` mounted
-  // after this gate.
   weddingSlug: slug as string | undefined,
   weddingTier: tier as Tier | undefined,
   weddingGateError: undefined as GateError | undefined,
@@ -52,9 +49,6 @@ const pass = (weddingId: string, slug: string, tier: Tier) => ({
 export function weddingOwner(db: Db) {
   return new Elysia()
     .resolve({ as: "scoped" }, async (ctx) => {
-      // params come from the enclosing /weddings/:weddingId group; osnProfileId
-      // from the upstream osnAuth() resolve, which this standalone plugin
-      // instance can't see the type of — see `upstream-context.ts`.
       const { params } = ctx;
       const osnProfileId = readOsnProfileId(ctx);
 

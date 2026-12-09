@@ -59,22 +59,12 @@ import type { ConsentCategory } from "./consent-categories";
 export type ConsentEnforcement = "gated" | "always";
 
 interface ConsentVendorFields {
-  /** Stable id — referenced by `<ConsentGate vendor="...">` and by tests. */
   readonly id: string;
-  /** Display name, as the guest should recognise it. */
   readonly name: string;
   readonly category: ConsentCategory;
-  /** Plain-English "what it does for you", shown in the dialog + privacy page. */
   readonly purpose: string;
-  /**
-   * Origins this vendor causes the browser to contact. First-party-only vendors
-   * (the session cookie, the consent record itself) declare `[]`. Every entry
-   * here MUST appear somewhere in `CSP_DIRECTIVES` — asserted by the tests.
-   */
   readonly origins: readonly string[];
-  /** The vendor's own privacy policy; `null` for first-party storage. */
   readonly privacyUrl: string | null;
-  /** Where the data ends up, for the privacy-page transfer column. */
   readonly transfer: string | null;
 }
 

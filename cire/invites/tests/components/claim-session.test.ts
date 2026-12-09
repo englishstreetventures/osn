@@ -29,12 +29,6 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/**
- * `createSessionRestore` does its work in `onMount`, so it needs a real mount —
- * `createRoot` alone would not run it. Render a component that is nothing but
- * the primitive, and hand back the `result` setter so a test can change the
- * claim state mid-flight.
- */
 function mount(options?: {
   initial?: ClaimResult | null;
   slug?: string;
@@ -57,13 +51,9 @@ function mount(options?: {
   return { onRestored, result, setResult };
 }
 
-/** Wait for the primitive's fetch + `.json()` microtasks to settle. */
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
-  // Every test below is a RETURNING guest unless it says otherwise: the restore
-  // is gated on the non-credential `cire_claimed` hint, so without this the
-  // primitive short-circuits before it ever reaches the network.
   noteClaimed();
 });
 
@@ -123,9 +113,6 @@ describe("createSessionRestore", () => {
   });
 
   it("never clobbers a claim that landed while the restore was in flight", async () => {
-    // The race the post-fetch guard exists for: a guest types their code on a
-    // slow connection and their (possibly different — e.g. host-preview) claim
-    // resolves first. Deleting that guard leaves every other test green.
     let release!: (r: Response) => void;
     vi.stubGlobal(
       "fetch",
@@ -133,9 +120,7 @@ describe("createSessionRestore", () => {
     );
 
     const { onRestored, setResult } = mount();
-    // The guest's own claim lands first...
     setResult(claimResult("TYPED-BY-GUEST-0001"));
-    // ...and only then does the restore come back with the stale payload.
     release(json(claimResult("STALE-FROM-SESSION")));
     await settle();
 
@@ -143,9 +128,6 @@ describe("createSessionRestore", () => {
   });
 
   it("ignores a 200 whose body is not a claim payload", async () => {
-    // The client half of the trust boundary: without this a truncated or
-    // error-shaped 200 is spread onto claimResult and the page renders a
-    // household with no members.
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ familyName: "Okafor" })));
 
     const { onRestored } = mount();
@@ -157,8 +139,6 @@ describe("createSessionRestore", () => {
   it.each([429, 500, 503])(
     "degrades to the code form on a %i, not a broken page",
     async (status) => {
-      // 429 matters now the route carries its own limiter: a rate-limited restore
-      // must fall back to code entry rather than leaving the guest stranded.
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ error: "nope" }, status)));
 
       const { onRestored } = mount();
@@ -182,9 +162,6 @@ describe("createSessionRestore", () => {
   });
 
   it("never calls the API for a browser that has not claimed here", async () => {
-    // The gating hint. Without it every first-time visitor — and every link
-    // preview crawler — would spend an account-wide Workers invocation to be
-    // told 401, on a budget shared with osn-api.
     document.cookie = "cire_claimed=; Path=/; Max-Age=0";
     const fetchMock = vi.fn().mockResolvedValue(json(claimResult()));
     vi.stubGlobal("fetch", fetchMock);
@@ -208,9 +185,6 @@ describe("createSessionRestore", () => {
   });
 
   it("keeps the hint on a 401 — a wrong-wedding 401 must not disable a good session", async () => {
-    // The 401 is deliberately ambiguous (dead session vs. right guest, wrong
-    // wedding). Clearing the hint on the second case would make a guest who
-    // once opened someone else's link retype their code on their own invite.
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ error: "Invalid credentials" }, 401)));
     mount();
     await settle();

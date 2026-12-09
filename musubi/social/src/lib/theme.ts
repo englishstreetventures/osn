@@ -1,14 +1,5 @@
 import { createSignal } from "solid-js";
 
-// Theme handling for @musubi/social.
-//
-// Policy: follow the system theme by default. The fallback is DARK — light is
-// only ever shown when the OS explicitly asks for light, or the user opts into
-// light. `prefers-color-scheme: dark` and "no preference" both resolve to dark.
-//
-// The synchronous mirror of `resolveTheme` in index.html sets `.dark` before
-// first paint to avoid a flash; keep the two in sync.
-
 export type ThemePref = "system" | "light" | "dark";
 type ResolvedTheme = "light" | "dark";
 
@@ -18,9 +9,7 @@ function readPref(): ThemePref {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
     if (v === "light" || v === "dark" || v === "system") return v;
-  } catch {
-    /* localStorage unavailable (private mode / SSR) — fall through */
-  }
+  } catch {}
   return "system";
 }
 
@@ -40,9 +29,6 @@ function apply(theme: ResolvedTheme): void {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
-  // The static theme-color metas in index.html follow the OS; when the user
-  // forces a theme the browser chrome (iOS Safari toolbars) must follow the
-  // app, so collapse both metas to the resolved colour.
   const colour = theme === "dark" ? "#1c1c1c" : "#ffffff";
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     meta.content = colour;
@@ -59,9 +45,7 @@ export function setThemePref(pref: ThemePref): void {
   setThemePrefSignal(pref);
   try {
     localStorage.setItem(STORAGE_KEY, pref);
-  } catch {
-    /* ignore write failures */
-  }
+  } catch {}
   apply(resolveTheme(pref));
 }
 
@@ -71,13 +55,11 @@ export function setThemePref(pref: ThemePref): void {
 export function initTheme(): void {
   apply(resolveTheme(themePref()));
 
-  // Follow the OS while in `system` mode.
   const mq = window.matchMedia("(prefers-color-scheme: light)");
   mq.addEventListener?.("change", () => {
     if (themePref() === "system") apply(resolveTheme("system"));
   });
 
-  // Keep tabs in sync when the preference changes elsewhere.
   window.addEventListener("storage", (e) => {
     if (e.key !== STORAGE_KEY) return;
     const pref = readPref();

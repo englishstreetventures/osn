@@ -1,10 +1,3 @@
-// A `weddingId`-keyed cache of the day-of run sheet (`GET …/run-sheet`): the
-// wedding's events and timed tasks, already narrowed by the API to what the
-// reader may see. A reread cache (`reread-cache.ts`) sharing the checklist's
-// write tracker, because a checklist write changes the run sheet too: a read
-// sent across one is dropped and sent again, and one cached before one is
-// read again the next time a view opens, whether or not a push arrives.
-// Frontend code: no Effect.
 import { apiUrl, weddingPath } from "./api";
 import { createRereadCache } from "./reread-cache";
 import { taskWrites } from "./task-writes";
@@ -121,7 +114,6 @@ export async function fetchRunSheet(authFetch: AuthFetch, weddingId: string): Pr
   return readRunSheet(await res.json());
 }
 
-/** A run-sheet row as it arrives: every field unchecked. */
 interface ItemWire {
   kind?: unknown;
   id?: unknown;
@@ -144,7 +136,6 @@ interface ItemWire {
   assigneeHostIds?: unknown;
 }
 
-/** A person as they arrive: every field unchecked. */
 interface PersonWire {
   hostId?: unknown;
   handle?: unknown;
@@ -152,7 +143,6 @@ interface PersonWire {
   avatarUrl?: unknown;
 }
 
-/** A run-sheet answer as it arrives: every field unchecked. */
 interface SheetWire {
   scope?: unknown;
   viewerHostId?: unknown;
@@ -164,8 +154,6 @@ const text = (value: unknown): string | null => (typeof value === "string" ? val
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 
-/** A run of show as it arrives: an item without a text time and label is left
- *  out; an answer with none, or from an API older than it, is an empty one. */
 function runOfShowOf(value: unknown): RunOfShowLine[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item: unknown) => {
@@ -214,7 +202,6 @@ function readItem(item: unknown): RunSheetItem | null {
       assigneeHostIds: strings(value.assigneeHostIds),
     };
   }
-  // A kind a later API adds is left out rather than drawn as something else.
   return null;
 }
 

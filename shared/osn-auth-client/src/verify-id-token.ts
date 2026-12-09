@@ -61,14 +61,11 @@ export type VerifyIdTokenOptions = {
   testKey?: CryptoKey;
 };
 
-/** Allowed clock skew (seconds) — matches the ARC / W6 issuer contract. */
 const CLOCK_TOLERANCE_SECONDS = 30;
 
 type VerifyOutcome =
   | { kind: "ok"; claims: IdTokenClaims }
-  /** Signature did not validate against this (possibly stale) key. */
   | { kind: "signature-mismatch" }
-  /** Expired, wrong `aud`/`iss`/`nonce`, malformed — a fresh key cannot help. */
   | { kind: "terminal" };
 
 const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -89,9 +86,6 @@ async function verifyWithKey(
     const sub = stringOrNull(payload.sub);
     if (!sub) return { kind: "terminal" };
 
-    // Replay binding. A token whose nonce is absent when we sent one is just as
-    // untrustworthy as one whose nonce is wrong — both mean it did not come
-    // back from the authorize request this browser started.
     if (options.nonce !== undefined && payload["nonce"] !== options.nonce) {
       return { kind: "terminal" };
     }
@@ -135,9 +129,6 @@ export async function verifyIdToken(
     return outcome.kind === "ok" ? outcome.claims : null;
   }
 
-  // Unknown kid / failed fetch is terminal — `resolve` already hit upstream (or
-  // the negative cache said not to bother). Forcing a refresh here would bypass
-  // that negative cache and re-open the junk-kid amplification hole (P-C1).
   const key = await resolvePublicKeyForKid(kid, jwksUrl);
   if (!key) return null;
 

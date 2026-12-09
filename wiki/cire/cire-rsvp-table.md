@@ -185,7 +185,7 @@ again, and that read keeps the rows where they were too.
 
 `cire/host/tests/lib/rsvp-filter.test.ts` and
 `cire/host/tests/lib/dashboard-route.test.ts` hold the sort and the address
-rules; `RsvpView.test.tsx` and `RsvpView.changes.test.tsx` the panel, the
+rules; `RsvpView.dom.test.tsx` and `RsvpView.changes.dom.test.tsx` the panel, the
 counts and the New marks in happy-dom; `RsvpView.events.browser.test.tsx` the
 tab list, keys, sorting and stuck head row in real Chromium inside the real
 `ModuleShell` ([[browser-tests]]); `GuestsStack.browser.test.tsx` the stuck

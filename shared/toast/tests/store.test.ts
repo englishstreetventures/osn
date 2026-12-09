@@ -19,14 +19,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/**
- * What a toast holding focus does as `dismiss` re-renders it. The new object
- * `dismiss` writes makes `<For>` replace the row; Chromium fires `focusout`
- * from the row it takes away, and the row resumes its clock (`Toast.tsx`), all
- * inside the store's own write. happy-dom drops focus on removal without an
- * event, so a rendered `Toaster` cannot show this; a computation on the queue
- * runs at the same point instead.
- */
 function resumeAsFocusLeaves(id: string, duration: number) {
   createRoot((dispose) => {
     roots.push(dispose);
@@ -48,7 +40,6 @@ describe("the toast queue", () => {
     upsert({ tone: "info", message: "First", id: "a" });
     upsert({ tone: "info", message: "Second", id: "b" });
     upsert({ tone: "success", message: "First done", id: "a" });
-    // `seq` is assigned once at raise, so an update must not jump the queue.
     expect(toasts().map((t) => t.seq)).toEqual([1, 2]);
   });
 
@@ -59,7 +50,6 @@ describe("the toast queue", () => {
     expect(toasts()[0]!.dismissing).toBe(true);
     upsert({ tone: "success", message: "Saved", id: "save" });
     expect(toasts()[0]!.dismissing).toBe(false);
-    // The pending removal must not fire now that the toast is live again.
     vi.advanceTimersByTime(EXIT_MS + 10);
     expect(toasts()).toHaveLength(1);
   });
@@ -70,7 +60,6 @@ describe("dismissal", () => {
     vi.useFakeTimers();
     const id = upsert({ tone: "success", message: "Saved" });
     dismiss(id);
-    // Still mounted — otherwise the exit animation has nothing to animate.
     expect(toasts()).toHaveLength(1);
     expect(toasts()[0]!.dismissing).toBe(true);
     vi.advanceTimersByTime(EXIT_MS);
@@ -141,8 +130,6 @@ describe("a leaving toast's clock", () => {
     vi.advanceTimersByTime(EXIT_MS);
     expect(toasts()).toHaveLength(0);
 
-    // Raised at 1200, so its dwell runs to 6200. A dwell restarted by the
-    // dismissal at 1000 would end it at 6000.
     upsert({ tone: "success", message: "Deleted again", id: "undo", duration: 5000 });
     vi.advanceTimersByTime(5000 - EXIT_MS + 50);
     expect(toasts()).toHaveLength(1);
@@ -174,10 +161,6 @@ describe("a leaving toast's clock", () => {
 
 describe("the queue is bounded", () => {
   it("expires a toast that never renders", () => {
-    // The zombie path. A `Toaster` caps what it RENDERS, and an item-owned
-    // clock only starts on mount — so a burst raised inside one Solid batch
-    // leaves everything past the limit un-mounted, un-clocked, and in the queue
-    // for the life of the page. The store starting the clock is what closes it.
     vi.useFakeTimers();
     for (let i = 0; i < 10; i++) upsert({ tone: "info", message: `m${i}` });
     expect(toasts()).toHaveLength(10);
@@ -189,7 +172,6 @@ describe("the queue is bounded", () => {
     vi.useFakeTimers();
     for (let i = 0; i < 200; i++) upsert({ tone: "error", message: `m${i}` });
     expect(toasts().length).toBeLessThanOrEqual(24);
-    // The survivors are the newest — the oldest are what get evicted.
     expect(toasts().at(-1)?.message).toBe("m199");
   });
 

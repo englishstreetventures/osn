@@ -56,15 +56,9 @@ describe("createArcAccountResolver", () => {
     const result = await resolve("usr_123");
 
     expect(result).toEqual({ ok: true, accountId: "acc_xyz" });
-    // Trailing slash trimmed; profile id query-encoded.
     expect(seen?.url).toBe("https://osn.example/graph/internal/profile-account?profileId=usr_123");
-    // ARC scheme (not Bearer) with a JWT payload.
     expect(seen?.auth?.startsWith("ARC ")).toBe(true);
     expect(seen?.auth?.split(".")).toHaveLength(3);
-    // The token must claim the DEDICATED resolve scope — osn-api's
-    // /profile-account rejects plain graph:read. A silent regression here
-    // would only surface as production 401s, because cire's key is
-    // manually pre-registered.
     const payloadSegment = seen!.auth!.slice("ARC ".length).split(".")[1]!;
     const payload = JSON.parse(Buffer.from(payloadSegment, "base64url").toString("utf8")) as {
       scope?: string;
@@ -198,7 +192,6 @@ describe("cacheProfileDisplayResolver", () => {
     displayName: `${id} name`,
     avatarUrl: null,
   });
-  /** A resolver that knows every id but `unknown`, and records each batch. */
   function counting(answer?: (ids: readonly string[]) => Promise<Map<string, OsnProfileDisplay>>) {
     const calls: string[][] = [];
     const resolve: OsnProfileDisplayResolver = (ids) => {
@@ -275,8 +268,6 @@ describe("cacheProfileDisplayResolver", () => {
       await resolve([id]);
       clock += 1;
     }
-    // X and A have expired, B has not. A, asked again, becomes the newest, so
-    // the two profiles after it push out X and then B, never A.
     clock = 1001;
     await resolve(["usr_a"]);
     await resolve(["usr_c"]);
@@ -310,7 +301,6 @@ describe("createAccountResolverFromEnv", () => {
 
   it("builds a working resolver when all config is present", async () => {
     const { jwk } = await testKeyMaterial();
-    // Sanity: the JWK round-trips to an importable key.
     await importKeyFromJwk(jwk);
 
     globalThis.fetch = mockFetch(
@@ -326,10 +316,6 @@ describe("createAccountResolverFromEnv", () => {
     expect(await resolve!("usr_1")).toEqual({ ok: true, accountId: "acc_env" });
   });
 
-  // A PRESENT-but-INVALID ARC key must be treated EXACTLY like an absent one:
-  // the builder returns null (⇒ feature disabled, POST answers 503) and NEVER
-  // throws. A throw here would propagate out of the Worker setup path and
-  // answer 500 to every authenticated request.
   it.each([
     ["non-JSON garbage", "{not-json"],
     ["plain string", "garbage"],
@@ -364,7 +350,6 @@ describe("createArcHandleResolver", () => {
     const result = await resolve("@Alice");
 
     expect(result).toEqual({ ok: true, profileId: "usr_alice", handle: "alice" });
-    // Trailing slash trimmed; handle query-encoded (raw — osn normalises).
     expect(seen?.url).toBe("https://osn.example/graph/internal/profile-by-handle?handle=%40Alice");
     expect(seen?.auth?.startsWith("ARC ")).toBe(true);
     expect(seen?.auth?.split(".")).toHaveLength(3);
@@ -439,12 +424,6 @@ describe("createArcHandleResolver", () => {
   });
 });
 
-/**
- * An osn-api that never answers a request carrying an abort signal: the call
- * settles only when that signal aborts, as a real `fetch` does. A request with
- * no signal gets `answer` at once, so a call with no time bound fails the test
- * at once rather than hanging it.
- */
 function silentOsnApi(answer: unknown) {
   return mockFetch(
     (_url, init) =>
@@ -552,7 +531,6 @@ describe("createArcBlockCheck", () => {
 
     expect(await check("usr_a", "usr_b")).toBe(false);
     expect(await check("usr_a", "usr_b")).toBe(false);
-    // A bound made once would hand both calls the one signal, spent 20 ms in.
     expect(signals).toHaveLength(2);
     expect(signals[0]).toBeInstanceOf(AbortSignal);
     expect(signals[1]).toBeInstanceOf(AbortSignal);
@@ -629,8 +607,6 @@ describe("createHandleResolverFromEnv", () => {
     expect(await resolve!("env")).toEqual({ ok: true, profileId: "usr_env", handle: "env" });
   });
 
-  // Sibling of the account-resolver guard: a corrupt CIRE_API_ARC_PRIVATE_KEY
-  // must disable add-co-host-by-handle (POST 503), never crash the builder.
   it.each([
     ["non-JSON garbage", "{not-json"],
     ["plain string", "garbage"],
@@ -674,8 +650,6 @@ describe("createArcHandleSearchResolver", () => {
       { profileId: "usr_alice", handle: "alice", displayName: "Alice" },
       { profileId: "usr_alina", handle: "alina", displayName: null },
     ]);
-    // Trailing slash trimmed; prefix query-encoded (raw — osn normalises); the
-    // requester rides along so osn-api leaves out anyone with a block against them.
     expect(seen?.url).toBe(
       "https://osn.example/graph/internal/profile-search?prefix=al&requesterId=usr_org%261",
     );
@@ -798,8 +772,6 @@ describe("createHandleSearchResolverFromEnv", () => {
     ]);
   });
 
-  // Sibling of the other builder guards: a corrupt CIRE_API_ARC_PRIVATE_KEY must
-  // disable autocomplete (search returns empty), never crash the builder.
   it.each([
     ["non-JSON garbage", "{not-json"],
     ["plain string", "garbage"],
@@ -843,7 +815,6 @@ describe("createArcConnectionSearchResolver", () => {
       { profileId: "usr_bob", handle: "bob", displayName: "Bob" },
       { profileId: "usr_bella", handle: "bella", displayName: null },
     ]);
-    // Trailing slash trimmed; viewer + raw query encoded (osn normalises).
     expect(seen?.url).toBe(
       "https://osn.example/graph/internal/connection-search?profileId=usr_organiser&q=be",
     );
@@ -866,8 +837,6 @@ describe("createArcConnectionSearchResolver", () => {
       arcPrivateKey: privateKey,
       arcKeyId: "kid-1",
     });
-    // Unlike the global handle search, an empty query here is meaningful: it
-    // asks for the first page of the organiser's connections.
     expect(await resolve("usr_organiser", "")).toEqual([
       { profileId: "usr_bob", handle: "bob", displayName: null },
     ]);
@@ -994,9 +963,6 @@ describe("createConnectionSearchResolverFromEnv", () => {
     ]);
   });
 
-  // Sibling of the other builder guards: a corrupt CIRE_API_ARC_PRIVATE_KEY must
-  // disable the connection source (search falls back to the global handle
-  // search), never crash the builder.
   it.each([
     ["non-JSON garbage", "{not-json"],
     ["plain string", "garbage"],
@@ -1031,7 +997,6 @@ describe("createArcProfileOrgsResolver", () => {
               createdAt: "2026-01-01T00:00:00.000Z",
               updatedAt: "2026-01-02T00:00:00.000Z",
             },
-            // Malformed neighbour: no id → dropped, the good one still returns.
             { handle: "two", name: "Org Two" },
           ],
         }),
@@ -1058,14 +1023,11 @@ describe("createArcProfileOrgsResolver", () => {
         updatedAt: "2026-01-02T00:00:00.000Z",
       },
     ]);
-    // Trailing slash trimmed; profileId query-encoded.
     expect(seen?.url).toBe(
       "https://osn.example/organisations/internal/profile-orgs?profileId=usr_x",
     );
-    // ARC scheme with a 3-segment JWT.
     expect(seen?.auth?.startsWith("ARC ")).toBe(true);
     expect(seen?.auth?.split(".")).toHaveLength(3);
-    // Assert the token carries the org:read scope (not graph:read).
     const payloadSegment = seen!.auth!.slice("ARC ".length).split(".")[1]!;
     const payload = JSON.parse(Buffer.from(payloadSegment, "base64url").toString("utf8")) as {
       scope?: string;
@@ -1118,14 +1080,11 @@ describe("createArcOrgMembershipResolver", () => {
     const result = await resolve("org_1", "usr_x");
 
     expect(result).toBe("admin");
-    // Trailing slash trimmed; params query-encoded.
     expect(seen?.url).toBe(
       "https://osn.example/organisations/internal/membership?orgId=org_1&profileId=usr_x",
     );
-    // ARC scheme with a 3-segment JWT.
     expect(seen?.auth?.startsWith("ARC ")).toBe(true);
     expect(seen?.auth?.split(".")).toHaveLength(3);
-    // Assert the token carries the org:read scope.
     const payloadSegment = seen!.auth!.slice("ARC ".length).split(".")[1]!;
     const payload = JSON.parse(Buffer.from(payloadSegment, "base64url").toString("utf8")) as {
       scope?: string;
@@ -1189,9 +1148,6 @@ describe("createArcOrgMembershipResolver", () => {
 });
 
 describe("createArcRemovalBridge", () => {
-  // The only code that turns osn-api's answers into cire's 403-or-503 choice
-  // for a host's removal of their Cire data: a 5xx must throw (503, nothing
-  // lost), a refusal must answer, never the other way round.
   async function bridge() {
     const { privateKey } = await testKeyMaterial();
     return createArcRemovalBridge({

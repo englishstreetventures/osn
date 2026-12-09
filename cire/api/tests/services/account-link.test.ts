@@ -15,7 +15,6 @@ import { insertWedding } from "../test-helpers/wedding";
 
 const now = new Date();
 
-/** Bare two-family fixture across two weddings — no JSON seed needed. */
 function fixture(): TestDb {
   const db = createDb(":memory:");
   const seedWedding = (id: string, slug: string) =>
@@ -59,7 +58,6 @@ function fixture(): TestDb {
 const run = <A, E>(db: Db, eff: Effect.Effect<A, E, DbService>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
 
-/** The household's linked seats, as the claim payload reports them. */
 async function linkedIds(db: Db, familyId: string): Promise<string[]> {
   const state = await run(db, accountLinkService.householdState(familyId, null));
   return state.linkedGuestIds.toSorted();
@@ -75,8 +73,6 @@ function linkSeat(db: Db, familyId: string, guestId: string, osnAccountId: strin
 describe("accountLinkService.link", () => {
   it("fails with the GuestNotInFamily tag when the guest is in a different family", async () => {
     const db = fixture();
-    // Assert the exact error channel — the route's 403 mapping keys off
-    // this tag, so a swap to a different tagged error must fail the test.
     const err = await run(
       db,
       accountLinkService
@@ -91,11 +87,6 @@ describe("accountLinkService.link", () => {
     expect(err._tag).toBe("GuestNotInFamily");
   });
 
-  /**
-   * A plus-one never holds the household's code: their row was typed in by the
-   * member who brought them. Linking it would bind someone else's seat to the
-   * account of whoever is signed in, so it is refused whichever client asks.
-   */
   it("refuses to link a plus-one's seat, and writes no link", async () => {
     const db = fixture();
     db.insert(guests)
@@ -139,7 +130,6 @@ describe("accountLinkService.link", () => {
       );
     await link("gst_a1", "acc_1");
 
-    // Same invitee linked again → guest_id unique violation.
     const dup = await run(
       db,
       accountLinkService
@@ -152,13 +142,8 @@ describe("accountLinkService.link", () => {
         .pipe(Effect.flip),
     );
     expect(dup._tag).toBe("AccountLinkConflict");
-    // Both conflicting indexes collapse to a single opaque reason.
     expect((dup as { reason: string }).reason).toBe("already_linked");
 
-    // Same account, different seat in the same family → (family_id, account)
-    // violation. This is INDISTINGUISHABLE from the guest_id conflict
-    // above — same opaque reason — so a caller can't probe sibling-seat
-    // membership of their own household.
     const seated = await run(
       db,
       accountLinkService
@@ -175,8 +160,6 @@ describe("accountLinkService.link", () => {
   });
 
   it("surfaces a non-conflict insert failure as AccountLinkWriteError (op: insert)", async () => {
-    // Drop the table so the insert fails for a NON-unique reason
-    // (`conflictReason` returns null) — exercises the 500 path, not the 409 one.
     const db = fixture();
     db.run(sql`DROP TABLE guest_account_links`);
     const err = await run(
@@ -195,8 +178,6 @@ describe("accountLinkService.link", () => {
   });
 
   it("logs a failed insert by its statement, never the database's text", async () => {
-    // Failed as D1 fails it. The database's text here stands in for one that
-    // quotes a bound value, as D1's own refusal to bind a value does.
     const db = fixture();
     failLikeD1(db);
     db.$client.exec(
@@ -221,11 +202,6 @@ describe("accountLinkService.link", () => {
   });
 });
 
-// Pin the SQLite-message → reason mapping directly, independent of the
-// driver's exact wording (the integration 409s depend on it).
-//
-// BOTH UNIQUE indexes map to the same opaque `already_linked` reason —
-// the two cases must be indistinguishable (membership-oracle defence).
 describe("conflictReason", () => {
   it("classifies the family+account UNIQUE index as the opaque reason", () => {
     expect(
@@ -244,10 +220,6 @@ describe("conflictReason", () => {
     expect(conflictReason("FOREIGN KEY constraint failed")).toBeNull();
   });
   it("reads the database's wording, not the columns the statement names", () => {
-    // On D1 the text read through `driverErrorText` opens with drizzle's
-    // `Failed query: <statement>`, and the INSERT names `guest_id` and
-    // `osn_account_id` whatever the conflict was on. A clash on the row id is
-    // no link conflict.
     const db = fixture();
     const row = {
       id: "gal_1",
@@ -316,14 +288,12 @@ describe("accountLinkService.unlink", () => {
         osnProfileId: "usr_1",
       }),
     );
-    // Wrong family can't remove it.
     await run(
       db,
       accountLinkService.unlink({ familyId: "fam_b", guestId: "gst_a1", osnAccountId: "acc_1" }),
     );
     expect(await linkedIds(db, "fam_a")).toEqual(["gst_a1"]);
 
-    // Correct family removes it; a second removal still succeeds.
     await run(
       db,
       accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
@@ -336,7 +306,6 @@ describe("accountLinkService.unlink", () => {
   });
 
   it("surfaces a delete failure as AccountLinkWriteError (op: delete)", async () => {
-    // Drop the table so the delete throws — exercises the unlink 500 path.
     const db = fixture();
     db.run(sql`DROP TABLE guest_account_links`);
     const err = await run(
@@ -358,7 +327,6 @@ describe("accountLinkService.householdState", () => {
 
     const state = await run(db, accountLinkService.householdState("fam_a", null));
     expect(state).toEqual({ enabled: true, signedIn: false, linkedGuestIds: ["gst_a2"] });
-    // The account and profile ids stay server-side.
     expect(JSON.stringify(state)).not.toContain("acc_");
     expect(JSON.stringify(state)).not.toContain("usr_");
   });
@@ -373,7 +341,6 @@ describe("accountLinkService.householdState", () => {
     const unknown = await run(db, accountLinkService.householdState("fam_a", "not-a-session"));
     expect(unknown.signedIn).toBe(false);
 
-    // Expired: the row is still there, but past its end.
     db.update(organiserSessions)
       .set({ expiresAt: new Date(Date.now() - 1_000) })
       .run();
@@ -433,19 +400,13 @@ describe("accountLinkService.householdState", () => {
   });
 });
 
-// Removing a link also clears the "signed in" mark on the replies its seat
-// sent: once the link is gone, `rsvps.submitted_via_link` would claim a
-// sign-in nothing backs. Each case seeds a second account whose link and
-// marks must come through untouched.
 describe("accountLinkService: the signed-in mark goes with the link", () => {
-  /** Weddings from the full fixture: each has one household, one seat, one reply and one link. */
   function linkedWeddings(...ids: string[]): TestDb {
     const db = createDb(":memory:");
     for (const id of ids) {
       for (const statement of fullWeddingStatements(id, { owner: "usr_owner", now })) {
         db.run(statement);
       }
-      // The seat sent its own reply, signed in.
       db.run(
         sql.raw(
           `UPDATE rsvps SET submitted_by_guest_id = 'gst_${id}', submitted_via_link = 1 WHERE id = 'rsvp_${id}'`,
@@ -455,7 +416,6 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
     return db;
   }
 
-  /** A second seat in `weddingId`'s household, with a reply to its event. */
   function seatWithReply(
     db: TestDb,
     weddingId: string,
@@ -497,8 +457,6 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
 
   it("unlink clears submitted_via_link on the unlinked seat's replies only", async () => {
     const db = linkedWeddings("wed_a");
-    // A second member of the same household, linked to another account, who
-    // sent their own reply signed in.
     seatWithReply(db, "wed_a", "gst_a_other", { submittedBy: "gst_a_other", viaLink: true });
     db.run(
       sql.raw(
@@ -522,21 +480,14 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
 
   it("removeForAccount deletes links by account id or profile id and returns counts", async () => {
     const db = linkedWeddings("wed_a", "wed_b", "wed_c", "wed_d");
-    // Linked by the account; linked by a profile of the account under an
-    // account id that no longer matches; linked by the account alone, under a
-    // profile it no longer lists; someone else's.
     relink(db, "gal_wed_a", "acc_x", "usr_x1");
     relink(db, "gal_wed_d", "acc_x", "usr_gone");
     relink(db, "gal_wed_b", "acc_stale", "usr_x2");
     relink(db, "gal_wed_c", "acc_y", "usr_y");
-    // A seat never linked, whose reply still carries the mark: not this
-    // removal's to clear.
     seatWithReply(db, "wed_a", "gst_never_linked", {
       submittedBy: "gst_never_linked",
       viaLink: true,
     });
-    // A reply the linked seat sent for someone else without the mark: not
-    // counted as cleared.
     seatWithReply(db, "wed_b", "gst_b_member", { submittedBy: "gst_wed_b", viaLink: false });
 
     const removed = await run(

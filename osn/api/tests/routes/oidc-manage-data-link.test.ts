@@ -1,29 +1,12 @@
-/**
- * `GET /oidc/connections` answers each connected app's "manage your data"
- * link only while it passes the read rule (`services/auth/client-links.ts`):
- * a stored value that fails it is `null`, never sent, so Musubi's Connected
- * apps never shows it. The rule's refusals are the point of this file; each
- * row below is one way a stored link can be wrong, and the two answered rows
- * show the rule is not "always null".
- *
- * The values are written straight into `oauth_clients`, as the seeds and the
- * owner's production statement write them: no route takes the column. A
- * stored link that fails the rule counts on
- * `osn.oidc.manage_data_link.refused` by the rule it failed, the one sign that
- * a link an operator set is not shown.
- */
-
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import * as metrics from "../../src/metrics";
 import type { ManageDataRefusal } from "../../src/services/auth/client-links";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
-// Wrapped factory (trust XFF under app.handle). See helpers/routes.
 import { registerThroughRoutes } from "../helpers/registration";
 import { createAuthRoutes } from "../helpers/routes";
 
-/** The origin osn-api's deployment pins to `cid_portal`, as `CIRE_ORGANISER_ORIGIN` pins cire's. */
 const PORTAL = "https://portal.example.com";
 
 interface Case {
@@ -31,17 +14,13 @@ interface Case {
   readonly redirectUris: readonly string[];
   readonly link: string | null;
   readonly disabled?: boolean;
-  /** No `oauth_clients` row at all: the consent outlived its client. */
   readonly noClientRow?: boolean;
-  /** The rule a stored link fails, as the refusal counter names it; none when nothing is refused. */
   readonly reason?: ManageDataRefusal;
-  /** `redirect_uris` as stored, in place of the JSON of `redirectUris`: a hand-written row. */
   readonly storedRedirectUris?: string;
 }
 
 const RP = "https://rp.example.com/callback";
 
-/** Each refused row: why it is refused, and the row. */
 const REFUSED: readonly (readonly [string, Case])[] = [
   [
     "a link on an origin no redirect URI has",
@@ -205,7 +184,6 @@ const REFUSED: readonly (readonly [string, Case])[] = [
   ],
 ];
 
-/** Each answered row: why it is answered, the row, and the link it answers. */
 const ANSWERED: readonly (readonly [string, Case])[] = [
   [
     "an https: link on a redirect URI's origin",
@@ -248,7 +226,6 @@ interface Connection {
 }
 
 let connections: ReadonlyMap<string, Connection>;
-/** Every reason the refusal counter was given, in any order. */
 let counted: readonly string[];
 
 beforeAll(async () => {
@@ -258,7 +235,6 @@ beforeAll(async () => {
     { ...config, clientAppOrigins: new Map([["cid_portal", PORTAL]]) },
     layer,
   );
-  // With its first passkey, so the session is an ordinary one.
   const done = await registerThroughRoutes(
     app,
     () => email.recorded(),

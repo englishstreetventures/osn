@@ -23,8 +23,6 @@ function NumberControl(props: ControlRowProps) {
         max={spec().max}
         step={spec().step}
         value={Number(props.value)}
-        // `valueAsNumber` is NaN for an empty box; keep the last good number
-        // rather than handing the story NaN mid-typing.
         onInput={(event) => {
           const next = event.currentTarget.valueAsNumber;
           if (!Number.isNaN(next)) props.onChange(next);
@@ -46,8 +44,6 @@ function SelectControl(props: ControlRowProps) {
       class={INPUT_CLASS}
       value={String(props.value)}
       onChange={(event) => {
-        // Round-trip through the original option so a numeric select hands the
-        // story a number, not the string the DOM gives back.
         const picked = options().find((option) => String(option) === event.currentTarget.value);
         props.onChange(picked ?? event.currentTarget.value);
       }}

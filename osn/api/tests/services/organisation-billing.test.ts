@@ -22,13 +22,6 @@ import {
 } from "../../src/services/organisation-billing";
 import { createTestLayerWithSqlite } from "../helpers/db";
 
-/**
- * The drain of the billing forget queue: what it sends the billing Worker,
- * which answers delete a row, and which leave it for the next pass. Each
- * destructive case has a live organisation beside it whose billing the
- * Worker still holds afterwards.
- */
-
 const ISSUER = "https://id.musubi.social";
 const NOW = 1_800_000_000;
 
@@ -36,12 +29,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Each `osn.org.billing.forgets` count a run makes, as `[outcome, count]`. */
 const countForgets = () => vi.spyOn(metrics, "metricOrgBillingForgets");
 
 type Sqlite = ReturnType<typeof createTestLayerWithSqlite>["sqlite"];
 
-/** `acc_<name>` with its one profile, `usr_<name>`. */
 function seedProfile(sqlite: Sqlite, name: string, deletedAt: number | null = null): void {
   sqlite.run(
     "INSERT INTO accounts (id, email, passkey_user_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 0, 0, ?)",
@@ -53,7 +44,6 @@ function seedProfile(sqlite: Sqlite, name: string, deletedAt: number | null = nu
   );
 }
 
-/** A live organisation `id` owned by `usr_<owner>`, the owner its admin. */
 function seedOrganisation(sqlite: Sqlite, id: string, owner: string): void {
   sqlite.run(
     "INSERT INTO organisations (id, handle, name, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 0)",
@@ -79,11 +69,6 @@ const queued = (sqlite: Sqlite) =>
     )
     .all() as { id: string; failedAt: number | null }[];
 
-/**
- * A billing Worker that holds a customer for each reference in `held`: it
- * forgets one and answers `forgotten: true`, `false` when it holds none.
- * `answer` overrides the answer to a call by its number, from 1.
- */
 function worker(
   held: Iterable<string>,
   answer?: (call: number, ref: string) => unknown,
@@ -97,7 +82,6 @@ function worker(
       forget: async (ref) => {
         calls.push(ref);
         const given = answer?.(calls.length, ref);
-        // An answer outside the contract is what some cases send: the drain decodes every one.
         if (given !== undefined) return given as ForgetReply;
         return { ok: true, forgotten: holding.delete(ref) };
       },
@@ -110,7 +94,6 @@ const configFor = (binding: OrganisationBillingBinding | null): OrganisationBill
 
 const ref = (orgId: string) => `${ISSUER}:${orgId}`;
 
-/** The structured log lines a run writes. */
 function capturedLogs() {
   const lines: { level: string; message: unknown; annotations: Record<string, unknown> }[] = [];
   const layer = Logger.layer([
@@ -121,7 +104,6 @@ function capturedLogs() {
   return { lines, layer };
 }
 
-/** A gone organisation `org_gone` queued, and a live `org_live` beside it, both billed. */
 function seeded() {
   const { layer, sqlite } = createTestLayerWithSqlite();
   seedProfile(sqlite, "alice");
@@ -325,7 +307,6 @@ describe("drainOrganisationBilling", () => {
       const down = worker([], () => ({ ok: false, error: "unavailable" }));
       const up = worker([ref("org_gone")]);
       return Effect.gen(function* () {
-        // The route's pass for its own organisation and the cron's pass, together.
         const [route, cron] = yield* Effect.all(
           [
             drainOrganisationBilling(configFor(down.binding), { nowSec: NOW, only: "org_gone" }),
@@ -362,7 +343,6 @@ describe("drainOrganisationBilling", () => {
         forget: async (sent) => {
           calls.push(sent);
           if (calls.length > 1) return { ok: true, forgotten: true };
-          // The id is made again, and deleted again, while this call is out.
           seedOrganisation(sqlite, "org_back", "alice");
           await queueBillingForgets(db, eq(organisations.id, "org_back"), NOW);
           sqlite.run("DELETE FROM organisation_members WHERE organisation_id = 'org_back'");
@@ -421,7 +401,6 @@ describe("drainOrganisationBilling", () => {
             { id: "org_gone", failedAt: null },
             { id: "org_gone_too", failedAt: null },
           ]);
-          // One count for every row waiting.
           expect(counted.mock.calls).toEqual([["not_configured", 2]]);
           const errors = logs.lines.filter((line) => line.level === "ERROR");
           expect(errors.length).toBe(logged ? 1 : 0);
@@ -446,7 +425,6 @@ describe("drainOrganisationBilling", () => {
     `sends at most ${FORGETS_PER_PASS} rows a pass, ${FAILED_SLOTS} of them kept for rows that failed`,
     () => {
       const { layer, sqlite } = createTestLayerWithSqlite();
-      // Three rows failed before, queued first; twenty never failed.
       queue(sqlite, "org_failed_a", NOW - 900, NOW - 600);
       queue(sqlite, "org_failed_b", NOW - 900, NOW - 300);
       queue(sqlite, "org_failed_c", NOW - 900, NOW - 100);
@@ -456,8 +434,6 @@ describe("drainOrganisationBilling", () => {
       return Effect.gen(function* () {
         const first = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
         expect(first.called).toBe(FORGETS_PER_PASS);
-        // The oldest never-failed rows, and the least recently failed ones,
-        // though the queue holds more never-failed rows than a pass sends.
         expect(billing.calls.toSorted()).toEqual(
           [...fresh.slice(0, FORGETS_PER_PASS - FAILED_SLOTS), "org_failed_a", "org_failed_b"]
             .map(ref)
@@ -483,7 +459,6 @@ describe("drainOrganisationBilling", () => {
   });
 
   describe("drainOrganisationBillingQueue, the cron's passes", () => {
-    /** `count` never-failed rows, queued in order. */
     function queueMany(count: number) {
       const { layer, sqlite } = createTestLayerWithSqlite();
       for (let i = 0; i < count; i++) {
@@ -593,7 +568,6 @@ describe("a hard delete, then the drain", () => {
         "INSERT INTO organisation_members (id, organisation_id, profile_id, role, created_at) VALUES ('orgm_bob', 'org_passed', 'usr_bob', 'admin', 10)",
       );
       seedOrganisation(sqlite, "org_eve", "eve");
-      // Every app is done with alice's job, and its window closed a day ago.
       const now = Math.floor(Date.now() / 1_000);
       sqlite.run(
         "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at, pulse_done_at, zap_done_at, cire_done_at) VALUES ('acc_alice', ?, ?, ?, ?, ?)",

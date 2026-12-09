@@ -32,13 +32,10 @@ beforeEach(() => {
   seedDb(db);
   app = createApp(db, {
     claimLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
-    // Fresh per app: the module-level default is process-wide, so the file's
-    // writes would otherwise spend one shared 20-a-minute bucket.
     plusOneLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
   });
 });
 
-/** Claim a household code and return its session cookie. */
 async function cookieFor(publicId: string): Promise<string> {
   const res = await appRequest(app, "/api/claim", {
     method: "POST",
@@ -71,7 +68,6 @@ function del(guestId: string, cookie: string | null, origin?: string) {
   return appRequest(app, `/api/plus-one/${guestId}`, { method: "DELETE", headers });
 }
 
-/** Open the organiser's host preview and return its cookie and its one guest. */
 async function hostPreview(): Promise<{ cookie: string; guestId: string }> {
   const { publicId } = await Effect.runPromise(
     hostCodeService
@@ -228,7 +224,6 @@ describe("PUT /api/plus-one/:guestId", () => {
 
   it("403s the organiser's host preview, and counts it", async () => {
     const { cookie, guestId } = await hostPreview();
-    // Permission on, so only the preview guard can refuse.
     allowPlusOne(db, guestId);
     const before = await blocked("preview");
     const res = await put(guestId, cookie, { firstName: "Sam" });
@@ -253,7 +248,6 @@ describe("PUT /api/plus-one/:guestId", () => {
     const body = JSON.stringify({ firstName: "Sam", padding: "x".repeat(8 * 1024) });
     const res = await appRequest(app, `/api/plus-one/${bo.id}`, {
       method: "PUT",
-      // The declared length is what the guard reads, as a browser sends it.
       headers: {
         "Content-Type": "application/json",
         "Content-Length": String(body.length),
@@ -423,7 +417,6 @@ describe("the plus-one write limiter", () => {
       plusOneLimiter: { check: async () => false },
     });
     const bo = guestNamed(db, "Bo");
-    // No cookie: the session gate would say 401, so 429 proves the limiter ran first.
     expect((await put(bo.id, null, { firstName: "Sam" })).status).toBe(429);
     expect((await del(bo.id, null)).status).toBe(429);
   });

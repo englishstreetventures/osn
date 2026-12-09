@@ -1,20 +1,3 @@
-/**
- * The `BILLING` binding for the Bun dev server, answered by a stand-in over
- * HTTP: `BILLING_HTTP_URL`, a loopback origin only. The E2E suite sets it, to
- * its own stand-in (`tools/e2e/src/billing.ts`); `bun run dev` leaves it
- * unset and binds nothing, so a deleted organisation's billing forget stays
- * queued.
- *
- * Read by `src/local.ts` alone. Every call carries an organisation's customer
- * reference, so anything but a bare loopback origin stops the server, and the
- * refusal names the variable, never the value. The Worker never reads it, and
- * the secret inventory forbids it on every deployed tier.
- *
- * `forget(ref)` is `POST <origin>/forget` with `[ref]` as its JSON body, and
- * answers the stand-in's JSON body. A status other than 2xx, or no answer at
- * all, rejects, which the drain counts as `failed`.
- */
-
 import type { ForgetReply, OrganisationBillingBinding } from "../services/organisation-billing";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -50,7 +33,6 @@ export function localBillingBinding(env: {
         body: JSON.stringify([ref]),
       });
       if (!response.ok) throw new Error(`billing stand-in forget answered ${response.status}`);
-      // Decoded by the drain, as an answer over the binding is.
       return (await response.json()) as ForgetReply;
     },
   };

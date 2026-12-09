@@ -1,22 +1,10 @@
 /**
- * CORS allowlist derivation for zap-api.
- *
- * Centralised + side-effect-free so the fallback list and the non-local
- * fail-closed invariant can be unit-tested without booting the app. Mirrors
- * `osn/api/src/lib/cors-config.ts` — same env-driven model, same fail-closed
- * rule — so all services agree on what a configured origin allowlist means.
- */
-
-/**
  * Frontend dev origins allowed to call zap-api out-of-the-box in local dev.
  * Pulse consumes Zap for event chats, so its dev port is included alongside
  * the OSN social app. Used only when `ZAP_CORS_ORIGIN` is unset in a
  * non-secure (local) env.
  */
-export const LOCAL_DEV_CORS_ORIGINS = [
-  "http://localhost:1420", // @pulse/web (event chats)
-  "http://localhost:1422", // @musubi/social
-] as const;
+export const LOCAL_DEV_CORS_ORIGINS = ["http://localhost:1420", "http://localhost:1422"] as const;
 
 type CorsEnv = Readonly<Record<string, string | undefined>>;
 
@@ -30,11 +18,6 @@ export function isNonLocalEnv(env: CorsEnv): boolean {
   return !!zapEnv && zapEnv !== "local";
 }
 
-/**
- * Strip trailing slash + lowercase so an operator typo (`HTTPS://Foo.com/`)
- * still matches the browser-supplied Origin header. Origins have no path
- * component, so lowercasing the whole string is safe.
- */
 function normaliseOrigin(raw: string): string {
   const trimmed = raw.trim();
   const withoutSlash = trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;

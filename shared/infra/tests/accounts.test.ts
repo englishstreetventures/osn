@@ -20,7 +20,6 @@ const TIERS: readonly Tier[] = ["dev", "production"];
 const WORKFLOWS = fileURLToPath(new URL("../../../.github/workflows/", import.meta.url));
 const workflowFiles = readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
 
-/** The `secrets.CLOUDFLARE_*` names one workflow file reads, sorted. */
 function cloudflareSecrets(file: string): string[] {
   const text = readFileSync(join(WORKFLOWS, file), "utf8");
   return [
@@ -48,8 +47,6 @@ describe("TIER_ACCOUNTS", () => {
       "CLOUDFLARE_DEV_ACCOUNT_ID",
       "CLOUDFLARE_PAGES_DNS_TOKEN",
     ]);
-    // A name both forbidden and expected would fail the check whether or not
-    // the Environment held it.
     for (const tier of TIERS) {
       const expected = githubExpectations(tier);
       expect({
@@ -134,7 +131,6 @@ interface StateWorkflow {
   };
 }
 
-/** The `${{ secrets.NAME }}` names a workflow fragment reads, sorted. Plain environment variable names do not count. */
 const secretsRead = (fragment: unknown): string[] =>
   [
     ...new Set(
@@ -221,7 +217,6 @@ describe("the free-tier ceiling alert", () => {
   const alert = Bun.YAML.parse(readFileSync(ALERT, "utf8")) as {
     readonly jobs: Readonly<Record<string, AlertJob>>;
   };
-  /** The one step of `job` that runs the check. */
   const checkStep = (job: AlertJob | undefined): AlertStep | undefined => {
     const steps = (job?.steps ?? []).filter((step) =>
       step.run?.includes("scripts/check-free-tier-ceilings.ts"),
@@ -256,7 +251,6 @@ describe("the free-tier ceiling alert", () => {
     );
     expect(step?.env?.CLOUDFLARE_API_TOKEN).toBe(`\${{ secrets.${DEV_READONLY_CREDENTIALS[0]} }}`);
     expect(step?.run).toContain("--account dev");
-    // An empty dev secret must fail the job (the script names both secrets).
     expect(step?.["continue-on-error"]).toBeUndefined();
   });
 });

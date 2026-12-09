@@ -30,48 +30,6 @@ import { accountRemovalService, MAX_LISTED_HOLDS } from "../services/account-rem
 import type { OsnAccountResolution, OsnRemovalBridge } from "../services/osn-bridge";
 import type { WeddingSignals } from "../services/realtime";
 
-/**
- * An operator erases a person's Cire data at their written request, all but
- * each owner seat whose profile holds a live wedding's payout account beside
- * another owner (`wiki/compliance/dsar.md`, the payout-account paragraph under
- * Art. 17): `POST /internal/erase-cire-data`. The person does not sign in.
- *
- * **Who may call it.** A bearer secret, `CIRE_OPERATOR_ERASURE_SECRET`,
- * compared in constant time. The operator puts a fresh one on the Worker for a
- * run and deletes it after, so between runs the route answers 503: an absent
- * secret, or one shorter than {@link MIN_OPERATOR_ERASURE_SECRET_LENGTH}
- * characters, leaves it off, never open. Only a refused caller spends the
- * per-IP limiter, as on the organiser-session revoke. Mounted before the CSRF
- * origin guard: the call comes from a terminal, with no browser `Origin`.
- *
- * **Whose data.** The body names the account's profile ids, from osn-api's own
- * records; osn-api, asked fresh for each, must know every one and place them
- * all in one account, which this call never takes from the body. A profile
- * the body leaves out keeps its seats: its owner seat reads as another owner
- * beside the ones named, so the erasure keeps more, never another person's.
- * The answer counts the profiles erased, for the operator to check against
- * the account's.
- *
- * **What it asks first.** As "Remove my Cire data": each live wedding the
- * account alone owns needs `delete` in `choices`, or `deleteEverything`; until
- * then it answers 409 `open_actions`, naming each, and writes nothing. Then
- * the request is recorded outside the database (`lib/deletion-records.ts`), or
- * refused with 503 and nothing erased.
- *
- * **What it does.** One call of the account erasure with the `all_but_payout`
- * scope (`services/account-erasure.ts`): everything an account's erasure takes,
- * organiser sessions, guest account links and vendor listing claims included,
- * but each held seat, with its notice row and the wedding's record of who
- * holds its account. Past three owned weddings or 200 seats below owner it
- * answers 202 `not_finished`, and the operator calls again with the same body.
- * Done, it names each wedding whose seat it kept, with its Money gifts page,
- * where the person hands money gifts to another owner or disconnects the
- * account. No owner is emailed, as for an account's erasure; each wedding a
- * seat went from re-reads its members, and the person's sockets there close.
- *
- * Logs and the metric carry counts and outcomes, never an id or a name.
- */
-
 const PREFIX = "/internal";
 
 /** The shortest secret the route accepts; a shorter one leaves it off (503). */
@@ -85,7 +43,6 @@ export const MIN_OPERATOR_ERASURE_SECRET_LENGTH = 32;
  */
 export const MAX_OPERATOR_PROFILE_IDS = 20;
 
-/** osn-api lookups one call has in flight at once. */
 const MAX_LOOKUPS_IN_FLIGHT = 4;
 
 const ProfileId = Schema.String.check(
@@ -98,17 +55,10 @@ const EraseBody = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(MAX_OPERATOR_PROFILE_IDS),
   ),
-  /**
-   * The person's answer to each wedding they alone own, by action id; `delete`
-   * is the one there is. Its keys are bounded after the decode
-   * ({@link answersInBounds}): a record's key check does not refuse.
-   */
   choices: Schema.optional(Schema.Record(Schema.String, Schema.Literal("delete"))),
-  /** Answers every wedding they alone own `delete`. */
   deleteEverything: Schema.optional(Schema.Boolean),
 });
 
-/** Most answers one call may carry, and the longest action id: the preview's own bounds. */
 const MAX_CHOICES = 101;
 const MAX_ACTION_ID = 128;
 
@@ -136,11 +86,9 @@ type SetStatus = { status?: number | string; headers: Record<string, string | nu
 
 const BEARER = "Bearer ";
 
-/** The token of an `Authorization: Bearer <token>` header, exactly as sent, or null. */
 const bearer = (header: string | null): string | null =>
   header?.startsWith(BEARER) ? header.slice(BEARER.length) : null;
 
-/** The one account every profile belongs to, or why there is none. */
 type Resolved =
   | { readonly ok: true; readonly accountId: string }
   | { readonly ok: false; readonly result: "unknown_account" | "several_accounts" | "unavailable" };
@@ -150,8 +98,6 @@ async function accountOf(
   profileIds: ReadonlyArray<string>,
 ): Promise<Resolved> {
   try {
-    // A few at a time: a Worker holds six connections open, and each lookup's
-    // own 5-second limit starts when it is called.
     const batches = Array.from(
       { length: Math.ceil(profileIds.length / MAX_LOOKUPS_IN_FLIGHT) },
       (_, i) => profileIds.slice(i * MAX_LOOKUPS_IN_FLIGHT, (i + 1) * MAX_LOOKUPS_IN_FLIGHT),
@@ -172,7 +118,6 @@ async function accountOf(
       }
       accountId = answer.accountId;
     }
-    // The body names at least one profile, so an account answered.
     return accountId === null ? { ok: false, result: "unknown_account" } : { ok: true, accountId };
   } catch {
     return { ok: false, result: "unavailable" };
@@ -236,8 +181,6 @@ export const createInternalOperatorErasureRoutes = (
 
       return runCire(
         Effect.gen(function* () {
-          // Every wedding the account alone owns needs its answer, on the rows
-          // as they stand now, as "Remove my Cire data" asks it.
           const actions = yield* accountErasureService.soleOwnerChoices(profileIds);
           const unanswered = actions.filter(
             (action) => !body.deleteEverything && body.choices?.[action.id] !== "delete",
@@ -252,8 +195,6 @@ export const createInternalOperatorErasureRoutes = (
             });
           }
 
-          // Recorded outside the database before anything is erased, or
-          // refused with nothing erased.
           const erasure = {
             v: 1,
             kind: "cire_data_erased",
@@ -282,8 +223,6 @@ export const createInternalOperatorErasureRoutes = (
               progress,
             )
             .pipe(
-              // A failure, a defect or an interruption: what the call did
-              // before it stopped, and the batch it had sent.
               Effect.onError(() =>
                 settleDeletionRecord(records, recorded, {
                   ...erasure,
@@ -296,12 +235,7 @@ export const createInternalOperatorErasureRoutes = (
             outcome: erasureOutcome(progress, result.status === "done"),
           });
 
-          // The weddings it kept an owner seat on, one more than the answer
-          // names, to tell there are more.
           const held = yield* accountRemovalService.payoutHolds(profileIds, MAX_LISTED_HOLDS + 1);
-          // Each wedding a seat went from: its open tabs re-read their members,
-          // and the person's own sockets close, except where they still hold
-          // an owner seat.
           if (signals) {
             const kept = new Set(held.map((row) => row.weddingId));
             const touched = new Set([...owned.map((o) => o.weddingId), ...lowerSeatWeddings]);
@@ -351,7 +285,6 @@ export const createInternalOperatorErasureRoutes = (
         ),
       );
     },
-    // Sentinel parse hook: the body is read by hand once the secret checks.
     { parse: () => ({}) },
   );
 };

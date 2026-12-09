@@ -1,10 +1,3 @@
-// A motion's timing and curve come from a token chosen by its job, never a
-// number written where it is used. The matcher in scripts/lib/motion-literals.ts
-// decides what counts as a literal; house/no-literal-motion runs it over
-// TypeScript, and scripts/check-motion-literals.ts over the `.css` and `.astro`
-// files oxlint never parses. These test the matcher's decisions one by one, then
-// the CLI against fixture roots and, last, against this checkout.
-
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,7 +11,6 @@ import {
   themeEasingsFor,
 } from "../lib/motion-literals";
 
-/** The literals each finding names, in order. */
 function literals(findings: ReturnType<typeof checkCss>): string[][] {
   return findings.map((f) => f.literals.slice());
 }
@@ -78,12 +70,12 @@ describe("CSS declarations", () => {
   test("reads a multi-line declaration whole, and reports it on its property's line", () => {
     const found = checkCss(
       [
-        ".a {", // 1
-        "  color: red;", // 2
-        "  transition:", // 3
-        "    opacity var(--x),", // 4
-        "    transform 0.7s var(--y);", // 5
-        "}", // 6
+        ".a {",
+        "  color: red;",
+        "  transition:",
+        "    opacity var(--x),",
+        "    transform 0.7s var(--y);",
+        "}",
       ].join("\n"),
     );
     expect(found).toHaveLength(1);
@@ -121,7 +113,6 @@ describe("CSS declarations", () => {
       @media (prefers-reduced-motion) { .b { transition-duration: 1ms; } }
     `);
     expect(literals(found)).toEqual([["0.01ms"]]);
-    // The `.after` rule, outside the media block.
     expect(found[0]?.line).toBe(7);
   });
 
@@ -202,11 +193,11 @@ describe("CSS declarations", () => {
 
   test("a `;` or brace inside a comment or a string does not move the split", () => {
     const text = [
-      ".a {", // 1
-      '  content: "a;b{c}";', // 2
-      "  /* a; b { c } */", // 3
-      "  transition: opacity 200ms;", // 4
-      "}", // 5
+      ".a {",
+      '  content: "a;b{c}";',
+      "  /* a; b { c } */",
+      "  transition: opacity 200ms;",
+      "}",
     ].join("\n");
     const found = checkCss(text);
     expect(literals(found)).toEqual([["200ms"]]);
@@ -233,7 +224,6 @@ describe("CSS declarations", () => {
 });
 
 describe("class tokens", () => {
-  /** The class tokens reported in a class string. */
   const reported = (classes: string): string[] => checkClassTokens(classes).map((f) => f.text);
 
   test("reports Tailwind's built-in duration and delay steps", () => {
@@ -255,8 +245,6 @@ describe("class tokens", () => {
 
   test("passes the named easings a cire theme defines, and reports Tailwind's stock ones", () => {
     const named = "ease-in ease-out ease-in-out ease-linear";
-    // Only cire's apps set `--ease-out` and `--ease-in-out` in their theme;
-    // no app sets `--ease-in`, so it is Tailwind's own curve everywhere.
     const inCire = themeEasingsFor("/repo/cire/invites/src/components/Card.tsx");
     expect(checkClassTokens(named, inCire).map((f) => f.text)).toEqual(["ease-in", "ease-linear"]);
     expect(reported(named)).toEqual(["ease-in", "ease-out", "ease-in-out", "ease-linear"]);
@@ -329,16 +317,16 @@ describe("class tokens", () => {
 describe("Astro files", () => {
   test("reports a literal in a <style> block, on the file's line", () => {
     const text = [
-      "---", // 1
-      'const x = "a";', // 2
-      "---", // 3
-      "<details>", // 4
-      "</details>", // 5
-      "<style>", // 6
-      "  .a {", // 7
-      "    transition: transform 0.2s ease;", // 8
-      "  }", // 9
-      "</style>", // 10
+      "---",
+      'const x = "a";',
+      "---",
+      "<details>",
+      "</details>",
+      "<style>",
+      "  .a {",
+      "    transition: transform 0.2s ease;",
+      "  }",
+      "</style>",
     ].join("\n");
     const found = checkAstro(text);
     expect(found.map((f) => [f.line, f.literals])).toEqual([[8, ["0.2s", "ease"]]]);
@@ -375,30 +363,30 @@ describe("Astro files", () => {
 
   test("reads frontmatter and <script> for class tokens only, and prose not at all", () => {
     const text = [
-      "---", // 1
-      'const style = "transition: opacity 200ms";', // 2
-      'const cls = "transition-all";', // 3
-      "---", // 4
-      "<script>", // 5
-      'el.dataset.state = "transition: opacity 200ms";', // 6
-      "</script>", // 7
-      "<p>Takes 200ms to load, with ease</p>", // 8
+      "---",
+      'const style = "transition: opacity 200ms";',
+      'const cls = "transition-all";',
+      "---",
+      "<script>",
+      'el.dataset.state = "transition: opacity 200ms";',
+      "</script>",
+      "<p>Takes 200ms to load, with ease</p>",
     ].join("\n");
     expect(checkAstro(text).map((f) => [f.line, f.text])).toEqual([[3, "transition-all"]]);
   });
 
   test("a marker on the line above keeps that line's class in frontmatter and <script>, and no other", () => {
     const text = [
-      "---", // 1
-      "// motion-literal: a reason", // 2
-      'const kept = "duration-200";', // 3
-      'const reported = "duration-300";', // 4
-      "---", // 5
-      "<script>", // 6
-      "/* motion-literal: a reason */", // 7
-      'el.className = "delay-150";', // 8
-      'el.className = "delay-75";', // 9
-      "</script>", // 10
+      "---",
+      "// motion-literal: a reason",
+      'const kept = "duration-200";',
+      'const reported = "duration-300";',
+      "---",
+      "<script>",
+      "/* motion-literal: a reason */",
+      'el.className = "delay-150";',
+      'el.className = "delay-75";',
+      "</script>",
     ].join("\n");
     expect(checkAstro(text).map((f) => [f.line, f.text])).toEqual([
       [4, "duration-300"],
@@ -412,9 +400,6 @@ describe("Astro files", () => {
     expect(checkAstro(text, themeEasingsFor("cire/landing/src/pages/index.astro"))).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// The CLI, against fixture roots, then against this checkout.
 
 const SCRIPT = new URL("../check-motion-literals.ts", import.meta.url).pathname;
 const SUCCESS_LINE = "check-motion-literals: no literal motion in";
@@ -438,7 +423,6 @@ async function runCli(
   return { exitCode, stdout, stderr };
 }
 
-/** A fixture root holding `files` (path → contents), each written with its parent dirs. */
 async function withFixtureRoot(
   files: Readonly<Record<string, string>>,
   run: (root: string) => Promise<void>,
@@ -456,8 +440,6 @@ async function withFixtureRoot(
 }
 
 const CLEAN = {
-  // `ease-out` reads cire's own theme token here, and Tailwind's stock curve
-  // anywhere else: the CLI judges each file by its path.
   "cire/host/src/styles/global.css":
     ".a { transition: opacity var(--dur-fast) var(--ease-out); @apply ease-out; }\n",
   "pulse/landing/src/components/Faq.astro": '<a class="transition-colors">x</a>\n',
@@ -527,8 +509,6 @@ describe("check-motion-literals CLI", () => {
     });
   });
 
-  // Every other test sets the override. This one reads this checkout from the
-  // script's own location: the tree the guard exists to hold.
   test("exits 0 on this repository with no override set", async () => {
     const { exitCode, stdout, stderr } = await runCli(undefined);
     expect(stderr).toBe("");

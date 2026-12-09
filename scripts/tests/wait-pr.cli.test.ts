@@ -1,18 +1,3 @@
-// Runs scripts/wait-pr.sh as a subprocess against a stub `gh` and a no-op
-// `sleep` placed first on PATH, so every exit is reached without a network and
-// without waiting. Each stub call answers from the next numbered file the test
-// wrote (`api.1`, `api.2`, … then `api.default`), and a `.err` file beside one
-// makes that call fail with its text on stderr.
-//
-// One case per decision the script makes:
-//   merged or closed → 0 · DIRTY → 1 · a failed check → 1
-//   no check pending, seen twice running → 0 (once is not enough)
-//   pending, or no checks yet, at the deadline → 2
-//   a pull request gh cannot resolve, or a rejected login → 3 at once
-//   a rate limit → 2 at once · any other gh failure → wait on, then 2
-//   a non-numeric argument → 3, and nothing in it is evaluated
-//   WAIT_PR_REPO names the repository both calls ask about
-
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -197,9 +182,6 @@ test("WAIT_PR_REPO names the repository both calls ask about", async () => {
   expect(await readFile(join(dir, "checks.args"), "utf8")).toContain("--repo someone/elsewhere");
 });
 
-// ── --until-merged: for a pull request handed to the merge queue ─────────────
-// Each answer adds whether it sits in the queue and whether auto-merge is on.
-
 test("--until-merged waits past green checks while queued, and ends at MERGED, exit 0", async () => {
   await answers(
     "api",
@@ -240,7 +222,6 @@ test("--until-merged asks GitHub about the queue; the default wait does not", as
   await run(["--until-merged", "12", "1"]);
   expect(await readFile(join(dir, "api.args"), "utf8")).toContain("isInMergeQueue");
   await rm(join(dir, "api.args"));
-  // The stub's answers are numbered across runs; this is the second call.
   await writeFile(join(dir, "api.2"), "MERGED UNKNOWN SUCCESS\n");
   await run(["12", "1"]);
   expect(await readFile(join(dir, "api.args"), "utf8")).not.toContain("isInMergeQueue");

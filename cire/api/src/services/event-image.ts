@@ -9,25 +9,6 @@ import type { ImageCrop } from "../schemas/invite";
 import { deleteAsset, storeAsset } from "./invite-assets";
 import type { AssetR2Error, AssetsR2Service } from "./invite-assets";
 
-/**
- * Per-event image storage — the events analogue of the wedding-level slot
- * methods in `invite.ts` (`setImage`/`removeImage`/`imageKeyForSlug`). One
- * optional image per event, keyed by event id (the cap is structural — a single
- * `events.event_image_key` column, so there is exactly one slot per event and a
- * re-upload REPLACES it). Bytes live in the shared `cire-assets` R2 bucket under
- * the same `assets/<weddingId>/...` namespace; the column stores the **key**,
- * not a URL (mirrors `hero_image_key` / `story_image_key`).
- *
- * Cache version: derived SERVER-SIDE from the stored key itself — the key
- * carries a fresh uuid per upload (see `invite-assets.storeAsset`), so a
- * re-upload mints a new key ⇒ a new version ⇒ the new image is never served
- * stale, while the client `?v=` is never trusted for cache keying (preserves
- * the S-M1 invariant). Deliberately NOT keyed on `events.updated_at` (added in
- * 0054 for audit): the key changes exactly when the BYTES change, whereas
- * updated_at also moves on crop saves, which are CSS-applied and byte-neutral
- * (the per-wedding version had exactly that over-invalidation problem — P-I1).
- */
-
 class EventNotFound extends Data.TaggedError("EventNotFound")<{
   readonly eventId?: string;
 }> {}
@@ -68,8 +49,6 @@ export const eventImageService = {
   ): Effect.Effect<{ key: string | null; version: string | null }, EventNotFound, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Join through weddings on the slug so the event id is scoped to that
-      // wedding — a cross-wedding event id matches no row (no tenant leak).
       const [row] = yield* dbQuery(() =>
         db
           .select({ key: events.eventImageKey })
@@ -98,8 +77,6 @@ export const eventImageService = {
   ): Effect.Effect<string, AssetR2Error | EventNotFound, DbService | AssetsR2Service> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Ownership check: the event must belong to this wedding. Reading the
-      // existing key in the same query lets us clean up the superseded object.
       const [existing] = yield* dbQuery(() =>
         db
           .select({ key: events.eventImageKey })
@@ -109,22 +86,16 @@ export const eventImageService = {
       );
       if (!existing) return yield* Effect.fail(new EventNotFound({ eventId }));
 
-      // Reuse the invite-image R2 namespace/helpers; the slot label is "event"
-      // (the key still carries a fresh uuid, so it never collides per upload).
       const newKey = yield* storeAsset(weddingId, "event", bytes, contentType);
 
       yield* dbQuery(() =>
         db
-          // A fresh image invalidates the previous crop (it framed a different
-          // photo), so reset it to the full-frame default on every upload.
           .update(events)
           .set({ eventImageKey: newKey, eventImageCrop: null, updatedAt: new Date() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
           .run(),
       );
 
-      // Best-effort: orphaning the old object is recoverable; failing the upload
-      // because cleanup hiccuped is not.
       if (existing.key) {
         yield* deleteAsset(existing.key).pipe(
           Effect.catch((e) =>

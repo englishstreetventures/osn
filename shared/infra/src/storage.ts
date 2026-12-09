@@ -20,7 +20,6 @@ export class AdoptedLocationHintError extends Data.TaggedError("AdoptedLocationH
 /** The table Alchemy keeps each database's migration ledger in. */
 export const ALCHEMY_LEDGER = "__alchemy_migrations";
 
-/** Production storage is adopted, so it never declares where it lives: a hint that differs from live replaces it. */
 function refuseAdoptedHint(resource: string, stage: string, locationHint: string | null): void {
   if (locationHint !== null && tierOf(stage) === "production") {
     throw new AdoptedLocationHintError({
@@ -77,11 +76,6 @@ export function retainedD1Props(
     input.locationHint === null
       ? declared
       : { ...declared, primaryLocationHint: input.locationHint };
-  // The table is named, not left to Alchemy: an explicit table beats one a
-  // prior deploy stamped into state (`@alchemy.run/sql` Registry.ts
-  // `resolveMigrations`), so a stamped `d1_migrations` can never become the
-  // ledger Alchemy rebuilds in place. Wrangler's `d1_migrations` is converted
-  // once, read only, and never written.
   const migrated = {
     ...placed,
     migrations: { dir: input.migrations, table: ALCHEMY_LEDGER },

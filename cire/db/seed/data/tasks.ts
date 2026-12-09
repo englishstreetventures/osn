@@ -1,16 +1,3 @@
-// Checklist tasks on the sample wedding. Consumed only by
-// cire/db/seed/generate.ts.
-//
-// Same gap as budget.ts and registry.ts: the Checklist module shipped after this
-// seed was written, so a dev tier rendered eight empty lead-time buckets. The
-// list is bucket-ordered and drag-reorderable within a bucket, and neither of
-// those has anything to exercise it at zero rows.
-//
-// `timeframeBucket` is a key from cire/api/src/lib/checklist-buckets.ts — the
-// closed set the tasks HTTP schema validates against. Buckets run furthest-out
-// first (12m → day_of); `sortOrder` orders WITHIN a bucket and starts at 0 for
-// each one, which is what the reorder endpoint rewrites.
-
 export type SeedTask = {
   readonly id: string;
   readonly title: string;
@@ -27,7 +14,6 @@ export type SeedTask = {
 const task = (n: number): string => `tsk_f7d3b1e0-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 export const tasks = [
-  // 12+ months out — the early, mostly-done end of the list.
   {
     id: task(1),
     title: "Set the date and the guest-count ceiling",
@@ -58,7 +44,6 @@ export const tasks = [
     sortOrder: 2,
     completedDaysAgo: 200,
   },
-  // 9 months out
   {
     id: task(4),
     title: "Book the photographer",
@@ -79,7 +64,6 @@ export const tasks = [
     sortOrder: 1,
     completedDaysAgo: null,
   },
-  // 6 months out
   {
     id: task(6),
     title: "Send the invitations",
@@ -110,7 +94,6 @@ export const tasks = [
     sortOrder: 2,
     completedDaysAgo: 28,
   },
-  // 3 months out
   {
     id: task(9),
     title: "Confirm the catering menu",
@@ -131,7 +114,6 @@ export const tasks = [
     sortOrder: 1,
     completedDaysAgo: null,
   },
-  // 1 month out
   {
     id: task(11),
     title: "Chase the households who haven't replied",
@@ -152,7 +134,6 @@ export const tasks = [
     sortOrder: 1,
     completedDaysAgo: null,
   },
-  // 2 weeks out
   {
     id: task(13),
     title: "Send the run sheet to every supplier",
@@ -173,7 +154,6 @@ export const tasks = [
     sortOrder: 1,
     completedDaysAgo: null,
   },
-  // Week of
   {
     id: task(15),
     title: "Final head count to the caterer",
@@ -194,7 +174,6 @@ export const tasks = [
     sortOrder: 1,
     completedDaysAgo: null,
   },
-  // Day of
   {
     id: task(17),
     title: "Hand the rings to the best man",

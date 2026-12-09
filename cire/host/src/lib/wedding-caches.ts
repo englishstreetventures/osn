@@ -1,12 +1,3 @@
-// The lifetime of one wedding's data in the organiser portal's memory.
-//
-// Every per-wedding store holds rows the organiser loaded for that wedding —
-// guest names, vendor emails and phone numbers, budget figures, the gift log.
-// They are memory only and last no longer than the tab, but nothing else
-// releases them: the maps are keyed by wedding, so wedding A's rows stay
-// resident while the organiser works in wedding B. The dashboard opens a
-// wedding's caches when it mounts and drops them when it unmounts, so a wedding
-// holds data only while it is on screen.
 import { dropBudget } from "./budget-store";
 import { dropBasis } from "./change-basis";
 import { dropDirectoryPage } from "./directory-store";

@@ -44,13 +44,11 @@ type SelectProps = Omit<SafeProps<"select">, "size"> & {
   fill?: ControlFill;
 };
 
-/** Room for the chevron: its inset, its 10px and a gap before the value. */
 const SELECT_PAD = {
   wide: "base:pl-3 base:pr-8.5",
   narrow: "base:pl-2 base:pr-7",
 } as const;
 
-/** The chevron's distance from the field's right edge. */
 const CHEVRON_INSET = {
   wide: "base:mr-3",
   narrow: "base:mr-2.5",
@@ -72,9 +70,6 @@ const Select: Component<SelectProps> = (props) => {
       hidden={box.hidden}
     >
       <select
-        // The box's own minimum, so a box the caller lets shrink (`min-w-0`
-        // under a `max-w-*`) takes the select with it, and one it does not
-        // keeps the select's content width.
         style={{ "min-width": "inherit" }}
         class={`peer base:col-start-1 base:row-start-1 base:cursor-pointer base:appearance-none ${composeControl(
           size(),

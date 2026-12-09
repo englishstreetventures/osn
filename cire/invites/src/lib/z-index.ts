@@ -1,72 +1,3 @@
-/**
- * Single source of truth for the guest site's stacking order.
- *
- * Every overlay/floating element in `cire/invites` pulls its `z-index` from
- * here rather than hardcoding a `z-<n>` utility at the call site, so a new
- * overlay cannot silently regress the layer stack.
- *
- * ## The layers (low → high)
- *
- * | Layer           | z   | What sits here                                          |
- * | --------------- | --- | ------------------------------------------------------- |
- * | `BASE`          | 0   | Normal page flow — hero, story, event grid (default).   |
- * | `EVENT_CARD`    | 10  | An event card's own local stacking context.             |
- * | `STICKY_RAIL`   | 20  | The gift list's sticky return rail.                     |
- * | `EDGE`          | 30  | Mobile-Safari edge strips (`.edge-strip`, touch notch).  |
- * | `HERO_CUE`      | 31  | The hero's scroll cue, painted over the edge strip.     |
- * | `MODAL_POPOVER` | 110 | A link menu: Add to calendar, Open in maps.             |
- * | `TOAST`         | 150 | Confirmation toasts (`@shared/toast` `<Toaster>`).       |
- * | `ENVELOPE`      | 160 | The envelope opening and the cover before it.           |
- * | `CONSENT`       | 200 | Consent banner, legal pages only (`ConsentBanner`).     |
- *
- * There is no modal layer. The details and RSVP sheets are `@shared/ui`'s
- * `Modal`, a `<dialog>` opened with `showModal()`, which paints in the TOP
- * LAYER — above every stacking context in the document, whatever number
- * anything here carries. So no entry here can rank against a sheet, and the
- * two things that must appear over one (a link menu, the toast container)
- * get there by entering the top layer, never by out-numbering it.
- *
- * ## The invariants
- *
- * A toast MUST sit below consent, i.e. `TOAST < CONSENT`. A "just make it big"
- * z-index satisfies every lower bound while violating that upper one, so
- * `InvitePage.browser.test.tsx` asserts the container's MEASURED value against
- * both bounds rather than just "above the page", and `z-index.test.ts` pins the
- * relationship between the constants themselves.
- *
- * A toast must also clear ordinary page furniture, and the `<Toaster>` must be
- * mounted at the page root rather than inside the events section, whose
- * unlock-reveal transform makes it a stacking context that no `z-index` can
- * escape.
- *
- * The consent banner sits above every OTHER numbered layer, deliberately and
- * with a wide gap. It is the guest's route to granting — or later withdrawing —
- * permission for third-party content, and a consent control the guest cannot
- * reach is worse than no control at all, because the stored record would then
- * assert a freely-given choice they had no practical way to change. The banner
- * is the prompt's form on the legal pages only, which have no sheets.
- *
- * The consent DIALOGS have no layer here because they have nothing left to
- * rank against: the first-layer prompt on the invite's pages and the
- * preferences dialog are `@shared/ui` `Modal`s too. The prompt holds the page
- * until it is answered, and if it arrives while a sheet is already open it
- * opens above the sheet; opening the preferences dialog from inside a sheet
- * makes it the blocking dialog and the sheet goes inert beneath it.
- *
- * ## Tailwind v4 note
- *
- * Tailwind v4 generates `z-<integer>` utilities dynamically, but only for the
- * literal class strings its scanner can see in source. The full literals
- * (`"z-110"`, `"z-150"`, …) are therefore spelled out below as constants so the
- * scanner emits the matching CSS; components reference these constants instead
- * of writing the magic number inline. Do NOT build these class names by
- * concatenation (e.g. `` `z-${TOAST}` ``) — the scanner can't follow that and
- * the utility would be dropped from the build.
- *
- * @see wiki/decisions/top-layer-over-z-index-stack.md — why nothing here ranks
- * against a sheet, and the two failures that decided it.
- */
-
 /** Numeric stacking values, ordered low → high. The relative order is the contract. */
 export const Z_LAYER = {
   /** Normal page flow (hero, story, event grid). */
@@ -96,7 +27,8 @@ export const Z_LAYER = {
   /**
    * A link menu (`LinkMenu`: Add to calendar, Open in maps). Named for where
    * it is opened from — inside the details sheet — though that case is settled
-   * by the top layer rather than by this number; see the note above. What the
+   * by the top layer, where a sheet (`@shared/ui`'s `Modal`, opened with
+   * `showModal()`) paints, rather than by this number. What the
    * number decides is a menu painted outside the top layer: in an engine
    * without the Popover API, or opened outside a sheet, where it has to clear
    * the cards and the sticky rail.
@@ -104,7 +36,7 @@ export const Z_LAYER = {
   MODAL_POPOVER: 110,
   /**
    * Transient confirmation toasts (`@shared/toast`'s `<Toaster>`). Must stay
-   * < CONSENT — see the invariants above. Above a sheet is the top layer's
+   * < CONSENT, which `z-index.test.ts` pins. Above a sheet is the top layer's
    * job, not this number's.
    *
    * Applied as `class={Z_CLASS.TOAST}`, like every other layer here:

@@ -1,12 +1,3 @@
-/**
- * Starting, watching and stopping the stack's processes.
- *
- * Each child runs in its own process group with its output in a log file, never
- * a pipe: a pipe nobody drains fills up and blocks the server mid-request, and
- * a group can be killed whole, so `bun run` → `dev-env` → `vite` leaves no
- * grandchild holding a port for the next run.
- */
-
 import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 
@@ -57,10 +48,6 @@ export function startProcess(options: {
 
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-/**
- * Resolves once `check` returns true, checking every `intervalMs`; resolves
- * false instead when `deadline` (epoch ms) passes first.
- */
 async function pollUntil(
   check: () => Promise<boolean> | boolean,
   deadline: number,
@@ -114,9 +101,7 @@ function signalGroup(proc: Started, signal: NodeJS.Signals): void {
   if (pid === undefined) return;
   try {
     process.kill(-pid, signal);
-  } catch {
-    // The group is already gone.
-  }
+  } catch {}
 }
 
 /**

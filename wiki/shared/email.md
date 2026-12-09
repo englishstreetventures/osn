@@ -25,7 +25,7 @@ packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Email Transport
@@ -111,6 +111,8 @@ it from `AuthConfig.instanceName`, set in `osn/api/src/build-deps.ts`, and
 | `organisation-ownership-received` | `{ instanceName, organisationHandle, declineUrl, declineUntil, cause }` — names the organisation by handle only | the hard-delete sweep for each organisation passed on, and `POST /organisations/:handle/decline-ownership` for the next owner |
 | `account-data-link` | `{ instanceName, url }` — a link to the download page, never the data | `POST /account/data-link` |
 | `change-notice` | `{ instanceName, document, changes, takesEffect, url }` — the page that changes, what changes, the UTC day it takes effect, the page's link; the same message for every recipient; no unsubscribe link or header | the operator's change-notice run, `POST /internal/change-notices/:noticeId/send`, through `sendKeyedBatch` — see [[change-notices]] |
+
+An email names an organisation by its handle alone, never its free-text name: any of its admins can rewrite the name, and a mail client turns a URL in it into a link.
 
 cire-api sends from the same catalogue:
 

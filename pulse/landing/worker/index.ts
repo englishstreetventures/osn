@@ -1,8 +1,3 @@
-// The Worker that serves pulse landing: `GET /api/geo` from the module below,
-// every other path from the site's static assets. The stack routes only
-// `/api/*` to this module (`runWorkerFirst`); the assets answer the rest
-// before it runs.
-
 import { geoResponse } from "../src/lib/geo";
 
 interface Env {

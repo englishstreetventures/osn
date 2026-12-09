@@ -19,17 +19,11 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
-/** The vendor operator — member of ORG_OK (owns DV_CLAIMED). */
 const VENDOR = "usr_vendor";
 
-/** The org that owns DV_CLAIMED (the vendor's claimed listing). */
 const ORG_OK = "org_ok";
-/** The org that owns DV_OTHER (a different tenant). */
 const ORG_X = "org_x";
 
-/** A vendor operator in ORG_OK and 99 other orgs — osn's page-size ceiling. */
 const VENDOR_MANY = "usr_vendor_many";
 
 const DV_CLAIMED = "dv_claimed";
@@ -39,17 +33,11 @@ const COUPLE = "usr_couple";
 const OTHER_OWNER = "usr_bob";
 const OTHER_WEDDING_ID = "wed_other";
 
-/**
- * Stub `orgMembership(orgId, profileId)`:
- *   - (ORG_OK, VENDOR) → "admin"
- *   - everything else  → null
- */
 const stubOrgMembership: OsnOrgMembershipResolver = async (orgId, profileId) => {
   if (orgId === ORG_OK && profileId === VENDOR) return "admin";
   return null;
 };
 
-/** Minimal org summary in the shape osn-api's internal profile-orgs route returns. */
 function orgSummary(id: string, handle: string, name: string) {
   return {
     id,
@@ -63,12 +51,6 @@ function orgSummary(id: string, handle: string, name: string) {
   };
 }
 
-/**
- * Stub `profileOrgs(profileId)` — the caller's orgs, used to SCOPE the list
- * query before the scan:
- *   - VENDOR → [ORG_OK]   (member of the org that owns DV_CLAIMED)
- *   - anyone else → []    (fail-closed: empty list, no cross-tenant scan)
- */
 const stubProfileOrgs: OsnProfileOrgsResolver = async (profileId) => {
   if (profileId === VENDOR) return [orgSummary(ORG_OK, "ok-events", "OK Events")];
   if (profileId === VENDOR_MANY) {
@@ -82,14 +64,10 @@ const stubProfileOrgs: OsnProfileOrgsResolver = async (profileId) => {
   return [];
 };
 
-// ── Auth ──────────────────────────────────────────────────────────────────────
-
 let auth: OsnTestAuth;
 beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
-
-// ── Fake Zap ──────────────────────────────────────────────────────────────────
 
 function makeFakeZap() {
   let chatSeq = 0;
@@ -129,8 +107,6 @@ function makeFakeZap() {
   return { client, provisions, messagesByChat };
 }
 
-// ── Seeding ───────────────────────────────────────────────────────────────────
-
 function seedOtherWedding(db: Db) {
   const now = new Date();
   insertWedding(db, {
@@ -143,7 +119,6 @@ function seedOtherWedding(db: Db) {
   });
 }
 
-/** Two listings: DV_CLAIMED (ORG_OK, claimed by VENDOR), DV_OTHER (ORG_X). */
 function seedListings(db: Db) {
   const now = new Date();
   db.insert(directoryVendors)
@@ -231,10 +206,6 @@ async function req(
   });
 }
 
-/**
- * Seed a provisioned enquiry directly: a CLAIMED-listing thread (DV_CLAIMED) for
- * the bootstrap wedding with a live zap chat + CRM vendor row. Returns the ids.
- */
 function seedProvisionedEnquiry(
   db: Db,
   opts: {
@@ -288,10 +259,6 @@ function seedProvisionedEnquiry(
   return { directoryVendorId, weddingId, vendorId, enquiryId };
 }
 
-/**
- * `count` weddings, each with one enquiry to DV_CLAIMED a second apart.
- * Returns the enquiry ids oldest first.
- */
 function seedManyWeddingsEnquiring(db: Db, count: number): string[] {
   const ids: string[] = [];
   for (let n = 0; n < count; n++) {
@@ -308,8 +275,6 @@ function seedManyWeddingsEnquiring(db: Db, count: number): string[] {
   return ids;
 }
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
-
 describe("GET /api/vendor/enquiries", () => {
   it("is 401 without a token", async () => {
     const { app } = buildApp();
@@ -319,7 +284,6 @@ describe("GET /api/vendor/enquiries", () => {
 
   it("lists only enquiries on the caller's own org's listings (scoped, not full scan)", async () => {
     const { app, db } = buildApp();
-    // Mine (DV_CLAIMED / ORG_OK) + a foreign one (DV_OTHER / ORG_X).
     const mine = seedProvisionedEnquiry(db, { directoryVendorId: DV_CLAIMED });
     seedProvisionedEnquiry(db, {
       directoryVendorId: DV_OTHER,
@@ -332,12 +296,9 @@ describe("GET /api/vendor/enquiries", () => {
     const body = (await res.json()) as {
       enquiries: { id: string; directoryVendorId: string; weddingName: string }[];
     };
-    // VENDOR's profileOrgs is [ORG_OK]; the query is scoped to ORG_OK's listings,
-    // so only the ORG_OK enquiry surfaces — the ORG_X row is never read.
     expect(body.enquiries).toHaveLength(1);
     expect(body.enquiries[0]!.id).toBe(mine.enquiryId);
     expect(body.enquiries.every((e) => e.directoryVendorId === DV_CLAIMED)).toBe(true);
-    // The enquiring wedding's display name must be present on every item.
     const item = body.enquiries[0] as {
       id: string;
       directoryVendorId: string;
@@ -348,8 +309,6 @@ describe("GET /api/vendor/enquiries", () => {
   });
 
   it("binds the caller's org ids as one parameter, however many orgs they are in", async () => {
-    // osn answers up to 100 orgs a profile, and D1 refuses a statement over 100
-    // parameters — the org ids alone would fill it.
     const { app, db } = buildApp();
     const mine = seedProvisionedEnquiry(db, { directoryVendorId: DV_CLAIMED });
 
@@ -380,7 +339,6 @@ describe("GET /api/vendor/enquiries", () => {
   it("pages by nextCursor through the caller's enquiries only, each once, newest first", async () => {
     const { app, db } = buildApp();
     const mine = seedManyWeddingsEnquiring(db, 5);
-    // Another tenant's enquiries, newer than all of mine, from the same weddings.
     for (let n = 0; n < 5; n++) {
       seedProvisionedEnquiry(db, {
         directoryVendorId: DV_OTHER,
@@ -393,7 +351,6 @@ describe("GET /api/vendor/enquiries", () => {
     const seen: string[] = [];
     let path = "/api/vendor/enquiries?limit=2";
     for (let pages = 1; ; pages++) {
-      // Sequential by nature: each page's cursor comes from the one before.
       // eslint-disable-next-line no-await-in-loop
       const res = await req(app, "GET", path, VENDOR);
       expect(res.status).toBe(200);
@@ -441,7 +398,6 @@ describe("GET /api/vendor/enquiries", () => {
 
   it("fails closed to an empty list when the caller resolves to no orgs", async () => {
     const { app, db } = buildApp();
-    // Seed enquiries in BOTH orgs — none belong to a caller with no memberships.
     seedProvisionedEnquiry(db, { directoryVendorId: DV_CLAIMED });
     seedProvisionedEnquiry(db, {
       directoryVendorId: DV_OTHER,
@@ -449,8 +405,6 @@ describe("GET /api/vendor/enquiries", () => {
       enquiryId: "enq_foreign",
     });
 
-    // OTHER_OWNER is authenticated but stubProfileOrgs returns [] → empty list,
-    // never an unscoped cross-tenant scan.
     const res = await req(app, "GET", "/api/vendor/enquiries", OTHER_OWNER);
     expect(res.status).toBe(200);
     expect(await jsonBody(res)).toEqual({ enquiries: [], nextCursor: null });
@@ -465,7 +419,6 @@ describe("GET /api/vendor/enquiries/:id/messages", () => {
       weddingId: OTHER_WEDDING_ID,
       enquiryId: "enq_foreign",
     });
-    // VENDOR is a member of ORG_OK, not ORG_X → must not learn the row exists.
     const res = await req(
       app,
       "GET",
@@ -478,7 +431,6 @@ describe("GET /api/vendor/enquiries/:id/messages", () => {
   it("returns the thread for the caller's own enquiry", async () => {
     const { app, db, fakeZap } = buildApp();
     const mine = seedProvisionedEnquiry(db);
-    // Prime a message on the seeded chat.
     await fakeZap.client.sendC2bMessage("chat_seeded", {
       senderProfileId: COUPLE,
       body: "hi vendor",
@@ -531,7 +483,6 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
 
   it("formats the quote in the wedding's own currency (USD, not hardcoded AUD)", async () => {
     const { app, db, fakeZap } = buildApp();
-    // A wedding that thinks in USD, plus a claimed-listing enquiry under it.
     const now = new Date();
     const usdWeddingId = "wed_usd";
     insertWedding(db, {
@@ -553,8 +504,6 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     });
     expect(res.status).toBe(201);
 
-    // The quote message forwarded into the zap chat carries the USD-formatted
-    // amount ($2,500.00), never the AUD glyph (A$).
     const chatMessages = fakeZap.messagesByChat.get("chat_seeded") ?? [];
     const quoteMsg = chatMessages.find((m) => m.body.startsWith("Quote:"));
     expect(quoteMsg).toBeDefined();
@@ -604,7 +553,6 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
 describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () => {
   it("holds the claim with enquiries buffered, then hands them over once an operator confirms", async () => {
     const { app, db, fakeZap } = buildApp();
-    // Seed an UNCLAIMED listing with a live claim token, plus a buffered enquiry.
     const now = new Date();
     const dvId = "dv_to_claim";
     db.insert(directoryVendors)
@@ -628,7 +576,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
         updatedAt: now,
       })
       .run();
-    // Mint a real claim token via the directory service so consume can burn it.
     const { createDirectoryService } = await import("../../src/services/directory");
     const { Effect } = await import("effect");
     const { DbService } = await import("../../src/db");
@@ -649,7 +596,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
     );
     expect(claim).not.toBeNull();
 
-    // Buffered enquiry: open, no zapChatId, pendingBody set.
     const vendorId = "ven_buffered";
     const enquiryId = "enq_buffered";
     db.insert(vendors)
@@ -687,8 +633,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
       })
       .run();
 
-    // ORG_OK already owns DV_CLAIMED, and an org owns at most one listing: the
-    // claim is refused with 409 and the token is left live.
     const refused = await req(
       app,
       "POST",
@@ -702,7 +646,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
       db.select().from(directoryVendors).where(eq(directoryVendors.id, dvId)).get()!.ownerOrgId,
     ).toBeNull();
 
-    // Free ORG_OK, then the same token claims the listing.
     db.update(directoryVendors)
       .set({ ownerOrgId: null })
       .where(eq(directoryVendors.ownerOrgId, ORG_OK))
@@ -714,7 +657,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
     const body = (await res.json()) as { listing: { awaitingConfirmation: boolean } };
     expect(body.listing.awaitingConfirmation).toBe(true);
 
-    // Held: the listing is not bound to the claimant, and nothing is handed over.
     const held = db.select().from(directoryVendors).where(eq(directoryVendors.id, dvId)).get();
     expect(held!.claimedByProfileId).toBeNull();
     expect(held!.ownerOrgId).toBeNull();
@@ -729,7 +671,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
     expect(buffered!.pendingBody).toBe("please quote our spring wedding");
     expect(fakeZap.provisions).toHaveLength(0);
 
-    // The claimant cannot reach the buffered enquiry yet.
     const list = await req(app, "GET", "/api/vendor/enquiries", VENDOR);
     expect(list.status).toBe(200);
     const listed = (await list.json()) as { enquiries: { id: string }[] };
@@ -738,8 +679,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
     const thread = await req(app, "GET", `/api/vendor/enquiries/${enquiryId}/messages`, VENDOR);
     expect(thread.status).toBe(404);
 
-    // The operator confirms (the same UPDATE the review script sends), and the
-    // daily sweep hands the buffered enquiry over.
     db.$client.exec(
       `UPDATE directory_vendors SET owner_org_id = review_org_id, claimed_by_profile_id = review_profile_id, listed = 'live', review_org_id = NULL, review_profile_id = NULL, review_requested_at = NULL, updated_at = unixepoch() WHERE id = '${dvId}'`,
     );
@@ -753,7 +692,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
     expect(enqRow!.zapChatId).not.toBeNull();
     expect(enqRow!.pendingBody).toBeNull();
 
-    // The fake zap recorded the provision (couple + vendor) and the pending send.
     expect(fakeZap.provisions.length).toBeGreaterThanOrEqual(1);
     const sent = fakeZap.messagesByChat.get(enqRow!.zapChatId!) ?? [];
     expect(sent.map((m) => m.body)).toContain("please quote our spring wedding");

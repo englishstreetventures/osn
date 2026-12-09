@@ -1,14 +1,7 @@
-// The checklist's writes of who holds a task: `PUT` or `DELETE
-// …/tasks/:taskId/assignees/:hostId`, one seat at a time. Effect is
-// deliberately NOT imported (frontend code).
 import { createSignal } from "solid-js";
 
 import type { TaskRow } from "./tasks-store";
 
-/**
- * A task's holders with the picks still out laid over them: a seat picked off
- * leaves, and one picked on joins at the end, in the order it was picked.
- */
 function withPicks(
   holders: readonly string[],
   picks: ReadonlyMap<string, boolean | undefined> | undefined,
@@ -24,15 +17,6 @@ export function readerFirst(holders: readonly string[], readerHostId: string | n
   return [readerHostId, ...holders.filter((id) => id !== readerHostId)];
 }
 
-/**
- * Take one write's answer into the holders the cache has. A write that flew
- * alone was sent after every earlier write of its task had answered, so its
- * list is the newest there is and is taken whole — a seat a colleague put on
- * meanwhile included. One that flew beside another write of the same task may
- * have been read before that one was stored, and its answer may still arrive
- * last, so only its own seat is taken from it: every other seat stays as the
- * cache has it, in the answer's order where the answer names it.
- */
 function mergeHolders(
   cached: readonly string[],
   answered: readonly string[],
@@ -66,7 +50,6 @@ interface HolderWritesOptions {
   onRefused: (why: HolderRefusal) => void;
 }
 
-/** One write on its way, and whether another write of its task flew beside it. */
 interface Flight {
   alone: boolean;
 }
@@ -89,8 +72,6 @@ const pairKey = (taskId: string, hostId: string) => `${taskId}\n${hostId}`;
  * nothing on screen.
  */
 export function createHolderWrites(options: HolderWritesOptions) {
-  /** Task → seat → wanted on (`true`) or off; `undefined` once it has
-   *  settled. Bounded by the seats picked on the tasks of one visit. */
   const [picks, setPicks] = createSignal<
     ReadonlyMap<string, ReadonlyMap<string, boolean | undefined>>
   >(new Map());
@@ -110,7 +91,6 @@ export function createHolderWrites(options: HolderWritesOptions) {
   const shown = (taskId: string, holders: readonly string[]) =>
     withPicks(holders, picks().get(taskId));
 
-  /** Write the seat's pick, unless the cache already says the same. */
   const settle = (taskId: string, hostId: string) => {
     const on = pickOf(taskId, hostId);
     if (on === undefined) return;
@@ -164,23 +144,16 @@ export function createHolderWrites(options: HolderWritesOptions) {
     }
     if (refusal === "not_in_wedding") options.onSeatGone();
     if (pickOf(taskId, hostId) === on) {
-      // Answered as asked: the cache now holds what the pick showed. Refused:
-      // dropping the pick puts the seat back as the cache has it.
       setPick(taskId, hostId, undefined);
       if (refusal) options.onRefused(refusal);
       return;
     }
-    // Picked again while this write was out: the later pick decides.
     settle(taskId, hostId);
   };
 
   return {
-    /** The task's holders as the organiser sees them: the cache's, with the
-     *  picks still out laid over them. Reactive. */
     shown,
-    /** Is a write of this task out? Reactive. */
     busy: (taskId: string) => (writing().get(taskId) ?? 0) > 0,
-    /** Put the seat on the task if it shows as off it, or take it off. */
     toggle(taskId: string, hostId: string) {
       const on = !shown(taskId, options.holdersOf(taskId) ?? []).includes(hostId);
       setPick(taskId, hostId, on);

@@ -11,29 +11,15 @@ import {
   type OsnArcVerification,
 } from "@shared/osn-auth-client/arc";
 
-/**
- * ARC (service-to-service) verification for zap-api.
- *
- * A token is routed by the issuer it claims, before anything else is read.
- * One claiming `osn-api` is verified against the keys osn-api publishes
- * (`@shared/osn-auth-client/arc`) and never against the registry below, so a
- * key registered here can never stand in for osn-api. Any other issuer
- * (cire-api, for `chat:c2b`) is verified against the in-memory registry,
- * filled by `POST /internal/register-service` under the shared
- * `INTERNAL_SERVICE_SECRET`.
- *
- * Single source of truth: every ARC route on zap-api calls `requireArc`.
- */
-
 interface RegisteredKey {
   readonly issuer: string;
   readonly publicKey: CryptoKey;
   readonly allowedScopes: ReadonlySet<string>;
-  readonly expiresAt: number | null; // unix seconds
+  readonly expiresAt: number | null;
   revokedAt: number | null;
 }
 
-const keyRegistry = new Map<string, RegisteredKey>(); // kid -> key
+const keyRegistry = new Map<string, RegisteredKey>();
 
 interface RegisterServiceKeyInput {
   readonly serviceId: string;
@@ -60,10 +46,6 @@ export class ReservedServiceIdError extends Error {
 
 export async function registerServiceKey(input: RegisterServiceKeyInput): Promise<void> {
   if (input.serviceId === OSN_ARC_ISSUER) throw new ReservedServiceIdError();
-  // Refuse to overwrite a kid registered to a different serviceId.
-  // The single INTERNAL_SERVICE_SECRET is the trust root across services;
-  // without this guard, a holder could pivot across services by reusing
-  // another's kid.
   const existing = keyRegistry.get(input.keyId);
   if (existing && existing.issuer !== input.serviceId) {
     throw new ServiceKeyMismatchError(
@@ -107,30 +89,16 @@ function extractToken(authorization: string | undefined): string | null {
   return m ? m[1] : null;
 }
 
-/**
- * The one header claim we read before the signature is checked: the key ID
- * that tells us which registered public key to verify with.
- */
 interface PeekedArcHeader {
   readonly kid: string;
 }
 
-/**
- * Decodes a base64url-encoded JWT segment to its JSON text. JWT segments use
- * base64url (RFC 7515 §2) — `atob()` only handles standard base64, so we
- * convert `-` → `+` and `_` → `/` first.
- */
 function decodeJwtSegment(segment: string): string {
   const padded =
     segment.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (segment.length % 4)) % 4);
   return atob(padded);
 }
 
-/**
- * Parses a JWT header segment. Returns null when the segment isn't a JSON
- * object carrying a string `kid`. Throws on undecodable/non-JSON input —
- * callers wrap this in the same try/catch that guards the decode.
- */
 function parseArcHeader(segment: string): PeekedArcHeader | null {
   const value: unknown = JSON.parse(decodeJwtSegment(segment));
   if (typeof value !== "object" || value === null) return null;
@@ -181,13 +149,6 @@ export async function requireArc(
     }
     return { iss: OSN_ARC_ISSUER, aud: expectedAudience, scope: requiredScope };
   }
-  // The early-exit branches below reject before `verifyArcToken` runs
-  // (which self-reports its own outcomes, incl. "ok"), so each one records
-  // the shared `arc.token.verification` counter itself — otherwise
-  // kid-unknown / kid-revoked / registry-scope-denied failures are invisible
-  // on dashboards and every 401 looks the same. The issuer attribute is only
-  // trustworthy once the kid resolves to a registered key; before that we
-  // label "unknown" (the recording helper also bounds cardinality).
   const raw = extractToken(authorization);
   if (!raw) {
     metricArcTokenVerification("unknown", "malformed");
@@ -223,10 +184,6 @@ export async function requireArc(
     return null;
   }
   try {
-    // Pass the registered issuer as expectedIssuer so jose cryptographically
-    // binds the signed `iss` to the kid's registered service. The explicit
-    // post-verify equality check below is kept as defence-in-depth (and can be
-    // dropped one release after this adoption settles).
     const payload: ArcTokenPayload = await verifyArcToken(
       raw,
       registered.publicKey,

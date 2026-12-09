@@ -1,27 +1,7 @@
-/**
- * Canonical column labels for the organiser events + guests sheets — the ONE
- * place the header vocabulary lives on the API side. Consumed by the parser
- * (`services/spreadsheet.ts`) and the round-trip state exporter
- * (`services/state-export.ts`), so the sheets the exporter writes are by
- * construction the sheets the parser reads.
- *
- * LOCKSTEP: `cire/host/src/lib/import-templates.ts` mirrors these labels
- * for the browser-generated starter templates (it cannot import this module —
- * the organiser app must not depend on `@cire/api`). Both sides pin the exact
- * strings in tests (`state-export.test.ts` here, `import-templates.test.ts`
- * there); a rename on either side fails one of them.
- */
-
 /** Required event columns, in template order — the minimum to render and order
  *  an event on the invite. */
 export const EVENT_SHEET_REQUIRED_HEADERS = ["Event Name", "Start", "Timezone"] as const;
 
-/** Optional event columns, in template order. `End` may be blank (open-ended
- *  event, the `""` sentinel); `Location` is the venue's name, shown above the
- *  `Address`; `Description` is the event's About text. `Run of Show` holds one
- *  `HH:MM label` line per item; `Children` and `Plus-Ones` hold a preset's
- *  words. A sheet that leaves out `Location`, `Description` or any column from
- *  `Run of Show` on keeps what is stored for it. */
 const EVENT_SHEET_OPTIONAL_HEADERS = [
   "End",
   "Location",
@@ -66,13 +46,6 @@ export const GUEST_NICKNAME_HEADER = "Guest Nickname";
  */
 export const GUEST_EMAIL_HEADER = "Guest Email";
 
-// ── Fidelity columns ─────────────────────────────────────────────────────────
-// Appended by the full-fidelity export (`?fidelity=full`) and by the E3
-// checkpoint writer so a snapshot restores ids + claim codes exactly. The
-// parser treats them as fixed (non-event) columns and otherwise IGNORES them
-// today; the E2 ID-aware diff starts honouring them. See
-// [[guest-event-editor]] §4–§5.
-
 /** Internal event id (events sheet, full fidelity). */
 export const EVENT_ID_HEADER = "Event ID";
 /** Internal guest id (guests sheet, full fidelity). */
@@ -80,12 +53,6 @@ export const GUEST_ID_HEADER = "Guest ID";
 /** The family's claim code / `publicId` (guests sheet, full fidelity) — a
  *  full-fidelity download contains live invite credentials. */
 export const FAMILY_CODE_HEADER = "Family Code";
-
-// ── Snapshot-only columns ────────────────────────────────────────────────────
-// Written only into a checkpoint before-image (`"snapshot"` fidelity) and read
-// only by the revert's snapshot parser, so a row a revert re-creates keeps the
-// provenance it had. A download never carries them, and an upload that does
-// has them read as event columns like any other header.
 
 /** The household's `source` (`import` / `manual`), on every guests-sheet row. */
 export const FAMILY_SOURCE_HEADER = "Family Source";

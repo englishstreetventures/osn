@@ -1,27 +1,4 @@
 import { commitBatch, jsonEachIn } from "@shared/db-utils";
-/**
- * What deleting an OSN account does to the person's Zap data, when osn-api's
- * deletion fan-out reaches Zap at the end of the account's 7-day window.
- *
- * Zap holds nothing that needs the person's answer, so its preview lists no
- * action. The erasure, for every profile of the account:
- *
- * - deletes each chat in which the profiles are the only members left, with
- *   its messages;
- * - removes their memberships of every other chat;
- * - in the messages they sent that stay with other members, replaces the
- *   sender with {@link DELETED_SENDER} and wipes the body of a plain-text
- *   (consumer-to-business) message; an end-to-end message keeps its
- *   ciphertext, which Zap cannot read and the other members still hold;
- * - replaces them as the creator of every chat that stays.
- *
- * One read, then one batch whose statements each check membership as they
- * run, so a member added between the read and the batch keeps the chat. The
- * ledger row counts the kept messages in the same batch, after the deletes
- * and before the senders are replaced, so the count agrees with what the
- * batch kept. On D1 the batch commits whole, so a batch that fails leaves
- * nothing marked done.
- */
 import { chatMembers, chats, messages, zapAccountPurges } from "@zap/db/schema";
 import { Db } from "@zap/db/service";
 import { and, eq, inArray, isNotNull, notExists, notInArray, sql } from "drizzle-orm";
@@ -50,10 +27,6 @@ export interface ZapErasureResult {
   readonly kept: ReadonlyArray<KeptItem>;
 }
 
-/**
- * The end-to-end messages that stay, as one item: Zap keeps no date for them
- * (they last as long as their chat) and offers no page to ask about them.
- */
 const keptItems = (keptMessages: number): ReadonlyArray<KeptItem> =>
   keptMessages > 0
     ? [
@@ -67,7 +40,6 @@ const keptItems = (keptMessages: number): ReadonlyArray<KeptItem> =>
 
 const otherMember = alias(chatMembers, "other_member");
 
-/** The kept-message count the ledger holds for `accountId`, or null when it holds none. */
 const ledgerOf = (accountId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -96,8 +68,6 @@ export const purgeAccount = (
     const { db } = yield* Db;
     const profiles = jsonEachIn(profileIds);
 
-    // One read: the ledger row, if the account was erased before, and the
-    // chats the profiles are members of.
     const [state] = yield* Effect.tryPromise({
       try: () =>
         db
@@ -116,7 +86,6 @@ export const purgeAccount = (
     }
     const chatIds = JSON.parse(state?.chatIds ?? "[]") as string[];
 
-    /** No member of the message's (or the chat's) chat but `profileIds`. */
     const noOtherMember = (chatId: typeof messages.chatId | typeof chats.id) =>
       notExists(
         db
@@ -126,11 +95,8 @@ export const purgeAccount = (
       );
 
     yield* Effect.tryPromise({
-      // Atomic batch (D1) / sequential (bun:sqlite).
       try: () =>
         commitBatch(db, [
-          // Chats the profiles leave empty go, messages first (each names its
-          // chat), then the memberships, then the chats.
           ...(chatIds.length > 0
             ? [
                 db
@@ -159,10 +125,6 @@ export const purgeAccount = (
                 ),
               ]
             : []),
-          // The ledger row, with the end-to-end messages the person sent that
-          // stayed: counted now, after the deletes and while the messages
-          // still name their sender. A second call that overlapped this one
-          // finds the row written and writes nothing.
           db
             .insert(zapAccountPurges)
             .select(
@@ -178,7 +140,6 @@ export const purgeAccount = (
                 ),
             )
             .onConflictDoNothing({ target: zapAccountPurges.accountId }),
-          // What stays with other members no longer names them.
           db
             .update(messages)
             .set({ senderProfileId: DELETED_SENDER, body: null })
@@ -191,7 +152,6 @@ export const purgeAccount = (
       catch: (cause) => new ZapErasureDbError({ cause }),
     }).pipe(Effect.tapError(() => Effect.sync(() => metricAccountErased("error"))));
 
-    // What the ledger holds, as the batch, or an overlapping call, wrote it.
     const keptMessages = yield* ledgerOf(accountId);
     metricAccountErased("ok");
     return { alreadyProcessed: false, kept: keptItems(keptMessages ?? 0) };

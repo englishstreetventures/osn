@@ -1,6 +1,3 @@
-// The vendor's enquiry inbox, a page at a time. The dashboard makes one holder
-// and hands it to the inbox, so a vendor back from a thread is shown as many
-// pages as they had loaded — the inbox itself unmounts while a thread is open.
 import { type Accessor, createSignal } from "solid-js";
 
 import type { VendorEnquiryListItem, VendorEnquiryPage } from "./enquiries-store";
@@ -19,20 +16,10 @@ export interface EnquiryInbox {
   loadMore: () => Promise<void>;
 }
 
-/**
- * The inbox order: newest message first, and on a tie the greater id first —
- * the API's `last_message_at DESC, id DESC`, so merged pages sit where the API
- * would have put them.
- */
 function byNewestFirst(a: VendorEnquiryListItem, b: VendorEnquiryListItem): number {
   return b.lastMessageAt - a.lastMessageAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 }
 
-/**
- * `held` with `arrived` merged in: one row per enquiry, the arrived copy
- * winning, in inbox order. Both are already in inbox order — every list held
- * here came from the API or from this merge — so one pass interleaves them.
- */
 function merge(
   held: readonly VendorEnquiryListItem[],
   arrived: readonly VendorEnquiryListItem[],
@@ -64,9 +51,7 @@ export function createEnquiryInbox(
   const [nextCursor, setNextCursor] = createSignal<string | null>(null);
   const [failed, setFailed] = createSignal(false);
   const [loadingMore, setLoadingMore] = createSignal(false);
-  /** Pages behind the rows shown. */
   let pagesHeld = 0;
-  /** Bumped by each re-read; an answer to a request made before it is dropped. */
   let generation = 0;
 
   function clear(): void {
@@ -85,7 +70,6 @@ export function createEnquiryInbox(
     let pages = 0;
     try {
       do {
-        // Sequential by nature: each page's cursor comes from the one before.
         // eslint-disable-next-line no-await-in-loop
         const page = await fetchPage(cursor ?? undefined);
         if (started !== generation) return;

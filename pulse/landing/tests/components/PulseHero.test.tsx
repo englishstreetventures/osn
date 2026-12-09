@@ -15,8 +15,6 @@ describe("PulseHero", () => {
   });
 
   it("falls back to the generic CTA when geo is unavailable", async () => {
-    // No /api/geo in the test env, so the location-aware enhancement never
-    // resolves and the hero keeps its generic copy + app-root CTA.
     const { getByRole } = render(() => <PulseHero {...baseProps} />);
 
     await waitFor(() => {
@@ -38,7 +36,6 @@ describe("PulseHero", () => {
 
     const { findByRole, getByText } = render(() => <PulseHero {...baseProps} />);
 
-    // Region drives the count line; city drives the CTA + ?near= target.
     const primary = (await findByRole("link", {
       name: /what.s on in austin/i,
     })) as HTMLAnchorElement;

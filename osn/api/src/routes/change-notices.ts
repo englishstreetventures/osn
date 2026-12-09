@@ -22,7 +22,6 @@ import {
 /** A shorter secret is treated as none: the route stays off. */
 export const CHANGE_NOTICE_SECRET_MIN_LENGTH = 32;
 
-/** How long one provider call may take before its outcome counts as unknown. */
 const BATCH_TIMEOUT: Duration.Input = "20 seconds";
 
 export interface ChangeNoticeRouteConfig {
@@ -47,13 +46,11 @@ export interface ChangeNoticeRouteOptions {
   readonly newKey?: (noticeId: string) => string;
 }
 
-/** What the route answers a live call: a status, and a body of counts and fixed tokens. */
 interface ChangeNoticeAnswer {
   readonly status: number;
   readonly body: Readonly<Record<string, boolean | number | string>>;
 }
 
-/** The answer for each outcome of a live call. */
 function answerFor(outcome: ChangeNoticeBatchOutcome): ChangeNoticeAnswer {
   switch (outcome.kind) {
     case "finished":

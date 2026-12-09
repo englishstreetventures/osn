@@ -58,10 +58,6 @@ export function giftCountSql(db: Db, weddingId: string): SQL<number> {
 
 const iso = (at: Date | null): string => (at ? at.toISOString() : "");
 
-/**
- * The Note cell. A note a host hid prints as `Note hidden`, never its words —
- * the same rule, through the same function, as the portal's gift log.
- */
 const noteCell = (note: string | null, hiddenAt: Date | null): string => {
   const view = giftNoteView(note, hiddenAt);
   return view.noteHidden ? "Note hidden" : (view.note ?? "");
@@ -101,22 +97,9 @@ export const giftExportService = {
   giftsCsv(weddingId: string): Effect.Effect<string, never, EffectDbService> {
     return Effect.gen(function* () {
       const db = yield* EffectDbService;
-      // One over the ceiling, so the truncation warning below fires on the row
-      // that would have been dropped rather than on the last one kept.
       const readAhead = MAX_GIFT_EXPORT_ROWS + 1;
 
-      // Both tables in one statement: SQLite merges the two branches newest
-      // first and stops at `readAhead`, so the Worker never receives a row it
-      // will not print. Each branch walks its own `(wedding_id, created_at)`
-      // index in order, which is what lets the merge stop early.
-      //
-      // The branches are matched by POSITION, so both list the same columns in
-      // the same order, with a NULL literal where a column belongs to the other
-      // table. Every literal carries an alias so no two result columns share a
-      // name: the D1 driver's batch path keys a row by column name.
-      // The claims branch's `itemTitle`, `quantity` and `status` are widened to
-      // the cash-gift types, because Drizzle types the whole union from its
-      // first branch.
+      // WARNING: the union matches its branches by position and D1's batch path keys a row by column name: keep both column lists in one order and alias every literal.
       const claims = db
         .select({
           kind: sql<GiftKind>`'Gift list'`.as("kind"),
@@ -133,8 +116,6 @@ export const giftExportService = {
           primaryCurrency: sql<string | null>`NULL`.as("primary_currency"),
           fxRate: sql<string | null>`NULL`.as("fx_rate"),
           thankedAt: unionColumn(registryClaims.thankedAt),
-          // Aliased because a compound SELECT can only ORDER BY a name its
-          // first branch declares with AS.
           createdAt: sql<Date>`${registryClaims.createdAt}`
             .mapWith(registryClaims.createdAt)
             .as("created_at"),
@@ -147,8 +128,6 @@ export const giftExportService = {
       const cashGifts = db
         .select({
           kind: sql<GiftKind>`'Cash gift'`.as("kind"),
-          // The fund's name as the guest saw it, kept on the gift: the same
-          // column the portal's log reads.
           itemTitle: unionColumn(registryContributions.itemTitle),
           familyName: unionColumn(families.familyName),
           displayName: unionColumn(registryContributions.displayName),
@@ -175,7 +154,6 @@ export const giftExportService = {
           ),
         );
 
-      // Newest first, the order the portal's log is read in.
       const gifts = yield* db
         .select()
         .from(
@@ -189,8 +167,6 @@ export const giftExportService = {
         .pipe(Effect.orDie);
 
       if (gifts.length > MAX_GIFT_EXPORT_ROWS) {
-        // No row count: the read stops one past the ceiling, so it could only
-        // ever report that. The warning says the file was cut, and at what.
         yield* Effect.logWarning("[gift-export] gift log exceeds the export ceiling").pipe(
           Effect.annotateLogs({
             weddingId,

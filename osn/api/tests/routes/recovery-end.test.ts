@@ -1,14 +1,3 @@
-/**
- * `POST /login/recovery/end`: a restricted session ended by its own access
- * token. It verifies the bearer on the `osn-recovery` audience, finds the
- * session its `osn_sid` names (live, or rotated past by a renewal), deletes
- * the restricted sessions of that family and nothing else, clears the cookie
- * only when the cookie names that family, and answers 204 whatever it found.
- *
- * Every case reads the rows and the cookie after the call, since a 204 is also
- * what a call that did nothing answers.
- */
-
 import { sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { eq } from "drizzle-orm";
@@ -26,7 +15,6 @@ import { holdQueries } from "../helpers/held-query";
 import { registerWithPasskey } from "../helpers/passkey-row";
 import { createAuthRoutes } from "../helpers/routes";
 
-/** The route factories' default: no TLS locally, so no `__Host-` prefix. */
 const COOKIE_CONFIG = { secure: false } as const;
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
@@ -35,7 +23,6 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
-/** The `Cookie` header a route's `Set-Cookie` for `refreshToken` produces. */
 const cookieFor = (refreshToken: string): string =>
   buildSessionCookies(refreshToken, COOKIE_CONFIG)
     .map((c) => c.split(";")[0])
@@ -49,12 +36,10 @@ function harness(
   const db = dbOverride ? dbOverride(base.db) : base.db;
   const layer = Layer.merge(Layer.succeed(Db, { db } as never), base.email.layer);
   const auth = createAuthService(config);
-  // A fresh in-memory limiter bundle per harness, so each case has its own window.
   const app = createAuthRoutes(config, layer, loggerLayer);
   const run = <A, E>(eff: Effect.Effect<A, E, Db>): Promise<A> =>
     Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
 
-  /** An account with a passkey, so its ordinary sessions renew. */
   const account = (email: string, handle: string) => run(registerWithPasskey(auth, email, handle));
 
   const recoverySession = (user: Awaited<ReturnType<typeof account>>) =>
@@ -80,7 +65,6 @@ function harness(
       }),
     );
 
-  /** The status `POST /token` answers for the cookie holding `refreshToken`. */
   const refreshStatus = async (refreshToken: string) =>
     (
       await app.handle(
@@ -118,11 +102,6 @@ function harness(
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-/**
- * Marks every session of `accountId` restricted, as no writer marks an
- * ordinary one: a token on another audience then names a restricted row, and
- * only the route's audience check keeps it from ending that row.
- */
 function markAllRestricted(h: ReturnType<typeof harness>, accountId: string) {
   h.sqlite.run(
     "UPDATE sessions SET restricted_until = expires_at, restricted_amr = 'otp' WHERE account_id = ?",
@@ -147,7 +126,6 @@ describe("POST /login/recovery/end", () => {
       ...bearer(restricted.accessToken),
       cookie: cookieFor(restricted.refreshToken),
     });
-    // Every answer is 204: the counter is what tells an end from a no-op.
     expect(counted.mock.calls).toEqual([["ended"]]);
     counted.mockRestore();
 
@@ -169,8 +147,6 @@ describe("POST /login/recovery/end", () => {
     const user = await h.account("end2@example.com", "endtwo");
     const ordinary = await h.ordinarySession(user);
     const restricted = await h.recoverySession(user);
-    // Every row marked restricted, the ordinary token's own included, so the
-    // token's audience is all that stands between it and a delete.
     markAllRestricted(h, user.accountId);
     const before = await h.rowsOf(user.accountId);
 
@@ -225,7 +201,6 @@ describe("POST /login/recovery/end", () => {
     const restricted = await h.recoverySession(user);
     const cookie = cookieFor(restricted.refreshToken);
 
-    // Past its `exp` by more than the verifier's 30 s of skew.
     const claims = decodeJwt(restricted.accessToken);
     const now = Math.floor(Date.now() / 1000);
     const expired = await new SignJWT({ ...claims })
@@ -233,7 +208,6 @@ describe("POST /login/recovery/end", () => {
       .setIssuedAt(now - 600)
       .setExpirationTime(now - 120)
       .sign(config.jwtPrivateKey);
-    // Signed by a key this issuer does not hold, binding and all.
     const stranger = createAuthService(await makeTestAuthConfig());
     const forged = await h.run(
       stranger.issueRecoverySession(user.id, user.accountId, user.email, user.handle, null, "otp"),
@@ -250,7 +224,6 @@ describe("POST /login/recovery/end", () => {
     }
     expect(await ids()).toEqual(before);
 
-    // A session already ended: the second call finds nothing.
     await h.end({ ...bearer(restricted.accessToken), cookie });
     const again = await h.end({ ...bearer(restricted.accessToken), cookie });
     expect(again.status).toBe(204);
@@ -277,7 +250,6 @@ describe("POST /login/recovery/end", () => {
   it("ends only the token's own family when the account holds another restricted session", async () => {
     const user = await h.account("end9@example.com", "endnine");
     const mine = await h.recoverySession(user);
-    // A second recovery in another browser, still held there.
     const theirs = await h.recoverySession(user);
 
     const res = await h.end({ ...bearer(mine.accessToken), cookie: cookieFor(mine.refreshToken) });
@@ -292,8 +264,6 @@ describe("POST /login/recovery/end", () => {
   it("leaves a session a passkey has lifted, and its cookie, alone", async () => {
     const user = await h.account("end6@example.com", "endsix");
     const restricted = await h.recoverySession(user);
-    // The lift `completePasskeyRegistration` runs; the tab still holds the
-    // `osn-recovery` token it was given.
     h.sqlite.run(
       "UPDATE sessions SET restricted_until = NULL, restricted_amr = NULL, expires_at = expires_at + 86400 WHERE account_id = ?",
       [user.accountId],
@@ -437,8 +407,6 @@ describe("POST /login/recovery/end", () => {
     const logged = lines.join("\n");
     expect(logged).toContain("auth.session operation failed");
     expect(logged).toContain("end_recovery");
-    // The statement's parameters carry the session hash; no line repeats it,
-    // nor the database's own error text.
     expect(logged).not.toContain(hashSessionToken(restricted.refreshToken));
     expect(logged).not.toContain(restricted.refreshToken);
     expect(logged).not.toContain("no such table");

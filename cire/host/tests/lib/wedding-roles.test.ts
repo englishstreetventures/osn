@@ -12,17 +12,6 @@ import {
   type WeddingRole,
 } from "../../src/lib/wedding-roles";
 
-/**
- * The portal's role vocabulary. What these pin is the property every affordance
- * in the portal rests on: each role is decided about by name, none inherits a
- * surface by not being mentioned, and a role nobody here knows is offered
- * nothing.
- *
- * `ROLES` is derived from `ROLE_COPY`, which is `satisfies Record<WeddingRole,
- * …>`, so a role added to the vocabulary joins this list by itself and every
- * table-driven case below runs against it. A list written out here would keep
- * passing while saying nothing about the new role.
- */
 const ROLES = Object.keys(ROLE_COPY) as WeddingRole[];
 
 describe("the vocabulary", () => {
@@ -43,9 +32,6 @@ describe("normaliseWeddingRole", () => {
   });
 
   it("degrades anything else to the least privileged role", () => {
-    // `host` is the API's legacy stored value (folded to `editor` server-side,
-    // never sent), `admin` a role that does not exist, and the last three are
-    // the prototype members a `key in map` guard would have admitted.
     for (const value of ["host", "admin", "", "OWNER", "constructor", "__proto__", "toString"]) {
       expect(normaliseWeddingRole(value)).toBe(LEAST_PRIVILEGE_ROLE);
     }
@@ -90,8 +76,6 @@ describe("surfacesFor", () => {
   });
 
   it("offers a write surface to exactly the roles the API's editor gate admits", () => {
-    // Asserted over the whole vocabulary rather than role by role, so a role
-    // added without a decision cannot pass by being absent from a list.
     expect(ROLES.filter((role) => surfacesFor(role).canEdit).toSorted()).toEqual([
       "editor",
       "owner",
@@ -140,10 +124,7 @@ describe("needsPromotionConfirmation", () => {
   });
 
   it("confirms every grant that hands over a write surface", () => {
-    // The property rather than the list: any assignable role the portal would
-    // give an edit surface to has to be confirmed before it is granted.
     const writeGranting = ASSIGNABLE_ROLES.filter((role) => surfacesFor(role).canEdit);
-    // Guards the assertion below against passing on an empty list.
     expect(writeGranting.length).toBeGreaterThan(0);
     const unconfirmed = writeGranting.filter(
       (role) => !needsPromotionConfirmation(LEAST_PRIVILEGE_ROLE, role),

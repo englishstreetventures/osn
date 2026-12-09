@@ -3,34 +3,16 @@ import { join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * The app has one breakpoint, `md` (768px), where the phone shell hands over to
- * the rail (`DESIGN.md` §Responsive layout). A class or rule that switches
- * anywhere else changes the layout at a width no shell change marks, and the
- * e2e flows, which shoot 390 and 1440, never see the band it changes. So the
- * source is read for any other breakpoint:
- *
- * - in `.ts`, `.tsx` and `.css` files (an `@apply` line included), Tailwind's
- *   `sm:`, `lg:`, `xl:`, `2xl:`, their `max-*:` forms, and arbitrary
- *   `min-[…]:` / `max-[…]:` widths;
- * - in `.css` files, an `@media`, `@custom-variant` or `@variant` line whose
- *   width is anything but `md`'s edge: 767px or 768px (48rem).
- */
-
 const SRC = new URL("../../src/", import.meta.url).pathname;
 
-/** A variant is followed at once by its utility, which tells it from an object key (`sm: "…"`). */
 const OTHER_BREAKPOINT =
   /(?<![\w-])(?:(?:max-)?(?:sm|lg|xl|2xl)|(?:min|max)-\[[^\]\s]*\]):(?=[\w[!-])/;
 
-/** A CSS at-rule that can switch on the viewport's width. */
 const WIDTH_RULE = /@(?:media|custom-variant|variant)\b/;
-/** The widths in `(min-width: X)`, `(max-width: X)`, `(width >= X)` and `(X < width)`. */
 const WIDTHS =
   /\((?:min-|max-)?width\s*:\s*([^)\s]+)\s*\)|\bwidth\s*[<>]=?\s*([\d.]+[a-z]+)|([\d.]+[a-z]+)\s*[<>]=?\s*width\b/g;
 const MD_EDGE = new Set(["767px", "768px", "48rem"]);
 
-/** True when a CSS line switches at a width other than `md`'s edge. */
 function otherWidth(line: string): boolean {
   if (!WIDTH_RULE.test(line)) return false;
   return [...line.matchAll(WIDTHS)].some((m) => !MD_EDGE.has(m[1] ?? m[2] ?? m[3] ?? ""));

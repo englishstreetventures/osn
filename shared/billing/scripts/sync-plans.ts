@@ -1,15 +1,3 @@
-/**
- * Sync code-defined plans to Stripe. A dry run unless `--apply` is given.
- *
- *   STRIPE_SECRET_KEY=sk_test_… bun run --cwd shared/billing sync-plans -- \
- *     --plans <path to a module that exports `plans`> [--apply] [--live]
- *
- * `--plans` resolves from the directory the command runs in (`shared/billing`
- * under `--cwd`). Any key that is not a test key (`sk_test_…` or a restricted
- * `rk_test_…`) also needs `--live` to apply. Prints each plan's product and price diffs, and the
- * portal configuration id the consumer stores.
- */
-
 import { isAbsolute, resolve } from "node:path";
 
 import { Effect } from "effect";
@@ -25,11 +13,9 @@ export interface ScriptIo {
   readonly fetchImpl?: FetchFn;
 }
 
-/** The key comes from the environment, read in without echo; never on the command line. */
 const USAGE =
   "usage: bun run sync-plans -- --plans <module exporting plans> [--apply] [--live], with STRIPE_SECRET_KEY exported (fish: read -s -x STRIPE_SECRET_KEY)";
 
-/** A secret or restricted test-mode key. Any other key needs `--live` to apply. */
 const TEST_KEY = /^[sr]k_test_/;
 
 function flag(argv: readonly string[], name: string): string | undefined {

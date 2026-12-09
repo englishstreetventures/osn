@@ -24,8 +24,6 @@ export default defineConfig({
   test: {
     environment: "node",
     setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
-    // `include` lives in each project: vitest joins a root `include` onto every
-    // project's, which would put the whole suite in `repo` as well.
     projects: [
       {
         extends: true,

@@ -24,7 +24,6 @@ export function MobileTopBar() {
   const activeProfile = createMemo(
     () => profiles()?.find((p) => p.id === activeProfileId()) ?? null,
   );
-  // Read for display only, as the menu's own label reads it.
   const handle = createMemo(() => getTokenClaims(session()?.accessToken ?? null).handle);
 
   return (
@@ -35,8 +34,6 @@ export function MobileTopBar() {
           <Show
             when={session()}
             fallback={
-              // Invisible until the dialogs they open have loaded: they hold
-              // their place, and never offer a dialog that cannot open.
               <div class={clsx("flex items-center gap-1.5", !dialogs.ready() && "invisible")}>
                 <Button
                   variant="secondary"
@@ -58,8 +55,6 @@ export function MobileTopBar() {
               </div>
             }
           >
-            {/* The avatar says nothing a screen reader can use, so the
-                trigger carries its own name: what it opens, and whose. */}
             <AccountMenu
               triggerClass="cursor-pointer rounded-pill"
               triggerLabel={handle() ? `Account menu, @${handle()}` : "Account menu"}

@@ -72,8 +72,6 @@ describe("events routes", () => {
   let aliceToken: string;
 
   beforeEach(async () => {
-    // OSN knows nobody unless a test says otherwise, so a create falls back
-    // to the claims' own name and no test reaches the network.
     vi.mocked(bridge.getProfileDisplays).mockReset();
     vi.mocked(bridge.getProfileDisplays).mockReturnValue(Effect.succeed(new Map()));
     layer = createTestLayer();
@@ -97,17 +95,12 @@ describe("events routes", () => {
     expect(res.status).toBe(401);
   });
 
-  // `iss` is pinned, so a token minted by a different OSN deployment is
-  // rejected even though its signature and audience are both fine — signed
-  // with this suite's own key so the issuer is the only difference.
   it("POST /events returns 401 for a token from a different issuer", async () => {
     const foreign = await signer.sign("usr_alice", { issuer: "https://id.evil.invalid" });
     const res = await post(app, "/events", { title: "Concert", startTime: FUTURE }, foreign);
     expect(res.status).toBe(401);
   });
 
-  // osn-api stamps `iss` on every token it mints, so a token without one is a
-  // forgery or a misconfiguration.
   it("POST /events returns 401 for a token carrying no issuer", async () => {
     const noIssuer = await signer.sign("usr_alice", { issuer: null });
     const res = await post(app, "/events", { title: "Concert", startTime: FUTURE }, noIssuer);
@@ -414,10 +407,6 @@ describe("events routes", () => {
     expect(res.status).toBe(422);
   });
 
-  // ── Ownership ──────────────────────────────────────────────────────────────
-
-  // The host name is shown to everyone who can see the event, so no part of
-  // the caller's email address is ever stored as it.
   it("POST /events stores createdByProfileId from JWT and no name from the email claim", async () => {
     const token = await makeToken("usr_alice", "alice@example.com");
     const res = await post(app, "/events", { title: "My Event", startTime: FUTURE }, token);
@@ -429,8 +418,6 @@ describe("events routes", () => {
     expect(body.event.createdByName).toBeNull();
   });
 
-  // A web session's row holds the name OSN gave at sign-in, up to seven days
-  // ago. The event records the name OSN has now.
   const signInByCookie = async (displayName: string) => {
     const { token } = await Effect.runPromise(
       webSessionService
@@ -485,10 +472,6 @@ describe("events routes", () => {
     expect(body.event.createdByName).toBe("@alice");
   });
 
-  // The copied name passes the display-name rule before it is stored: a
-  // refused name gives way to the caller's next one, and an accepted one is
-  // stored trimmed. OSN's handle differs from the token's, so each test shows
-  // which source the stored name came from.
   const osnAnswers = (displayName: string | null) =>
     vi
       .mocked(bridge.getProfileDisplays)

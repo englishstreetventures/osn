@@ -1,10 +1,3 @@
-// The real script as CI runs it, against fixture builds: the import tests in
-// check-directory-links.test.ts never reach its `import.meta.main` block,
-// which `bun test` leaves dead. With arguments it checks those directories
-// instead of the four cire builds, each one both its pages and its scan.
-//
-// No `bun install`: this only imports `bun:test`, `node:*` and nothing else.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,7 +18,6 @@ async function runCli(
   return { exitCode, stdout, stderr };
 }
 
-/** A fresh directory holding one built site at `dist/`. */
 async function site(files: Readonly<Record<string, string>>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "check-directory-links-cli-"));
   for (const [path, content] of Object.entries(files)) {

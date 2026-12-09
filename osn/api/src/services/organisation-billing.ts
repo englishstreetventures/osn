@@ -1,33 +1,3 @@
-/**
- * Erasing a deleted organisation's billing.
- *
- * The billing Worker (`musubi/billing-api`) keeps an organisation's Stripe
- * customer and its billing rows under the customer reference
- * `<issuer origin>:<organisation id>`, the one cire-api builds from the same
- * `OSN_ISSUER_URL`. Its `forget(ref)` deletes both, and answers
- * `{ ok: true, forgotten }` (`forgotten` false when it held nothing, as a
- * repeat finds) or `{ ok: false, error }`.
- *
- * Every statement that deletes an organisation runs with
- * {@link queueBillingForgets} in the same batch, so an organisation is gone
- * only with a row in `organisation_billing_forgets`.
- * {@link drainOrganisationBilling} calls `forget` for queued rows whose
- * organisation no longer exists and deletes a row only when the Worker
- * answers `ok: true`: a row it answers anything else for, or that fails or
- * times out, stays, stamped, for the next pass. The routes that delete run it
- * for their own organisation at once, in the background; the cron and the Bun
- * server's sweep run it for every row, a pass at a time.
- *
- * osn-api reaches the Worker over the `BILLING` service binding, bound to its
- * forget-only `BillingErasure` entrypoint. OSN, the system, does not import
- * Musubi's Worker: {@link OrganisationBillingBinding} is the one method it
- * calls, and every answer is decoded here.
- *
- * Spans: `org.billing.drain`, `org.billing.forget`. Metric:
- * `osn.org.billing.forgets` by outcome. Logs carry counts and the Worker's
- * error tag, never an organisation id or a reference.
- */
-
 import { organisationBillingForgets, organisations } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { commitBatch } from "@shared/db-utils";
@@ -67,7 +37,6 @@ export interface OrganisationBillingConfig {
   readonly timeoutMs: number;
 }
 
-/** {@link OrganisationBillingConfig.timeoutMs} on every tier. */
 const FORGET_TIMEOUT_MS = 10_000;
 
 /**
@@ -84,11 +53,6 @@ export const FORGETS_PER_PASS = 8;
  */
 export const FAILED_SLOTS = 2;
 
-/**
- * Most passes one cron run makes, whatever `OSN_BILLING_FORGET_MAX_PASSES`
- * says: 3 passes send at most 24 calls, inside the 32 service-binding calls
- * one invocation may make.
- */
 const MAX_PASSES_CEILING = 3;
 
 /**
@@ -105,7 +69,6 @@ export const billingForgetMaxPasses = (raw: string | undefined): number | "inval
     : "invalid";
 };
 
-/** Calls in flight at once. */
 const CONCURRENCY = 4;
 
 /** No binding and no issuer: nothing is ever called. What a test or a caller with no billing passes. */
@@ -140,7 +103,6 @@ export function organisationBillingConfig(
   };
 }
 
-/** The origin of an http(s) issuer URL, or null. */
 function issuerOriginOf(issuer: string | undefined): string | null {
   if (issuer === undefined || !URL.canParse(issuer)) return null;
   const url = new URL(issuer);
@@ -150,10 +112,6 @@ function issuerOriginOf(issuer: string | undefined): string | null {
 /** The Worker's customer reference for an organisation: `<issuer origin>:<organisation id>`. */
 export const billingRef = (issuerOrigin: string, orgId: string): string =>
   `${issuerOrigin}:${orgId}`;
-
-// ---------------------------------------------------------------------------
-// The queue
-// ---------------------------------------------------------------------------
 
 /**
  * The statement that queues the billing forget of every organisation `which`
@@ -183,11 +141,6 @@ export const queueBillingForgets = (db: DbService["db"], which: SQL | undefined,
       set: { queuedAt: sql`excluded.queued_at`, failedAt: null },
     });
 
-// ---------------------------------------------------------------------------
-// The drain
-// ---------------------------------------------------------------------------
-
-/** The Worker's error tag: a short token, logged, never free text. */
 const ErrorTag = Schema.String.check(Schema.isPattern(/^[a-z_]{1,40}$/));
 
 const ForgetAnswer = Schema.Union([
@@ -195,30 +148,19 @@ const ForgetAnswer = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(false), error: ErrorTag }),
 ]);
 
-/**
- * What a decode failure becomes. The decoder's own message can repeat the
- * answer it refused, so the log carries this fixed tag instead.
- */
 class OutsideContract {
   readonly error = "answer_outside_contract";
 }
 
-/** One queued row, as a pass read it. */
 interface Queued {
   readonly orgId: string;
   readonly queuedAt: number;
 }
 
-/** One row's call, and what came of it. */
 interface Sent extends Queued {
   readonly outcome: Exclude<OrgBillingForgetOutcome, "not_configured">;
 }
 
-/**
- * The rows of the queue that are still the ones a pass read: the same
- * organisation and the same `queued_at`, as one bound JSON parameter
- * whatever the count. A row queued again since has a later `queued_at`.
- */
 const stillQueued = (rows: readonly Queued[]): SQL =>
   sql`(${organisationBillingForgets.organisationId}, ${organisationBillingForgets.queuedAt}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${JSON.stringify(rows.map((row) => [row.orgId, row.queuedAt]))}))`;
 
@@ -234,7 +176,6 @@ export interface DrainResult {
 
 const NOTHING: DrainResult = { called: 0, cleared: 0, kept: 0 };
 
-/** One `forget`, bounded; never fails. */
 const forgetOne = (
   binding: OrganisationBillingBinding,
   issuerOrigin: string,
@@ -261,8 +202,6 @@ const forgetOne = (
         Effect.logWarning("org.billing forget failed", {
           outcome: "failed",
           age_hours: ageHours,
-          // A throw or a timeout is osn-api's or workerd's own message; an
-          // answer outside the contract is logged as the fixed tag alone.
           ...(cause instanceof OutsideContract ? { error: cause.error } : safeErrorSummary(cause)),
         }).pipe(Effect.as<Sent>({ ...row, outcome: "failed" })),
       onSuccess: (answer) => {
@@ -311,8 +250,6 @@ export const drainOrganisationBilling = (
     const { db } = yield* Db;
     const nowSec = options.nowSec ?? Math.floor(Date.now() / 1_000);
     const q = organisationBillingForgets;
-    // One statement, two ranges of `organisation_billing_forgets_order_idx`:
-    // never-failed rows by `queued_at`, and failed rows by `failed_at`.
     const waiting = (failed: boolean, limit: number, alias: string) =>
       db
         .select({ orgId: q.organisationId, queuedAt: q.queuedAt, failedAt: q.failedAt })

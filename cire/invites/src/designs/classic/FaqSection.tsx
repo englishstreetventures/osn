@@ -1,9 +1,3 @@
-/**
- * Classic's FAQ section: the header on the events' centred column, the
- * questions under it, on the events section's surface. Loaded lazily by
- * `InvitePage` (see its `FaqSection` import), so it costs nothing on an invite
- * with no FAQ and nothing before a household claims.
- */
 import Eyebrow from "@cire/ui/eyebrow";
 
 import { FAQ_EYEBROW, FAQ_HEADING, FAQ_HEADING_ID, FaqList } from "../../components/InviteFaq";

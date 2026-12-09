@@ -96,10 +96,8 @@ export function migrationHash(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
 }
 
-/** A file's text as Alchemy reads it: UTF-8, a leading byte-order mark dropped. */
 const textOf = (path: string): string => new TextDecoder("utf-8").decode(readFileSync(path));
 
-/** A name's leading number, as Alchemy reads it, or null when it has none. */
 const prefixOf = (name: string): number | null => {
   const number = Number.parseInt(name.split("_")[0] ?? "", 10);
   return Number.isNaN(number) ? null : number;
@@ -120,13 +118,11 @@ export function compareMigrationNames(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-/** True when `child` is `parent` or anywhere under it. */
 function within(parent: string, child: string): boolean {
   const path = relative(parent, child);
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
-/** The top-level `*.sql` names of `dir` (taken from `from`), refused when it is missing or holds none. */
 function sqlNames(from: string, dir: string, label: string): string[] {
   const resolved = resolve(from, dir);
   if (!existsSync(resolved)) {

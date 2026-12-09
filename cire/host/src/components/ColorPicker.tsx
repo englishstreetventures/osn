@@ -8,31 +8,12 @@ import { Popover } from "@kobalte/core/popover";
 import { Input } from "@shared/ui/ui/input";
 import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 
-/**
- * The colour a picker shows when nothing is set and the caller names no
- * fallback. Callers that know the real default — the scheme editor, which knows
- * each seed's value in the chosen preset — should pass `fallback`, so the
- * swatch shows the colour the invite ACTUALLY renders rather than a stand-in.
- */
 const DEFAULT_HEX = "#d4af37";
 
-/**
- * A COMPLETE typed hex colour — exactly 6 digits, with or without the "#".
- * `parseColor` also accepts 3/4-digit shorthand, but committing those hijacks
- * the field mid-typing: en route to "#d4af37" the partial "#d4a" already
- * parses, expands to "#DD44AA", and yanks the swatch, preview and trigger to a
- * colour nobody chose. Nothing shorter than six digits is ever a decision here.
- */
 const COMPLETE_HEX = /^#?[0-9a-fA-F]{6}$/;
 
-/**
- * What the hex field will hold while it is being typed: a hash and up to six
- * hex digits, or empty. Anything else — a stray letter, a seventh digit, a
- * pasted `rgb(...)` — is refused at the keystroke and the field is put back.
- */
 const PARTIAL_HEX = /^#?[0-9a-fA-F]{0,6}$/;
 
-/** A colour as `#rrggbb`, via the shared parser (the only one that reads oklch). */
 function toHexString(value: string): string | null {
   const parsed = parseAnyColor(value);
   if (!parsed) return null;
@@ -44,18 +25,6 @@ function toHexString(value: string): string | null {
   return `#${byte(r)}${byte(g)}${byte(b)}`;
 }
 
-/**
- * Parse an incoming CSS colour string into a Kobalte `Color`, tolerating the
- * non-hex formats the API allow-list accepts and partial / invalid input.
- * Returns `null` when it can't be parsed so callers fall back to the default
- * instead of throwing (Kobalte's `parseColor` throws on anything it can't read).
- *
- * Kobalte does NOT understand `oklch()`, which is the format every derived
- * token and every curated preset seed uses — handing it one straight through
- * made each picker silently show the stand-in gold instead of the colour the
- * invite actually renders. So convert through the shared parser FIRST and give
- * Kobalte plain hex.
- */
 function tryParse(value: string): Color | null {
   const hex = toHexString(value);
   try {
@@ -65,16 +34,10 @@ function tryParse(value: string): Color | null {
   }
 }
 
-/** A Kobalte `Color` as a `#rrggbb` hex string (the format we persist + emit). */
 function toHex(color: Color): string {
   return color.toString("hex");
 }
 
-/**
- * Resolve the colour to display: the parsed incoming value, else the caller's
- * fallback (the colour the invite actually renders when this field is unset),
- * else the stand-in gold.
- */
 function resolveColor(value: string | null, fallback?: string): Color {
   const parsed = value ? tryParse(value) : null;
   if (parsed) return parsed;
@@ -119,25 +82,15 @@ export default function ColorPicker(props: {
   /** Optional one-line description of the role, under the label. */
   hint?: string;
 }) {
-  // The live working colour in HSB space (x = saturation, y = brightness for the
-  // ColorArea; the hue slider drives the H channel). Seeded from the resolved
-  // incoming value and kept in sync with external changes via the effect below.
   const [color, setColor] = createSignal<Color>(
     resolveColor(props.value, props.fallback).toFormat("hsb"),
   );
 
-  // The hex field is a controlled string so a partial value ("#d4") survives a
-  // keystroke without being clobbered; it re-derives from `color` on visual picks.
   const [hexText, setHexText] = createSignal(toHex(color()));
-  // Ties the "Hex" label to its input — the job `ColorField` used to do.
   const hexId = createUniqueId();
   const hexNoteId = createUniqueId();
-  // The colour kept when an incomplete entry was discarded on blur, else null.
   const [discarded, setDiscarded] = createSignal<string | null>(null);
 
-  // Re-seed when the parent value changes externally (theme load, "Use default",
-  // a sibling reset). Compare hex so an internal commit that already matches
-  // doesn't thrash the working colour while the popover is open.
   createEffect(() => {
     const incoming = toHex(resolveColor(props.value, props.fallback));
     if (incoming !== toHex(color())) {
@@ -146,7 +99,6 @@ export default function ColorPicker(props: {
     }
   });
 
-  /** Commit a visual pick (area / hue slider): sync hex text + emit hex upstream. */
   const commitColor = (next: Color) => {
     const hsb = next.toFormat("hsb");
     setColor(hsb);
@@ -154,20 +106,13 @@ export default function ColorPicker(props: {
     props.onChange(toHex(hsb));
   };
 
-  /** Handle raw hex-field input. Emit only once the full 6-digit hex is typed. */
   const onHexInput = (el: HTMLInputElement) => {
     const raw = el.value;
-    // Refuse a keystroke that can't be part of a hex code. The input is
-    // controlled by `hexText`, and an unchanged signal re-renders nothing, so
-    // the DOM would otherwise keep the character we just rejected — push the
-    // accepted text back by hand.
     if (!PARTIAL_HEX.test(raw)) {
       el.value = hexText();
       return;
     }
     setHexText(raw);
-    // Typing again clears a previous discard notice — it describes an edit the
-    // organiser has now moved on from.
     setDiscarded(null);
     if (!COMPLETE_HEX.test(raw)) return;
     const parsed = tryParse(raw.startsWith("#") ? raw : `#${raw}`);
@@ -177,30 +122,12 @@ export default function ColorPicker(props: {
     }
   };
 
-  /**
-   * Leaving the field never invents a colour. A complete entry has already been
-   * committed on its last keystroke, so this only re-prints it in the canonical
-   * `#RRGGBB` casing; an incomplete one ("#d4a", "#", "") is an abandoned edit
-   * and the field goes back to the colour the invite is actually painted with.
-   *
-   * The cost is that 3-digit shorthand no longer expands — typing "#fff" and
-   * tabbing away restores the previous colour instead of committing white. That
-   * is the deliberate trade: shorthand is a convenience, whereas every full hex
-   * passes through its own three-digit prefix on the way in, so expanding on
-   * blur silently rewrites the far more common case.
-   *
-   * A discard SAYS SO. Snapping the field back is visible to anyone
-   * watching it and invisible to everyone else, so a discarded entry also sets
-   * `aria-invalid` and posts a line naming what was kept — otherwise a screen
-   * reader user leaves the field believing the colour they typed was applied.
-   */
   const onHexBlur = () => {
     const kept = toHex(color());
     setDiscarded(COMPLETE_HEX.test(hexText()) ? null : kept);
     setHexText(kept);
   };
 
-  // The swatch/trigger always reflect the persisted value (default gold if null).
   const display = () => resolveColor(props.value, props.fallback);
 
   return (
@@ -269,10 +196,6 @@ export default function ColorPicker(props: {
                 >
                   Hex
                 </label>
-                {/* The shared control, but NOT wrapped in `Field`: the label,
-                    the id and the describedby here point at a `role="status"`
-                    note about a value that was KEPT, which is not the assertive
-                    error `Field` would announce. */}
                 <Input
                   size="form-compact"
                   id={hexId}

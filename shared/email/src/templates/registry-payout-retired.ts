@@ -1,42 +1,15 @@
-/**
- * Payout account retired notice.
- *
- * Sent to a wedding's owners when one of them retires the Stripe account the
- * wedding's money gifts are paid into: its holder asks another owner to
- * connect the next one, or disconnects it, or another owner replaces it.
- * Guests cannot give money until an owner connects an account, so each copy
- * says so and links the registry's Settings tab, where Money gifts is. Each names who acted, so a retire made from a session
- * someone else is using reaches the real owner too.
- *
- * No guest data and no account details: the wedding's name, the people
- * involved (by the name and handle they chose on OSN), and a link to the
- * portal.
- */
-
 import { emailButton } from "./button";
 import type { RenderedEmail } from "./index";
 
 /** By whose standing the account was retired. */
 export type RegistryPayoutRetiredReason =
-  /** Its holder retired it and asked an owner to connect the next one. */
   | "handed_over"
-  /** Its holder retired it and named no one. */
   | "disconnected"
-  /** Another owner retired it while its holder was an owner. */
   | "replaced"
-  /** An owner retired it while no current owner held it. */
   | "holder_absent";
 
 /** Who this copy of the notice is for. */
-export type RegistryPayoutRetiredAudience =
-  /** The owner who retired it. */
-  | "actor"
-  /** The owner asked to connect the next account. */
-  | "named"
-  /** The owner whose account another owner replaced. */
-  | "holder"
-  /** Every other owner. */
-  | "owner";
+export type RegistryPayoutRetiredAudience = "actor" | "named" | "holder" | "owner";
 
 export interface RegistryPayoutRetiredData {
   /** The wedding as the couple named it, e.g. "Ama & Jonah". */
@@ -61,14 +34,11 @@ const esc = (s: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-/** A line break in a subject header would start a new header. */
 const oneLine = (s: string): string => s.replaceAll(/[\r\n]+/g, " ");
 
-/** A wedding name with no spaces wraps inside the 480px frame rather than pushing past it. */
 const wrap = (bodyHtml: string): string =>
   `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px;overflow-wrap:anywhere;word-break:break-word">${bodyHtml}</body></html>`;
 
-/** What happened, worded for this copy's reader. */
 function leadOf(data: RegistryPayoutRetiredData, wedding: string): string {
   const actor = data.actorName ?? "Another owner";
   const named = data.namedName ?? "another owner";
@@ -96,7 +66,6 @@ function leadOf(data: RegistryPayoutRetiredData, wedding: string): string {
   }
 }
 
-/** Whether this reader held the account just retired. */
 const heldIt = (data: RegistryPayoutRetiredData): boolean =>
   (data.audience === "actor" &&
     (data.reason === "handed_over" || data.reason === "disconnected")) ||

@@ -23,11 +23,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-// The starter checklist over the real app and a real SQLite database: preview,
-// apply, delete and re-apply, and what a wedding-date change does to the dates
-// the starter wrote. The D1-only statement shapes are run again on Miniflare in
-// tests/db/d1-integration.test.ts.
-
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_editor";
 const VIEWER = "usr_viewer";
@@ -188,7 +183,6 @@ const seeded = (rows: readonly Task[], key: string): Task => {
   return row;
 };
 
-/** The due date the starter gives `key` on a wedding on `date`. */
 const anchored = (key: string, date: string): string => {
   const item = STARTER.find((i) => i.key === key)!;
   const at = new Date(`${date}T00:00:00Z`);
@@ -266,7 +260,6 @@ describe("applying the starter checklist", () => {
       ["Agree on an overall budget", 1],
       ["Draft a first guest list", 2],
     ]);
-    // A later apply appends after the seeded ones too.
     const later = await apply(app, ["book-venues"]);
     expect(seeded(later.tasks, "book-venues").sortOrder).toBe(3);
   });
@@ -284,8 +277,6 @@ describe("applying the starter checklist", () => {
     expect([fromStarter.templateId, fromStarter.dueSource]).toEqual(["starter", "template"]);
   });
 
-  // The portal replaces its checklist with the answer, so an answer missing
-  // the holders would empty every row's stack until the next read.
   it("answers with the holders of the tasks already on the checklist, and none on the new ones", async () => {
     const { app } = build();
     const created = await req(app, "POST", `${weddingBase(BOOTSTRAP_WEDDING_ID)}/tasks`, EDITOR, {
@@ -344,9 +335,6 @@ describe("the starter without a wedding date", () => {
 });
 
 describe("the starter with a wedding date", () => {
-  // The preview counts in JavaScript and the stored date comes from SQLite's
-  // date(): across a leap day, and in a year below 100, which JavaScript's
-  // Date.UTC would read as 19xx.
   it.each([
     ["2028-03-01", "2027-03-02"],
     ["0050-06-15", "0049-06-15"],
@@ -503,8 +491,6 @@ describe("moving the wedding date", () => {
 
   it("follows the stored date whenever a save carries the date, changed or not", async () => {
     const { app, db } = await seededWedding();
-    // The stored date moved without its tasks — a save from another tab that
-    // read the old date is the way this happens.
     db.update(weddings)
       .set({ weddingDate: "2027-09-04" })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
@@ -529,7 +515,6 @@ describe("removing a seeded task", () => {
     expect(del.status).toBe(200);
     expect((await preview(app)).items.find((i) => i.key === "plan-outfits")?.state).toBe("removed");
 
-    // Everything the portal ticks by default: the new items, never a removed one.
     const again = await apply(
       app,
       ALL_KEYS.filter((k) => k !== "plan-outfits"),
@@ -537,7 +522,6 @@ describe("removing a seeded task", () => {
     expect(again.added).toBe(0);
     expect(again.tasks.some((t) => t.templateItem === "plan-outfits")).toBe(false);
 
-    // Picking it is the confirmation.
     const restored = await apply(app, ["plan-outfits"]);
     expect(restored.added).toBe(1);
     expect((await preview(app)).items.find((i) => i.key === "plan-outfits")?.state).toBe("added");
@@ -549,7 +533,6 @@ describe("removing a seeded task", () => {
         .all(),
     ).toEqual([]);
 
-    // And deleting it again records the removal again.
     const back = seeded(restored.tasks, "plan-outfits");
     await req(app, "DELETE", `${weddingBase(BOOTSTRAP_WEDDING_ID)}/tasks/${back.id}`, EDITOR);
     expect((await preview(app)).items.find((i) => i.key === "plan-outfits")?.state).toBe("removed");
@@ -641,8 +624,6 @@ describe("who may preview and apply the starter", () => {
     expect(empty).toEqual({ added: 0, tasks: [] });
   });
 
-  // The portal reaches these routes with the organiser session cookie, so the
-  // cookie path has to hold for them, not only the bearer the tests above send.
   it("accepts the session cookie and refuses a dead one", async () => {
     const { app, db } = build();
     const token = await seedOrganiserSession(db, EDITOR);

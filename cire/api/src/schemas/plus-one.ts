@@ -7,30 +7,15 @@ import { Effect, Schema } from "effect";
  */
 export const PLUS_ONE_NAME_MAX = 100;
 
-/**
- * Characters a name never needs and that would mislead the couple reading it:
- * every control (`Cc`) and format (`Cf`) character — invisible ones such as the
- * zero-width space, and the direction marks, overrides and isolates that make a
- * name render as something other than what was stored — and the line and
- * paragraph separators (`Zl`, `Zp`). Two format characters are allowed back,
- * the zero-width non-joiner and joiner (U+200C, U+200D), which some scripts and
- * emoji need. Matching by category covers characters Unicode adds later.
- */
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const JOINERS = /[\u200c\u200d]/gu;
 
-/**
- * Letters that render as nothing at all: the Hangul fillers and the blank
- * Braille pattern. They are letters by category, so the "has a visible
- * character" test below would otherwise accept a name made of them.
- */
 const BLANK_LETTERS = /[\u115f\u1160\u3164\uffa0\u2800]/u;
 
 function hasHiddenCharacter(value: string): boolean {
   return HIDDEN.test(value.replace(JOINERS, "")) || BLANK_LETTERS.test(value);
 }
 
-/** Whether a name shows anything: at least one letter or digit. */
 const isVisible = (value: string): boolean => /[\p{L}\p{N}]/u.test(value);
 
 const nameChecks = [
@@ -40,14 +25,11 @@ const nameChecks = [
   ),
 ] as const;
 
-/** A first name: bounded, printable, and with at least one letter or digit, so
- *  it cannot look blank. The service stores it trimmed. */
 const FirstName = Schema.String.check(
   ...nameChecks,
   Schema.makeFilter((value: string) => (isVisible(value) ? undefined : "Must not be blank")),
 );
 
-/** A last name: bounded and printable, and may be empty — not everyone has one. */
 const LastName = Schema.String.check(...nameChecks);
 
 /** Body for `PUT /api/plus-one/:guestId`: the plus-one's name. */
@@ -63,13 +45,6 @@ export type PlusOneNameBody = Schema.Schema.Type<typeof PlusOneNameBody>;
  */
 export const PLUS_ONE_REMOVALS_MAX = 500;
 
-/**
- * One plus-one the organiser was shown and agreed to remove, as `GET …/guests`
- * served them. The name is part of who they are: a household can replace its
- * plus-one by renaming the row it already has, so the id alone would not show
- * that the organiser saw the person being removed. Echoed, not typed, so it is
- * only bounded — the service compares it with what is stored, exactly.
- */
 const ConfirmedPlusOne = Schema.Struct({
   guestId: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
   firstName: Schema.String.check(Schema.isMaxLength(PLUS_ONE_NAME_MAX)),

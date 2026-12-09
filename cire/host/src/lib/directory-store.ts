@@ -1,12 +1,3 @@
-// The vendor directory's first page with no filter (`GET …/directory`), cached
-// per wedding so the Browse tab reopens on it without a request. A filtered or
-// later page is read when asked for, as before.
-//
-// Each listing says whether the wedding already has that vendor, so adding one
-// from the directory patches the page, and deleting a vendor drops it. A
-// vendor's own edit shows once the page is a minute old.
-//
-// Frontend code: no Effect.
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 
 export interface BrowseListing {

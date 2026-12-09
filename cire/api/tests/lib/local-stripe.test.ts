@@ -2,11 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import { localStripeOrigins } from "../../src/lib/local-stripe";
 
-/**
- * The local dev server can point Stripe calls at a stand-in. Every call made
- * there carries the platform's secret key, so the override is refused unless it
- * names this machine.
- */
 describe("localStripeOrigins", () => {
   it("is nothing when neither override is set", () => {
     expect(localStripeOrigins({})).toEqual({});

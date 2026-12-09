@@ -19,11 +19,6 @@ import { holdQueries } from "../helpers/held-query";
 import { createAccountErasureRoutes, createProfileRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-// Every account deletion osn-api accepts, its cancel, and every profile
-// deletion are recorded outside the database before they are written, so a
-// D1 restore cannot lose them (lib/deletion-records.ts). Each case seeds a
-// second account and checks that its rows and records are untouched.
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
@@ -42,7 +37,6 @@ const allowAll = (): AccountErasureRateLimiters => {
 
 const IP = { "x-forwarded-for": "1.2.3.4" };
 
-/** A store that refuses writes of the kinds named, and records the rest. */
 function failingFor(
   kinds: ReadonlyArray<DeletionRecord["kind"]>,
 ): DeletionRecordStore & { records: () => DeletionRecord[] } {
@@ -140,7 +134,6 @@ async function seed(store: DeletionRecordStore, layerOf = createTestLayerWithSql
   };
 }
 
-/** The bystander's account, untouched: live, with no job and no record naming it. */
 function expectBystanderUntouched(
   h: Awaited<ReturnType<typeof seed>>,
   records: ReadonlyArray<DeletionRecord>,
@@ -212,6 +205,51 @@ describe("DELETE /account records the deletion it accepts", () => {
     expect(
       store.records().map((record) => record.kind === "account_deletion_requested" && record.jobId),
     ).toEqual([h.job()?.job_id]);
+  });
+
+  it("keeps no record for a request that lands among another's statements", async () => {
+    const store = memoryDeletionRecordStore();
+    const h = await seed(store);
+    const [heldToken, otherToken] = [
+      await h.stepUp("account_delete"),
+      await h.stepUp("account_delete"),
+    ];
+    const redaction = h.held.hold(/^update "users" set "handle"/);
+    const heldRequest = h.del({ confirm_handle: "eraser", step_up_token: heldToken });
+    await redaction.reached;
+    const other = await h.del({ confirm_handle: "eraser", step_up_token: otherToken });
+    redaction.release();
+    const held = await heldRequest;
+
+    expect(other.status).toBe(400);
+    expect(held.status).toBe(202);
+    expect(
+      store.records().map((record) => record.kind === "account_deletion_requested" && record.jobId),
+    ).toEqual([h.job()?.job_id]);
+  });
+
+  it("keeps no record for a request that meets a cancel under way, and the cancel finishes", async () => {
+    const store = memoryDeletionRecordStore();
+    const h = await seed(store);
+    await h.del({ confirm_handle: "eraser", step_up_token: await h.stepUp("account_delete") });
+    const [restoreToken, deleteToken] = [
+      await h.stepUp("account_restore"),
+      await h.stepUp("account_delete"),
+    ];
+    const clear = h.held.hold(/^update "accounts" set "deleted_at"/);
+    const cancelling = h.restore({ step_up_token: restoreToken });
+    await clear.reached;
+    const again = await h.del({ confirm_handle: "eraser", step_up_token: deleteToken });
+    clear.release();
+
+    expect(again.status).toBe(400);
+    expect(await (await cancelling).json()).toEqual({ cancelled: true });
+    expect(store.records().map(({ kind }) => kind)).toEqual([
+      "account_deletion_requested",
+      "account_deletion_withdrawn",
+    ]);
+    expect(h.tombstone(h.eraser.profile.accountId)).toBeNull();
+    expect(h.job()).toBeNull();
   });
 
   it("keeps the record when the database fails after it, since the write may have landed", async () => {

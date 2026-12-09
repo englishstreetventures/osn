@@ -2,9 +2,10 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
-    // The `package` project reads only this package's files; the `repo`
-    // project (vitest.config.ts) also reads the two osn-api files that hold
-    // the link lockout's numbers, so only it reruns when those change.
+    // The `package` and `unit-dom` projects read only this package's files;
+    // the `repo` project (vitest.config.ts) also reads the two osn-api files
+    // that hold the link lockout's numbers, so only it reruns when those
+    // change.
     "test": {
       "dependsOn": ["^build", "test:repo"]
     },

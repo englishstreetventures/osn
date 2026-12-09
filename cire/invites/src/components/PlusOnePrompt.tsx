@@ -48,8 +48,6 @@ interface PlusOnePromptProps {
   class?: string;
 }
 
-/** Longest name half the API takes (`PLUS_ONE_NAME_MAX` in
- *  `cire/api/src/schemas/plus-one.ts`). */
 const NAME_MAX = 100;
 
 const LABEL = "font-body text-text-muted text-ui-sm block";
@@ -62,10 +60,6 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
   const invited = createMemo(() => invitedMembers(props.members));
   const permitted = createMemo(() => invited().filter((m) => m.plusOneAllowed === true));
 
-  /**
-   * One row per member who may bring a guest or already has one named. Past
-   * the deadline only the named remain: there is nothing left to offer.
-   */
   const rows = createMemo(() =>
     invited().filter((m) => {
       const named = plusOneOf(props.members, m.guestId) !== undefined;
@@ -73,13 +67,6 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
     }),
   );
 
-  /**
-   * What the prompt says once a row has gone. Removing a guest the member may
-   * no longer bring removes their row — and the whole prompt, if it was the
-   * only one — so the confirmation and focus cannot stay with the row. While
-   * this is set the prompt stays on screen, with the confirmation, and focus
-   * rests on its heading.
-   */
   const [announcement, setAnnouncement] = createSignal<string | null>(null);
   let heading: HTMLHeadingElement | undefined;
 
@@ -88,7 +75,6 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
     heading?.focus();
   }
 
-  /** A household of one is spoken to; a larger one is named. */
   const alone = () => invited().length === 1;
 
   const lead = () => {
@@ -103,9 +89,6 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
 
   return (
     <Show when={rows().length > 0 || announcement() !== null}>
-      {/* `wrap-anywhere` is inherited: names are typed by guests and can be one
-          long word, and every line here that carries one must still wrap
-          inside the narrow panel card on a phone. */}
       <section
         class={`border-gold/30 border px-5 py-6 text-left wrap-anywhere ${props.class ?? ""}`}
         aria-labelledby={headingId}
@@ -113,7 +96,6 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
         <h3
           id={headingId}
           ref={heading}
-          // Focusable by script only: where focus lands when a row goes.
           tabIndex={-1}
           class="font-display text-gold-ink text-ui-lg leading-ui-tight mb-1 font-light italic"
         >
@@ -163,15 +145,11 @@ interface PlusOneRowProps {
   apiUrl: string;
   inviter: FamilyMember;
   plusOne: FamilyMember | undefined;
-  /** The inviter may (still) bring a guest: naming and renaming are open. */
   allowed: boolean;
   closed: boolean;
-  /** Label the row with whose guest it is — in a household, not for one guest. */
   labelled: boolean;
   rsvps: readonly RsvpSummary[];
   onChange: (update: (result: ClaimResult) => ClaimResult) => void;
-  /** This row is about to go (its guest removed, and nothing left to offer):
-   *  the prompt carries the confirmation and focus from here. */
   onGone: (message: string) => void;
 }
 
@@ -181,11 +159,6 @@ function fullName(member: Pick<FamilyMember, "firstName" | "lastName">): string 
   return `${member.firstName} ${member.lastName}`.trim();
 }
 
-/**
- * One member's guest: the form that names them, or the name with its
- * controls. Focus follows every swap, since each one removes the control the
- * guest just pressed.
- */
 function PlusOneRow(props: PlusOneRowProps) {
   const firstId = createUniqueId();
   const lastId = createUniqueId();
@@ -197,8 +170,6 @@ function PlusOneRow(props: PlusOneRowProps) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [notice, setNotice] = createSignal<string | null>(null);
-  // The one message on the error line that is about the first-name box; the
-  // server's refusals do not say which name they mean.
   const firstRefused = () => error() === FIRST_NAME_MISSING;
 
   let firstInput: HTMLInputElement | undefined;
@@ -214,7 +185,6 @@ function PlusOneRow(props: PlusOneRowProps) {
   const open = () => !props.closed;
   const showForm = () => open() && (props.plusOne ? mode() === "edit" : props.allowed);
 
-  /** The named guest has a dietary answer on file, which a new name clears. */
   const hasDietaryOnFile = () => {
     const guest = props.plusOne;
     if (!guest) return false;
@@ -225,13 +195,10 @@ function PlusOneRow(props: PlusOneRowProps) {
     );
   };
 
-  /** Focus the named guest's first control, once the view has swapped in. */
   function focusNamed() {
     (changeButton ?? removeButton)?.focus();
   }
 
-  /** Run a request, mapping every refusal to words. Resolves to the response
-   *  on a 200, or null once the failure is on screen. */
   async function request(init: RequestInit): Promise<Response | null> {
     setBusy(true);
     setError(null);
@@ -246,7 +213,6 @@ function PlusOneRow(props: PlusOneRowProps) {
       );
       return null;
     } catch (err) {
-      // Abort on unmount is silent; anything else is the network.
       if ((err as { name?: string } | undefined)?.name !== "AbortError") {
         setError("Could not connect. Please check your connection.");
       }
@@ -288,9 +254,6 @@ function PlusOneRow(props: PlusOneRowProps) {
         : "";
     const shown = fullName(saved.plusOne);
     if (adding && !saved.created) {
-      // Another device had named someone. Either this "add" renamed them —
-      // the name that stands is the one typed here — or theirs stands as it
-      // was.
       setNotice(
         shown === fullName({ firstName, lastName })
           ? `A guest was already added, so their name was changed to ${shown}.${cleared}`
@@ -337,9 +300,6 @@ function PlusOneRow(props: PlusOneRowProps) {
     const res = await request({ method: "DELETE" });
     if (!res) return;
     const message = guest ? `${fullName(guest)} removed.` : "Guest removed.";
-    // Without permission there is no form to come back to: this row goes.
-    // The prompt takes the confirmation and focus first, so neither leaves
-    // with the row.
     if (!props.allowed) {
       props.onGone(message);
       props.onChange((result) => withPlusOneRemoved(result, props.inviter.guestId));
@@ -354,9 +314,6 @@ function PlusOneRow(props: PlusOneRowProps) {
   }
 
   return (
-    // A fieldset, so a household's rows each carry whose guest they are to a
-    // screen reader as well as on screen. `min-w-0` lets it be narrower than
-    // its content, as a fieldset otherwise is not.
     <fieldset class="m-0 min-w-0 border-0 p-0">
       <Show when={props.labelled}>
         <legend class="font-body text-text-muted text-ui-xs mb-1.5 p-0">
@@ -373,7 +330,6 @@ function PlusOneRow(props: PlusOneRowProps) {
                 when={mode() === "confirm" && open()}
                 fallback={
                   <>
-                    {/* A name, so a page translator leaves it alone. */}
                     <p class="text-text text-ui-base font-light" translate="no">
                       {fullName(guest())}
                     </p>
@@ -440,8 +396,6 @@ function PlusOneRow(props: PlusOneRowProps) {
               onInput={(e) => setFirst(e.currentTarget.value)}
               name="firstName"
               maxLength={NAME_MAX}
-              // Someone else's name: the browser's autofill would offer the
-              // guest's own, and a spellchecker marks most names as wrong.
               autocomplete="off"
               spellcheck={false}
               disabled={busy()}

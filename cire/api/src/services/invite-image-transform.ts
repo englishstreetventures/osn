@@ -1,21 +1,9 @@
-/**
- * On-the-fly responsive/optimised image transforms for invite assets, run
- * through the Cloudflare Workers Images binding (`env.IMAGES`) against the R2
- * original. The binding is undefined locally (`wrangler dev` / miniflare) and in
- * unit tests, and a transform can fail at the edge — both paths fall back to
- * serving the original bytes (today's behaviour), so this module never 500s on a
- * transform miss. The actual fallback wiring lives in the serve route; here we
- * keep the pure, testable pieces (variant resolution, format negotiation) plus
- * the thin Effect wrapper around the binding.
- */
 import { Data, Effect } from "effect";
 
 import { getWaitUntil } from "../lib/execution-ctx";
 import { metricImageTransform } from "../metrics";
 import { fetchAsset, fetchAssetStream } from "./invite-assets";
 import type { AssetR2Error, AssetSlotLabel, AssetsR2Service, StoredAsset } from "./invite-assets";
-
-// ── Variant scheme ────────────────────────────────────────────────────────────
 
 /**
  * Bounded, allowlisted set of named variants → fixed render widths. Named (not
@@ -57,10 +45,6 @@ export const VARIANT_BLUR = {
   "hero-bg": 28,
 } as const satisfies Partial<Record<ImageVariant, number>>;
 
-/**
- * The read side of {@link VARIANT_BLUR}. Named so the lookup can be open —
- * most variants are absent from the table and render sharp.
- */
 interface VariantBlurTable {
   readonly [variant: string]: number | undefined;
 }
@@ -78,13 +62,9 @@ export function blurForVariant(variant: ImageVariant): number | undefined {
  * and refusing to mint URLs outside the set is what bounds cardinality.
  */
 export function resolveVariant(raw: string | null | undefined): ImageVariant {
-  // An own-key test: `in` would also admit `toString`, `constructor` and the
-  // rest of `Object.prototype`, each a distinct cache key and metric value.
   if (raw && Object.hasOwn(IMAGE_VARIANTS, raw)) return raw as ImageVariant;
   return DEFAULT_VARIANT;
 }
-
-// ── Output-format negotiation ─────────────────────────────────────────────────
 
 /** Modern formats we are willing to emit, best→worst, gated on `Accept`. */
 export type OutputFormat = "image/avif" | "image/webp" | "image/jpeg";
@@ -102,8 +82,6 @@ export function negotiateFormat(accept: string | null | undefined): OutputFormat
   return "image/jpeg";
 }
 
-// ── Cache key ─────────────────────────────────────────────────────────────────
-
 /**
  * Build the canonical Cache API key URL for a transformed serve. The Workers
  * Images binding bills per call with no per-unique dedupe, so we short-circuit
@@ -118,7 +96,7 @@ export function negotiateFormat(accept: string | null | undefined): OutputFormat
  *    into the key is what keeps AVIF/WebP/JPEG as separate entries — otherwise a
  *    WebP-only client could be served an AVIF cached for an AVIF-capable one.
  *  - `v` — the content version, derived SERVER-SIDE from the slot's own R2 key
- *    (`versionFromKey`, NOT the client `?v=`, which is ignored for keying — S-M1),
+ *    (`versionFromKey`, NOT the client `?v=`, which is ignored for keying),
  *    so a re-upload mints a fresh key → a new `v` → the new image isn't served
  *    stale, while an attacker can't loop arbitrary `?v=` values to mint fresh
  *    transforms, and bumping one slot never busts another slot's cached entry.
@@ -156,8 +134,6 @@ export function buildTransformCacheKey(args: {
   return new Request(url, { method: "GET" });
 }
 
-// ── Binding wrapper ───────────────────────────────────────────────────────────
-
 export interface ImageOutput {
   /** The transformed image as a Response (carries the right content-type). */
   response(): Response;
@@ -186,7 +162,6 @@ class ImageTransformError extends Data.TaggedError("ImageTransformError")<{
   readonly cause?: unknown;
 }> {}
 
-/** JPEG quality for the lossy outputs — a sane visual/size tradeoff for photos. */
 const OUTPUT_QUALITY = 82;
 
 /**
@@ -216,9 +191,6 @@ export function transformAsset(
       if (!stream) {
         throw new Error("original asset had no readable body");
       }
-      // Only the blurred backdrop variant takes a blur at all. Within it, the
-      // per-wedding override wins (including an explicit 0 ⇒ sharp); absent an
-      // override we fall back to the server-constant default.
       const variantDefault = blurForVariant(variant);
       const blur =
         variantDefault === undefined
@@ -240,8 +212,6 @@ export function transformAsset(
   }).pipe(Effect.withSpan("cire.invite_assets.transform", { attributes: { variant, format } }));
 }
 
-// ── Serve pipeline ───────────────────────────────────────────────────────────
-
 /**
  * How long a browser or a shared proxy may reuse a served image without asking
  * the Worker again. Once a copy is outside the Worker no gate sees it, so this
@@ -258,7 +228,6 @@ export function transformAsset(
  */
 export type ImageClientLifetime = "immutable" | "revocable";
 
-/** A year: the lifetime of every image whose URL changes with its bytes. */
 const IMMUTABLE_MAX_AGE_S = 31_536_000;
 
 /**
@@ -278,30 +247,8 @@ export function imageCacheControl(
     : `${visibility}, max-age=${IMMUTABLE_MAX_AGE_S}, immutable`;
 }
 
-/**
- * `Vary` on every image response, the 304 included.
- *
- * The app-level CORS plugin echoes a per-request `Access-Control-Allow-Origin`,
- * so a cached `no-cors` entry served back to a `cors`-mode consumer fails the
- * CORS check without a network hit. `Origin` in Vary makes the browser cache
- * CORS-mode and no-cors-mode responses separately — the mode-mixing that broke
- * the crop editor. `Accept` because the format is negotiated from it.
- */
 const IMAGE_VARY = "Accept, Origin";
 
-/**
- * The validator a `revocable` image carries, or `undefined` for every other.
- *
- * Built from exactly what the cache key is built from — the server-derived
- * content version, the variant and the negotiated format — because the bytes
- * under one key never change: a new picture is a new key. Weak, not strong: a
- * failed transform falls back to the original bytes under the same tag, which
- * are the same image, not the same bytes.
- *
- * Only `revocable` images carry one. They are the ones a browser asks about
- * again after an hour; an `immutable` image is never revalidated, so a tag on
- * it would be bytes on every response for nothing.
- */
 function imageEtag(
   lifetime: ImageClientLifetime,
   version: string | undefined,
@@ -312,11 +259,6 @@ function imageEtag(
   return `W/"${version}-${variant}-${format.replace("image/", "")}"`;
 }
 
-/**
- * Whether an `If-None-Match` header names `etag`, compared weakly: `W/"x"` and
- * `"x"` are the same tag, and the header may list several. A `*` does not
- * count — no browser sends one on a GET, and answering in full is the safe side.
- */
 function ifNoneMatchHits(header: string | null, etag: string): boolean {
   if (!header) return false;
   const opaque = (tag: string) => tag.trim().replace(/^W\//, "");
@@ -324,11 +266,6 @@ function ifNoneMatchHits(header: string | null, etag: string): boolean {
   return header.split(",").some((tag) => opaque(tag) === wanted);
 }
 
-/**
- * Response headers for both the transformed and the streamed-original serve
- * paths. The cache-hit path re-stamps `Cache-Control` through the same
- * {@link imageCacheControl}, so the two paths cannot disagree.
- */
 function imageResponseHeaders(
   contentType: string,
   visibility: "public" | "private" = "public",
@@ -337,66 +274,23 @@ function imageResponseHeaders(
   return {
     "Content-Type": contentType,
     "X-Content-Type-Options": "nosniff",
-    // `private` for session-gated slots (the closing section's motif) and for
-    // every organiser-only image: the bytes are only for the household that
-    // claimed a code, or for the couple's own portal, so no shared cache — CDN,
-    // proxy or otherwise — may keep a copy it could hand to another visitor. The
-    // per-colo Workers Cache API is still used for them (see
-    // `serveTransformedImage`); that lookup happens AFTER the auth check, so an
-    // unauthenticated request never reaches it.
     "Cache-Control": imageCacheControl(visibility, lifetime),
     Vary: IMAGE_VARY,
   };
 }
 
-/**
- * The `Cache-Control` the STORED copy carries.
- *
- * Cloudflare's Cache API documents a `private` response as unstorable — `cache.put`
- * rejects with a 413 rather than storing it — so a gated slot that stored its
- * client copy would pay the Images binding on every request while believing it had
- * a hit. The copy handed to `put` therefore says `public` and a year; the copy
- * handed to the CLIENT says whatever {@link imageCacheControl} decides for the
- * slot, on the miss and the hit path alike.
- *
- * That is safe because the cache key is synthetic — `buildTransformCacheKey` mints
- * a URL from the slot, variant, format and SERVER-derived version, and no inbound
- * request URL can name it — and because the lookup happens after auth, the role
- * gate and the tier check. `public` here means "this per-colo store may hold
- * it", not "any proxy may"; nothing between us and the browser ever sees this
- * header.
- *
- * VERIFIED against the deployed dev Worker on 2026-08-19: a repeat request showed
- * a Cache API HIT with `age` advancing, `cache-control: private, max-age=31536000,
- * immutable` on the way out to the client, and zero `image cache put failed`
- * events in the tail.
- */
 const STORABLE_CACHE_CONTROL = imageCacheControl("public", "immutable");
 
-/** Copy a response, swapping in one header. Bodies are teed by the caller. */
 function withCacheControl(response: Response, value: string): Response {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", value);
   return new Response(response.body, { status: response.status, headers });
 }
 
-/**
- * The client's copy of a Cache API hit: the slot's own `Cache-Control`, stamped
- * as fresh.
- *
- * A hit comes back carrying the `Age` it has built up in the store, and may carry
- * the `Date` it was stored under. Passed on, either one makes a `revocable` image
- * stale on arrival once its stored copy is older than
- * {@link REVOCABLE_MAX_AGE_S}, and the browser would fetch it again on every page
- * load. The Worker is this response's origin and ran the route's gate for it just
- * now, so it answers with no `Age` and a `Date` of now.
- */
 function freshForClient(hit: Response, cacheControl: string, etag: string | undefined): Response {
   const response = withCacheControl(hit, cacheControl);
   response.headers.delete("Age");
   response.headers.set("Date", new Date().toUTCString());
-  // Set, not trusted from the store: an entry stored before tags existed has
-  // none, and the slot's lifetime decides whether the client gets one.
   if (etag) response.headers.set("ETag", etag);
   else response.headers.delete("ETag");
   return response;
@@ -464,8 +358,6 @@ export function serveTransformedImage(args: {
   return Effect.gen(function* () {
     const cacheControl = imageCacheControl(visibility, lifetime);
     const etag = imageEtag(lifetime, version, variant, format);
-    // The browser already holds these bytes: its hour ran out, so it asked
-    // again, and the gate has just said it may keep them for another.
     if (etag && ifNoneMatchHits(request.headers.get("If-None-Match"), etag)) {
       metricImageTransform("not_modified", variant, format);
       return new Response(null, {
@@ -474,9 +366,6 @@ export function serveTransformedImage(args: {
       });
     }
 
-    // Cache API short-circuit. The Images binding bills per call with no
-    // per-unique dedupe, so a hit serves the transformed bytes WITHOUT touching
-    // the binding. `caches` is undefined in unit tests / non-Workers runtimes.
     const cache = typeof caches !== "undefined" && caches.default ? caches.default : undefined;
     const cacheKey = cache
       ? buildTransformCacheKey({
@@ -492,19 +381,12 @@ export function serveTransformedImage(args: {
       const hit = yield* Effect.promise(() => cache.match(cacheKey));
       if (hit) {
         metricImageTransform("cache_hit", variant, format);
-        // The stored copy says `public` and a year so the store would accept it;
-        // re-stamp the slot's own visibility and lifetime on the way out, or a
-        // private image would tell the browser it was shareable, and a revocable
-        // one that it could keep for a year, purely because it had been cached once.
         return freshForClient(hit, cacheControl, etag);
       }
     }
 
     let response: Response;
     if (images) {
-      // Transform path: the Images binding needs the original BUFFERED (it feeds
-      // the bytes through `input()`), so we keep `fetchAsset`. A transform failure
-      // falls back to serving those same already-buffered original bytes.
       const original = yield* fetchAsset(key);
       const served: StoredAsset = yield* transformAsset(
         images,
@@ -531,40 +413,25 @@ export function serveTransformedImage(args: {
         headers: imageResponseHeaders(served.contentType, visibility, lifetime),
       });
     } else {
-      // Original-serve path (no Images binding — local/dev/tests, or an account
-      // without the Images product): STREAM R2's body straight into the Response
-      // instead of buffering the whole (≤5 MB) image in Worker memory (IB-P-I2).
-      // `response.clone()` below tees the stream, so the Cache API `put` and the
-      // returned body each get an independent copy.
       const streamed = yield* fetchAssetStream(key);
       metricImageTransform("original", variant, format);
       response = new Response(streamed.body, {
         headers: imageResponseHeaders(streamed.contentType, visibility, lifetime),
       });
     }
-    // On both paths, and so on the stored copy too — harmless there: the store
-    // is only ever asked with the synthetic key, which carries no conditional.
     if (etag) response.headers.set("ETag", etag);
 
     if (cache && cacheKey) {
-      // Store a copy the cache will actually accept (P-W2) — see
-      // {@link STORABLE_CACHE_CONTROL}. `response.clone()` tees the body first, so
-      // the returned response keeps its own readable copy.
       const storable = withCacheControl(response.clone(), STORABLE_CACHE_CONTROL);
       const put = Effect.tryPromise({
         try: () => cache.put(cacheKey, storable),
         catch: (cause) => cause,
       }).pipe(
-        // A refused put is a missed cache, not a failed request — but silence here
-        // is what let the refusal go unnoticed in the first place, and off the
-        // request's own promise chain it would surface as an unhandled rejection.
         Effect.catch((cause) =>
           Effect.logWarning("image cache put failed", {
             slot: logSlot,
             variant,
             format,
-            // The error name is a fixed reason. `message` can echo the cache key, a URL
-            // holding the wedding slug.
             reason: cause instanceof Error ? cause.name : "unknown",
           }),
         ),

@@ -53,7 +53,6 @@ describe("organisation routes", () => {
     return { profileId: user.id, token: tokens.accessToken };
   }
 
-  /** The members of `acme` as `token`'s owner reads them. */
   async function acmeMembers(token: string): Promise<{ handle: string; role: string }[]> {
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme/members", {
@@ -63,10 +62,6 @@ describe("organisation routes", () => {
     expect(res.status).toBe(200);
     return ((await res.json()) as { members: { handle: string; role: string }[] }).members;
   }
-
-  // -------------------------------------------------------------------------
-  // Auth guard
-  // -------------------------------------------------------------------------
 
   it("returns 401 without token on POST /organisations", async () => {
     const res = await orgApp.handle(
@@ -92,10 +87,6 @@ describe("organisation routes", () => {
     );
     expect(res.status).toBe(401);
   });
-
-  // -------------------------------------------------------------------------
-  // Organisation CRUD
-  // -------------------------------------------------------------------------
 
   it("POST /organisations → 201 creates an org", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
@@ -181,8 +172,6 @@ describe("organisation routes", () => {
     expect(json.organisation.name).toBe("Acme Corp");
   });
 
-  // The page shows Edit, Delete and Remove by the reader's standing, so the
-  // read says what that standing is — the reader's own, never anyone else's.
   it("GET /organisations/:handle says the caller's own standing", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     const bob = await registerAndGetToken("bob@example.com", "bob");
@@ -213,10 +202,8 @@ describe("organisation routes", () => {
     };
     expect(await callerOf(alice.token)).toEqual({ role: "admin", owner: true });
     expect(await callerOf(bob.token)).toEqual({ role: "member", owner: false });
-    // Not a member: the organisation is public, the standing is none.
     expect(await callerOf(mallory.token)).toBeNull();
 
-    // Made an admin by the owner: an admin, still not the owner.
     await orgApp.handle(
       new Request("http://localhost/organisations/acme/members/bob", {
         method: "PATCH",
@@ -227,9 +214,6 @@ describe("organisation routes", () => {
     expect(await callerOf(bob.token)).toEqual({ role: "admin", owner: false });
   });
 
-  // A failed read of the standing costs the caller the actions, never the
-  // organisation: the page still loads, offering nothing, and the failure is
-  // logged, a defect as well as a typed failure.
   async function readWithFailingStanding(members: "throw" | "malformed") {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     await orgApp.handle(
@@ -240,10 +224,6 @@ describe("organisation routes", () => {
       }),
     );
 
-    // The same database, except for reads of the members table: they throw
-    // inside the query, which the service types as a database error, or
-    // answer a row that is not a row, which fails the service as a defect.
-    // The organisation itself still resolves.
     const live = await runWithLayer(
       Effect.gen(function* () {
         return (yield* Db).db;
@@ -297,7 +277,6 @@ describe("organisation routes", () => {
     };
   }
 
-  /** One error line: the message, then the failure's tag and message alone. */
   const standingNotRead = [["organisation caller standing not read", expect.any(Object)]];
 
   it("GET /organisations/:handle answers a failed standing read with the organisation and no standing", async () => {
@@ -405,7 +384,6 @@ describe("organisation routes", () => {
       }),
     );
 
-    // Add bob as member
     await orgApp.handle(
       new Request("http://localhost/organisations/acme/members/bob", {
         method: "POST",
@@ -445,7 +423,6 @@ describe("organisation routes", () => {
       }),
     );
 
-    // Add bob as admin
     await orgApp.handle(
       new Request("http://localhost/organisations/acme/members/bob", {
         method: "POST",
@@ -488,7 +465,6 @@ describe("organisation routes", () => {
     );
     expect(res.status).toBe(200);
 
-    // Should be gone
     const getRes = await orgApp.handle(
       new Request("http://localhost/organisations/acme", {
         headers: { Authorization: `Bearer ${alice.token}` },
@@ -550,10 +526,6 @@ describe("organisation routes", () => {
     );
     expect(queued).toEqual([]);
   });
-
-  // -------------------------------------------------------------------------
-  // Member management
-  // -------------------------------------------------------------------------
 
   it("POST /organisations/:handle/members/:profileHandle → 201 adds a member", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
@@ -715,7 +687,6 @@ describe("organisation routes", () => {
       }),
     );
 
-    // Mallory is authenticated but not a member — the roster must not leak.
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme/members", {
         headers: { Authorization: `Bearer ${mallory.token}` },
@@ -750,10 +721,6 @@ describe("organisation routes", () => {
     );
     expect(res.status).toBe(404);
   });
-
-  // -------------------------------------------------------------------------
-  // Rate limiter dependency injection
-  // -------------------------------------------------------------------------
 
   describe("rate limiter dependency injection", () => {
     it("uses the injected rate limiter on write operations", async () => {

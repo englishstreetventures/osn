@@ -1,17 +1,3 @@
-/**
- * The ceremony options this service hands to a browser or the iOS client,
- * typed the way the wire schema (`routes/auth/response-schemas.ts`) declares
- * them.
- *
- * `@simplewebauthn/server` types a credential descriptor's `type` as a plain
- * `string`, though `generateAuthenticationOptions` and
- * `generateRegistrationOptions` always write `"public-key"` — the only value
- * WebAuthn defines. The wire schema keeps the literal, so the generated
- * OpenAPI and the Swift client see one value rather than any string. These
- * helpers set it explicitly, which makes the literal true by construction
- * instead of by cast.
- */
-
 import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialDescriptorJSON,

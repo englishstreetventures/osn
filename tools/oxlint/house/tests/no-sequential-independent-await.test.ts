@@ -9,7 +9,6 @@ const pluginEntry = join(packageDirectory, "index.ts");
 
 type Diagnostic = { message: string; code: string; filename: string };
 
-/** Fixtures only have to parse; nothing here is type-checked or executed. */
 const fixtures = {
   "two-reads.ts": `
 export async function load(id: string) {

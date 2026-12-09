@@ -44,8 +44,6 @@ import {
   presetFromCell,
 } from "./guest-event-validation";
 
-// ── Tagged errors ────────────────────────────────────────────────────────────
-
 /**
  * The closed set of `MalformedSpreadsheet.reason` values.
  *
@@ -59,42 +57,29 @@ import {
  * the enforcement mechanism, so do NOT widen it back to `string`.
  */
 export type MalformedSpreadsheetReason =
-  // Structural / size caps (from `parseCsvBounded`).
   | "too many rows"
-  // More events than a schedule may hold (`MAX_EVENTS`).
   | "too many events"
   | "cell too large"
   | "unterminated quoted cell"
-  // Empty-sheet guards.
   | "empty events sheet"
   | "empty guests sheet"
-  // Required per-row event fields.
   | "Event Name is required"
   | "Start is required"
   | "Timezone is required"
-  // Timestamp-shape rejections (see parseWallTime).
   | "Start must be an ISO-8601 timestamp"
   | "End must be an ISO-8601 timestamp"
-  // Zone rejection — the Timezone column is what turns a wall clock into an
-  // instant, so it has to name a zone this runtime can actually resolve.
   | "Timezone must be an IANA timezone name"
-  // URL-cell scheme rejections.
   | "Pinterest URL must be an http(s) URL"
   | "Maps URL must be an http(s) URL"
-  // Run of Show cell rules (`parseRunOfShowLine`, `startsWithTwelveHourTime`)
-  // and its item cap.
   | "Run of Show lines must start with a 24-hour time (HH:MM)"
   | "Run of Show times are 24-hour (16:00, not 4:00 pm)"
   | "Run of Show lines need a label after the time"
   | "Run of Show labels must be at most 200 characters"
   | "Run of Show holds at most 40 items"
-  // Guest-policy preset cells (`presetFromCell`).
   | "Children must be Adults only, Children welcome or blank"
   | "Plus-Ones must be By invitation, Welcome or blank"
-  // Required per-row guest fields.
   | "Family Name is required"
   | "Guest First Name is required"
-  // An optional guest cell that holds something other than one address.
   | "Guest Email is not a valid email address";
 
 /**
@@ -153,13 +138,6 @@ export type SpreadsheetParseError =
   | MissingRequiredColumn
   | UnmatchedEventColumn;
 
-/**
- * Stamp `sheet` onto whichever parse error came out, applied once per parser via
- * `Effect.mapError` so no individual construction site has to remember it.
- * Fields are copied explicitly rather than spread — a `Data.TaggedError` is an
- * `Error` subclass, so spreading would drag `stack`/`message` into the
- * constructor args alongside the real fields.
- */
 function withSheet(sheet: SheetKind) {
   return (e: SpreadsheetParseError): SpreadsheetParseError => {
     switch (e._tag) {
@@ -185,26 +163,12 @@ function withSheet(sheet: SheetKind) {
   };
 }
 
-// ── Hand-rolled RFC 4180 CSV parser ──────────────────────────────────────────
-
-/**
- * Strip a leading UTF-8 byte-order mark.
- *
- * Excel, Numbers and Google Sheets all write CSVs with a `U+FEFF` BOM. Left in,
- * it becomes part of the FIRST header cell — `"\uFEFFEvent Name"` — which then
- * matches nothing, and the organiser gets "Missing required column: Event Name"
- * while staring at a sheet whose first column is plainly headed `Event Name`.
- * The character is invisible in every editor they'd check with, so the error is
- * unfalsifiable from their side. Drop it at the door instead.
- */
 function stripBom(content: string): string {
   return content.charCodeAt(0) === 0xfe_ff ? content.slice(1) : content;
 }
 
 type CsvParseResult =
   | { ok: true; rows: string[][] }
-  // `reason` is one of the structural literals — flows straight into a
-  // `MalformedSpreadsheet`, so it shares the closed-union constraint.
   | {
       ok: false;
       reason: Extract<
@@ -263,7 +227,6 @@ export function parseCsv(content: string): string[][] {
       continue;
     }
     if (ch === "\r") {
-      // Treat CR or CRLF as a row terminator.
       row.push(cell);
       rows.push(row);
       row = [];
@@ -283,8 +246,6 @@ export function parseCsv(content: string): string[][] {
     i += 1;
   }
 
-  // Flush trailing cell unless the file ended exactly on a row terminator
-  // (in which case `cell` is empty and `row` is empty).
   if (cell.length > 0 || row.length > 0) {
     row.push(cell);
     rows.push(row);
@@ -296,12 +257,6 @@ export function parseCsv(content: string): string[][] {
 const tooManyRows = (): CsvParseResult => ({ ok: false, reason: "too many rows" });
 const cellTooLarge = (): CsvParseResult => ({ ok: false, reason: "cell too large" });
 
-/**
- * The longest a cell may be as uploaded: twice {@link MAX_CELL_LENGTH}. A
- * download's formula guard puts at most one `'` before each character of a
- * value, so a value at the cap can come back up to twice as long; the cap
- * itself is checked once the guard is off ({@link withinCellCap}).
- */
 const MAX_RAW_CELL_LENGTH = 2 * MAX_CELL_LENGTH;
 
 /**
@@ -377,7 +332,6 @@ export function parseCsvBounded(content: string): CsvParseResult {
     i += 1;
   }
 
-  // EOF — if we never closed a quote, the input is malformed.
   if (inQuotes) {
     return { ok: false, reason: "unterminated quoted cell" };
   }
@@ -392,12 +346,6 @@ export function parseCsvBounded(content: string): CsvParseResult {
   return { ok: true, rows };
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-// The pure cell-value + name-matching rules live in `guest-event-validation.ts`
-// so the DesiredState front door shares them verbatim (parser-parity invariant);
-// this file keeps only the CSV-framing concerns (row/column coords, injection
-// scan over a 2D grid).
-
 function detectFormulaInjection(
   rows: string[][],
   headerRowIndex: number,
@@ -408,7 +356,7 @@ function detectFormulaInjection(
       const cell = row[c]!;
       if (isFormulaCell(cell)) {
         return new FormulaInjectionDetected({
-          row: r + 1, // 1-indexed for human-readable coords
+          row: r + 1,
           column: c + 1,
           snippet: cell.trim().slice(0, 10),
         });
@@ -418,44 +366,14 @@ function detectFormulaInjection(
   return null;
 }
 
-/**
- * An upload's cells with the download's formula guard taken back off
- * (`unguardCsvCell`), header row included: a download guards header cells too,
- * so an event named `+1 Drinks` heads its attendance column as `'+1 Drinks`.
- * Runs after {@link detectFormulaInjection}, which reads the cells as uploaded,
- * so a cell starting with a bare marker is still refused while a value a
- * download wrote comes back as it was stored.
- */
 const unguardRows = (rows: readonly string[][]): string[][] =>
   rows.map((row) => row.map(unguardCsvCell));
 
-/**
- * Whether every cell of an upload, its guard taken off, is within
- * {@link MAX_CELL_LENGTH}: the cap is on the value the app would store, so a
- * download of a value at the cap re-imports.
- */
 const withinCellCap = (rows: readonly string[][]): boolean =>
   rows.every((row) => row.every((cell) => cell.length <= MAX_CELL_LENGTH));
 
-// ── Parsers ──────────────────────────────────────────────────────────────────
-
-// Only Event Name / Start / Timezone are hard requirements — the minimum to
-// render and order an event on the invite. `End` is optional (column and cell):
-// an open-ended event stores `endAt: ""` (the DB column is NOT NULL with the ""
-// sentinel meaning "no stated end"; display + calendar + retention all handle
-// it). `Location` (the venue's name) and `Description` are optional too, and a
-// sheet without one of those columns says nothing about it — see
-// {@link sheetText}.
 const REQUIRED_EVENT_COLUMNS = EVENT_SHEET_REQUIRED_HEADERS;
 
-/**
- * The event's description and venue name as a sheet states them. A column
- * the sheet does not carry leaves its field OUT, so the apply keeps what is
- * stored: an organiser's own sheet that never had the column must not wipe a
- * value the editor set. A column that is there is the whole truth, blank cells
- * included: a blank Description is `""` and a blank Location is `null`, which
- * clear on purpose. Both readers, the upload's and the before-image's, use it.
- */
 function sheetText(
   row: readonly string[],
   idxDescription: number,
@@ -467,7 +385,6 @@ function sheetText(
   return out;
 }
 
-/** Where an events sheet keeps the run of show, getting-there and policy cells; -1 when absent. */
 interface DetailColumns {
   readonly runOfShow: number;
   readonly gettingThere: number;
@@ -481,7 +398,6 @@ type SheetDetails = Pick<
   "runOfShow" | "gettingThere" | "childrenPolicy" | "plusOnePolicy" | "guestPolicyNote"
 >;
 
-/** A cell {@link sheetDetails} refuses, with its 0-based column. */
 interface DetailRefusal {
   readonly reason: MalformedSpreadsheetReason;
   readonly column: number;
@@ -493,21 +409,6 @@ const RUN_OF_SHOW_REASON = {
   long: "Run of Show labels must be at most 200 characters",
 } as const satisfies Record<string, MalformedSpreadsheetReason>;
 
-/**
- * The run of show, getting-there notes and guest policy as a sheet states them,
- * by {@link sheetText}'s rule: a column the sheet does not carry leaves its
- * field out, and one it does is the whole truth, blank cells included. A blank
- * Run of Show cell is `[]`, a blank Getting There or Guest Policy Note `null`,
- * and a blank or "Not stated" preset `null`. Each line of a Run of Show cell is
- * one item, the time first (`parseRunOfShowLine`); blank lines are skipped. A
- * line that starts with a 12-hour time is refused rather than read 12 hours out.
- *
- * An upload is refused at the first cell that breaks a rule. A before-image
- * (`snapshot`) is the app's own output and must stay revertable, so there a
- * line that is not an item is dropped, a stored label that starts with "pm" is
- * read as a label, and an unknown preset reads as not stated, as a non-http URL
- * reads blank.
- */
 function sheetDetails(
   row: readonly string[],
   cols: DetailColumns,
@@ -563,7 +464,6 @@ function sheetDetails(
   return { ok: true, value: out };
 }
 
-/** A stored Start/End that carries its own UTC offset (or `Z`). */
 const HAS_OFFSET_RE = /(?:Z|[+-]\d{2}:?\d{2})$/;
 
 interface ParseEventsOptions {
@@ -608,7 +508,6 @@ export function parseEventsCsv(
       const formula = detectFormulaInjection(result.rows, 0);
       if (formula) return yield* Effect.fail(formula);
     }
-    // A before-image is written without the guard, so it is read as written.
     const rows = snapshot ? result.rows : unguardRows(result.rows);
     if (!snapshot && !withinCellCap(rows)) {
       return yield* Effect.fail(new MalformedSpreadsheet({ reason: "cell too large" }));
@@ -635,10 +534,6 @@ export function parseEventsCsv(
     const idxPalette = indexOf("Dress Code Palette");
     const idxPinterest = indexOf("Pinterest URL");
     const idxMaps = indexOf("Maps URL");
-    // Optional fidelity column (appended by `?fidelity=full` + the E3 snapshot
-    // writer). Absent ⇒ -1 ⇒ id-less events ⇒ the diff matches by name exactly
-    // as today. Present ⇒ each event carries its stable id, so the ID-aware diff
-    // treats a rename as an update rather than remove+create.
     const idxEventId = indexOf(EVENT_ID_HEADER);
     const detailColumns: DetailColumns = {
       runOfShow: indexOf("Run of Show"),
@@ -651,7 +546,6 @@ export function parseEventsCsv(
     const out: ParsedEvent[] = [];
     for (let r = 1; r < rows.length; r += 1) {
       const row = rows[r]!;
-      // Skip wholly empty rows (e.g. trailing blank line copy/pasted from sheets).
       if (row.every((cell) => cell.trim().length === 0)) continue;
 
       if (out.length === MAX_EVENTS) {
@@ -662,7 +556,6 @@ export function parseEventsCsv(
 
       const name = (row[idxName] ?? "").trim();
       const startAt = (row[idxStart] ?? "").trim();
-      // Optional: "" = no stated end (column may be absent entirely).
       const endAt = idxEnd === -1 ? "" : (row[idxEnd] ?? "").trim();
       const timezone = (row[idxTz] ?? "").trim();
 
@@ -736,17 +629,6 @@ export function parseEventsCsv(
           }),
         );
       }
-      // The zone has to resolve BEFORE the timestamps are stamped with the
-      // offset derived from it — and a zone that doesn't resolve is a broken
-      // event regardless: the guest site formats every event time with
-      // `timeZone: event.timezone`, which throws on an unknown identifier.
-      // `isKnownTimeZone` also rejects the fixed-offset spellings `Intl`
-      // accepts ("+10:00", "UTC+10"), which never apply DST — the exact bug the
-      // wall-clock model exists to end. It's the memoized twin of
-      // `rsvp-deadline.ts`'s `isValidTimeZone`: this loop re-resolves
-      // the SAME zone up to 3x per row (here, then twice more inside
-      // `stampEventOffset` below), and an uncached `Intl.DateTimeFormat`
-      // construction per lookup is real CPU across a large sheet.
       if (!isKnownTimeZone(timezone)) {
         return yield* Effect.fail(
           new MalformedSpreadsheet({
@@ -796,20 +678,11 @@ export function parseEventsCsv(
         );
       }
 
-      // Fidelity id — honoured only when the column is present AND the cell is
-      // non-blank. A blank cell (e.g. a manually-added row in a full-fidelity
-      // sheet) leaves the event id-less, so it falls back to name matching.
       const id =
         idxEventId === -1 ? undefined : (nullableString(row[idxEventId] ?? "") ?? undefined);
 
       const event: Types.Mutable<ParsedEvent> = {
         name,
-        // The sheet states LOCAL time; the offset the stored timestamp carries
-        // is derived from the Timezone column, never read out of the cell (see
-        // `lib/event-time.ts`). So a `Start` of `2026-11-14T15:00` and a
-        // `Timezone` of `Australia/Sydney` store `2026-11-14T15:00:00+11:00`,
-        // DST resolved for that event's own date — and a stale `+10:00` left in
-        // the cell by an older template is corrected rather than believed.
         startAt: stampEventOffset(startAt, timezone),
         endAt: stampEventOffset(endAt, timezone),
         timezone,
@@ -828,7 +701,6 @@ export function parseEventsCsv(
 
     return out;
   }).pipe(
-    // Stamp the sheet once, here, so every rejection above says WHICH file to fix.
     Effect.mapError(withSheet("events")),
     Effect.tapError((e) => Effect.sync(() => metricImportParseRejected(bucketParseReason(e._tag)))),
     Effect.withSpan("cire.import.parseEvents"),
@@ -862,12 +734,10 @@ interface ParseGuestsOptions {
   readonly snapshot?: boolean;
 }
 
-/** A before-image's `Guest Email Record` cell, compiled once per isolate. */
 const decodeEmailRecord = Schema.decodeUnknownOption(Schema.fromJsonString(EmailRecord));
 
 export function parseGuestsCsv(
   content: string,
-  // Only the names are read: they are what the attendance columns must match.
   events: readonly Pick<ParsedEvent, "name">[],
   options: ParseGuestsOptions = {},
 ): Effect.Effect<DesiredFamily[], SpreadsheetParseError> {
@@ -887,7 +757,6 @@ export function parseGuestsCsv(
       const formula = detectFormulaInjection(result.rows, 0);
       if (formula) return yield* Effect.fail(formula);
     }
-    // A before-image is written without the guard, so it is read as written.
     const rows = snapshot ? result.rows : unguardRows(result.rows);
     if (!snapshot && !withinCellCap(rows)) {
       return yield* Effect.fail(new MalformedSpreadsheet({ reason: "cell too large" }));
@@ -907,13 +776,8 @@ export function parseGuestsCsv(
     const idxFamilyName = indexOf("Family Name");
     const idxFirst = indexOf("Guest First Name");
     const idxLast = indexOf("Guest Last Name");
-    // Optional: an informal name for the single-guest greeting. Absent ⇒ -1.
     const idxNickname = indexOf(GUEST_NICKNAME_HEADER);
-    // Optional: the guest's address. Absent ⇒ -1, and then no row says
-    // anything about addresses, so every stored one is left as it is.
     const idxEmail = indexOf(GUEST_EMAIL_HEADER);
-    // Fixed (non-event) columns. Absent lookups are -1, which
-    // `fixedCols.has(c)` (c ≥ 0) never matches.
     const fixedCols = new Set([
       idxFamilyId,
       idxFamilyName,
@@ -923,23 +787,8 @@ export function parseGuestsCsv(
       idxEmail,
     ]);
 
-    // Map event-column index → canonical event name. Strict match — any
-    // unmatched event column surfaces as `UnmatchedEventColumn`.
     const eventByNorm = new Map(events.map((e) => [normaliseName(e.name), e.name]));
 
-    // Full-fidelity export/snapshot columns (Guest ID / Family Code), honoured
-    // (they feed the ID-aware diff) under the collision contract below.
-    //
-    // COLLISION CONTRACT (must not change): an event may legitimately be
-    // named after one of these reserved labels, making its attendance column
-    // ambiguous. Resolve deterministically, biased against silently dropping
-    // invitations: when the label is ALSO a known event name, only the LAST
-    // header occurrence is fidelity metadata (the exporter appends fidelity
-    // columns after the event columns), and a SINGLE occurrence stays the
-    // event's attendance column. A label that matches no event is fidelity
-    // metadata at every occurrence. `chosenFidelityIndex` records exactly which
-    // occurrence we treat as metadata (or -1), so the honoured cell reads from
-    // the same column the collision rule excludes from event matching.
     const fidelityCols = new Set<number>();
     const chosenFidelityIndex = (label: string): number => {
       const norm = normaliseName(label);
@@ -949,17 +798,12 @@ export function parseGuestsCsv(
       });
       if (indices.length === 0) return -1;
       if (eventByNorm.has(norm)) {
-        // Collision: only the last occurrence is metadata, and only when there
-        // are ≥2 (a lone occurrence stays the event's attendance column).
         return indices.length >= 2 ? indices[indices.length - 1]! : -1;
       }
-      // No collision: the (first) occurrence is metadata; mark all as fidelity.
       return indices[0]!;
     };
     const idxGuestId = chosenFidelityIndex(GUEST_ID_HEADER);
     const idxFamilyCode = chosenFidelityIndex(FAMILY_CODE_HEADER);
-    // Provenance columns exist only in a snapshot; an upload reads them as
-    // event columns like any other header.
     const idxFamilySource = snapshot ? chosenFidelityIndex(FAMILY_SOURCE_HEADER) : -1;
     const idxGuestSource = snapshot ? chosenFidelityIndex(GUEST_SOURCE_HEADER) : -1;
     const idxEmailRecord = snapshot ? chosenFidelityIndex(GUEST_EMAIL_RECORD_HEADER) : -1;
@@ -986,12 +830,6 @@ export function parseGuestsCsv(
       }
     }
 
-    // The `Family ID` fixed column carries an INTERNAL family id only under full
-    // fidelity; the standard export writes neutral `fam-NNN` grouping keys the
-    // parser must NOT treat as a stable id. Presence of the `Family Code`
-    // fidelity column is the full-fidelity marker, so gate honouring `Family ID`
-    // on it — a hand-authored or standard-export sheet (no Family Code column)
-    // keeps the id-less, name-matched behaviour byte-identical to today.
     const honourFamilyId = idxFamilyId !== -1 && idxFamilyCode !== -1;
 
     const eventColumns: { idx: number; eventName: string }[] = [];
@@ -1006,13 +844,8 @@ export function parseGuestsCsv(
       eventColumns.push({ idx: c, eventName: matched });
     }
 
-    // Group rows into households by (case+whitespace-normalised) family name —
-    // or, in a snapshot, by Family ID. The first row's spelling wins; subsequent
-    // rows just append guests.
     const families: DesiredFamily[] = [];
     const familyByKey = new Map<string, DesiredFamily>();
-    // A before-image's consent record, or undefined for a blank or unreadable
-    // cell — never a failure, so a damaged record cannot stop a revert.
     const recordAt = (idx: number, row: string[]): EmailRecord | undefined => {
       if (idx === -1) return undefined;
       const cell = (row[idx] ?? "").trim();
@@ -1031,7 +864,6 @@ export function parseGuestsCsv(
       const firstName = (row[idxFirst] ?? "").trim();
       const lastName = (row[idxLast] ?? "").trim();
 
-      // Skip wholly-blank rows.
       if (familyName.length === 0 && firstName.length === 0 && lastName.length === 0) continue;
 
       if (familyName.length === 0) {
@@ -1051,11 +883,6 @@ export function parseGuestsCsv(
       }
 
       const nickname = idxNickname === -1 ? null : nullableString(row[idxNickname] ?? "");
-      // The address: undefined when the sheet has no column (leave it as it
-      // is), null for a blank cell (clear it), else the stored form. An upload
-      // refuses a cell that is not one address, naming the cell, never its
-      // text; a before-image is the app's own output and is read leniently, so
-      // a value it cannot read leaves the address as it is.
       let email: string | null | undefined;
       if (idxEmail !== -1) {
         const cell = (row[idxEmail] ?? "").trim();
@@ -1071,10 +898,6 @@ export function parseGuestsCsv(
         }
         email = cell.length === 0 || address !== null ? address : undefined;
       }
-      // Fidelity ids — honoured only when their column is present AND the cell is
-      // non-blank (a blank cell = a manually-added row in a full-fidelity sheet,
-      // which must stay id-less so it name-matches / creates). See the collision
-      // + honourFamilyId gating above.
       const guestId =
         idxGuestId === -1 ? undefined : (nullableString(row[idxGuestId] ?? "") ?? undefined);
       const familyId = honourFamilyId
@@ -1083,8 +906,6 @@ export function parseGuestsCsv(
       const publicId =
         idxFamilyCode === -1 ? undefined : (nullableString(row[idxFamilyCode] ?? "") ?? undefined);
 
-      // Snapshot only (see ParseGuestsOptions): a row whose every guest cell is
-      // blank describes a household with no guests.
       const householdOnly =
         snapshot &&
         guestId === undefined &&
@@ -1133,9 +954,6 @@ export function parseGuestsCsv(
       if (email !== undefined) guest.email = email;
       const emailRecord = recordAt(idxEmailRecord, row);
       if (emailRecord !== undefined) guest.emailRecord = emailRecord;
-      // Mutate in place — the array reference is the same one in `families`.
-      // The family's id/publicId come from its FIRST row; subsequent rows only
-      // append guests, matching how the exporter writes one code per family.
       (family.guests as DesiredGuest[]).push(guest);
     }
 

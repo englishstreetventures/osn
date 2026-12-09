@@ -67,18 +67,11 @@ export function moduleExtensions(rules: readonly ModuleRule[], source: string): 
   );
 }
 
-/** True when `child` is `parent` or anywhere under it. */
 function within(parent: string, child: string): boolean {
   const path = relative(parent, child);
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
-/**
- * The URL in a module's trailing `//# sourceMappingURL=` comment, read as
- * Wrangler reads it (`getSourceMappingUrl` in wrangler's
- * `deployment-bundle/source-maps.ts`): from the last line up, past blank lines
- * and other `//#` or `//@` lines, stopping at the first line of code.
- */
 function sourceMappingUrl(module: string, content: string): string | undefined {
   const prefix = "//# sourceMappingURL=";
   const lines = content.split("\n");
@@ -112,7 +105,6 @@ interface SourceMap {
   sources: string[];
 }
 
-/** The map at `path` that `module` names, refused unless it parses with a `sources` list. */
 function readSourceMap(module: string, path: string): SourceMap {
   let parsed: { sources?: unknown };
   try {
@@ -133,7 +125,6 @@ function readSourceMap(module: string, path: string): SourceMap {
   return { ...parsed, sources };
 }
 
-/** Wrangler's `cleanPathPrefix`, in its nesting order. */
 const cleanPathPrefix = (path: string): string =>
   stripPrefix("..\\", stripPrefix("../", stripPrefix(".\\", stripPrefix("./", path))));
 

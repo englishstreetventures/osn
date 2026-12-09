@@ -1,12 +1,3 @@
-/**
- * A link inside a warning, measured with the vendor portal's own stylesheet.
- *
- * The claim page warns that an organisation already has a listing and links
- * to it inside the warning (`ClaimApp.tsx`). The link takes the readable gold,
- * not the warning's own ink, so its words sit on the warning's tint in a
- * colour the tint was not chosen for. This holds them at 4.5:1 in both themes.
- */
-
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { proseLinkClass } from "@cire/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
@@ -20,7 +11,6 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-/** Paint `layers` bottom-up on a 1px canvas and read back plain `rgb`. */
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -33,7 +23,6 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** The page's ground, then every background from the outermost ancestor in. */
 function backdropOf(element: Element): string {
   const layers: string[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {

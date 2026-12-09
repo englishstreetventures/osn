@@ -1,27 +1,3 @@
-/**
- * Redeeming an unlock code.
- *
- *   POST /api/organiser/weddings/:weddingId/unlock-code   (OWNER)
- *
- * **Owner-only**, like starting a purchase: a code changes what the wedding is
- * on. Limited per organiser, after the gate, so a stranger's request spends
- * nobody's budget. The default limiter counts in each Worker isolate, so it
- * slows a burst rather than capping an account; the code's 64 bits are what
- * stop guessing.
- *
- * **NO tier gate**, deliberately: the route that raises a tier cannot sit
- * behind one.
- *
- * Answers:
- *   200 `{ tier }` — the wedding is on the code's tier now.
- *   404 `{ error: "unlock_code_invalid" }` — unknown, expired, used up or
- *       already used by this wedding, all alike, so guessing learns nothing.
- *   409 `{ error: "tier_already_held", tier }` — the wedding is already on the
- *       code's tier or above (`tier` is the wedding's). The code is not spent.
- *   409 `{ error: "purchase_in_flight" }` — an upgrade checkout for the
- *       wedding can still be paid. The code is not spent.
- */
-
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
@@ -98,8 +74,6 @@ export const createUnlockCodeRoutes = (
               ),
             );
           },
-          // The body is read by hand and decoded above, so a malformed one
-          // reaches the schema's answer rather than a framework parse error.
           { parse: () => ({}) },
         ),
     );

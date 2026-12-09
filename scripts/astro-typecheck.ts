@@ -1,20 +1,3 @@
-/**
- * An Astro site's `typecheck`: `tsc -p . --runExternalCode`, run once with
- * `--listFiles`, which type-checks the site and prints every file the program
- * loaded. The file list is checked here and the rest of the output passed
- * through.
- *
- * `.astro` files are checked only while the site's tsconfig registers the
- * content mapper. Without it `tsc` exits 0 having loaded no `.astro` file at
- * all, so a dropped or mistyped `contentMappers` entry fails nothing else; this
- * fails when an `.astro` file under `src/` is missing from the program.
- *
- * Plain `node_modules/.bin/tsc`, never `bunx --bun`: the mapper starts as
- * `node dist/server.js`, and CI pins the Node it runs on.
- *
- * Run from the site's directory: `bun ../../scripts/astro-typecheck.ts`.
- */
-
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -42,9 +25,6 @@ if (import.meta.main) {
     { cwd: site, stderr: "inherit" },
   );
 
-  // `--listFiles` prints each loaded file as an absolute path on a line of its
-  // own; diagnostics name files relative to the site and never start a line
-  // with `/`.
   const lines = run.stdout.toString().split("\n");
   const loaded = lines.filter((line) => line.startsWith("/"));
   const report = lines.filter((line) => !line.startsWith("/")).join("\n");

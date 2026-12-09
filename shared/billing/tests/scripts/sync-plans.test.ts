@@ -13,7 +13,6 @@ afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A plans module on disk, the way a consumer's script would name one. */
 function plansModule(): string {
   const dir = mkdtempSync(join(tmpdir(), "billing-plans-"));
   dirs.push(dir);
@@ -55,7 +54,6 @@ describe("sync-plans script", () => {
     expect(stripe.calls).toEqual([]);
   });
 
-  // Any key that is not a test key, including a shape nobody listed.
   it.each(["sk_live_x", "rk_live_x", "sk_x", "ek_live_x"])(
     "refuses to apply the key %s without --live",
     async (key) => {

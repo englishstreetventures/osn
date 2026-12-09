@@ -4,10 +4,6 @@ import { Card } from "@shared/ui/ui/card";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 import { createSignal, Show, type JSX } from "solid-js";
 
-// What the Settings panels' and the auth views' stories share: the frames
-// musubi draws them in, and clients whose calls answer from fixed data or
-// never. Nothing here reaches an issuer.
-
 /** A request that never settles. */
 export function never<T>(): Promise<T> {
   return new Promise<T>(() => {});
@@ -89,8 +85,6 @@ export function DialogBench(props: { children: JSX.Element }) {
 export function AuthorizeColumn(props: { children: JSX.Element }) {
   return (
     <div class="w-full max-w-md py-6 md:px-6">
-      {/* Stands in for the client card's `h1` at `text-display`, which the
-          host draws; a `p` so the lab page keeps one `h1`. */}
       <div class="flex flex-col items-center text-center">
         <p class="text-ui-ink text-ui-xl font-medium">Pulse</p>
         <p class="text-ui-ink-secondary text-ui-sm mt-1">wants to use your Musubi account</p>

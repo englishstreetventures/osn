@@ -18,11 +18,6 @@ interface Call {
   readonly args: readonly unknown[];
 }
 
-/**
- * A namespace whose stubs record every call and answer through `answer`. It
- * stands in for a Durable Object binding: the client's own rules (names,
- * clamps, retries, refusals) are what is under test, not the object.
- */
 function recordingNamespace(answer: (op: CoordinationOp, attempt: number) => Promise<unknown>) {
   const names: string[] = [];
   const options: (CoordinationStubOptions | undefined)[] = [];
@@ -53,7 +48,6 @@ function recordingNamespace(answer: (op: CoordinationOp, attempt: number) => Pro
   return { ns, names, options, calls };
 }
 
-/** The shape the runtime gives an error a caller may retry. */
 function runtimeError(fields: { retryable?: boolean; overloaded?: boolean }): Error {
   return Object.assign(new Error("Durable Object reset"), fields);
 }
@@ -75,7 +69,6 @@ describe("createCoordinationRateLimiter", () => {
     expect(calls.map((c) => c.args)).toEqual([[60_000], [60_000], [60_000]]);
   });
 
-  // F-CL1
   it("denies when the object call fails and reports store and op, never the key", async () => {
     const onError = vi.fn();
     const { ns } = recordingNamespace(() => Promise.reject(new Error(`no object for ${KEY}`)));
@@ -94,7 +87,6 @@ describe("createCoordinationRateLimiter", () => {
     expect(JSON.stringify(onError.mock.calls)).not.toContain(KEY);
   });
 
-  // F-CL2
   it("denies a key over 256 characters without calling the object", async () => {
     const onError = vi.fn();
     const { ns, names } = recordingNamespace(() => Promise.resolve(1));
@@ -110,7 +102,6 @@ describe("createCoordinationRateLimiter", () => {
     expect(await limiter.check("k".repeat(MAX_KEY_LENGTH))).toBe(true);
   });
 
-  // F-CL3
   it.each(["", "auth:login", "auth login", "rl/auth", "a".repeat(65)])(
     "refuses namespace %j at construction",
     (namespace) => {
@@ -130,7 +121,6 @@ describe("createCoordinationRateLimiter", () => {
 });
 
 describe("createCoordinationClient", () => {
-  // F-CL3
   it.each(["", "auth:login", "auth login", "rl/auth", "a".repeat(65)])(
     "refuses namespace %j at construction",
     (namespace) => {
@@ -139,7 +129,6 @@ describe("createCoordinationClient", () => {
     },
   );
 
-  // F-CL4
   it("addresses the same key in two namespaces as two objects", async () => {
     const { ns, names } = recordingNamespace(() => Promise.resolve(null));
     await createCoordinationClient(ns, { namespace: "step_up_otp" }).read("acct_1");
@@ -147,7 +136,6 @@ describe("createCoordinationClient", () => {
     expect(names).toEqual(["step_up_otp:acct_1", "step_up_otp-attempts:acct_1"]);
   });
 
-  // F-CL2
   it.each([
     ["increment", (c: ReturnType<typeof createCoordinationClient>) => c.increment(LONG_KEY, 1_000)],
     ["count", (c: ReturnType<typeof createCoordinationClient>) => c.count(LONG_KEY)],
@@ -201,7 +189,6 @@ describe("createCoordinationClient", () => {
     await client.increment("k", over);
     await client.write("k", "v", over);
     await client.claim("k", over);
-    // F-CL17
     await client.swap("k", null, "v", over);
     expect(calls.map((c) => c.args.at(-1))).toEqual([
       MAX_TTL_MS,
@@ -211,7 +198,6 @@ describe("createCoordinationClient", () => {
     ]);
   });
 
-  // F-CL14
   it("gets every stub with the Oceania location hint, a retry's included", async () => {
     const { ns, options } = recordingNamespace((op, attempt) =>
       op === "read" && attempt === 1
@@ -271,7 +257,6 @@ describe("createCoordinationClient", () => {
   });
 });
 
-// F-CL16
 describe("the kind a failed call reports", () => {
   const SECRET_TEXT = "acct_secret value_secret";
   it.each([
@@ -303,7 +288,6 @@ describe("the kind a failed call reports", () => {
   });
 });
 
-// F-CL12
 describe("retries", () => {
   it.each(["read", "count"] as const)(
     "%s retries once on a retryable error, through a fresh stub",
@@ -356,10 +340,8 @@ describe("retries", () => {
     ["write", (c: ReturnType<typeof createCoordinationClient>) => c.write("k", "v", 1_000)],
     ["remove", (c: ReturnType<typeof createCoordinationClient>) => c.remove("k")],
     ["claim", (c: ReturnType<typeof createCoordinationClient>) => c.claim("k", 1_000)],
-    // F-CL15: both write — a guess counts, a take clears.
     ["guess", (c: ReturnType<typeof createCoordinationClient>) => c.guess("k")],
     ["take", (c: ReturnType<typeof createCoordinationClient>) => c.take("k")],
-    // F-CL17: a swap writes.
     ["swap", (c: ReturnType<typeof createCoordinationClient>) => c.swap("k", "a", "b", 1_000)],
   ] as const)("%s never retries, even a retryable error", async (_op, run) => {
     const failure = runtimeError({ retryable: true });

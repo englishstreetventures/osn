@@ -92,19 +92,14 @@ export async function resolveOsnProfileId(
  * worth sharing.
  */
 export function osnAuth(options: OsnAuthOptions) {
-  return (
-    new Elysia()
-      // Elysia 1.4 hooks default to "local" scope — without { as: "scoped" }
-      // the resolve/onBeforeHandle never run in the parent app and every
-      // request silently passes unauthenticated.
-      .resolve({ as: "scoped" }, async ({ request }) => ({
-        osnProfileId: await resolveOsnProfileId(request, options),
-      }))
-      .onBeforeHandle({ as: "scoped" }, ({ osnProfileId, set }) => {
-        if (!osnProfileId) {
-          set.status = 401;
-          return { error: "unauthorised" };
-        }
-      })
-  );
+  return new Elysia()
+    .resolve({ as: "scoped" }, async ({ request }) => ({
+      osnProfileId: await resolveOsnProfileId(request, options),
+    }))
+    .onBeforeHandle({ as: "scoped" }, ({ osnProfileId, set }) => {
+      if (!osnProfileId) {
+        set.status = 401;
+        return { error: "unauthorised" };
+      }
+    });
 }

@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-09
 ---
 
 # Component Lab
@@ -187,7 +187,7 @@ every file under a cire package's `src/`, never sees them.
   `@osn/client/solid` with a fixed value, typed as
   `ComponentProps<typeof AuthContext.Provider>["value"]`. Never use
   `AuthProvider`, which loads a session from the issuer on mount; the story
-  test (`tools/lab/tests/stories.test.tsx`) mounts every story headless and
+  test (`tools/lab/tests/stories.dom.test.tsx`) mounts every story headless and
   cannot answer it.
 
 ## Why not Storybook
@@ -242,7 +242,7 @@ not Musubi's.
 **No iframe.** Stories render in the same document as the chrome. Hot reload
 stays instant and the code stays small; the trade is isolation — a story that
 sets global CSS affects the chrome, and Dialog, DropdownMenu and Popover content
-portals into `document.body`, so an open one covers the whole lab window.
+portals into `document.body`, so an open one covers the whole lab window. For the same reason, `--ui-*` tokens set on a story's wrapper never reach an open panel: `overlays.story.tsx` sets them on `<body>`.
 `?bare` is the escape hatch, and is also what a screenshot tool should be
 pointed at; `?theme=dark` forces a theme, since a screenshot tool cannot click
 the toggle. Even bare, a story scrolls inside the lab's own box, so a
@@ -261,7 +261,7 @@ import into the lab depends on this.
 `export const Thing = () => <div />` work with no config. It also means an
 exported helper shows up in the sidebar — keep helpers unexported.
 
-**Stories are not tests, but they do carry a gate.** `tools/lab/tests/stories.test.tsx`
+**Stories are not tests, but they do carry a gate.** `tools/lab/tests/stories.dom.test.tsx`
 imports every file the registry globs match and renders every story that can run
 headless, asserting only that nothing throws and `loadRegistry()` reports no
 failures. It says nothing about how a story looks — that is the thing a bench
@@ -297,8 +297,8 @@ uses and which the lab's config used to leave out. The plugin prepends a
 `setupFiles` entry already has `jest-dom` in its path; `shared/test-config/no-jest-dom.ts`
 is that entry — the same marker every other Solid package uses, see
 [[testing-patterns]]. The DOM itself is per-file: the config's `environment`
-stays `node`, and `stories.test.tsx` asks for `happy-dom` with a first-line
-`// @vitest-environment happy-dom` pragma, so the pure-helper tests keep paying
+stays `node`, and `stories.dom.test.tsx` runs under `happy-dom` by its name
+([[testing-patterns#Test environments]]), so the pure-helper tests keep paying
 nothing for a DOM they never touch.
 
 ## HTML in canvas
@@ -313,7 +313,7 @@ Three routes, demonstrated in `src/stories/html-in-canvas.story.tsx`:
 
 The first two go through an SVG `foreignObject`, which loads nothing external
 (no web fonts, no remote images) and parses its markup as XML (every tag closed).
-Both limits belong to the technique, not the helper.
+Both limits belong to the technique, not the helper. No stylesheet from the page reaches the markup either, so its styles are inline. Rasters are async and can finish out of order, so the story counts its requests and lets only the newest land; an older one would otherwise dispose the texture in use and show stale content.
 
 ## WebGPU and TSL
 
@@ -341,7 +341,7 @@ worked out in `src/lab/three.tsx`:
 
 | Put back | Why | Worked version |
 |---|---|---|
-| Teardown in `onCleanup` — `setAnimationLoop(null)`, dispose the scene, `renderer.dispose()`, `forceContextLoss()`, remove the canvas | A browser keeps about sixteen GPU contexts and drops the oldest to make room, which may be the story on screen. Hot reload runs this path on every save | `three.tsx:211-225` |
+| Teardown in `onCleanup` — `setAnimationLoop(null)`, dispose the scene, `renderer.dispose()`, `forceContextLoss()`, remove the canvas | A browser keeps about sixteen GPU contexts and drops the oldest to make room, which may be the story on screen. Hot reload runs this path on every save. `Material.dispose()` leaves the material's textures alone, so the teardown disposes each texture as well | `three.tsx:211-225` |
 | `setPixelRatio(Math.min(window.devicePixelRatio, 2))` | The examples pass the raw ratio. On a 3× display that is nine device pixels per CSS pixel against four, so 2.25× the fragment work every frame | `three.tsx:136` |
 | A `ResizeObserver` on the host element, not a `window` resize listener | A story is a panel inside the lab, not the window, and an unthrottled listener reallocates the swapchain and every full-screen target through a drag-resize | `three.tsx:166-181` |
 | Objects held in variables the frame callback closes over | `templates/webgpu-project.js:243` finds its mesh with `scene.children.find(…)` inside the animation callback — a linear scan per frame | — |

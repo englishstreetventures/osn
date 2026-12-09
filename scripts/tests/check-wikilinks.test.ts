@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { findBrokenWikilinks } from "../check-wikilinks";
 
-// Vault-relative paths, as Obsidian sees them: the vault root is `wiki/`.
 const VAULT = [
   "index.md",
   "README.md",

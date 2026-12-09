@@ -1,20 +1,3 @@
-// tools/bend/bend.sh, one test per way it can let a broken proof, a stale
-// model, a verdict the BendTT kernel did not give, or a bend or kernel that is
-// not the pinned build through, prove fewer law sets than there are, run bend
-// with its version ping on, or block someone it should not. CI's
-// `bend-proofs` job runs `bend.sh sets`, `check`, `kernel` and `verdict`, and
-// lefthook's `bend-proofs` step runs `bend.sh hook`. Each test builds a
-// scratch repository holding a copy of the script, the real bend.env and
-// lean.env, and two law sets, `osn/api/laws/one` and `cire/api/laws/two`,
-// each with a committed model.mjs; a stub `bend` on the PATH answers
-// `version`, proves or fails a set as the world says (exiting 1, or the
-// status the world gives), answers `--verdict` with the world's text and
-// status for the set, builds a set's model from the world's text for it,
-// builds a kernel under $HOME/.bend/bendtt/ as bend does when `--verdict`
-// runs on any other file, and prints a guide; bend.env pins the stub's own
-// SHA-256. A stub `lean`, on the PATH only when a test asks, answers
-// `--version` with the version the test gives.
-
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -39,8 +22,6 @@ const TARGET = `${process.platform === "darwin" ? "DARWIN" : "LINUX"}_${process.
 const sha256 = (bytes: Buffer | string) =>
   new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 const PASS = "ALL PROOFS CHECK";
-// What bend's plain run prints on a pass, and so what a `--verdict` that never
-// reached the kernel would print.
 const HINTED = `${PASS}\nUse --verdict for mathematical validity.`;
 const KERNEL = "#!/bin/sh\necho the BendTT kernel\n";
 
@@ -54,7 +35,6 @@ interface World {
   readonly repo: string;
   readonly tools: string;
   readonly bin: string;
-  /** Holds the stub `lean`, on the PATH only when a run asks for it. */
   readonly leanBin: string;
   readonly home: string;
   readonly log: string;
@@ -71,7 +51,6 @@ const git = (repo: string, ...args: string[]) => {
   return done.stdout;
 };
 
-/** A law set: a LAWS.bend, a PROOF.bend that imports it, a model and its committed build. */
 function lawSet(repo: string, set: string, proof = "import ./LAWS.bend as Laws\n") {
   const dir = join(repo, set);
   mkdirSync(dir, { recursive: true });
@@ -81,7 +60,6 @@ function lawSet(repo: string, set: string, proof = "import ./LAWS.bend as Laws\n
   writeFileSync(join(dir, "model.mjs"), COMMITTED(set));
 }
 
-/** A git repository holding the script, the real pin, and both law sets, committed. */
 function world(): World {
   next += 1;
   const dir = mkdtempSync(join(scratch, `case-${next}-`));
@@ -101,7 +79,6 @@ function world(): World {
   return { repo, tools, bin, leanBin, home, log: join(dir, "bend.log") };
 }
 
-/** Sets `<key>_<this platform>=<value>` in the world's copy of a pin file. */
 function pinIn(w: World, file: "bend.env" | "lean.env", key: string, value: string) {
   const env = join(w.tools, file);
   const line = `${key}_${TARGET}=${value}`;
@@ -110,22 +87,11 @@ function pinIn(w: World, file: "bend.env" | "lean.env", key: string, value: stri
   writeFileSync(env, at.test(text) ? text.replace(at, line) : `${text}${line}\n`);
 }
 
-/** A verdict the stub prints for a set, and the status it exits with. */
 interface Verdict {
   readonly out: string;
   readonly status?: number;
 }
 
-/**
- * A stub bend. `PROOF.bend` fails in the sets named in `failing`; `PROOF.bend
- * --verdict` prints the set's `verdicts` entry (ALL PROOFS CHECK, exit 0, by
- * default); any other file with `--verdict` builds `kernel` (unless it is
- * null) at $HOME/.bend/bendtt/0123456789abcdef/bendtt, then prints and exits
- * as `kernelRun` says (a pass by default); `model.bend
- * -o <out>` writes the set's text from `builds`, or its committed model.mjs.
- * Unless `pinned` is false, the world's bend.env pins the stub's own SHA-256
- * for this platform, as it pins the real release's binary.
- */
 function stubBend(
   w: World,
   opts: {
@@ -179,7 +145,6 @@ function stubBend(
   if (pinned) pinIn(w, "bend.env", "BEND_BIN_SHA256", sha256(readFileSync(join(w.bin, "bend"))));
 }
 
-/** A stub `lean` in the world's lean-bin, reporting `version`. */
 function stubLean(w: World, version = LEAN) {
   writeFileSync(
     join(w.leanBin, "lean"),
@@ -216,19 +181,16 @@ function bendSh(
   };
 }
 
-/** The sets the stub ran `bend PROOF.bend` in, in order: the plain runs only. */
 const proved = (w: World, calls: readonly string[]) =>
   calls
     .filter((call) => call.split(" ")[1] === "PROOF.bend" && call.split(" ")[3] === "-")
     .map((call) => call.split(" ")[2]!.slice(w.repo.length + 1));
 
-/** The sets the stub ran `bend PROOF.bend --verdict` in, in order. */
 const verdicts = (w: World, calls: readonly string[]) =>
   calls
     .filter((call) => call.split(" ")[1] === "PROOF.bend" && call.split(" ")[3] === "--verdict")
     .map((call) => call.split(" ")[2]!.slice(w.repo.length + 1));
 
-/** The kernel builds the stub ran: `--verdict` on any file but a set's PROOF.bend. */
 const builds = (calls: readonly string[]) =>
   calls.filter((call) => call.split(" ")[1] !== "PROOF.bend" && call.split(" ")[3] === "--verdict");
 
@@ -238,8 +200,6 @@ describe("bend.sh", () => {
   test("sets lists each <workspace>/laws/<topic>/ the index holds, and nothing else", () => {
     const w = world();
     stubBend(w);
-    // A test folder named laws, a laws/ one level too deep, and a set nobody
-    // has added are not law sets.
     lawSet(w.repo, "osn/api/tests/laws/x");
     lawSet(w.repo, "osn/api/src/laws/x");
     git(w.repo, "add", "-A");
@@ -499,14 +459,12 @@ describe("bend.sh", () => {
   });
 });
 
-/** An executable file at `at` holding `text`. */
 function executable(at: string, text: string) {
   mkdirSync(join(at, ".."), { recursive: true });
   writeFileSync(at, text);
   chmodSync(at, 0o755);
 }
 
-/** The pinned Lean where bend looks first: elan's toolchain for that version. */
 const elanLean = (w: World) =>
   join(w.home, ".elan", "toolchains", `leanprover--lean4---v${LEAN}`, "bin", "lean");
 
@@ -599,8 +557,6 @@ describe("bend.sh verdict: CI's recheck with the BendTT kernel", () => {
       },
     ],
     [
-      // bend.sh would hash ./bendtt here, while bend runs it from each set's
-      // directory, or looks a bare name up on the PATH.
       "naming the pinned kernel by a relative path",
       (w: World) => {
         executable(join(w.repo, "bendtt"), KERNEL);
@@ -628,7 +584,6 @@ describe("bend.sh verdict: CI's recheck with the BendTT kernel", () => {
     expect(ci.status, ci.output).toBe(1);
     expect(ci.output).toContain("pins no kernel");
     expect(ci.calls).toEqual([]);
-    // Off CI, a kernel built on a platform with no pin is the owner's to name.
     const here = bendSh(w, "verdict", { env: { BENDTT: bendtt } });
     expect(here.status, here.output).toBe(0);
     expect(verdicts(w, here.calls)).toEqual([...SETS]);
@@ -849,7 +804,6 @@ describe("bend.sh kernel: CI's BendTT kernel, restored or built, only with the p
     ["no directory", ["kernel"]],
     ["an empty directory name", ["kernel", ""]],
     ["two directories", ["kernel", "a", "b"]],
-    // The path it prints becomes $BENDTT, which must be absolute.
     ["a relative directory", ["kernel", "cache/bendtt"]],
   ])("kernel with %s is a usage error, exit 2, and runs no bend", (_, args) => {
     const w = world();
@@ -863,15 +817,8 @@ describe("bend.sh kernel: CI's BendTT kernel, restored or built, only with the p
   });
 });
 
-/** This platform as bend.sh names it: darwin-arm64, linux-x64, … */
 const PLATFORM = TARGET.toLowerCase().replace("_", "-");
 
-/**
- * A stub curl in the world's bin. It logs its arguments, answers with the
- * world's HTTP status (200 by default), writes the world's served bytes to
- * its `-o` file on a 200, prints the status as `-w '%{http_code}'` asks, or
- * exits with `exit` and writes nothing, as a connection failure does.
- */
 function stubCurl(w: World, opts: { status?: number; served?: string; exit?: number } = {}) {
   const { status = 200, served = KERNEL, exit } = opts;
   writeFileSync(join(w.bin, "served"), served);
@@ -897,13 +844,10 @@ const curlCalls = (w: World) =>
 
 describe("bend.sh fetch: CI's BendTT kernel from its release, only with the pinned SHA-256", () => {
   const dirOf = (w: World) => join(w.repo, "..", "fetched");
-  /** A pin from the world's copy of a pin file, for this platform. */
   const pinOf = (w: World, file: "bend.env" | "lean.env", key: string) =>
     new RegExp(`^${key}_${TARGET}=(.*)$`, "m").exec(
       readFileSync(join(w.tools, file), "utf8"),
     )?.[1] ?? "";
-  // The asset is named by all three pins the kernel is built from and checked
-  // against, so a change to any of them names an asset nobody has published.
   const url = (w: World) => {
     const key = sha256(
       `${pinOf(w, "bend.env", "BEND_SHA256")}\n${pinOf(w, "lean.env", "LEAN_SHA256")}\n${sha256(KERNEL)}\n`,
@@ -926,7 +870,6 @@ describe("bend.sh fetch: CI's BendTT kernel from its release, only with the pinn
     expect(calls[0]?.endsWith(` ${url(w)}`), calls[0]).toBe(true);
     expect(calls[0]).toContain("--proto =https");
     expect(calls[0]).toContain("--retry 5 --retry-connrefused");
-    // A 404 answers at once: the caller builds the kernel instead.
     expect(calls[0]).not.toContain("--retry-all-errors");
     expect(run.calls).toEqual([]);
   });
@@ -961,7 +904,6 @@ describe("bend.sh fetch: CI's BendTT kernel from its release, only with the pinn
   test.each([
     ["any other HTTP status", { status: 503 }],
     ["a failed connection", { exit: 7 }],
-    // curl's own 3 (a malformed URL) must not read as "not published".
     ["curl exiting 3", { exit: 3 }],
   ])("%s fails, exit 1, and nothing is kept", (_, opts) => {
     const w = world();
@@ -1016,8 +958,6 @@ describe("bend.sh fetch: CI's BendTT kernel from its release, only with the pinn
 });
 
 describe("bend.sh pin files", () => {
-  // LEAN_VERSION names a directory under $HOME/.elan/toolchains/, and both
-  // versions are checked before any command runs.
   test.each([
     ["lean.env", "LEAN_VERSION"],
     ["bend.env", "BEND_VERSION"],

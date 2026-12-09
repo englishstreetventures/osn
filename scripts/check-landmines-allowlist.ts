@@ -1,43 +1,4 @@
 #!/usr/bin/env bun
-/**
- * CI guard: refuse a pull request that loosens a landmines rule in
- * oxlintrc.json.
- *
- * The `allow` maps of `landmines-testing/no-fixed-sleep` and
- * `no-flake-masking` give each file its exact count of existing sites. The
- * rule itself only compares a file with its entry: below it the entry is
- * stale, above it every site reports, equal is silent. So a pull request that
- * adds a sleep and raises the count by one passes lint. This script compares
- * the pull request's oxlintrc.json with its base's and refuses, for any
- * `landmines-` rule the base sets:
- *
- *   - the rule missing at head (a renamed plugin alias renames every key), or
- *     at a lower severity than on the base;
- *   - an `allow` count raised, or a key the base's map does not have; a file
- *     git sees as renamed carries its base count to the new key;
- *   - an `overrides[].rules` landmines entry added, changed or dropped;
- *   - an `extends` list that differs from the base's, since an extended
- *     file's overrides can switch a rule off where this script cannot see;
- *   - a comment in a changed code file that disables a landmines rule by
- *     name and that the base's copy of the file does not have, whether it
- *     sits on one line or spans several. Comments are read from the files
- *     themselves, not from a diff, so a `.gitattributes` entry cannot hide
- *     one.
- *
- * And, whatever the base holds, an `allow` key that matches no tracked file,
- * which would hand its budget to whatever file is later created there. A base
- * with no landmines rule at all has nothing to compare, and passes. Lowered
- * and removed counts pass. Gaps it leaves are listed in
- * wiki/conventions/house-lint-rules.md §landmines.
- *
- *   bun run scripts/check-landmines-allowlist.ts --base <ref>
- *
- * Run from the repository root; it reads ./oxlintrc.json and compares the
- * working tree with <ref>. It imports nothing outside Bun and Node, so CI can
- * run the base's copy of it from a temporary directory. Exit 0: passes. Exit
- * 1: refused, each reason printed. Exit 2: no --base, or a base or head
- * oxlintrc.json it cannot read or parse.
- */
 
 import { existsSync, readFileSync } from "node:fs";
 
@@ -45,7 +6,6 @@ const CONFIG = "oxlintrc.json";
 const PREFIX = "landmines-";
 const DISABLE_DIRECTIVE = /(?:oxlint|eslint)-disable/;
 const CODE_FILE = /\.(?:[mc]?ts|tsx|[mc]?js|jsx)$/;
-/** Line comments and block comments, a block read whole across its lines. */
 const COMMENT = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 const RANK = { off: 0, warn: 1, error: 2 } as const;
 
@@ -75,17 +35,14 @@ function entriesOf(value: unknown): readonly (readonly [string, unknown])[] {
   return isObject(value) ? Object.entries(value) : [];
 }
 
-/** The entries of the object at `value[name]`, or none. */
 function entriesAt(value: unknown, name: string): readonly (readonly [string, unknown])[] {
   return entriesOf(entriesOf(value).find(([key]) => key === name)?.[1]);
 }
 
-/** `value[name]` as JSON, so two configs compare by text. */
 function jsonAt(value: unknown, name: string): string {
   return JSON.stringify(entriesOf(value).find(([key]) => key === name)?.[1] ?? null);
 }
 
-/** oxlint reads a severity as a string or a number, alone or first in an array. */
 function severityOf(value: unknown): Severity {
   const level: unknown = Array.isArray(value) ? value[0] : value;
   if (level === "error" || level === "deny" || level === 2) return "error";
@@ -147,9 +104,6 @@ function compareLandmines(
     }
     if (rule.severity === "off") continue;
     for (const [path, count] of now.allow) {
-      // A path git sees as a rename target is held to its source's count,
-      // even when the base also had a key at that path: otherwise a file
-      // moved over a deleted one would take the deleted file's budget.
       const previous = renamed.get(path);
       const was = previous === undefined ? rule.allow.get(path) : rule.allow.get(previous);
       if (was === undefined) problems.push(`${key}: ${path} is not on the base's allow map`);
@@ -186,7 +140,6 @@ export function compareConfigs(
   return compareLandmines(readLandmines(baseText), readLandmines(headText), renamed);
 }
 
-/** An allow key is live when a tracked path equals it or ends with "/" and it, as the rules match. */
 function findDeadKeys(head: Landmines, tracked: readonly string[]): readonly Finding[] {
   const problems: string[] = [];
   for (const [key, rule] of head.rules) {
@@ -219,7 +172,6 @@ export function addedDisables(base: string, head: string): readonly string[] {
   return added;
 }
 
-/** `git diff -M --name-status -z`: new path → base path, for every rename. */
 function renamesOf(output: string): ReadonlyMap<string, string> {
   const fields = output.split("\0");
   const renamed = new Map<string, string>();
@@ -279,8 +231,6 @@ if (import.meta.main) {
   const findings = [...findDeadKeys(head, tracked.stdout.split("\0").filter(Boolean))];
 
   if (base.rules.size > 0 || base.overrides.size > 0) {
-    // `-B` breaks a file rewritten in place, so one moved over a deleted
-    // file shows as the rename it is.
     const renames = git(["diff", "-B", "-M", "--name-status", "-z", "--no-ext-diff", baseRef]);
     const changed = git(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=AM", baseRef]);
     if (!renames.ok || !changed.ok) fail(`git diff against ${baseRef} failed`);

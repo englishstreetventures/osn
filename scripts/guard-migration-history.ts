@@ -1,38 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Refuse a pull request that rewrites migration history, or adds a migration
- * wrangler would not run as written.
- *
- * Usage, from `.github/workflows/migration-history.yml` on a pull request's
- * merge ref: `guard-migration-history.ts [--allow-rewrite]`. It reads
- * `git diff --name-status HEAD^1 HEAD`, which on that ref is exactly what the
- * pull request changes, and needs a checkout two commits deep.
- *
- * It reads the repository from the working directory, never from its own
- * path: the workflow runs `main`'s copy of this file from a checkout of its
- * own, with the pull request's checkout as the working directory.
- *
- * A deployed database records each migration it applied by file name, and
- * never looks at that file again. So, under the migration directories:
- *
- * - a migration already merged is never edited, deleted or renamed: the edit
- *   reaches no database that applied it, and a rename is applied again;
- * - a new migration is one flat `<YYYYMMDDHHMMSS>_<snake_name>.sql` file, as
- *   `db:generate` writes it. A number would collide with a parallel branch's,
- *   and a folder or a `meta/` journal is something wrangler never applies;
- * - a new migration holds at least one statement;
- * - a new migration does not rebuild a table by copy-and-swap, which D1 turns
- *   into a cascading delete.
- *
- * `--allow-rewrite`, passed when the pull request carries the
- * `migrations:rewrite` label, lifts every rule but the one about statements:
- * squashing the chain into a new baseline (`cire/db/README.md`) moves and
- * rewrites files on purpose, and a hand-written rebuild is sometimes the only
- * way. Files other than `.sql` (a README) are never refused.
- *
- * Imports nothing but Node built-ins and sibling scripts, so the CI job that
- * runs it needs no install.
- */
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -88,7 +54,6 @@ export function parseNameStatus(output: string): Change[] {
   });
 }
 
-/** The migration directory `path` sits under, and the part of it below that. */
 function locate(path: string): { readonly dir: string; readonly rest: string } | null {
   for (const dir of MIGRATION_DIRS) {
     if (path.startsWith(`${dir}/`)) return { dir, rest: path.slice(dir.length + 1) };
@@ -96,13 +61,6 @@ function locate(path: string): { readonly dir: string; readonly rest: string } |
   return null;
 }
 
-/**
- * History is the `.sql` files: editing, deleting or renaming anything else
- * there (a README, drizzle-kit's old `meta/` journal) rewrites nothing a
- * database ran. An added file is checked whatever its kind, because anything
- * new beside the migrations is either a migration or something that looks
- * like one and would never run.
- */
 const isHistory = (rest: string): boolean => rest.endsWith(".sql");
 
 export interface Options {
@@ -140,7 +98,6 @@ export function refusals(
       continue;
     }
 
-    // An added file: a new migration, or a file moved here.
     if (at.dir === "cire/db/migrations-archive") {
       rewrite(`${change.path} was added to the archive, which only a squash does`);
       continue;

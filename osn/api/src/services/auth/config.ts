@@ -126,20 +126,6 @@ export interface AuthConfig {
    * own enrol / disable ceremonies.
    */
   passkeyRegisterAllowedAmr?: readonly ("webauthn" | "otp" | "totp")[];
-  // A fourth AMR allow-list exists and has no field here on purpose:
-  // `emailChangeAllowedAmr` (`context.ts`) gates `/account/email/:requestId/complete` at
-  // `["webauthn", "otp"]` and no deployment may widen it. Its `otp` arm proves
-  // control of the CURRENT mailbox, which a TOTP seed does not, and email
-  // change is the pivot to permanent takeover — so it is a property of the
-  // service rather than a knob. Like `passkeyDeleteAllowedAmr` above, it
-  // narrows the direct path only, and the register-then-assert pivot described
-  // there produces a `webauthn` AMR this list also accepts — which is what the
-  // credential-provenance rule in `step-up.ts` refuses, not this list.
-  //
-  // A fifth has no field for the same reason: `appDeleteAllowedAmr`
-  // (`context.ts`), `["webauthn"]`, gates removing an app's data (Pulse's,
-  // Zap's and cire's purposes), and the provenance rule holds a passkey
-  // registered under a weaker factor there for 72 hours.
   /**
    * Single-use guard for step-up token jtis. A deployed Worker passes the
    * coordination store's, shared by every isolate; the in-memory default
@@ -250,12 +236,6 @@ export interface AuthConfig {
    * where a link would go out. See {@link RECOVERY_LINKS_PER_ACCOUNT_CEILING}.
    */
   recoveryLinkCeiling?: AccountCapLimiter;
-  /**
-   * Cap on resent sign-up links (6 an hour), keyed on the probe key of
-   * `mailboxKey(address)` and checked only
-   * where a link goes out. See
-   * {@link REGISTRATION_SENDS_PER_ADDRESS_MAX}.
-   */
   /**
    * Per mailbox: first sign-up links, {@link REGISTRATION_FIRST_LINKS_MAX} an
    * hour, keyed on the probe key of `mailboxKey(address)`. Checked only inside

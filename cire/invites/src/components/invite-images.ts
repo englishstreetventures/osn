@@ -15,10 +15,6 @@ import { heroState, type HeroContent } from "./invite-emptiness";
 export const VARIANT_WIDTHS = { thumb: 320, card: 800, hero: 1600, "hero-bg": 1600 } as const;
 type VariantName = keyof typeof VARIANT_WIDTHS;
 
-// The hero backdrop always requests the `hero-bg` variant: the blur radius is now
-// a per-wedding server value (migration 0018; 0 ⇒ the server renders it sharp),
-// so the guest never picks a different variant — one fixed-purpose variant keeps
-// the re-arm lifecycle + cache simple.
 export const HERO_BG_VARIANT: VariantName = "hero-bg";
 
 /**

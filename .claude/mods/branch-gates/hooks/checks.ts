@@ -3,8 +3,6 @@ import type { EngineInterface } from "claude-code";
 import type { CheckRow } from "../types";
 import { MAIN, firstLine, git, spawn } from "./spawn";
 
-// CI's lint job, as its steps run it, from the pinned root. Each runs the
-// checkout's own scripts, so only `/gates`, typed by the person, starts them.
 export const CHECKS = [
   { name: "lint", timeoutMs: 120_000 },
   { name: "fmt:check", timeoutMs: 120_000 },
@@ -13,8 +11,6 @@ export const CHECKS = [
 
 export type Check = (typeof CHECKS)[number];
 
-// The command a check runs; null for the ceiling when the branch has no
-// merge base with main to compare against.
 async function argvOf($: EngineInterface, check: Check, root: string) {
   if (check.name === "lint") {
     return ["bash", "-c", "bash scripts/verify-vendored.sh tools/oxlint/anti-slop && bun run lint"];

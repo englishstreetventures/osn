@@ -65,8 +65,6 @@ describe("createSecurityEventsClient", () => {
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("https://osn.example.com/account/security-events/sev_abcdef012345/ack");
     expect(init?.method).toBe("POST");
-    // The step-up token is passed through the body (not a header) to
-    // match the shape `/recovery/generate` uses.
     expect(JSON.parse(String(init?.body))).toEqual({ step_up_token: "eyJ.step.up" });
     expect(new Headers(init?.headers).get("authorization")).toBeNull();
   });
@@ -79,7 +77,6 @@ describe("createSecurityEventsClient", () => {
     });
     expect(result.acknowledged).toBe(false);
 
-    // Only `true` is an acknowledgement; any other value the server sends is a miss.
     fetchMock.mockResolvedValue(okResponse({ acknowledged: "yes" }));
     const odd = await client.acknowledge({ id: "sev_000000000000", stepUpToken: "eyJ.step.up" });
     expect(odd.acknowledged).toBe(false);

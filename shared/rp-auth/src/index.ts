@@ -1,25 +1,3 @@
-/**
- * Browser half of an OSN **relying party** — the app-side counterpart to
- * `@shared/osn-auth-client`, which is the server half.
- *
- * The shape this package assumes is backend-for-frontend: the app's own API
- * runs the OIDC code exchange and hands the browser its OWN session cookie.
- * The browser never sees an OSN token, never runs a WebAuthn ceremony, and
- * never holds a bearer token to leak. It does three things — ask the API who
- * is signed in, send the user off to sign in, and send the cookie along with
- * API calls.
- *
- * Why this exists rather than `@osn/client`: a WebAuthn ceremony may only run
- * on an origin same-site with the RP ID. Once identity moved to its own zone
- * (`musubi.social`), no other product's origin could mint an OSN credential,
- * so every relying party needs this redirect flow. Sharing it here keeps the
- * cookie handling, the 401 contract, and the error-marker names identical
- * across products instead of copied per app.
- *
- * Nothing in this file imports a UI framework. `@shared/rp-auth/solid` wraps
- * it in a SolidJS provider.
- */
-
 /** What `GET {basePath}/session` reports about the signed-in user. */
 export interface RpSession {
   /** The real OSN profile id (`usr_*`) — what the app's own rows are keyed on. */
@@ -185,16 +163,8 @@ export interface ResumeSessionOptions {
 
 const RESUME_GUARD_KEY = "rp-auth.resumed-at";
 
-/**
- * How long one resume suppresses the next. A ping-pong — sign-in page sends
- * you to the app, the app's first 401 sends you back — completes in well under
- * a second, so a cooldown breaks the loop after a single lap. Someone opening
- * the sign-in page again on purpose takes longer than this, and still gets
- * carried through.
- */
 const RESUME_COOLDOWN_MS = 5_000;
 
-/** `sessionStorage`, or `null` where the browser refuses it. */
 function defaultStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> | null {
   try {
     return window.sessionStorage;
@@ -226,7 +196,6 @@ export async function resumeSession(
   const store = options.storage === undefined ? defaultStorage() : options.storage;
   const session = await fetchSession(config);
   if (!session) {
-    // Signed out — forget any earlier resume, so the next real one runs.
     store?.removeItem(RESUME_GUARD_KEY);
     return false;
   }
@@ -261,8 +230,6 @@ export async function signOut(
     const res = await doFetch(config)(url, { method: "POST", credentials: "include" });
     return res.ok;
   } catch {
-    // Cookie may survive on the client, but the next call 401s and the UI
-    // bounces to sign-in anyway.
     return false;
   }
 }

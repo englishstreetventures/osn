@@ -5,13 +5,6 @@ import { Effect } from "effect";
 import { localBillingBinding } from "../../src/lib/local-billing";
 import { createBillingClient } from "../../src/services/billing";
 
-/**
- * The local dev server can answer the `BILLING` binding from a stand-in over
- * HTTP. Every call carries an organisation's customer reference, so the
- * override is refused unless it names this machine, and any failure reaches
- * the billing client as a failure, never as an answer.
- */
-
 const ISSUER = "http://localhost:4000";
 
 let stopServer: (() => Promise<void>) | null = null;
@@ -20,7 +13,6 @@ afterEach(async () => {
   stopServer = null;
 });
 
-/** A loopback server that answers every request with `respond`, and records what it got. */
 function serve(respond: () => Response) {
   const got: Array<{ method: string; path: string; body: unknown }> = [];
   const server = Bun.serve({

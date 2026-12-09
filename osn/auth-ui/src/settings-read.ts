@@ -115,7 +115,6 @@ export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
         });
       } catch (err) {
         if (mine !== seq) return;
-        // No rows left behind a failure.
         batch(() => {
           setValue(undefined);
           setError(err);
@@ -130,7 +129,6 @@ export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
     return settled;
   }
 
-  /** Waits until no read is out, the ones sent while waiting included. */
   const quiet = async (): Promise<void> => {
     const out = inFlight;
     if (!out) return;

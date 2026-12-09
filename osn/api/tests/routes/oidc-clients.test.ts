@@ -1,17 +1,3 @@
-/**
- * Self-serve OIDC client registration route tests.
- *
- * The load-bearing rules: the client_id is server-generated (never a caller
- * input, so it can never collide with a reserved audience), the secret is
- * shown exactly once and stored only as a hash, redirect URIs are the
- * open-redirect boundary (https-only, no fragments), and disabling makes the
- * client read as absent everywhere at once. The final test proves the whole
- * point of the surface: a client registered through the API can run the
- * complete authorize → consent → token flow with no operator involved.
- *
- * See [[wiki/osn/oidc-provider]].
- */
-
 import { createHash } from "node:crypto";
 
 import { makeLogEmailLive, type RecordedEmail } from "@shared/email";
@@ -59,7 +45,6 @@ async function register(
   email: string,
   handle: string,
 ): Promise<{ cookie: string; accessToken: string }> {
-  // With its first passkey, so the session is an ordinary one.
   const done = await registerThroughRoutes(h.app, h.recorded, email, handle);
   const cookie = done.cookies
     .map((c) => c.split(";")[0]!)
@@ -71,7 +56,6 @@ function createClient(
   h: Harness,
   accessToken: string,
   overrides: Record<string, unknown> = {},
-  /** Distinct per-call IPs let a test outrun the 5/hour per-IP limiter. */
   ip?: string,
 ): Promise<Response> {
   return h.app.handle(
@@ -123,9 +107,6 @@ describe("POST /oidc/clients", () => {
     expect(body.client.clientId).toMatch(/^cid_[a-f0-9]{12}$/);
     expect(body.client.confidential).toBe(false);
     expect(body.client_secret).toBeNull();
-    // Sector is the server-generated client_id itself, never caller-chosen and
-    // never a redirect-URI host: that keeps colluding self-serve clients from
-    // sharing a sector to correlate the same user across apps.
     expect(body.client.sectorIdentifier).toBe(body.client.clientId);
   });
 
@@ -141,7 +122,6 @@ describe("POST /oidc/clients", () => {
     expect(body.client.confidential).toBe(true);
     expect(body.client_secret).toMatch(/^cs_/);
 
-    // The stored row holds SHA-256(secret), never the plaintext.
     const rows = h.sqlite
       .query(`SELECT client_secret_hash FROM oauth_clients WHERE client_id = ?`)
       .all(body.client.clientId) as { client_secret_hash: string }[];
@@ -149,7 +129,6 @@ describe("POST /oidc/clients", () => {
       createHash("sha256").update(body.client_secret!).digest("hex"),
     );
 
-    // The list surface never returns the secret in any form.
     const listRes = await h.app.handle(
       new Request("http://localhost/oidc/clients", {
         headers: { authorization: `Bearer ${accessToken}` },
@@ -165,15 +144,10 @@ describe("POST /oidc/clients", () => {
     ["a non-https logo_url", { logo_url: "http://rp.example.com/logo.png" }],
     ["a javascript: logo_url", { logo_url: "javascript:alert(1)" }],
     ["a blank name", { name: "   " }],
-    // Anti-impersonation: a self-serve client may not pass itself off as a
-    // first-party OSN app, however it spells the name.
     ["a reserved first-party name", { name: "Musubi" }],
     ["a reserved name in a different case", { name: "MUSUBI" }],
     ["a confusable homograph of a reserved name", { name: "Pu1se" }],
     ["a zero-for-o homograph of a reserved name", { name: "0SN" }],
-    // Cross-script + accented look-alikes must fold to the same skeleton, not
-    // slip through by being stripped. "Мusubi" leads with a Cyrillic М;
-    // "Músübi" is accented Latin — both render as "Musubi".
     ["a mixed Cyrillic/Latin reserved name", { name: "Мusubi" }],
     ["an accented-Latin reserved name", { name: "Músübi" }],
     ["a Cyrillic-c reserved name", { name: "сire" }],
@@ -205,8 +179,6 @@ describe("POST /oidc/clients", () => {
 
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) {
-      // Distinct IPs so the per-account cap — not the per-IP limiter — is
-      // what the sixth call trips over.
       const res = await createClient(h, accessToken, { name: `RP ${i}` }, `10.0.0.${i + 1}`);
       expect(res.status).toBe(201);
       ids.push(((await res.json()) as { client: { clientId: string } }).client.clientId);
@@ -214,7 +186,6 @@ describe("POST /oidc/clients", () => {
     const sixth = await createClient(h, accessToken, { name: "RP 5" }, "10.0.0.6");
     expect(sixth.status).toBe(400);
 
-    // Disabling one frees a slot — the cap counts LIVE clients.
     await h.app.handle(
       new Request(`http://localhost/oidc/clients/${ids[0]}`, {
         method: "DELETE",
@@ -241,7 +212,6 @@ describe("GET /oidc/clients + DELETE /oidc/clients/:clientId", () => {
     );
     expect(((await otherList.json()) as { clients: unknown[] }).clients).toHaveLength(0);
 
-    // Another account cannot disable it — and learns nothing from the 404.
     const foreign = await h.app.handle(
       new Request(`http://localhost/oidc/clients/${client.clientId}`, {
         method: "DELETE",
@@ -258,7 +228,6 @@ describe("GET /oidc/clients + DELETE /oidc/clients/:clientId", () => {
     );
     expect(own.status).toBe(200);
 
-    // Second disable finds nothing live.
     const again = await h.app.handle(
       new Request(`http://localhost/oidc/clients/${client.clientId}`, {
         method: "DELETE",
@@ -290,7 +259,6 @@ describe("GET /oidc/clients + DELETE /oidc/clients/:clientId", () => {
     url.searchParams.set("code_challenge_method", "S256");
 
     const res = await h.app.handle(new Request(url.toString()));
-    // Rendered invalid_client — same as a client that never existed.
     expect(res.status).toBe(401);
     expect(res.headers.get("location")).toBeNull();
   });
@@ -306,7 +274,6 @@ describe("end to end: a self-registered client completes the full flow", () => {
       client_secret: string;
     };
 
-    // A different person signs in and authorises the new app.
     const user = await register(h, "enduser@example.com", "enduser_user");
     const url = new URL("http://localhost/authorize");
     url.searchParams.set("client_id", client.clientId);

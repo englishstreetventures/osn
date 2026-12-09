@@ -1,19 +1,3 @@
-/**
- * Who has access to what, as a pure function of stored billing state and the
- * time. No I/O: `check()`, the webhook, the sweep and `status()` all decide
- * through here, so the table below is the whole rule.
- *
- * | Status     | Access                                   |
- * |------------|------------------------------------------|
- * | `trialing` | until `trial_end` + leeway               |
- * | `active`   | until the current period's end + leeway  |
- * | `past_due` | until `past_due_since` + grace           |
- * | any other  | never                                    |
- *
- * An unexpired grant overrides the table. An unknown status gives no access and
- * is flagged so the caller can log it.
- */
-
 /** Every subscription status Stripe documents for the pinned API version. */
 export const KNOWN_STATUSES = [
   "incomplete",
@@ -30,11 +14,6 @@ export type KnownStatus = (typeof KNOWN_STATUSES)[number];
 const KNOWN: ReadonlySet<string> = new Set(KNOWN_STATUSES);
 export const isKnownStatus = (status: string): status is KnownStatus => KNOWN.has(status);
 
-/**
- * Statuses that end a subscription for good. Every other status, unknown ones
- * included, still counts as a subscription the customer holds, so checkout
- * refuses a second one in the same group.
- */
 const TERMINAL: ReadonlySet<string> = new Set(["canceled", "incomplete_expired"]);
 export const isTerminalStatus = (status: string): boolean => TERMINAL.has(status);
 
@@ -94,7 +73,6 @@ const DAY_MS = 24 * HOUR_MS;
 const plus = (date: Date | null, ms: number): Date | null =>
   date === null ? null : new Date(date.getTime() + ms);
 
-/** When the status's own rule says access ends, or `null` when it gives none. */
 function accessEnd(facts: SubscriptionFacts, policy: AccessPolicy): Date | null {
   const leeway = policy.periodLeewayHours * HOUR_MS;
   switch (facts.status) {
@@ -129,7 +107,6 @@ export function decideSubscription(
 ): SubscriptionDecision {
   const unknownStatus = !isKnownStatus(facts.status);
   const end = accessEnd(facts, policy);
-  // Written so that an end that is not a number (NaN) refuses access.
   if (end === null || !(end.getTime() > now.getTime())) {
     return { allowed: false, reason: "none", until: null, unknownStatus };
   }
@@ -154,7 +131,6 @@ export function decideFeature(input: {
   const relevant = input.subscriptions.filter((s) => s.features.includes(input.featureId));
   const status = relevant[0]?.status ?? null;
 
-  // A grant with no expiry outlasts every dated one.
   const grants = input.grants.filter(
     (g) => g.featureId === input.featureId && grantLive(g, input.now),
   );

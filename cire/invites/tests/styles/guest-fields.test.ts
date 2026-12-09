@@ -3,22 +3,6 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * Every text field on the guest site and the marketing site's demo is
- * `@shared/ui`'s `Input` or `Textarea` with `fill="ink"`: the edge and fill
- * drawn from the scheme's ink, so the field reads on whatever surface the
- * couple chose, at the touch size, so it is never under 44px and its type
- * never under 16px on a phone (`wiki/cire/cire-invite-designs.md`, Fields).
- * A field drawn by hand drifts from that, so this reads every `<input` and
- * `<textarea` under both apps' `src/` and fails on one that is not a choice
- * radio or a checkbox, and on any shared field without the ink fill and the
- * touch size.
- *
- * Static: a JSX `<input>` is self-closing, so its attributes run from `<input`
- * to the next `/>`; a shared part's opening tag runs to the first `>` outside
- * braces and quotes.
- */
-
 const APPS = ["invites", "landing"].map((app) =>
   join(import.meta.dirname, "..", "..", "..", app, "src"),
 );
@@ -62,7 +46,6 @@ function tags(pattern: RegExp): Array<{ at: string; tag: string }> {
 
 describe("guest-site text fields", () => {
   it("are never drawn by hand: a raw input is a choice radio or a checkbox", () => {
-    // At the start of a line, as JSX is written, so a comment naming one is not one.
     const raw = [...tags(/^\s*<input(?=[\s/>])/gm), ...tags(/^\s*<textarea(?=[\s/>])/gm)];
     expect(
       raw.filter((t) => !/type=["'](radio|checkbox)["']/.test(t.tag)).map((t) => t.at),
@@ -71,7 +54,6 @@ describe("guest-site text fields", () => {
 
   it("take the ink fill at the touch size", () => {
     const shared = tags(/<(Input|Textarea)(?=[\s/>])/g);
-    // A scan that found nothing would pass whatever the source says.
     expect(shared.length).toBeGreaterThanOrEqual(11);
     expect(
       shared

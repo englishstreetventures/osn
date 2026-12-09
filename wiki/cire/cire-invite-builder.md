@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-09
 ---
 # Cire invite builder
 
@@ -99,6 +99,8 @@ placeholder 2–3× short of the rendered height moves the scrollbar at the mome
 the guest scrolls in. The property is the same one the band's own box reads as
 its `max-width`, which is what keeps the reserve right on both sides of the
 1536px cap. See [[closing-band-width-bound-over-height-clip]].
+
+The `sizes` attribute writes the cap as `1536px`, not in rem: a media query's `rem` ignores the page's 17px root and counts 16px, so `1536px` matches Tailwind's `2xl` (96rem). A failed image load is handled in `InviteClosing.tsx`, not in `footerState`: the organiser builder mirrors `footerState` for its badge and cannot see a load fail.
 
 That contract is only honest if the builder shows it, so `SectionSample` — the
 markup behind BOTH the inline per-section preview and the composed `PreviewPane`
@@ -1086,7 +1088,7 @@ not use the trial ([[cire-development#Chrome origin trials]]).
 `public/robots.txt` lets every crawler fetch every path, so crawlers reach the
 header. It and `public/favicon.ico` are static files, so the asset layer answers
 `/robots.txt` and `/favicon.ico` and neither path reaches the `[slug]` route.
-`tests/public/static-assets.test.ts` fails if `robots.txt` gains a rule, if
+`tests/public/static-assets.node.test.ts` fails if `robots.txt` gains a rule, if
 either file goes, or if `wrangler.jsonc` makes the Worker run ahead of static
 assets. `bun run --cwd cire/invites favicon` writes the `.ico` from
 `public/favicon.svg`. Run it after any change to the SVG and commit both files;
@@ -1472,7 +1474,7 @@ matters for three things at once: the draft store and dirty-tracking are
 builder-wide, not per-section, so nothing about them changes; every inline
 preview (`HeroPreview`/`SectionPreview`) keeps updating live regardless of
 which tab is active, so switching tabs never shows stale content; and it keeps
-`InviteBuilder.test.tsx` unchanged for the many tests that read fields across
+`InviteBuilder.dom.test.tsx` unchanged for the many tests that read fields across
 several sections in one flow — `getByLabelText`/`getByText` don't filter on
 the `hidden` attribute, so those pass untouched. `getByRole` DOES exclude
 hidden elements from the accessibility tree, so tests reaching for a hidden
@@ -1572,7 +1574,7 @@ taken over, with the house ring drawn inside its edge after a key press, and
 back to the button when the form has; Escape inside the preview, or on the button, goes
 back; choosing a section or a view, or the builder turning wide, closes it at
 once with no wave. The button carries no `aria-pressed`: its words say which
-way it goes. `InviteBuilder.test.tsx` opens and closes it in happy-dom, which
+way it goes. `InviteBuilder.dom.test.tsx` opens and closes it in happy-dom, which
 has no View Transitions, so it runs the fade; `@cire/waves`' browser tests and
 the `cire-soft-shapes` E2E flow (`tools/e2e/tests/support/cire-preview-wave.ts`)
 run the waves themselves.
@@ -1601,7 +1603,7 @@ card) actually was — badly out of proportion with everything else in the
 frame. Fixed by making `HeroSample`'s own root the query container
 (`class="@container"`, unnamed — no descendant needs to name it) and switching
 the clamp to `9cqi`, so the title scales off the box it is actually rendered
-into. `previews.test.tsx` pins the new curve.
+into. `previews.dom.test.tsx` pins the new curve.
 
 **Every preview sample follows the typography variables — none hardcodes a
 look.** A sample that pins `font-light italic` in a class renders the same
@@ -1765,7 +1767,7 @@ where the seal sits), not the seal's art. A choice saves at once
   Chrome on Android or a computer; other browsers, and devices set to reduce
   motion, show the invite without it ([[cire-envelope]]).
 
-`InviteBuilder.envelope.test.tsx` holds the refusals (the hidden picker, the
+`InviteBuilder.envelope.dom.test.tsx` holds the refusals (the hidden picker, the
 lock by click and by every key, the switched-off card, the in-flight save, the
 403, another refusal, an expired session). The `cire-checklist-holders` E2E
 flow picks the Wax seal, reloads to see it held, reads the hero notes, and sets
@@ -1796,6 +1798,8 @@ restores the last committed colour for anything incomplete, so leaving a
 half-typed entry never invents a colour. The cost is that 3-digit shorthand no
 longer expands; that is the deliberate trade, since every full hex passes
 through its own three-digit prefix on the way in.
+
+Kobalte's `parseColor` throws on bad input and does not read `oklch()`, the form every derived token and preset seed uses, so `ColorPicker.tsx` converts a value to hex through the shared parser before Kobalte sees it. A discarded entry sets `aria-invalid` and announces the colour that was kept.
 
 **Hero phone crop (migration `0046`).** The hero is the one full-bleed image
 rendered at both wide-desktop and tall-phone aspects, so a single rectangle

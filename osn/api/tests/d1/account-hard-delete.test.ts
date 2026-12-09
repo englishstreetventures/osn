@@ -33,15 +33,6 @@ import { joinApp } from "../../src/services/app-enrollments";
 import { createOrganisationService } from "../../src/services/organisation";
 import { holdQueries } from "../helpers/held-query";
 
-/**
- * The account hard delete on real D1 (Miniflare), which enforces foreign keys
- * as production does: an account that is enrolled in an app, or owns an
- * organisation, is deleted in one batch without a foreign-key failure, and
- * each owned organisation passes on or is deleted as the rules say. Also the
- * soft delete's answer to two requests at once, which rests on D1 rolling
- * back a whole batch.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -78,7 +69,6 @@ afterAll(async () => {
 
 const newId = (prefix: string) => `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
-/** An account with one profile on `handle`. */
 async function person(handle: string) {
   const accountId = newId("acc_");
   const profileId = newId("usr_");
@@ -105,7 +95,6 @@ async function person(handle: string) {
 
 type Member = { profileId: string; role: "admin" | "member"; joined: number };
 
-/** An organisation owned by `ownerId`: the owner's admin row, joined at second 1, then `members`. */
 async function organisation(ownerId: string, handle: string, members: ReadonlyArray<Member>) {
   const orgId = newId("org_");
   await db.insert(organisations).values({
@@ -128,10 +117,8 @@ async function organisation(ownerId: string, handle: string, members: ReadonlyAr
   return orgId;
 }
 
-/** The hard delete's clock: Unix seconds, past every window these tests open. */
 const HARD_DELETE_AT = 2_000_000_000;
 
-/** Marks every app done on the account's job, as the fan-out does once each has answered. */
 async function everyAppDone(accountId: string) {
   await db
     .update(deletionJobs)
@@ -143,10 +130,6 @@ async function everyAppDone(accountId: string) {
     .where(eq(deletionJobs.accountId, accountId));
 }
 
-/**
- * Soft-deletes the account with `choices`, marks every app done, then
- * hard-deletes it at {@link HARD_DELETE_AT}.
- */
 async function purge(accountId: string, choices?: ErasureChoices) {
   await run(requestErasure({ accountId, cancel: null, heldHandleDigest: digest, choices }));
   await everyAppDone(accountId);
@@ -178,7 +161,6 @@ const accountGone = async (accountId: string) =>
 
 const action = (orgId: string) => `osn:organisation:${orgId}`;
 
-/** Whether the organisation's billing forget is queued. */
 const forgetQueued = async (orgId: string) =>
   (
     await db
@@ -217,7 +199,6 @@ describe("an account enrolled in an app, hard-deleted on D1", () => {
       { id: newId("aenr_"), accountId, app: "pulse", joinedAt: 1_000, leftAt: null },
     ]);
     await run(requestErasure({ accountId, cancel: null, heldHandleDigest: digest }));
-    // The job waits on every app; the fan-out marks each.
     await everyAppDone(accountId);
     const [job] = await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId));
 
@@ -228,7 +209,6 @@ describe("an account enrolled in an app, hard-deleted on D1", () => {
     expect(
       await db.select().from(appEnrollments).where(eq(appEnrollments.accountId, accountId)),
     ).toEqual([]);
-    // The hold outlives the account, released 30 days after the hard delete.
     const holds = await db
       .select()
       .from(handleHolds)
@@ -240,8 +220,6 @@ describe("an account enrolled in an app, hard-deleted on D1", () => {
 });
 
 describe("an account with its sign-in credentials, hard-deleted on D1", () => {
-  // The soft delete keeps every credential, so the hard delete is the only
-  // place they go, and each names the account by a foreign key.
   it("is deleted with its passkey, recovery code and authenticator", async () => {
     const { accountId } = await person("credentialed");
     const now = Math.floor(Date.now() / 1_000);
@@ -419,8 +397,6 @@ describe("the owner's delete of an organisation, on D1", () => {
 
 describe("two deletions of one account at once on D1", () => {
   it("one is scheduled and the other answers that it already is", async () => {
-    // The held request read no job; its batch, job insert first, then meets
-    // the other's row, and D1 rolls the whole batch back.
     const { accountId } = await person("d1twice");
     const insert = hold(/^insert into "deletion_jobs"/);
     const held = run(requestErasure({ accountId, cancel: null, heldHandleDigest: digest }));
@@ -442,10 +418,6 @@ describe("two deletions of one account at once on D1", () => {
 });
 
 describe("the hard delete waits for every app, on D1", () => {
-  /**
-   * A scheduled account whose job's marks are then set to `pulse` and `zap`,
-   * and cire's to `cire` (done unless given).
-   */
   const withMarks = async (
     handle: string,
     pulse: number | null,
@@ -491,10 +463,6 @@ describe("the hard delete waits for every app, on D1", () => {
     expect(await db.select().from(users).where(eq(users.id, profileId))).toHaveLength(1);
   });
 
-  // The fan-out claims a job before it calls any app, so a job the hard delete
-  // meets with an app still pending has usually been claimed already. The
-  // claim cannot guard it then: only the batch's job delete does, and D1 rolls
-  // the whole batch back when the account's delete then fails on the job.
   it.each([
     ["an app still pending", "claimednull", 1_700_000_000, null, 1_700_000_002],
     ["the not-enrolled mark (-1)", "claimedold", 1_700_000_000, -1, 1_700_000_002],
@@ -532,8 +500,6 @@ describe("the hard delete waits for every app, on D1", () => {
 
 describe("the hard delete's notices, on D1", () => {
   it("read each organisation's heir in the batch and go once the batch removed the account", async () => {
-    // Red on a batch whose first SELECT or the account delete's RETURNING
-    // does not come back from a D1 batch in order.
     const owner = await person("d1notice1");
     const bob = await person("d1noticebob1");
     const orgId = await organisation(owner.profileId, "d1noticeorg1", [
@@ -574,8 +540,6 @@ describe("a decline of an organisation received by succession, on D1", () => {
   };
 
   it("passes it on in one batch, and the decliner leaves it", async () => {
-    // Red on a statement whose guard reads the owner a statement before it in
-    // the same batch has already changed.
     const heir = await person("d1heir1");
     const bob = await person("d1heirbob1");
     const orgId = await organisation(heir.profileId, "d1heirorg1", [

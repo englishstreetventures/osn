@@ -3,24 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import "../../src/styles/global.css";
 
-/**
- * The module icons are one size wherever they appear, and only a real engine
- * can say what that size is. The unit tier proves every row renders an icon
- * carrying `size-icon`; it cannot prove the class resolves to anything. A
- * `--size-icon` renamed or dropped from `@theme` leaves the class compiling to
- * no CSS at all, and each SVG then falls back to lucide's own 24px attributes —
- * a third larger than intended, and a regression nothing else would catch.
- *
- * Both layouts are measured from their own mount, because the rail and the
- * sheet trigger are different elements under different container widths.
- */
-
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: () => {} }));
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 
-/** Mount inside a `shell` container of an explicit width, as `ModuleShell` does. */
 function mountAt(width: number) {
   return render(() => (
     <div class="@container/shell" style={{ width: `${width}px` }}>
@@ -36,7 +23,6 @@ function mountAt(width: number) {
   ));
 }
 
-/** The `--size-icon` token, in pixels, as the page resolves it. */
 function tokenPx(): number {
   const probe = document.createElement("div");
   probe.className = "size-icon";
@@ -50,7 +36,6 @@ afterEach(cleanup);
 
 describe("module icons", () => {
   it("resolves the size token to a real box", () => {
-    // 1.125rem at the root's 16px. If this is 0, the utility never compiled.
     expect(tokenPx()).toBe(18);
   });
 
@@ -68,10 +53,8 @@ describe("module icons", () => {
 
   it("draws the bottom bar's icons at the same size on a phone", () => {
     mountAt(375);
-    // Portalled to <body>, out of the mounted container.
     const bar = document.querySelector("nav[aria-label='Main modules']")!;
     const icons = [...bar.querySelectorAll("svg")];
-    // Four modules and More.
     expect(icons).toHaveLength(5);
     for (const icon of icons) {
       const box = icon.getBoundingClientRect();

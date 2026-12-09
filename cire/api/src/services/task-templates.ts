@@ -1,16 +1,3 @@
-/**
- * Checklist templates: preview what a template would add to a wedding's
- * checklist, and add the items the couple picked.
- *
- * A seeded task is an ordinary task carrying where it came from
- * (`template_id`, `template_item`, `due_offset_days`, `due_source`). The unique
- * index on (wedding, template, item) is what keeps a repeated or racing apply
- * from adding an item twice; a row in `task_template_dismissals` is what keeps
- * an item the couple deleted from coming back unless they pick it again.
- *
- * TENANCY: the route gate (`weddingEditor()` + Gold) proves the caller may
- * write `weddingId`; every statement here is scoped by it as well.
- */
 import { taskTemplateDismissals, tasks, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -54,20 +41,15 @@ export interface TemplatePreview {
   items: TemplatePreviewItem[];
 }
 
-/** The fields one picked item carries into the INSERT, as one JSON array
- *  element. Named so none is mistaken for a column of `json_each` itself
- *  (`key`, `value`, `id`, …). */
 interface PickedRow {
   taskId: string;
   item: string;
   title: string;
   bucket: string;
   offset: number;
-  /** Position among the picked items in the same bucket. */
   rank: number;
 }
 
-/** One field of the picked item the INSERT is reading. */
 const picked = (field: keyof PickedRow): SQL => sql`json_extract(picked.value, ${`$.${field}`})`;
 
 const parseKeys = (json: string | null | undefined): Set<string> =>
@@ -80,11 +62,6 @@ export const taskTemplatesService = {
   ): Effect.Effect<TemplatePreview, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // One statement: the wedding's date, the template's items already on
-      // the checklist and the ones the couple removed. Each subquery binds the
-      // wedding id rather than reading `weddings.id`: drizzle writes a column
-      // in a selected `sql` field without its table, and inside a subquery
-      // over `tasks` a bare `id` would be the task's.
       const [row] = yield* dbQuery(() =>
         db
           .select({
@@ -133,8 +110,6 @@ export const taskTemplatesService = {
       const { weddingId, templateId } = input;
       const now = input.now ?? new Date();
       const wanted = new Set(input.keys);
-      // Template order, so a bucket's new tasks keep the order the template
-      // lists them in.
       const chosen = CHECKLIST_TEMPLATES[templateId].filter((item) => wanted.has(item.key));
 
       const rows = pickedRows(chosen);
@@ -152,9 +127,6 @@ export const taskTemplatesService = {
           db
             .insert(tasks)
             .select(
-              // Every `tasks` column, in the table's order. The picked items
-              // ride as ONE bound JSON array, so the statement binds the same
-              // handful of parameters however many items there are.
               db
                 .select({
                   id: sql<string>`${picked("taskId")}`.as("id"),
@@ -164,9 +136,6 @@ export const taskTemplatesService = {
                   timeframeBucket: sql<string>`${picked("bucket")}`.as("timeframe_bucket"),
                   dueAt: anchoredDueAt(weddingId, picked("offset")).as("due_at"),
                   status: bound("open", tasks.status),
-                  // After the bucket's existing tasks. SQLite runs the whole
-                  // SELECT before inserting a row when it reads the table being
-                  // inserted into, so this is the max from before the insert.
                   sortOrder:
                     sql<number>`(SELECT coalesce(max(${tasks.sortOrder}), -1) FROM ${tasks} WHERE ${tasks.weddingId} = ${weddingId} AND ${tasks.timeframeBucket} = ${picked("bucket")}) + 1 + ${picked("rank")}`.as(
                       "sort_order",
@@ -177,7 +146,6 @@ export const taskTemplatesService = {
                   templateItem: sql<string>`${picked("item")}`.as("template_item"),
                   dueOffsetDays: sql<number>`${picked("offset")}`.as("due_offset_days"),
                   dueSource: bound("template", tasks.dueSource),
-                  // A seeded task starts untimed.
                   runAt: sql`NULL`.as("run_at"),
                   runTimezone: sql`NULL`.as("run_timezone"),
                   eventId: sql`NULL`.as("event_id"),
@@ -185,14 +153,9 @@ export const taskTemplatesService = {
                   eventRemovedAt: sql`NULL`.as("event_removed_at"),
                 })
                 .from(sql`json_each(${JSON.stringify(rows)}) AS picked`)
-                // SQLite needs a WHERE before the ON CONFLICT of an
-                // INSERT … SELECT, or it reads ON as a join constraint.
                 .where(sql`true`),
             )
             .onConflictDoNothing(),
-          // The checklist as it stands, each task with its event's time, and
-          // the holders of the tasks already there: the portal replaces its
-          // checklist with this answer.
           tasksWithEventTimes(db)
             .where(eq(tasks.weddingId, weddingId))
             .orderBy(asc(tasks.timeframeBucket), asc(tasks.sortOrder)),

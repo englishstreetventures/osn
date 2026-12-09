@@ -1,34 +1,3 @@
-/**
- * Organiser-triggered bulk re-mint of a wedding's family claim codes onto a new
- * style (C3).
- *
- * Distinct from the one-time legacy→new-format operator script
- * (`scripts/remint-family-codes.ts`, which only touches *legacy*-format codes
- * and keeps the wedding's current style) and from the per-family
- * `regenerateCodeService` (rotates ONE family on the current style). This
- * service:
- *  1. switches `weddings.code_style` to the chosen style, and
- *  2. for EVERY guest family under the wedding, mints a fresh code on the new
- *     style, clears `code_shared_at` AND `first_opened_at` (the old shared/opened
- *     code is now dead — the rotated one has been neither sent nor opened), and
- *     revokes all of that family's guest sessions
- * — committed as chunked batches that never split a family's [code rotate,
- * session revoke] pair (`commitGroupedBatches`). The PER-FAMILY atomicity is
- * the security property: a family's rotated code and its session revocations
- * land in the same commit, so no guest keeps a live session on a rotated code.
- * Whole-remint atomicity is deliberately traded away (the importer makes the
- * same trade): the write set grows 2-per-family and a single D1 batch caps at
- * 50 statements, so one giant batch would fail outright past ~24 families. A
- * mid-run failure leaves earlier families rotated and later ones untouched —
- * each family self-consistent — and re-running the remint converges.
- *
- * The synthetic `HOST-*` preview family is deliberately left untouched — its
- * code is not a guest claim code and is managed by the preview-code endpoint.
- *
- * Tenant safety is enforced one layer up by `weddingOwner()` (the caller owns
- * `weddingId`); this service only ever reads/writes rows scoped to `weddingId`.
- */
-
 import { families, sessions, weddings as weddingsTable } from "@cire/db";
 import { and, eq, ne } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -76,7 +45,6 @@ export const remintCodesService = {
         return yield* Effect.fail(new WeddingNotFound());
       }
 
-      // Every GUEST family in the wedding (host preview family excluded).
       const guestFamilies = yield* dbQuery(() =>
         db
           .select({ id: families.id, familyName: families.familyName })
@@ -85,9 +53,6 @@ export const remintCodesService = {
           .all(),
       );
 
-      // Mint fresh codes up front, de-duped against codes already taken in this
-      // wedding + ones minted earlier in this run, so a freshly-drawn code can't
-      // collide on the unique index and abort the whole batch.
       const used = new Set<string>();
       const existing = yield* dbQuery(() =>
         db
@@ -100,8 +65,6 @@ export const remintCodesService = {
 
       const groups: BatchItem<"sqlite">[][] = [
         [
-          // Flip the wedding's style first so future per-family regenerations
-          // land on the new tier too.
           db
             .update(weddingsTable)
             .set({ codeStyle, updatedAt: new Date() })
@@ -114,15 +77,10 @@ export const remintCodesService = {
         while (used.has(code)) code = generateFamilyCode(fam.familyName, codeStyle);
         used.add(code);
         groups.push([
-          // Rotate the code + clear the "shared" AND "first opened" markers in
-          // one update: the rotated code is brand new, so it has never been sent
-          // out OR opened.
           db
             .update(families)
             .set({ publicId: code, codeSharedAt: null, firstOpenedAt: null, updatedAt: now })
             .where(eq(families.id, fam.id)),
-          // Revoke every live session minted from the old code — same batch as
-          // the rotation, so the pair is atomic per family.
           db.delete(sessions).where(eq(sessions.familyId, fam.id)),
         ]);
       }

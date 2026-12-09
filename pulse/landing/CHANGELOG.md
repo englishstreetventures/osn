@@ -1,5 +1,13 @@
 # @pulse/landing
 
+## 0.1.43
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/legal@0.2.3
+
 ## 0.1.42
 
 ### Patch Changes

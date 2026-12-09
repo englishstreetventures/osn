@@ -16,21 +16,11 @@ const bareStack = (stage: string) => ({
   actions: {},
 });
 
-/**
- * Runs `declare` on a bare stack. A declaration's type asks for the provider
- * collection, which only plan and deploy read; registration reads the Stack
- * alone, and a service it lacked would fail the run rather than pass it.
- */
 const onBareStack = <A, E>(stage: string, declare: Effect.Effect<A, E, unknown>): Promise<A> =>
   Effect.runPromise(
     (declare as Effect.Effect<A, E, Stack>).pipe(Effect.provideService(Stack, bareStack(stage))),
   );
 
-/**
- * The two fields of a registered resource that the engine and
- * `assertRetained` act on. Plain fields come back because a resource is a
- * proxy that `await` would treat as a thenable.
- */
 const declared = (
   stage: string,
   declare: Effect.Effect<
@@ -44,7 +34,6 @@ const declared = (
     declare.pipe(Effect.map(({ LogicalId, RemovalPolicy }) => ({ LogicalId, RemovalPolicy }))),
   );
 
-/** The adopt policy a registered resource carries: undefined unless it was declared under one. */
 const adoptOf = (
   stage: string,
   declare: Effect.Effect<{ readonly Adopt?: boolean }, never, unknown>,
@@ -65,7 +54,6 @@ const api = (stage: string, name = `cire-api-${stage}`) =>
     previewUrls: false,
     vars: {},
     bindings: {},
-    // Production's secrets stay on the Worker: the stack passes none there.
     secrets:
       tierOf(stage) === "production"
         ? {}

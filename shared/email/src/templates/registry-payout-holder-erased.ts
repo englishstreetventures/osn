@@ -1,17 +1,3 @@
-/**
- * Payout account holder erased notice.
- *
- * Sent to a wedding's remaining owners when the owner who connected the Stripe
- * account its money gifts are paid into deletes their OSN account. The
- * account's record goes with them, so guests cannot give money until another
- * owner connects one: the copy says so and links the registry's Settings tab,
- * where Money gifts is.
- *
- * It names no one: the person's identity is being erased. No guest data and no
- * account details: the wedding's name and a link to the portal. The words hold
- * whether money gifts were on or off, and whether the account could charge.
- */
-
 import { emailButton } from "./button";
 import type { RenderedEmail } from "./index";
 
@@ -30,10 +16,8 @@ const esc = (s: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-/** A line break in a subject header would start a new header. */
 const oneLine = (s: string): string => s.replaceAll(/[\r\n]+/g, " ");
 
-/** A wedding name with no spaces wraps inside the 480px frame rather than pushing past it. */
 const wrap = (bodyHtml: string): string =>
   `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px;overflow-wrap:anywhere;word-break:break-word">${bodyHtml}</body></html>`;
 

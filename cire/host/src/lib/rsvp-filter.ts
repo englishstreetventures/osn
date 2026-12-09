@@ -1,35 +1,3 @@
-/**
- * Search, status filtering and sorting for the RSVP list.
- *
- * ## Why the merge lives here
- *
- * The API hands each event two lists: `guests`, who replied, and `unresponded`,
- * who were invited and have said nothing. The view shows one list, because the
- * question a host actually asks — "who still hasn't answered?" — spans both, and
- * a silent guest is the row they most want to act on. So the two collapse into
- * one row type with a fourth status, `"none"`, and the filter treats it like any
- * other.
- *
- * ## Why every term must match, not the phrase
- *
- * A host types what they remember, in the order they remember it: "jones cleo".
- * A substring test on the whole phrase fails that; testing each word against the
- * row's text does not. It also makes "sharma gluten" a way to ask a narrower
- * question without any extra controls.
- *
- * Dietary text is part of what a word can match on purpose. "Search nut" is the
- * caterer's question, and it has no other home in the portal. So is the line a
- * plus-one's row shows under their name: "plus-one" lists every plus-one, and
- * the inviter's name finds the guest they brought.
- *
- * ## Why a row carries its own search text
- *
- * Every keystroke re-tests every row. Building the lower-cased haystack inside
- * the predicate meant one string concatenation per row per keystroke, for text
- * that never changes between loads. `mergeRows` builds it once instead, and
- * `filterRows` only reads it.
- */
-
 import { presetLabels } from "@cire/dietary";
 
 export type RsvpStatus = "attending" | "declined" | "maybe";
@@ -49,7 +17,6 @@ export interface ReplySubmitter {
   viaLink: boolean;
 }
 
-/** What a plus-one's marker says when the API names no inviter. */
 const UNNAMED_INVITER = "another guest";
 
 /** Who brought a plus-one, in words: what a screen reader hears and the
@@ -66,15 +33,8 @@ export function plusOneShort(row: { plusOneOfName: string | null }): string {
   return first ? `+1 · ${first}` : "+1";
 }
 
-/**
- * Who brought a guest, when the guest is a plus-one. Optional because the
- * portal can deploy before the API that sends them; absent reads as "not a
- * plus-one".
- */
 interface PlusOneLink {
-  /** The guest id of the member who brought them. */
   plusOneOf?: string | null;
-  /** That member's full name, or null when the API could not name them. */
   plusOneOfName?: string | null;
 }
 
@@ -155,15 +115,6 @@ export const RSVP_FILTERS: readonly { key: RsvpFilterKey; label: string }[] = [
   { key: "none", label: "No reply" },
 ];
 
-/**
- * Everything about a row a word can land on, lower-cased once.
- *
- * Preset LABELS, not keys: a host searching for a nut allergy types "nut", not
- * "nuts" and certainly not `no_pork`. The labels are also what the row renders
- * and what the caterer's sheet says, so the three agree on the words a search
- * can find. A key this build does not know is labelled from its own words, so
- * it is found by the same words the row shows.
- */
 function haystack(
   guest: {
     firstName: string;
@@ -181,7 +132,6 @@ function haystack(
   return `${base}${plusOne}`.toLowerCase();
 }
 
-/** A row's plus-one fields, null for anyone who is not one. */
 function plusOneLink(guest: PlusOneLink) {
   const plusOneOf = guest.plusOneOf ?? null;
   return { plusOneOf, plusOneOfName: plusOneOf === null ? null : (guest.plusOneOfName ?? null) };
@@ -291,13 +241,8 @@ export function nextSort(current: RsvpSort, key: RsvpSortKey): RsvpSort {
   return { key, direction: "ascending" };
 }
 
-// The host's own locale, base sensitivity: "de Vries" and "De Vries" are one
-// surname, and "Ó Súilleabháin" files with the Os. One collator for every
-// comparison, because building one per call is most of what a sort costs.
 const collator = new Intl.Collator(undefined, { sensitivity: "base" });
 
-/** Blank text sorts after any text, whichever way the column runs. Takes the
- *  trimmed sort keys. */
 function blankLast(a: string, b: string): number {
   return Number(a === "") - Number(b === "");
 }

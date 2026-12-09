@@ -183,7 +183,6 @@ export interface RecoveryClient {
 
 export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClient {
   const base = config.issuerUrl.replace(/\/$/, "");
-  // The two authenticated methods send through the page's `authFetch`.
   const sendAuthed = (url: string, init: RequestInit) =>
     reach(RecoveryError, url, init, config.authFetch);
 
@@ -213,8 +212,6 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
   };
 
   const loginWithRecoveryCode = async (input: { identifier: string; code: string }) => {
-    // `sessionFetch`: this route sets the refresh cookie. See
-    // `./session-fetch.ts`.
     const res = await reach(
       RecoveryError,
       `${base}/login/recovery/complete`,
@@ -247,9 +244,6 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
       credentials: "include",
       body: JSON.stringify(input),
     });
-    // 202 on every outcome the server is willing to describe. Anything else is
-    // a refusal it owes the caller a reason for — a malformed identifier, a
-    // rate limit, a failed bot check.
     const json = await readJson<Partial<EmailRecoveryRequest>>(RecoveryError, res);
     if (
       typeof json.requestId !== "string" ||
@@ -271,9 +265,6 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
     requestId: string;
     claimSecret: string;
   }): Promise<EmailRecoveryStatus> => {
-    // `sessionFetch` + `credentials: "include"`: the completing answer sets the
-    // restricted session's refresh cookie, which passkey enrolment then reads.
-    // See `./session-fetch.ts`.
     const res = await reach(
       RecoveryError,
       `${base}/login/recovery/email/${encodeURIComponent(input.requestId)}/status`,
@@ -333,8 +324,6 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
   };
 
   const totpRecoveryComplete = async (input: { identifier: string; code: string }) => {
-    // `sessionFetch`: this route sets the refresh cookie. See
-    // `./session-fetch.ts`.
     const res = await reach(
       RecoveryError,
       `${base}/login/recovery/totp/complete`,
@@ -355,8 +344,6 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
   };
 
   const endRecoverySession = async (input: { accessToken: string }) => {
-    // `sessionFetch` + `credentials: "include"`: the server reads the session
-    // cookie to decide whether to clear it, and clears it in the answer.
     const res = await reach(
       RecoveryError,
       `${base}/login/recovery/end`,
@@ -371,8 +358,6 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
   };
 
   const disown = async (input: { token: string }) => {
-    // No `credentials: "include"`: this route sets no cookie and reads none.
-    // Every session on the account is about to be revoked anyway.
     const res = await reach(RecoveryError, `${base}/recovery/disown`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

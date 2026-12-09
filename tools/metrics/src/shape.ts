@@ -1,20 +1,3 @@
-/**
- * The data-shaping behind every chart, kept free of Solid and Plot so it can be
- * tested under `bun test` without a DOM or a bundler.
- *
- * Two rules from `wiki/conventions/session-metrics.md` govern everything here:
- *
- *   - Median, never mean, for a per-pull-request distribution. The corpus is
- *     severely right-skewed and a mean describes its three largest cards.
- *   - A `null` ratio is *unknown*, not zero and not 100%. `exploreShare` is null
- *     when the transcript showed no edit; a correction rate is null when a card
- *     recorded no human turn at all, or predates schema version 4. Both are
- *     excluded and the excluded count is returned, so a chart can say how much
- *     of the corpus it is not showing.
- *
- * `toRow` and `median` come from `@tools/pr-metrics`'s own report rather than
- * being restated, so the dashboard and the CLI cannot disagree about a ratio.
- */
 import type { Card } from "../../pr-metrics/index.ts";
 import { type CardRow, median, toRow } from "../../pr-metrics/report.ts";
 
@@ -22,10 +5,6 @@ export type { CardRow };
 export { median, toRow };
 
 export const monthOf = (iso: string): string => iso.slice(0, 7);
-
-// ---------------------------------------------------------------------------
-// Coverage — how much of the corpus can be trusted
-// ---------------------------------------------------------------------------
 
 export interface Coverage {
   cards: number;
@@ -55,10 +34,6 @@ export function coverage(cards: Card[]): Coverage {
     lastMonth: months.at(-1) ?? null,
   };
 }
-
-// ---------------------------------------------------------------------------
-// A value per pull request, bucketed by month
-// ---------------------------------------------------------------------------
 
 export interface MonthPoint {
   month: string;
@@ -118,10 +93,6 @@ export function monthly(rows: CardRow[], pick: (row: CardRow) => number | null):
 export const correctionRate = (row: CardRow): number | null =>
   row.corrections !== null && row.turns > 0 ? row.corrections / row.turns : null;
 
-// ---------------------------------------------------------------------------
-// Cost against declared complexity
-// ---------------------------------------------------------------------------
-
 export interface ComplexityPoint {
   pr: number | null;
   branch: string;
@@ -167,7 +138,6 @@ export function complexity(rows: CardRow[]): ComplexityView {
   return { points, unrated, unconfirmed };
 }
 
-/** The ratings one issue can carry. */
 const FIBONACCI = [1, 2, 3, 5, 8];
 
 /** The x axis of the spend-against-complexity chart. */
@@ -192,10 +162,6 @@ export function complexityAxis(points: ComplexityPoint[]): ComplexityAxis {
     ),
   };
 }
-
-// ---------------------------------------------------------------------------
-// Sessions per pull request against cost
-// ---------------------------------------------------------------------------
 
 export interface SessionPoint {
   pr: number | null;
@@ -237,10 +203,6 @@ export function sessionsAgainstCost(cards: Card[]): SessionView {
 
   return { points, medians };
 }
-
-// ---------------------------------------------------------------------------
-// Model and effort mix
-// ---------------------------------------------------------------------------
 
 export interface MixShare {
   month: string;

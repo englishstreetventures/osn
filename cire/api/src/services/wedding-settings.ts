@@ -38,15 +38,6 @@ class SettingsWriteError extends Data.TaggedError("SettingsWriteError")<{
   readonly cause?: unknown;
 }> {}
 
-/**
- * The patch would leave the wedding with an RSVP deadline that has ALREADY
- * closed (S-L3). Rejected for every caller, owner included: a backdated
- * deadline locks the invite for every guest the instant it lands, and a guest
- * turned away is told only that RSVPs closed — never that the date moved under
- * them. "Today" is always still available (the deadline is inclusive, so it
- * closes at the end of that day in its own zone), which is what an organiser
- * who wants to stop taking replies actually needs.
- */
 class RsvpDeadlineInPast extends Data.TaggedError("RsvpDeadlineInPast")<{
   readonly date: string;
   readonly timezone: string | null;
@@ -100,7 +91,7 @@ export const weddingSettingsService = {
    * change; explicit `null` clears a nullable column). The patch has already
    * passed the schema boundary, so every value is shape-valid. The SLUG is
    * never written here — renaming would free the old slug for another
-   * organiser to claim while printed invite links still point at it (S-M1);
+   * organiser to claim while printed invite links still point at it;
    * a rename feature needs slug tombstoning first. Answers the profile as
    * saved; {@link weddingSettingsService.save} also says whether the save
    * re-dated any checklist task.
@@ -108,8 +99,6 @@ export const weddingSettingsService = {
   update(
     weddingId: string,
     patch: UpdateSettingsBody,
-    /** OSN profile making the write — recorded on the row so a guest-facing
-     *  change has an author (migration 0056). */
     updatedByOsnProfileId: string,
   ): Effect.Effect<
     WeddingProfile,
@@ -155,15 +144,6 @@ export const weddingSettingsService = {
         }),
       };
 
-      // Write ONLY the columns the patch names (S-L1). Setting all seven from
-      // the row read a moment earlier made every save a read-modify-write over
-      // the whole profile — which was self-inflicted while the owner was the
-      // only writer, but the RSVP deadline is now editable by an `editor`
-      // co-host too. A deadline-only patch that rewrote `displayName` and
-      // `currency` with stale values could revert an owner's concurrent edit to
-      // a field the co-host is explicitly not allowed to touch. A narrow UPDATE
-      // makes that physically impossible, so the route's field gate holds at
-      // the storage layer and not only in the handler.
       const changes: Partial<typeof weddings.$inferInsert> = {
         ...(patch.displayName !== undefined && { displayName: patch.displayName }),
         ...(patch.weddingDate !== undefined && { weddingDate: patch.weddingDate }),
@@ -178,12 +158,6 @@ export const weddingSettingsService = {
         }),
       };
 
-      // The deadline's two columns are ONE fact. A zone without a date is inert
-      // but misleading (the portal would re-show it next to an empty date), so
-      // a write that leaves no date clears the zone in the same statement — the
-      // pair can never half-exist, whichever order a client sends them in. Only
-      // a patch that TOUCHES the pair can trip this, so an unrelated save still
-      // writes nothing but its own columns.
       const touchesDeadline =
         patch.rsvpDeadline !== undefined || patch.rsvpDeadlineTimezone !== undefined;
       if (touchesDeadline && next.rsvpDeadline === null) {
@@ -191,19 +165,6 @@ export const weddingSettingsService = {
         changes.rsvpDeadlineTimezone = null;
       }
 
-      // A write may not MOVE the deadline into the past (S-L3). Checked on the
-      // RESULTING pair rather than on the patch, because either half decides
-      // the instant — shifting the zone alone can move an open deadline by up
-      // to ~26 hours — and via `isRsvpClosed`, the single place a date becomes
-      // a moment, so this can't disagree with the guest write gate about when a
-      // day ends.
-      //
-      // Only a patch that CHANGES the pair is judged. A deadline that lapsed
-      // naturally is a normal state to be sitting in, and the portal's owner
-      // form re-sends the whole profile on every save — judging the value
-      // rather than the change would lock such a wedding out of its own
-      // Settings panel entirely. Clearing a lapsed deadline stays allowed too
-      // (a null date isn't closed), which is how RSVPs reopen.
       const movesDeadline =
         next.rsvpDeadline !== current.rsvpDeadline ||
         next.rsvpDeadlineTimezone !== current.rsvpDeadlineTimezone;
@@ -217,14 +178,6 @@ export const weddingSettingsService = {
         }
       }
 
-      // A currency CHANGE may not land while money gifts are on and the
-      // connected account settles in anything but the new currency (see
-      // `CurrencyLockedByCashGifts`). Judged on the change, not the value: the
-      // owner form re-sends the whole profile, and refusing the value would
-      // lock a couple out of their own settings. The check rides in the
-      // UPDATE's own WHERE, so money gifts switched on between the read above
-      // and this write still stop it. A disconnected account (no id) locks
-      // nothing — the guest gate checks a reconnected one where money moves.
       const changesCurrency = patch.currency !== undefined && patch.currency !== current.currency;
       const unlocked = changesCurrency
         ? sql`not exists (select 1 from ${registrySettings} where ${registrySettings.weddingId} = ${outerColumn(weddings.id)} and ${registrySettings.cashGiftsEnabled} = 1 and ${registrySettings.stripeAccountId} is not null and (${registrySettings.stripeDefaultCurrency} is null or upper(${registrySettings.stripeDefaultCurrency}) <> ${patch.currency}))`
@@ -236,11 +189,6 @@ export const weddingSettingsService = {
         .where(and(eq(weddings.id, weddingId), unlocked))
         .returning({ id: weddings.id });
 
-      // A save that carries the wedding date re-dates the checklist tasks that
-      // follow it, in the same batch. The re-dating reads the date as STORED
-      // once the UPDATE has run, so a refused save moves nothing, and a save
-      // whose date matches the one read above still catches tasks up with a
-      // date another tab stored meanwhile.
       const [written, redated] = yield* Effect.tryPromise({
         try: async () => {
           if (patch.weddingDate === undefined) return [await Promise.resolve(write.all()), []];
@@ -253,8 +201,6 @@ export const weddingSettingsService = {
         catch: (cause) => new SettingsWriteError({ reason: "update", cause }),
       });
       if (written.length === 0) {
-        // The row was read a moment ago, so with the lock in the WHERE a miss
-        // is the lock; without it, the wedding went between the two.
         return yield* changesCurrency
           ? new CurrencyLockedByCashGifts()
           : new WeddingNotFound({ weddingId });

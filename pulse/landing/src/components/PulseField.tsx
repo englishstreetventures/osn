@@ -1,18 +1,5 @@
 import { createSignal, For, onCleanup, onMount } from "solid-js";
 
-// Signature background visual — an animated field of colourful pulsing dots and
-// radiating rings, echoing the app's "pulsing coral dot" mark and the
-// welcome-pulse rings from DESIGN.md (but multi-coloured). Sits behind all
-// content at low opacity, never intercepts pointer events, spans the full page
-// height.
-//
-// SSR / no-JS: a deterministic field renders fully and static. On mount the
-// client measures the document and (unless reduced motion is requested) drives a
-// gentle per-dot pulse + occasional ring ripple from a single rAF loop, writing
-// only CSS custom properties — cheap, no layout thrash. Reduced motion shows the
-// still field with no rAF loop.
-
-// The six category colours, addressed via the `--cat-*` tokens in global.css.
 const COLORS = [
   "var(--cat-1)",
   "var(--cat-2)",
@@ -22,7 +9,6 @@ const COLORS = [
   "var(--cat-6)",
 ] as const;
 
-// SSR baseline size — replaced by the real measured size on mount.
 const SSR_W = 1280;
 const SSR_H = 4200;
 
@@ -31,14 +17,10 @@ interface Dot {
   readonly cy: number;
   readonly r: number;
   readonly color: string;
-  /** Phase offset (0–1) so dots don't pulse in lockstep. */
   readonly phase: number;
-  /** Pulse speed multiplier. */
   readonly speed: number;
 }
 
-// A tiny deterministic PRNG (mulberry32) so the SSR field and the first client
-// field agree, avoiding a hydration flash.
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -52,7 +34,6 @@ function mulberry32(seed: number): () => number {
 
 function buildDots(width: number, height: number, seed: number): Dot[] {
   const rand = mulberry32(seed);
-  // Density scales with page area; clamped so very tall pages stay light.
   const target = Math.min(120, Math.max(28, Math.round((width * height) / 26000)));
   const dots: Dot[] = [];
   for (let i = 0; i < target; i++) {
@@ -83,9 +64,6 @@ export function PulseField() {
   const [animated, setAnimated] = createSignal(false);
   let layerRef!: HTMLDivElement;
 
-  // The animated node set only changes on regen() (a real width resize), so we
-  // cache the SVG elements + their parsed speed/phase once and reuse them every
-  // frame instead of re-walking the DOM 60×/sec.
   let dotEls: { el: SVGElement; speed: number; phase: number }[] = [];
   let ringEls: SVGElement[] = [];
 
@@ -109,13 +87,12 @@ export function PulseField() {
       setWidth(w);
       setHeight(h);
       setDots(buildDots(w, h, seed));
-      // Solid has applied the <For> DOM updates synchronously by here.
       recache();
     };
     regen();
     setAnimated(true);
 
-    if (prefersReducedMotion()) return; // CSS leaves the field calm + static
+    if (prefersReducedMotion()) return;
 
     let raf = 0;
     let start = 0;
@@ -127,7 +104,6 @@ export function PulseField() {
         el.style.setProperty("--s", (1 + wave * 0.18).toFixed(3));
         el.style.setProperty("--o", (0.42 + (wave + 1) * 0.18).toFixed(3));
       }
-      // A few rings ripple outward on a slow shared cycle, staggered by index.
       for (let j = 0; j < ringEls.length; j++) {
         const cycle = (t * 0.35 + j * 0.5) % 1;
         ringEls[j].style.setProperty("--rs", (0.6 + cycle * 2.4).toFixed(3));
@@ -141,8 +117,6 @@ export function PulseField() {
     const onResize = () => {
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
-        // Only rebuild on a real WIDTH change; height-only resizes (mobile URL
-        // bar) must not reshuffle the field mid-scroll.
         if (Math.abs(document.documentElement.clientWidth - lastW) >= 24) regen();
       }, 200);
     };
@@ -155,7 +129,6 @@ export function PulseField() {
     });
   });
 
-  // Every fourth dot also seeds a radiating ring, for the "welcome-pulse" ripple.
   const rings = () => dots().filter((_, i) => i % 4 === 0);
 
   return (

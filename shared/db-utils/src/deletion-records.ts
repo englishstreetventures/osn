@@ -1,22 +1,5 @@
-/**
- * The record of an erasure request, kept outside the database it erases from.
- *
- * A D1 Time Travel restore rewinds a database to an earlier minute, and with
- * it every erasure asked for since. Each route that accepts an erasure
- * request, or its withdrawal, writes one record here first, to its product's
- * own R2 bucket, so the requests made after a restore point can be applied
- * again. A record holds ids, times, flags and fixed tokens only: the encoder
- * refuses anything else, so no name, handle, address or free text reaches the
- * bucket. The bucket's lifecycle rule deletes each record 31 days after it is
- * written: Time Travel's 30-day window and a day to apply them.
- *
- * Workers-safe: no `node:*` import. Tests and local runs use the memory store.
- */
 import { Cause, Data, Effect, Exit, Option, Schema } from "effect";
 
-// ── what a record holds ─────────────────────────────────────────────────────
-
-/** An id as the products mint them: a prefix and hex, a UUID, a seed name. */
 const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/));
 /**
  * An open action's id: `<app>:<kind>` and, for one item, its id. The app
@@ -50,16 +33,13 @@ export const DELETION_RECORD_MAX_SEATS = 500;
 
 const head = { v: Schema.Literal(1), at: Millis };
 
-/** osn-api: `DELETE /account` scheduled the account's deletion. */
 const AccountDeletionRequested = Schema.Struct({
   ...head,
   kind: Schema.Literal("account_deletion_requested"),
   accountId: Id,
   jobId: Id,
-  /** When the job's window ends, in unix seconds, as the job stores it. */
   hardDeleteAt: Seconds,
   deleteEverything: Schema.Boolean,
-  /** The answers the job stores. `successorProfileId` is the member named, another person. */
   choices: Schema.Array(
     Schema.Struct({
       action: ActionId,
@@ -69,16 +49,13 @@ const AccountDeletionRequested = Schema.Struct({
   ).check(Schema.isMaxLength(200)),
 });
 
-/** osn-api: `POST /account/restore` cancelled the account's deletion. */
 const AccountDeletionWithdrawn = Schema.Struct({
   ...head,
   kind: Schema.Literal("account_deletion_withdrawn"),
   accountId: Id,
-  /** The job cancelled; null for a job written before jobs had an id. */
   jobId: Schema.NullOr(Id),
 });
 
-/** osn-api: `POST /profiles/delete` deleted one profile of an account. */
 const ProfileDeleted = Schema.Struct({
   ...head,
   kind: Schema.Literal("profile_deleted"),
@@ -86,20 +63,6 @@ const ProfileDeleted = Schema.Struct({
   profileId: Id,
 });
 
-/**
- * What one call of cire's erasure of an account did, written over its record
- * once the call returns or stops: the weddings it deleted; each seat of the
- * account it removed, by wedding and profile, in its weddings' batches and
- * in its clean-up alike; a wedding whose batch failed or did not answer;
- * whether the account's clean-up ran (`unsettled`: its batch failed or did not
- * answer); and whether the erasure finished. It lists only what a statement's
- * `RETURNING` confirmed in a batch that answered: anything in doubt is
- * unsettled, for a person to decide. A replay applies this and no
- * more, however the restored rows stand (`wiki/compliance/backup-dr.md`
- * §Deletion records outside the databases). A record with no outcome is one
- * whose Worker stopped mid-call or whose outcome could not be written: a
- * replay deletes no wedding for it.
- */
 const ErasureOutcome = Schema.Struct({
   deletedWeddings: Schema.Array(Id).check(Schema.isMaxLength(100)),
   removedSeats: Schema.Array(Schema.Struct({ weddingId: Id, profileId: Id })).check(
@@ -111,24 +74,16 @@ const ErasureOutcome = Schema.Struct({
 });
 export type ErasureOutcome = typeof ErasureOutcome.Type;
 
-/** cire-api: "Remove my Cire data" erased the account's host data. */
 const OrganiserDataRemoved = Schema.Struct({
   ...head,
   kind: Schema.Literal("organiser_data_removed"),
   accountId: Id,
   profileIds: ProfileIds,
   deleteEverything: Schema.Boolean,
-  /** The weddings the person alone owned and answered `delete` for, as action ids. */
   deleteActions: Schema.Array(ActionId).check(Schema.isMaxLength(101)),
   outcome: Schema.optionalKey(ErasureOutcome),
 });
 
-/**
- * cire-api: a guest removed the links between their account and Cire's guest
- * seats. A replay deletes the links naming `accountId` or one of
- * `profileIds`, clearing first the "signed in" mark on the replies those
- * seats sent; nothing else. No names, no counts.
- */
 const GuestLinksRemoved = Schema.Struct({
   ...head,
   kind: Schema.Literal("guest_links_removed"),
@@ -136,24 +91,16 @@ const GuestLinksRemoved = Schema.Struct({
   profileIds: ProfileIds,
 });
 
-/**
- * cire-api: an operator erased the account's Cire data at the person's
- * request, all but each owner seat that holds a live wedding's payout account
- * beside another owner. A replay keeps those seats: they are never in the
- * outcome's `removedSeats`.
- */
 const CireDataErased = Schema.Struct({
   ...head,
   kind: Schema.Literal("cire_data_erased"),
   accountId: Id,
   profileIds: ProfileIds,
   deleteEverything: Schema.Boolean,
-  /** The weddings the person alone owned and answered `delete` for, as action ids. */
   deleteActions: Schema.Array(ActionId).check(Schema.isMaxLength(101)),
   outcome: Schema.optionalKey(ErasureOutcome),
 });
 
-/** cire-api: an owner deleted a wedding. */
 const WeddingDeleted = Schema.Struct({
   ...head,
   kind: Schema.Literal("wedding_deleted"),
@@ -161,7 +108,6 @@ const WeddingDeleted = Schema.Struct({
   profileId: Id,
 });
 
-/** cire-api: an owner restored a deleted wedding. */
 const WeddingRestored = Schema.Struct({
   ...head,
   kind: Schema.Literal("wedding_restored"),
@@ -169,7 +115,6 @@ const WeddingRestored = Schema.Struct({
   profileId: Id,
 });
 
-/** cire-api: a guest removed their own email address. */
 const GuestEmailRemoved = Schema.Struct({
   ...head,
   kind: Schema.Literal("guest_email_removed"),
@@ -177,11 +122,6 @@ const GuestEmailRemoved = Schema.Struct({
   guestId: Id,
 });
 
-/**
- * cire-api or zap-api: osn-api's fan-out erased an account's data there. cire
- * writes the call's outcome over it; zap writes none, since everything Zap
- * erases is bounded by the profile ids or is a chat holding only their data.
- */
 const AccountErased = Schema.Struct({
   ...head,
   kind: Schema.Literal("account_erased"),
@@ -205,8 +145,6 @@ export const DeletionRecord = Schema.Union([
 export type DeletionRecord = typeof DeletionRecord.Type;
 export type DeletionRecordKind = DeletionRecord["kind"];
 
-// ── errors ──────────────────────────────────────────────────────────────────
-
 /** The store did not take the record: R2 failed or did not answer in time, or no bucket is bound. */
 export class DeletionRecordWriteError extends Data.TaggedError("DeletionRecordWriteError")<{
   readonly kind: DeletionRecordKind;
@@ -227,8 +165,6 @@ export class DeletionRecordRefused extends Data.TaggedError("DeletionRecordRefus
   readonly kind: string;
 }> {}
 
-// ── keys and encoding ───────────────────────────────────────────────────────
-
 /**
  * Where a record is kept: `records/<at, 13 digits>-<kind>-<32 hex>.json`.
  * Lexicographic order is time order. No id is in the key. A record's `at` is
@@ -239,14 +175,11 @@ export class DeletionRecordRefused extends Data.TaggedError("DeletionRecordRefus
 export const recordKey = (record: DeletionRecord): string =>
   `records/${String(record.at).padStart(13, "0")}-${record.kind}-${crypto.randomUUID().replaceAll("-", "")}.json`;
 
-/** The record as stored, once every field has passed its pattern. Refuses a field the kind does not carry. */
 const encode = (record: DeletionRecord): Effect.Effect<string, DeletionRecordRefused> =>
   Schema.decodeUnknownEffect(DeletionRecord, { onExcessProperty: "error" })(record).pipe(
     Effect.map((valid) => JSON.stringify(valid)),
     Effect.mapError(() => new DeletionRecordRefused({ kind: String(record.kind) })),
   );
-
-// ── stores ──────────────────────────────────────────────────────────────────
 
 /** A record the store holds, by key. */
 export interface Written {
@@ -280,11 +213,6 @@ export interface R2BucketLike {
 /** How long one R2 call may take before the request is refused. */
 export const DELETION_RECORD_TIMEOUT_MS = 5_000;
 
-/**
- * The withdrawal kinds: their routes go ahead when the record cannot be
- * written (`neverBlocking`), so a record of one that lands late is true
- * unless the database refused the withdrawal itself.
- */
 const WITHDRAWAL_KINDS: ReadonlySet<DeletionRecordKind> = new Set([
   "account_deletion_withdrawn",
   "wedding_restored",
@@ -401,8 +329,6 @@ export function missingDeletionRecordStore(): DeletionRecordStore {
   };
 }
 
-// ── telemetry ───────────────────────────────────────────────────────────────
-
 /** How a record's write ended: written, the store failed, or the encoder refused a value. */
 export type DeletionRecordWriteResult = "ok" | "failed" | "refused";
 
@@ -413,15 +339,12 @@ export interface DeletionRecordTelemetry {
   readonly count: (kind: DeletionRecordKind, result: DeletionRecordWriteResult) => void;
 }
 
-/** What a failed write's log line carries: no id, ever. */
 type FailureAnnotations = {
   readonly kind: DeletionRecordKind;
   readonly tag: string;
-  /** The record's key, when the store failed: it names no one. */
   readonly key?: string;
 };
 
-/** A failed write's log annotations: the kind, the error's tag and, for a store failure, the key. */
 function failureAnnotations(
   kind: DeletionRecordKind,
   error: DeletionRecordWriteError | DeletionRecordRefused,
@@ -475,7 +398,6 @@ export const settleDeletionRecord = (
   written: Written,
   settled: DeletionRecord | null,
 ): Effect.Effect<void> =>
-  // Built anew on each try, so a retry calls the store again.
   Effect.suspend(() =>
     settled === null ? store.discard(written) : store.rewrite(written, settled),
   ).pipe(
@@ -490,8 +412,6 @@ export const settleDeletionRecord = (
       ),
     ),
   );
-
-// ── writing ahead of a request ──────────────────────────────────────────────
 
 export type WriteDeletionRecord<I> = (
   input: I,
@@ -518,7 +438,6 @@ export function withDeletionRecord<I, A, E, R>(
 ): Effect.Effect<A, E, R> {
   return Effect.suspend(() => {
     let written: Written | undefined;
-    /** Withdrawal puts that timed out and may still land, each with its key. */
     const landing: { readonly written: Written; readonly put: Promise<unknown> }[] = [];
     const write: WriteDeletionRecord<I> = (input) =>
       store.write(options.build(input)).pipe(
@@ -540,8 +459,6 @@ export function withDeletionRecord<I, A, E, R>(
         ),
         Effect.asVoid,
       );
-    // A refused withdrawal's record that may still land is deleted once it
-    // does, best effort: nothing holds the request open for it.
     const discardLanding = Effect.sync(() => {
       for (const late of landing) {
         void late.put.then(
@@ -589,7 +506,6 @@ export const neverBlocking =
   <I>(write: WriteDeletionRecord<I>): ((input: I) => Effect.Effect<void>) =>
   (input) =>
     write(input).pipe(
-      // One more try for a store that failed, not for a refused value.
       Effect.retry({ times: 1, while: (error) => error._tag === "DeletionRecordWriteError" }),
       Effect.catch(() => Effect.void),
     );

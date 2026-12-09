@@ -1,10 +1,3 @@
-// No file a product build reads may name a Bend law set: the deploy map and
-// the changeset check treat a change inside `<workspace>/laws/<topic>/` as
-// shipping nothing, which is true only while nothing that ships reads one.
-// oxlint refuses the import from a workspace's `src/`
-// (tools/oxlint/house/tests/law-set-imports.test.ts); this covers what oxlint
-// does not read.
-
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -78,7 +71,6 @@ test("no file a product build reads names a law set", () => {
   const files = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
     .stdout.split("\0")
     .filter((path) => scanned(path, TOPS));
-  // A filter that matched nothing would pass with nothing read.
   expect(files.length).toBeGreaterThan(500);
   expect(files.some((path) => path.endsWith(".astro"))).toBe(true);
   const found = files.flatMap((path) =>

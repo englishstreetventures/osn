@@ -2,8 +2,6 @@ import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { isSafeCssColor } from "@cire/theme";
 import { Schema } from "effect";
 
-// ── Size limits ───────────────────────────────────────────────────────────────
-
 /**
  * The most rows one uploaded sheet may carry, and so the most households an
  * editor draft may carry: the two front doors admit the same wedding.
@@ -37,10 +35,8 @@ export const MAX_RUN_OF_SHOW_ITEMS = 40;
 /** The longest one run-of-show item's label may be, in characters. */
 export const MAX_RUN_OF_SHOW_LABEL = 200;
 
-/** A 24-hour wall clock, `HH:MM`: hours 00–23, minutes 00–59. */
 const CLOCK_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
-/** A check that a string is at most {@link MAX_CELL_LENGTH} characters. */
 const withinCell = (field: string) =>
   Schema.makeFilter((s: string) =>
     s.length <= MAX_CELL_LENGTH
@@ -48,10 +44,7 @@ const withinCell = (field: string) =>
       : `${field} must be at most ${MAX_CELL_LENGTH} characters`,
   );
 
-/** A string of at most {@link MAX_CELL_LENGTH} characters. */
 const BoundedText = (field: string) => Schema.String.check(withinCell(field));
-
-// ── Parsed sheet shapes ───────────────────────────────────────────────────────
 
 /**
  * One dress-code swatch. The colour must pass the same allow-list the guest
@@ -112,10 +105,6 @@ export const ParsedEvent = Schema.Struct({
    * update rather than remove+create.
    */
   id: Schema.optional(Schema.String),
-  // Name, Start, End and timezone are held to the cell cap here and no more.
-  // An editor save is held to their rules only where it changes one or adds an
-  // event (`refusedEventFields`, applied by `diffAgainstDb`): only the diff
-  // sees the stored row a field may equal. The sheet door's parser checks them.
   name: BoundedText("name"),
   startAt: BoundedText("startAt"),
   /** Optional in the sheet; "" ⇒ no stated end (matches the DB's "" sentinel). */
@@ -164,13 +153,8 @@ export const ParsedEvent = Schema.Struct({
 });
 export type ParsedEvent = Schema.Schema.Type<typeof ParsedEvent>;
 
-/** The longest raw `email` / `emailExpected` the editor door accepts. */
 const MAX_RAW_EMAIL_LENGTH = 1024;
 
-/**
- * A guest's address as the editor sends it: `""` (none) or a string that is
- * one address once normalised. Validation only; the diff normalises.
- */
 const DraftEmail = Schema.String.check(
   Schema.makeFilter((s) =>
     s.length <= MAX_RAW_EMAIL_LENGTH &&
@@ -181,29 +165,12 @@ const DraftEmail = Schema.String.check(
 );
 
 const ParsedGuest = Schema.Struct({
-  /** Optional stable id from the `Guest ID` fidelity column (E2). Absent ⇒
-   *  match by `(family, firstName)` as today; present ⇒ match by id, so a
-   *  first-name fix is an update, not remove+create. */
   id: Schema.optional(Schema.String),
   firstName: BoundedText("firstName"),
   lastName: BoundedText("lastName"),
-  /** Optional informal name for the single-guest greeting; null ⇒ use firstName. */
   nickname: Schema.NullOr(BoundedText("nickname")),
-  /** Names of events the guest is invited to. */
   eventNames: Schema.Array(Schema.String),
-  /**
-   * The guest's address. ABSENT leaves the stored address as it is (a sheet
-   * without the `Guest Email` column, an editor row the organiser did not
-   * touch); `null` or `""` clears it; a string sets it. Who supplied an
-   * address is never on the wire: an address set here is the organiser's,
-   * under their attestation at apply.
-   */
   email: Schema.optional(Schema.NullOr(DraftEmail)),
-  /**
-   * The address the editor loaded for this guest, sent with `email`. The
-   * write happens only while the stored address still equals it, so an
-   * address a guest saved since the editor loaded is never overwritten.
-   */
   emailExpected: Schema.optional(
     Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_RAW_EMAIL_LENGTH))),
   ),
@@ -278,8 +245,6 @@ export interface DesiredFamily extends Omit<ParsedFamily, "guests"> {
   readonly source?: Provenance;
 }
 
-// ── Desired state ─────────────────────────────────────────────────────────────
-
 /**
  * The canonical desired-state both front doors of the reconcile pipeline funnel
  * into (see [[guest-event-editor]] §3). The CSV parser produces it (ids absent
@@ -315,8 +280,6 @@ export type DesiredState = Schema.Schema.Type<typeof DesiredState>;
  */
 export const ChangeScope = Schema.Literals(["both", "events", "guests"]);
 export type ChangeScope = Schema.Schema.Type<typeof ChangeScope>;
-
-// ── Diff plan ─────────────────────────────────────────────────────────────────
 
 export const EventCreate = Schema.Struct({
   id: Schema.String,
@@ -502,8 +465,6 @@ export const ImportSummary = Schema.Struct({
   guestsRemoved: Schema.Number,
 });
 export type ImportSummary = Schema.Schema.Type<typeof ImportSummary>;
-
-// ── Request bodies ────────────────────────────────────────────────────────────
 
 const PreviewBody = Schema.Struct({
   eventsCsv: Schema.String,

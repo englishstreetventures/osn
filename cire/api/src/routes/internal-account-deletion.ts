@@ -1,30 +1,3 @@
-/**
- * osn-api's two account-deletion calls (`osn/api/src/services/deletion-apps.ts`
- * holds the contract): what an account's deletion would leave open in cire,
- * and the erasure itself once the account's window has passed. The work is
- * `services/account-erasure.ts`.
- *
- * Authenticated by ARC alone (`lib/osn-arc.ts`): a token osn-api signed for
- * `cire-api`, each call with its own scope. Mounted before the app's CSRF
- * origin guard: a server-to-server POST carries no browser `Origin`. No rate
- * limit, as on Pulse's and Zap's receivers: osn-api's calls are bounded by its
- * own per-run cap and per-person limits, and a refused token costs a decode
- * and at most one cached fetch of a public key set. The body is read by hand
- * after the token is checked, so a refused caller costs no parse.
- *
- * The erasure's one email — to the remaining owners of a wedding whose payout
- * account holder it took — is sent from here, through the hook the service
- * calls as each wedding's batch commits, and after the response where the
- * request has `waitUntil`. It goes once to each owner, per wedding and
- * account: a mark in the deletion-record bucket, read before the send and
- * written after it with a keyed digest of each owner told, outlasts for its
- * 31 days a restore of this database that puts the seat back for the next call
- * (`lib/owner-notice-markers.ts`). A caller of the service that
- * passes no hook mails no one, which is how a replay of recorded erasures after
- * a database restore, not built yet, and an operator's later run of an
- * erasure must call it (englishstreetventures/osn#2541,
- * `services/account-erasure.ts`).
- */
 import {
   type DeletionRecord,
   type DeletionRecordStore,
@@ -50,10 +23,8 @@ import { metricAccountDeletionErasure, metricAccountDeletionPreview } from "../m
 import { runCire } from "../observability";
 import { accountErasureService, erasureProgress } from "../services/account-erasure";
 
-/** Most profile ids one call may name, as on Zap's receiver. */
 const MAX_PROFILE_IDS = 100;
 
-/** Most answers one erasure call may carry. */
 const MAX_CHOICES = 500;
 
 const ProfileId = Schema.String.check(
@@ -167,7 +138,6 @@ export const createInternalAccountDeletionRoutes = (
         metricAccountDeletionPreview("ok");
         return { openActions: result.openActions };
       },
-      // Sentinel parse hook: the body is read by hand once the token checks.
       { parse: () => ({}) },
     )
     .post(
@@ -182,14 +152,8 @@ export const createInternalAccountDeletionRoutes = (
         const decoded = Schema.decodeUnknownOption(ErasureBody)(raw);
         if (Option.isNone(decoded)) return badRequest(set);
         const body = decoded.value;
-        // The answers change nothing cire does (`services/account-erasure.ts`);
-        // they are checked against the contract and go no further.
         if (Object.keys(body.choices ?? {}).length > MAX_CHOICES) return badRequest(set);
 
-        // The remaining owners of a wedding whose payout account holder this
-        // call takes are told as that wedding's batch commits, once per
-        // wedding and account. The email and its mark never fail the call and
-        // never touch its record.
         const onPayoutHolderLeft = ownerNotices
           ? (weddingId: string) =>
               dispatchNotice(
@@ -204,10 +168,6 @@ export const createInternalAccountDeletionRoutes = (
                   .pipe(Effect.provideService(DbService, db)),
               )
           : undefined;
-        // Recorded before anything is erased; a record that cannot be written
-        // erases nothing and answers 503, and osn-api calls again on its next
-        // pass. Once the call returns, the record says what it did, which is
-        // all a replay applies, a failure part way included.
         const erasure = {
           v: 1,
           kind: "account_erased",
@@ -225,8 +185,6 @@ export const createInternalAccountDeletionRoutes = (
                 progress,
               )
               .pipe(
-                // A failure, a defect or an interruption: what the call did
-                // before it stopped, and the batch it had sent.
                 Effect.onError(() =>
                   settleDeletionRecord(records, written, {
                     ...erasure,
@@ -263,7 +221,6 @@ export const createInternalAccountDeletionRoutes = (
           return { error: "internal_error" };
         }
         if (result.status === "not_finished") {
-          // osn-api leaves cire's mark pending and calls again on its next pass.
           metricAccountDeletionErasure("not_finished");
           set.status = 503;
           return { error: "not_finished" };

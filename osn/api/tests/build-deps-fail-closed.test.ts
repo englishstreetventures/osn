@@ -23,22 +23,6 @@ import { createFakeNamespace } from "./helpers/coordination-namespace";
 import { createTestLayer } from "./helpers/db";
 import { userTierBindings } from "./helpers/rate-limit-bindings";
 
-/**
- * Non-local fail-closed guards: each case below asserts that a misconfigured
- * non-local deployment refuses to boot rather than falling back to a weaker
- * dev posture.
- *
- *   loadJwtKeyPair         — missing JWT keys in non-local ⇒ throw.
- *   buildAppDeps           — short/absent OSN_SESSION_IP_PEPPER ⇒ throw.
- *   handler.fetch          — no COORDINATION binding in any tier ⇒ 503.
- *   parseTrustedProxyCount — malformed counts ⇒ throw.
- */
-
-// A REAL ES256 JWK pair (base64-encoded JWK JSON, exactly the wrangler-secret
-// shape) generated once so the pepper / email guards are what fire — not a
-// JWK-import failure. `loadJwtKeyPair` runs BEFORE those guards and calls
-// `importKeyFromJwk`, which rejects a malformed JWK, so the fixture must be a
-// genuine key.
 let privB64 = "";
 let pubB64 = "";
 const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString("base64");
@@ -112,11 +96,6 @@ describe("buildAppDeps OSN_ORIGIN non-local guard", () => {
 });
 
 describe("buildAppDeps TOTP-encryption-key non-local guard", () => {
-  // Deliberately declared AFTER the OSN_ORIGIN and pairwise-salt guards, and
-  // the boot check is ordered to match: those tests supply no TOTP key, so a
-  // check placed earlier would make them assert the wrong error.
-  // A function, not a const: `privB64` / `pubB64` are filled in by `beforeAll`,
-  // which runs after the describe body is evaluated.
   const nonLocalEnv = () => ({
     OSN_ENV: "production",
     OSN_ISSUER_URL: "https://api.osn.test",
@@ -132,16 +111,12 @@ describe("buildAppDeps TOTP-encryption-key non-local guard", () => {
   });
 
   it("throws in non-local when OSN_TOTP_ENCRYPTION_KEY is absent", async () => {
-    // Storing a second factor in plain text is not an option, so a deployed
-    // tier without the key refuses to boot rather than degrading.
     await expect(buildAppDeps(nonLocalEnv(), nonLocalParts())).rejects.toThrow(
       /OSN_TOTP_ENCRYPTION_KEY must be set to 32 base64-encoded random bytes/,
     );
   });
 
   it("throws in EVERY tier when the key is the wrong length", async () => {
-    // Not just deployed ones: a mistyped key must be loud where it is set,
-    // rather than quiet until somebody tries to enrol.
     await expect(
       buildAppDeps(
         { OSN_TOTP_ENCRYPTION_KEY: Buffer.from("short").toString("base64") },
@@ -164,7 +139,6 @@ describe("buildAppDeps TOTP-encryption-key non-local guard", () => {
       },
       nonLocalParts(),
     );
-    // One key, at the version the column defaults to.
     expect(built.deps.authConfig.totpEncryptionKeys?.size).toBe(1);
     expect([...(built.deps.authConfig.totpEncryptionKeys?.keys() ?? [])]).toEqual([
       TOTP_KEY_VERSION,
@@ -172,20 +146,11 @@ describe("buildAppDeps TOTP-encryption-key non-local guard", () => {
   });
 
   it("boots in LOCAL with no key at all, using an ephemeral one", async () => {
-    // Same bargain the ephemeral JWT pair already makes: the devloop needs no
-    // provisioned secret, and credentials enrolled locally stop decrypting
-    // after a restart.
     const built = await buildAppDeps({}, nonLocalParts());
     expect(built.deps.authConfig.totpEncryptionKeys?.size).toBe(1);
   });
 
   it("carries BOTH keys when the previous one is set, current above previous", async () => {
-    // The argument order of `createTotpKeyRing(current, previous)` cannot be
-    // checked by the compiler — both parameters are `CryptoKey` — and swapping
-    // them is silently catastrophic: every new credential would be written
-    // under the OUTGOING key, the drain would appear to complete, and deleting
-    // the old secret would then destroy the lot. So this asserts which key
-    // ended up current by using it, not by trusting the slot numbers.
     const current = Buffer.from("c".repeat(32)).toString("base64");
     const previous = Buffer.from("p".repeat(32)).toString("base64");
     const built = await buildAppDeps(
@@ -205,7 +170,6 @@ describe("buildAppDeps TOTP-encryption-key non-local guard", () => {
     ]);
 
     const row = await encryptTotpSecret(ring ?? new Map(), "acc_ring", new Uint8Array(20).fill(3));
-    // A ring holding only OSN_TOTP_ENCRYPTION_KEY must open it...
     await expect(
       decryptTotpSecret(createTotpKeyRing(await importTotpEncryptionKey(current)), "acc_ring", {
         secretCiphertext: row.ciphertext,
@@ -213,7 +177,6 @@ describe("buildAppDeps TOTP-encryption-key non-local guard", () => {
         keyVersion: row.keyVersion,
       }),
     ).resolves.toBeDefined();
-    // ...and one holding only the PREVIOUS key must not.
     await expect(
       decryptTotpSecret(createTotpKeyRing(await importTotpEncryptionKey(previous)), "acc_ring", {
         secretCiphertext: row.ciphertext,
@@ -224,10 +187,6 @@ describe("buildAppDeps TOTP-encryption-key non-local guard", () => {
   });
 
   it("throws when the PREVIOUS key is present but malformed, naming that variable", async () => {
-    // Optional, not lenient. Booting on past a bad previous key would leave
-    // every credential not yet re-encrypted silently unverifiable while the
-    // rotation looked staged. The message must name `_PREVIOUS`, or the
-    // operator checks the wrong secret during a rotation.
     await expect(
       buildAppDeps(
         {
@@ -276,7 +235,6 @@ describe("buildAppDeps session-IP-pepper non-local guard", () => {
   });
 });
 
-// No per-isolate stand-in is safe for the shared stores, in any tier.
 describe("handler.fetch without the COORDINATION binding", () => {
   const deployedEnv = (tier: string): Env => ({
     OSN_ENV: tier,
@@ -295,7 +253,6 @@ describe("handler.fetch without the COORDINATION binding", () => {
     CLOUDFLARE_ACCOUNT_ID: "acct",
     CLOUDFLARE_EMAIL_API_TOKEN: "tok",
     ...userTierBindings(),
-    // COORDINATION deliberately absent.
   });
 
   it.each([
@@ -320,8 +277,6 @@ describe("handler.fetch without the COORDINATION binding", () => {
 });
 
 describe("buildAll email fail-closed + degraded opt-in (non-local)", () => {
-  // Shared non-local env with every OTHER guard satisfied so the EMAIL guard is
-  // the one under test. CF creds + OSN_EMAIL_OPTIONAL are toggled per case.
   function emailEnv(over: Partial<Env>): Env {
     return {
       OSN_ENV: "production",
@@ -356,7 +311,6 @@ describe("buildAll email fail-closed + degraded opt-in (non-local)", () => {
       new Request("https://api.osn.test/"),
       emailEnv({ OSN_EMAIL_OPTIONAL: "true" }),
     );
-    // Boots degraded — the root route answers instead of a misconfig 503.
     expect(res.status).toBe(200);
     const json = (await res.json()) as { status: string; service: string };
     expect(json.status).toBe("ok");
@@ -364,8 +318,6 @@ describe("buildAll email fail-closed + degraded opt-in (non-local)", () => {
   });
 });
 
-// Every app refuses osn-api's ARC calls whose key id carries no MAC under the
-// kid secret, so a deployed tier without a usable one refuses to serve at all.
 describe("handler.fetch without a usable OSN_ARC_KID_SECRET", () => {
   const kidEnv = (kidSecret: string | undefined): Env =>
     ({
@@ -398,7 +350,6 @@ describe("handler.fetch without a usable OSN_ARC_KID_SECRET", () => {
     const json = (await res.json()) as { error: string };
     expect(json.error).toMatch(/^Worker misconfigured: /);
     expect(json.error).toMatch(message);
-    // Neither the kid secret's value nor the service secret's.
     expect(json.error).not.toContain("k".repeat(31));
     expect(json.error).not.toContain("i".repeat(32));
   });

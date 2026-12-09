@@ -19,7 +19,6 @@ export const createSettingsRoutes = (
   verification: OsnTokenVerification = DEFAULT_VERIFICATION,
   _testKey?: CryptoKey,
 ) => {
-  // Layer graph built once per factory (convention: see osn/api/src/lib/route-runtime.ts) — not per request.
   const runtime = ManagedRuntime.make(dbLayer);
   const resolveCaller = makeCallerResolver({ runtime, verification, testKey: _testKey });
   return new Elysia({ prefix: "/me" }).patch(

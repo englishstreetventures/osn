@@ -1,7 +1,3 @@
-// Runs the real script as a subprocess against a fixture repository, pointed
-// at it with PLAYWRIGHT_PINS_ROOT, the way `bun run check:playwright-pins` and
-// the `script-tests` CI job invoke it. The last test runs it against this repo.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

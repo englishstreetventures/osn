@@ -1,12 +1,4 @@
 #!/usr/bin/env bun
-/**
- * The plan guard for the cire stack's production plan: `bun run plan:guard --
- * --log <alchemy log> --out <record.json> --domains <live domains.json>
- * --live <live.json> [--approved <record.json>] [--scheduled]`.
- * `runPlanGuardCli` in @shared/infra holds the rules; this names the stack's
- * resources, the host its declaration gives each Worker, and its adopted
- * resources as declared.
- */
 import { runPlanGuardCli } from "@shared/infra";
 
 import {

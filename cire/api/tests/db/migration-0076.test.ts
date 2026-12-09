@@ -5,15 +5,6 @@ import { join } from "node:path";
 
 import { databaseBefore } from "../test-helpers/archived-chain";
 
-// Data proof for migration 0076, which moves ownership off
-// `weddings.owner_osn_profile_id` and onto `wedding_hosts` as `owner` seats.
-// Structural lockstep is ddl-lockstep.test.ts's job; what this replays is the
-// one thing a structural diff cannot see — what becomes of the weddings, seats
-// and guest data that already exist when the column goes.
-//
-// Reads cire/db/migrations-archive/: the live baseline already contains this
-// migration, and replaying history is the point here. The D1 replay of the same
-// file is in d1-integration.test.ts.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 
 const MIG_0076 = "0076_wedding_owners.sql";
@@ -42,12 +33,6 @@ const seats = (db: Database): Seat[] =>
     )
     .all() as Seat[];
 
-/**
- * The database as 0076 finds it, under enforced foreign keys: two weddings,
- * one with a co-host and a household that has replied, and one whose owner
- * also holds a seat on it — which no API path writes, but nothing in the schema
- * forbids either.
- */
 function beforeMigration(): Database {
   const db = databaseBefore(MIG_0076, { foreignKeys: true });
   db.exec(`
@@ -178,8 +163,6 @@ describe("migration 0076 — wedding owners become seats", () => {
       .filter(Boolean);
     expect(chunks).toHaveLength(3);
     for (const chunk of chunks) expect(chunk.replace(/;$/, "")).not.toContain(";");
-    // A copy-and-swap drops `weddings`, which under D1's enforced foreign keys
-    // deletes every child row of every wedding.
     expect(text).not.toContain("__new_weddings");
     expect(text).not.toMatch(/DROP TABLE/i);
   });

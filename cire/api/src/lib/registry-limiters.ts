@@ -18,12 +18,6 @@ type RegistryLimiterOptions = Pick<
   "registryPreviewLimiter" | "registryImageLimiter" | "registryThumbLimiter"
 >;
 
-/**
- * A limiter for a deployed tier whose binding is missing. Every call logs the
- * misconfiguration and throws {@link RateLimiterUnbound}, which the per-user
- * middleware answers with 503. Counting in memory instead would count per
- * isolate, a bound the caller widens by spreading requests across isolates.
- */
 function unboundLimiter(binding: keyof RegistryLimiterBindings): RateLimiterBackend {
   return {
     async check() {

@@ -6,15 +6,6 @@ import { OsnAuth } from "../src/service";
 import { createEphemeralStorage } from "../src/storage";
 import { isPendingDeletionToken } from "../src/tokens";
 
-/**
- * A session of an account whose deletion is pending mints access tokens with
- * the audience `osn-pending-deletion`, which every route but the deletion
- * status, the export and the restore refuses with 401. Such a 401 says the
- * route will not serve the session, not that the session has ended: the
- * runtime keeps it, and tells its listeners when the audience it holds
- * changes. One test per way that can go wrong (NEW-FEAT.md, client tests 1–3).
- */
-
 const ISSUER = "https://osn.example.com";
 const API = `${ISSUER}/graph/connections`;
 const KEY = "@osn/client:account_session";
@@ -29,7 +20,6 @@ afterEach(() => {
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 let minted = 0;
-/** An unsigned JWT with `aud`: the client reads its claims without verifying. */
 function jwt(aud: string): string {
   minted += 1;
   const enc = (o: object) =>
@@ -43,11 +33,9 @@ const json = (status: number, body: unknown = {}) =>
     headers: { "content-type": "application/json" },
   });
 
-/** What `/token` answers: a fresh token on `aud`. */
 const grantOn = (aud: string) =>
   json(200, { access_token: jwt(aud), token_type: "Bearer", expires_in: 300 });
 
-/** A signed-in page holding a token on `held`, whose `/token` mints on `renewed` and whose route answers `api`. */
 async function page(held: string, renewed: string, api: (bearerAud: string) => Response) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -89,8 +77,6 @@ describe("isPendingDeletionToken", () => {
 
 describe("authFetch with a pending-deletion session", () => {
   it("1: an ordinary token refused, renewed onto the pending audience and refused again, keeps the session and says it is pending", async () => {
-    // The device that just asked for the deletion, or another tab of the
-    // account: its ordinary token is refused once the account is tombstoned.
     const p = await page(ORDINARY, PENDING, () => json(401, { error: "unauthorized" }));
 
     const res = await p.runtime.authFetch(API);

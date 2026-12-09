@@ -1,21 +1,3 @@
-/**
- * The emailed-link request under writes that land together: two people
- * acting on one link at once, a Resend landing between a read and its write,
- * and the tab's claim landing between a wrong pick's read and its delete.
- * A store call here can be held until the test releases it, as a round trip
- * can be slow: its answer held after it ran, or a swap held before it runs.
- * Other calls then land in a set order, whatever the machine's load, and
- * every call still runs in full.
- *
- * Then a request the tab's poll has claimed, whose finish failed part way:
- * the next poll finishes it on the same account, and nothing else that can
- * reach the request ends it or frees its address meanwhile.
- *
- * And a send that cannot read the accounts table, which mails nothing.
- *
- * And where the waiting screen's number falls among the sorted candidates.
- */
-
 import { it, expect, describe } from "@effect/vitest";
 import type { CoordinationNamespace, CoordinationOp } from "@shared/coordination";
 import { makeLogEmailLive } from "@shared/email";
@@ -47,10 +29,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** One store call held until released. */
 interface Held {
   readonly op: CoordinationOp;
-  /** `before`: held before the call runs. `after`: it ran, and its answer is held. */
   readonly when: "before" | "after";
   readonly arrived: () => void;
   readonly gate: Promise<void>;
@@ -68,10 +48,6 @@ const OPS: readonly CoordinationOp[] = [
   "swap",
 ];
 
-/**
- * `ns` with the call `next(op, when)` hands over held at that point, on a
- * request's `email_link` object; every other call goes straight through.
- */
 function holdingCalls(
   ns: CoordinationNamespace,
   next: (op: CoordinationOp, when: Held["when"]) => Held | null,
@@ -126,7 +102,6 @@ function harness() {
   const db = createTestLayerWithSqlite();
   const layer = Layer.merge(db.layer, email.layer);
 
-  /** A sign-up begun for a free `address`, and the link mailed for it. */
   const begun = (address: string, handle: string) =>
     Effect.gen(function* () {
       const answer = yield* settle(auth.beginRegistration(address, handle, "1990-01-01"));
@@ -137,7 +112,6 @@ function harness() {
       return { ...answer, link };
     });
 
-  /** Rows in `table` whose `column` is `value`. */
   const rows = (table: "accounts" | "sessions", column: string, value: string): number =>
     (
       db.sqlite.query(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`).get(value) as {
@@ -164,41 +138,25 @@ function harness() {
     fake,
     layer,
     recorded: () => email.recorded(),
-    /**
-     * Holds the next swap on a request's entry before it runs. `reached`
-     * waits until that swap has been made; `release` lets it run.
-     */
     holdNextSwap: () => hold("swap", "before"),
-    /**
-     * Lets the next `op` on a request's entry run, and holds its answer: the
-     * caller learns what the store held then only once `release` runs.
-     * `reached` waits until the call has run.
-     */
     holdNextAnswer: (op: CoordinationOp) => hold(op, "after"),
-    /** The request's entry as the store holds it. */
     entry: (requestId: string) =>
       Effect.promise(() => bundle.ceremonyStores.emailLinks.get(requestId)),
-    /** Overwrites the request's entry, for a stored shape no route writes. */
     putEntry: (requestId: string, value: unknown) =>
       Effect.promise(() =>
         bundle.ceremonyStores.emailLinks.set(requestId, value as never, 600_000),
       ),
-    /** The sign-up parked at `address`. */
     parked: (address: string) =>
       Effect.promise(() => bundle.ceremonyStores.pendingRegistrations.get(address)),
-    /** Removes the sign-up parked at `address`, as its expiry would. */
     dropParked: (address: string) =>
       Effect.promise(() => bundle.ceremonyStores.pendingRegistrations.delete(address)),
-    /** Account rows holding `address`. */
     accounts: (address: string) => rows("accounts", "email", address),
-    /** Session rows of the account holding `address`. */
     sessions: (address: string) => {
       const account = db.sqlite.query("SELECT id FROM accounts WHERE email = ?").get(address) as {
         id: string;
       } | null;
       return account ? rows("sessions", "account_id", account.id) : 0;
     },
-    /** Wrong picks counted against any address so far. */
     strikes: () =>
       fake.calls.filter(
         (call) => call.store === "registration_link_lockout" && call.op === "increment",
@@ -209,7 +167,6 @@ function harness() {
 
 type Harness = ReturnType<typeof harness>;
 
-/** Makes every `sessions` insert fail, as a database fault would, until `allow()`. */
 const refuseSessions = (h: Harness) => {
   h.db.sqlite.run(`
     CREATE TRIGGER refuse_sessions BEFORE INSERT ON sessions
@@ -218,11 +175,6 @@ const refuseSessions = (h: Harness) => {
   return { allow: () => h.db.sqlite.run("DROP TRIGGER refuse_sessions") };
 };
 
-/**
- * A sign-up whose link was confirmed and whose first poll failed after its
- * account and profile committed: the session's insert refused. The request
- * stays claimed for the tab, and the account has no session yet.
- */
 const claimedAfterFault = (h: Harness, address: string, handle: string) =>
   Effect.gen(function* () {
     const s = yield* h.begun(address, handle);
@@ -240,7 +192,6 @@ const claimedAfterFault = (h: Harness, address: string, handle: string) =>
     return s;
   });
 
-/** A two-digit candidate that is not `code`. */
 const wrongPick = (code: string) => String(Number(code) === 99 ? 10 : Number(code) + 1);
 
 describe("a right pick and a decline at once", () => {
@@ -249,9 +200,6 @@ describe("a right pick and a decline at once", () => {
     const address = "race-decline@example.com";
     return Effect.gen(function* () {
       const s = yield* h.begun(address, "racedecline");
-      // The right pick reads the pending request and hears back only after
-      // the decline has finished; its swap then loses and re-reads the
-      // declined entry.
       const held = h.holdNextAnswer("guess");
       const picking = yield* Effect.forkChild(
         settle(
@@ -277,7 +225,6 @@ describe("a right pick and a decline at once", () => {
       expect(yield* h.auth.emailLinkCandidates(s.requestId, s.link.linkSecret)).toEqual({
         status: "expired",
       });
-      // The tab that began is answered as for a request never mailed.
       expect(yield* settle(h.auth.registrationStatus(s.requestId, s.claimSecret))).toEqual({
         status: "pending",
         pairingCode: s.pairingCode,
@@ -293,9 +240,6 @@ describe("a right pick and a wrong pick at once", () => {
     const address = "race-wrong-right@example.com";
     return Effect.gen(function* () {
       const s = yield* h.begun(address, "racewrongright");
-      // The right pick reads the pending request and hears back only after
-      // the wrong pick has ended it; its swap then loses and re-reads the
-      // ended entry, which nothing confirms.
       const held = h.holdNextAnswer("guess");
       const picking = yield* Effect.forkChild(
         settle(
@@ -333,8 +277,6 @@ describe("a wrong pick's strike", () => {
     const h = harness();
     return Effect.gen(function* () {
       const s = yield* h.begun("race-wrong@example.com", "racewrong");
-      // The first guess reads the live request and hears back only after the
-      // second pick has ended it.
       const pick = { linkSecret: s.link.linkSecret, pairingPick: wrongPick(s.pairingCode) };
       const held = h.holdNextAnswer("guess");
       const first = yield* Effect.forkChild(settle(h.auth.confirmEmailLink(s.requestId, pick)));
@@ -358,8 +300,6 @@ describe("a wrong pick's strike", () => {
         linkSecret: s.link.linkSecret,
         pairingPick: s.pairingCode,
       });
-      // The wrong pick reads the confirmed request and hears back only after
-      // the poll has claimed and finished it.
       const held = h.holdNextAnswer("guess");
       const picking = yield* Effect.forkChild(
         settle(
@@ -391,7 +331,6 @@ describe("retiring a request that did not park", () => {
       const second = yield* settle(
         h.auth.beginRegistration(address, "releasesecond", "1990-01-01"),
       );
-      // The tab that began the second starts again for the same address.
       yield* settle(
         h.auth.beginRegistration(address, "releasesecond", "1990-01-01", undefined, {
           requestId: second.requestId,
@@ -472,8 +411,6 @@ describe("a write that loses its swap to a Resend", () => {
     const address = "lost-confirm@example.com";
     return Effect.gen(function* () {
       const s = yield* h.begun(address, "lostconfirm");
-      // The pick reads first and hears back last; the Resend's read and swap
-      // land in between.
       const held = h.holdNextAnswer("guess");
       const picking = yield* Effect.forkChild(
         settle(
@@ -493,7 +430,6 @@ describe("a write that loses its swap to a Resend", () => {
       const stored = yield* h.entry(s.requestId);
       expect(stored?.status).toBe("confirmed");
       expect(stored?.mailSecretHashes).toHaveLength(2);
-      // The Resend's link is kept: it reads the request as confirmed.
       const resentLink = linksTo(h.recorded(), address)[1]!;
       expect(
         yield* h.auth.confirmEmailLink(s.requestId, {
@@ -510,8 +446,6 @@ describe("a write that loses its swap to a Resend", () => {
     const h = harness();
     return Effect.gen(function* () {
       const s = yield* h.begun("lost-decline@example.com", "lostdecline");
-      // The decline reads first and hears back last; the Resend's read and
-      // swap land in between.
       const held = h.holdNextAnswer("guess");
       const declining = yield* Effect.forkChild(
         settle(
@@ -545,8 +479,6 @@ describe("a write that loses its swap to a Resend", () => {
     const address = "lost-resend@example.com";
     return Effect.gen(function* () {
       const s = yield* h.begun(address, "lostresend");
-      // Both Resends read before either writes: the first hears its read
-      // back only after the second has written.
       const held = h.holdNextAnswer("read");
       const first = yield* Effect.forkChild(
         settle(h.auth.resendRegistration(s.requestId, s.claimSecret)),
@@ -586,7 +518,6 @@ describe("a poll whose finish fails after the claim", () => {
         expect(done.status === "complete" && done.profileId).toBe(profile?.id);
         expect(h.accounts(address)).toBe(1);
         expect(h.sessions(address)).toBe(1);
-        // Delivered once: the request is spent.
         expect(yield* settle(h.auth.registrationStatus(s.requestId, s.claimSecret))).toEqual({
           status: "expired",
         });
@@ -605,8 +536,6 @@ describe("a poll whose finish fails after the claim", () => {
           linkSecret: s.link.linkSecret,
           pairingPick: s.pairingCode,
         });
-        // The rows are written, then the call reports a fault, as a batch whose
-        // answer was lost on the way back does.
         h.db.sqlite.run(`
         CREATE TRIGGER report_users_insert AFTER INSERT ON users
         BEGIN SELECT RAISE(FAIL, 'D1_ERROR: Network connection lost.'); END;
@@ -635,8 +564,6 @@ describe("a poll whose finish fails after the claim", () => {
         linkSecret: s.link.linkSecret,
         pairingPick: s.pairingCode,
       });
-      // The first poll's claim lands and its answer is held; the second poll
-      // reads the request in between.
       const held = h.holdNextAnswer("swap");
       const firstPoll = yield* Effect.forkChild(
         settle(h.auth.registrationStatus(s.requestId, s.claimSecret)),
@@ -662,8 +589,6 @@ describe("a poll whose finish fails after the claim", () => {
         linkSecret: s.link.linkSecret,
         pairingPick: s.pairingCode,
       });
-      // The insert fails, and so does every write to the request after the
-      // claim, so the poll cannot let go of it.
       h.db.sqlite.run(`
         CREATE TRIGGER refuse_accounts BEFORE INSERT ON accounts
         BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: accounts'); END;
@@ -812,8 +737,6 @@ describe("a request the tab's poll has claimed", () => {
         linkSecret: s.link.linkSecret,
         pairingPick: s.pairingCode,
       });
-      // The decline reads the confirmed request at once and hears back late;
-      // the poll claims it in between, and its finish fails.
       const fault = refuseSessions(h);
       const held = h.holdNextAnswer("guess");
       const declining = yield* Effect.forkChild(
@@ -845,9 +768,6 @@ describe("a request the tab's poll has claimed", () => {
     const address = "claimed-decline-twice@example.com";
     return Effect.gen(function* () {
       const s = yield* h.begun(address, "claimeddeclinetwice");
-      // The decline reads the pending request. A right pick confirms it before
-      // the decline's first swap runs, and the poll claims it, then fails,
-      // before its second.
       const first = h.holdNextSwap();
       const declining = yield* Effect.forkChild(
         h.auth.confirmEmailLink(s.requestId, {
@@ -982,8 +902,6 @@ describe("a poll that overran its hold", () => {
         linkSecret: s.link.linkSecret,
         pairingPick: s.pairingCode,
       });
-      // The first poll's claim lands and its answer is held. Meanwhile its
-      // hold passes, and a second poll takes the request over.
       const held = h.holdNextAnswer("swap");
       const firstPoll = yield* Effect.forkChild(
         settle(h.auth.registrationStatus(s.requestId, s.claimSecret)),
@@ -1012,8 +930,6 @@ describe("a claimed request whose pending entry was freed", () => {
         linkSecret: s.link.linkSecret,
         pairingPick: s.pairingCode,
       });
-      // The poll claims the request and its finish fails; the pending entry
-      // then goes (it expired, or the store lost it).
       const fault = refuseSessions(h);
       yield* Effect.result(settle(h.auth.registrationStatus(s.requestId, s.claimSecret)));
       fault.allow();
@@ -1027,13 +943,6 @@ describe("a claimed request whose pending entry was freed", () => {
   });
 });
 
-/**
- * The confirm page's candidates come sorted ascending, and the begin draws the
- * waiting screen's number uniformly from them, so the number's place in the
- * list is uniform and the order says nothing about which one is right. Hosts
- * pass the list on as given. The draw reads `crypto.getRandomValues`, which
- * takes no seed, so this counts many begins against a wide band.
- */
 describe("the waiting screen's number among the sorted candidates", () => {
   it.live(
     "takes each of the five places about equally often over 2000 begins: unseeded, so each count is held to 400 ± 100, over five standard deviations",
@@ -1054,8 +963,6 @@ describe("the waiting screen's number among the sorted candidates", () => {
           expect(place).toBeGreaterThanOrEqual(0);
           places[place]! += 1;
         }
-        // Each count is binomial over 2000 tries at one in five: mean 400,
-        // standard deviation 17.9.
         for (const count of places) {
           expect(count).toBeGreaterThanOrEqual(300);
           expect(count).toBeLessThanOrEqual(500);

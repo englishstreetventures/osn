@@ -15,7 +15,6 @@ export type StepUpRequest = {
   title?: string;
 } & StepUpCause;
 
-/** An open ask: what the sheet says, kept apart from the wait it ends. */
 interface Pending {
   request: StepUpRequest;
   resolve: (token: string | null) => void;
@@ -43,8 +42,6 @@ export interface StepUp {
  */
 export function createStepUp(): StepUp {
   const [pending, setPending] = createSignal<Pending | null>(null);
-  // A screen that goes while its sheet is open ends the wait as a close, so
-  // nothing that awaits it is left hanging.
   onCleanup(() => pending()?.resolve(null));
 
   const ask = (request: StepUpRequest) =>
@@ -53,7 +50,6 @@ export function createStepUp(): StepUp {
         resolve(null);
         return;
       }
-      // A copy, so a caller that changes its object later changes nothing here.
       setPending({ request: { ...request }, resolve });
     });
 

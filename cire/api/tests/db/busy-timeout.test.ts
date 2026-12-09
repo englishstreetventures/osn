@@ -7,14 +7,6 @@ import { join } from "node:path";
 
 import { createDb } from "../../src/db/setup";
 
-// The local server opens its database file with `createDb`, and the E2E stack's
-// fixtures read and write that file from other processes. Local files use the
-// rollback journal, so a reader's lock refuses a commit; a write sent while
-// another process holds a read transaction must wait for it rather than fail
-// with `database is locked`. The holder keeps its lock for a second and the
-// write is sent inside that second. A write sent after the second passes either
-// way, so a slow machine can only make this test weaker for one run, never red.
-
 let dir: string;
 let dbPath: string;
 
@@ -43,12 +35,6 @@ describe("createDb on a file", () => {
   });
 });
 
-/**
- * Starts a second process that opens `path`, begins a read transaction and
- * holds its lock for `holdMs`. Resolves once the lock is held; `released`
- * settles when the process has let it go and exited. The promise sits inside an
- * object because an async function that returns a promise waits for it.
- */
 async function holdReadLock(
   path: string,
   holdMs: number,

@@ -2,14 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { localBillingBinding } from "../../src/lib/local-billing";
 
-/**
- * The Bun dev server can answer the `BILLING` binding from a stand-in over
- * HTTP. Every call carries an organisation's customer reference, so the
- * override is refused unless it names this machine, and a failed answer
- * reaches the drain as a failure, never as an answer. The E2E suite runs the
- * forward itself (`tools/e2e/src/billing.ts`).
- */
-
 let stopServer: (() => Promise<void>) | null = null;
 afterEach(async () => {
   await stopServer?.();

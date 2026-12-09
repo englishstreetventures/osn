@@ -31,11 +31,7 @@ export function createCopy(refused: string): Copy {
   const [said, setSaid] = createSignal("");
   const [failure, setFailure] = createSignal<string | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // VoiceOver skips a message the same as the last it read, even with the
-  // region emptied between: a no-break space makes each one new.
   let last = "";
-  // Only the latest press speaks: an earlier write landing after it says
-  // nothing, so its timer never cuts the latest "Copied" short.
   let presses = 0;
 
   function reset() {
@@ -51,7 +47,6 @@ export function createCopy(refused: string): Copy {
     const press = ++presses;
     const speaks = () => press === presses && stillShown();
     try {
-      // A browser with no clipboard API throws here too, into the same line.
       await navigator.clipboard.writeText(text);
     } catch {
       if (speaks()) setFailure(refused);

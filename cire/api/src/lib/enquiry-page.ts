@@ -1,18 +1,8 @@
-/**
- * One page of an enquiry inbox, as the two inbox routes take it from the query
- * string: `?limit=` and `?cursor=`.
- *
- * Both inboxes list newest first by `(last_message_at, id)`, and a cursor is
- * the last row's pair. `last_message_at` holds epoch seconds, so two enquiries
- * often share one; `id` decides between them, which is what lets a page start
- * exactly where the previous one stopped.
- */
 import { epochSeconds } from "../db/live-wedding";
 
 /** The most enquiries one page holds, and the page size when the request names none. */
 export const ENQUIRY_PAGE_MAX = 50;
 
-/** Longer than any cursor this API writes: ten digits, a dot, and an `enq_<uuid>` id. */
 const MAX_CURSOR_LENGTH = 200;
 
 /** The last row of the previous page. `lastMessageAt` is in epoch seconds, the column's unit. */
@@ -51,7 +41,6 @@ interface EnquiryPageQuery {
   cursor?: unknown;
 }
 
-/** Says only "an object"; the parse below does the checking. */
 function isEnquiryPageQuery(value: unknown): value is EnquiryPageQuery {
   return typeof value === "object" && value !== null;
 }

@@ -16,18 +16,8 @@ import {
 import { applyTransitions, DatabaseError, NotEventOwner, ValidationError } from "./events";
 
 /** Hard cap on how many instance rows a single series can materialize. */
-export const MAX_SERIES_INSTANCES = 260; // weekly × 5yr
+export const MAX_SERIES_INSTANCES = 260;
 
-/**
- * Iteration ceiling for `expandRRule`'s walk. Was 10,000, which let a
- * pathological rule allocate ~70k `Date`s before giving up.
- *
- * `MAX_SERIES_INSTANCES` is the right number and cannot truncate a legitimate
- * expansion: past the first step every iteration either emits an instance or
- * returns, so the loop reaches `targetCount` — itself capped at
- * `MAX_SERIES_INSTANCES` — before this valve can fire. It exists to bound a
- * future edit that breaks that property, not to shape today's output.
- */
 const MAX_EXPANSION_STEPS = MAX_SERIES_INSTANCES;
 
 class SeriesNotFound extends Data.TaggedError("SeriesNotFound")<{
@@ -43,12 +33,6 @@ class SeriesRRuleInvalid extends Data.TaggedError("SeriesRRuleInvalid")<{
   readonly message: string;
 }> {}
 
-// ---------------------------------------------------------------------------
-// Reduced-grammar RRULE parser + expander
-// ---------------------------------------------------------------------------
-
-// Keyed by a value that is open at runtime (see the `??` fallback at the
-// read site), so the contract is an index signature, not a closed union.
 interface WeekdayIndex {
   readonly [code: string]: number;
 }
@@ -58,7 +42,7 @@ const WEEKDAY_INDEX: WeekdayIndex = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, 
 interface ParsedRRule {
   freq: "WEEKLY" | "MONTHLY";
   interval: number;
-  byDay: number[] | null; // day-of-week indices 0..6; null = derive from dtstart
+  byDay: number[] | null;
   count: number | null;
   until: Date | null;
 }
@@ -231,15 +215,10 @@ export const expandRRule = (rule: ParsedRRule, dtstart: Date, maxThrough: Date):
 
   const out: Date[] = [];
 
-  // Nothing can land in an empty window. Worth stating rather than leaving to
-  // the loops: `extend_window` computes `maxThrough` as now + 90 days, so a
-  // series starting further out than that arrives here with `upper < dtstart`
-  // on every sweep — a routine input, not a malformed one.
   if (upper.getTime() < dtstart.getTime()) return out;
 
   if (rule.freq === "WEEKLY") {
     const daysOfWeek = rule.byDay ?? [dtstart.getUTCDay()];
-    // Anchor on the Sunday of the dtstart week.
     const weekStart = new Date(dtstart);
     weekStart.setUTCDate(weekStart.getUTCDate() - weekStart.getUTCDay());
     weekStart.setUTCHours(0, 0, 0, 0);
@@ -249,7 +228,6 @@ export const expandRRule = (rule: ParsedRRule, dtstart: Date, maxThrough: Date):
       for (const dow of daysOfWeek) {
         const candidate = new Date(weekStart);
         candidate.setUTCDate(candidate.getUTCDate() + weekIdx * 7 * rule.interval + dow);
-        // Preserve the time-of-day from dtstart.
         candidate.setUTCHours(
           dtstart.getUTCHours(),
           dtstart.getUTCMinutes(),
@@ -267,7 +245,6 @@ export const expandRRule = (rule: ParsedRRule, dtstart: Date, maxThrough: Date):
     return out;
   }
 
-  // MONTHLY
   let monthIdx = 0;
   while (out.length < targetCount) {
     const candidate = new Date(dtstart);
@@ -279,10 +256,6 @@ export const expandRRule = (rule: ParsedRRule, dtstart: Date, maxThrough: Date):
   }
   return out;
 };
-
-// ---------------------------------------------------------------------------
-// Service input schemas
-// ---------------------------------------------------------------------------
 
 const VisibilityEnum = Schema.Literals(["public", "private"]);
 const GuestListVisibilityEnum = Schema.Literals(["public", "connections", "private"]);
@@ -297,8 +270,6 @@ const CommsChannelsSchema = Schema.Array(CommsChannelSchema).check(
   ),
 );
 
-// v4's DateFromString rejects a string that parses to an Invalid Date — the
-// exact gap the hand-rolled validate-then-transform above it used to close.
 const DateFromISOString = Schema.DateFromString;
 const ValidUrl = Schema.String.check(Schema.makeFilter((s) => URL.parse(s) !== null));
 
@@ -356,12 +327,8 @@ const UpdateSeriesSchema = Schema.Struct({
   allowInterested: Schema.optional(Schema.Boolean),
   commsChannels: Schema.optional(CommsChannelsSchema),
   scope: Schema.optional(UpdateSeriesScope),
-  from: Schema.optional(Schema.String), // instance id to fork from (this_and_following)
+  from: Schema.optional(Schema.String),
 });
-
-// ---------------------------------------------------------------------------
-// Service functions
-// ---------------------------------------------------------------------------
 
 interface CreatorInfo {
   createdByProfileId: string;
@@ -384,8 +351,6 @@ export const materializeInstances = (
 ): Effect.Effect<Event[], DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    // Extend horizon: for create, honour the RRULE's natural stop; for
-    // extend_window, push the watermark forward by ~12 weeks.
     const horizon =
       trigger === "create"
         ? new Date(series.dtstart.getTime() + 365 * 24 * 3_600_000 * 5)
@@ -434,20 +399,7 @@ export const materializeInstances = (
       updatedAt: now,
     }));
 
-    // `rows` is a full `NewEvent` per instance — 31 columns, every one of
-    // them explicit (nulls included, since expandRRule/the series template
-    // never leaves a column to its schema default). Drizzle binds one
-    // parameter per column per row on a multi-row `.values(...)` insert, so
-    // 31 × row-count crosses D1's 100-bound-parameter cap at the 4th row —
-    // every weekly series (52 rows) would fail at creation. One bound JSON
-    // parameter via `insertManyViaJsonEach` replaces the per-cell binds,
-    // so the row count stays unbounded by D1's cap regardless of
-    // `MAX_SERIES_INSTANCES` (260).
     yield* Effect.tryPromise({
-      // `.run()`'s return type is `T | Promise<T>` (sync bun:sqlite / async
-      // D1) — `Promise.resolve` normalises it to a real thenable the same
-      // way `@shared/db-utils`'s own `dbQuery` does, so `Effect.tryPromise`
-      // can type it.
       try: () => Promise.resolve(db.run(insertManyViaJsonEach(events, rows))),
       catch: (cause) => {
         metricSeriesInstancesMaterialized(rows.length, trigger, "error");
@@ -455,7 +407,6 @@ export const materializeInstances = (
       },
     }).pipe(Effect.tapError((e) => Effect.logError("series.materialize failed", e)));
 
-    // Update the watermark on the series row.
     const last = starts[starts.length - 1]!;
     yield* Effect.tryPromise({
       try: () =>
@@ -514,7 +465,6 @@ export const createSeries = (
       catch: (cause) => new DatabaseError({ cause }),
     }).pipe(Effect.tapError((e) => Effect.logError("series.create insert failed", e)));
 
-    // Re-read so we get the default-populated columns as a strongly-typed row.
     const inserted = yield* Effect.tryPromise({
       try: (): Promise<EventSeries[]> =>
         db.select().from(eventSeries).where(eq(eventSeries.id, id)).limit(1) as Promise<
@@ -555,8 +505,6 @@ export const listInstances = (
   Effect.gen(function* () {
     const { db } = yield* Db;
 
-    // Make sure the series exists so non-existent ids get 404 even if the
-    // viewer can't see any instance.
     yield* getSeries(seriesId);
 
     const now = new Date();
@@ -588,9 +536,6 @@ export const listInstances = (
       catch: (cause) => new DatabaseError({ cause }),
     }).pipe(Effect.tapError((e) => Effect.logError("series.list_instances failed", e)));
 
-    // Apply status transitions so the client sees derived statuses.
-    // Batched into one UPDATE per (from → to) group instead of
-    // up to `limit` individual writes per GET.
     const transitioned = yield* applyTransitions(rows);
     return transitioned;
   }).pipe(Effect.withSpan("pulse.series.list_instances"));
@@ -612,8 +557,6 @@ export const updateSeries = (
       metricSeriesUpdated("all_future", "forbidden");
       return yield* Effect.fail(new NotEventOwner({ id }));
     }
-    // A cancelled series is closed: its template and instances stay as they
-    // were when it was cancelled.
     if (existing.status === "cancelled") {
       metricSeriesUpdated("all_future", "conflict");
       return yield* Effect.fail(new ValidationError({ cause: "series is cancelled" }));
@@ -632,10 +575,6 @@ export const updateSeries = (
     };
     if (commsChannels) templateUpdate.commsChannels = JSON.stringify(commsChannels);
 
-    // Determine cutoff, before anything is written. For `all_future`,
-    // everything from now on; for `this_and_following`, everything at or after
-    // the `from` instance's start time. `from` must be an instance of this
-    // series: its start time is read from no other event.
     let cutoff = now;
     if (scope === "this_and_following" && from) {
       const anchor = yield* Effect.tryPromise({
@@ -656,9 +595,6 @@ export const updateSeries = (
       cutoff = anchor[0]!.startTime;
     }
 
-    // The template write matches only an open series, and its RETURNING is the
-    // series the caller gets back. No row means the series was cancelled after
-    // the read above, and its instances are left as the cancel left them.
     const written = yield* Effect.tryPromise({
       try: (): Promise<EventSeries[]> =>
         db
@@ -674,11 +610,6 @@ export const updateSeries = (
       return yield* Effect.fail(new ValidationError({ cause: "series is cancelled" }));
     }
 
-    // Build the per-instance update: pick only the template fields that
-    // also exist on `events`. `status` on events is upcoming/ongoing/…
-    // whereas on the series it's active/ended/cancelled — NOT compatible,
-    // so we don't propagate status here. Cancellations go through
-    // `cancelSeries`.
     const instanceUpdate: Partial<typeof events.$inferInsert> = {};
     if (templateRest.title !== undefined) instanceUpdate.title = templateRest.title;
     if (templateRest.description !== undefined) {
@@ -700,15 +631,6 @@ export const updateSeries = (
     }
     if (commsChannels) instanceUpdate.commsChannels = JSON.stringify(commsChannels);
 
-    // Single conditional UPDATE … RETURNING instead of
-    // SELECT-then-UPDATE. Every predicate is evaluated at write time:
-    //   - `instanceOverride = false`: an instance the organiser edited on its
-    //     own keeps its edit;
-    //   - no `hardDeleteAt` and no reason but the organiser's: the erasure
-    //     flow owns those rows, as it does for `updateEvent`;
-    //   - not cancelled: a series cancel cancels the instances before it
-    //     closes the series, so one landing after the template write above
-    //     still keeps its instances as it left them.
     const updatedRows = yield* Effect.tryPromise({
       try: () =>
         db
@@ -752,10 +674,6 @@ export const cancelSeries = (
 
     const now = new Date();
     const nowSec = Math.floor(now.getTime() / 1_000);
-    // Future instances become organiser-cancelled. One the host-left flow had
-    // already cancelled is taken over too — the series cancel outlives a
-    // cancelled erasure — but keeps its `cancelledAt` and `hardDeleteAt`, so a
-    // host who goes on to leave still has it hard-deleted on schedule.
     const instances = db
       .update(events)
       .set({
@@ -776,19 +694,12 @@ export const cancelSeries = (
       .update(eventSeries)
       .set({ status: "cancelled", updatedAt: now })
       .where(and(eq(eventSeries.id, id), ne(eventSeries.status, "cancelled")));
-    // Each statement matches only rows still in the state it moves them out
-    // of, so a repeated cancel writes nothing. Instances go first: a series
-    // edit racing the cancel skips cancelled instances.
     const cancelled = yield* Effect.tryPromise({
       try: async () => {
-        // The D1 driver sends both as one batch, one round trip, and commits
-        // them together.
         if (canBatch(db)) {
           const [rows] = await db.batch([instances, close]);
           return rows.length;
         }
-        // In turn on bun:sqlite. A retry after a failure between the two
-        // finishes the cancel.
         const rows = await instances;
         await close;
         return rows.length;

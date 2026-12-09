@@ -1,5 +1,12 @@
 # @tools/oxlint-house
 
+## 0.1.8
+
+### Patch Changes
+
+- 550aea3: Turn on `landmines-style/no-comments` at `error` with `allow: ["WARNING", "DEFER"]`. Code keeps directives, licence headers, TSDoc on exports, and one-line `// WARNING:` and `// DEFER:` comments.
+- faa7c57: Delete prose comments. What stays: directives, one-line `// WARNING:` and `// DEFER:` comments, TSDoc on exports and licence headers. The lab story test is now `tests/stories.dom.test.tsx` in the `unit-dom` project. No behaviour change.
+
 ## 0.1.7
 
 ### Patch Changes

@@ -136,15 +136,6 @@ export class UndeclaredSecretsError extends Data.TaggedError("UndeclaredSecretsE
   readonly message: string;
 }> {}
 
-/**
- * Every upload keeps the secrets the Worker holds that it does not name (the
- * provider patch's `keep_bindings`), and a later deploy deletes a secret an
- * earlier one uploaded and it drops. So on a tier whose secrets come from the
- * GitHub Environment, `secrets` holds every name the inventory requires of the
- * Worker and no name the inventory does not declare; on a tier whose secrets
- * stay on the Worker (`source: "worker"`), it holds none, so no deploy
- * uploads a value over a live one.
- */
 function checkDeclaredSecrets(input: ApiWorkerInput): void {
   const tier = tierOf(input.stage);
   const row = tierSecrets(input.worker, tier);
@@ -171,10 +162,8 @@ function checkDeclaredSecrets(input: ApiWorkerInput): void {
   });
 }
 
-/** Alchemy binds `ALCHEMY_*` plain-text values first and skips any later env key with the same name. */
 const ALCHEMY_RESERVED_PREFIX = "ALCHEMY_";
 
-/** Names that appear in more than one group, or that Alchemy reserves. */
 function clashingNames(groups: readonly (readonly string[])[]): string[] {
   const seen = new Set<string>();
   const clashes = new Set<string>();
@@ -187,10 +176,6 @@ function clashingNames(groups: readonly (readonly string[])[]): string[] {
   return [...clashes].toSorted();
 }
 
-/**
- * Each version's preview URL is a public `workers.dev` host outside any
- * Access gate, so the stack turns it on by name, and production never does.
- */
 function previewsEnabled(name: string, stage: string, previewUrls: boolean): boolean {
   if (previewUrls && tierOf(stage) === "production") {
     throw new ProductionPreviewUrlsError({
@@ -201,13 +186,6 @@ function previewsEnabled(name: string, stage: string, previewUrls: boolean): boo
   return previewUrls;
 }
 
-/**
- * A var reaches the Worker as plain text that `wrangler secret list` never
- * shows, and a binding is no secret either, so neither may take a name the
- * inventory lists for the Worker on any tier: required, optional or
- * forbidden. The one exception is a var the stage's own tier lists in
- * `plainVars`.
- */
 function checkPlainBindings(input: ApiWorkerInput): void {
   const entry = SECRET_INVENTORY.find((candidate) => candidate.worker === input.worker);
   const listed = new Set<string>();
@@ -246,13 +224,6 @@ export const GUEST_WORKER: WorkerKey = "cire-invites";
  */
 export const WEDDING_PATH_WORKERS: readonly WorkerKey[] = ["cire-api", "cire-invites"];
 
-/**
- * Production request paths carry ids and slugs, so production keeps query
- * strings redacted everywhere and native traces off on every Worker but the
- * guest site's — the rules `scripts/check-trace-redaction.ts` holds today's
- * Wrangler configs to — and invocation logs off on the Workers whose paths
- * name weddings.
- */
 function checkProductionObservability(input: ApiWorkerInput): void {
   if (tierOf(input.stage) !== "production") return;
   const { observability } = input;
@@ -353,8 +324,6 @@ export function apiWorkerProps(
     },
     env: { ...input.vars, ...input.bindings, ...input.secrets },
   };
-  // A prebuilt Worker takes no bundler options; its module rules add the
-  // source maps `writePrebuiltStage()` writes beside its modules.
   const built: Cloudflare.WorkerProps = input.bundle
     ? { ...props, build: { input: { external: [...WORKER_BUNDLE_EXTERNAL] } } }
     : { ...props, rules: PREBUILT_MODULE_RULES.map((rule) => ({ globs: [...rule.globs] })) };
@@ -385,8 +354,6 @@ export function siteWorkerProps(input: SiteWorkerInput): Cloudflare.WorkerProps 
       enabled: input.workersDev,
       previewsEnabled: previewsEnabled(input.name, input.stage, input.previewUrls),
     },
-    // A site's URLs can carry parameters a user should not see logged (the
-    // OIDC authorize screen's), and serving static files needs no traces.
     observability: {
       enabled: true,
       redactQueryString: true,

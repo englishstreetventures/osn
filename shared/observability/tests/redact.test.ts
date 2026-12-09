@@ -187,7 +187,6 @@ describe("redact", () => {
     expect(out.handle).toBe(REDACTION_PLACEHOLDER);
     expect(out.displayName).toBe(REDACTION_PLACEHOLDER);
     expect(out.display_name).toBe(REDACTION_PLACEHOLDER);
-    // Non-sensitive fields pass through unchanged
     expect(out.createdAtTs).toBe(1234567890);
   });
 
@@ -266,12 +265,6 @@ describe("redact", () => {
     expect(out.profileId).toBe("u_123");
   });
 
-  /**
-   * The pretty logger prints an Error by its stack, and local stack traces are
-   * most of what that logger is for — so the scrubbed value has to still BE an
-   * Error, not a `{ name, message }` record. See `src/logger/layer.ts`
-   * §redactInput.
-   */
   it("returns a real Error with the original stack, not a record of its fields", () => {
     const err = new TypeError("bad input") as TypeError & { email?: string };
     err.email = "alice@example.com";
@@ -282,27 +275,17 @@ describe("redact", () => {
     const asError = out as TypeError & { email?: string };
     expect(asError.name).toBe("TypeError");
     expect(asError.message).toBe("bad input");
-    // The frames captured where the error was thrown, not where redact ran.
     expect(asError.stack).toBe(err.stack);
     expect(asError.email).toBe(REDACTION_PLACEHOLDER);
-    // `name` / `message` / `stack` stay non-enumerable, so the scrubbed fields
-    // are the only thing an inspector prints alongside the trace.
     expect(Object.keys(asError)).toEqual(["email"]);
   });
 
-  /**
-   * `redact` runs inside the logger on every deployed tier (see
-   * `src/logger/layer.ts`), so a throw here is not a loud bug report — it is a
-   * dead fiber whose only crime was calling `Effect.logError`. These three cases
-   * pin the marker behaviour that replaced the throw.
-   */
   describe("cyclic input", () => {
     it("marks a self-referential object instead of throwing", () => {
       const a: { self?: unknown; email?: string } = { email: "alice@example.com" };
       a.self = a;
       const out = redact(a) as Record<string, unknown>;
       expect(out.self).toBe(CIRCULAR_PLACEHOLDER);
-      // The rest of the object is still walked and still scrubbed.
       expect(out.email).toBe(REDACTION_PLACEHOLDER);
     });
 
@@ -314,12 +297,7 @@ describe("redact", () => {
     });
 
     it("survives a looping Error cause chain — the logger case that motivated this", () => {
-      // `Effect.logError("boom", err)` on an error whose `cause` field points
-      // back at itself used to take out the fiber that logged it. Effect
-      // tagged errors carry `cause` as an own enumerable field, so this shape
-      // is reachable, not theoretical.
       const err = new Error("boom") as Error & { cause?: unknown };
-      // Own + enumerable, which is how a Data.TaggedError field lands.
       err.cause = err;
       const out = redact(err) as Error & { cause?: unknown };
       expect(out).toBeInstanceOf(Error);
@@ -362,14 +340,10 @@ describe("redact", () => {
       publicId: "SHARMA-IVY-QM42",
       public_id: "SHARMA-IVY-QM42",
       dietary: "coeliac, no nuts",
-      // The structured half of the same answer. A key is no less revealing than
-      // the sentence it replaced — `halal` names a religious practice, `nuts` a
-      // health condition — so both spellings are on the list.
       dietaryPresets: "gluten,nuts",
       dietary_presets: "halal,shellfish",
     };
     const out = redact(input) as Record<string, unknown>;
-    // Non-sensitive scoping id passes through.
     expect(out.weddingId).toBe("wed_123");
     for (const k of Object.keys(input)) {
       if (k === "weddingId") continue;
@@ -387,7 +361,6 @@ describe("redact", () => {
     const out = redact(input) as Record<string, unknown>;
     expect(out.osnAccountId).toBe(REDACTION_PLACEHOLDER);
     expect(out.osn_account_id).toBe(REDACTION_PLACEHOLDER);
-    // Profile ids are loggable by policy (like profileId) — pass through.
     expect(out.osnProfileId).toBe("usr_abc");
     expect(out.guestId).toBe("gst_1");
   });
@@ -450,13 +423,6 @@ describe("redact", () => {
     ]);
   });
 
-  /**
-   * Walks every entry in the deny-list and confirms it redacts.
-   * Self-maintaining: any key added to (or removed from) REDACT_KEYS
-   * automatically gets coverage. Guards against a future refactor
-   * accidentally dropping an entry without updating the explicit
-   * assertion below.
-   */
   it("every entry in REDACT_KEYS is actually redacted", () => {
     expect(REDACT_KEYS.size).toBeGreaterThan(0);
     for (const key of REDACT_KEYS) {
@@ -466,26 +432,14 @@ describe("redact", () => {
     }
   });
 
-  /**
-   * Deliberately-removed keys pass through unchanged. This is a behavioural
-   * regression anchor: the file header in `src/logger/redact.ts` documents
-   * the "real fields only" rule, and this test makes that intent executable
-   * so a well-meaning "let's add password back for safety" PR has to
-   * acknowledge it.
-   */
   it("no longer scrubs keys that do not correspond to real fields", () => {
     const input = {
-      // Auth / credentials that don't exist as field names:
       password: "hunter2",
       passwordHash: "hash",
       otp: "000000",
       otpCode: "000000",
       jwt: "eyJ...",
       sessionToken: "tok",
-      // cookie: moved to deny-list (C3 — HttpOnly session cookies)
-      // apiKey: on the deny-list — the email transports' bearer credential
-      // secretKey: on the deny-list — the billing provider's Stripe key
-      // E2E / Signal — no messaging impl yet:
       ciphertext: "aGVsbG8=",
       plaintext: "hello",
       ratchetKey: "k",
@@ -494,13 +448,9 @@ describe("redact", () => {
       messageBody: "hi",
       signalEnvelope: "env",
       prekey: "pk",
-      // PII fields that don't exist in the schema:
-      // (firstName / lastName / familyName / dietary / publicId now DO
-      //  exist as cire guest fields — see the cire-PII redaction test.)
       fullName: "Alice Smith",
       legalName: "Alice Smith",
       dob: "1990-01-01",
-      // address: on the deny-list — a Stripe customer's billing address
       phone: "+15551234567",
       ssn: "000-00-0000",
       taxId: "TAX",
@@ -511,12 +461,6 @@ describe("redact", () => {
     }
   });
 
-  /**
-   * Locks the exact deny-list so a PR that adds or removes a key has to
-   * touch this assertion as well — forcing the author to acknowledge the
-   * change. The deny-list is small on purpose; see the file header in
-   * src/logger/redact.ts for the criteria for adding entries.
-   */
   it("deny-list contains the documented set of keys (and only that set)", () => {
     const expected = [
       "authorization",

@@ -1,16 +1,3 @@
-/**
- * The `test:mutation` command: runs Stryker for the cire package in the
- * current directory.
- *
- * Stryker copies its working directory into a sandbox and mutates the copy.
- * Run from the package, the sandbox holds that package alone, and every path a
- * test or config reaches outside it with — `../../shared/test-config`, a
- * contract test reading `../../../api/src`, a seed test running
- * `../../../../scripts` — resolves to nothing. So this runs Stryker from the
- * repo root with the package's own `stryker/config.mjs`: the sandbox is a copy
- * of the repository, and every relative path lands where it does here.
- */
-
 import { join, relative } from "node:path";
 
 import { buildApplication, buildCommand, numberParser, type CommandContext } from "@stricli/core";

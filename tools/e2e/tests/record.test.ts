@@ -11,10 +11,6 @@ describe("normalisePath", () => {
     expect(normalisePath("/challenge/aZ3_kP9qLm2Xc7Vb8Nw1Rt")).toBe("/challenge/:id");
   });
 
-  // The random part of an id can be drawn with no digit in it: twelve hex
-  // digits all a-f about once in 130,000 ids, a 22-character token about once
-  // in 40, a 43-character one about once in 1,500. The line must not change
-  // between runs when it is.
   test("replaces an id whose random part drew no digit", () => {
     expect(normalisePath("/register/signup_abcdefabcdef/status")).toBe("/register/:id/status");
     expect(normalisePath("/passkeys/pk_fedcbafedcba")).toBe("/passkeys/:id");
@@ -24,8 +20,6 @@ describe("normalisePath", () => {
     expect(normalisePath("/x/aZbYcXdWeVfUgThSiRjQkPlOmNnMoLpKqJrIsHtGu_-")).toBe("/x/:id");
   });
 
-  // A session's public handle: the first 16 hex digits of its hash, with no
-  // prefix (`DELETE /sessions/:id`).
   test("replaces a session's 16-hex-digit handle, a-f only or not", () => {
     expect(normalisePath("/sessions/3f9a0c11d2e4b578")).toBe("/sessions/:id");
     expect(normalisePath("/sessions/deadbeefcafebabe")).toBe("/sessions/:id");

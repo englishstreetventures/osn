@@ -9,13 +9,8 @@ import { musubiDeclaration } from "../src/declaration";
 
 const osnApiSource = fileURLToPath(new URL("../../../osn/api/src", import.meta.url));
 
-/** `env.NAME`, `env?.NAME` and `env["NAME"]`, `process.env` included. */
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
-/**
- * Names osn-api's source reads that the dev stack deliberately leaves unset,
- * each with why, checked at the read site.
- */
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   BILLING_HTTP_URL:
     "the billing stand-in's origin, read only by src/local.ts, the Bun dev server (lib/local-billing.ts); the Worker binds BILLING instead, and the inventory forbids it on dev",

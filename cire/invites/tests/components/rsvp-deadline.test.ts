@@ -25,8 +25,6 @@ describe("isRsvpClosed", () => {
   });
 
   it("tracks the clock past closesAt, not the payload's snapshot", () => {
-    // The whole point of shipping `closesAt`: a guest can hold a claimed invite
-    // across the deadline, and `closed: false` was true when it was computed.
     const d = deadline({ closed: false });
     expect(isRsvpClosed(d, new Date("2026-09-01T13:59:59.999Z"))).toBe(false);
     expect(isRsvpClosed(d, new Date("2026-09-01T14:00:00.000Z"))).toBe(true);
@@ -40,8 +38,6 @@ describe("isRsvpClosed", () => {
 
 describe("formatDeadlineDay", () => {
   it("renders the day in the WEDDING's zone, not the reader's", () => {
-    // 2026-09-01 in Sydney. A UTC-rendered instant would be at risk of showing
-    // 31 August to a guest reading from London.
     expect(formatDeadlineDay(deadline())).toBe("Tuesday 1 September 2026");
   });
 
@@ -55,7 +51,6 @@ describe("formatDeadlineDay", () => {
 });
 
 describe("rsvpDeadlineState", () => {
-  /** `closesAt` minus `days`, as the clock a guest would be reading at. */
   const daysBefore = (days: number) =>
     new Date(Date.parse("2026-09-01T13:59:59.999Z") - days * 86_400_000);
 
@@ -69,8 +64,6 @@ describe("rsvpDeadlineState", () => {
   });
 
   it("reads closing-soon from the window's edge inwards", () => {
-    // The edge itself is already inside the band: a guest exactly a week out is
-    // in their final week, not a moment before it.
     expect(rsvpDeadlineState(deadline(), daysBefore(RSVP_SOON_WINDOW_DAYS))).toBe("closing-soon");
     expect(rsvpDeadlineState(deadline(), daysBefore(1))).toBe("closing-soon");
   });
@@ -80,8 +73,6 @@ describe("rsvpDeadlineState", () => {
   });
 
   it("reads open, never null, for an unparseable closesAt the server calls open", () => {
-    // Nearness can't be measured from a broken instant, and a vanishing notice
-    // beside locked buttons is the failure this guards.
     expect(rsvpDeadlineState(deadline({ closesAt: "soon", closed: false }), new Date())).toBe(
       "open",
     );

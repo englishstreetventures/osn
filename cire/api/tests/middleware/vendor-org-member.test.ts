@@ -8,7 +8,6 @@ import { appRequest, jsonBody } from "../test-helpers";
 
 const ORG = "org_probe";
 
-/** Membership resolver that records each lookup: usr_member is a member of ORG. */
 function recordingMembership() {
   const lookups: [string, string][] = [];
   const resolve: OsnOrgMembershipResolver = async (orgId, profileId) => {
@@ -18,7 +17,6 @@ function recordingMembership() {
   return { resolve, lookups };
 }
 
-/** Stands in for the upstream osnAuth() plugin by resolving a fixed profile. */
 function buildApp(membership: OsnOrgMembershipResolver, profileId?: string) {
   return new Elysia({ aot: false })
     .resolve(() => ({ osnProfileId: profileId }))

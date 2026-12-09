@@ -44,10 +44,6 @@ describe("rateLimitMiddleware", () => {
     expect(res.headers.get("Retry-After")).toBe("60");
   });
 
-  // Fail closed when the IP can't be resolved — a request that reaches the
-  // Worker with no/invalid cf-connecting-ip must be denied, never bucketed into
-  // a shared fallback key. `appRequest` injects a default CF IP, so we bypass it
-  // and hit the app directly with no header to exercise the unresolved path.
   it("returns 429 when no cf-connecting-ip is present (fail closed)", async () => {
     const app = createTestApp(5);
     const res = await app.fetch(new Request("http://localhost/test", { method: "POST" }));
@@ -68,7 +64,6 @@ describe("rateLimitMiddleware", () => {
 });
 
 describe("rateLimitMiddlewareByUser with a limiter that throws", () => {
-  // Stands in for `osnAuth`, which resolves `osnProfileId` before the limiter.
   function appWith(check: () => Promise<boolean>) {
     return new Elysia({ aot: false })
       .resolve({ as: "scoped" }, () => ({ osnProfileId: "usr_a" }))
@@ -93,9 +88,6 @@ describe("rateLimitMiddlewareByUser with a limiter that throws", () => {
 });
 
 describe("rateLimitMiddlewareByUser with no profile on the context", () => {
-  // Mounted with no `osnAuth` ahead of it — or ahead of `osnAuth`, which runs
-  // in the same before-handle phase in `.use` order — it finds no profile. It
-  // refuses rather than count the request under a shared key.
   it("refuses 401 without consulting the limiter", async () => {
     const keys: string[] = [];
     const app = new Elysia({ aot: false })

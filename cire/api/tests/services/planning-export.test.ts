@@ -26,10 +26,8 @@ import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
 
-/** Split a CSV document into lines (CRLF, per RFC 4180). */
 const lines = (csv: string) => csv.split("\r\n");
 
-/** Fixed clock for the seeds, so ordering on time is stable. */
 const at = (minutes: number) => new Date(Date.UTC(2026, 7, 20, 10, minutes, 0));
 
 const BUDGET_HEADER =
@@ -139,7 +137,6 @@ function insertTask(db: Db, seed: TaskSeed) {
     .run();
 }
 
-/** A logger that keeps only the warnings, with the fiber's annotations. */
 function captureWarnings() {
   const warnings: Array<{ message: string; annotations: Record<string, unknown> }> = [];
   const layer = Logger.layer([
@@ -163,8 +160,6 @@ describe("planningExportService.budgetCsv", () => {
 
   it("prints each line, then its payments, in the portal's category order", async () => {
     const db = freshDb();
-    // Inserted out of display order: catering's key sorts before venue's, but
-    // Venue is the first category the portal shows.
     insertItem(db, {
       id: "bit_cater",
       category: "catering",
@@ -189,7 +184,6 @@ describe("planningExportService.budgetCsv", () => {
       quotedMinor: 550_000,
       actualMinor: 549_900,
     });
-    // Two payments in the same second: the id breaks the tie.
     insertPayment(db, {
       id: "pay_b",
       itemId: "bit_venue_a",
@@ -229,12 +223,9 @@ describe("planningExportService.budgetCsv", () => {
       unitPriceMinor: 8_500,
     });
 
-    // The seed invites six guests and none has replied, so all six are
-    // expected: 6 x 85.00.
     const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
     expect(lines(csv)[1]).toBe("Budget line,Catering,Dinner,510.00,,,85.00,6,,,,,AUD,");
 
-    // The same figure the portal's budget read shows.
     const snapshot = await run(db, budgetService.get(BOOTSTRAP_WEDDING_ID));
     expect(snapshot.rsvpsClosed).toBe(false);
     expect(lineEstimate(snapshot.items[0]!, false)).toBe(51_000);
@@ -253,8 +244,6 @@ describe("planningExportService.budgetCsv", () => {
       sortOrder: 0,
       unitPriceMinor: 8_500,
     });
-    // One invited guest says yes; the other five have not replied, and no
-    // longer count once the deadline has passed.
     const [invite] = db
       .select({ guestId: guestEvents.guestId, eventId: guestEvents.eventId })
       .from(guestEvents)
@@ -354,7 +343,6 @@ describe("planningExportService.budgetCsv", () => {
 
   it("stops at the row ceiling, counting payments, and warns that it cut", async () => {
     const db = freshDb();
-    // One line with a payment, then lines enough to pass the ceiling by one.
     insertItem(db, { id: "bit_0000", category: "venue", name: "line-0000", sortOrder: 0 });
     insertPayment(db, {
       id: "pay_0000",
@@ -391,7 +379,6 @@ describe("planningExportService.budgetCsv", () => {
     expect(data).toHaveLength(MAX_PLANNING_EXPORT_ROWS);
     expect(data[0]).toStartWith("Budget line,Venue,line-0000,");
     expect(data[1]).toStartWith("Payment,Venue,line-0000,");
-    // The last line in display order is the one that did not fit.
     const lastName = `line-${String(MAX_PLANNING_EXPORT_ROWS - 1).padStart(4, "0")}`;
     expect(csv).not.toContain(lastName);
 
@@ -406,7 +393,6 @@ describe("planningExportService.budgetCsv", () => {
   }, 30_000);
 });
 
-/** `count` budget lines, each with one payment, on the bootstrap wedding. */
 function seedBigBudget(db: TestDb, count: number) {
   const all = Array.from({ length: count }, (_, i) => i);
   for (let start = 0; start < all.length; start += 100) {
@@ -441,8 +427,6 @@ function seedBigBudget(db: TestDb, count: number) {
 describe("the export reads", () => {
   const silent = Logger.layer([]);
 
-  // The ceiling bounds the Worker's work, not only the file: a budget twice
-  // the ceiling's size still reaches the Worker as one row past it per read.
   it("reads at most one line and one payment past the ceiling for budget.csv", async () => {
     const db = freshDb();
     seedBigBudget(db, 2 * MAX_PLANNING_EXPORT_ROWS);
@@ -470,7 +454,6 @@ describe("the export reads", () => {
         .pipe(Effect.provideService(DbService, db), Effect.provide(silent)),
     );
     const data = lines(csv).slice(1);
-    // Line, payment, line, payment...: 500 lines with their payments fill it.
     expect(data).toHaveLength(MAX_PLANNING_EXPORT_ROWS);
     expect(data[0]).toStartWith("Budget line,Other,line-0000,");
     expect(data[1]).toStartWith("Payment,Other,line-0000,");
@@ -515,8 +498,6 @@ describe("planningExportService.tasksCsv", () => {
 
   it("prints tasks by lead time, furthest out first, then in the couple's order", async () => {
     const db = freshDb();
-    // Bucket keys sort as text in the wrong order ("12m" < "1m" < "6m" <
-    // "day_of"); the file follows the checklist's own order instead.
     insertTask(db, { id: "tsk_day", title: "Pin the buttonholes", bucket: "day_of", sortOrder: 0 });
     insertTask(db, { id: "tsk_1m_b", title: "Final numbers", bucket: "1m", sortOrder: 1 });
     insertTask(db, {

@@ -1,18 +1,3 @@
-/**
- * The Gilded wave, in Chromium: one test per way it can fail (NEW-FEAT.md,
- * isolated tests 6–12 and 14).
- *
- * The wave hands a fixed frame over to or from the page through a View
- * Transition whose new (or old) picture of the frame is cut by a feathered
- * circle that grows from the source; a WebGL 2 canvas draws the gold over it.
- * The View Transition and its mask are the contract, the canvas decoration, so
- * every failure below must still end with the frame where it was asked to be
- * and nothing of the transition left on `<html>`.
- *
- * Most tests hold the wave at one point of its run (`holdGilded`), the hook
- * the E2E flow screenshots with, so nothing here waits on the wave's 2.5 s.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -39,7 +24,6 @@ const extra: Element[] = [];
 const mask = () => root.style.getPropertyValue(MASK);
 const overlayCanvas = () => document.querySelector("canvas[data-gilded-fx]");
 
-/** Nothing of a transition is left on the page. */
 function expectCleared() {
   expect(root.classList.contains("cire-gilded")).toBe(false);
   expect(mask()).toBe("");
@@ -96,8 +80,6 @@ describe("GildedWave", () => {
       expect(frame.hidden).toBe(false);
       const fades = frame.getAnimations();
       expect(fades).toHaveLength(1);
-      // `--dur-slow` is not defined on this page, so the fade takes its
-      // fallback: the step's value at a desk.
       expect(fades[0]!.effect?.getComputedTiming().duration).toBe(200);
       await vi.waitFor(() => expect(finishes).toEqual([true]));
       expect(handovers).toEqual([true]);
@@ -112,8 +94,6 @@ describe("GildedWave", () => {
   });
 
   it("still swaps and clears its names and variables when the transition's ready rejects", async () => {
-    // A second element under the frame's name: the new state holds the name
-    // twice, so the browser aborts the transition after running its update.
     const decoy = document.createElement("div");
     decoy.style.cssText = "view-transition-name:cire-gilded-frame;width:10px;height:10px";
     document.body.append(decoy);
@@ -185,7 +165,6 @@ describe("GildedWave", () => {
     await vi.waitFor(() => expect(mask()).toMatch(/^radial-gradient\(/));
     expect(root.classList.contains("cire-gilded")).toBe(true);
 
-    // Any other View Transition on the page skips the one running.
     const other = document.startViewTransition(() => {});
     await other.finished;
     await vi.waitFor(() => expect(handovers).toEqual([true]));
@@ -207,28 +186,21 @@ describe("GildedWave", () => {
     const stage = wave.debug.stage!;
     const front = waveAt(stage, p);
     const cut = maskAt(stage, p);
-    // The mask is in the frame's CSS pixels; the stage in the canvas's device pixels.
     const parsed =
       /circle at ([\d.-]+)px ([\d.-]+)px, #000 ([\d.]+)px, transparent ([\d.]+)px/.exec(mask());
     expect(parsed).not.toBeNull();
     const [, x, y, inner, outer] = parsed!.map(Number);
-    // Centred on the source: no press, so no lean toward one side of it.
     const from = source.getBoundingClientRect();
     const box = frame.getBoundingClientRect();
     expect(x).toBeCloseTo(from.left + from.width / 2 - box.left, 0);
     expect(y).toBeCloseTo(from.top + from.height / 2 - box.top, 0);
-    // The circle the page shows through is the overlay's front: its feather
-    // straddles the radius `waveAt` draws the crest on.
     expect(inner! * stage.dpr + cut.inner).toBeCloseTo(front.radius, 0);
     expect(outer! * stage.dpr - cut.outer).toBeCloseTo(front.radius, 0);
-    // Opaque behind the crest, clear ahead of it, and only just either side: a
-    // wider feather leaves the page trailing behind the gold.
     expect(cut.inner).toBeLessThan(0.05 * front.reach);
     expect(cut.outer).toBeLessThan(0.06 * front.reach);
   });
 
   it("ends a run whose frames stop, by its deadline", async () => {
-    // A tab sent to the background, or throttled, stops calling back.
     const asked = new Promise<void>((resolve) => {
       vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => {
         resolve();
@@ -238,15 +210,10 @@ describe("GildedWave", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       flip(true);
-      // The transition is up and the run has asked for its first frame. The
-      // deadline was armed in the same tick, just before that request.
       await asked;
       expect(wave.debug.mode).toBe("wave");
-      // 50 ms on from the request, so the second advance below lands 50 ms
-      // past the deadline rather than exactly on it.
       vi.advanceTimersByTime(50);
 
-      // Not before the run's own length: a slow frame is not a frozen one.
       vi.advanceTimersByTime(WAVE.duration * 1000);
       expect(finishes).toEqual([]);
       expect(wave.debug.mode).toBe("wave");

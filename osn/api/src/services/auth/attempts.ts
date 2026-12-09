@@ -1,37 +1,3 @@
-/**
- * The guess count every secret-checking ceremony keeps: TOTP enrolment and
- * the emailed link's secret (sign-up, recovery, step-up and email change).
- *
- * The count lives on the pending entry itself, and one store call both reads
- * the entry and counts the guess against it (`CeremonyStore.guess`). The life
- * of one count:
- *
- * - `begin` writes a new entry, which starts its count at 0, so a new code is
- *   never refused for the old one's guesses.
- * - `complete` guesses ({@link guessEntry}): the entry and the count after
- *   this guess, in one atomic call. No entry, or an expired one, counts
- *   nothing and is refused — there is nothing to guess against.
- * - The guess that reaches the cap, if wrong, deletes the entry
- *   ({@link spendEntry}), and its count with it, where the ceremony ends on
- *   it; a quiet emailed-link flow keeps the entry (`EMAIL_LINK_QUIET`).
- *   Every guess past the cap is refused without the code being compared. Because the read and the count
- *   are one call, no guess can read the entry and then count from a number
- *   the entry no longer has; a guess that arrives after the delete finds
- *   nothing and counts nothing. A guess past the cap does not delete the entry
- *   again, so a right code that reached the cap is not robbed of its claim by
- *   the guesses behind it.
- * - A right code claims the entry ({@link claimEntry}: of two right codes
- *   exactly one wins). Registration, whose insert must succeed first, deletes
- *   it after the insert instead.
- *
- * The delete and the claim name the entry the guess read, and remove only
- * that entry: a `begin` that lands between the guess and either call writes a
- * new entry at the same key, which stays, with its count, and the old code
- * wins nothing. A call that finds the new entry writes nothing where one that
- * removes the old entry writes, so the two cost differently only when a
- * `begin` landed in that gap.
- */
-
 import { Effect } from "effect";
 
 import type { CeremonyStore } from "../../lib/ceremony-store";

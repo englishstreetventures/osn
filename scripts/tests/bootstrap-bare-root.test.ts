@@ -21,8 +21,6 @@ import {
   planSettings,
 } from "../bootstrap-bare-root";
 
-// ---------------------------------------------------------------- detection
-
 test("an ordinary clone is not this layout", () => {
   expect(bareRootFrom("/home/ac/code/osn/.git", ["/home/ac/code/osn"])).toBeNull();
 });
@@ -33,29 +31,19 @@ test("the worktree-holding parent is detected", () => {
   );
 });
 
-// `git clone --bare` plus worktrees: `core.bare` is true and the porcelain
-// output carries a `bare` line, but the shape this script cares about — the
-// worktrees sit inside the common directory — is the same.
 test("a true bare repository with worktrees is detected", () => {
   const porcelain = "bare\n\nworktree /w/cire.git/main\nHEAD abc\nbranch refs/heads/main\n";
   expect(bareRootFrom("/w/cire.git", parseWorktreeList(porcelain))).toBe("/w/cire.git");
 });
 
-// The phantom first entry: git reports the common directory itself as a
-// worktree here. On its own it proves nothing, so the descendant test is
-// strict.
 test("the common directory listing itself is not a descendant of itself", () => {
   expect(bareRootFrom("/w/osn.git", ["/w/osn.git"])).toBeNull();
 });
 
-// `--separate-git-dir`: the common directory is named something other than
-// `.git`, and the working tree is somewhere else entirely.
 test("a separate-git-dir clone is not this layout", () => {
   expect(bareRootFrom("/elsewhere/osn-gitdir", ["/home/ac/code/osn"])).toBeNull();
 });
 
-// A prefix test without the separator would read `/w/osn.gitx/main` as living
-// inside `/w/osn.git`.
 test("a sibling directory sharing a prefix is not a descendant", () => {
   expect(bareRootFrom("/w/osn.git", ["/w/osn.gitx/main"])).toBeNull();
 });
@@ -79,14 +67,6 @@ test("parseWorktreeList reads the paths and ignores every other field", () => {
   expect(parseWorktreeList(porcelain)).toEqual(["/w/osn.git", "/w/osn.git/main"]);
 });
 
-// ------------------------------------------------------------- the refusal
-
-// The two things the refusal exists to say. An agent that only hears "you are
-// in the wrong directory" moves into a worktree and carries on unharnessed,
-// because moving does not reload project settings; and an agent that meets
-// `fatal: this operation must be run in a work tree` without being told why
-// starts trying to repair a repository that is not damaged. Softening either
-// line brings back a failure this guard was written for.
 test("the hook text tells the session to stop, and not to move instead", () => {
   const command = guardCommand();
   expect(command).toContain("STOP");
@@ -100,14 +80,10 @@ test("the hook text explains the git errors rather than leaving them to be read 
   expect(command).toContain("nothing to repair");
 });
 
-// Every line is passed to `printf` inside single quotes, so one apostrophe in
-// the prose would end the quote and change what the shell runs.
 test("no line of the hook text carries a quote that would break the command", () => {
   const quoted = guardCommand().slice(guardCommand().indexOf("'"));
   expect(quoted.split("'").length % 2).toBe(1);
 });
-
-// --------------------------------------------------------------- the plan
 
 test("with no settings.json, one is created carrying the guard", () => {
   const plan = planSettings(null);
@@ -165,8 +141,6 @@ test("a settings.json with no hooks key at all gains one", () => {
   expect(parsed.hooks.SessionStart).toBeDefined();
 });
 
-// The marker carries a version so the refusal can be corrected later. Without
-// it, every machine that ran an early version would keep that text for good.
 test("an older guard is replaced, and only one guard is left", () => {
   const stale = JSON.stringify({
     hooks: {
@@ -199,8 +173,6 @@ test("a newer guard than this script writes is left alone", () => {
   expect(planSettings(newer).action).toBe("unchanged");
 });
 
-// Each refused shape is one Claude Code itself rejects, so refusing names a
-// file that is already broken rather than one this script broke.
 test.each([
   ["not JSON at all", "{ this is not json }"],
   ["a JSON array", "[]"],
@@ -215,8 +187,6 @@ test.each([
 ])("refuses %s rather than overwriting it", (_name, text) => {
   expect(planSettings(text).action).toBe("refused");
 });
-
-// ------------------------------------------------------ the filesystem side
 
 async function withTree(
   run: (root: string) => Promise<void>,
@@ -257,8 +227,6 @@ test("a second run changes nothing", async () => {
   });
 });
 
-// The one file in that directory that is not this script's to touch: Claude
-// Code writes every worktree session's permission approvals into it.
 test("settings.local.json is left exactly as it was", async () => {
   await withTree(async (root) => {
     const local = join(root, ".claude", "settings.local.json");

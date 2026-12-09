@@ -8,13 +8,6 @@ import { fetchSeries, fetchSeriesInstances } from "../../lib/series";
 import type { SeriesInstance, SeriesSummary } from "../../lib/series";
 import { formatTime } from "../../lib/utils";
 
-/**
- * Summarises a reduced-grammar RRULE for human display.
- *
- * Supported tokens: FREQ (WEEKLY|MONTHLY), INTERVAL, BYDAY, COUNT, UNTIL.
- * Falls back to the raw string if anything's unfamiliar — we'd rather show
- * something than nothing.
- */
 function summariseRRule(rrule: string): string {
   const parts: Record<string, string> = {};
   for (const seg of rrule.split(";")) {
@@ -66,7 +59,6 @@ function InstanceRow(props: { instance: SeriesInstance }) {
       href={`/events/${i.id}`}
       class="hover:bg-muted/40 border-border/50 flex items-center gap-4 rounded-lg border p-3 transition"
     >
-      {/* Date stamp — DESIGN.md: mixed-weight Geist, ember accent */}
       <div class="flex min-w-14 flex-col items-center">
         <span
           class="text-ui-xs font-medium tracking-wider uppercase"
@@ -98,8 +90,6 @@ function InstanceRow(props: { instance: SeriesInstance }) {
 function SeriesDetailPage() {
   const params = useParams<{ id: string }>();
   const { session } = useAuth();
-  // Both reads go out with the session cookie, so they key on the viewer:
-  // a private series in the set appears only once someone is signed in.
   const viewer = () => session()?.osnProfileId ?? null;
   const [scope, setScope] = createSignal<"upcoming" | "past">("upcoming");
 
@@ -140,7 +130,6 @@ function SeriesDetailPage() {
                   <span class="text-destructive text-xs">Cancelled</span>
                 </Show>
               </div>
-              {/* Serif display headline per DESIGN.md */}
               <h1
                 class="text-foreground mb-2 text-3xl leading-tight"
                 style='font-family: "Instrument Serif", serif; font-weight: 400;'
@@ -166,7 +155,6 @@ function SeriesDetailPage() {
               </Show>
             </Card>
 
-            {/* Tabs */}
             <div role="tablist" class="border-border/50 flex gap-2 border-b">
               <button
                 role="tab"

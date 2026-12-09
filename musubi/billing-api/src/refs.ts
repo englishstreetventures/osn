@@ -1,14 +1,3 @@
-/**
- * Customer references: `<issuer>:<organisation id>`, where the issuer is the
- * OSN network's issuer origin (`https://id.musubi.social`). The issuer keeps
- * two networks' organisations apart in one database.
- *
- * A reference splits at its last `:`, so the issuer may carry a port and the
- * organisation id never holds a colon. Every call over the binding decodes its
- * reference here first, so a malformed one is refused before any read or
- * write.
- */
-
 import { Data } from "effect";
 
 export class InvalidCustomerRef extends Data.TaggedError("InvalidCustomerRef")<{
@@ -21,7 +10,6 @@ export interface CustomerRefParts {
   readonly orgId: string;
 }
 
-/** True when `value` is a bare origin: a scheme, a host and an optional port, nothing else. */
 function isOrigin(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);

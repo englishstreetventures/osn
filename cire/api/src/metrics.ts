@@ -1,24 +1,3 @@
-/**
- * Cire API domain metrics.
- *
- * Single source of truth — every counter/histogram for cire lives here.
- * Services + routes import the recording helpers (`metric*` / `measure*`) and
- * call them at the relevant points; raw OTel instruments are never used.
- *
- * Namespace `cire`. Names follow `{namespace}.{domain}.{subject}.{measurement}`
- * and every attribute value is a bounded string-literal union, so cardinality
- * is enforced at compile time — no `weddingId` / `guestId` / `familyId` /
- * `publicId` / `osnAccountId` ever reaches a metric attribute (those belong in
- * spans + logs only). See `CLAUDE.md` "Observability" for the full rules.
- *
- * Export caveat (workerd): cire/api runs on Cloudflare Workers, which has no
- * long-lived process to flush a `PeriodicExportingMetricReader`. Until a
- * workerd metric reader is attached (otel-cf-workers / Analytics Engine — see
- * an open issue in `englishstreetventures/osn`), the `.inc()` / `.record()` calls resolve to a
- * no-op meter and cost ~nothing. Defining them now pins the naming +
- * cardinality contract and makes the call-sites permanent.
- */
-
 import type { RsvpChangeKind } from "@cire/db";
 import type { DietaryPreset } from "@cire/dietary";
 import type {
@@ -40,246 +19,109 @@ import type { PaidTier, Tier } from "./services/tiers";
 
 /** Canonical metric name consts — grep-able, refactor-safe. */
 export const CIRE_METRICS = {
-  // Guest claim (pre-auth credential exchange surface).
   claimAttempts: "cire.claim.attempts",
-  // Turnstile bot-protection rejections (fail-closed) on the gated guest
-  // surfaces (claim + rsvp). Only emitted when Turnstile is configured.
   turnstileRejected: "cire.turnstile.rejected",
   claimLookupDuration: "cire.claim.lookup.duration",
-  // Guest sessions.
   sessionCreated: "cire.session.created",
-  // Scheduled expired-session sweep (cron).
   sessionSwept: "cire.session.swept",
-  // Organiser sessions, minted by the OSN OIDC callback.
   organiserSessionCreated: "cire.organiser_session.created",
-  // Scheduled expired-organiser-session sweep (cron).
   organiserSessionSwept: "cire.organiser_session.swept",
-  // An organiser session's profile columns asked of OSN again once five
-  // minutes old: `ok` OSN answered, `unavailable` it did not.
   organiserSessionProfileRefreshed: "cire.organiser_session.profile_refreshed",
-  // Back-channel revocation of an organiser's sessions (OSN-side revoke /
-  // account-delete calling the internal endpoint).
   organiserSessionRevoked: "cire.organiser_session.revoked",
-  // OIDC sign-in outcomes, one per completed leg of the redirect flow.
   oidcLogin: "cire.oidc.login",
-  // Scheduled guest-data retention sweep (cron) — deletes guest PII 1 year
-  // after a wedding's final event.
   guestDataSwept: "cire.guest_data.swept",
-  // The retention sweep's parting gift summary: weddings whose summary was
-  // written or not, and weddings whose written summary reached no owner.
   giftSummaryWritten: "cire.gift_summary.written",
   giftSummaryUnmailed: "cire.gift_summary.unmailed",
-  // Scheduled expired vendor-claim-token sweep (cron).
   vendorClaimsSwept: "cire.vendor_claims.swept",
-  // Vendor claims held for an operator: one per claim redeemed, per claim
-  // handed off after an operator confirmed it, per failed hand-off, and per
-  // daily operator reminder sent or failed.
   vendorClaimReview: "cire.vendor_claim_review.events",
-  // Scheduled abandoned-preview sweep (cron) — imports rows stuck in `preview`
-  // past the staleness window, plus their uploaded-sheet R2 objects.
   stalePreviewsSwept: "cire.imports.previews_swept",
-  // R2 objects deleted after the D1 rows naming them went: the retention and
-  // stale-preview sweeps, the wedding purge, the before-image prune, registry
-  // picture removal, and the two orphan reconcilers (`r2-reconcile.ts`).
   r2ObjectsSwept: "cire.r2.objects.swept",
-  // One record per delete batch an orphan reconciler sends (`r2-reconcile.ts`),
-  // valued at the batch's object count. The warning log line beside it is the
-  // signal a deployed tier keeps.
   r2ReconcileBatchSize: "cire.r2.reconcile.batch.size",
-  // Organiser host-code (invite preview) provisioning.
   hostCodeEnsured: "cire.host_code.ensured",
-  // RSVP.
   rsvpUpserted: "cire.rsvp.upserted",
   rsvpBatchSize: "cire.rsvp.batch.size",
-  // Guest RSVP submits refused before any write.
   rsvpBlocked: "cire.rsvp.blocked",
-  // Guest-side RSVP changes written to the change log, by kind.
   rsvpChangeRecorded: "cire.rsvp_change.recorded",
-  // Scheduled change-log purge (cron) — rows past the 90-day window.
   rsvpChangeSwept: "cire.rsvp_change.swept",
-  // Daily RSVP digest emails (cron), by outcome.
   rsvpDigestEmails: "cire.rsvp_digest.emails",
   dietaryPreset: "cire.rsvp.dietary_preset.selected",
-  // Plus-ones: named/renamed/removed, guest writes refused, permission set.
   plusOneChanged: "cire.plus_one.changed",
   plusOneBlocked: "cire.plus_one.blocked",
   plusOnePermissionSet: "cire.plus_one.permission.set",
-  // Guest email addresses: set or cleared, by who supplied them; writes refused.
   guestEmailChanged: "cire.guest_email.changed",
   guestEmailBlocked: "cire.guest_email.blocked",
-  // Checklist tasks seeded from a template, by template.
   checklistTemplateApplied: "cire.tasks.template.applied",
-  // Seats put on or taken off a checklist task, by action and outcome.
   taskAssignmentChanged: "cire.tasks.assignment.changed",
-  // Run-time writes on a checklist task, by kind and outcome.
   taskRunTimeChanged: "cire.tasks.run_time.changed",
-  // Day-of run-sheet reads, by the scope served and outcome.
   runSheetReadCompleted: "cire.run_sheet.read.completed",
-  // Organiser spreadsheet import.
   importApplied: "cire.import.applied",
   importRows: "cire.import.rows",
   importReverted: "cire.import.reverted",
   importParseRejected: "cire.import.parse.rejected",
-  // Invite builder.
   inviteSaved: "cire.invite.saved",
   inviteAssetUploaded: "cire.invite.asset.uploaded",
   inviteAssetSize: "cire.invite.asset.size",
   inviteFaqWrite: "cire.invite.faq.write",
-  // On-the-fly image transform on the public serve path (Cloudflare Images).
   imageTransform: "cire.image.transform",
-  // Guest account-linking (OSN bridge).
   accountLinkRequests: "cire.account_link.requests",
   accountLinkUnlinks: "cire.account_link.unlinks",
   accountLinkResolveDuration: "cire.account_link.resolve.duration",
-  // Household member identity: who a household session says it is.
   householdMemberChosen: "cire.household_member.chosen",
   householdMemberCleared: "cire.household_member.cleared",
   accountLinkMatch: "cire.account_link.match",
-  // CSRF origin guard (C5).
   originGuardRejections: "cire.origin_guard.rejections",
-  // Per-family claim-code regeneration (C2).
   familyCodeRegenerated: "cire.family_code.regenerated",
-  // Bulk wedding-wide claim-code re-mint onto a new style (C3).
   weddingReminted: "cire.wedding.reminted",
-  // Family invite-code marked "shared" (organiser copied the message).
   familyCodeShared: "cire.family_code.shared",
-  // Family deactivated / reactivated (organiser cut off / restored a withdrawn
-  // invite's claim code).
   familyDeactivated: "cire.family.deactivated",
-  // Guest opened the invite for the FIRST time (an actual family-code claim,
-  // host-preview excluded) — the reliable "Opened" signal, distinct from
-  // `familyCodeShared` (the false-positive-prone organiser-copied "Sent").
   inviteOpened: "cire.invite.opened",
-  // Organiser wedding creation (multi-wedding portal).
   weddingCreated: "cire.wedding.created",
-  // An owner's soft delete of a wedding, their restore of it, and the daily
-  // purge that hard-deletes it once the restore window has passed.
   weddingDeleted: "cire.wedding.deleted",
   weddingRestored: "cire.wedding.restored",
   weddingPurged: "cire.wedding.purged",
-  // Deleted weddings past their window that a purge run left for a later one
-  // because of its per-run cap — the backlog, recorded once per run.
   weddingPurgeBacklog: "cire.wedding.purge.backlog",
-  // osn-api's account deletion: each preview it asked for, each erasure call,
-  // and what each erasure did to a wedding the person was seated on.
   accountDeletionPreviews: "cire.account_deletion.previews",
   accountDeletionErasures: "cire.account_deletion.erasures",
   accountDeletionWeddings: "cire.account_deletion.weddings",
-  // A host removing their own Cire data and keeping their Musubi account:
-  // each removal request, by how it ended.
   accountRemovalRequests: "cire.account_removal.requests",
-  // A guest removing the links between their Musubi account and cire's guest
-  // seats: each removal request, by how it ended.
   guestRemovalRequests: "cire.guest_removal.requests",
-  // An operator erasing a payout account holder's Cire data, all but the held
-  // seat: each call, by how it ended.
   operatorErasureRequests: "cire.operator_erasure.requests",
-  // osn-api's account export: each call for a person's cire section.
   accountExportRequests: "cire.account_export.requests",
-  // The whole-wedding archive: each download, and what became of each file
-  // the wedding holds in R2.
   weddingArchiveDownloads: "cire.wedding.archive.downloads",
   weddingArchiveFiles: "cire.wedding.archive.files",
-  // The email to a wedding's owners when one is removed or demoted, or the
-  // wedding is deleted: one count per notice, not per recipient.
   ownerNotice: "cire.owner_notice.dispatched",
-  // The mark, in the deletion-record bucket, that a wedding's remaining owners
-  // were told an erasure took their payout account's holder
-  // (lib/owner-notice-markers.ts): each read and write, by how it ended.
   ownerNoticeMarkerCalls: "cire.owner_notice.marker.calls",
-  // A Stripe Connect refund or dispute whose gift cire cannot find — the gift
-  // was never recorded here, or its wedding was purged.
   registryStripeUnmatched: "cire.registry.stripe.unmatched",
-  // Stripe Connect OAuth callbacks, by how each ended.
   registryStripeOAuth: "cire.registry.stripe.oauth",
-  // Retires of a wedding's Stripe account, by the standing the write recorded
-  // or the refusal.
   registryStripeRetire: "cire.registry.stripe.retire",
-  // Retired Standard accounts the daily hand-back sweep reached, by how each
-  // ended.
   registryStripeHandBack: "cire.registry.stripe.hand_back",
-  // Organiser wedding-profile (Settings) saves.
   weddingSettingsSaved: "cire.wedding.settings.saved",
-  // Settings writes refused because a non-owner reached past the RSVP-by date.
   settingsOwnerOnlyRefused: "cire.wedding.settings.owner_only_refused",
-  // Co-host management (add/remove a wedding host by OSN handle).
   hostAdded: "cire.host.added",
   hostRemoved: "cire.host.removed",
-  // Co-host role changes (owner flips a host between editor and viewer).
   hostRoleChanged: "cire.host.role_changed",
-  // An owner opening a helper's run sheet to every task, or narrowing it back.
   hostRunSheetScopeChanged: "cire.host.run_sheet_scope.changed",
-  // S2S osn-api handle→profile resolve latency (the ARC call for add-host).
   hostResolveDuration: "cire.host.resolve.duration",
-  // CSP violation reports posted to the public collector (`POST /api/csp-report`)
-  // by browsers on the guest site, the organiser portal and the vendor portal.
-  // Counted by the bounded effective-directive, site and disposition labels —
-  // NEVER the blocked URI or the document URL (unbounded).
   cspReport: "cire.csp.report",
-  // Gift registry — organiser item writes and gift-log thank-you toggles. Both
-  // are attributed by ACTION only; no weddingId, itemId or familyId ever reaches
-  // a metric attribute (those belong in spans + logs).
   registryItemWrite: "cire.registry.item.write",
   registryGift: "cire.registry.gift",
-  // Seating chart writes, by action, and the writes the chart refused, by
-  // reason. Never a wedding, event, plan, table or guest id.
   seatingPlanWrite: "cire.seating.plan.write",
   seatingTableWrite: "cire.seating.table.write",
   seatingSeatWrite: "cire.seating.seat.write",
   seatingWriteRefused: "cire.seating.write.refused",
-  // Self-serve upgrades. `tier` and `from_tier` are closed sets of plan tiers
-  // and never a wedding, purchase or profile id — the whole point of the two
-  // counters is that a spike is visible without anything per-tenant reaching
-  // an attribute. `started` is what an organiser pressed; `settled` is what
-  // Stripe's webhook concluded, and the gap between the two IS the health
-  // signal (money taken with no tier granted shows up as started without
-  // settled).
   upgradeCheckoutStarted: "cire.upgrade.checkout.started",
   upgradePurchaseSettled: "cire.upgrade.purchase.settled",
-  // The tier gate refusing a request (402 `payment_required`), by the tier the
-  // route needs. The portal hides a locked module, so this is a backstop: a
-  // sustained count means a portal build is still calling a module it should
-  // show as locked.
   tierGatePaymentRequired: "cire.tier.gate.payment_required",
-  // An owner redeeming an unlock code, by outcome. A sustained rise in
-  // `refused` is someone guessing codes, not owners mistyping them.
   tierUnlockCodeRedemptions: "cire.tier.unlock_code.redemptions",
-  // Link preview — the one outbound fetch a user's input aims. The result
-  // attribute is how a spike in refused destinations becomes visible.
   registryLinkPreview: "cire.registry.link_preview",
-  // Saving a registry item's picture into R2 — an upload from the organiser's
-  // machine, or a copy of an image they picked off a shop page. `source` keeps
-  // the two apart (only one of them spends our network on a user's URL) and
-  // `result` says how it ended. Neither is per-wedding.
   registryImageSave: "cire.registry.image.save",
-  // The picker's thumbnails — one candidate fetched through the link-preview
-  // guard and re-encoded. `result` is how it ended; `cache_hit` means neither
-  // the outbound fetch nor the Images binding ran.
   registryLinkThumb: "cire.registry.link_thumb",
-  // A D1 query prepared on the raw binding because no session was on the async
-  // context, so it went to the primary and skipped read replication. Gives no
-  // wrong answer, so nothing else notices it. Should read zero on a deployed
-  // tier; `entry` names the Worker entry point whose client lost the session.
   d1SessionMissing: "cire.d1.session_missing",
-  // Erasure requests and withdrawals recorded outside the database
-  // (lib/deletion-records.ts). `kind` is the record's; `result` how its write
-  // ended.
   deletionRecordWrites: "cire.deletion.record.writes",
-  // Calls over the `BILLING` service binding, by method and outcome
-  // (`services/billing.ts`).
   billingCalls: "cire.billing.call.count",
-  // How each enquiry reached its vendor when it was routed: when it opened,
-  // when it was opened again, or when the daily hand-off took it
-  // (`services/enquiries.ts`, `services/claim-review.ts`).
   enquiryRouting: "cire.enquiry.routing.count",
-  // New enquiries refused because they would go by email with the couple's
-  // address while the composer had not said so (`services/enquiries.ts`).
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
 } as const;
-
-// ---------------------------------------------------------------------------
-// Attribute shapes — bounded string-literal unions ONLY.
-// ---------------------------------------------------------------------------
 
 /** Outcome of a guest claim attempt. `rate_limited` is gated upstream by the
  *  per-IP limiter (429 before the handler) and reserved for that call-site. */
@@ -312,7 +154,6 @@ type AccountLinkResult =
   | "disabled"
   | "error";
 
-/** Outcome of the S2S osn-api profile→account resolve. */
 type ResolveResult = "ok" | "not_found" | "error";
 
 /** Why the origin guard rejected a state-changing request (C5). */
@@ -477,19 +318,10 @@ type WeddingSettingsSavedResult = "ok" | "error";
 type HostAddResult =
   | "ok"
   | "handle_not_found"
-  // The candidate and the owner adding them have a block, either way round.
-  // The caller is answered exactly as for `handle_not_found`; only this label
-  // tells the two apart.
   | "blocked"
   | "osn_unavailable"
   | "already_host"
-  // The wedding is at MAX_HOSTS_PER_WEDDING, owners counted. Worth its own
-  // label rather than folding into `error`: a rise here is the signal that
-  // someone is trying to create seats in bulk, which is the abuse the cap
-  // exists to bound.
   | "host_cap_reached"
-  // The wedding has no room under its tier's people limit. A rise here is
-  // couples meeting the limit — demand for the next tier — not abuse.
   | "people_limit_reached"
   | "disabled"
   | "error";
@@ -598,11 +430,6 @@ type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
 type OrganiserSessionCreatedAttrs = { result: "ok" | "error" };
 type OrganiserSessionSweptAttrs = { result: "ok" | "error" };
-/**
- * `ok` — OSN answered; `unavailable` — it did not (an error, the wait running
- * out, an unknown profile) and the stored columns stand. A write that fails
- * afterwards is its own error log line, not an outcome here.
- */
 type OrganiserSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 /** Back-channel revocation (OSN-side revoke / account-delete) outcome. */
 type OrganiserSessionRevokedAttrs = { result: "ok" | "error" | "unauthorised" | "disabled" };
@@ -757,8 +584,6 @@ type PlusOneBlockedAttrs = { reason: PlusOneBlockedReason };
 /** Which organiser control set the permission, and to what. */
 type PlusOnePermissionScope = "guest" | "household";
 type PlusOnePermissionSetAttrs = { scope: PlusOnePermissionScope; allowed: "on" | "off" };
-/** The preset key itself — a closed sixteen-value union, so the cardinality
- *  ceiling is the vocabulary and cannot grow with traffic. */
 type DietaryPresetAttrs = { preset: DietaryPreset };
 /** Which organiser write touched a registry item. Bounded, one per route. */
 type RegistryItemAction = "create" | "update" | "remove";
@@ -815,7 +640,6 @@ type UpgradeCheckoutResult =
   | "error";
 type UpgradeCheckoutStartedAttrs = {
   tier: PaidTier;
-  /** The tier the wedding was on when the organiser pressed buy. */
   from_tier: Tier;
   result: UpgradeCheckoutResult;
 };
@@ -846,7 +670,6 @@ type UpgradePurchaseSettledAttrs = {
   tier: UpgradeTier;
   outcome: UpgradeSettleOutcome;
 };
-/** The tier a gated route needs. Bounded to the two paid tiers. */
 type TierGatePaymentRequiredAttrs = { required_tier: PaidTier };
 /** How an unlock-code redemption ended. `refused` is every code that cannot be
  *  used — unknown, expired, used up, or already used by this wedding — which
@@ -979,10 +802,6 @@ export type CspReportAttrs = {
   site: CspSite;
   disposition: CspDisposition;
 };
-
-// ---------------------------------------------------------------------------
-// Instruments.
-// ---------------------------------------------------------------------------
 
 const claimAttempts = createCounter<ClaimAttemptsAttrs>({
   name: CIRE_METRICS.claimAttempts,
@@ -1607,10 +1426,6 @@ const cspReport = createCounter<CspReportAttrs>({
   unit: "{report}",
 });
 
-// ---------------------------------------------------------------------------
-// Recording helpers — the ONLY way cire code should emit metrics.
-// ---------------------------------------------------------------------------
-
 export const metricClaimAttempt = (result: ClaimResult): void => claimAttempts.inc({ result });
 
 const turnstileRejected = createCounter<{ endpoint: TurnstileEndpoint }>({
@@ -2004,7 +1819,6 @@ export const metricHostRunSheetScopeChanged = (
   scope: HostMetricRunSheetScope = "none",
 ): void => hostRunSheetScopeChanged.inc({ result, scope });
 
-/** The bounded CSP directive labels, as a runtime Set for `bucketCspDirective`. */
 const CSP_DIRECTIVE_LABELS = new Set<CspDirective>([
   "default-src",
   "script-src",
@@ -2057,10 +1871,6 @@ export const bucketCspDisposition = (disposition: string | undefined): CspDispos
  */
 export const metricCspReport = ({ effectiveDirective, site, disposition }: CspReportAttrs): void =>
   cspReport.inc({ effectiveDirective, site, disposition });
-
-// ---------------------------------------------------------------------------
-// Effect combinators for timed operations (mirrors pulse `measureSeconds`).
-// ---------------------------------------------------------------------------
 
 const measureSecondsHelper =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
@@ -2148,6 +1958,3 @@ const enquiryDisclosureRefused = createCounter<Record<string, never>>({
 });
 
 export const metricEnquiryDisclosureRefused = (): void => enquiryDisclosureRefused.inc({});
-
-/** Re-export the canonical `Result` union for any future cire metric that needs
- *  the full HTTP-shaped outcome set rather than the bespoke unions above. */

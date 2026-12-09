@@ -1,33 +1,14 @@
-/**
- * The decisions behind swiping between `EventSheet`'s two panels, kept apart
- * from the DOM wiring so each threshold is pinned by a test of its own.
- *
- * The panels sit side by side in the guest's mind: the details on the start
- * side, the RSVP form on the end side, in the order of the event card's
- * buttons. So a finger moving toward the start (`dx < 0`) pulls the form in
- * over the details, and one moving toward the end pulls the details back.
- *
- * The rubber band and the settle's spring are `@shared/ui`'s
- * (`@shared/ui/lib/spring`), which the `Dialog` sheet's drag settles on too.
- */
-
 import { rubberBand } from "@shared/ui/lib/spring";
 
 /** The sheet's two panels. */
 type SwipePanel = "details" | "rsvp";
 
-/** Movement a touch makes before it is read as a swipe rather than a tap. */
 const SLOP_PX = 10;
-/** Share of the panel's width past which a released drag carries on over. */
 const COMMIT_SHARE = 0.3;
-/** Speed toward the other panel, in px per ms, that carries a short drag over. */
 const FLICK_PX_PER_MS = 0.35;
-/** The shortest drag a flick may commit, so a fast twitch does not. */
 const FLICK_MIN_PX = 24;
-/** How far back a release looks to measure the finger's speed. */
 const VELOCITY_WINDOW_MS = 100;
 
-/** The sign of a horizontal move that leads from `panel` to the other one. */
 function towardOther(panel: SwipePanel): -1 | 1 {
   return panel === "details" ? -1 : 1;
 }
@@ -115,7 +96,6 @@ export interface SwipeSample {
 export function velocityOf(samples: readonly SwipeSample[]): number {
   if (samples.length < 2) return 0;
   const last = samples[samples.length - 1]!;
-  // Always found: the last sample is inside its own window.
   const first = samples.find((s) => last.t - s.t <= VELOCITY_WINDOW_MS)!;
   const span = last.t - first.t;
   return span > 0 ? (last.x - first.x) / span : 0;

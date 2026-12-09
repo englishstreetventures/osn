@@ -1,4 +1,3 @@
-// The words of the guest-data bound warning. Frontend code: no Effect.
 import type { GuestDataBound } from "../components/CreateWeddingForm";
 
 /** What `GuestDataBoundNotice` draws: the tone, a first line, the rest, and the
@@ -10,17 +9,10 @@ export interface GuestDataBoundWords {
   action: string;
 }
 
-/** How the editor names an event with no name. */
 const UNTITLED = "Untitled event";
 
-/** Two or more names as "Ceremony, Reception and Party". Joined by hand:
- *  runtimes' list data disagree on the comma before "and" in `en-AU`. */
 const listOf = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
-/**
- * "this event: Ceremony", "these events: Ceremony, Reception, Party and 2
- * more", or "one of its events" when the list came without names.
- */
 function whichEvents(bound: GuestDataBound): string {
   const names = bound.events.map((name) => (name.trim() === "" ? UNTITLED : name));
   if (names.length === 0) return "one of its events";
@@ -29,17 +21,11 @@ function whichEvents(bound: GuestDataBound): string {
   return `these events: ${listOf(more > 0 ? [...names, `${more} more`] : names)}`;
 }
 
-/** What one reason adds to the words. */
 interface ReasonWords {
-  /** What the guest list holds that goes. */
   what: string;
-  /** Why the three years apply, before the wedding is that old. */
   near: string;
-  /** Why they apply, once it is. */
   passed: string;
-  /** What ends it. */
   until: string;
-  /** What is lost again until then. */
   added: string;
   action: string;
 }

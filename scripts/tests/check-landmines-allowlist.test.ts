@@ -8,7 +8,6 @@ import { addedDisables, compareConfigs } from "../check-landmines-allowlist";
 const SCRIPT = new URL("../check-landmines-allowlist.ts", import.meta.url).pathname;
 const REPO_ROOT = new URL("../../", import.meta.url).pathname;
 
-// Built from parts so this file never holds the comment the guard refuses.
 const DISABLE = ["oxlint", "disable"].join("-");
 const ESLINT_DISABLE = ["eslint", "disable"].join("-");
 
@@ -29,8 +28,6 @@ const BASE = `{
 
 const NO_RENAMES: ReadonlyMap<string, string> = new Map();
 
-// A git hook exports these; a child git that inherited them would act on the
-// real repository instead of the fixture.
 const CLEAN_ENV = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key]) => !["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"].includes(key),
@@ -234,9 +231,6 @@ test("throws on a file it cannot parse, rather than reading it as empty", () => 
   expect(() => compareConfigs(BASE, "[]", NO_RENAMES)).toThrow();
 });
 
-// The CLI: base and head as two commits in a throwaway repository, which is
-// how CI sees a pull request (its merge commit against HEAD^1).
-
 type Run = { readonly exitCode: number; readonly output: string };
 
 function repository(files: Readonly<Record<string, string>>) {
@@ -271,7 +265,6 @@ function repository(files: Readonly<Record<string, string>>) {
     git("add", "-A");
     git("commit", "-q", "--allow-empty", "-m", "pull request");
   };
-  // `null` runs it with no --base at all.
   const run = (
     ref: string | null = base,
     command: readonly string[] = ["bun", "run", SCRIPT],
@@ -407,7 +400,6 @@ test("the CLI carries no budget to a file moved over a deleted one", () => {
   );
   const repo = repository({
     "oxlintrc.json": big,
-    // Over git's 400-byte floor for breaking a rewritten file into a rename.
     "a/tests/one.test.ts": lines((n) => `export const one${n} = "the first file's body";`),
     "a/tests/two.test.ts": lines((n) => `export const two${n} = "a second file, other words";`),
   });
@@ -453,8 +445,6 @@ test("the CLI matches an allow key to a tracked file by its path suffix", () => 
   }
 });
 
-// CI runs a copy of the base's script from a temporary directory, with an
-// empty bunfig.toml and no .env, inside a checkout the pull request controls.
 test("the CI form runs from outside the repository and ignores the checkout's .env and bunfig.toml", () => {
   const repo = repository(TRACKED);
   const outside = mkdtempSync(join(tmpdir(), "landmines-allowlist-ci-"));

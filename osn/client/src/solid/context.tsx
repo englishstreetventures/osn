@@ -146,56 +146,28 @@ interface AuthProviderProps extends ParentProps {
 }
 
 export function AuthProvider(props: AuthProviderProps) {
-  // Read once: the runtime lives as long as the page.
   const runtime = props.auth;
   const listsProfiles = props.listProfiles !== false;
   const run = runtime.run;
 
-  // On mount this calls loadSession (not getSession): when there is no stored
-  // account it bootstraps from the HttpOnly refresh cookie via /token before
-  // concluding "logged out", so a post-login full-page navigation re-establishes
-  // the session instead of bouncing RequireAuth back to /login.
   const [session, { refetch: refetchSession, mutate: mutateSession }] =
     createResource<Session | null>(() =>
       run(Effect.flatMap(OsnAuth, (auth) => auth.loadSession())),
     );
 
-  // Gate profiles on whether a session exists — not on the session object,
-  // which is new after every refetch: a profile switch or reset changes the
-  // active profile, not the account's list. SolidJS fires the fetcher only
-  // when the source turns truthy, so a signed-out page lists nothing. The
-  // calls that change the list (adopt, create, delete) refetch it themselves.
-  // A session that failed to load counts as none: reading the resource then
-  // would rethrow its error here, outside any boundary.
-  //
-  // A failed list keeps the one it had, so a shell drawn from it stays drawn,
-  // and says why in `profilesError`. Losing the session, however it goes, moves
-  // `profilesEpoch` on, and a list call that settles after that counts for
-  // nothing: the runtime tells this provider a renewal was refused *before*
-  // the call that asked for it rejects, so without the epoch the old account's
-  // list, or an error about it, would land after the session was cleared.
   const [profilesError, setProfilesError] = createSignal<unknown>(undefined);
   let profilesEpoch = 0;
-  // Set by `renewSession({ pending: true })` until its renewal lands.
   const [pendingSoon, setPendingSoon] = createSignal(false);
   const pendingDeletion = createMemo(() => {
     if (pendingSoon()) return true;
     const current = session.error ? null : session();
     return current ? isPendingDeletionToken(current.accessToken) : false;
   });
-  // A pending-deletion session lists no profiles: `/profiles/list` does not
-  // serve it.
   const hasSession = createMemo(() =>
     !session.error && session() && !pendingDeletion() ? true : null,
   );
   const listable = createMemo(() => (listsProfiles ? hasSession() : null));
-  // Each list's cap, held against that very list: whichever list the resource
-  // shows — the newest, the one kept after a failure, or none — the cap read
-  // is the one it came with.
   const capOf = new WeakMap<PublicProfile[], number>();
-  // Moves on with every rename this provider writes into the list. A list
-  // that was out when one landed may carry the old name, so it is read again
-  // rather than shown over the rename.
   let listGeneration = 0;
   const listFresh = async (): Promise<ProfileList> => {
     const generation = listGeneration;
@@ -216,23 +188,16 @@ export function AuthProvider(props: AuthProviderProps) {
     } catch (err) {
       if (epoch !== profilesEpoch || isAuthExpiredError(err)) return null;
       setProfilesError(err);
-      // The list as it stands now, not as it stood when this one left: a
-      // rename may have written into it meanwhile.
       return untrack(() => profiles.latest) ?? null;
     }
   });
 
-  /** Signed out: no list, no error, and nothing in flight may set either. */
   const clearProfiles = () => {
     profilesEpoch += 1;
     mutateProfiles(null);
     setProfilesError(undefined);
   };
 
-  // A list belongs to the session it was listed for. Whatever takes the
-  // session away — `ended`, a log out, a session reload that finds none or
-  // fails — takes the list and its error too, so the next account's first
-  // list, if it fails, has no earlier list to keep.
   createComputed(
     on(
       hasSession,
@@ -247,8 +212,6 @@ export function AuthProvider(props: AuthProviderProps) {
     await refetchProfileList();
   };
 
-  // Read where it is called, as `profiles()` is: the provider never reads the
-  // list itself.
   const maxProfiles = () => {
     const list = profiles();
     return list ? (capOf.get(list) ?? null) : null;
@@ -256,17 +219,6 @@ export function AuthProvider(props: AuthProviderProps) {
 
   const [activeProfileId, setActiveProfileId] = createSignal<string | null>(null);
 
-  // The runtime changes the session on its own when a renewal is refused or
-  // the active profile has to fall back to the default one. An ended session
-  // is set to null, not refetched: a refetch would spend a `/token` grant the
-  // issuer has just refused. A reset refetches the session from the runtime's
-  // cache, which already holds the default profile's fresh token, so it sends
-  // nothing; the profile list is keyed on a session existing, so it is not
-  // listed again.
-  //
-  // A renewal that brought a token on the other audience (a deletion asked for
-  // or cancelled, here or elsewhere) refetches the session from the cache,
-  // which sends nothing, so `pendingDeletion` follows the token.
   onCleanup(
     runtime.onSessionChange((change) => {
       switch (change.kind) {
@@ -281,18 +233,12 @@ export function AuthProvider(props: AuthProviderProps) {
           void refetchSession();
           return;
         case "pending-deletion":
-          // The token now says which, whatever this page assumed — once the
-          // refetch holds it. Cleared before, the old token would read as
-          // ordinary for that moment and the profile list would go out on a
-          // session its route refuses.
           void Promise.resolve(refetchSession()).finally(() => setPendingSoon(false));
           return;
       }
     }),
   );
 
-  // Derive activeProfileId reactively from session state instead of
-  // a fire-and-forget initialisation call.
   createEffect(() => {
     const sess = session.error ? null : session();
     if (sess) {
@@ -313,13 +259,8 @@ export function AuthProvider(props: AuthProviderProps) {
   };
 
   const adoptSession = async (next: Session) => {
-    // A first session turns the list's source on, so the list loads by
-    // itself; listing here as well would send the same request twice. A
-    // session that replaces another leaves the source on, so list again.
     const replacing = !session.error && session.latest != null;
     await run(Effect.flatMap(OsnAuth, (auth) => auth.setSession(next)));
-    // The old account's list goes with its session, and nothing still in
-    // flight for it may land, so a failed list for the new one shows none.
     if (replacing) clearProfiles();
     await refetchSession();
     if (replacing) await refetchProfiles();
@@ -329,24 +270,17 @@ export function AuthProvider(props: AuthProviderProps) {
     if (options?.pending) setPendingSoon(true);
     try {
       await run(Effect.flatMap(OsnAuth, (auth) => auth.refreshSession())).catch((err: unknown) => {
-        // A pending account renews to its default profile: the runtime has
-        // made it active and told this provider, which refetched.
         if (err instanceof ActiveProfileResetError) return;
         throw err;
       });
       await refetchSession();
       setPendingSoon(false);
     } catch (err) {
-      // Asked after a deletion was scheduled, the page stays pending however
-      // the renewal went: the deletion stands, and the screen that offers its
-      // way back renews by its own requests. Otherwise the token decides.
       if (!options?.pending) setPendingSoon(false);
       throw err;
     }
   };
 
-  // No `refetchSession`, deliberately: adopting is the caller's decision and
-  // this is the path for the flows that have decided not to.
   const refreshHeldSession = () =>
     run(Effect.flatMap(OsnAuth, (auth) => auth.refreshHeldSession()));
 
@@ -382,8 +316,6 @@ export function AuthProvider(props: AuthProviderProps) {
       throw err;
     }
     listGeneration += 1;
-    // Only into a list that holds the profile: once the session has gone, or
-    // another account's list has replaced this one, there is none to write.
     const list = profiles.latest;
     if (list?.some((p) => p.id === profile.id)) {
       const next = list.map((p) => (p.id === profile.id ? profile : p));

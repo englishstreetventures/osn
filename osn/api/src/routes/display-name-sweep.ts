@@ -8,7 +8,6 @@ import { safeErrorSummary } from "../metrics";
 import { displayNameSweepCall } from "../services/display-name-sweep";
 import { CHANGE_NOTICE_SECRET_MIN_LENGTH } from "./change-notices";
 
-/** A run id as osn-api makes them: a lower-case UUID. */
 const RUN_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
 export interface DisplayNameSweepRouteConfig {

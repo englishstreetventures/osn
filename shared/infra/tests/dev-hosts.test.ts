@@ -14,7 +14,6 @@ interface Run {
   readonly summary: string;
 }
 
-/** Runs the CLI with `env` and fresh GitHub output and step summary files. */
 function run(args: readonly string[], env: Readonly<Record<string, string>>): Run {
   const dir = mkdtempSync(join(tmpdir(), "dev-hosts-"));
   const output = join(dir, "output");
@@ -45,7 +44,6 @@ describe("dev-hosts", () => {
       expect(result.output).toBe("");
       expect(result.summary).toBe("");
     }
-    // The same harness with a valid domain does write, so the refusals above are the CLI's.
     const valid = run(["--", "--stage", "dev"], { DEV_DOMAIN: "example.dev" });
     expect(valid.exitCode).toBe(0);
     expect(valid.output).toContain("osn_api_origin=https://id.musubi.example.dev\n");

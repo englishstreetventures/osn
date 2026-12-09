@@ -1,8 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Entry point of every cire package's `test:mutation` script. The command
- * itself is in `app.ts`.
- */
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";

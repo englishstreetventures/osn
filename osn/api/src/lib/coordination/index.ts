@@ -1,17 +1,3 @@
-/**
- * Every piece of short-lived shared state osn-api keeps outside D1, as one
- * bundle: the rate limiters and per-account caps, the ceremony stores, the
- * step-up token guard, the three lockout counters and the health probe.
- *
- * Two builders produce it. `createInMemoryCoordination()` (`./memory`) keeps
- * everything in this process — the Bun dev server, the OpenAPI generator and
- * tests. `createDurableCoordination(ns, onError)` (`./durable`) puts every
- * store on the `COORDINATION` Durable Object binding, so every isolate of a
- * deployed Worker sees the same state. `buildAppDeps` takes a
- * {@link CoordinationBuilder} and calls it once, after the app runtime exists,
- * so a failed call is logged through that runtime.
- */
-
 import type { CoordinationErrorHook } from "@shared/coordination";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 

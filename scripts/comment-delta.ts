@@ -44,8 +44,6 @@ export function countCommentDelta(diff: string): CommentDelta {
   let removedComments = 0;
 
   for (const line of diff.split("\n")) {
-    // `+++`/`---` are file headers, not content, and would otherwise be counted
-    // as an added and a removed line in every file the diff touches.
     if (line.startsWith("+++") || line.startsWith("---")) continue;
     if (line.startsWith("+")) {
       added++;

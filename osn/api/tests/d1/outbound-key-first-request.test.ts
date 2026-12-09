@@ -8,14 +8,6 @@ import { handler, type Env } from "../../src/index";
 import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 import { createFakeNamespace } from "../helpers/coordination-namespace";
 
-/**
- * The Worker's own `fetch`, on a real D1 database. An isolate publishes its
- * outbound ARC key after its first request, whatever the route, through `ctx.waitUntil`,
- * and never again for that key; a publish that fails never touches the
- * answer. The deployed bundle on workerd does the same in
- * `worker-e2e.test.ts`.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -24,7 +16,6 @@ let d1: D1Database;
 let env: Env;
 
 beforeEach(async () => {
-  // The key is module state, so each case starts as a fresh isolate does.
   _resetOutboundKeyForTests();
   await mf?.dispose();
   mf = new Miniflare({
@@ -37,7 +28,6 @@ beforeEach(async () => {
     // eslint-disable-next-line no-await-in-loop -- DDL in foreign-key order
     await d1.prepare(stmt).run();
   }
-  // Local tier: only the two bindings are required.
   env = { DB: d1, COORDINATION: createFakeNamespace().ns } as Env;
 });
 
@@ -46,7 +36,6 @@ afterAll(async () => {
   _resetOutboundKeyForTests();
 });
 
-/** One request through the handler, with what it handed to `waitUntil`. */
 async function request(path: string): Promise<{ status: number; handed: Promise<unknown>[] }> {
   const handed: Promise<unknown>[] = [];
   const ctx = {

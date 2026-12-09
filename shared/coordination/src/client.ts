@@ -1,20 +1,9 @@
-/**
- * Typed calls on `CoordinationStore` objects through a binding. Nothing here
- * names a Workers type, so a Bun process can import it; a Worker passes its
- * `DurableObjectNamespace<CoordinationStore>`, which satisfies
- * {@link CoordinationNamespace}, and a test passes a stand-in.
- *
- * One object per logical key, named `<namespace>:<key>`. A namespace cannot
- * contain `:`, so two (namespace, key) pairs never share an object.
- */
-
 /** Longest key a caller may address. A longer one is refused before any call. */
 export const MAX_KEY_LENGTH = 256;
 
 /** Longest window or TTL the store accepts: 31 days. The client clamps to it. */
 export const MAX_TTL_MS = 31 * 24 * 60 * 60 * 1000;
 
-/** Letters, digits, `_`, `.` and `-`, 1 to 64 of them. Never `:`, the separator. */
 const NAMESPACE_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
 
 export type CoordinationOp =
@@ -162,16 +151,10 @@ function assertNamespace(namespace: string): void {
   }
 }
 
-/** Caps a duration at 31 days. Anything else is the store's to judge. */
 function clamp(ms: number): number {
   return ms > MAX_TTL_MS ? MAX_TTL_MS : ms;
 }
 
-/**
- * True for an error the runtime marks as safe to try again: a broken
- * connection or a reset object, but not an overloaded one, where a retry
- * adds to the load that caused it.
- */
 function isRetryable(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const { retryable, overloaded } = error as { retryable?: unknown; overloaded?: unknown };
@@ -207,11 +190,6 @@ export function createCoordinationClient<S extends string>(
     return `${namespace}:${key}`;
   };
 
-  /**
-   * Runs `run` on the key's object, got with the location hint. Only `read`
-   * and `count` change nothing, so only they are tried a second time, through
-   * a fresh stub, since a stub that has thrown may stay broken.
-   */
   async function call<A>(
     op: CoordinationOp,
     key: string,
@@ -289,7 +267,6 @@ export function createCoordinationRateLimiter<S extends string>(
       try {
         return (await client.increment(key, windowMs)) <= maxRequests;
       } catch {
-        // Fail closed; `onError` has already reported it.
         return false;
       }
     },

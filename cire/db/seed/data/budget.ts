@@ -1,24 +1,3 @@
-// Budget lines + payments on the sample wedding. Consumed only by
-// cire/db/seed/generate.ts.
-//
-// The Budget module shipped after this seed was first written, so a dev tier
-// carried the whole surface with nothing in it: no categories, no totals, no
-// payment schedule, and an Overview spend meter permanently at zero. Every read
-// path below the list (category grouping, the estimate/quote/actual columns, the
-// paid-vs-outstanding split, the over-budget tone on the meter) needs rows
-// before it shows anything at all.
-//
-// All amounts are MINOR units of the wedding's currency (AUD — see
-// wedding.ts). The fixed estimates sum to A$71,450. The catering line is priced
-// per head instead, so its estimate follows the seeded RSVPs; its quote still
-// wins in the spend total, which stays just under the wedding's A$100,000
-// `budget_total_minor`, so the meter renders its normal state. Nudge one line
-// up if you want to exercise the `over` tone.
-//
-// `category` is a key from cire/api/src/lib/service-categories.ts — the closed
-// set the Budget HTTP schema validates against. A key that is not on that list
-// seeds fine and then fails every write the organiser attempts against the row.
-
 export type SeedPayment = {
   readonly id: string;
   readonly label: string;
@@ -42,8 +21,6 @@ export type SeedBudgetItem = {
   readonly payments: readonly SeedPayment[];
 };
 
-// Ids are fixed UUIDs in the shape the app writes, so dev links to a budget line
-// survive a reseed.
 const item = (n: number): string => `bud_e2a1c0d4-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const pay = (n: number): string => `pay_e2a1c0d4-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -71,7 +48,6 @@ export const budgetItems = [
     id: item(2),
     category: "catering",
     name: "Dinner and canapés",
-    // Per head across every event: the Budget tab counts the guests.
     estimateMinor: null,
     quotedMinor: 2_940_000,
     actualMinor: null,

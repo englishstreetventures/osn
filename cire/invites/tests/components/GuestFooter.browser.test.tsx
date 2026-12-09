@@ -1,21 +1,3 @@
-/**
- * The guest footer's words, held to 4.5:1 on every palette a couple can give
- * their invitation.
- *
- * The footer paints nothing of its own: its words sit on the page, in the
- * palette's secondary ink and its readable gold, which the invitation's
- * documents derive from the couple's colours (`paletteRootVars`). So it is
- * measured where a guest sees it — the footer as the site serves it (rendered
- * by Astro in the node process, `renderGuestFooter`), in the site's own
- * stylesheet — under every preset, and under the seeds off a live wedding,
- * a palette an organiser built by hand whose gilt the palette had to darken
- * to read.
- *
- * Every word is measured: the couple's names, the tagline, each legal link,
- * the "Privacy choices" control and the version; and each action again in the
- * readable gold it turns under the pointer.
- */
-
 import { PALETTE_PRESET_KEYS, WCAG_TEXT_MIN } from "@cire/theme";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
@@ -64,11 +46,6 @@ afterEach(() => {
   applyPaletteToRoot(null);
 });
 
-/**
- * Apply `theme`, then wait out the colour transitions it starts: the links
- * move their colour on `--dur-fast`, so a reading taken at once would measure
- * a colour between two palettes.
- */
 async function paint(theme: InviteTheme) {
   applyPaletteToRoot(theme);
   await Promise.all(document.getAnimations().map((animation) => animation.finished));
@@ -79,7 +56,6 @@ afterAll(() => {
   host.remove();
 });
 
-/** Each word the footer draws, by what a guest reads it as. */
 function words(): [string, Element][] {
   const one = (selector: string) => {
     const found = host.querySelector(selector);
@@ -124,8 +100,6 @@ describe.each(PALETTES)("the guest footer on $name", ({ theme }) => {
     await paint(theme);
     const actions = [...host.querySelectorAll(".legal-row a, .consent-link")];
     const ratios: (readonly [string, number])[] = [];
-    // The names are drawn in the readable gold; an action has turned once its
-    // colour, which moves on `--dur-fast`, is that gold.
     const gold = getComputedStyle(host.querySelector(".signoff")!).color;
     for (const action of actions) {
       await userEvent.hover(action);

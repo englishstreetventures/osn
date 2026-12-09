@@ -1,22 +1,3 @@
-/**
- * cire's section of a person's account export (`GET /account/export` on
- * osn-api, which calls `routes/internal-account-export.ts` over ARC).
- *
- * It answers one `cire.weddings` record per seat a profile of the account
- * holds: the wedding, the role, when the seat was given and by whom, how many
- * other owners the wedding has, and, for an owner of a live wedding, where in
- * the host portal to download the whole wedding. The wedding's own data —
- * guests and their replies above all — is not the person's: an owner takes it
- * as the wedding's joint controller, from that download, and the export only
- * points there (`wiki/compliance/dsar.md`, "Co-owners in an owner's export").
- *
- * Every seat is answered, a soft-deleted wedding's too, since the seat is
- * still held until the purge. When the wedding is deleted it says so only to
- * someone who owns it or deleted it: cire never tells a co-host that a wedding
- * was deleted (`wiki/cire/cire-development.md`, "Soft-deleted weddings").
- * Other owners are counted and never named; the profile that gave the seat is
- * named, as the source of the person's data.
- */
 import { weddingHosts, weddings } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
 import { asc, eq, inArray, sql } from "drizzle-orm";

@@ -1,5 +1,13 @@
 # @zap/db
 
+## 0.7.15
+
+### Patch Changes
+
+- 358527e: Delete prose comments under landmines-style/no-comments; test environments come from file names.
+- Updated dependencies [b7848e3]
+  - @shared/db-utils@0.15.1
+
 ## 0.7.14
 
 ### Patch Changes

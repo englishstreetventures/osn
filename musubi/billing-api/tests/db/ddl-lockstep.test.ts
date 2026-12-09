@@ -6,16 +6,6 @@ import { describe, expect, it } from "vitest";
 import * as schema from "../../src/db/schema";
 import { migrationStatements } from "../support/migrations";
 
-/**
- * The migrations and the Drizzle schema the Worker queries through must
- * describe one database. A schema change with no migration passes every
- * bun:sqlite test and fails on D1, so this builds one database from the
- * migrations and another from what drizzle-kit's generator writes for the
- * schema today, and compares their shape: tables, columns with their
- * defaults, CHECK constraints, foreign keys and indexes. Column order and
- * index names are ignored.
- */
-
 interface Shape {
   readonly columns: Record<
     string,
@@ -26,11 +16,9 @@ interface Shape {
   readonly indexes: string[];
 }
 
-/** `DEFAULT false` and `DEFAULT 0` are one value; the migrations write the second. */
 const normaliseDefault = (value: string | null): string | null =>
   value === "false" ? "0" : value === "true" ? "1" : value;
 
-/** The body of every `CHECK (…)` in a `CREATE TABLE`, balanced parentheses and all. */
 function checksOf(createTable: string): string[] {
   const checks: string[] = [];
   const keyword = /\bCHECK\s*\(/gi;
