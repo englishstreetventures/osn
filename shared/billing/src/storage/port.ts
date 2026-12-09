@@ -217,6 +217,11 @@ export interface PurchaseStorage {
     readonly refundId: string | null;
     readonly nextCheckAt: Date;
   }): Effect.Effect<boolean, E>;
+  /** Ends the cron's checks of a purchase, only while it holds `status`; nothing else changes. */
+  stopPurchaseChecks(input: {
+    readonly id: string;
+    readonly status: PurchaseStatus;
+  }): Effect.Effect<boolean, E>;
   /**
    * Selects up to `limit` purchases waiting on their consumer and due by their
    * gap, oldest send first, and stamps each one's send, in one statement.

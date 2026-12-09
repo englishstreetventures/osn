@@ -9,6 +9,7 @@ import { applyAccess, decideStatus, forgetCustomer, readState } from "./access";
 import { createCatalogue, createCheckout } from "./checkout";
 import { createContext, type BillingContext } from "./context";
 import { reapplyAll, reconcile, sweepAccess } from "./cron";
+import { reconcilePurchases } from "./purchase-cron";
 import { createPurchases } from "./purchases";
 import type { Billing, BillingOptions } from "./types";
 import { handleWebhook } from "./webhook";
@@ -115,6 +116,7 @@ export function createBilling<
       }).pipe(Effect.withSpan("billing.revoke_grant")),
 
     reconcile: (input) => reconcile(ctx, input.limit),
+    reconcilePurchases: (input) => reconcilePurchases(ctx, input),
     sweepAccess: (input) => sweepAccess(ctx, input.limit),
     reapplyAll: (input) => reapplyAll(ctx, input.customerRefs),
     pruneWebhookEvents: (input) =>

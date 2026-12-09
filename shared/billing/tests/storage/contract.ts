@@ -366,6 +366,33 @@ export function storageContract(
       expect(await claim(10)).toEqual([]);
     });
 
+    it("stops a purchase's checks only while it holds the named status", async () => {
+      const { purchases } = await fresh();
+      const row = await purchaseIn(purchases, "watched", ["paid", "refunding"], 0);
+      await run(
+        purchases.transitionPurchase({
+          id: row.id,
+          from: ["refunding"],
+          to: "refund_failed",
+          now: at(1),
+          set: { nextCheckAt: at(HOUR) },
+        }),
+      );
+      expect(await run(purchases.stopPurchaseChecks({ id: row.id, status: "refunding" }))).toBe(
+        false,
+      );
+      expect((await run(purchases.findPurchaseById(row.id)))!.nextCheckAt).toEqual(at(HOUR));
+      expect(await run(purchases.stopPurchaseChecks({ id: row.id, status: "refund_failed" }))).toBe(
+        true,
+      );
+      const stopped = (await run(purchases.findPurchaseById(row.id)))!;
+      expect([stopped.status, stopped.nextCheckAt, stopped.statusChangedAt]).toEqual([
+        "refund_failed",
+        null,
+        at(1),
+      ]);
+    });
+
     it("refuses a status or an acknowledged status outside the eight", async () => {
       const { raw } = await fresh();
       const insert = (id: string, status: string, acknowledged: string) =>

@@ -301,6 +301,24 @@ export interface ReconcileReport {
   readonly missing: number;
   readonly failed: number;
 }
+/** What one `reconcilePurchases` run did, in purchases. */
+export interface PurchaseReconcileReport {
+  /** Due purchases claimed and checked. */
+  readonly checked: number;
+  readonly expired: number;
+  readonly paid: number;
+  readonly refunded: number;
+  readonly refundFailed: number;
+  readonly refundedByPerson: number;
+  /** Refund creates the cron made again. */
+  readonly refundRetried: number;
+  /** Purchases handed to `onPurchaseChanges` again and accepted. */
+  readonly resent: number;
+  /** Re-sent purchases unacknowledged past `stuckAfterMs`. */
+  readonly stuck: number;
+  /** Checks that failed, and re-sent purchases the hook did not accept. */
+  readonly failed: number;
+}
 export interface ReapplyReport {
   readonly applied: number;
   /** The refs whose application failed; retry them. */
@@ -412,6 +430,16 @@ export interface Billing<
   }): Effect.Effect<boolean, UnknownFeature | ApplyError>;
   /** Cron, before `sweepAccess`: re-fetch subscriptions whose stored state may be stale. */
   reconcile(input: { readonly limit: number }): Effect.Effect<ReconcileReport, BillingStorageError>;
+  /**
+   * Cron: checks up to `checkLimit` due purchases (open past their page's
+   * expiry, refunds to retry or watch), then sends up to `resendLimit`
+   * unacknowledged changes to `onPurchaseChanges` again. With no products,
+   * touches nothing.
+   */
+  reconcilePurchases(input: {
+    readonly checkLimit: number;
+    readonly resendLimit: number;
+  }): Effect.Effect<PurchaseReconcileReport, BillingStorageError>;
   /** Cron, after `reconcile`: re-apply access for customers whose boundary has passed. */
   sweepAccess(input: { readonly limit: number }): Effect.Effect<SweepReport, BillingStorageError>;
   /** One-shot: apply the current decision to each ref, creating rows as needed. */

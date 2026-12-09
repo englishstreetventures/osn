@@ -178,6 +178,15 @@ function createPurchaseStorage(
           .run(),
       ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
 
+    stopPurchaseChecks: (input) =>
+      q("stop_purchase_checks", () =>
+        db
+          .update(t)
+          .set({ nextCheckAt: null })
+          .where(and(eq(t.id, input.id), eq(t.status, input.status)))
+          .run(),
+      ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
+
     claimPurchasesToResend: (sel) => {
       const now = sel.now.getTime();
       const earlyCutoff = now - sel.earlyGapMs;
